@@ -518,7 +518,7 @@ function layoutRows(
   const callerNames = (options as { [NO_NAME_COLUMN]?: boolean })[NO_NAME_COLUMN] === true;
   // A tornado driver named over its input range: the name bold in ink, the range in the muted ink under it.
   const tornadoHead = (cat: RowCat, label: { lines: readonly string[] }) => mode === 'tornado' && label.lines.length > 1 && (cat.label ?? '').includes('\n');
-  const liveNames = !callerNames && labelOn('category') && isNarrowLiveBar(options, size.width) && !gapAfter && !plan.legend?.items.length;
+  const liveNames = !callerNames && labelOn('category') && isNarrowLiveBar(options, size.width, theme) && !gapAfter && !plan.legend?.items.length;
   const compactWidth = liveNames || (!callerNames && labelOn('category') &&
     (panelTypeClass(options) ?? typeWidthClass(size.width)) === 'S' &&
     options.rowLabels === undefined && options.bandFraction === undefined && !theme.space.barRow);

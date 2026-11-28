@@ -325,7 +325,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const { maxPosW, maxNegW } = outsideLabelWidths(domain, labelFont, strongFont);
   const noNameColumn = (options as { [NO_NAME_COLUMN]?: boolean })[NO_NAME_COLUMN] === true;
   const nameColumn = !noNameColumn && labelOn(options, 'category');
-  const namesAbove = nameColumn && features.intervals !== undefined && isNarrowLiveBar(options, size.width) &&
+  const namesAbove = nameColumn && features.intervals !== undefined && isNarrowLiveBar(options, size.width, theme) &&
     !frame.legend?.items.length && domain.passAnns.length === 0 && cats.every(cat => cat.group === undefined);
   const nameTrack = options.columnOverrides !== undefined && features.nameTrack
     ? features.nameTrack(options, nameColumn, plot0.w, warnings) : (options as { [NAME_TRACK]?: number })[NAME_TRACK];

@@ -313,8 +313,9 @@ export function bandSteps(count: number, gapAfter: readonly number[]): number {
   return count + gapAfter.slice(0, Math.max(0, count - 1)).reduce((sum, gap) => sum + gap, 0);
 }
 
-export function isNarrowLiveBar(options: BarOptions, width: number): boolean {
-  return width < MEASURED_CARD_WIDTH && options.target === 'dashboard' &&
+/** A bar with an authored name column or a fixed row pitch keeps the usual form: it has its own width and row rules. */
+export function isNarrowLiveBar(options: BarOptions, width: number, theme: { space: { barRow?: unknown } }): boolean {
+  return width < MEASURED_CARD_WIDTH && options.target === 'dashboard' && options.columnOverrides === undefined && theme.space.barRow === undefined &&
     (options as { [LIVE_CARD_FLOOR]?: boolean })[LIVE_CARD_FLOOR] === true && panelTypeClass(options) === undefined;
 }
 
