@@ -4,7 +4,7 @@ import { localeStrings } from '../core/strings';
  * flat props = data + annotations + options, zero per-chart React code.
  */
 
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import type { InteractionRecord } from '../core/a11y/types';
 import { BoardplotThemeContext } from './themeContext';
 import { drawnRequest } from '../core/drawnRequest';
@@ -60,8 +60,10 @@ export type { HoverContentContext, HoverOption, RenderHoverContent } from './use
 const DrawnScene = memo(SceneRenderer);
 const DrawnSurface = memo(HoverSurface);
 
-/** Chart types whose width refusal scrolls instead of drawing the refusal card. */
+/** Chart types whose width refusal scrolls instead of drawing the refusal card, and every type that draws axes (below). */
 const SCROLLS_WIDE = new Set(['cohort']);
+/** The pinned left strip of a scroll box (PinnedGutter), fetched when a chart first scrolls. */
+const PinnedGutter = lazy(() => import('./PinnedGutter'));
 
 /** The print-only layout's input while it has nothing to lay out (`idle`). */
 const IDLE_REQUEST = { type: 'column', data: undefined } as unknown as ChartRequest;
@@ -263,10 +265,10 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     // A cohort refused for width alone draws at the width it needs in a horizontal
     // scroll box, as TableChart scrolls a wide table. A pinned height stays pinned. A prepared
     // chart attaches without a client layout, so its refusal keeps the card.
-    const scrollable = SCROLLS_WIDE.has(type) && attached === undefined && (typeof asked !== 'object' || (asked as { unit?: string }).unit === undefined);
+    const scrollable = (SCROLLS_WIDE.has(type) || (target === 'dashboard' && !measured.printing)) && attached === undefined && (typeof asked !== 'object' || (asked as { unit?: string }).unit === undefined);
     // A compact cohort that left periods out for space scrolls too: the box can show every period, which a
     // static image cannot. The full-mode refusal at the same size names the width the whole table needs.
-    const leftOut = scrollable && first.geometry !== undefined && !first.geometry.refused && isFullGeometry(first.geometry) && stableOptions.mode !== 'compact'
+    const leftOut = scrollable && SCROLLS_WIDE.has(type) && first.geometry !== undefined && !first.geometry.refused && isFullGeometry(first.geometry) && stableOptions.mode !== 'compact'
       && ((first.geometry.derived as { periodsLeftOut?: number[] } | undefined)?.periodsLeftOut?.length ?? 0) > 0;
     const full = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...zoomed.options as typeof layoutOptions, size: asked, mode: 'full' }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
       { fit: resolvedFit, skipLayout: !leftOut, idle: noData, errorAsRefusal: true, linked, defer });
@@ -292,13 +294,15 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     const wider = useDeferrableChartLayout(printShorter ? { type, data: zoomed.data as D, target, options: { ...zoomed.options as typeof layoutOptions, size: printBox(printShort!, printShorter) }, annotations: zoomed.annotations as Annotation[] | undefined } : IDLE_REQUEST, {},
       { fit: 'fill', skipLayout: !printShorter, idle: !printShorter, errorAsRefusal: true, linked, defer });
     const draws = (layout: typeof wide) => layout.geometry !== undefined && !layout.geometry.refused && isFullGeometry(layout.geometry) && chartRefusals(layout.geometry.warnings).length === 0;
-    const scrolls = draws(wide) || (printShorter !== undefined && draws(wider));
+    // A dashboard chart with axes scrolls too (a report or slide keeps its size message): it draws at the width it needs, with what lies left of its plot pinned (PinnedGutter).
+    const axisBox = target === 'dashboard' && !measured.printing && wide.geometry !== undefined && !wide.geometry.refused && ((wide.geometry as { axes?: unknown[] }).axes?.length ?? 0) > 0;
+    const scrolls = (draws(wide) && (SCROLLS_WIDE.has(type) || axisBox || printShort !== undefined)) || (printShorter !== undefined && draws(wider));
     const resolved = printShorter && draws(wider) ? wider : scrolls ? wide : first;
     const fitted = scrolls && measured.printing;
     // Print keeps the scroll box the screen had, drawn open, so the chart under it is not mounted again (story step).
     const screenScroll = useRef(false);
     if (!measured.printing) screenScroll.current = scrolls;
-    const scrollBox = SCROLLS_WIDE.has(type) && (measured.printing ? screenScroll.current : scrolls);
+    const scrollBox = (SCROLLS_WIDE.has(type) || axisBox) && (measured.printing ? screenScroll.current : scrolls);
     // A core module this bundle links on demand (the theme checks a patched
     // theme needs, the annotation placement pass): the chart waits on the
     // busy placeholder for exactly as long as the chunk takes.
@@ -440,7 +444,12 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
           pointer={request.options.footnotes !== false && (request.options as { notes?: { pointer?: boolean } }).notes?.pointer !== false} ownStyle={!surface} />}
       </div>
     );
-    return frame(scrollBox ? <div ref={setScroller} data-bp-scroll="" className="bp-scroll" style={{ overflowX: fitted ? 'visible' : 'auto', maxWidth: '100%' }}>{chart}</div> : chart);
+    const plotRect = (drawn as { plot?: { x: number; y: number; w: number; h: number } }).plot;
+    const gutter = axisBox && !fitted && !drawn.story && plotRect !== undefined;
+    return frame(scrollBox ? <div ref={setScroller} data-bp-scroll="" className="bp-scroll" style={{ overflowX: fitted ? 'visible' : 'auto', maxWidth: '100%' }}>
+      {gutter && <Suspense fallback={null}><PinnedGutter geometry={footer ? footless! : drawn} plot={plotRect} theme={theme} /></Suspense>}
+      {chart}
+    </div> : chart);
   }
   const DrawnChart = Drawn as (props: object) => ReactElement;
   // A bad value draws the refusal card in the chart's own frame and never unmounts the host's root (RefusalBoundary).
