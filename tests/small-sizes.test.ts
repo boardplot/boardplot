@@ -8,6 +8,7 @@ import '../src/core/geo/packs/dach';
 import { getChart } from '../src/core/registry';
 import { getFixtures, getRefusalExamples } from '../src/fixtures';
 import { canDraw, measure } from '../src/index';
+import { layoutContainerRequest } from '../src/react/containerLayout';
 import { layoutResolvedRequest, measureLayout, measureResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { typeClassCap } from '../src/core/theme';
 import { NARROW_FORM } from '../src/core/sizing';
@@ -1766,6 +1767,17 @@ it('draws a stacked area from the origin at 320 by 270 px in a dashboard card', 
   const fixture = getFixtures('line').find(f => f.id === 'stacked-area-from-origin')!;
   const card = { type: 'line', data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width: 320, height: 270 } } };
   expect((layoutResolvedRequest(resolveChartRequest(card as never)) as Geometry).refused).toBeFalsy();
+});
+
+// A dashboard card under 200 px showed "This chart needs more room" in React for a line, bar or waterfall whose content fits; the live layout draws it, and static output keeps its size error.
+it('draws a line, bar and waterfall under 200 px in the live layout and keeps the static size error', () => {
+  const periods = { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], series: [{ id: 'a', label: 'Sales', values: [60, 70, 80, 75, 90, 95] }] };
+  const steps = { items: [{ id: 's', label: 'Start', value: 100, type: 'total' }, { id: 'a', label: 'Price', value: 20 }, { id: 'b', label: 'Volume', value: -10 }, { id: 'e', label: 'End', type: 'total' }] };
+  for (const [type, data] of [['line', periods], ['bar', periods], ['waterfall', steps]] as const) for (const width of [160, 180, 199]) for (const fit of ['fill', 'content'] as const) {
+    const request = resolveChartRequest({ type, data, options: { target: 'dashboard', size: { width, height: 300 } } } as never);
+    expect((layoutContainerRequest(request, fit) as Geometry).refused, `${type} ${width} ${fit}`).toBeFalsy();
+    expect((layoutResolvedRequest(request) as Geometry).refused, `${type} ${width} static`).toBeTruthy();
+  }
 });
 
 describe('the type class step at 720 px', () => {

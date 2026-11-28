@@ -2,7 +2,7 @@ import { INTERACTIVE_LAYOUT, LIVE_NOTE_SHOW, STORY_NAVIGATION } from '../core/fo
 import { shownNoteKinds } from '../core/notes';
 import { linkStaticFooter } from '../core/staticFooter';
 import { getChart } from '../core/registry';
-import { chartSizing, hostlessHeight } from '../core/sizing';
+import { chartSizing, hostlessHeight, LIVE_CARD_FLOOR } from '../core/sizing';
 import { layoutResolvedRequest, measureLayout, type ResolvedChartRequest } from '../core/request';
 import type { LayoutResult } from '../core/types/scene';
 
@@ -36,12 +36,12 @@ export function layoutContainerRequest(request: ResolvedChartRequest, fit?: Cont
   if ((request.options as { story?: unknown }).story) request = { ...request, options: { ...request.options, [STORY_NAVIGATION]: true } as typeof request.options };
   if (fit === 'content') {
     linkStaticFooter();
-    const open = withOpenHeight(request);
+    const open = withOpenHeight({ ...request, options: { ...request.options, [LIVE_CARD_FLOOR]: true } as typeof request.options });
     return measuredRefusal(open, layoutResolvedRequest(open), fit);
   }
   // The note kinds the React footer prints reach the frame through a composing chart too (LIVE_NOTE_SHOW).
   const show = shownNoteKinds(request.options as Parameters<typeof shownNoteKinds>[0]);
-  request = { ...request, options: { ...request.options, [INTERACTIVE_LAYOUT]: true, ...(show ? { [LIVE_NOTE_SHOW]: show } : {}) } as typeof request.options };
+  request = { ...request, options: { ...request.options, [INTERACTIVE_LAYOUT]: true, [LIVE_CARD_FLOOR]: true, ...(show ? { [LIVE_NOTE_SHOW]: show } : {}) } as typeof request.options };
   return measuredRefusal(request, layoutResolvedRequest(request));
 }
 

@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { getChartDefinition, listCharts, measure, resolveChartRequest } from '../src/index.ts';
+import { getChartDefinition, layoutResolvedRequest, listCharts, measure, resolveChartRequest } from '../src/index.ts';
 import { getFixtures, getRefusalExamples } from '../src/fixtures/index.ts';
 import '../src/core/geo/packs/all.ts';
 // Keep the check on the engine's constants without adding public package exports.
-import { PLOT_FLOOR_PX, WIDTH_SCALED_TYPES, autoPlotShare } from '../src/core/sizing.ts';
+import { LIVE_CARD_FLOOR, PLOT_FLOOR_PX, WIDTH_SCALED_TYPES, autoPlotShare } from '../src/core/sizing.ts';
 import { defaultMeasurer, estimateTextWidthForFace, graphemes, WIDTH_SAFETY } from '../src/core/text.ts';
 import { resolveFace } from '../src/core/fontMetrics/index.ts';
 import { rectLineDistance, segmentHitsRect, rectContains } from '../src/core/geometry.ts';
@@ -25,7 +25,6 @@ import { chartReading } from '../src/core/reading.ts';
 import { parseJsonPointer, readJsonPointer } from '../src/core/diagnostics/jsonPatch.ts';
 import { createOccupiedIndex } from '../src/core/label/occupied.ts';
 import { renderSvg } from '../src/core/svg/renderSvg.ts';
-import { INTERACTIVE_LAYOUT } from '../src/core/footer.ts';
 import { textRole, numericVariant } from '../src/core/textRole.ts';
 import { parseColor } from '../src/core/color.ts';
 import { variants } from './explorer/variants.mjs';
@@ -833,13 +832,16 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
       const previous = wider;
       wider = undefined;
       const item = { fixture: `${type}/${fixture.id}`, width, theme, setting, height, unit: unitFor(type, fixture, options) };
-      const request = { type, data: clone(fixture.data), options: { ...clone(options), ...(height === 'auto' ? {} : { target: 'dashboard' }), ...(setting === 'fixed=live-card' ? { [INTERACTIVE_LAYOUT]: true } : {}),
+      const request = { type, data: clone(fixture.data), options: { ...clone(options), ...(height === 'auto' ? {} : { target: 'dashboard' }),
         size: { width, ...(height === 'auto' ? {} : { height }) } },
         annotations: clone(annotations ?? fixture.annotations ?? options.annotations ?? []),
         ...(theme === 'authored' ? {} : { theme }), ...(locale ? { locale: { language: locale } } : {}) };
       try {
         const started = performance.now();
-        const measured = measure(request);
+        // The live layout is what React draws: it has no static size error below 200 px.
+        const resolved = setting === 'fixed=live-card' ? resolveChartRequest(request) : undefined;
+        const live = resolved ? layoutResolvedRequest({ ...resolved, options: { ...resolved.options, [LIVE_CARD_FLOOR]: true } }) : undefined;
+        const measured = live ? { geometry: live.refused ? undefined : live, refused: live.refused ? live : undefined, warnings: live.warnings } : measure(request);
         findings.push(...auditRepairs(item, request, measured));
         const geometry = measured.geometry;
         if (!geometry) {

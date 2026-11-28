@@ -16,7 +16,7 @@ import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER
 import { isVarianceTier } from './grid/varianceTiers';
 import { isRefused } from './schema/refusals';
 import { AUTO_LEGEND } from './legendPolicy';
-import { copyFrame, INTERACTIVE_LAYOUT, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
+import { copyFrame, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
 import { disclosuresShown, shownNoteKinds, withEngineNotes } from './notes';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { defaultMeasurer, isCachedTextMeasurer, type TextMeasurer, withWrappedTexts } from './text';
@@ -36,6 +36,8 @@ const BAND_FAMILY = ['waterfall', 'pareto', 'variance', 'pyramid', 'box', 'mekko
 export const CARD_MIN_WIDTH = 280;
 /** Dashboard cards whose layout measures its own width below the usual 280 px floor: down to 200 px in static output, down to 120 px in the live React layout, where a card narrower than 200 px draws what its content allows. */
 export const MEASURED_CARD_WIDTH = 200;
+/** Set by the React container layout: a card of a measured type draws below 200 px, down to what its content allows. */
+export const LIVE_CARD_FLOOR = Symbol('boardplot.liveCardFloor');
 export function measuredCardType(type: string): boolean {
   return type === 'line' || type === 'bar' || type === 'waterfall';
 }
@@ -2205,7 +2207,7 @@ export function sizeGate<D, O extends ChartOptions, M extends object, DV extends
   // the size `measure` verifies and reports, so a host that reads it keeps a size that draws.
   const gateWidth = definition.type === 'column' && !columnCannotFit(data, options, requested.width) ? Math.min(floor.width, NARROW_MIN_WIDTH)
     : narrowDashboard(options?.target, requested.width, definition.type) && measuredCardType(definition.type)
-      ? Math.min(floor.width, (options as { [INTERACTIVE_LAYOUT]?: boolean } | undefined)?.[INTERACTIVE_LAYOUT] ? NARROW_MIN_WIDTH : MEASURED_CARD_WIDTH) : floor.width;
+      ? Math.min(floor.width, (options as { [LIVE_CARD_FLOOR]?: boolean } | undefined)?.[LIVE_CARD_FLOOR] ? NARROW_MIN_WIDTH : MEASURED_CARD_WIDTH) : floor.width;
   const gatePolicy = tight ? { ...declared, minWidth: gateWidth, minHeight: floor.height } : declared;
   return { tight, gatePolicy };
 }
