@@ -13,6 +13,7 @@ import { LineChart } from '../src/react/charts/line';
 import { ColumnChart } from '../src/react/charts/column';
 import { BarChart } from '../src/react/charts/bar';
 import { DiagramChart } from '../src/react/charts/diagram';
+import { DotChart } from '../src/react/charts/dot';
 import { TableChart } from '../src/react/charts/table';
 import { DimSwitchChart } from '../src/react/charts/dimswitch';
 import { BarTableChart } from '../src/react/charts/bartable';
@@ -1390,4 +1391,29 @@ it('keeps creative, lookup, sankey and pvm keys in their exported documents', as
   expect(await optionsOf(exporter => <SankeyChart {...sankey.options as object} data={sankey.data as never} exporter={exporter} />)).toMatchObject({ nodeValue: false });
   const pvm = getFixtures('pvm').find(item => item.id === 'no-point-labels')!;
   expect(await optionsOf(exporter => <PvmChart {...pvm.options as object} data={pvm.data as never} exporter={exporter} />)).toMatchObject({ labels: { point: false } });
+});
+
+// A dot card of 200 px showed the size message in React; it now draws at the width it needs in a scroll box, while the CLI and measure keep the size error.
+it('scrolls a dot card of 200 px in React and keeps the size error in static output', () => {
+  const fixture = getFixtures('dot')[0]!;
+  const { size: _size, ...options } = fixture.options as Record<string, unknown>;
+  act(() => root.render(<DotChart data={fixture.data} {...options} target="dashboard" size={{ width: 200 }} />));
+  expect(host.querySelector('[data-bp-scroll] svg[data-bp-chart]')).not.toBeNull();
+  expect(host.querySelector('[data-bp-refused]')).toBeNull();
+  const request = resolveChartRequest({ type: 'dot', data: fixture.data, options: { ...options, target: 'dashboard', size: { width: 200 } } } as never);
+  expect((layoutResolvedRequest(request) as { refused?: boolean }).refused).toBe(true);
+});
+
+// The pinned strip is a second copy of the drawing; a screen reader must read the chart once, and the strip must show the labels left of the plot.
+it('pins the left strip of a scrolled dot card and hides it from assistive technology', async () => {
+  const fixture = getFixtures('dot')[0]!;
+  const { size: _size, ...options } = fixture.options as Record<string, unknown>;
+  await act(async () => root.render(<DotChart data={fixture.data} {...options} target="dashboard" size={{ width: 200 }} />));
+  await act(async () => { await import('../src/react/PinnedGutter'); });
+  const gutter = host.querySelector('[data-bp-gutter]');
+  expect(gutter?.getAttribute('aria-hidden')).toBe('true');
+  const texts = (root: Element | null) => [...(root?.querySelectorAll('text') ?? [])].map(node => node.textContent);
+  const chartTexts = texts(host.querySelector('[data-bp-scroll] > div svg[data-bp-chart]'));
+  expect(texts(gutter).length).toBeGreaterThan(0);
+  for (const text of texts(gutter)) expect(chartTexts).toContain(text);
 });
