@@ -8,6 +8,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Dashboard cards under 400 px use 12 px names and values, 11 px ticks and 12 px margins, and a line, bar or waterfall draws down to 200 px. To bring back the old look set `textSize: 13` on the chart or on `BoardplotTheme`, and set the theme `space` margin to 16 / 16 / 10 / 16 (bar, waterfall) or 13 / 13 / 8 / 13 (line, column).
 - Dashboard cards under 400 px of 20 more chart types use the narrow class (12 px names and values, 11 px ticks, 12 px margins). To bring back the old look set `textSize: 13` and the theme `space` margin to 16 / 16 / 10 / 16.
+- In React, a dashboard card of 160 to 199 px draws a line, bar or waterfall chart when its content fits, and a horizontal bar chart puts each name above its bar there. Static output keeps its 200 px floor.
 - A dashboard card that does not fit in its own text sizes draws in the other class, for every chart type except KPI, bullet, sparkline, creative, table, dimswitch, gantt, slope and grid. A card of 400 px or wider that its usual text sizes refuse draws in the narrow sizes (12 px names and values, 11 px ticks, 12 px margins) with the warning `narrow-sizes-used`, at any width. A card under 400 px that the narrow sizes refuse draws in the usual sizes. A diagram card that drew with `diagram-size-too-small` and unplaced labels can now draw in the narrow sizes without that warning. `measure()` follows render. To keep the size message for a card, set `belowMinimum: 'refuse'`.
 
 ### Line
