@@ -13,6 +13,7 @@ import { resolveTheme } from '../src/core/theme';
 import { canDraw, layoutResolvedRequest, measure, measureResolvedRequest, resolveChartRequest, type ChartMeasurement } from '../src/core/request';
 import { measure as publicMeasure } from '../src/index';
 import { INTERACTIVE_LAYOUT } from '../src/core/footer';
+import { LIVE_CARD_FLOOR } from '../src/core/sizing';
 import { callTool } from '../src/mcp/server';
 import type { Geometry } from '../src/core/types/scene';
 // @ts-expect-error The scorecard script has no declaration file.
@@ -193,7 +194,7 @@ describe('shared request measurement', () => {
         await new Promise<void>(resolve => setImmediate(resolve));
         const options = { ...fixture.options, size: { ...resolveSize(fixture.options?.size), width } };
         const request = resolveChartRequest({ type, data: fixture.data, options, annotations: fixture.annotations });
-        const liveOptions = { ...request.options, [INTERACTIVE_LAYOUT]: true };
+        const liveOptions = { ...request.options, [INTERACTIVE_LAYOUT]: true, [LIVE_CARD_FLOOR]: true };
         const result = measureResolvedRequest({ ...request, options: liveOptions });
         received.geometry = undefined;
         // Hover off: the hover hint of a capped note is React's own wording, and measure has no hover.
