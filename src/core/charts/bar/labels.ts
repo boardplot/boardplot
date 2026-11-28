@@ -26,7 +26,7 @@ import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
 import { emphasisWeight } from '../../theme';
-import { barHalves, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
+import { barHalves, COMPACT_NAME_GAP, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
 import { noteName } from '../../calendarData';
 import { onePartDrawn, printsValue } from '../band/stacks';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -362,14 +362,15 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         priority: PRIORITY.endpoint + bonus(cat.id),
         candidates: [
           {
-            slot: 'left',
+            slot: area.namesAbove ? 'above' : 'left',
             rect: {
               x: alignRow?.(area.categoryX, area.catBandW, cl.w, options.rowLabels?.align ?? 'left') ?? area.categoryX,
-              y: rowCenter - cl.h / 2,
+              y: area.namesAbove ? band.position(ci) - COMPACT_NAME_GAP - cl.h : rowCenter - cl.h / 2,
               w: cl.w,
               h: cl.h,
             },
             penalty: 0,
+            ...(area.namesAbove ? { overRules: true, needsBacking: true } : {}),
           },
         ],
       });

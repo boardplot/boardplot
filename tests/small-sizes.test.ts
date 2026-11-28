@@ -8,6 +8,7 @@ import '../src/core/geo/packs/dach';
 import { getChart } from '../src/core/registry';
 import { getFixtures, getRefusalExamples } from '../src/fixtures';
 import { canDraw, measure } from '../src/index';
+import { layoutContainerRequest } from '../src/react/containerLayout';
 import { layoutResolvedRequest, measureLayout, measureResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { typeClassCap } from '../src/core/theme';
 import { NARROW_FORM } from '../src/core/sizing';
@@ -1766,6 +1767,50 @@ it('draws a stacked area from the origin at 320 by 270 px in a dashboard card', 
   const fixture = getFixtures('line').find(f => f.id === 'stacked-area-from-origin')!;
   const card = { type: 'line', data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width: 320, height: 270 } } };
   expect((layoutResolvedRequest(resolveChartRequest(card as never)) as Geometry).refused).toBeFalsy();
+});
+
+// A dashboard card under 200 px showed "This chart needs more room" in React for a line, bar or waterfall whose content fits; the live layout draws it, and static output keeps its size error.
+it('draws a line, bar and waterfall under 200 px in the live layout and keeps the static size error', () => {
+  const periods = { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], series: [{ id: 'a', label: 'Sales', values: [60, 70, 80, 75, 90, 95] }] };
+  const steps = { items: [{ id: 's', label: 'Start', value: 100, type: 'total' }, { id: 'a', label: 'Price', value: 20 }, { id: 'b', label: 'Volume', value: -10 }, { id: 'e', label: 'End', type: 'total' }] };
+  for (const [type, data] of [['line', periods], ['bar', periods], ['waterfall', steps]] as const) for (const width of [160, 180, 199]) for (const fit of ['fill', 'content'] as const) {
+    const request = resolveChartRequest({ type, data, options: { target: 'dashboard', size: { width, height: 300 } } } as never);
+    expect((layoutContainerRequest(request, fit) as Geometry).refused, `${type} ${width} ${fit}`).toBeFalsy();
+    expect((layoutResolvedRequest(request) as Geometry).refused, `${type} ${width} static`).toBeTruthy();
+  }
+});
+
+// The name column took width from the bars, and moving names over the baseline must keep them visible.
+it('gives each bar a single name line above it on a live dashboard card below 200 px', () => {
+  const fixture = getFixtures('bar').find(f => f.id === 'long-category-names')!;
+  const at = (width: number) => layoutContainerRequest(resolveChartRequest({
+    type: 'bar', data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width, height: 420 } },
+  }), 'fill') as Geometry;
+  const narrow = at(199);
+  const wide = at(200);
+  const names = narrow.labels.filter(label => label.kind === 'category' && !label.hidden);
+  const bars = narrow.scene.filter(node => node.t === 'rect').filter(node => node.part === 'bar');
+  expect(names).toHaveLength(fixture.data.categories.length);
+  for (const name of names) {
+    const bar = bars.find(node => node.owner?.categoryId === name.owner.categoryId)!;
+    expect(name.lines).toHaveLength(1);
+    expect(name.rect.x).toBe(narrow.plot.x);
+    expect(name.rect.y + name.rect.h).toBeLessThan(bar.rect.y);
+  }
+  expect(narrow.plot.w).toBeGreaterThan(wide.plot.w);
+  expect(wide.labels.filter(label => label.kind === 'category').map(label => label.slot))
+    .toEqual(names.map(() => 'left'));
+});
+
+// A line has no measured width, so a 120 px card drew a 10 px plot 1,300 px tall, and a bar with a break drew with its names hidden: both refuse as before.
+it('refuses a live card under 200 px whose plot is under 60 px or whose bar names are hidden', () => {
+  const live = (type: string, id: string, width: number, fit: 'fill' | 'content') => {
+    const fixture = getFixtures(type).find(f => f.id === id)!;
+    return layoutContainerRequest(resolveChartRequest({ type, data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width, height: 300 } } } as never), fit) as Geometry;
+  };
+  expect(live('line', 'gap-bracket', 120, 'content').refused).toBeTruthy();
+  const bar = live('bar', 'axis-break', 199, 'fill');
+  expect(bar.refused || bar.labels.every(label => !(label.hidden && label.kind === 'category'))).toBeTruthy();
 });
 
 describe('the type class step at 720 px', () => {

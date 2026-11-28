@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { getChartDefinition, listCharts, measure, resolveChartRequest } from '../src/index.ts';
+import { getChartDefinition, layoutResolvedRequest, listCharts, measure, resolveChartRequest } from '../src/index.ts';
 import { getFixtures, getRefusalExamples } from '../src/fixtures/index.ts';
 import '../src/core/geo/packs/all.ts';
 // Keep the check on the engine's constants without adding public package exports.
-import { PLOT_FLOOR_PX, WIDTH_SCALED_TYPES, autoPlotShare } from '../src/core/sizing.ts';
+import { LIVE_CARD_FLOOR, PLOT_FLOOR_PX, WIDTH_SCALED_TYPES, autoPlotShare } from '../src/core/sizing.ts';
 import { defaultMeasurer, estimateTextWidthForFace, graphemes, WIDTH_SAFETY } from '../src/core/text.ts';
 import { resolveFace } from '../src/core/fontMetrics/index.ts';
 import { rectLineDistance, segmentHitsRect, rectContains } from '../src/core/geometry.ts';
@@ -35,6 +35,8 @@ import { censusCase, EXCEPTIONS_FILE, failureLine, unexcepted } from './number-c
 const WIDTHS = [960, 720, 480, 400, 320];
 const CARD_WIDTHS = [480, 400, 320];
 const NARROW_CARD_WIDTHS = [280, 240, 200];
+// The live React layout draws a line, bar and waterfall card below 200 px.
+const LIVE_CARD_WIDTHS = [199, 180, 160];
 const THEMES = ['authored', 'notation'];
 // The number census reads the authored-theme renders in English and one more render per width in German
 // marks (',' and '.'); the scorecard's own German pass keeps English marks, so it reads no German figure.
@@ -836,7 +838,10 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
         ...(theme === 'authored' ? {} : { theme }), ...(locale ? { locale: { language: locale } } : {}) };
       try {
         const started = performance.now();
-        const measured = measure(request);
+        // The live layout is what React draws: it has no static size error below 200 px.
+        const resolved = setting === 'fixed=live-card' ? resolveChartRequest(request) : undefined;
+        const live = resolved ? layoutResolvedRequest({ ...resolved, options: { ...resolved.options, [LIVE_CARD_FLOOR]: true } }) : undefined;
+        const measured = live ? { geometry: live.refused ? undefined : live, refused: live.refused ? live : undefined, warnings: live.warnings } : measure(request);
         findings.push(...auditRepairs(item, request, measured));
         const geometry = measured.geometry;
         if (!geometry) {
@@ -881,6 +886,7 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
     run(type, fixture, fixture.options ?? {}, theme, 'fixed=400x300', [400], 300);
     // Line, bar and waterfall draw down to 200 px in a dashboard card.
     if (['line', 'bar', 'waterfall'].includes(type)) run(type, fixture, fixture.options ?? {}, theme, 'fixed=narrow-card', NARROW_CARD_WIDTHS, 300);
+    if (['line', 'bar', 'waterfall'].includes(type)) run(type, fixture, fixture.options ?? {}, theme, 'fixed=live-card', LIVE_CARD_WIDTHS, 300);
   }
   // Problem settings whose engine patch the scorecard applies (R4): one width unless an entry names its own, as the patch does not depend on it.
   for (const entry of REPAIRS) {
@@ -908,7 +914,7 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
 // Keep a fixture's adjacent widths together for S2. Stable ownership also detects
 // a removed fixture or setting when checking only one CI shard.
 export function outcomeShard(item, shards) {
-  const group = item.setting === 'default' || item.setting === 'fixed=400x300' || item.setting === 'fixed=narrow-card' ? 'fixture' : item.setting.split(':')[0];
+  const group = item.setting === 'default' || item.setting === 'fixed=400x300' || item.setting === 'fixed=narrow-card' || item.setting === 'fixed=live-card' ? 'fixture' : item.setting.split(':')[0];
   return createHash('sha256').update(`${item.fixture}/${group}`).digest().readUInt32BE(0) % shards;
 }
 
@@ -955,7 +961,7 @@ const caseKey = (item) => JSON.stringify([item.rule, item.fixture, item.width, i
 export function classify(result, known) {
   const keys = new Set();
   for (const item of known) {
-    if (RULES[item.rule] !== 3 || !item.fixture || !(WIDTHS.includes(item.width) || NARROW_CARD_WIDTHS.includes(item.width)) || !THEMES.includes(item.theme) || !item.setting || !item.unit || !item.reason) throw new Error('Malformed known severity-3 case');
+    if (RULES[item.rule] !== 3 || !item.fixture || !(WIDTHS.includes(item.width) || NARROW_CARD_WIDTHS.includes(item.width) || LIVE_CARD_WIDTHS.includes(item.width)) || !THEMES.includes(item.theme) || !item.setting || !item.unit || !item.reason) throw new Error('Malformed known severity-3 case');
     if (keys.has(caseKey(item))) throw new Error(`Duplicate known case: ${caseKey(item)}`);
     keys.add(caseKey(item));
   }

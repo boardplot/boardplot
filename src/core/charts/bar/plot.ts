@@ -37,7 +37,7 @@ import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, I
 import { partialNamedOnValues, textFor } from './domain';
 import { labelOn } from '../labelOn';
 import type { BarRowFeatures } from './rows';
-import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, CUT_NOTES, fixedBarRow, LABEL_GAP, LEFT_ROOM, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
+import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { referenceLabelText, SHARE_ROW_SWATCH } from './labels';
@@ -323,13 +323,15 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const labelFont = compactRows ? compactValueLabelFont(normalLabelFont, theme.type.footnote, options.target, textScaleOf(options)) : normalLabelFont;
   const strongFont: FontSpec = { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) };
   const { maxPosW, maxNegW } = outsideLabelWidths(domain, labelFont, strongFont);
-  // A target line from the shared pass seats its label above the plot as a local line does.
   const noNameColumn = (options as { [NO_NAME_COLUMN]?: boolean })[NO_NAME_COLUMN] === true;
   const nameColumn = !noNameColumn && labelOn(options, 'category');
+  const namesAbove = nameColumn && features.intervals !== undefined && isNarrowLiveBar(options, size.width, theme) &&
+    !frame.legend?.items.length && domain.passAnns.length === 0 && cats.every(cat => cat.group === undefined);
   const nameTrack = options.columnOverrides !== undefined && features.nameTrack
     ? features.nameTrack(options, nameColumn, plot0.w, warnings) : (options as { [NAME_TRACK]?: number })[NAME_TRACK];
-  const capW = nameTrack ?? Math.max(24, plot0.w * 0.28);
+  const capW = nameTrack ?? (namesAbove ? plot0.w : Math.max(24, plot0.w * 0.28));
   const categoryTitle = planCategoryTitle(options, tickFont, measure, plot0.w, warnings);
+  // A target line from the shared pass seats its label above the plot as a local line does.
   const annPad = (domain.localAnns.length > 0 || domain.passAnns.some(valueLineHasTargetExtras) ? 26 : 8)
     + (categoryTitle?.bandHeight ?? 0);
   // The title of a drawn value axis sits in its tick row, or under it (barPlotArea).
@@ -343,11 +345,12 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const lineH = tickFont.size * 1.2;
   // A fixed bar row sizes the names to its pitch, not to the canvas.
   const gapAfter = cats.map((cat, i) => categoryGapAfter(cat, cats[i + 1]));
+  const steps = bandSteps(cats.length, gapAfter);
   const stepEst = theme.space.barRow?.pitch ?? availH / cats.length;
   // The step the sizing keeps per row: the authored gaps take steps of their own, so an extra name line must fit what is left to a row.
-  const rowStep = theme.space.barRow?.pitch ?? availH / bandSteps(cats.length, gapAfter);
+  const rowStep = theme.space.barRow?.pitch ?? availH / steps;
   // As many name lines as the row step holds, up to CAT_MAX_LINES, so a long name wraps before it is cut.
-  const catMaxLines = Math.max(1, Math.min(CAT_MAX_LINES, Math.floor((stepEst - 4) / lineH)));
+  const catMaxLines = namesAbove ? 1 : Math.max(1, Math.min(CAT_MAX_LINES, Math.floor((stepEst - 4) / lineH)));
   const authored = authoredFootnoteCount(options);
   // A 100% bar that misses a part says so on its name where the note naming it does not print: its shares are of the known parts.
   const incompleteWord = options.strings!.incomplete!;
@@ -355,11 +358,13 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   // A running period no key names says "to date" on its name, as on a column chart's axis.
   const toDate = partialAxisWords(options.strings, options, frame.legend?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamedOnValues(domain));
   const named = (rows: typeof cats) => rows.map((cat) => {
-    if (partialName && domain.incompleteRows.has(cat.id) && variant === 'stacked100' && cat.total100 === undefined) return { ...cat, label: `${cat.label} ${incompleteWord}`, suffix: incompleteWord };
-    return toDate !== undefined && domain.running.has(cat.id) && !saysToDate(cat.label ?? cat.id, toDate) ? { ...cat, label: `${cat.label ?? cat.id} ${toDate}`, suffix: toDate } : cat;
+    const label = namesAbove ? cat.label.replace(/\s*\r?\n\s*/g, ' ') : cat.label;
+    if (partialName && domain.incompleteRows.has(cat.id) && variant === 'stacked100' && cat.total100 === undefined) return { ...cat, label: `${label} ${incompleteWord}`, suffix: incompleteWord };
+    if (toDate !== undefined && domain.running.has(cat.id) && !saysToDate(label ?? cat.id, toDate)) return { ...cat, label: `${label ?? cat.id} ${toDate}`, suffix: toDate };
+    return label === cat.label ? cat : { ...cat, label };
   });
   const band0 = (rows: typeof cats, refs: { count: number; warnings: LintWarning[] }) => rowLabelBand(named(rows), tickFont, capW, catMaxLines, lineH, measure, {
-    wider: nameTrack ?? gutterBudget(24, plot0.w), tightLines: Math.floor((rowStep - 4) / lineH),
+    wider: nameTrack ?? (namesAbove ? undefined : gutterBudget(24, plot0.w)), tightLines: namesAbove ? 1 : Math.floor((rowStep - 4) / lineH),
     target: options.target, textScale: textScaleOf(options), typeRole: 'axis',
     shrink: stepDownFont(theme, tickFont, 'axis', options.target, textScaleOf(options)),
     footnoteRefs: refs,
@@ -383,10 +388,11 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   // else it keeps its ellipsis and the full name stays in the notes list.
   const marked = disclosuresShown(options);
   const cutNotes = cut.map((i, k) => disclosureNote(`${marked ? `${authored + k + 1}) ` : ''}${cats[i]!.label ?? cats[i]!.id}.`));
-  if (cut.length > 0 && !marked) warnings.push(categoryCutLint(cut.map((i) => cats[i]!.label ?? cats[i]!.id), true, 'in the row-name column'));
-  if (cut.length > 0 && marked) {
-    ({ labels: catLines, width: catBandW } = band0(cats.map((cat, i) => (cut.includes(i) ? { ...cat, footnote: authored + cut.indexOf(i) + 1 } : cat)), { count: authored + cut.length, warnings: [] }));
-    warnings.push(categoryCutLint(cut.map((i) => cats[i]!.label ?? cats[i]!.id), true, 'in the row-name column'));
+  if (cut.length > 0) {
+    if (marked) {
+      ({ labels: catLines, width: catBandW } = band0(cats.map((cat, i) => (cut.includes(i) ? { ...cat, footnote: authored + cut.indexOf(i) + 1 } : cat)), { count: authored + cut.length, warnings: [] }));
+    }
+    warnings.push(categoryCutLint(cut.map((i) => cats[i]!.label ?? cats[i]!.id), true, namesAbove ? 'above the bars' : 'in the row-name column'));
   }
   if (nameTrack !== undefined) catBandW = nameTrack;
   // A horizontal segment has no seat for its value outside it (band/labels.ts),
@@ -403,22 +409,26 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const heights = catLines.map((label) => label.h);
   const fixedRow = theme.space.barRow && options.bandFraction !== undefined && features.fixedRow
     ? features.fixedRow(theme.space.barRow.pitch, heights, segmentFloor, options.bandFraction) : fixedBarRow(theme, heights, segmentFloor);
-  const fixedRowsH = fixedRow ? fixedRow.step * bandSteps(cats.length, gapAfter) : undefined;
+  const nameBlock = namesAbove ? Math.max(0, maxOf(heights)) : 0;
+  const nameSpace = namesAbove ? nameBlock + COMPACT_NAME_GAP + LIVE_NAME_ROW_GAP : 0;
+  const fixedRowsH = fixedRow ? (fixedRow.step + nameSpace) * steps : undefined;
   const inset = cagrInset(domain) && domain.passAnns.some((a) => a.kind === 'cagr');
-  const nameGap = noNameColumn ? 0 : CAT_BAND_GAP;
+  const nameWidth = namesAbove ? 0 : catBandW;
+  const nameGap = noNameColumn || namesAbove ? 0 : CAT_BAND_GAP;
   const leftRoom = (options as { [LEFT_ROOM]?: number })[LEFT_ROOM] ?? 0;
-  const plotW = plot0.w - catBandW - nameGap - leftRoom - ((options as { [RIGHT_ROOM]?: number })[RIGHT_ROOM] ?? (domain.passAnns.some((a) => a.kind === 'cagr') ? (inset ? CAGR_INSET_ROOM : CAGR_ROOM) : 0));
+  const plotW = plot0.w - nameWidth - nameGap - leftRoom - ((options as { [RIGHT_ROOM]?: number })[RIGHT_ROOM] ?? (domain.passAnns.some((a) => a.kind === 'cagr') ? (inset ? CAGR_INSET_ROOM : CAGR_ROOM) : 0));
   const rawBandPad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
   const bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, Math.floor(availH - 10))) : 0;
   const plot: Rect = {
-    x: plot0.x + catBandW + nameGap + leftRoom,
+    x: plot0.x + nameWidth + nameGap + leftRoom,
     y: plot0.y + annPad + bandPad,
     w: Math.max(10, plotW),
     // Fixed rows never stretch; a shorter canvas (a grid panel) packs them.
     h: fixedRowsH === undefined ? availH - bandPad : Math.min(availH - bandPad, fixedRowsH),
   };
   const bandFraction = options.bandFraction ?? fixedRow?.fraction ?? 0.7;
-  const band = bandScale(cats.length, [plot.y, plot.y + plot.h], {
+  const band = namesAbove ? compactBand(cats.length, plot, nameBlock, (fixedRow?.step ?? plot.h / steps) * bandFraction, LIVE_NAME_ROW_GAP, gapAfter, true)
+    : bandScale(cats.length, [plot.y, plot.y + plot.h], {
     paddingInner: 1 - bandFraction, paddingOuter: (1 - bandFraction) / 2, gapAfter,
   });
   const groups = nameColumn && cats.some(cat => cat.group !== undefined)
@@ -557,12 +567,12 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     // Grouped value labels print in the emphasis weight, so a value inside a
     // bar end reads at a glance.
     pointFont: { ...(compact ? compactLabelFont : labelFont), ...(variant === 'grouped' && dataSeries.length > 1 ? { weight: emphasisWeight(theme) } : {}) }, compact, thinBars,
-    availH, minWidth: size.width - plotW + 10, capW, catLines, cutNotes, catBandW, categoryX, plot, axisTitle, activeBreak, stepTicks, x: scale, x0: scale(0), band, negativeLabelsAcross,
+    availH, minWidth: size.width - plotW + 10, capW, catLines, cutNotes, namesAbove, catBandW, categoryX, plot, axisTitle, activeBreak, stepTicks, x: scale, x0: scale(0), band, negativeLabelsAcross,
     ...(groups ? { groupLabels: groups.labels } : {}),
     ...(categoryTitle ? { categoryTitle: categoryTitle.request(plot0.x, plot0.y, 'start', groups?.width) } : {}),
     ...(axisTitle ? { axisTitleAt: { x: titleEnd ?? plot.x + plot.w, y: plot.y + plot.h + 6 + (titleRow ? tickRowH + 2 : 0) } } : {}),
     ...(fixedRowsH === undefined ? {} : { fixedRowsH }),
-    segmentStep: Math.ceil(Math.max(segmentBar, groupedH) / bandFraction),
-    segmentMinStep: Math.ceil(Math.max(segmentFloor, groupedH) / bandFraction),
+    segmentStep: Math.ceil(nameSpace + Math.max(segmentBar, groupedH) / bandFraction),
+    segmentMinStep: namesAbove ? Math.ceil(nameSpace + Math.max(COMPACT_MIN_BAR, segmentFloor)) : Math.ceil(Math.max(segmentFloor, groupedH) / bandFraction),
   };
 }

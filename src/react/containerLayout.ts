@@ -2,7 +2,7 @@ import { INTERACTIVE_LAYOUT, LIVE_NOTE_SHOW, STORY_NAVIGATION } from '../core/fo
 import { shownNoteKinds } from '../core/notes';
 import { linkStaticFooter } from '../core/staticFooter';
 import { getChart } from '../core/registry';
-import { chartSizing, hostlessHeight } from '../core/sizing';
+import { chartSizing, hostlessHeight, LIVE_CARD_FLOOR, MEASURED_CARD_WIDTH } from '../core/sizing';
 import { layoutResolvedRequest, measureLayout, type ResolvedChartRequest } from '../core/request';
 import type { LayoutResult } from '../core/types/scene';
 
@@ -29,20 +29,42 @@ function withOpenHeight(request: ResolvedChartRequest): ResolvedChartRequest {
  * the static image prints, in full. The chart's height is its content, so no line budget
  * protects a frame, and a reader of the live chart sees what a reader of its image sees
  * (ChartFooter draws these lines as HTML). It keeps the box width, as the CLI keeps the width
- * it is asked for: at the same width both surfaces draw the same plot at the same height.
+ * it is asked for: at the same width both surfaces draw the same plot at the same height. The one
+ * exception is a dashboard line, bar or waterfall card of 160 to 199 px: the live layout draws it
+ * when it stays readable, and the CLI and `measure` refuse it with the 200 px floor.
  */
 export function layoutContainerRequest(request: ResolvedChartRequest, fit?: ContainerFit) {
   // React draws the Back and Next row of a story; static output does not (core/story).
   if ((request.options as { story?: unknown }).story) request = { ...request, options: { ...request.options, [STORY_NAVIGATION]: true } as typeof request.options };
-  if (fit === 'content') {
-    linkStaticFooter();
-    const open = withOpenHeight(request);
-    return measuredRefusal(open, layoutResolvedRequest(open), fit);
-  }
+  const content = fit === 'content';
+  if (content) linkStaticFooter();
   // The note kinds the React footer prints reach the frame through a composing chart too (LIVE_NOTE_SHOW).
   const show = shownNoteKinds(request.options as Parameters<typeof shownNoteKinds>[0]);
-  request = { ...request, options: { ...request.options, [INTERACTIVE_LAYOUT]: true, ...(show ? { [LIVE_NOTE_SHOW]: show } : {}) } as typeof request.options };
-  return measuredRefusal(request, layoutResolvedRequest(request));
+  const base = content ? request : { ...request, options: { ...request.options, [INTERACTIVE_LAYOUT]: true, ...(show ? { [LIVE_NOTE_SHOW]: show } : {}) } as typeof request.options };
+  const run = (live: boolean | 'left') => {
+    const options = { ...base.options, ...(live ? { [LIVE_CARD_FLOOR]: live } : {}) } as typeof request.options;
+    const next = { ...base, options };
+    const asked = content ? withOpenHeight(next) : next;
+    return { asked, drawn: layoutResolvedRequest(asked) };
+  };
+  const done = ({ asked, drawn }: ReturnType<typeof run>) => measuredRefusal(asked, drawn, fit);
+  // The lowered floor matters only under 200 px; from there up the layout is the static one.
+  if (request.size.width >= MEASURED_CARD_WIDTH) return done(run(false));
+  // Under 200 px a card draws only when it stays readable: a bar tries its names above the bars, then
+  // its usual form with the names left, and a card that is poor or refused in both refuses as in static output.
+  for (const live of [true, 'left'] as const) {
+    const tried = run(live);
+    if (!tried.drawn.refused && !poorLiveCard(tried.drawn)) return done(tried);
+  }
+  return done(run(false));
+}
+
+/** A card under 200 px is poor when its plot is under 60 px wide or high, or a bar hides a category name. */
+const MIN_LIVE_PLOT = 60;
+function poorLiveCard(result: LayoutResult): boolean {
+  if (result.refused) return false;
+  return result.plot.w < MIN_LIVE_PLOT || result.plot.h < MIN_LIVE_PLOT
+    || (result.type === 'bar' && result.labels.some((label) => label.hidden && label.id.startsWith('category:')));
 }
 
 /** Fixed frames keep their verified compact floor; open heights use the full-form measurement. */
