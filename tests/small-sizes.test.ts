@@ -1813,6 +1813,22 @@ it('refuses a live card under 200 px whose plot is under 60 px or whose bar name
   expect(bar.refused || bar.labels.every(label => !(label.hidden && label.kind === 'category'))).toBeTruthy();
 });
 
+// A slope laid its 720 px reference out in the narrow class, so a 399 px card was taller than the 400 px card; a grid card that main refuses at 400 by 300 px now draws in the narrow class.
+it('takes the narrow class for a slope and a grid, with the slope no taller than at 400 px', () => {
+  const height = (id: string, width: number) => {
+    const fixture = getFixtures('slope').find(f => f.id === id)!;
+    return (layoutResolvedRequest(resolveChartRequest({ type: 'slope', data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width } } } as never)) as Geometry).size.height;
+  };
+  expect(height('market-share-shift', 399)).toBeLessThanOrEqual(height('market-share-shift', 400));
+  const grid = getFixtures('grid').find(f => f.id === 'metric-ladder')!;
+  const card = { type: 'grid', data: grid.data, options: { ...grid.options, target: 'dashboard', size: { width: 400, height: 300 } } };
+  expect((layoutResolvedRequest(resolveChartRequest(card as never)) as Geometry).refused).toBeFalsy();
+  // A KPI panel in a narrow grid keeps its own 27 px figure; the narrow theme must not reach it.
+  const kpis = getFixtures('grid').find(f => f.id === 'kpi-row-status')!;
+  const drawn = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: kpis.data, options: { ...kpis.options, target: 'dashboard', size: { width: 320 } } } as never)) as Geometry;
+  expect(Math.max(...drawn.scene.flatMap(node => node.t === 'text' ? [node.font.size] : []))).toBe(27);
+});
+
 describe('the type class step at 720 px', () => {
   const status = (width: number) => ({
     type: 'status', theme: 'notation',

@@ -2,7 +2,7 @@ import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMe
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
 import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
-import { DEFAULT_TARGET, narrowDashboard, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
+import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { localeStrings, singleStops } from './strings';
 import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout } from './types/scene';
@@ -1467,6 +1467,8 @@ export function sameContent(a: unknown, b: unknown, depth = 0): boolean {
 export function cardReferenceHeight<D, O extends ChartOptions>(data: D, options: O, wider: O,
   draw: (options: O) => LayoutResult, capture?: () => () => void,
 ): number | undefined {
+  // A narrow card's wider reference is drawn in the theme the author gave, not in the card theme.
+  wider = { ...wider, theme: ownTheme(options) };
   const memo = (options as O & { [CARD_HEIGHT_MEMO]?: CardHeightMemo })[CARD_HEIGHT_MEMO];
   if (!memo?.active) {
     const result = draw(wider);
@@ -2237,10 +2239,10 @@ function fitSize<D, O extends ChartOptions, M extends object, DV extends object>
 ): LayoutResult<M, DV> {
   const requested = resolveSize(options?.size, options?.target);
   const nested = panelTypeClass(options) !== undefined;
-  if (options?.target === 'dashboard' && (nested ? typeClassCap() === 'XS' : narrowDashboard(options.target, requested.width, definition.type))) {
+  if (options?.target === 'dashboard' && (nested ? typeClassCap() === 'XS' && narrowType(definition.type) : narrowDashboard(options.target, requested.width, definition.type))) {
     const ref = options.theme;
     const theme = dashboardCardTheme(resolveTargetTheme(ref, 'dashboard'));
-    const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme } };
+    const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme }, [CARD_OWN_THEME]: ref };
     return withTypeClassCap('XS', () => fitCanvas(definition, data, card, compactFallback, requested));
   }
   return typeClassCap() === 'XS'
@@ -2328,13 +2330,17 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   } else if (definition.type === 'slope' && !geometry.refused) {
     let referenceHeight = geometry.plot.h;
     if (geometry.size.width !== 720 || geometry.size.height !== 405) {
-      const referenceOptions = { ...layoutOptions, size: { width: 720, height: 405 } } as O;
-      const measured = definition.referencePlotHeight?.(data, withoutCallState(referenceOptions));
-      if (measured !== undefined) referenceHeight = measured;
-      else {
-        const reference = layout(referenceOptions);
-        if (!reference.refused) referenceHeight = reference.plot.h;
-      }
+      // The 720 px reference is the wide card: its own class and the theme the author gave, not the narrow card's.
+      const referenceOptions = { ...layoutOptions, theme: ownTheme(layoutOptions ?? {}), size: { width: 720, height: 405 } } as O;
+      // Only the narrow cap is lifted: a card that stepped down to the S class keeps it.
+      withTypeClassCap(typeClassCap() === 'XS' ? undefined : typeClassCap(), () => {
+        const measured = definition.referencePlotHeight?.(data, withoutCallState(referenceOptions));
+        if (measured !== undefined) referenceHeight = measured;
+        else {
+          const reference = layout(referenceOptions);
+          if (!reference.refused) referenceHeight = reference.plot.h;
+        }
+      });
     }
     const naturalHeight = slopeContentHeight(geometry, referenceHeight);
     // An unpinned slope is drawn at its content height; a pinned one reports it.

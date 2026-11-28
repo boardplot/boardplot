@@ -69,7 +69,7 @@ import {
   WIDE_CANVAS_MIN_WIDTH,
 } from '../../theme';
 import { GRID_MAX_TRACKS } from './limits';
-import { DEFAULT_TARGET, floorTextScale, TARGET_SIZE, type TargetSizeOptions } from '../../target';
+import { DEFAULT_TARGET, floorTextScale, ownTheme, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { STACK_ROOM } from '../band/labels';
 import { KEEP_PANEL_LABEL_SELECTION } from '../band/crowdedRow';
 import { cellMeta, cellValue, type OwnerRef } from '../../types/cell';
@@ -1869,7 +1869,7 @@ function layoutAuthoredChild(
       // A status panel resolves its hatch strength in its own layout.
       ...hatchStrengthFor(panelOptions, parentOptions),
       ...inheritedScaleUnit(panelOptions, panel.data, parentOptions.unit),
-      theme: panelOptions.theme ?? parentOptions.theme,
+      theme: panelOptions.theme ?? ownTheme(parentOptions),
       target: parentOptions.target,
       size: { width: slot.w, height: slot.h },
       margin: { ...authoredMargin, ...margin, top: compactTiers ? Math.max(marginTop, captionHeight())
