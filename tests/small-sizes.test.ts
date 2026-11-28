@@ -1811,6 +1811,7 @@ it('refuses a live card under 200 px whose plot is under 60 px or whose bar name
   expect(live('line', 'gap-bracket', 120, 'content').refused).toBeTruthy();
   const bar = live('bar', 'axis-break', 199, 'fill');
   expect(bar.refused || bar.labels.every(label => !(label.hidden && label.kind === 'category'))).toBeTruthy();
+});
 
 // A slope laid its 720 px reference out in the narrow class, so a 399 px card was taller than the 400 px card; a grid card that main refuses at 400 by 300 px now draws in the narrow class.
 it('takes the narrow class for a slope and a grid, with the slope no taller than at 400 px', () => {
