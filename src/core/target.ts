@@ -32,7 +32,7 @@ type TypeColumn = Readonly<Record<TypeRoleName, number>>;
 export type TargetTypeClass = 'XS' | 'S' | 'M' | 'L';
 
 /** The chart types that keep their sizes under 400 px: KPI, bullet, sparkline and creative have their own, and table, dimswitch, gantt, slope and grid read the class in their own references and in React, which the next change gives them. */
-const NARROW_EXCLUDED = new Set(['kpi', 'bullet', 'sparkline', 'creative', 'table', 'dimswitch', 'gantt', 'slope', 'grid']);
+const NARROW_EXCLUDED = new Set(['kpi', 'bullet', 'sparkline', 'creative', 'table', 'dimswitch']);
 
 export type NarrowMode = 'on' | 'off';
 let narrowMode: NarrowMode | undefined;
@@ -42,6 +42,8 @@ export function withNarrow<T>(mode: NarrowMode | undefined, run: () => T): T {
   narrowMode = mode;
   try { return run(); } finally { narrowMode = outer; }
 }
+/** Whether a chart type takes the narrow dashboard class at all. */
+export const narrowType = (type: string): boolean => !NARROW_EXCLUDED.has(type);
 export const narrowModeKey = (): string => narrowMode ?? '';
 
 export function narrowDashboard(target: RenderTarget | undefined, width: number, type: string): boolean {

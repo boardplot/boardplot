@@ -2,7 +2,8 @@ import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMe
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
 import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
-import { DEFAULT_TARGET, narrowDashboard, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
+import type { ThemeRef } from './types/theme';
+import { DEFAULT_TARGET, narrowDashboard, narrowType, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { localeStrings, singleStops } from './strings';
 import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout } from './types/scene';
@@ -2231,16 +2232,19 @@ function measuredFrameRefusal(type: string, title: string, size: Size, sizing: R
   return refusal;
 }
 
+/** The theme an author gave a narrow dashboard card, kept next to the card theme it was replaced by. */
+const CARD_OWN_THEME = Symbol('boardplot.cardOwnTheme');
+
 /** Lay out one fixed size. Height searches never enter the search again. */
 function fitSize<D, O extends ChartOptions, M extends object, DV extends object>(
   definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean,
 ): LayoutResult<M, DV> {
   const requested = resolveSize(options?.size, options?.target);
   const nested = panelTypeClass(options) !== undefined;
-  if (options?.target === 'dashboard' && (nested ? typeClassCap() === 'XS' : narrowDashboard(options.target, requested.width, definition.type))) {
+  if (options?.target === 'dashboard' && (nested ? typeClassCap() === 'XS' && narrowType(definition.type) : narrowDashboard(options.target, requested.width, definition.type))) {
     const ref = options.theme;
     const theme = dashboardCardTheme(resolveTargetTheme(ref, 'dashboard'));
-    const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme } };
+    const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme }, [CARD_OWN_THEME]: ref };
     return withTypeClassCap('XS', () => fitCanvas(definition, data, card, compactFallback, requested));
   }
   return typeClassCap() === 'XS'
@@ -2328,13 +2332,17 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   } else if (definition.type === 'slope' && !geometry.refused) {
     let referenceHeight = geometry.plot.h;
     if (geometry.size.width !== 720 || geometry.size.height !== 405) {
-      const referenceOptions = { ...layoutOptions, size: { width: 720, height: 405 } } as O;
-      const measured = definition.referencePlotHeight?.(data, withoutCallState(referenceOptions));
-      if (measured !== undefined) referenceHeight = measured;
-      else {
-        const reference = layout(referenceOptions);
-        if (!reference.refused) referenceHeight = reference.plot.h;
-      }
+      // The 720 px reference is the wide card: its own class and the theme the author gave, not the narrow card's.
+      const own = layoutOptions as O & { [CARD_OWN_THEME]?: ThemeRef };
+      const referenceOptions = { ...layoutOptions, ...(CARD_OWN_THEME in own ? { theme: own[CARD_OWN_THEME] } : {}), size: { width: 720, height: 405 } } as O;
+      withTypeClassCap(undefined, () => {
+        const measured = definition.referencePlotHeight?.(data, withoutCallState(referenceOptions));
+        if (measured !== undefined) referenceHeight = measured;
+        else {
+          const reference = layout(referenceOptions);
+          if (!reference.refused) referenceHeight = reference.plot.h;
+        }
+      });
     }
     const naturalHeight = slopeContentHeight(geometry, referenceHeight);
     // An unpinned slope is drawn at its content height; a pinned one reports it.
