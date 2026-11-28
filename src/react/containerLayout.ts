@@ -48,19 +48,23 @@ export function layoutContainerRequest(request: ResolvedChartRequest, fit?: Cont
     return { asked, drawn: layoutResolvedRequest(asked) };
   };
   const done = ({ asked, drawn }: ReturnType<typeof run>) => measuredRefusal(asked, drawn, fit);
-  const first = run(true);
-  if (request.size.width >= MEASURED_CARD_WIDTH || !poorLiveCard(first.drawn)) return done(first);
-  // Under 200 px a card draws only when it stays readable: a bar tries its usual form with the names
-  // left, and a card that is still poor refuses as in static output.
-  const left = run('left');
-  return done(!left.drawn.refused && !poorLiveCard(left.drawn) ? left : run(false));
+  // The lowered floor matters only under 200 px; from there up the layout is the static one.
+  if (request.size.width >= MEASURED_CARD_WIDTH) return done(run(false));
+  // Under 200 px a card draws only when it stays readable: a bar tries its names above the bars, then
+  // its usual form with the names left, and a card that is poor or refused in both refuses as in static output.
+  for (const live of [true, 'left'] as const) {
+    const tried = run(live);
+    if (!tried.drawn.refused && !poorLiveCard(tried.drawn)) return done(tried);
+  }
+  return done(run(false));
 }
 
-/** A card under 200 px is poor when its plot is under 60 px or a bar hides a category name. */
+/** A card under 200 px is poor when its plot is under 60 px wide or high, or a bar hides a category name. */
 const MIN_LIVE_PLOT = 60;
 function poorLiveCard(result: LayoutResult): boolean {
   if (result.refused) return false;
-  return result.plot.w < MIN_LIVE_PLOT || (result.type === 'bar' && result.labels.some((label) => label.hidden && label.id.startsWith('category:')));
+  return result.plot.w < MIN_LIVE_PLOT || result.plot.h < MIN_LIVE_PLOT
+    || (result.type === 'bar' && result.labels.some((label) => label.hidden && label.id.startsWith('category:')));
 }
 
 /** Fixed frames keep their verified compact floor; open heights use the full-form measurement. */
