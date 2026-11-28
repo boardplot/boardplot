@@ -265,14 +265,17 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     // A cohort refused for width alone draws at the width it needs in a horizontal
     // scroll box, as TableChart scrolls a wide table. A pinned height stays pinned. A prepared
     // chart attaches without a client layout, so its refusal keeps the card.
-    const scrollable = (SCROLLS_WIDE.has(type) || (target === 'dashboard' && !measured.printing)) && attached === undefined && (typeof asked !== 'object' || (asked as { unit?: string }).unit === undefined);
+    const dashboard = (target ?? (provider as { target?: string } | undefined)?.target) === 'dashboard';
+    const scrollable = (SCROLLS_WIDE.has(type) || (dashboard && !measured.printing && typeof asked !== 'string' && (stableOptions as { belowMinimum?: string }).belowMinimum !== 'refuse')) && attached === undefined && (typeof asked !== 'object' || (asked as { unit?: string }).unit === undefined);
     // A compact cohort that left periods out for space scrolls too: the box can show every period, which a
     // static image cannot. The full-mode refusal at the same size names the width the whole table needs.
     const leftOut = scrollable && SCROLLS_WIDE.has(type) && first.geometry !== undefined && !first.geometry.refused && isFullGeometry(first.geometry) && stableOptions.mode !== 'compact'
       && ((first.geometry.derived as { periodsLeftOut?: number[] } | undefined)?.periodsLeftOut?.length ?? 0) > 0;
     const full = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...zoomed.options as typeof layoutOptions, size: asked, mode: 'full' }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
       { fit: resolvedFit, skipLayout: !leftOut, idle: noData, errorAsRefusal: true, linked, defer });
-    const refusedWide = (geometry: typeof first.geometry) => geometry?.refused && geometry.size.width + SIZE_TOLERANCE < geometry.sizing.minWidth ? geometry : undefined;
+    // Width alone: a card whose pinned height is also too short for the chart keeps its size message (a cohort has no such floor).
+    const refusedWide = (geometry: typeof first.geometry) => geometry?.refused && geometry.size.width + SIZE_TOLERANCE < geometry.sizing.minWidth
+      && (SCROLLS_WIDE.has(type) || !(container ? measured.pinnedHeight : typeof asked === 'object' && asked.height !== undefined) || geometry.size.height + SIZE_TOLERANCE >= ((geometry.sizing as { minHeight?: number }).minHeight ?? 0)) ? geometry : undefined;
     const short = scrollable ? refusedWide(first.geometry) ?? (leftOut ? refusedWide(full.geometry) : undefined) : undefined;
     // While a newer size lays out in the background, the scroll box keeps the size it was drawn at: `asked` is
     // already the new size, `first` still the old layout, and together they could drop a scroll that still draws.
@@ -286,7 +289,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       : printShort ? printBox(printShort, printShort)
       : short && { width: Math.ceil(short.sizing.minWidth), ...(typeof asked === 'object' && asked.height !== undefined ? { height: asked.height } : {}) };
     useEffect(() => { shownWide.current = wideSize; });
-    const wide = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...zoomed.options as typeof layoutOptions, size: wideSize || undefined }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
+    const wide = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...focused as typeof layoutOptions, size: wideSize || undefined }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
       { fit: printShort || measured.printFill ? 'fill' : resolvedFit, skipLayout: !wideSize, idle: noData, errorAsRefusal: true, linked, defer });
     // A story's step panel can raise the minimum at the larger box: print scales once more, from the minimum found there.
     const printShorter = printShort && wide.geometry?.refused && wide.geometry.warnings.some(isSizeDependentRefusal) ? wide.geometry : undefined;
@@ -295,7 +298,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       { fit: 'fill', skipLayout: !printShorter, idle: !printShorter, errorAsRefusal: true, linked, defer });
     const draws = (layout: typeof wide) => layout.geometry !== undefined && !layout.geometry.refused && isFullGeometry(layout.geometry) && chartRefusals(layout.geometry.warnings).length === 0;
     // A dashboard chart with axes scrolls too (a report or slide keeps its size message): it draws at the width it needs, with what lies left of its plot pinned (PinnedGutter).
-    const axisBox = target === 'dashboard' && !measured.printing && wide.geometry !== undefined && !wide.geometry.refused && ((wide.geometry as { axes?: unknown[] }).axes?.length ?? 0) > 0;
+    const axisBox = dashboard && !measured.printing && wide.geometry !== undefined && !wide.geometry.refused && ((wide.geometry as { axes?: unknown[] }).axes?.length ?? 0) > 0;
     const scrolls = (draws(wide) && (SCROLLS_WIDE.has(type) || axisBox || printShort !== undefined)) || (printShorter !== undefined && draws(wider));
     const resolved = printShorter && draws(wider) ? wider : scrolls ? wide : first;
     const fitted = scrolls && measured.printing;
@@ -373,7 +376,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
         resize?.disconnect();
       };
       // A wider drawing in the same box changes the scroll width without a resize of the box.
-    }, [live, scrolls ? resolved.geometry?.size.width : undefined]);
+    }, [live, scrolls ? resolved.geometry?.size.width : undefined, scrollLabel.current]);
     // Footer rule: the notes under the chart are HTML.
     const footer = geometry && !geometry.refused && geometry.frame?.noteList?.length ? geometry : undefined;
     const notes = useMemo(() => (footer ? chartNotes(footer) : []), [footer]);
@@ -445,8 +448,10 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       </div>
     );
     const plotRect = (drawn as { plot?: { x: number; y: number; w: number; h: number } }).plot;
-    const gutter = axisBox && !fitted && !drawn.story && plotRect !== undefined;
-    return frame(scrollBox ? <div ref={setScroller} data-bp-scroll="" className="bp-scroll" style={{ overflowX: fitted ? 'visible' : 'auto', maxWidth: '100%' }}>
+    // Not for a cohort (it scrolled without one before), a transparent chart (the strip would be see-through), or a strip that would fill the box.
+    const gutter = axisBox && !SCROLLS_WIDE.has(type) && measured.client && background !== 'transparent' && !fitted && !drawn.story && plotRect !== undefined && plotRect.x * 4 <= (first.geometry?.size.width ?? 0) * 3;
+    return frame(scrollBox ? <div ref={setScroller} data-bp-scroll="" className="bp-scroll" style={{ overflowX: fitted ? 'visible' : 'auto', maxWidth: '100%', ...axisBox && !container && typeof asked === 'object' && { width: asked.width } }}>
+      {gutter && <style nonce={styleNonce}>{'[data-bp-scroll] [data-bp-hover]{touch-action:pan-x pan-y pinch-zoom!important}'}</style>}
       {gutter && <Suspense fallback={null}><PinnedGutter geometry={footer ? footless! : drawn} plot={plotRect} theme={theme} /></Suspense>}
       {chart}
     </div> : chart);
