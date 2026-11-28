@@ -5,7 +5,7 @@ import type { RenderGeometry } from './prepared';
 import { SceneRenderer } from './SceneRenderer';
 
 /** Room above and below the plot for a tick label that reaches past its edge. */
-const REACH = 14;
+const REACH = 8;
 
 /**
  * A drawing that scrolls sideways keeps what lies left of its plot in view: the value-axis labels of a
