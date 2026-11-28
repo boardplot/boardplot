@@ -25,6 +25,7 @@ import { chartReading } from '../src/core/reading.ts';
 import { parseJsonPointer, readJsonPointer } from '../src/core/diagnostics/jsonPatch.ts';
 import { createOccupiedIndex } from '../src/core/label/occupied.ts';
 import { renderSvg } from '../src/core/svg/renderSvg.ts';
+import { INTERACTIVE_LAYOUT } from '../src/core/footer.ts';
 import { textRole, numericVariant } from '../src/core/textRole.ts';
 import { parseColor } from '../src/core/color.ts';
 import { variants } from './explorer/variants.mjs';
@@ -35,6 +36,8 @@ import { censusCase, EXCEPTIONS_FILE, failureLine, unexcepted } from './number-c
 const WIDTHS = [960, 720, 480, 400, 320];
 const CARD_WIDTHS = [480, 400, 320];
 const NARROW_CARD_WIDTHS = [280, 240, 200];
+// The live React layout draws a line, bar and waterfall card below 200 px.
+const LIVE_CARD_WIDTHS = [199, 180, 160];
 const THEMES = ['authored', 'notation'];
 // The number census reads the authored-theme renders in English and one more render per width in German
 // marks (',' and '.'); the scorecard's own German pass keeps English marks, so it reads no German figure.
@@ -830,7 +833,7 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
       const previous = wider;
       wider = undefined;
       const item = { fixture: `${type}/${fixture.id}`, width, theme, setting, height, unit: unitFor(type, fixture, options) };
-      const request = { type, data: clone(fixture.data), options: { ...clone(options), ...(height === 'auto' ? {} : { target: 'dashboard' }),
+      const request = { type, data: clone(fixture.data), options: { ...clone(options), ...(height === 'auto' ? {} : { target: 'dashboard' }), ...(setting === 'fixed=live-card' ? { [INTERACTIVE_LAYOUT]: true } : {}),
         size: { width, ...(height === 'auto' ? {} : { height }) } },
         annotations: clone(annotations ?? fixture.annotations ?? options.annotations ?? []),
         ...(theme === 'authored' ? {} : { theme }), ...(locale ? { locale: { language: locale } } : {}) };
@@ -881,6 +884,7 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
     run(type, fixture, fixture.options ?? {}, theme, 'fixed=400x300', [400], 300);
     // Line, bar and waterfall draw down to 200 px in a dashboard card.
     if (['line', 'bar', 'waterfall'].includes(type)) run(type, fixture, fixture.options ?? {}, theme, 'fixed=narrow-card', NARROW_CARD_WIDTHS, 300);
+    if (['line', 'bar', 'waterfall'].includes(type)) run(type, fixture, fixture.options ?? {}, theme, 'fixed=live-card', LIVE_CARD_WIDTHS, 300);
   }
   // Problem settings whose engine patch the scorecard applies (R4): one width unless an entry names its own, as the patch does not depend on it.
   for (const entry of REPAIRS) {
