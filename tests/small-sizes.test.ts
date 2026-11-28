@@ -1823,6 +1823,10 @@ it('takes the narrow class for a slope and a grid, with the slope no taller than
   const grid = getFixtures('grid').find(f => f.id === 'metric-ladder')!;
   const card = { type: 'grid', data: grid.data, options: { ...grid.options, target: 'dashboard', size: { width: 400, height: 300 } } };
   expect((layoutResolvedRequest(resolveChartRequest(card as never)) as Geometry).refused).toBeFalsy();
+  // A KPI panel in a narrow grid keeps its own 27 px figure; the narrow theme must not reach it.
+  const kpis = getFixtures('grid').find(f => f.id === 'kpi-row-status')!;
+  const drawn = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: kpis.data, options: { ...kpis.options, target: 'dashboard', size: { width: 320 } } } as never)) as Geometry;
+  expect(Math.max(...drawn.scene.flatMap(node => node.t === 'text' ? [node.font.size] : []))).toBe(27);
 });
 
 describe('the type class step at 720 px', () => {

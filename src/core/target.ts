@@ -42,6 +42,11 @@ export function withNarrow<T>(mode: NarrowMode | undefined, run: () => T): T {
   narrowMode = mode;
   try { return run(); } finally { narrowMode = outer; }
 }
+/** The theme an author gave a narrow dashboard card, kept next to the card theme that replaced it. */
+export const CARD_OWN_THEME = Symbol('boardplot.cardOwnTheme');
+/** The theme the author gave: a wide reference and a panel that keeps its own sizes draw with it, not with the card theme. */
+export const ownTheme = <T extends { theme?: unknown }>(options: T): T['theme'] => CARD_OWN_THEME in options ? (options as { [CARD_OWN_THEME]?: T['theme'] })[CARD_OWN_THEME] : options.theme;
+
 /** Whether a chart type takes the narrow dashboard class at all. */
 export const narrowType = (type: string): boolean => !NARROW_EXCLUDED.has(type);
 export const narrowModeKey = (): string => narrowMode ?? '';

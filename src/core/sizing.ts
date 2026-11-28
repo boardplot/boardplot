@@ -2,8 +2,7 @@ import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMe
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
 import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
-import type { ThemeRef } from './types/theme';
-import { DEFAULT_TARGET, narrowDashboard, narrowType, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
+import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { localeStrings, singleStops } from './strings';
 import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout } from './types/scene';
@@ -1468,6 +1467,8 @@ export function sameContent(a: unknown, b: unknown, depth = 0): boolean {
 export function cardReferenceHeight<D, O extends ChartOptions>(data: D, options: O, wider: O,
   draw: (options: O) => LayoutResult, capture?: () => () => void,
 ): number | undefined {
+  // A narrow card's wider reference is drawn in the theme the author gave, not in the card theme.
+  wider = { ...wider, theme: ownTheme(options) };
   const memo = (options as O & { [CARD_HEIGHT_MEMO]?: CardHeightMemo })[CARD_HEIGHT_MEMO];
   if (!memo?.active) {
     const result = draw(wider);
@@ -2232,9 +2233,6 @@ function measuredFrameRefusal(type: string, title: string, size: Size, sizing: R
   return refusal;
 }
 
-/** The theme an author gave a narrow dashboard card, kept next to the card theme it was replaced by. */
-const CARD_OWN_THEME = Symbol('boardplot.cardOwnTheme');
-
 /** Lay out one fixed size. Height searches never enter the search again. */
 function fitSize<D, O extends ChartOptions, M extends object, DV extends object>(
   definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean,
@@ -2333,9 +2331,9 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
     let referenceHeight = geometry.plot.h;
     if (geometry.size.width !== 720 || geometry.size.height !== 405) {
       // The 720 px reference is the wide card: its own class and the theme the author gave, not the narrow card's.
-      const own = layoutOptions as O & { [CARD_OWN_THEME]?: ThemeRef };
-      const referenceOptions = { ...layoutOptions, ...(CARD_OWN_THEME in own ? { theme: own[CARD_OWN_THEME] } : {}), size: { width: 720, height: 405 } } as O;
-      withTypeClassCap(undefined, () => {
+      const referenceOptions = { ...layoutOptions, theme: ownTheme(layoutOptions ?? {}), size: { width: 720, height: 405 } } as O;
+      // Only the narrow cap is lifted: a card that stepped down to the S class keeps it.
+      withTypeClassCap(typeClassCap() === 'XS' ? undefined : typeClassCap(), () => {
         const measured = definition.referencePlotHeight?.(data, withoutCallState(referenceOptions));
         if (measured !== undefined) referenceHeight = measured;
         else {

@@ -1,3 +1,4 @@
+import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
 import { alignCategoryPanels, alignValuePanels, type PanelAnchoring } from './panelAlignment';
@@ -372,7 +373,7 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
         ? { gridEndpointIdentity: 'legend' as const }
         : {}),
       ...inheritedScaleUnit(panelOpts, panel.data, options.unit),
-      target: options.target, theme: panelOpts.theme ?? options.theme,
+      target: options.target, theme: panelOpts.theme ?? ownTheme(options),
       locale: mergeLocale(options.locale, (panelOpts.locale ?? undefined) as LocaleSpec | string | undefined),
       ...hatchStrengthFor(panelOpts as Record<string, unknown>, options),
       ...(options.strings ? { strings: { ...authoredStrings(options), ...(panelOpts.strings as object) } } : {}),
