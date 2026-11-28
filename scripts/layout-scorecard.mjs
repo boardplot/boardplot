@@ -914,7 +914,7 @@ export function scorecard(shard = 0, shards = 1, only = undefined) {
 // Keep a fixture's adjacent widths together for S2. Stable ownership also detects
 // a removed fixture or setting when checking only one CI shard.
 export function outcomeShard(item, shards) {
-  const group = item.setting === 'default' || item.setting === 'fixed=400x300' || item.setting === 'fixed=narrow-card' ? 'fixture' : item.setting.split(':')[0];
+  const group = item.setting === 'default' || item.setting === 'fixed=400x300' || item.setting === 'fixed=narrow-card' || item.setting === 'fixed=live-card' ? 'fixture' : item.setting.split(':')[0];
   return createHash('sha256').update(`${item.fixture}/${group}`).digest().readUInt32BE(0) % shards;
 }
 
@@ -961,7 +961,7 @@ const caseKey = (item) => JSON.stringify([item.rule, item.fixture, item.width, i
 export function classify(result, known) {
   const keys = new Set();
   for (const item of known) {
-    if (RULES[item.rule] !== 3 || !item.fixture || !(WIDTHS.includes(item.width) || NARROW_CARD_WIDTHS.includes(item.width)) || !THEMES.includes(item.theme) || !item.setting || !item.unit || !item.reason) throw new Error('Malformed known severity-3 case');
+    if (RULES[item.rule] !== 3 || !item.fixture || !(WIDTHS.includes(item.width) || NARROW_CARD_WIDTHS.includes(item.width) || LIVE_CARD_WIDTHS.includes(item.width)) || !THEMES.includes(item.theme) || !item.setting || !item.unit || !item.reason) throw new Error('Malformed known severity-3 case');
     if (keys.has(caseKey(item))) throw new Error(`Duplicate known case: ${caseKey(item)}`);
     keys.add(caseKey(item));
   }

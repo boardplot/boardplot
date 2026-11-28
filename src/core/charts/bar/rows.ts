@@ -468,7 +468,7 @@ function assembleBarGeometry(
   return {
     type: 'bar',
     size,
-    sizing: standardBarSizing(domain, area, naturalCategoryHeights(cats, tickFont, area.capW, measure)),
+    sizing: standardBarSizing(domain, area, area.namesAbove ? area.catLines : naturalCategoryHeights(cats, tickFont, area.capW, measure)),
     plot: area.plot,
     scene: withSegmentSeams(joinHatchPeers(nodes), theme, halvesOfOneBlock(barHalves(options))),
     labels: allLabels,

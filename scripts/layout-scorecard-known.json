@@ -42,5 +42,7 @@
   {"rule":"S4","fixture":"line/cohort-curves-gutter","width":280,"theme":"authored","setting":"fixed=narrow-card","unit":"line.line","reason":"Cohort curves name only the series whose end names fit."},
   {"rule":"S4","fixture":"line/cohort-curves-gutter","width":280,"theme":"notation","setting":"fixed=narrow-card","unit":"line.line","reason":"Cohort curves name only the series whose end names fit."},
   {"rule":"S4","fixture":"line/cohort-curves-line-end","width":280,"theme":"authored","setting":"fixed=narrow-card","unit":"line.line","reason":"Cohort curves name only the series whose end names fit."},
-  {"rule":"S4","fixture":"line/cohort-curves-line-end","width":280,"theme":"notation","setting":"fixed=narrow-card","unit":"line.line","reason":"Cohort curves name only the series whose end names fit."}
+  {"rule":"S4","fixture":"line/cohort-curves-line-end","width":280,"theme":"notation","setting":"fixed=narrow-card","unit":"line.line","reason":"Cohort curves name only the series whose end names fit."},
+  {"rule":"S4","fixture":"line/bump-torture-focus","width":180,"theme":"authored","setting":"fixed=live-card","unit":"line.line","reason":"A rank chart of 18 series names only the series whose end names fit; below 200 px the live layout draws it that way."},
+  {"rule":"S4","fixture":"line/bump-torture-focus","width":180,"theme":"notation","setting":"fixed=live-card","unit":"line.line","reason":"A rank chart of 18 series names only the series whose end names fit; below 200 px the live layout draws it that way."}
 ]

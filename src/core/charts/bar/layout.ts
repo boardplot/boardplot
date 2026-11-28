@@ -16,7 +16,7 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
 import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { rangeMidUndrawn, resolveCellRange, type RangeMark } from '../../rangeRules';
-import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, niceDomain, type BandScale } from '../../scale';
+import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, niceDomain } from '../../scale';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, noteLine, solveFrame, type LegendItemInput, plotHeightAfter, authoredFootnoteCount } from '../../frame';
 import { HARD_MINIMUM } from '../../sizing';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
@@ -28,13 +28,14 @@ import type { Geometry, LintWarning, Paint, PlacedAnnotation, SceneNode, ShownMa
 import type { Theme } from '../../types/theme';
 import type { FootballFieldBarOptions, TornadoBarOptions } from './types';
 import { labelOn as barLabelOn } from '../labelOn';
-import { bandSteps, CAT_BAND_GAP, CAT_MAX_LINES, fixedBarRow, LABEL_GAP, NO_NAME_COLUMN } from './model';
+import { bandSteps, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LIVE_NAME_ROW_GAP, NO_NAME_COLUMN } from './model';
 import { composedTextRole } from '../../textRole';
 import { textScaleOf } from '../../typeFloors';
 import { disclosureNote, disclosuresShown } from '../../notes';
 import { omittedKey } from '../../seriesIdentity';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { ITEM_BUDGET } from '../../itemBudget';
+import { compactValueTextSize } from '../band/labels';
 import { layoutBarRows, barSizing, baseValueIgnored, LABEL_PAD, naturalCategoryHeights, type BarAnnotationPass, type BarNaturalMinimum, type BarDerived, type BarMarks, type TornadoRowDerived } from './rows';
 import { applyBarTopN, barNameTrack, drawBarIndicator, fixedRowWithFraction, positionBarLabels } from './rowOptions';
 import { footballRangeRequired, intervalSeries, tornadoBaseRequired, type RowIntervalMode } from './intervalSeries';
@@ -343,7 +344,7 @@ function rowIntervalValues(data: ChartData, options: BarOptions): (number | null
   ];
 }
 
-/** Compact rows: the air above a name line, and between a name line and its bar. */
+/** Compact rows: the air above a name line. */
 const COMPACT_ROW_GAP = 8;
 /**
  * A tornado (40 px pitch, 16 px bars) prints its values beside the bars, never
@@ -351,7 +352,6 @@ const COMPACT_ROW_GAP = 8;
  * and its rows keep 6 px of air over each name line.
  */
 const TORNADO_ROW_GAP = 6;
-const COMPACT_NAME_GAP = 3;
 const COMPACT_RANGE_SUFFIX = ':range';
 
 /**
@@ -371,11 +371,11 @@ interface CompactName {
 
 function compactRowNames(
   cats: readonly RowCat[], mode: RowIntervalMode, font: FontSpec, boldFont: FontSpec, width: number, lineH: number,
-  measure: TextMeasurer, options: BarOptions, warnings: LintWarning[],
+  measure: TextMeasurer, options: BarOptions, warnings: LintWarning[], maxLines = CAT_MAX_LINES,
 ): { names: CompactName[]; nameBlock: number } {
   const fit = { target: options.target, textScale: textScaleOf(options), typeRole: 'axis' as const };
   const rowsOf = (join: boolean) => cats.map((cat) => ({ id: cat.id, label: join ? (cat.label ?? cat.id).split('\n').join(' ') : cat.label ?? cat.id, footnote: cat.footnote }));
-  const joined = rowLabelBand(rowsOf(true), font, width, CAT_MAX_LINES, lineH, measure, { ...fit, footnoteRefs: { count: authoredFootnoteCount(options), warnings } });
+  const joined = rowLabelBand(rowsOf(true), font, width, maxLines, lineH, measure, { ...fit, footnoteRefs: { count: authoredFootnoteCount(options), warnings } });
   let wrapped: ReturnType<typeof rowLabelBand> | undefined;
   const names = cats.map((cat, i): CompactName => {
     const parts = (cat.label ?? cat.id).split('\n');
@@ -390,20 +390,11 @@ function compactRowNames(
       if (measure(head, boldFont).width + measure(' ', font).width + measure(tail, font).width <= width) return { head, tail, headBold };
     }
     // Too long for one line: the lines as the name column breaks them, at the full width.
-    wrapped ??= rowLabelBand(rowsOf(false), font, width, CAT_MAX_LINES, lineH, measure, { ...fit, footnoteRefs: { count: authoredFootnoteCount(options), warnings: [] } });
-    const fitted = headBold ? wrapped.labels[i]! : line;
+    if (headBold && maxLines > 1) wrapped ??= rowLabelBand(rowsOf(false), font, width, maxLines, lineH, measure, { ...fit, footnoteRefs: { count: authoredFootnoteCount(options), warnings: [] } });
+    const fitted = wrapped && headBold ? wrapped.labels[i]! : line;
     return { head: fitted.lines[0] ?? '', fitted, headBold };
   });
   return { names, nameBlock: maxOf(names.map((name) => name.fitted?.h ?? lineH)) };
-}
-
-/** The row band of compact rows: each step holds a name line, then its bar, both at the foot of the step. */
-function compactBand(count: number, plot: Rect, nameBlock: number, barNatural: number, rowGap: number, gapAfter?: number[]): BandScale {
-  const slots = gapAfter && bandScale(count, [plot.y, plot.y + plot.h], { paddingInner: 0, gapAfter });
-  const step = slots?.step ?? plot.h / Math.max(1, count);
-  const bandwidth = Math.max(4, Math.min(barNatural, step - rowGap - nameBlock - COMPACT_NAME_GAP));
-  const position = (index: number) => (slots ? slots.position(index) + step : plot.y + (index + 1) * step) - bandwidth;
-  return { position, center: (index) => position(index) + bandwidth / 2, bandwidth, step, count, range: [plot.y, plot.y + plot.h] };
 }
 
 /** The right edge of a compact name's first line. */
@@ -527,20 +518,21 @@ function layoutRows(
   const callerNames = (options as { [NO_NAME_COLUMN]?: boolean })[NO_NAME_COLUMN] === true;
   // A tornado driver named over its input range: the name bold in ink, the range in the muted ink under it.
   const tornadoHead = (cat: RowCat, label: { lines: readonly string[] }) => mode === 'tornado' && label.lines.length > 1 && (cat.label ?? '').includes('\n');
-  const compactWidth = !callerNames && labelOn('category') &&
+  const liveNames = !callerNames && labelOn('category') && isNarrowLiveBar(options, size.width) && !gapAfter && !plan.legend?.items.length;
+  const compactWidth = liveNames || (!callerNames && labelOn('category') &&
     (panelTypeClass(options) ?? typeWidthClass(size.width)) === 'S' &&
-    options.rowLabels === undefined && options.bandFraction === undefined && !theme.space.barRow;
+    options.rowLabels === undefined && options.bandFraction === undefined && !theme.space.barRow);
   const nameLineH = tickFont.size * 1.2;
   const compactPlan = compactWidth
-    ? compactRowNames(cats, mode, tickFont, { ...tickFont, weight: emphasisWeight(theme) }, plot0.w, nameLineH, measure, options, warnings)
+    ? compactRowNames(cats, mode, tickFont, { ...tickFont, weight: emphasisWeight(theme) }, plot0.w, nameLineH, measure, options, warnings, liveNames ? 1 : CAT_MAX_LINES)
     : undefined;
-  const compactRowGap = mode === 'tornado' ? TORNADO_ROW_GAP : COMPACT_ROW_GAP;
-  const spineLift = compactPlan && spine && labelOn('valueLine') ? compactRowGap : 0;
+  const compactRowGap = liveNames ? LIVE_NAME_ROW_GAP : mode === 'tornado' ? TORNADO_ROW_GAP : COMPACT_ROW_GAP;
+  const spineLift = compactPlan && spine && labelOn('valueLine') ? (liveNames ? COMPACT_NAME_GAP : compactRowGap) : 0;
   currentPad = spineLabelPad - spineLift;
   // The bar holds its value label's line box with a pixel of air on each side.
   const compactBar = Math.ceil(measure('0', labelFont).height) + (mode === 'tornado' ? 0 : 2);
   // The thinnest compact bar still holds a value inside it (a football field's low end right of the line).
-  const compactMinBar = Math.min(compactBar, Math.ceil(labelFont.size));
+  const compactMinBar = liveNames ? COMPACT_MIN_BAR : Math.min(compactBar, Math.ceil(labelFont.size));
   const compactStep = (bar: number) => compactRowGap + (compactPlan?.nameBlock ?? 0) + COMPACT_NAME_GAP + bar;
   // A tornado prints the value at both ends of every bar, so its tick row
   // repeats them and is off unless asked for.
@@ -575,7 +567,7 @@ function layoutRows(
       ? { ...label, w: Math.max(label.w, measure(label.lines[0]!, { ...label.font, weight: emphasisWeight(theme) }).width) } : label);
     const catBandW = nameTrack ?? Math.max(fittedCats.width, maxOf(catLines.map((label) => label.w)));
     const fixedRow = fixedBarRow(theme, catLines.map((label) => label.h));
-    const fixedRowsH = fixedRow ? fixedRow.step * steps : undefined;
+    const fixedRowsH = fixedRow ? (liveNames ? compactStep(fixedRow.step) : fixedRow.step) * steps : undefined;
     const nameW = noNameColumn ? 0 : catBandW + CAT_BAND_GAP;
     const valueBody: Rect = {
       x: plot0.x + nameW,
@@ -588,7 +580,7 @@ function layoutRows(
     const rightReserve = maxHighWidth + LABEL_GAP + 8;
     const fraction = options.bandFraction ?? fixedRow?.fraction ?? 0.56;
     const compactNames = noNameColumn ? compactPlan : undefined;
-    const band = compactNames ? compactBand(cats.length, valueBody, compactNames.nameBlock, compactBar, compactRowGap, gapAfter)
+    const band = compactNames ? compactBand(cats.length, valueBody, compactNames.nameBlock, compactBar, compactRowGap, gapAfter, liveNames)
       : bandScale(cats.length, [valueBody.y, valueBody.y + valueBody.h], { paddingInner: 1 - fraction, gapAfter });
     let groups;
     if (!callerNames && labelOn('category') && gapAfter) {
@@ -635,9 +627,8 @@ function layoutRows(
     return first;
   };
   let rowPlan = planRows(callerNames || compactPlan !== undefined, warnings);
-  // A canvas too short for a name line over every bar keeps the name column;
-  // its natural height is still the compact one, so a content-fit chart gets it.
-  const compact = compactPlan && rowPlan.availH >= steps * compactStep(compactBar) ? compactPlan : undefined;
+  // On wider cards a short canvas keeps its name column and measures the taller form.
+  const compact = compactPlan && (liveNames || rowPlan.availH >= steps * compactStep(compactBar)) ? compactPlan : undefined;
   if (compactPlan && !compact) {
     currentPad = spineLabelPad;
     rowPlan = planRows(false, []);
@@ -762,7 +753,9 @@ function layoutRows(
     if (labelOn('point')) {
       for (const endpoint of row.endpoints) {
         const text = rowFmt(endpoint.value);
-        const textSize = measure(text, labelFont);
+        const measured = measure(text, labelFont);
+        const tightValue = liveNames && band.bandwidth < measured.height + 2;
+        const textSize = tightValue ? compactValueTextSize('horizontal', measured, labelFont.size) : measured;
         const at = x(endpoint.value);
         // A low end right of the current-value line prints inside its range,
         // so the gap to the line stays clear.
@@ -804,6 +797,7 @@ function layoutRows(
           ...(endpoint.recordOwner ? {} : { shows }),
           lines: [text],
           typeRole: 'label', font: labelFont,
+          ...(tightValue ? { pad: 0 } : {}),
           priority: PRIORITY.endpoint,
           candidates,
         });
@@ -991,7 +985,7 @@ function layoutRows(
     naturalCategoryHeights(cats, tickFont, catCap, measure), fixedRowsH, fieldStep, targetSizing, textScaleOf(options), 0);
   // Below the compact minimum the chart falls back to the name column, so that
   // column's minimum is the chart's minimum: a host that asks for less is refused, not served.
-  const fallbackPlan = compact ? planRows(false, []) : undefined;
+  const fallbackPlan = compact && !liveNames ? planRows(false, []) : undefined;
   const fallbackSizing = fallbackPlan && barSizing(size, fallbackPlan, fallbackPlan.band.step,
     fallbackPlan.catLines, naturalCategoryHeights(cats, tickFont, fallbackPlan.catCap, measure), fallbackPlan.fixedRowsH, 0, targetSizing, textScaleOf(options));
   const compactOrFallback = compactSizing && fallbackSizing && fallbackSizing.minHeight < compactSizing.minHeight

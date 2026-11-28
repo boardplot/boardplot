@@ -12,6 +12,7 @@ import type { AnchorResolution } from '../../annotate';
 import { categoryBreakGlyph, layoutValueAxis } from '../../axis';
 import { type Rect } from '../../geometry';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
+import { CROSSABLE_RULE_PART } from '../../label/solver';
 import { strokeToken, dashToken } from '../../theme';
 import type { OwnerRef } from '../../types/cell';
 import type { SceneNode } from '../../types/scene';
@@ -262,7 +263,8 @@ export function layoutBarMarks(domain: BarDomain, paints: BarPaints, area: BarAr
     if (row.rect.y - HALVES_RULE_INSET > from) claims.claim({ x: x0 - 1, y: from, w: 2, h: row.rect.y - HALVES_RULE_INSET - from }, 'axis', {});
     from = Math.max(from, row.rect.y + row.rect.h + HALVES_RULE_INSET);
   }
-  if (plot.y + plot.h > from) claims.claim({ x: x0 - 1, y: from, w: 2, h: plot.y + plot.h - from }, 'axis', {});
+  if (plot.y + plot.h > from) claims.claim({ x: x0 - 1, y: from, w: 2, h: plot.y + plot.h - from }, 'axis', {},
+    area.namesAbove ? CROSSABLE_RULE_PART : undefined);
   if (out.rangeNodes.length > 0) {
     pushAll(nodes, out.rangeNodes);
     marks.ranges = out.rangeMarks;

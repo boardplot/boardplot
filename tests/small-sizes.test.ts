@@ -1780,6 +1780,28 @@ it('draws a line, bar and waterfall under 200 px in the live layout and keeps th
   }
 });
 
+// The name column took width from the bars, and moving names over the baseline must keep them visible.
+it('gives each bar a single name line above it on a live dashboard card below 200 px', () => {
+  const fixture = getFixtures('bar').find(f => f.id === 'long-category-names')!;
+  const at = (width: number) => layoutContainerRequest(resolveChartRequest({
+    type: 'bar', data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width, height: 420 } },
+  }), 'fill') as Geometry;
+  const narrow = at(199);
+  const wide = at(200);
+  const names = narrow.labels.filter(label => label.kind === 'category' && !label.hidden);
+  const bars = narrow.scene.filter(node => node.t === 'rect').filter(node => node.part === 'bar');
+  expect(names).toHaveLength(fixture.data.categories.length);
+  for (const name of names) {
+    const bar = bars.find(node => node.owner?.categoryId === name.owner.categoryId)!;
+    expect(name.lines).toHaveLength(1);
+    expect(name.rect.x).toBe(narrow.plot.x);
+    expect(name.rect.y + name.rect.h).toBeLessThan(bar.rect.y);
+  }
+  expect(narrow.plot.w).toBeGreaterThan(wide.plot.w);
+  expect(wide.labels.filter(label => label.kind === 'category').map(label => label.slot))
+    .toEqual(names.map(() => 'left'));
+});
+
 describe('the type class step at 720 px', () => {
   const status = (width: number) => ({
     type: 'status', theme: 'notation',

@@ -15,7 +15,9 @@ import type { Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import type { rowLabelBand } from '../../label/rowLabels';
 import type { DataRange, RangeMark } from '../../rangeRules';
-import type { BandScale, LinearBreak, LinearScale } from '../../scale';
+import { bandScale, type BandScale, type LinearBreak, type LinearScale } from '../../scale';
+import { LIVE_CARD_FLOOR, MEASURED_CARD_WIDTH } from '../../sizing';
+import { panelTypeClass } from '../../theme';
 import type { FontSpec, TextMeasurer } from '../../text';
 import type { Annotation } from '../../types/annotations';
 import type { CellMeta, Id, Scenario } from '../../types/cell';
@@ -30,6 +32,9 @@ import { maxOf } from '../../arrays';
 export const OTHERS_ID = '__others';
 export const LABEL_GAP = 5;
 export const CAT_BAND_GAP = 10;
+export const COMPACT_NAME_GAP = 3;
+export const LIVE_NAME_ROW_GAP = 4;
+export const COMPACT_MIN_BAR = 4;
 /** The most lines a row name takes; the natural height sizes rows for them, so a name that needs them is never cut there. */
 export const CAT_MAX_LINES = 3;
 /**
@@ -256,6 +261,7 @@ export interface BarArea {
   catLines: ReturnType<typeof rowLabelBand>['labels'];
   /** "n) Full name." for every row name the band cut and marked. */
   cutNotes: string[];
+  namesAbove: boolean;
   catBandW: number;
   categoryX: number;
   groupLabels?: LabelRequest[];
@@ -305,6 +311,20 @@ export function fixedBarRow(
 /** Steps a band of `count` rows spans with the authored gaps (the last row's gap is ignored). */
 export function bandSteps(count: number, gapAfter: readonly number[]): number {
   return count + gapAfter.slice(0, Math.max(0, count - 1)).reduce((sum, gap) => sum + gap, 0);
+}
+
+export function isNarrowLiveBar(options: BarOptions, width: number): boolean {
+  return width < MEASURED_CARD_WIDTH && options.target === 'dashboard' &&
+    (options as { [LIVE_CARD_FLOOR]?: boolean })[LIVE_CARD_FLOOR] === true && panelTypeClass(options) === undefined;
+}
+
+/** Each step holds the name, the bar and the gap to the next row. */
+export function compactBand(count: number, plot: Rect, nameBlock: number, barNatural: number, rowGap: number, gapAfter?: number[], gapBelow = false): BandScale {
+  const slots = gapAfter && bandScale(count, [plot.y, plot.y + plot.h], { paddingInner: 0, gapAfter });
+  const step = slots?.step ?? plot.h / Math.max(1, count);
+  const bandwidth = Math.max(COMPACT_MIN_BAR, Math.min(barNatural, step - rowGap - nameBlock - COMPACT_NAME_GAP));
+  const position = (index: number) => (slots ? slots.position(index) + step : plot.y + (index + 1) * step) - bandwidth - (gapBelow ? rowGap : 0);
+  return { position, center: (index) => position(index) + bandwidth / 2, bandwidth, step, count, range: [plot.y, plot.y + plot.h] };
 }
 
 /** One drawn bar or segment, where phase 2 put it: what the label phase reads. */
