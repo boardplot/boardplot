@@ -34,13 +34,11 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - A pie prints its shares so they add up to 100% by default (`rounding: 'sum-consistent'`). To get the old look, set `options: { rounding: 'nearest' }`.
 - Dot and box charts: `valueAxis.log` draws a log value axis. Bars and columns still refuse it. A grid panel of any chart type with its own log scale now prints its own tick labels, where main printed none. No other default changes.
-- Scatterplot: a chart in another language or with custom note words counts the same hidden labels as the English chart.
-- Roadmap: the name of a milestone pinned outside its own phase stands at its circle. Old look: the name stood at the edge of its own phase. No option brings it back.
-- A roadmap diagram with a pinned milestone left of a later unpinned milestone draws instead of failing with `layout-error`. Every roadmap that drew before keeps its drawing. A reversed pair of pinned milestones in one phase without `order` is refused with `non-monotone-roadmap`.
+- Roadmap: a diagram with a milestone pinned (`nodes[].position`) right of a later unpinned milestone's lane slot draws instead of failing with `layout-error`. Unpinned milestones between two pins spread between them. A reversed pair of pinned milestones in one phase without `order` is refused with `non-monotone-roadmap`. The name and date of a milestone pinned outside its own phase stand at its circle when they fit, and keep their place at the edge of the phase otherwise. No option brings back the old place.
 
 ### Notes
 
-- Boardplot no longer prints notes that explain a method, repeat what the picture shows, or count labels that did not fit. The plot is taller by the height of the removed note. The options `methodNote`, `notes.show: 'ranks'`, `scatter.quadrants.axisNames`, and `likert.requiredNotes.base` are retired: an old spec still draws and warns `option-deprecated`. The old look: author the removed sentence as an `options.notes` entry.
+- Boardplot no longer prints notes that explain a method, repeat what the picture shows, or count labels that did not fit. The plot is taller by the height of the removed note. The options `methodNote` on box, choropleth, dot, histogram, likert, line, pareto, pvm, pyramid and scatter, `notes.show: 'ranks'`, `scatter.quadrants.axisNames`, and `likert.requiredNotes.base` are retired: an old spec still draws and warns `option-deprecated`. `methodNote` stays for the cohort formula notes and football-field bars. The old look: author the removed sentence as an `options.footnotes` entry.
 - Three data caveats print by default: the note on an incomplete stack total, the stacked-area missing-value note and the scatter clipped-point note. To bring back the old look, set `notes: { show: ['note'] }`. The "(partial)" marker under a stack total no longer exists, and `strings.partialTotals` is retired (accepted with a deprecation warning).
 
 ### Numbers and words
