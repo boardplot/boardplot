@@ -1409,7 +1409,7 @@ it('pins the left strip of a scrolled dot card and hides it from assistive techn
   const fixture = getFixtures('dot')[0]!;
   const { size: _size, ...options } = fixture.options as Record<string, unknown>;
   await act(async () => root.render(<DotChart data={fixture.data} {...options} target="dashboard" size={{ width: 200 }} />));
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  await act(async () => { await import('../src/react/PinnedGutter'); });
   const gutter = host.querySelector('[data-bp-gutter]');
   expect(gutter?.getAttribute('aria-hidden')).toBe('true');
   const texts = (root: Element | null) => [...(root?.querySelectorAll('text') ?? [])].map(node => node.textContent);
