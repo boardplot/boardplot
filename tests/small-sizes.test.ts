@@ -1802,6 +1802,17 @@ it('gives each bar a single name line above it on a live dashboard card below 20
     .toEqual(names.map(() => 'left'));
 });
 
+// A line has no measured width, so a 120 px card drew a 10 px plot 1,300 px tall, and a bar with a break drew with its names hidden: both refuse as before.
+it('refuses a live card under 200 px whose plot is under 60 px or whose bar names are hidden', () => {
+  const live = (type: string, id: string, width: number, fit: 'fill' | 'content') => {
+    const fixture = getFixtures(type).find(f => f.id === id)!;
+    return layoutContainerRequest(resolveChartRequest({ type, data: fixture.data, options: { ...fixture.options, target: 'dashboard', size: { width, height: 300 } } } as never), fit) as Geometry;
+  };
+  expect(live('line', 'gap-bracket', 120, 'content').refused).toBeTruthy();
+  const bar = live('bar', 'axis-break', 199, 'fill');
+  expect(bar.refused || bar.labels.every(label => !(label.hidden && label.kind === 'category'))).toBeTruthy();
+});
+
 describe('the type class step at 720 px', () => {
   const status = (width: number) => ({
     type: 'status', theme: 'notation',
