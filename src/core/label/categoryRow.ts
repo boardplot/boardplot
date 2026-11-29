@@ -1494,8 +1494,8 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     // Each name stays within its own slot (a mekko sliver keeps its name in the note).
     if (!flat.some((info) => info.truncated) && flat.every((info, i) => info.w <= widthAt(i)) && fits(flat, all, 4)) return plan(font, flat, all, font === baseFont ? 'fit' : 'font-down');
   }
-  // A nominal row that keeps every name turns -90° only where 45° has no room.
-  const everyName = input.everyName === true && !orderedProse;
+  // A nominal row that keeps every name turns -90° only where 45° has no room. A period row thins instead: a reader fills in the months between.
+  const everyName = input.everyName === true && !orderedProse && !periodRow;
   const room45 = allowRotate && rotateFonts.some((font) => step * SIN45 >= font.size * (font.lineHeight ?? 1.2) + 2);
   if (allowRotate && (input.rotate90 || everyName && !room45)) {
     // Vertical names stand side by side: the pitch holds one line and 2 px.
