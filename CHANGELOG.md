@@ -2,6 +2,14 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## 0.68.1
+
+### Dashboard cards
+
+- Combo: a plot that kept room inside its right edge for line end labels that then found no seat now gives that room back, so the plot reaches the card edge. On a 295 px card the last column ended about 20 px short of it. A line value that had no seat before can now print. There is no option to bring back the old look.
+- Column and combo: a row of month or other period names that does not fit flat thins to every other name, as in 0.67.0 with the rank key shown, instead of turning -90°. Since 0.68.0 retired the rank key, every such row on a narrow card had turned. There is no option to bring back the turned row.
+- React: the chart scroll box that 0.68.0 added carries `data-bp-scroll`, and `role="region"` with `tabindex="0"` while it scrolls. Select it by `data-bp-scroll`. It draws no scroll cue: `onScrollChange` reports its state with the record a table's scroller reports, so the host draws its edge fade from it. The React reference now says so.
+
 ## 0.68.0
 
 ### Dashboard cards
