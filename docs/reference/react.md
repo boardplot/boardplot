@@ -429,6 +429,8 @@ A chart below its size floor draws no marks. It shows a status card in its frame
 
 A host that gives the chart more room after a refusal decides what the reader sees. A frame grown to `sizing.minWidth` inside a slot that is narrower draws the whole chart, and the slot cuts it off unless the frame scrolls sideways and shows that it scrolls. To keep the chart whole, keep the card, or hide the chart with `canDraw(request)`, or make the slot as wide as the minimum.
 
+On the `dashboard` target a chart with axes that its card is too narrow for scrolls sideways in its own box, with the labels left of the plot pinned in view. The box carries `data-bp-scroll`, and `role="region"` while it scrolls. It draws no scroll cue: `onScrollChange` reports its state with the record a table's scroller reports, so the host draws its edge fade from it.
+
 ## Content security policy
 
 A strict content security policy needs two allowances for styles, and one setting keeps the console free of a reported violation.

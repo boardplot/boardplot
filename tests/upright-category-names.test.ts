@@ -47,3 +47,12 @@ describe('category names step to the floor size before they rotate', () => {
     expect(codes).toContain('category-stride');
   });
 });
+
+// On a phone card twelve month names turned -90° instead of thinning to every other month.
+it('a month row on a narrow card thins instead of turning', () => {
+  const months = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
+  const spec = { type: 'column', data: { categories: months.map((label) => ({ id: id(label), label })), series: [{ id: 'a', label: 'Share', values: [2, 5, 9, 12, 14, 13, 11, 9, 7, 5, 4, 3] }] }, options: { format: '12%' } };
+  const codes = ((render({ spec, format: 'svg', target: 'dashboard', width: '260px', height: '181px' }).body as any).warnings as { code: string }[]).map((warning) => warning.code);
+  expect(codes).toContain('category-stride');
+  expect(codes).not.toContain('category-labels-rotated');
+});
