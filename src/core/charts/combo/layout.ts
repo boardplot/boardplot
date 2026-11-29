@@ -574,8 +574,8 @@ function layoutComboFramePass(
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   commitClaims(occupied, settled.framed.claims);
   commitClaims(occupied, geometry.claims);
-  const tryInside = !(options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS]
-    && (options as { [INSIDE_ENDPOINT_IDS]?: Set<Id> })[INSIDE_ENDPOINT_IDS] === undefined;
+  const insideBefore = (options as { [INSIDE_ENDPOINT_IDS]?: Set<Id> })[INSIDE_ENDPOINT_IDS];
+  const tryInside = !(options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] && insideBefore === undefined;
   // A dense chart can decide its endpoint gutter before preparing interior line seats.
   // Author moves, the staircase, forecasts and partial periods can change an earlier seat or retry.
   // A floated line already has its own band, so place its ends in the ordinary pass.
@@ -668,6 +668,15 @@ function layoutComboFramePass(
     options = { ...options, [INSIDE_ENDPOINT_IDS]: retry.ids } as ComboOptions;
     domain.options = { ...domain.options, [INSIDE_ENDPOINT_IDS]: retry.ids } as ComboOptions;
     if (retry.resize) return layoutComboFramePass(data, options, gutterOverride, env, domain, paints, domainWarnings, frameSeed);
+  }
+  // A second run also gives back the inside room of end labels that still found no seat.
+  if (insideBefore?.size) {
+    const printed = new Set(solved.placed.filter(label => insideBefore.has(label.id) && label.hidden === undefined).map(label => label.id));
+    if (printed.size < insideBefore.size) {
+      options = { ...options, [INSIDE_ENDPOINT_IDS]: printed } as ComboOptions;
+      domain.options = { ...domain.options, [INSIDE_ENDPOINT_IDS]: printed } as ComboOptions;
+      return layoutComboFramePass(data, options, gutterOverride, env, domain, paints, domainWarnings, frameSeed);
+    }
   }
   // A second run drops an end-label gutter the solver left empty.
   const gutters = gutterOverride ? undefined : unusedEndpointGutters(area.gutters, solved, area.plot);

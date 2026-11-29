@@ -292,6 +292,24 @@ it('names and marks the net of a mixed-sign combo stack, and keeps a one-sign to
   expect(geometry.scene.some((node) => node.id === 'netTotal:b')).toBe(false);
 });
 
+// On a phone card the plot kept room inside for line end labels that then found no seat, and ended about 20 px short of the card edge.
+it('gives back the inside room of line end labels that do not print', () => {
+  const categories = Array.from({ length: 12 }, (_, i) => `W${i + 1}`);
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories, series: [
+      { id: 'orders', label: 'Orders', values: [420, 450, 430, 470, 510, 490, 530, 560, 540, 580, 600, 620] },
+      { id: 'avg', label: '4-week average', kind: 'line', values: [420, 435, 433, 443, 465, 475, 500, 523, 530, 553, 570, 585] },
+      { id: 'plan', label: 'Plan', kind: 'line', values: [400, 420, 440, 460, 480, 500, 520, 540, 560, 580, 600, 620] },
+    ] },
+    options: { target: 'dashboard', canvas: { margin: { top: 0, right: 0, bottom: 0, left: 0 } }, size: { width: 295, height: 320 } },
+  } as never)));
+  const ends = geometry.labels.filter((label) => label.kind === 'point' && label.id.endsWith(':W12'));
+  expect(ends.every((label) => label.hidden)).toBe(true);
+  const last = geometry.scene.find((node) => node.id === 'mark:orders:W12') as { rect: { x: number; w: number } };
+  expect(last.rect.x + last.rect.w).toBeGreaterThan(285);
+});
+
 // A value-note retry could discard the column totals and line labels when the chart computed an average rule.
 it('keeps the chart labels alongside a computed average rule', () => {
   const categories = Array.from({ length: 11 }, (_, i) => {
