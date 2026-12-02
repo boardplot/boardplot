@@ -205,13 +205,7 @@ type GridChild = {
   anchored?: PanelAnchoring;
 };
 
-type TierGroup = { slots: Rect[]; children: GridChild[]; sharedX?: number; sharedW?: number };
-
 export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutResult<GridMarks, GridDerived> {
-  return layoutGridPass(data, options);
-}
-
-function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: TierGroup[]): LayoutResult<GridMarks, GridDerived> {
   options = resolveCanvasOptions(options);
   if (!data || !Array.isArray(data.panels) || data.panels.length === 0) {
     throw new NormalizeError('empty-data', 'panels', 'grid requires at least one panel');
@@ -539,25 +533,11 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
     return alignSharedValues(children);
   };
 
-  const layoutChildren = groups && varianceWeights ? (): GridChild[] => {
-    const known = groups.find(group => slots.every((s, i) => sameRect(s, group.slots[i]!)));
-    if (known) {
-      sharedX = known.sharedX;
-      sharedW = known.sharedW;
-      return known.children;
-    }
-    const children = drawChildren();
-    // Only the clamped group and the first taller measurement can repeat on a
-    // disclosure retry. Leave later spare-height trials free for collection.
-    if (groups.length < 2 && (groups.length === 1 || children.some(child => child.geo.plot.h <= 10))) {
-      groups.push({ slots: slots.map(slot => ({ ...slot })), children, sharedX, sharedW });
-    }
-    return children;
-  } : drawChildren;
-
   const balance = (children: GridChild[]): GridChild[] => {
-    if (groups && varianceWeights && !data.panels.some(panel => (panel.options as { theme?: unknown } | undefined)?.theme)
-      && children.some(child => child.geo.plot.h <= 10)
+    if (!varianceWeights) return children;
+    const clamped = children.some(child => child.geo.plot.h <= 10);
+    if (measure === defaultMeasurer && clamped
+      && !data.panels.some(panel => (panel.options as { theme?: unknown } | undefined)?.theme)
       && data.panels.every((panel, i) => {
         const opts = resolveCanvasOptions((panel.options ?? {}) as { margin?: { top?: number; bottom?: number }; scaleGroup?: object; annotations?: unknown[] });
         return !opts.scaleGroup && !opts.annotations?.length && !panel.annotations?.length
@@ -572,7 +552,20 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
       const totalWeight = varianceWeights.reduce((sum, w) => sum + w, 0);
       if (available * minOf(varianceWeights) / totalWeight < 10 - 1e-6) return children;
     }
-    return balanceVarianceTierPlots(slots, children, varianceWeights, layoutChildren);
+    if (measure !== defaultMeasurer || !clamped) {
+      return balanceVarianceTierPlots(slots, children, varianceWeights, drawChildren);
+    }
+    // Keep the clamped group so a failed taller probe restores its children and
+    // shared plot range without re-laying out every panel.
+    const saved = { slots: slots.map(slot => ({ ...slot })), children, sharedX, sharedW };
+    return balanceVarianceTierPlots(slots, children, varianceWeights, () => {
+      if (slots.every((s, i) => sameRect(s, saved.slots[i]!))) {
+        sharedX = saved.sharedX;
+        sharedW = saved.sharedW;
+        return saved.children;
+      }
+      return drawChildren();
+    });
   };
 
   const measureTierContents = (laidOut: GridChild[]) => {
@@ -648,9 +641,9 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
   const rowWeights = share === 'category' ? [...bottomUpOrder].reverse().map(index => tierWeights(data.panels)[index]!) : Array(rows).fill(1);
   const rowGaps = Array(rows - 1).fill(rowGap);
   try {
-  let children = layoutChildren();
+  let children = drawChildren();
   kpiValueSize = smallestKpiValueSize(children.map(child => child.geo));
-  if (kpiValueSize !== undefined) children = layoutChildren();
+  if (kpiValueSize !== undefined) children = drawChildren();
   const sizingChildren = () => children.map((child, i) => ({
     geometry: child.geo, row: rowOf(i), column: i % columns, rowSpan: 1, columnSpan: 1,
   }));
@@ -659,7 +652,7 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
     let y = area.y;
     const starts = heights.map((height, row) => { const start = y; y += height + (rowGaps[row] ?? 0); return start; });
     slots.forEach((slot, index) => { slot.y = starts[rowOf(index)]!; slot.h = heights[rowOf(index)]!; });
-    children = layoutChildren();
+    children = drawChildren();
   }
   children = balance(children);
   let tierContents = measureTierContents(children);
@@ -699,7 +692,7 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
       slots.forEach((slot, index) => { slots[index] = { ...slot, h: heights[index]! }; });
       let y = area.y + area.h;
       for (const i of bottomUpOrder) { y -= slots[i]!.h; slots[i] = { ...slots[i]!, y }; y -= theme.space.tierGap; }
-      children = balance(layoutChildren());
+      children = balance(drawChildren());
       tierContents = measureTierContents(children);
     };
     // A panel that the weights give less than its own minimum draws a flat strip, although the
@@ -756,7 +749,7 @@ function layoutGridPass(data: GridData, options: GridOptions = {}, groups?: Tier
         for (let i = 0; i < n; i++) {
           slots[i] = { ...slots[i]!, h: slots[i]!.h + (growth * fraction * weights[i]!) / wSum };
         }
-        children = balance(layoutChildren());
+        children = balance(drawChildren());
         tierContents = measureTierContents(children);
         const remaining =
           area.h -
