@@ -52,7 +52,7 @@ export function layoutLineMarks(
   const nodes: SceneNode[] = [...area.frame.nodes];
   /**
    * Which series take the ring. The object form names them; `'all'` is
-   * every drawn series; `'ring'` picks the primary series, which is the hero
+   * every data series the chart draws; `'ring'` picks the primary series, which is the hero
    * where `emphasis` named one and otherwise the first data series that is
    * not a prior year, a plan or a forecast, so a board of AC and PY rings the AC.
    */

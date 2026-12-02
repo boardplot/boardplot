@@ -1098,9 +1098,9 @@ export interface LineOptions extends Omit<BaseOptionsFor<'line'>, 'annotations'>
    * A ring on the last observed point: the newest cohort of a curves chart,
    * the current period of a trend. `'ring'` picks the primary series (the
    * hero where `emphasis` named one, else the first data series that is not
-   * a prior year, a plan or a forecast); `'all'` rings every drawn series;
+   * a prior year, a plan or a forecast); `'all'` rings every data series;
    * the object form names one series outright, or several as a list.
-   * `'none'` and omission draw nothing.
+   * A reference series takes no ring. `'none'` and omission draw nothing.
    */
   latestPoint?: 'ring' | 'all' | 'none' | { series: Id | Id[]; marker?: 'ring' };
   /**

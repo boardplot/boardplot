@@ -242,14 +242,14 @@ export const lineOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions
     ).meta({ 'x-boardplot-defaultDependsOn': ['variant', 'seriesLabels'] }),
   latestPoint: z
     .union([
-      z.enum(['ring', 'all', 'none']).describe("'ring' rings the primary series; 'all' rings every drawn series; 'none' rings nothing."),
+      z.enum(['ring', 'all', 'none']).describe("'ring' rings the primary series; 'all' rings every data series; 'none' rings nothing."),
       z.strictObject({
         series: z.union([idSchema, z.array(idSchema).min(1)]).describe('The series whose last observed point is ringed: one id, or a list of ids.'),
         marker: z.literal('ring').optional().describe("Marker shape; 'ring' is the only one and the default.").meta({ default: 'ring' }),
       }).describe('Ring the named series, one or several.'),
     ])
     .optional()
-    .describe("Ring the last observed point in the highlight colour, r 4.5 with a dot inside it: the newest cohort of a curves chart, the current period of a trend. 'ring' picks the primary series, the hero where emphasis names one and otherwise the first data series that is not a prior year, plan or forecast; 'all' rings every drawn series; { series } names one outright, or several as a list. Default 'none'. Line and area variants only: a stacked band's last point is the top of the stack, so stacked-area and stacked100-area refuse it.",
+    .describe("Ring the last observed point in the highlight colour, r 4.5 with a dot inside it: the newest cohort of a curves chart, the current period of a trend. 'ring' picks the primary series, the hero where emphasis names one and otherwise the first data series that is not a prior year, plan or forecast; 'all' rings every data series; { series } names one outright, or several as a list. A reference series takes no ring. Default 'none'. Line and area variants only: a stacked band's last point is the top of the stack, so stacked-area and stacked100-area refuse it.",
     ).meta({ default: 'none' }),
   emphasis: z
     .enum(['first', 'ordered', 'none'])
