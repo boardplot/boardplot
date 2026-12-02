@@ -2979,6 +2979,20 @@ const regionsRamp = fixtures.find((fixture) => fixture.id === 'peer-regions-ramp
 const cohortLineEnd = cohortLineFixtures.find((fixture) => fixture.id === 'cohort-curves-line-end')!;
 const coverageLineFixtures: LineFixture[] = [
   {
+    ...regionsRamp,
+    id: 'peer-regions-latest-all',
+    title: "latestPoint 'all' rings the last point of every region",
+    tags: ['coverage'],
+    options: { ...regionsRamp.options, latestPoint: 'all' },
+  },
+  {
+    ...regionsRamp,
+    id: 'peer-regions-latest-two',
+    title: 'latestPoint with a list rings the two named regions',
+    tags: ['coverage'],
+    options: { ...regionsRamp.options, latestPoint: { series: ['north', 'west'] } },
+  },
+  {
     ...cohortLineEnd,
     id: 'cohort-curves-gutter',
     title: 'Every end label in the column right of the plot, with a leader',
