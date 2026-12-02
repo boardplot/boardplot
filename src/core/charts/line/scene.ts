@@ -51,18 +51,20 @@ export function layoutLineMarks(
   const { tickFont, labelFont } = text;
   const nodes: SceneNode[] = [...area.frame.nodes];
   /**
-   * Which series takes the ring. The object form names it;
-   * `'ring'` picks the primary series, which is the hero where `emphasis`
-   * named one and otherwise the first data series that is not a prior year,
-   * a plan or a forecast, so a board of AC and PY rings the AC.
+   * Which series take the ring. The object form names them; `'all'` is
+   * every data series the chart draws; `'ring'` picks the primary series, which is the hero
+   * where `emphasis` named one and otherwise the first data series that is
+   * not a prior year, a plan or a forecast, so a board of AC and PY rings the AC.
    */
   const latestPointSeries = options.latestPoint === undefined || options.latestPoint === 'none'
     ? undefined
-    : typeof options.latestPoint === 'object'
-      ? options.latestPoint.series
-      : (drawnSeries.find((s) => s.id === paints.heroId)
-        ?? domain.dataSeries.find((s) => s.scenario === undefined || s.scenario === 'AC')
-        ?? domain.dataSeries[0])?.id;
+    : new Set(typeof options.latestPoint === 'object'
+      ? [options.latestPoint.series].flat()
+      : options.latestPoint === 'all'
+        ? drawnSeries.map((s) => s.id)
+        : [(drawnSeries.find((s) => s.id === paints.heroId)
+          ?? domain.dataSeries.find((s) => s.scenario === undefined || s.scenario === 'AC')
+          ?? domain.dataSeries[0])?.id].filter((id) => id !== undefined));
   const claims = createOccupiedIndex({ x: 0, y: 0, w: env.size.width, h: env.size.height });
   const axes: AxisGeometry[] = [];
   if (area.axisShown || area.disclosedTicks) {

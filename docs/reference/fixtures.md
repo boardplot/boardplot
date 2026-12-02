@@ -307,6 +307,8 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | brief-current-vs-prior | line.line | example | Current year at 1.5 px in the ink, prior year at 1 px muted, ring on the latest point |
 | theme-axis-conventions | line.line | example | A theme titles the value axis, starts it at zero and names an early line end at its point |
 | stacked-area-from-origin | line.stacked-area | example | A theme starts the stacked bands at the value axis; forecast bands keep their fill under the hatch |
+| peer-regions-latest-all | line.line | example | latestPoint 'all' rings the last point of every region |
+| peer-regions-latest-two | line.line | example | latestPoint with a list rings the two named regions |
 | cohort-curves-gutter | line.line | example | Every end label in the column right of the plot, with a leader |
 | orders-threshold-corridor | line.line | example | Authored anomaly bounds with a named rule instead of the MAD corridor |
 | orders-strict-k | line.line | example | The MAD rule with a stricter k of 5 |

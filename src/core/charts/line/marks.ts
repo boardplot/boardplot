@@ -477,7 +477,7 @@ function renderLatestPointRing(
   geometry: SeriesGeometry,
   claims: ClaimContext,
 ): void {
-  if (input.latestPointSeries === undefined || input.latestPointSeries !== series.id) return;
+  if (!input.latestPointSeries?.has(series.id)) return;
   const observed = geometry.allPoints.filter((point) => geometry.row[point.ci] !== null);
   const point = observed[observed.length - 1];
   if (point === undefined || point.clip) return;
@@ -629,8 +629,8 @@ interface RenderLineMarksInput {
   absOf: (series: NormSer, categoryIndex: number) => number | null;
   bumpPointState: (row: (number | null)[], categoryIndex: number) => { state: string } | Record<string, never>;
   inlineNamesEnabled: boolean;
-  /** The one series whose last observed point takes the highlight ring. */
-  latestPointSeries?: Id;
+  /** The series whose last observed point takes the highlight ring. */
+  latestPointSeries?: ReadonlySet<Id>;
   bump?: BumpDerived;
   /** Ranked entities bump.focus leaves undrawn: records only. */
   bumpOmitted?: readonly NormSer[];
