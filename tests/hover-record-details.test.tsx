@@ -222,6 +222,29 @@ it('localizes the hover row limit message', () => {
   expect(card.rows[0]?.text).toBe('Authored 0: 1,234.5');
 });
 
+// A long series name was cut to one line with "…" beside its value, so two series with the same start read alike.
+it('wraps a long series name beside its value and prints it in full', () => {
+  const { request, geometry } = build(lineSpec());
+  const record = interactionRecords({ request, geometry, scope: request.scope, claims: [] })[0]!;
+  const label = 'Orders from returning customers in the first week after the campaign:';
+  const card = layoutLabelCardContent({ record, theme: request.theme, canvas: { x: 0, y: 0, w: 640, h: 500 }, occupied: [] },
+    { rows: [{ kind: 'value', text: `${label} $38k`, label, value: '$38k', series: true }], accessibleText: label });
+  const name = card.scene.find(node => node.t === 'text' && node.lines.length > 1);
+  expect(name?.t === 'text' && name.lines.join(' ')).toBe(label);
+  expect(card.rect.w).toBeLessThanOrEqual(320);
+});
+
+// The longest name of one row and the longest value of another did not fit the card together, so rows that fit on their own wrapped.
+it('keeps a row on one line when its own name and value fit the card', () => {
+  const { request, geometry } = build(lineSpec());
+  const record = interactionRecords({ request, geometry, scope: request.scope, claims: [] })[0]!;
+  const rows = [['Repeat share of all orders:', '85.1% of orders'], ['Return rate, stores:', '1.02% of orders in stores']]
+    .map(([label, value]) => ({ kind: 'value' as const, text: `${label} ${value}`, label, value, series: true }));
+  const card = layoutLabelCardContent({ record, theme: request.theme, canvas: { x: 0, y: 0, w: 640, h: 500 }, occupied: [] },
+    { rows, accessibleText: 'Both rows' });
+  expect(card.scene.flatMap(node => node.t === 'text' ? [node.lines.length] : [])).toEqual([1, 1, 1, 1]);
+});
+
 // A value line had no card: a reader could not read the value a rounded or hidden label stands for, nor what a mean measures.
 it('opens a value line card from its line and its label, and keeps it out of the data table', () => {
   const { request, geometry } = build({ type: 'line', data: { categories: ['2025-01', '2025-02', '2025-03', '2025-04'],
