@@ -41,7 +41,7 @@ export interface LabelCardRow {
   values?: InteractionValue[];
   /** A stack part's share of its category, drawn as a column after the value. */
   share?: string;
-  /** Prose may wrap; names use one line. */
+  /** The most lines a prose row takes before it is cut. A name has no limit and wraps in full. */
   lines?: number;
 }
 
@@ -1120,10 +1120,12 @@ export function cardValueLines(text: string, font: FontSpec, width: number, meas
 }
 
 /**
- * A shared value column takes the width its values need, less the room the
- * names need to print in full: names keep up to half the card, and a value
- * wider than the rest wraps there ("Account median:" beside a long
- * population, not "Accou…"). No digit is removed either way.
+ * A shared value column takes the width its values need where the widest
+ * name and the widest value fit the card together. Where they do not, a row
+ * wraps only when its own name and value do not fit one line: the name keeps
+ * up to half the card, and a value wider than the rest wraps there ("Account
+ * median:" beside a long population, not "Accou…"). No digit is removed
+ * either way.
  */
 function measureRows(rows: readonly LabelCardRow[], theme: Theme, maxWidth: number, measure: TextMeasurer): MeasuredRow[] {
   const shares = shareColumn(rows, theme, measure);
@@ -1131,21 +1133,26 @@ function measureRows(rows: readonly LabelCardRow[], theme: Theme, maxWidth: numb
   maxWidth = Math.max(1, maxWidth - shareWidth);
   // An event's date and title take their own columns: a long title wraps and leaves the series names their room.
   const columns = rows.filter(row => row.kind !== 'event');
-  const labelReserve = Math.max(0, maxOf(columns.map(row => !row.label ? 0
-    : measure(row.label, rowFont(row, theme)).width + CARD_SPACE.column + (row.series ? 14 : 0))));
-  const shared = Math.min(Math.max(1, maxWidth - Math.min(labelReserve, maxWidth / 2)), Math.max(0, maxOf(columns.map(row => row.value === undefined ? 0
-    : measure(row.value, { ...rowFont(row, theme), tabular: true }).width))));
+  const reserve = (row: LabelCardRow) => !row.label ? 0 : measure(row.label, rowFont(row, theme)).width + CARD_SPACE.column + (row.series ? 14 : 0);
+  const wide = (row: LabelCardRow) => row.value === undefined ? 0 : measure(row.value, { ...rowFont(row, theme), tabular: true }).width;
+  const valueRoom = (names: number, value: number) => Math.min(Math.max(1, maxWidth - Math.min(names, maxWidth / 2)), value);
+  const labelReserve = Math.max(0, maxOf(columns.map(reserve)));
+  const widest = Math.max(0, maxOf(columns.map(wide)));
+  // The widest name beside the widest value: one value column where they fit the card. Where they do not, values
+  // still end at the right edge, and each row shares the line between its own name and its own value.
+  const shared = labelReserve + widest <= maxWidth ? valueRoom(labelReserve, widest) : undefined;
   return rows.map((row, index) => {
     const font = rowFont(row, theme);
     const paired = row.value !== undefined;
-    const valueWidth = row.kind !== 'event' || !paired ? shared : Math.max(1, Math.min(measure(row.value!, font).width,
+    const valueWidth = !paired ? 0 : row.kind !== 'event' ? shared ?? valueRoom(reserve(row), wide(row)) : Math.max(1, Math.min(measure(row.value!, font).width,
       maxWidth - measure(row.label!, font).width - CARD_SPACE.column));
     const swatch = row.series || row.kind === 'total' ? 14 : 0;
     const label = paired ? row.label ?? '' : row.text;
     const room = paired ? Math.max(0, maxWidth - valueWidth - (label ? CARD_SPACE.column : 0) - swatch) : maxWidth;
-    // The title is the record's name: in full, on as many lines as it needs.
-    const fitted = row.kind === 'title' && !paired ? { lines: cardValueLines(label, font, Math.max(1, room), measure, true), title: undefined }
-      : fitText(label, font, room, row.lines ?? (row.kind === 'annotation' || row.kind === 'event' ? 2 : 1), measure);
+    // A name prints in full, on as many lines as it needs. Only prose has a line limit.
+    const lineLimit = row.lines ?? (row.kind === 'annotation' || row.kind === 'event' ? 2 : undefined);
+    const fitted = lineLimit === undefined ? { lines: cardValueLines(label, font, Math.max(1, room), measure, true), title: undefined }
+      : fitText(label, font, room, lineLimit, measure);
     const lines = fitted.lines.length ? fitted.lines : [''];
     const valueLines = paired ? cardValueLines(row.value!, font, Math.max(1, valueWidth), measure) : undefined;
     const gap = index > 0 && (rows[index - 1]?.kind === 'title' || row.kind === 'more' || row.kind === 'total'
