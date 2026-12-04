@@ -171,3 +171,31 @@ it('prints at most 2 decimal places in the status line for a value of 1 or more'
   press(cell('share', 'week'), { shiftKey: true });
   expect(status()).toBe('Average: 0.193525761 Count: 2 Min: 0.137051522 Max: 0.25 Sum: 0.387051522');
 });
+
+// A selection of a whole column, of all cells or of a whole row must keep every cell of it after a sort or a change of the columns: its summary dropped the rows and the columns that moved outside its two old corners.
+it('keeps whole columns, whole rows and all cells whole after a sort and a change of the columns', () => {
+  const column = (id: string) => ({ id, kind: 'value' as const, label: id, format: '1' });
+  const sorted: TableData = {
+    columns: [{ id: 'day', kind: 'rowLabel', label: 'Day' }, column('rate'), column('more')],
+    rows: [{ id: 'a', label: 'Mon', cells: { rate: 2, more: 10 } }, { id: 'b', label: 'Tue', cells: { rate: 1, more: 20 } }, { id: 'c', label: 'Wed', cells: { rate: 4, more: 40 } }],
+  };
+  const order = (): string[] => [...container.querySelectorAll('[data-bp-column="rate"][data-bp-row]')].map((node) => node.getAttribute('data-bp-row')!);
+  for (const [select, before] of [
+    [() => key(' ', { ctrlKey: true }), 'Average: 2 Count: 4 Min: 1 Max: 4 Sum: 7'],
+    [() => key('a', { ctrlKey: true }), 'Average: 13 Count: 12 Min: 1 Max: 40 Sum: 77'],
+  ] as const) {
+    act(() => root.render(<TableChart key={before} data={sorted} cellSelection sortable />));
+    press(cell('a', 'rate'));
+    select();
+    expect(status()).toBe(before);
+    act(() => container.querySelector<HTMLElement>('[data-bp-sort="rate"]')!.click());
+    expect(order()).toEqual(['c', 'a', 'b']);
+    expect(status()).toBe(before);
+  }
+  act(() => root.render(<TableChart key="rows" data={sorted} cellSelection />));
+  press(cell('a', 'rate'));
+  key(' ', { shiftKey: true });
+  expect(status()).toBe('Average: 6 Count: 3 Min: 2 Max: 10 Sum: 12');
+  act(() => root.render(<TableChart key="rows" data={{ ...sorted, columns: [sorted.columns[0]!, sorted.columns[2]!, sorted.columns[1]!] }} cellSelection />));
+  expect(status()).toBe('Average: 6 Count: 3 Min: 2 Max: 10 Sum: 12');
+});

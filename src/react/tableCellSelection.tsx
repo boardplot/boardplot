@@ -53,9 +53,12 @@ export interface TableCellSelection {
   summary: TableCellSummary;
 }
 
-/** `whole` marks a selection of whole rows or whole columns: Shift then adds rows or columns, not cells. */
+/**
+ * `whole` marks a selection of whole rows or whole columns: Shift then adds rows or columns, not cells. `all` marks a
+ * selection of every cell.
+ */
 /** `heads` puts the heads of the selected columns into the selection. */
-interface Range { active: TableCellRef; anchor: TableCellRef; focus: TableCellRef; whole?: 'row' | 'column'; heads?: boolean }
+interface Range { active: TableCellRef; anchor: TableCellRef; focus: TableCellRef; whole?: 'row' | 'column'; all?: boolean; heads?: boolean }
 interface Box { x: number; y: number; w: number; h: number }
 /** `cut` is the width at the left of a range that lies under the pinned columns while the table is scrolled sideways. */
 interface RangeBox extends Box { cut: number }
@@ -214,7 +217,7 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
   onFocus: (event: FocusEvent<HTMLElement>) => void;
   onCopy: (event: ClipboardEvent<HTMLElement>) => void;
 } {
-  const [range, setRange] = useState<Range | null>(null);
+  const [stored, setRange] = useState<Range | null>(null);
   // The cells of the last copy, as two corners.
   const [copied, setCopied] = useState<[TableCellRef, TableCellRef] | null>(null);
   const [boxes, setBoxes] = useState<Boxes | null>(null);
@@ -237,6 +240,25 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
     while (next >= 0 && next <= lastRow && !reached(next)) next += direction;
     return next < 0 || next > lastRow ? row : next;
   };
+  /** The first and the last row that have a cell in `column`. */
+  const ends = (column: number): [number, number] => {
+    const inColumn = (row: number): boolean => hasCell(row, column);
+    return [inColumn(0) ? 0 : stepRow(0, 1, inColumn), inColumn(lastRow) ? lastRow : stepRow(lastRow, -1, inColumn)];
+  };
+
+  // Whole columns, whole rows and all cells cover the rows and the columns on screen now: after a sort, a fold or a
+  // change by the host their corners move to the new edges, and an active cell that left the screen to the first one.
+  const range = useMemo((): Range | null => {
+    if (stored === null || lastRow < 0 || lastColumn < 0 || (stored.whole === undefined && stored.all !== true)) return stored;
+    const tall = stored.whole !== 'row', wide = stored.whole !== 'column';
+    const [top, bottom] = stored.all === true ? [0, lastRow] : ends(columns.findIndex((column) => column.id === stored.anchor.columnId));
+    const fit = (ref: TableCellRef, row: number, column: number, keep: boolean): TableCellRef => ({
+      rowId: tall && !(keep && rows.some((item) => item.id === ref.rowId)) ? rows[row]!.id : ref.rowId,
+      columnId: wide && !(keep && columns.some((item) => item.id === ref.columnId)) ? columns[column]!.id : ref.columnId,
+    });
+    const next = { ...stored, active: fit(stored.active, top, 0, true), anchor: fit(stored.anchor, top, 0, false), focus: fit(stored.focus, bottom, lastColumn, false) };
+    return sameRef(next.active, stored.active) && sameRef(next.anchor, stored.anchor) && sameRef(next.focus, stored.focus) ? stored : next;
+  }, [stored, rows, columns]);
 
   // The selection as indices on screen. A range whose cell left the screen (a fold, a hidden column) selects nothing.
   const span = useMemo((): (Span & { active: { row: number; column: number } }) | undefined => {
@@ -433,9 +455,8 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
     heading(rows.findIndex((row) => row.id === to.rowId)) && !sameRef(prev.active, to) ? { rowId: to.rowId, columnId: prev.focus.columnId } : to;
   /** Whole columns, with their heads: from the first to the last row that has a cell in them. */
   const columnRange = (first: number, last: number, active?: TableCellRef): Range | undefined => {
-    const inColumn = (row: number): boolean => hasCell(row, first);
-    const top = inColumn(0) ? 0 : stepRow(0, 1, inColumn), bottom = inColumn(lastRow) ? lastRow : stepRow(lastRow, -1, inColumn);
-    if (!inColumn(top)) return undefined;
+    const [top, bottom] = ends(first);
+    if (!hasCell(top, first)) return undefined;
     return { active: active ?? at(top, first), anchor: at(top, first), focus: at(bottom, last), whole: 'column', heads: true };
   };
 
@@ -529,7 +550,7 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
 
     if (control && ((key.toLowerCase() === 'a' && !shift) || (key === ' ' && shift))) {
       take();
-      return select(grid, { active: from.active, anchor: at(0, 0), focus: at(lastRow, lastColumn), heads: true }, from.active);
+      return select(grid, { active: from.active, anchor: at(0, 0), focus: at(lastRow, lastColumn), all: true, heads: true }, from.active);
     }
     if (key === ' ' || key === 'Enter') {
       const target = event.target instanceof Element ? event.target : null;
