@@ -39,7 +39,7 @@ export type { ChartNote, NoteKind, ChartCredit, CreditLink } from '../core/notes
 export { useChartLayout } from './useChartLayout';
 export type { ChartLayoutResult, InteractionRecord, InteractionTarget, InteractionValue, InteractionScope, InteractionComparison } from './useChartLayout';
 
-export type { TableChartProps, TableHandle, TableRowLabelLead, TableRowSelectDetail, TableScrollState } from './charts/table';
+export type { TableCellRef, TableCellSelection, TableCellSummary, TableChartProps, TableHandle, TableRowLabelLead, TableRowSelectDetail, TableScrollState } from './charts/table';
 
 // Shared numeric value scales across typed charts and BoardplotChart.
 export * from './scale-group';

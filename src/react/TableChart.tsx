@@ -19,7 +19,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type KeyboardEvent, type MouseEvent,
+  type FocusEvent, type KeyboardEvent, type MouseEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -47,7 +47,7 @@ import { registeredType } from './chartEntry';
 import { tableCore } from '../core/charts/table/core';
 import { tableCellNodeId } from '../core/charts/table/cellKey';
 import { groupHeadingLabel } from '../core/charts/table/groupHeading';
-import { resolveTable } from '../core/charts/table/resolve';
+import { resolveTable, tableCellPrinter, type ResolveResult } from '../core/charts/table/resolve';
 import {
   collapsedByDefault,
   expansionForFolds,
@@ -118,10 +118,12 @@ import type { ChartRequest } from '../core/request';
 import { TableHoverFrame } from './hover/TableHoverFrame';
 import { hoverFlags, type HoverOption } from './useHover';
 import { useTableGridNavigation, type TableGridFocus } from './tableGrid';
+import { useTableCellSelection, type TableCellSelection } from './tableCellSelection';
 import { textScaleOf } from '../core/typeFloors';
 import { markScrollRegion, scrollStateOf, type TableScrollState } from './scrollState';
 
 export type { TableScrollState } from './scrollState';
+export type { TableCellRef, TableCellSelection, TableCellSummary } from './tableCellSelection';
 
 /**
  * The authored sibling order (`options.sort`, resolved once in the core) and
@@ -321,6 +323,24 @@ export type TableChartProps = OptionsInput<Omit<TableOptions, 'columnVisibility'
    * their fold state and draw their fold marks as marks; hover stays.
    */
   interactions?: boolean;
+  /**
+   * Spreadsheet cell selection. A click selects a body cell, a drag selects a rectangle of cells, and a click on a
+   * column head selects the column. The keys work as in a spreadsheet: Shift with a click or an arrow
+   * extends the range, Ctrl or Cmd with an arrow goes to the edge of the data, Shift or Ctrl with Space selects
+   * rows or columns, Ctrl or Cmd with A selects every cell, Enter and Tab move the active cell, Escape clears.
+   * A click on the heading of a column group selects its columns. A section heading is one cell in the label column.
+   * The column heads are part of a selection of all cells, of a selection of whole columns, and of a range that
+   * Shift with Up extends past the first row.
+   * A line under the table prints Average, Count, Min, Max and Sum of the selected cells, from the values the
+   * table received or calculated. Copy puts the selected cells on the clipboard, tab-separated: a cell that holds
+   * a number copies that full value as a plain number, every other cell copies the text it shows, and a head
+   * copies the label the table received.
+   * While it is on, a parent row folds by its fold mark or by Space on its label, and a click on the row selects.
+   * Off by default.
+   */
+  cellSelection?: boolean;
+  /** Called with the selected rectangle and its numbers after each change of the selection; null when nothing is selected. */
+  onCellSelectionChange?: (selection: TableCellSelection | null) => void;
   /** @deprecated Never called: a table no longer fits formats to a width. */
   onFormatsFit?: (changes: FormatFitChange[]) => void;
   /**
@@ -575,6 +595,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     portalContainer,
     onRowSelect: authoredRowSelect,
     interactions = true,
+    cellSelection = false,
+    onCellSelectionChange,
     foldOn,
     onFormatsFit,
     onEmpty,
@@ -963,6 +985,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   /** Heat-only mode draws the grounds and leaves the figures out, where a heat column is drawn. */
   const figures = printsFigures(tableOptions?.figures, columns);
   const grid = useTableGridNavigation(rows, columns, table?.rows);
+  const selectsCells = interactions && cellSelection;
+  const cells = useTableCellSelection({ enabled: selectsCells, gridRef: grid.tableRef, rows, columns, headed: tableOptions?.columnHeads !== false, locale: tableOptions?.locale?.language,
+    styleNonce, printer: resolved === undefined ? undefined : tableCellPrinter(resolved as ResolveResult), focusCell: grid.focusCell, onChange: onCellSelectionChange });
   // Each comparison line that shows or hides runs its own height, margin and fade transition. Thousands of them
   // delayed the first frame of a large table's switch by hundreds of ms, so a large switch shows its end state at once.
   const switchedInline = useRef(inlineVisibility);
@@ -1739,6 +1764,15 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     onKeyDown: grid.onKeyDown,
     onFocusCapture: grid.onFocusCapture,
     onBlurCapture: grid.onBlurCapture,
+    // Cell selection adds its attribute and handlers only where it is on: every other table keeps the markup above.
+    ...(selectsCells ? {
+      'data-bp-cell-select': '',
+      'aria-multiselectable': true,
+      onMouseDown: cells.onMouseDown,
+      onCopy: cells.onCopy,
+      onKeyDownCapture: cells.onKeyDown,
+      onFocusCapture: (event: FocusEvent<HTMLElement>) => { grid.onFocusCapture(event); cells.onFocus(event); },
+    } : {}),
   } as const;
   const headGroup = (
     <TableHead
@@ -1806,7 +1840,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     trackColumn,
     columnEdges,
     figures,
-    foldOn,
+    // With cell selection a click on a row selects a cell, so the row folds on its mark alone.
+    foldOn: selectsCells ? 'toggle' : foldOn,
     liteSlots,
     columnPlan,
   };
@@ -1855,15 +1890,18 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
             </div>
           ) : null}
           <div ref={setScroller} className="bp-scroll">{bodyGroup}</div>
+          {cells.layer}
         </div>
       ) : (
         <div ref={setScroller} className="bp-scroll" style={scrollStyle}>
           <div ref={grid.tableRef} {...gridProps} style={{ ...gridStyle, ...stickyVars, ...printFit, '--bp-pin-end': `${pinEnd}px` } as CSSProperties}>
             {headGroup}
             {bodyGroup}
+            {cells.layer}
           </div>
         </div>
       )}
+      {cells.status}
       {frame.footnotes.length > 0 ? (
         <ul className="bp-footnotes">
           {/* A disclosure or method note prints its short form, as ChartFooter prints it. */}

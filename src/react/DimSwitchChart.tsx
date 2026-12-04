@@ -109,7 +109,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   return useCard(drawDimSwitch, props, 'dimswitch');
  }
  function drawDimSwitch(props: NormalizedProps): ReactElement {
-  const {data,variant:controlledVariant,defaultVariant='by-measure',depth:controlledDepth,defaultDepth=1,splits:controlledSplits,defaultSplits=false,collapsed:controlledCollapsed,defaultCollapsed,onViewChange,inlineVisibility,defaultInlineVisibility,onInlineVisibilityChange,size,fit,fallbackSize,measureWidths,hover,onWarnings,onRefused,renderRefused,scope,fontMetrics,styleNonce,idPrefix,handleRef,onContentWidth,onScrollChange,fillHeight,rowLabelLead,portalContainer,onRowSelect,isRowSelectable,toolbar=false,interactions,defaultColumnVisibility,onColumnVisibilityChange,sortable,defaultSort,onSortChange,rootsHidden,onEmpty,onFormatsFit,exporter,...options}=props;
+  const {data,variant:controlledVariant,defaultVariant='by-measure',depth:controlledDepth,defaultDepth=1,splits:controlledSplits,defaultSplits=false,collapsed:controlledCollapsed,defaultCollapsed,onViewChange,inlineVisibility,defaultInlineVisibility,onInlineVisibilityChange,size,fit,fallbackSize,measureWidths,hover,onWarnings,onRefused,renderRefused,scope,fontMetrics,styleNonce,idPrefix,handleRef,onContentWidth,onScrollChange,fillHeight,rowLabelLead,portalContainer,onRowSelect,isRowSelectable,cellSelection,onCellSelectionChange,toolbar=false,interactions,defaultColumnVisibility,onColumnVisibilityChange,sortable,defaultSort,onSortChange,rootsHidden,onEmpty,onFormatsFit,exporter,...options}=props;
   const refusals=optionRefusals({...options,variant:controlledVariant,depth:controlledDepth,splits:controlledSplits},'dimswitch',checkKeys);
   const [initial] = useState(()=>({variant:defaultVariant,depth:defaultDepth,splits:defaultSplits}));
   const variant=controlledVariant ?? initial.variant, depth=controlledDepth ?? initial.depth, splits=controlledSplits ?? initial.splits;
@@ -256,7 +256,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
    inlineVisibility={inlineVisibility} defaultInlineVisibility={defaultInlineVisibility} onInlineVisibilityChange={onInlineVisibilityChange}
    size={size} fit={fit} fallbackSize={fallbackSize} measureWidths={measureWidths} hover={hover} onWarnings={wantsWarnings ? readTable : undefined} onRefused={onRefused} renderRefused={renderRefused}
    scope={scope} fontMetrics={fontMetrics} styleNonce={styleNonce} idPrefix={idPrefix} handleRef={handleRef} onContentWidth={onContentWidth} onScrollChange={onScrollChange} fillHeight={fillHeight}
-   rowLabelLead={rowLabelLead} interactions={interactions} onEmpty={onEmpty} portalContainer={portalContainer} onRowSelect={onRowSelect} isRowSelectable={isRowSelectable} toolbar={toolbar}/></TableFloorRequestContext.Provider>;
+   rowLabelLead={rowLabelLead} interactions={interactions} onEmpty={onEmpty} portalContainer={portalContainer} onRowSelect={onRowSelect} isRowSelectable={isRowSelectable} cellSelection={cellSelection} onCellSelectionChange={onCellSelectionChange} toolbar={toolbar}/></TableFloorRequestContext.Provider>;
  }
  DimSwitchChart.chartType='dimswitch';
  DimSwitchChart.displayName='DimSwitchChart';
