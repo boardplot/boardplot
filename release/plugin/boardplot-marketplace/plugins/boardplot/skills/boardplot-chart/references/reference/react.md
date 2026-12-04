@@ -45,6 +45,8 @@ export function RevenueMix() {
 | `onRecordClick` | Called with `(record, event)` when the reader clicks a mark: the record the hover card names there, a bar, a point, a slice or a category band, with its category and series ids in `record.target.owner`, its source value in `record.value.raw` and its labels. Use it for a drill-down. A mark that prints everything it carries, such as a plain diagram node, opens no hover card but is still clicked and focused. An annotation (a value line, an event) is read but never calls it, from the pointer or the keyboard. It works with `hover` off. A click on a mark then fires no `onSeriesClick`; the name label and the legend entry keep their series click. Enter or Space on the record the keyboard has focused calls it too, with the keyboard event; see [Keyboard](#keyboard). SVG charts only. |
 | `onRowSelect` | Called with `(rowId, { row, event, columnId })` when the reader picks a table row: a click in it outside a link or a button, or Enter or Space on its focused cell; see [The table component](#the-table-component). Tables only: `table` (alias `tbl`) and `dimswitch`. BoardplotChart passes it to no other type. |
 | `isRowSelectable` | Called with `(row, { collapsed })`; the rows it answers false for take no pick. Absent, every row but a section heading is selectable. Tables only: `table` and `dimswitch`. |
+| `cellSelection` | Spreadsheet cell selection with a summary line under the table: a click selects a cell, a drag or Shift selects a rectangle, and a copy puts the cells on the clipboard; see [Cell selection](#cell-selection). Off by default. Tables only: `table` and `dimswitch`. |
+| `onCellSelectionChange` | Called with the selection after each change of it, and with `null` when nothing is selected; see [Cell selection](#cell-selection). Tables only: `table` and `dimswitch`. |
 | `zoom` | Line and area on a time, date or number x: `true` or `{ aggregate, grains, range, onZoom }`. Ctrl or Cmd with the wheel, or a trackpad pinch, zooms around the pointer; the plain wheel scrolls the page. See [Zoom](#zoom). SVG charts only. |
 | `renderHoverContent` | Your own hover card content, for a link or a free layout: `(record, { records, defaultContent, source })` returns what the card shows. `record` is the record `onRecordClick` receives for the same mark. Return `defaultContent` to keep the default card, wrap it to add to it, return your own content to replace it, or `null` for no card on that record. Turns on `hover` when it is absent; see [Your own card content](#your-own-card-content). SVG charts only. |
 | `prepared` | The server result of `prepareChart` for the same spec and settings; see [Server preparation](#server-preparation). |
@@ -229,13 +231,45 @@ A table with `mountCollapsed: false` (the `dimswitch` default) paints a row that
 
 The table stylesheet is a `<style data-bp-table-theme>` element, one per theme, shared by every table of that theme in the same document or shadow root. Server markup and the first client frame carry it inline, beside the table. After mount the component moves it to `document.head`, or to the shadow root the table renders in, and removes the inline copy; the last table of a theme to unmount removes it. A static capture of a mounted page, `outerHTML` of the table or of its container, therefore holds the grid without its styles and shows plain text. Collect the `style[data-bp-table-theme]` elements from `document.head` or the shadow root along with the markup. `styleNonce` sets the nonce on both copies. The vertical rule in a section heading row is `position: absolute` with `z-index: -1`, and its cell sets `isolation: isolate`. A stacking audit may flag the negative z-index; the pair is on purpose. `isolation` makes the cell its own stacking context, so the rule paints behind the heading text and above the cell's background, and never drops behind the table or the page.
 
+### Cell selection
+
+`cellSelection` lets the reader select cells as in a spreadsheet. It is off by default, and `interactions={false}` turns it off too. A click selects a body cell, a drag selects a rectangle of cells, a click on a column head selects the column with its head, and a click on the heading of a column group selects its columns. The sort button in a head still sorts. A section heading is one cell in the label column. While cell selection is on, a click on a parent row selects a cell: the row folds by its fold mark, or by Space on its label.
+
+| Keys | Effect |
+|---|---|
+| Shift with a click or an arrow | Extends the range from the active cell. |
+| Ctrl or Cmd with an arrow | Moves to the edge of the data. With Shift, extends the range to it. |
+| Shift with Home or End | Extends the range to the start or the end of the row. With Ctrl or Cmd, to the first or the last cell of the table. |
+| Shift with Space | Selects the rows of the range. |
+| Ctrl with Space | Selects the columns of the range, with their heads. |
+| Ctrl or Cmd with A, or with Shift and Space | Selects every cell and the column heads. |
+| Shift with Up in the first row | Takes the column heads into the range. Shift with Down takes them out. |
+| Enter, Tab | Move the active cell down or right; with Shift, up or left. Inside a range they go round the range. |
+| Ctrl or Cmd with C | Copies the selected cells. |
+| Escape | Clears the mark of the copied cells, then the selection. |
+
+A line under the table prints Average, Count, Min, Max and Sum once more than one cell is selected. It is calculated from the full values the table received or calculated, never from the printed text. Count is every selected cell that holds a value, text included, and every selected head. The other four read the cells that hold a number:
+
+- A cell with comparison lines (`inline` rows such as MoM or YoY) counts its main value. A comparison line is no cell of its own.
+- A sparkline cell holds no number and counts as an empty cell. A cell with a bar or an arrow counts its number.
+- A row with `sign: -1` that the table prints with a reversed sign counts with the sign it prints, so the sum matches what the reader sees.
+- A calc row, a computed column and a total count like any other number cell. A selection that holds a total and its members sums both.
+
+When all selected cells print in one format, the line prints in that format ("$689k", "3.2%"). When they print in several formats, it prints plain numbers: a value of size 1 or more with at most 2 decimal places, a smaller value with every digit.
+
+A copy puts the selected cells on the clipboard as text, tab-separated, one line per row, and marks them with a dashed frame until Escape. A cell that holds a number copies its full value as a plain number that a spreadsheet reads: an ASCII minus sign, a dot as decimal mark, no thousands separator, no unit and no scale. A cell printed "$2.2M" copies `2200000`. Every other cell copies the text it shows. A selected head copies the label the table received and its second line, without the unit, the scenario mark and the upper case the table prints.
+
+On a table taller than its window, the summary line stays at the bottom edge of the page, or of the host box that scrolls, until the end of the table is in view. An ancestor with `overflow: hidden` or `overflow: clip` stops that. The frame of the selection is the theme's highlight colour; set the CSS custom property `--bp-cell-select` on the table for another colour. Print leaves the selection and the summary line out.
+
+`onCellSelectionChange` receives a `TableCellSelection`: `active` (the cell that holds the keyboard focus), `anchor` and `focus` (two opposite corners of the rectangle), each as `{ rowId, columnId }`, then `rowIds` and `columnIds` in the order on screen, `heads` (the column heads are part of the selection) and `summary`. The summary is `{ count, numericCount, sum, average, min, max }` with the full values; the last four are `null` when no selected cell holds a number. The types `TableCellSelection`, `TableCellRef` and `TableCellSummary` come from `boardplot/react` and `boardplot/react/table`.
+
 ## The dimswitch component
 
 `DimSwitchChart` from `boardplot/react/dimswitch` takes the cube described in [Dimension switch table](dimswitch.md); its [React usage](dimswitch.md#react-usage) section has a complete host component. It compiles additive facts into `TableChart`. The host supplies calendar windows, sums and reference sums. Boardplot computes ratios of sums, changes, judgement and display formats.
 
 `variant`, `depth`, `splits` and `collapsed` are controlled props. Each has a `default…` prop. One `onViewChange(next, reason)` callback returns `{ variant, depth, splits, collapsed }`. The reason is `variant`, `depth`, `splits` or `collapsed`. A variant or depth change resets manual folds to that depth. A splits change keeps manual folds. Set `inlineVisibility={{ change: false }}` to hide Changes without changing folds.
 
-Depth d shows the measures of the Total and of d − 1 member levels, in both variants. Splits add no rung. DimSwitch leaves closed subtrees out of the document. The inherited table host props include `fillHeight`, `onScrollChange`, `handleRef`, `onRowSelect` and `measureWidths`. The default pins the label, Range and vs PP columns. The host supplies its toolbar.
+Depth d shows the measures of the Total and of d − 1 member levels, in both variants. Splits add no rung. DimSwitch leaves closed subtrees out of the document. The inherited table host props include `fillHeight`, `onScrollChange`, `handleRef`, `onRowSelect`, `cellSelection`, `onCellSelectionChange` and `measureWidths`. The default pins the label, Range and vs PP columns. The host supplies its toolbar.
 
 ## Container sizing
 

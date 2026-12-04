@@ -222,7 +222,7 @@ const BINDINGS = {
     options: ['StatusOptions', '../../core/charts/status/layout'],
   },
   dimswitch: { component: 'DimSwitchChart', reexport: '../DimSwitchChart', propsType: 'DimSwitchChartProps, DimSwitchView, DimSwitchViewReason' },
-  table: { component: 'TableChart', reexport: '../TableChart', propsType: 'TableChartProps, TableHandle, TableRowLabelLead, TableRowSelectDetail, TableScrollState' },
+  table: { component: 'TableChart', reexport: '../TableChart', propsType: 'TableCellRef, TableCellSelection, TableCellSummary, TableChartProps, TableHandle, TableRowLabelLead, TableRowSelectDetail, TableScrollState' },
   tilemap: {
     component: 'TilemapChart',
     data: ['TilemapData', '../../core/charts/tilemap/types'],

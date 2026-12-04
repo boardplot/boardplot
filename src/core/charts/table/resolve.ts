@@ -631,6 +631,8 @@ export function resolveTable(data: TableData, options: TableOptions = {}, magnit
   const owned = copyPlannedValue(borrowed);
   // Top-N consumes these private evaluated states after the public shape has been copied.
   evaluatedStates.set(owned, evaluatedStates.get(borrowed)!);
+  const printer = cellPrinters.get(borrowed);
+  if (printer !== undefined) cellPrinters.set(owned, printer);
   return owned;
 }
 
@@ -1246,6 +1248,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
         ...base.warnings.slice(expansionWarningAt),
       ] };
       evaluatedStates.set(view, evaluatedStates.get(base)!);
+      cellPrinters.set(view, cellPrinters.get(base)!);
       if (display.views.size >= 32) display.views.delete(display.views.keys().next().value!);
       display.views.set(viewKey ?? "", view);
     }
@@ -2513,6 +2516,11 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     warnings,
   };
   evaluatedStates.set(result, rawState);
+  cellPrinters.set(result, (rowId, colId) => {
+    const row = flatById.get(rowId);
+    if (row === undefined || !specs.has(colId)) return undefined;
+    return { spec: specFor(colId, rowId), print: commonRowFormat(row) ?? ((value) => formatNumber(value, colId, rowId)) };
+  });
   return result;
   }
 }
@@ -2573,6 +2581,15 @@ function resolveCellEncoding(encoding: TableCellEncoding | undefined, percent: b
 
 /** The evaluated cell states of a resolve, kept for the top-N pass that resolves the full table first. */
 const evaluatedStates = new WeakMap<ResolveResult, Map<Id, Map<Id, CellEval>>>();
+/**
+ * How one value cell prints a number: `spec` is the format the cell prints through (one object for all cells that
+ * share it), and `print` writes any number as that cell would. The React table's cell selection prints the sum and
+ * the other statistics of selected cells with it.
+ */
+export type TableCellPrinter = (rowId: Id, colId: Id) => { spec: NumberFormatSpec; print: (value: number) => string } | undefined;
+const cellPrinters = new WeakMap<ResolveResult, TableCellPrinter>();
+/** The cell printer of a resolve; none for a table that was not resolved here (a prepared snapshot). */
+export const tableCellPrinter = (result: ResolveResult): TableCellPrinter | undefined => cellPrinters.get(result);
 /** The ids of the share partition (the leaves the column total sums), in row order, keyed by the evaluated states of their resolve. */
 const partitionLeafIds = new WeakMap<Map<Id, Map<Id, CellEval>>, Id[]>();
 

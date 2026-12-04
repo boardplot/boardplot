@@ -210,11 +210,34 @@ it('passes table row picks by click and by key, within isRowSelectable, to the h
 it('keeps the row props away from a chart that is not a table', async () => {
   await import('../src/react/charts/column');
   const layout = vi.spyOn(getChart('column')!, 'layout');
-  root = await mountRoot(<BoardplotChart spec={only('regions')} onRowSelect={() => {}} isRowSelectable={() => true} />);
+  root = await mountRoot(<BoardplotChart spec={only('regions')} onRowSelect={() => {}} isRowSelectable={() => true} cellSelection onCellSelectionChange={() => {}} />);
   expect(host.querySelector('svg[data-bp-chart="column"]')).not.toBeNull();
   expect(layout).toHaveBeenCalled();
   for (const [, options] of layout.mock.calls) expect(Object.keys(options ?? {})).not.toEqual(expect.arrayContaining(['onRowSelect']));
   for (const [, options] of layout.mock.calls) expect(Object.keys(options ?? {})).not.toEqual(expect.arrayContaining(['isRowSelectable']));
+  for (const [, options] of layout.mock.calls) expect(Object.keys(options ?? {})).not.toEqual(expect.arrayContaining(['cellSelection']));
+  for (const [, options] of layout.mock.calls) expect(Object.keys(options ?? {})).not.toEqual(expect.arrayContaining(['onCellSelectionChange']));
+});
+
+// A host of the spec component must be able to turn cell selection on and read the selection: BoardplotChart and the
+// dimswitch component hand both props on to the table.
+it('passes cell selection and its callback to a table and to a dimswitch', async () => {
+  const change = vi.fn();
+  root = await mountRoot(<BoardplotChart spec={rowTable} cellSelection onCellSelectionChange={change} />);
+  const press = (row: string, init: MouseEventInit = {}) => act(() => {
+    host.querySelector<HTMLElement>(`[data-row-id="${row}"] [data-bp-column="value"]`)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ...init }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  press('a');
+  press('c', { shiftKey: true });
+  expect(change).toHaveBeenLastCalledWith({
+    active: { rowId: 'a', columnId: 'value' }, anchor: { rowId: 'a', columnId: 'value' }, focus: { rowId: 'c', columnId: 'value' },
+    rowIds: ['a', 'b', 'c'], columnIds: ['value'], heads: false,
+    summary: { count: 3, numericCount: 3, sum: 6, average: 2, min: 1, max: 3 },
+  });
+  act(() => root!.unmount());
+  root = await mountRoot(<BoardplotChart spec={{ type: 'dimswitch', data: exampleData, options: { variant: 'by-measure' } }} cellSelection />);
+  expect(host.querySelector('[data-bp-cell-status]')).not.toBeNull();
 });
 
 // BoardplotChart linked the accessible data table and its record code into every first chart, also with the table off.

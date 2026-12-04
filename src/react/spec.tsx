@@ -71,6 +71,10 @@ export interface BoardplotChartProps extends ContainerSizeOptions, RefusalProps,
   onRowSelect?: TableChartProps['onRowSelect'];
   /** Which table rows `onRowSelect` covers; absent, every row but a section heading. Tables only. */
   isRowSelectable?: TableChartProps['isRowSelectable'];
+  /** Spreadsheet cell selection with a summary line under the table; see `TableChart`. Tables only. */
+  cellSelection?: TableChartProps['cellSelection'];
+  /** Called with the selected cells and their numbers after each change of the selection. Tables only. */
+  onCellSelectionChange?: TableChartProps['onCellSelectionChange'];
   /** Line and area on a time, date or number x: Ctrl or Cmd with the wheel, a pinch, or + and - on the focused chart zoom; see the chart components. */
   zoom?: ZoomOption;
   /** Your own hover card content: `(record, { records, defaultContent, source })`; return `defaultContent`, wrap it, replace it or return null. Turns on `hover` when it is absent. SVG charts only. */
@@ -398,7 +402,7 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
   return <DataTableContext.Provider value={dataTable.module}><SpecChart {...props} parsed={parsed.value!} channel={channel} listening={listening} rewriteWarnings={mapped.rewriteWarnings} drawn={firstFrame !== undefined} /></DataTableContext.Provider>;
 }
 
-function SpecChart({ parsed, channel, listening, spec: _spec, theme, size, target, onWarnings, onSpecError: _onSpecError, prepared, rows: _rows, columns: _columns, onRowsReading: _onRowsReading, rewriteWarnings, onRowSelect, isRowSelectable, drawn, onHoverChange, ...host }: BoardplotChartProps & { parsed: ParsedChartSpec; channel: SpecErrorChannel; listening: boolean; rewriteWarnings?: (warnings: LintWarning[]) => LintWarning[]; drawn: boolean }): ReactElement {
+function SpecChart({ parsed, channel, listening, spec: _spec, theme, size, target, onWarnings, onSpecError: _onSpecError, prepared, rows: _rows, columns: _columns, onRowsReading: _onRowsReading, rewriteWarnings, onRowSelect, isRowSelectable, cellSelection, onCellSelectionChange, drawn, onHoverChange, ...host }: BoardplotChartProps & { parsed: ParsedChartSpec; channel: SpecErrorChannel; listening: boolean; rewriteWarnings?: (warnings: LintWarning[]) => LintWarning[]; drawn: boolean }): ReactElement {
   const { type, data, options = {} } = parsed.request;
   const { ready, failure } = useChartEngine(type);
   const engineFailure = useMemo(() => (failure === undefined ? undefined : chunkFailure(`'${type}' chart engine`, failure)), [type, failure]);
@@ -422,7 +426,7 @@ function SpecChart({ parsed, channel, listening, spec: _spec, theme, size, targe
     if (prepared && prepared.kind !== 'table') throw new Error('Expected a prepared table.');
     const { onGeometry: _onGeometry, fixedSize: _fixedSize, deferLayout: _deferLayout, ...table } = host;
     const Table = loadedTableChart()!;
-    return <Table {...common as object} {...table} onRowSelect={onRowSelect} isRowSelectable={isRowSelectable} onWarnings={reportWarnings} data={data as TableData} {...{ annotations } as object} prepared={prepared} />;
+    return <Table {...common as object} {...table} onRowSelect={onRowSelect} isRowSelectable={isRowSelectable} cellSelection={cellSelection} onCellSelectionChange={onCellSelectionChange} onWarnings={reportWarnings} data={data as TableData} {...{ annotations } as object} prepared={prepared} />;
   }
   const { onExpansionChange: _onExpansionChange, ...chart } = host;
   // The interactive table, unless the host asks for something only the picture has. The view comes from the options,
@@ -430,7 +434,7 @@ function SpecChart({ parsed, channel, listening, spec: _spec, theme, size, targe
   if (type === 'dimswitch' && !chart.onGeometry && !chart.fixedSize && !chart.onRecordClick && !chart.onSeriesClick && !chart.renderHoverContent && !onHoverChange) {
     const { deferLayout: _deferLayout, zoom: _zoom, fixedSize: _fixedSize, ...table } = chart;
     const DimSwitch = loadedDimSwitchChart()!;
-    return <DimSwitch {...common as object} {...table} onRowSelect={onRowSelect} isRowSelectable={isRowSelectable} onWarnings={reportWarnings} data={data as DimSwitchChartProps['data']} {...{ annotations } as object} />;
+    return <DimSwitch {...common as object} {...table} onRowSelect={onRowSelect} isRowSelectable={isRowSelectable} cellSelection={cellSelection} onCellSelectionChange={onCellSelectionChange} onWarnings={reportWarnings} data={data as DimSwitchChartProps['data']} {...{ annotations } as object} />;
   }
   if (prepared && prepared.kind !== 'svg') throw new Error('Expected a prepared SVG chart.');
   const Chart = componentFor(type);

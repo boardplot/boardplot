@@ -2,6 +2,12 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+### Table
+
+- React: `cellSelection` on `TableChart`, `DimSwitchChart` and `BoardplotChart` lets the reader select cells as in a spreadsheet. A click selects a cell, a drag or Shift selects a range, a click on a column head selects the column, and Ctrl or Cmd with A selects every cell and the column heads. A line under the table shows Average, Count, Min, Max and Sum of the selected cells, calculated from the full values, and stays at the bottom edge of the window on a tall table. A copy puts the cells on the clipboard for a spreadsheet: a number as its full value, any other cell as the text it shows, a head as the label the table received. `onCellSelectionChange` hands the selection and its numbers to the host. Off by default. No default changes.
+
 ## 0.68.1
 
 ### Dashboard cards

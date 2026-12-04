@@ -118,7 +118,7 @@ function isTableGridKey(key: string): boolean {
   return ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(key);
 }
 
-function cellSelector(focus: TableGridFocus): string {
+export function cellSelector(focus: TableGridFocus): string {
   const key = `${encodeURIComponent(focus.rowId)}:${encodeURIComponent(focus.colId)}`;
   return `[data-bp-label="${key}"],[data-bp-mark="${key}"]`;
 }
@@ -133,6 +133,8 @@ export function useTableGridNavigation(
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onFocusCapture: (event: FocusEvent<HTMLElement>) => void;
   onBlurCapture: (event: FocusEvent<HTMLElement>) => void;
+  /** Moves the focus to a cell, also one a windowed table builds on the next render. */
+  focusCell: (next: TableGridFocus) => void;
 } {
   const tableRef = useRef<HTMLDivElement>(null);
   const activeCell = useRef<HTMLElement | undefined>(undefined);
@@ -240,5 +242,10 @@ export function useTableGridNavigation(
     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) activeCell.current = undefined;
   }, []);
 
-  return { focus: current, tableRef, onKeyDown, onFocusCapture, onBlurCapture };
+  const focusCell = useCallback((next: TableGridFocus) => {
+    setFocus(next);
+    pending.current = next;
+  }, []);
+
+  return { focus: current, tableRef, onKeyDown, onFocusCapture, onBlurCapture, focusCell };
 }
