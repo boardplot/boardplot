@@ -713,6 +713,7 @@ describe('published option behaviour census', () => {
     ["dimswitch table", "foldOn", "React click behaviour (TableChart.tsx). No test covers it."],
     ["dimswitch table", "stickyLabels", "Sticky host positioning. tests/table-react.test.tsx covers it."],
     ["dimswitch table", "sortIndicator", "The React sort head (TableChart.tsx). No test covers it."],
+    ["dimswitch table", "scrollSnap", "The React scroll box (TableChart.tsx). tests/table-react.test.tsx covers it."],
   ];
 
   /**

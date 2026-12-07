@@ -2360,3 +2360,24 @@ describe('TableChart and DimSwitchChart print the cells the SVG prints', () => {
     }
   });
 });
+
+// No golden draws the React grid: without these marks a steering table loses its right-pinned block column, the shared right edge of heads and figures, and its weights by level.
+it('marks the end-pinned block column, the end air of each column and the faces of a steering table', () => {
+  const { data, options } = getFixtures('table').find((entry) => entry.id === 'steering-faces')! as Fixture<TableData, TableOptions>;
+  act(() => root.render(<TableChart data={data} {...options} />));
+  const grid = gridElement();
+  const cellsOf = (columnId: string) => [...grid.querySelectorAll<HTMLElement>(`[role="row"]:not([data-role="section"])>[data-col-id="${columnId}"]`)];
+  const endAir = (columnId: string) => [...new Set(cellsOf(columnId).map((cell) => cell.style.getPropertyValue('--bp-cell-pad-end')))];
+  const block = cellsOf('avg');
+  expect(block.length).toBeGreaterThan(1);
+  expect(block.every((cell) => cell.hasAttribute('data-bp-pin-end') && cell.hasAttribute('data-bp-band-fill'))).toBe(true);
+  expect(endAir('avg')).toEqual(['24px']);
+  expect(endAir('kpi')).toEqual(['12px']);
+  expect(cellsOf('w27').some((cell) => cell.hasAttribute('data-bp-pin-end'))).toBe(false);
+  expect(grid.style.getPropertyValue('--bp-cell-pad-end')).toBe('8px');
+  expect(grid.querySelector('[data-bp-rowgroup="head"] [data-col-id="kpi"]')!.getAttribute('data-bp-label-head')).toBe('last');
+  expect(grid.hasAttribute('data-bp-divider') && grid.hasAttribute('data-bp-snap')).toBe(true);
+  const css = document.head.querySelector('style[data-bp-table-theme]')!.textContent!;
+  expect(css).toMatch(/\[data-bp-step="0"\][^{]*\{[^}]*font-weight:500/);
+  expect(css).toContain('--bp-inline-size:10px');
+});

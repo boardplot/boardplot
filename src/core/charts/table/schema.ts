@@ -89,8 +89,12 @@ const columnBase = {
     .describe('Head alignment; defaults to align.'),
   emphasis: z.enum(['strong', 'muted']).optional()
     .describe("Header and cell emphasis. 'strong' sets the header and its cells to the emphasis weight (700 by default), 'muted' paints them in the muted ink. A strong column is measured in the bold weight; muted is paint only."),
-  band: z.boolean().optional()
-    .describe('Column band ground. Neighbouring banded columns read as one block and the first of the run takes the left hairline, so a block inside a column group needs no group of its own. Paint only.'),
+  band: z.union([z.boolean(), z.literal('fill')]).optional()
+    .describe("Column band ground. Neighbouring banded columns read as one block and the first of the run takes the left hairline, so a block inside a column group needs no group of its own. 'fill' paints the head and the cells in color.neutral at full weight and draws no hairline. Paint only."),
+  pin: z.literal('end').optional()
+    .describe("React only. 'end' keeps the column at the right edge of the scroll box, in head and body rows, on an opaque ground. It applies to the last column or columns; static output shows the whole table."),
+  padEnd: z.number().min(0).max(48).optional()
+    .describe('Air in px between the content and the right edge of this column, in head and body cells. Absent: the cell air (options.cellPadX).'),
   noteLine: z.boolean().optional()
     .describe("Notes below figures. They use the inline step in muted ink. Default false keeps the note inline after the figure, where a 90 px block track cuts it off; a steering block column says sum under its year-to-date figure. The note takes the first line slot whose change line holds no value in that cell, and where every line holds one, or the row prints none, the row grows by one inline line."),
 };
@@ -440,6 +444,8 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
         .describe("Offset in px. Clears a host toolbar. Default 0; above 0 needs head: 'page'."),
       sections: z.boolean().optional()
         .describe('Section label. Default false. true keeps the active section label under the head until the next section starts.'),
+      divider: z.enum(['scrolled', 'always']).optional()
+        .describe("Line on the right edge of the last pinned column. 'scrolled' (default): a hairline shadow while the table is scrolled sideways. 'always': a 1 px line in table.ruleInk inside the column, at rest and while scrolled, on head and body rows; section rows draw none."),
     }).refine((value) => (value.top ?? 0) === 0 || value.head === 'page', {
       message: "stickyLabels.top needs head: 'page'",
       path: ['top'],
@@ -464,8 +470,12 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
     .describe("Sortable headers with a chevron. 'all' (the default) draws one on every sortable header; 'sorted' draws it on the sorted one alone and keeps the others' reserve, so no track moves."),
   levelOffset: z.number().int().min(-4).max(4).optional()
     .describe('Shift body rows down the ladder. Default 0. A board whose top rows are groups rather than KPI lines reads one rung too heavy: 1 steps them down in size, weight, air, ground, indent and label ink, -1 steps them up. The rungs stay floored at the top and at the deepest step.'),
-  cellPadX: z.number().min(0).max(24).optional()
-    .describe('Horizontal cell padding in px. Default 12; only when it cannot fit, use 5 for 20–24 columns or 3 for 25 or more.'),
+  cellPadX: z.union([z.number().min(0).max(24), z.strictObject({ start: z.number().min(0).max(24).describe('Air before the content in px.'), end: z.number().min(0).max(24).describe('Air after the content in px.') })]).optional()
+    .describe('Horizontal cell padding in px. Default 12; only when it cannot fit, use 5 for 20–24 columns or 3 for 25 or more. { start, end } sets the air before and after the content apart, in head and body cells, so heads and figures keep one right edge.'),
+  labelPadEnd: z.number().min(0).max(48).optional()
+    .describe('Air in px between the content and the right edge of the row-label column. Absent: the cell air.'),
+  scrollSnap: z.literal('columns').optional()
+    .describe("React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns."),
   groupRule: z.enum(['label', 'span']).optional()
     .meta({ default: 'span' })
     .describe("Heading rule. 'span' (default) rules every column of the group, so it shows which columns the heading covers; 'label' underlines the heading text alone."),

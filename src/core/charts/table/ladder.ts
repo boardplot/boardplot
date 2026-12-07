@@ -112,7 +112,7 @@ const CLOSER_STANDOFF = 8;
  * formula in CSS (`LINE_BOX_EPSILON`).
  */
 export const LINE_BOX_EPSILON = 1e-6;
-function lineBoxAt(size: number, ratio: number): number {
+export function lineBoxAt(size: number, ratio: number): number {
   return Math.ceil(size * ratio - LINE_BOX_EPSILON);
 }
 
@@ -157,6 +157,11 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
   const lineBox = (value: number): number => rows?.lineHeight === undefined ? Math.ceil(value * LINE_RATIO) : lineBoxAt(value, rows.lineHeight);
   const sectionBox = (value: number): number =>
     sectionRatio === undefined ? lineBox(value) : lineBoxAt(value, sectionRatio);
+  // `table.inline`: the theme's size, line box and gap for the lines under a value.
+  const inline = table?.inline;
+  const inlineSize = (): number => inline?.size ?? Math.max(labelFloor, micro, label - d(2));
+  const inlineBox = (value: number): number => inline?.lineHeight === undefined ? Math.ceil(value * INLINE_LINE_RATIO) : lineBoxAt(value, inline.lineHeight);
+  const inlineGap = inline?.gap ?? INLINE_GAP;
   if (grid) {
     // One pitch for every row: the air is what the pitch leaves over the
     // line box, so 26 px rows stay 26 px whatever face the theme brings.
@@ -177,9 +182,9 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
       // each side: one pitch of air plus that standoff, minus the rules.
       totalPad: Math.max(1, (rowHeight + CLOSER_STANDOFF - lineBox(total) - 2) / 2),
       lineBox,
-      inlineSize: () => Math.max(labelFloor, micro, label - d(2)),
-      inlineBox: (value) => Math.ceil(value * INLINE_LINE_RATIO),
-      inlineGap: INLINE_GAP,
+      inlineSize,
+      inlineBox,
+      inlineGap,
       size,
       weight: () => theme.type.label.weight,
       pad: () => air,
@@ -197,11 +202,13 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
     group: Math.max(axisFloor, axis - d(0.5), micro),
     totalPad: Math.max(1, air(8)),
     lineBox,
-    inlineSize: () => Math.max(labelFloor, micro, label - d(2)),
-    inlineBox: (size) => Math.ceil(size * INLINE_LINE_RATIO),
-    inlineGap: INLINE_GAP,
+    inlineSize,
+    inlineBox,
+    inlineGap,
     size,
-    weight: (_level, hasChildren) => hasChildren ? tableEmphasis(theme) : theme.type.label.weight,
+    // `table.rows.weights`: one weight per rung, the last entry repeats.
+    weight: (level, hasChildren) => rows?.weights?.length ? rows.weights[Math.min(Math.max(0, level), rows.weights.length - 1)]!
+      : hasChildren ? tableEmphasis(theme) : theme.type.label.weight,
     pad: (level, hasChildren) =>
       Math.max(rows?.pad === undefined ? 1 : 0, air(rows?.pad ?? (level <= 0 || (level === 1 && hasChildren) ? 7 : level <= 2 ? 4 : 3))),
   };

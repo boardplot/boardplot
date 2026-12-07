@@ -7,6 +7,15 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Table
 
 - React: `cellSelection` on `TableChart`, `DimSwitchChart` and `BoardplotChart` lets the reader select cells as in a spreadsheet. A click selects a cell, a drag or Shift selects a range, a click on a column head selects the column, and Ctrl or Cmd with A selects every cell and the column heads. A line under the table shows Average, Count, Min, Max and Sum of the selected cells, calculated from the full values, and stays at the bottom edge of the window on a tall table. A copy puts the cells on the clipboard for a spreadsheet: a number as its full value, any other cell as the text it shows, a head as the label the table received. `onCellSelectionChange` hands the selection and its numbers to the host. Off by default. No default changes.
+- Table and dimswitch: new theme keys and options set the faces and the air of a steering table. No default changes: a table that sets none of them draws as before.
+  - Lines under a value (change lines and a column's note line): theme `table.inline` sets `size`, `lineHeight`, `weight` (figures; the label keeps 400), `gap` above the first line and `labelIndent`, the distance of a change label from its row's label. `labelIndent: 0` puts both on one left edge.
+  - Head: theme `table.head.subLabel` sets the size and line height of the second head line. Theme `table.head.rowLabel` sets the size, line height and ink of the row-label head, and `line: 'last'` puts it on the line of the sub labels.
+  - Weights: theme `table.rows.weights` sets the weight by level on the label and on every figure of a data row, for example `[500, 400]`. Theme `table.weights.blockFigure: 'row'` gives the figures of a strong column the weight of their row. Theme `table.qualifier.weight` sets the weight of a unit affix.
+  - Sections: theme `table.grounds.section` paints a ground across each section row, and theme `table.sectionPad` sets the air above and below its label.
+  - Cell air: `cellPadX` also takes `{ start, end }`, the air before and after the content. `labelPadEnd` sets the air after a row label and `columns[].padEnd` the air after the content of one column. A column's head and figures keep one right edge.
+  - Block column: `columns[].band: 'fill'` paints a column's head and cells in the neutral colour. React: `columns[].pin: 'end'` keeps the last column or columns at the right edge of the scroll box. The pin holds while the pinned columns and the widest scrolling column fit the box, as the left pin does.
+  - React: `stickyLabels.divider: 'always'` draws a 1 px line on the right edge of the pinned label column, at rest and while scrolled. `scrollSnap: 'columns'` makes the sideways scroll stop on whole columns.
+  - The fixture `steering-faces` sets all of them.
 
 ## 0.68.1
 

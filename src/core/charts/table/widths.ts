@@ -20,7 +20,7 @@ import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, heatCo
 import { operatorWidth, qualifierFont } from './statement';
 import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap } from './groupHeading';
 import {
-  DENSE_COLUMNS, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP, INLINE_LABEL_INDENT, cellPadX as trackCellPadX,
+  DENSE_COLUMNS, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
   changeLineFont, encodingReserve, intrinsicColumnWidth, authoredTrackWidth, authoredWidthWarnings,
   browserSlack, wrapFloorWidth, sectionChipFloor, collapsedHintWidth, headsFit, frameFillAmounts, primeValueBodyWidths,
@@ -146,7 +146,8 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
   const spacerTotal = view.spacerTotal ?? [...spacerBefore.values()].reduce((sum, width) => sum + width, 0);
   const figures = printsFigures(options.figures, cols);
   const wideTable = cols.length >= DENSE_COLUMNS;
-  const cellPadX = options.cellPadX ?? trackCellPadX(cols.length);
+  const cellPadX = cellPadStart(options.cellPadX) ?? trackCellPadX(cols.length);
+  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
   const labelColumn = cols.find(col => col.kind === 'rowLabel');
   const labelLead = labelColumn?.width === undefined ? Math.ceil(view.leadWidth ?? 0) : 0;
   const groupCell = { padX: cellPadX, trailingTracking: view.trailingTracking,
@@ -186,7 +187,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     const minimumWidths: number[] = [];
     const wrappedOneLines: { index: number; width: number }[] = [];
     const context: WidthContext = {
-      theme, measure, bodyWidths, fonts: faces, cellFont, inlineFont, changeFont: (level) => changeLineFont(theme, ladder, level), rowIndent, inlineIndent: INLINE_LABEL_INDENT, padX: cellPadX,
+      theme, measure, bodyWidths, fonts: faces, cellFont, inlineFont, changeFont: (level, label) => changeLineFont(theme, ladder, level, label), rowIndent, inlineIndent: inlineLabelIndent(theme), padX: cellPadX, padEnd,
       headerText: columnHeaderText,
       headerReserve: col => view.sortable?.has(col.id) ? SORT_CHEVRON_RESERVE : 0,
       headerTrailingTracking: view.trailingTracking,
@@ -209,7 +210,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       const col = cols[index]!;
       const showsContent = figures || !heatColumn(col);
       const heatOnlyWidth = showsContent ? 0 : Math.max(HEAT_ONLY_CELL_W, Math.ceil((view.scroll ? headerContentWidth(col, context)
-        : measure(columnHeaderText(col), faces.header).width) + 2 * cellPadX));
+        : measure(columnHeaderText(col), faces.header).width) + cellPadX + padEnd(col)));
       const intrinsicWidth = showsContent
         ? intrinsicColumnWidth(col, widthRows, context)
         : heatOnlyWidth;
@@ -317,10 +318,10 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       }
       // Only the lines the cell prints: a hidden line (the effect line by default) shows in the hover, not here.
       for (const line of visibleInlineRows(row, options.inlineVisibility)) {
-        if (line.label) text = Math.max(text, indent + INLINE_LABEL_INDENT + measure(line.label, changeLineFont(theme, ladder, row.step)).width);
+        if (line.label) text = Math.max(text, indent + inlineLabelIndent(theme) + measure(line.label, changeLineFont(theme, ladder, row.step, true)).width);
       }
     }
-    return Math.ceil(Math.max(text + 2 * cellPadX, unit + cellPadX));
+    return Math.ceil(Math.max(text + cellPadX + padEnd(labelColumn!), unit + cellPadX));
   }
   /** The tracks a section heading spans: the label column and every one after it. */
   function chipSpan(target: readonly number[]): number {
@@ -334,7 +335,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     const cell = row.cells[labelColumn!.id];
     if (row.role === 'section' || !cell?.displayed) return 0;
     const font = cellFont(cell);
-    return measure(cell.displayed, font).width + affixRoom(row, font) + rowIndent(indentStep(cell)) + 2 * cellPadX;
+    return measure(cell.displayed, font).width + affixRoom(row, font) + rowIndent(indentStep(cell)) + cellPadX + padEnd(labelColumn!);
   }))));
   /**
    * The head faces. A table of twenty columns or more shrank its
@@ -392,9 +393,9 @@ const measureId = (fn: object | undefined): number | undefined => {
 /** Only text and spacing values read by the width pass. Table paints never invalidate measurements. */
 function measurementTheme(theme: Theme) {
   const table = theme.table;
-  return [theme.type, table?.head && [table.head.size, table.head.weight, table.head.tracking, table.head.case],
+  return [theme.type, table?.head && [table.head.size, table.head.weight, table.head.tracking, table.head.case, table.head.subLabel?.size],
     table?.section && [table.section.size, table.section.weight, table.section.tracking, table.section.case],
-    table?.fixedType, table?.rows !== undefined, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
+    table?.fixedType, table?.rows !== undefined, table?.rows?.weights, table?.inline, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
 }
 
 function prepareWidthTypography(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions,
@@ -505,7 +506,7 @@ function measuredTable(table: ResolvedTable, theme: Theme, measure: TextMeasurer
   const ids = (entries: readonly { id: Id }[] | undefined) => entries?.map(entry => entry.id);
   const key = JSON.stringify([
     measurementTheme(theme), measureId(measure), measureId(view.slack),
-    isCohortDensity(options.density ?? 'regular') ? options.density : undefined, options.target, textScaleOf(options), options.cellPadX, options.labelIndent,
+    isCohortDensity(options.density ?? 'regular') ? options.density : undefined, options.target, textScaleOf(options), options.cellPadX, options.labelPadEnd, options.labelIndent,
     options.outlineMarks, options.figures, options.inlineVisibility, options.rowLabelLines, options[LABEL_WRAP_FLOOR],
     ids(view.columns), ids(view.rows), ids(view.widthRows), ids(view.fullRows), ids(view.allColumns),
     view.spacerTotal, view.scroll, view.headLines, view.headGlue, view.withMarks, view.trailingTracking,

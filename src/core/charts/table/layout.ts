@@ -49,12 +49,12 @@ import type { Geometry, SceneNode, LintWarning, Paint, PaintWarningRule } from '
 import type { ColumnKind, ResolvedCell, ResolvedColumn, ResolvedRow, RowRole, TableData, TableDerived, TableOptions } from '../../types/table';
 import { arrowKey, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
 import { tableCellKey, tableCellNodeId } from './cellKey';
-import { isCohortDensity, levelLadder } from './ladder';
+import { isCohortDensity, levelLadder, lineBoxAt } from './ladder';
 import { presetLanguage } from './presets';
 import {
   CHIP_PAD_X, HINT_GAP, MARK_SIZE, kindFont, strongColumnFont,
   HEADING_CUT_MIN as CUT_MIN, SECTION_CHIP_GAP as BADGE_GAP,
-  ENGINE_NOTES, INLINE_LABEL_INDENT, cellPadX as trackCellPadX, figureFont, inlineFont as ladderInlineFont, changeLineFont,
+  ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, cellPadX as trackCellPadX, figureFont, inlineFont as ladderInlineFont, changeLineFont,
   rowFont as ladderRowFont,
 } from './tracks';
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
@@ -538,6 +538,8 @@ function prepareTableCandidate(
   // stroke) under a section label, or the row hairline. It sits inside the
   // section row, which reserves its whole pixels.
   const heavySectionRule = theme.table?.section?.rule !== 'hair';
+  // `table.sectionPad`: the air above and below every section label; it replaces the row air and `spaceBefore`.
+  const sectionPad = theme.table?.sectionPad;
   /** The quiet rule between body rows, under a column-group heading and down a column divider. */
   const rowRuleWidth = theme.table?.ruleWidths?.row ?? strokeToken(theme, 'hair');
   const sectionRuleWidth = heavySectionRule ? 2 * strokeToken(theme, 'rule') : rowRuleWidth;
@@ -588,7 +590,7 @@ function prepareTableCandidate(
 
   // Horizontal cell air: the column-count default, or the px an author
   // names for a board with tighter tracks.
-  const initialCellPadX = options.cellPadX ?? trackCellPadX(cols.length);
+  const initialCellPadX = cellPadStart(options.cellPadX) ?? trackCellPadX(cols.length);
   // A lane cut at fixed edges names them in one row above the grid.
   // `legend: 'none'` drops the row: a host that draws its own key
   // for the same scale would otherwise show two.
@@ -639,6 +641,7 @@ function prepareTableCandidate(
   function prepareRows(options: LayoutOptions, widthPlan: TableWidthPlan | TableWidthRungPlan, size: Size, plot: Rect) {
     const gridX = Math.round(plot.x);
     const cellPadX = widthPlan.cellPadX;
+    const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
     const { fonts, regularFonts, columnHeaderText, cellFont, indentStep, rowIndent, hasChanges: hasChangesById } = widthPlan;
   // Status labels cut to their track, by column, with the rows of a label drawn as the square alone: the notes list names each in full.
   const statusCuts = new Map<Id, Map<string, { shown: string; full: string; rows: string[] }>>();
@@ -665,7 +668,7 @@ function prepareTableCandidate(
       // The first row under the head takes a quarter line box (never more), so its label has
       // at least the air above that its pad and rule give it below.
       // The compact and tight retries of a pinned height that misses give the air back before the table refuses.
-      if (tightRows || sectionAirGiven) return sectionNatural();
+      if (tightRows || sectionAirGiven || sectionPad !== undefined) return sectionNatural();
       const space = theme.table?.section?.spaceBefore ?? lineBox(ladder.label);
       return sectionNatural() + Math.round(row.id === rows[0]?.id ? Math.min(space, lineBox(ladder.label) / 4) : space);
     }
@@ -681,7 +684,7 @@ function prepareTableCandidate(
   }
   /** A section heading's own box: its line and air, and the rule under it. */
   function sectionNatural(): number {
-    return levelPad(1, false) * 2 + ladder.sectionBox(fonts.section.size) + sectionRuleSpace;
+    return (sectionPad?.top ?? levelPad(1, false)) + (sectionPad?.bottom ?? levelPad(1, false)) + ladder.sectionBox(fonts.section.size) + sectionRuleSpace;
   }
   /** The id of the row-label column, where a row's note prints under its label. */
   const labelColumnId = cols.find((col) => col.kind === 'rowLabel')?.id;
@@ -808,7 +811,7 @@ function prepareTableCandidate(
   const themeGroup = themeGroupPad(theme);
   const groupPad = tightRows ? { top: 2, bottom: 2 }
     : leanHead && themeGroup !== undefined && groupAirAboveLeast(themeGroup, ruleSpace) ? undefined : themeGroup;
-  const headRoom = (col: ResolvedColumn) => Math.max(1, Math.round(widthAt(widthPlan, col.id)) - 2 * cellPadX - (col.kind === 'rowLabel' ? rowIndent(0) : 0));
+  const headRoom = (col: ResolvedColumn) => Math.max(1, Math.round(widthAt(widthPlan, col.id)) - cellPadX - padEnd(col) - (col.kind === 'rowLabel' ? rowIndent(0) : 0));
   // The head text glues a short last word to the one before it; the drawn lines print a plain space.
   // A track squeezed below the glued head takes the head broken at its last space.
   const headerFits = new Map(cols.map(col => {
@@ -830,8 +833,9 @@ function prepareTableCandidate(
   // under a week start. The head row pays one micro line box per sub-label
   // line and every PRIMARY label keeps the same baseline, whether its own
   // column carries a sub-label or not.
+  const subRatio = theme.table?.head?.subLabel?.lineHeight;
   const headerSubH = subFits.size === 0 ? 0
-    : maxOf([...subFits.values()].map(fit => lineBox(fonts.sub.size) + (fit.lines.length > 1 ? (fit.h * (fit.lines.length - 1)) / fit.lines.length : 0)));
+    : maxOf([...subFits.values()].map(fit => (subRatio === undefined ? lineBox(fonts.sub.size) : lineBoxAt(fonts.sub.size, subRatio)) + (fit.lines.length > 1 ? (fit.h * (fit.lines.length - 1)) / fit.lines.length : 0)));
   const headerTextH = Math.max(fonts.header.size * 1.2, maxOf([...headerFits.values()].map(fit => fit.h)));
   const headerLabelH = !headsDrawn ? 0 : headPadTop + Math.max(ladder.headBox(fonts.header.size), headerTextH) + headerSubH + headPadBottom + ruleSpace;
   const colX = new Map<Id, { x: number; w: number }>();
@@ -931,7 +935,7 @@ function prepareTableCandidate(
       const font = cellFont(cell);
       const w = colX.get(col.id)!.w;
       const indent = cell.kind === 'rowLabel' ? rowIndent(indentStep(cell)) : 0;
-      const room = w - 2 * cellPadX - indent
+      const room = w - cellPadX - padEnd(col) - indent
         - (cell.note && cell.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
       const affix = cell.kind === 'rowLabel' ? affixRoom(row, font) : 0;
       const textW = measure(cell.displayed, font).width;
@@ -985,7 +989,7 @@ function prepareTableCandidate(
     if (cell.kind === 'status' && cell.state === 'value') {
       const square = col.statusMark === 'square' ? statusSquare(fonts.body.size) : undefined;
       const reserve = square ? square.side + square.gap : 2 * CHIP_PAD_X;
-      const fit = statusFit(col, cell.displayed, square ? fonts.body : fonts.chip, track.w - 2 * cellPadX - reserve, track.w - reserve);
+      const fit = statusFit(col, cell.displayed, square ? fonts.body : fonts.chip, track.w - cellPadX - padEnd(col) - reserve, track.w - reserve);
       if (fit === null) noteStatusCut(col, row, '', cell.displayed);
       else if (fit.title !== undefined) { noteStatusCut(col, row, fit.text, fit.title); cuts++; }
       continue;
@@ -1010,7 +1014,7 @@ function prepareTableCandidate(
         : qualifierFont(font, theme);
       const affixWidth = col.kind === 'rowLabel' && row.unitAffix !== undefined && !(row.kind === 'member' && expandedIds.has(row.id))
         ? theme.table?.qualifier === undefined ? measure(` ${row.unitAffix}`, affixFont).width : measure(row.unitAffix, affixFont).width + (theme.table.qualifier.gap ?? 4) : 0;
-      const contentW = (isSection ? tableW - (track.x - gridX) : track.w) - 2 * cellPadX;
+      const contentW = isSection ? tableW - (track.x - gridX) - 2 * cellPadX : track.w - cellPadX - padEnd(col);
       const maxW = contentW - indent - (badgeW === 0 ? 0 : badgeW + BADGE_GAP) - (affixBelow.has(row.id) ? 0 : affixWidth)
         - (cell.note && col.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
       const key = tableCellKey(row.id, col.id);
@@ -1090,6 +1094,7 @@ function prepareTableCandidate(
   // warnings belong only to the final numeric frame.
   let warnings = [...preparedWarnings];
   let cellPadX = initialCellPadX;
+  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   let framePlan = frameAt(size, margin, cellPadX, engineNotes);
   let frame = framePlan.frame;
@@ -1440,6 +1445,13 @@ function prepareTableCandidate(
   const headerRuleY = gridY + headerH - 1 + CRISP;
   const headerBaseY = headerRuleY - headPadBottom - headerSubH - fonts.header.size * 1.2;
   const headerSubY = headerBaseY + fonts.header.size * 1.2;
+  // `band: 'fill'`: the column stands on the neutral colour at full weight, in its head and its rows.
+  const fillColumns = cols.filter((col) => col.band === 'fill' && colX.has(col.id));
+  const fillBandPaint: Paint = semanticPalettePaint(theme, options.palette, 'neutral');
+  for (const col of headsDrawn ? fillColumns : []) {
+    const track = colX.get(col.id)!;
+    nodes.push({ t: 'rect', id: `columnfill:${col.id}:head`, rect: { x: track.x, y: gridY + headerGroupH, w: track.w, h: headerH - headerGroupH - 1 }, fill: fillBandPaint, owner: { colId: col.id }, part: 'tableColumnBand' });
+  }
   for (const col of headsDrawn ? cols : []) {
     if (!col.label && col.kind === 'rowLabel') continue;
     const { x: cx, w } = colX.get(col.id)!;
@@ -1448,18 +1460,25 @@ function prepareTableCandidate(
     // The label column's header text starts where the level-0 labels start:
     // cell padding plus the outline gutter of a tree table.
     const headerIndent = col.kind === 'rowLabel' ? rowIndent(0) : 0;
-    const tx = align === 'end' ? cx + w - cellPadX : align === 'middle' ? cx + w / 2 : cx + cellPadX + headerIndent;
+    const tx = align === 'end' ? cx + w - padEnd(col) : align === 'middle' ? cx + w / 2 : cx + cellPadX + headerIndent;
     const label = columnHeaderText(col).replace(/\u00a0/g, ' ');
+    // `table.head.rowLabel`: the row-label head in its own face, on the sub-label line where the theme asks for it.
+    const ownHead = col.kind === 'rowLabel' ? theme.table?.head?.rowLabel : undefined;
+    const headFont = ownHead?.size === undefined ? fonts.header
+      : { ...fonts.header, size: ownHead.size };
+    const headFit = headFont === fonts.header ? headerFits.get(col.id)!
+      : fitText(label, headFont, Math.max(1, w - cellPadX - padEnd(col) - headerIndent), Infinity, measure, { target: options.target, typeRole: 'axis' });
+    const onSubLine = ownHead?.line === 'last' && headerSubH > 0 && col.subLabel === undefined;
     nodes.push({
       t: 'text', typeRole: 'axis',
       id: `header:${col.id}`,
       x: tx,
-      y: headerSubY - headerFits.get(col.id)!.h,
-      lines: headerFits.get(col.id)!.lines,
-      ...(headerFits.get(col.id)!.title ? { title: label } : {}),
+      y: (onSubLine ? headerSubY + headFont.size * 1.2 : headerSubY) - headFit.h,
+      lines: headFit.lines,
+      ...(headFit.title ? { title: label } : {}),
       align,
-      font: fonts.header,
-      ink: tableInk('head'),
+      font: headFont,
+      ink: ownHead?.ink === undefined ? tableInk('head') : { token: ownHead.ink },
       owner: { colId: col.id },
       part: 'tableHeader',
     });
@@ -1652,6 +1671,8 @@ function prepareTableCandidate(
     if (ri > 0 && row.kind === 'member') nodes.push(rule(`rule:member:${row.id}`, ry, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableMemberRule'));
     else if (ri > 0 && row.divider) nodes.push(rule(`rule:divider:${row.id}`, ry, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableDividerRule'));
     const customGround = authoredGround(row, isTotal);
+    // `table.grounds.section`: the section row's own ground, across the full row.
+    if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { token: 'background', theme: { kind: 'table-ground', ground: 'section' } }, owner: { rowId: row.id }, part: 'tableSectionGround' });
     if (customGround !== undefined) nodes.push({ t: 'rect', id: `statementground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { css: customGround }, owner: { rowId: row.id }, part: 'tableStatementGround' });
     if (row.kind === 'result' && theme.table?.resultRule !== 'none') nodes.push(rule(`rule:result:${row.id}`, ry, { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, strokeToken(theme, 'hair'), 'tableResultRule'));
     if (ground !== undefined && customGround === undefined && !(isTotal && totalGroundless)) {
@@ -1664,6 +1685,12 @@ function prepareTableCandidate(
         owner: { rowId: row.id },
         part,
       });
+    }
+    // `band: 'fill'`: the column stands on the neutral colour at full weight, with no hairline. A section row keeps its own ground.
+    for (const col of isSection ? [] : fillColumns) {
+      const track = colX.get(col.id)!;
+      columnBandFills.set(`${row.id}\0${col.id}`, fillBandPaint);
+      nodes.push({ t: 'rect', id: `columnfill:${col.id}:${row.id}`, rect: { x: track.x, y: ry, w: track.w, h: rh }, fill: fillBandPaint, owner: { rowId: row.id }, part: 'tableColumnBand' });
     }
     for (const g of [...bandedGroups, ...bandedColumnRuns]) {
       const band = bandRect(g);
@@ -1737,7 +1764,9 @@ function prepareTableCandidate(
       if (labelOnlyRow(row, expandedIds) && col.kind !== 'rowLabel') continue;
       // A section heading sits on its rule, at the bottom of its row under the air above it,
       // next to the block it opens; the grid aligns it the same way.
-      const drop = isSection ? Math.max(0, rh - sectionNatural() - (rowExtra.get(row.id) ?? 0)) : 0;
+      // Under `table.sectionPad` the label keeps the theme's air above and below instead of the row's middle.
+      const drop = isSection ? Math.max(0, rh - sectionNatural() - (rowExtra.get(row.id) ?? 0))
+        + (sectionPad === undefined ? 0 : (sectionPad.top ?? levelPad(1, false)) - (sectionPad.bottom ?? levelPad(1, false))) : 0;
       emitCell(cell, row, col.id, cx, w, ry + drop, rh - drop, isTotal, isSection);
     }
 
@@ -1907,13 +1936,13 @@ function prepareTableCandidate(
     // A section heading is drawn across the whole table on both surfaces,
     // so it reads against the table's width and not against the row-label
     // track, and one long heading does not set that track alone.
-    const contentW = (isSection ? tableW - (cx - gridX) : w) - 2 * cellPadX;
+    const contentW = isSection ? tableW - (cx - gridX) - 2 * cellPadX : w - cellPadX - padEnd(col);
 
     if (cell.kind === 'status' && cell.state === 'value' && col.statusMark === 'square') {
       // The quiet mark: a small tone square before the label in ink, centred as one group.
       // A label wider than the track is cut there, as a text cell is, and keeps its full text as the title.
       const square = statusSquare(fonts.body.size);
-      const fit = statusFit(col, cell.displayed, fonts.body, w - 2 * cellPadX - square.side - square.gap, w - square.side - square.gap);
+      const fit = statusFit(col, cell.displayed, fonts.body, w - cellPadX - padEnd(col) - square.side - square.gap, w - square.side - square.gap);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
@@ -1945,7 +1974,7 @@ function prepareTableCandidate(
     }
     if (cell.kind === 'status' && cell.state === 'value') {
       // Publisher badge anatomy: bg-tone wash + ink-mixed tone text
-      const fit = statusFit(col, cell.displayed, fonts.chip, w - 2 * cellPadX - 2 * CHIP_PAD_X, w - 2 * CHIP_PAD_X);
+      const fit = statusFit(col, cell.displayed, fonts.chip, w - cellPadX - padEnd(col) - 2 * CHIP_PAD_X, w - 2 * CHIP_PAD_X);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
@@ -1986,7 +2015,7 @@ function prepareTableCandidate(
     // Depth adds indent. Opt-in outline marks reserve their gutter.
     const indent = cell.kind === 'rowLabel' ? rowIndent(indentStep(cell)) : 0;
     const align = col.align === 'right' ? 'end' : col.align === 'center' ? 'middle' : 'start';
-    let tx = align === 'end' ? cx + w - cellPadX : align === 'middle' ? cx + w / 2 : contentX + indent;
+    let tx = align === 'end' ? cx + w - padEnd(col) : align === 'middle' ? cx + w / 2 : contentX + indent;
 
     // The outline mark: the one glyph in the table, and only where a row has
     // children. Minus open, plus closed — no rotation, no triangle.
@@ -2106,7 +2135,7 @@ function prepareTableCandidate(
         }),
       );
     } else if (col.kind === 'computed' && col.polarity && enc?.type === 'arrow' && stats) {
-      nodes.push(...emitArrow(context, { scale: enc.scale, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: cx + w - cellPadX }));
+      nodes.push(...emitArrow(context, { scale: enc.scale, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: cx + w - padEnd(col) }));
     }
 
     // polarityBadge encoding: tinted backing behind the number
@@ -2117,7 +2146,7 @@ function prepareTableCandidate(
         t: 'rect',
         id: tableCellNodeId('badge', rowId, colId),
         rect: {
-          x: Math.round(cx + w - cellPadX - tw - 6),
+          x: Math.round(cx + w - padEnd(col) - tw - 6),
           y: Math.round(textTop + (font.size * 1.2 - badgeH) / 2),
           w: Math.round(tw + 12),
           h: badgeH,
@@ -2127,7 +2156,7 @@ function prepareTableCandidate(
         owner,
         part: 'tableBadge',
       });
-      tx = cx + w - cellPadX;
+      tx = cx + w - padEnd(col);
     }
 
     // ink policy: empty-state glyphs whisper everywhere (never bold, never
@@ -2194,13 +2223,13 @@ function prepareTableCandidate(
       const base = inline.note === undefined ? 0 : 1;
       let lineY = blockTop + valueBox + head + ladder.inlineGap + base * inline.box;
       for (const [index, line] of inline.lines.entries()) {
-        const baseLineFont = changeLineFont(theme, ladder, row.step);
+        const baseLineFont = changeLineFont(theme, ladder, row.step, col.kind === 'rowLabel');
         const driverLine = row.kind === 'driver' || line.kind === 'driver';
         const lineFont = driverLine && theme.table?.driver?.italic !== false ? { ...baseLineFont, style: 'italic' as const } : baseLineFont;
         const lineCell = line.cells[colId];
         // A line's label stays inside its track: cut, never run into the figures.
         const printed = col.kind === 'rowLabel'
-          ? ellipsize(line.label, lineFont, contentW - indent - INLINE_LABEL_INDENT, measure).text
+          ? ellipsize(line.label, lineFont, contentW - indent - inlineLabelIndent(theme), measure).text
           : (lineCell?.displayed ?? '');
         const y = lineY + (inline.box - lineFont.size * 1.2) / 2;
         lineY += inline.box;
@@ -2215,7 +2244,7 @@ function prepareTableCandidate(
           t: 'text', typeRole: 'label',
           id: tableCellNodeId('cellline', rowId, colId, line.id),
           // A line sits under its figure: a column's alignment seats both.
-          x: col.kind === 'rowLabel' && align === 'start' ? contentX + indent + INLINE_LABEL_INDENT : align === 'middle' ? cx + w / 2 : align === 'start' ? contentX + indent : cx + w - cellPadX,
+          x: col.kind === 'rowLabel' && align === 'start' ? contentX + indent + inlineLabelIndent(theme) : align === 'middle' ? cx + w / 2 : align === 'start' ? contentX + indent : cx + w - padEnd(col),
           y,
           lines: [printed],
           align,
@@ -2316,11 +2345,11 @@ function prepareTableCandidate(
     if (cell.note && noteSlot !== undefined) {
       // A second line under the figure, on the ladder's inline step in the
       // muted ink, in the slot the lines left it.
-      const noteFont = inlineFont(row.step, false);
+      const noteFont = theme.table?.inline === undefined ? inlineFont(row.step, false) : changeLineFont(theme, ladder, row.step);
       nodes.push({
         t: 'text', typeRole: 'footnote',
         id: tableCellNodeId('note', rowId, colId),
-        x: align === 'end' ? cx + w - cellPadX : align === 'middle' ? cx + w / 2 : contentX + indent,
+        x: align === 'end' ? cx + w - padEnd(col) : align === 'middle' ? cx + w / 2 : contentX + indent,
         y: blockTop + valueBox + head + ladder.inlineGap + noteSlot * inline.box
           + (inline.box - noteFont.size * 1.2) / 2,
         lines: [cell.note],
