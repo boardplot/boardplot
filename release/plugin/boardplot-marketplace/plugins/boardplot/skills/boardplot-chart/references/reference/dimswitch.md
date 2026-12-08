@@ -193,6 +193,7 @@ A KPI table: measures by one hierarchical dimension by period, switchable betwee
 | stickyLabels.columns | integer |  |  | Columns. Default 1. |
 | stickyLabels.top | number |  |  | Offset in px. Clears a host toolbar. Default 0; above 0 needs head: 'page'. |
 | stickyLabels.sections | boolean |  |  | Section label. Default false. true keeps the active section label under the head until the next section starts. |
+| stickyLabels.divider | string | `'scrolled'`, `'always'` |  | Line on the right edge of the last pinned column. 'scrolled' (default): a hairline shadow while the table is scrolled sideways. 'always': a 1 px line in table.ruleInk inside the column, at rest and while scrolled, on head and body rows; section rows draw none. |
 | frameFill | string | `'values'`, `'none'` | `'values'` | Under rowExtent 'frame'. 'values' (default): automatic value tracks grow in whole pixels, up to maxGrowth (default 2.5). An unauthored label track takes the rest. 'none': columns keep their widths; an empty track carries the row ground and rules to the edge. |
 | heightFill | string | `'rows'`, `'none'` | `'rows'` | Spare canvas height. 'rows' (default) spreads it over leaf rows as air, up to 16 px a side. 'none' leaves it empty. |
 | rowLabelLines | integer |  | `2` | Lines a row label may take before a cut (default 2). A label breaks at a space or after _ - / or a dot, so a long campaign name wraps instead of ending in '…'. 1 keeps every label on one line; a higher count lets a row grow to its lines. A cut label keeps its full name in its title. |
@@ -200,7 +201,11 @@ A KPI table: measures by one hierarchical dimension by period, switchable betwee
 | rowExtent | string | `'tracks'`, `'frame'` | `'frame'` | Where rows end. 'frame' (default) fills the width inside the frame margins. An explicit 'frame' also carries row grounds and rules through authored side margins. frameFill controls track growth. 'tracks' stops rows at the last column. Column bands stop at their columns. Tables use horizontal rules and explicit column separators; there is no single vertical end rule. |
 | sortIndicator | string | `'all'`, `'sorted'` |  | Sortable headers with a chevron. 'all' (the default) draws one on every sortable header; 'sorted' draws it on the sorted one alone and keeps the others' reserve, so no track moves. |
 | levelOffset | integer |  |  | Shift body rows down the ladder. Default 0. A board whose top rows are groups rather than KPI lines reads one rung too heavy: 1 steps them down in size, weight, air, ground, indent and label ink, -1 steps them up. The rungs stay floored at the top and at the deepest step. |
-| cellPadX | number |  |  | Horizontal cell padding in px. Default 12; only when it cannot fit, use 5 for 20–24 columns or 3 for 25 or more. |
+| cellPadX | number \| object |  |  | Horizontal cell padding in px. Default 12; only when it cannot fit, use 5 for 20–24 columns or 3 for 25 or more. { start, end } sets the air before and after the content apart, in head and body cells, so heads and figures keep one right edge. |
+| cellPadX.start | number |  |  | Air before the content in px. |
+| cellPadX.end | number |  |  | Air after the content in px. |
+| labelPadEnd | number |  |  | Air in px between the content and the right edge of the row-label column. Absent: the cell air. |
+| scrollSnap | string | `'columns'` |  | React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns. |
 | maxGrowth | number \| false | `false` (or another value of its type) | `2.5` | Value-track growth cap; default 2.5, false removes the cap. Applies to SVG and React frame fill; the label track takes the remaining width. Also caps React container fit growth. |
 | labelIndent | object |  |  | Tree indent from row edge. Absent: cell air without marks; cell air plus 24 with outlineMarks: true or interactive fold buttons. Then 16 per rung. |
 | labelIndent.base | number |  |  | Level-0 start from row edge, padding included. |

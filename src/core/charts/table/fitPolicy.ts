@@ -7,7 +7,7 @@ import { maxOf } from '../../arrays';
 import { typeClassCap } from '../../theme';
 import { missesSize, reportWidthFloor, tightSpacingWarning } from '../tableFit';
 import { isCohortDensity } from './ladder';
-import { ENGINE_NOTES, INDENT_BASE, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP, cellPadX as trackCellPadX } from './tracks';
+import { ENGINE_NOTES, INDENT_BASE, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP, cellPadStart, cellPadX as trackCellPadX } from './tracks';
 import type { Geometry, LintWarning } from '../../types/scene';
 import type { ResolvedTable, TableData, TableDerived, TableOptions } from '../../types/table';
 import type { TableMarks } from './layout';
@@ -77,7 +77,7 @@ export function executeTableFit<G extends FitLayout = TableGeometry>(authoredDat
       warning.code === 'table-overflow' && warning.fix?.length ? widthRepair : warning);
     return drawn;
   };
-  const pad = options.cellPadX ?? trackCellPadX(full.marks.columns.length);
+  const pad = cellPadStart(options.cellPadX) ?? trackCellPadX(full.marks.columns.length);
   const margin = { ...options.margin, left: Math.min(options.margin?.left ?? CARD_GUTTER, CARD_GUTTER), right: Math.min(options.margin?.right ?? CARD_GUTTER, CARD_GUTTER) };
   // The gutter rung: the full table with 12 px sides, where the frame's own margin is wider.
   const gutterHelps = full.plot.x > margin.left + 0.5 || full.size.width - (full.plot.x + full.plot.w) > margin.right + 0.5;
@@ -118,7 +118,7 @@ export function executeTableFit<G extends FitLayout = TableGeometry>(authoredDat
   // A table that misses on height alone goes straight to the compact density: air between figures does not buy rows.
   if (widthFits(full)) return withWidthRepair(compactTable(authoredData, options, full, margin, Math.min(pad, 6), undefined, resolved, sizingOnly, run));
   const rung = (step: { pad: number; heads?: number }) =>
-    once({ margin, cellPadX: step.pad, ...(step.heads === undefined ? {} : { [HEAD_LINES]: step.heads }) }, 'regular-rung');
+    once({ margin, cellPadX: padOption(options, step.pad), ...(step.heads === undefined ? {} : { [HEAD_LINES]: step.heads }) }, 'regular-rung');
   // Each rung is narrower than the one before, so where the narrowest misses the width every rung does.
   const narrowest = rung({ pad: Math.min(pad, 3), heads: 2 });
   if (narrowest.sizing !== undefined && !widthFits(narrowest)) return withWidthRepair(compactTable(authoredData, options, full, margin, Math.min(pad, 3), 2, resolved, sizingOnly, run));
@@ -137,6 +137,12 @@ export function executeTableFit<G extends FitLayout = TableGeometry>(authoredDat
   return withWidthRepair(compactTable(authoredData, options, full, margin, Math.min(pad, 3), 2, resolved, sizingOnly, run));
 }
 
+/** A rung's cell air: the start air it takes, and the end air where the author set one, as far past the start as authored. */
+function padOption(options: TableOptions, start: number): NonNullable<TableOptions['cellPadX']> {
+  const authored = options.cellPadX;
+  return typeof authored === 'object' ? { start, end: Math.max(0, start + authored.end - authored.start) } : start;
+}
+
 /** The last step: the compact density, tight margins and, where the height was left open, a row-driven height. */
 function compactTable<G extends FitLayout>(
   authoredData: TableData, options: TableOptions, full: G,
@@ -147,7 +153,7 @@ function compactTable<G extends FitLayout>(
     density: isCohortDensity(options.density ?? 'regular') ? options.density : 'compact',
     margin,
     // Tighter than the full table, never wider: a dense table already pads 3 or 5 px.
-    cellPadX,
+    cellPadX: padOption(options, cellPadX),
     labelIndent: { base: 8 + (options.outlineMarks === true ? INDENT_BASE : 0), step: 8 },
     // A fixed height never grows (docs/manual.md, "Fixed height"): only an omitted height turns automatic.
     size: heightOmitted(options.size) ? { width: full.size.width } : { width: full.size.width, height: full.size.height },
@@ -183,7 +189,7 @@ function compactTable<G extends FitLayout>(
     const tightOptions: TableCandidate = {
       ...compactOptions, [TIGHT_SPACING]: { columns: missesWidth, rows: missesHeight },
       ...(missesWidth ? {
-        cellPadX: Math.min(cellPadX, TIGHT_PAD),
+        cellPadX: padOption(options, Math.min(cellPadX, TIGHT_PAD)),
         labelIndent: { base: TIGHT_PAD + (options.outlineMarks === true ? INDENT_BASE : 0), step: TIGHT_PAD * 2 },
       } : {}),
       margin: {

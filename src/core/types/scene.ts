@@ -185,7 +185,7 @@ export type ThemePaintSource =
     }
   | { kind: 'brighter-pole' }
   /** A table cell ground (`table.grounds`, `table.bar`), resolved in the theme painted in. */
-  | { kind: 'table-ground'; ground: 'good' | 'goodStrong' | 'warn' | 'bad' | 'bar' | 'barMuted' }
+  | { kind: 'table-ground'; ground: 'good' | 'goodStrong' | 'warn' | 'bad' | 'bar' | 'barMuted' | 'section' }
   /** A table text role (`table.inks`), resolved in the theme painted in: a repaint keeps the client's inks and the derived child ink. */
   | { kind: 'table-ink'; role: 'head' | 'subLabel' | 'label' | 'child' | 'figure' | 'qualifier' | 'operator' | 'driver' | 'toggle' | 'secondary' | 'rule' }
   /**

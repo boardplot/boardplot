@@ -19,7 +19,7 @@ export const DIMSWITCH_TABLE = Symbol('dimSwitchTable');
 // ---------- authored data ----------
 
 /** `stickyLabels`: the 0.27 forms (`true`, a column count) and the object form that also pins the head to the page and the active section label. */
-export type StickyLabels = boolean | number | { head?: 'table' | 'page' | false; columns?: number; top?: number; sections?: boolean };
+export type StickyLabels = boolean | number | { head?: 'table' | 'page' | false; columns?: number; top?: number; sections?: boolean; divider?: 'scrolled' | 'always' };
 
 export type CellTone = 'good' | 'bad' | 'warn' | 'neutral';
 export type CellState = 'value' | 'missing' | 'na' | 'nm' | 'suppressed' | 'open';
@@ -136,8 +136,14 @@ interface TableColumnBase {
    * so a block can be a part of a column group instead of a group of its own:
    * the FY-to-date pair inside a twelve-month group is a band, and
    * making it a group would split the toggle that covers the fiscal year.
+   * 'fill' paints the column's head and cells in `color.neutral` at full
+   * weight and draws no hairline, for a block column that stands on its own.
    */
-  band?: boolean;
+  band?: boolean | 'fill';
+  /** React only. 'end' pins this column to the right edge of the scroll box, in the head and the body, on an opaque ground. It takes effect on the last column or columns. */
+  pin?: 'end';
+  /** Air in px between this column's content and its right edge, in the head and the body. Absent, the table's cell air. */
+  padEnd?: number;
 }
 
 export type ColumnEmphasis = 'strong' | 'muted';
@@ -599,7 +605,11 @@ export interface TableOptions extends BaseOptionsFor<'table'> {
    * board that draws 6 px of cell air names it here instead of overriding
    * the grid's own variable.
    */
-  cellPadX?: number;
+  cellPadX?: number | { start: number; end: number };
+  /** Air in px between the row-label column's content and its right edge. Absent, the table's cell air. */
+  labelPadEnd?: number;
+  /** React only. 'columns' makes the sideways scroll box stop on whole columns, each one at the right edge of the pinned columns. */
+  scrollSnap?: 'columns';
   /**
    * How far a column-group heading's hairline runs. 'span' (the default)
    * runs it under every member, so a fiscal-year group over twelve months
@@ -707,8 +717,12 @@ export interface ResolvedColumn {
   cellEncoding?: ResolvedCellEncoding;
   /** Authored column emphasis; renderers paint it, layout never moves for it. */
   emphasis?: ColumnEmphasis;
-  /** Authored column band; the ground and hairline of a banded column run. */
-  band?: boolean;
+  /** Authored column band; the ground and hairline of a banded column run, or 'fill' for the neutral ground of a block column. */
+  band?: boolean | 'fill';
+  /** Authored `pin: 'end'`: the React grid keeps the column at the right edge of its scroll box. */
+  pin?: 'end';
+  /** Authored `padEnd`: the air after this column's content, in px. */
+  padEnd?: number;
   /** Authored `noteLine`: this column's cell notes print as a second line. */
   noteLine?: boolean;
   align: 'left' | 'right' | 'center';

@@ -3304,4 +3304,110 @@ fixtures.push(
   { id: 'head-align', title: 'The figures stay right under a head set left', kind: 'example', tags: [], data: { ...groupsData(), columns: groupsData().columns.map((column) => column.id === 'fy25' ? { ...column, headAlign: 'left' as const } : column) }, options: { title: 'One head reads from the left of its column', size: { width: 720 } } },
 );
 
+/**
+ * A weekly steering table whose theme and options set every face and air: fourteen week columns between a pinned label
+ * column and a block column pinned at the right end, section rows on their own ground, weights by level, change
+ * lines on their own face and the row-label head on the sub-label line. All names and figures are invented.
+ */
+const STEER_WEEKS = Array.from({ length: 14 }, (_, index) => index + 27);
+const steerRound = (value: number): number => Math.round(value * 10) / 10;
+/** A week series: a base, a weekly step and a small repeating swing. */
+const steerLine = (base: number, step: number, swing: number): number[] =>
+  STEER_WEEKS.map((_, index) => steerRound(base + step * index + swing * (((index * 7) % 5) - 2)));
+const steerCells = (line: readonly number[], block?: number): Record<string, TableCell> => ({
+  ...Object.fromEntries(line.map((value, index) => [`w${STEER_WEEKS[index]}`, value])),
+  ...(block === undefined ? {} : { avg: block }),
+});
+const steerMean = (line: readonly number[]): number => steerRound(line.reduce((sum, value) => sum + value, 0) / line.length);
+/** One change line under a KPI: its label, its own figures and the direction that is good. */
+const steerChange = (rowId: string, id: string, label: string, seed: number, polarity?: 'higherIsBetter' | 'lowerIsBetter'): TableRow => ({
+  id: `${rowId}-${id}`, label, relation: 'displayOnly', inline: true, inlineGroup: id, format: '+1.1%', missing: 'blank',
+  ...(polarity === undefined ? {} : { polarity }),
+  cells: steerCells(STEER_WEEKS.map((_, index) => steerRound((((index + seed) * 5) % 9 - 4) * 0.7))),
+});
+function steerKpi(id: string, label: string, format: string, line: readonly number[], changes: readonly ('wow' | 'yoy' | 'plan')[], more: Partial<TableRow> = {}): TableRow {
+  const seed = id.length;
+  return {
+    id, label, format, totalPolicy: 'source', cells: steerCells(line, steerMean(line)),
+    ...more,
+    // A KPI with sub-KPIs stays open: the steering table draws no fold mark.
+    ...(more.children === undefined ? {} : { foldable: false as const }),
+    children: [
+      ...(changes.includes('wow') ? [steerChange(id, 'wow', 'vs. prior week', seed)] : []),
+      ...(changes.includes('yoy') ? [steerChange(id, 'yoy', 'vs. prior year', seed + 3, more.polarity ?? 'higherIsBetter')] : []),
+      ...(changes.includes('plan') ? [steerChange(id, 'plan', 'vs. plan', seed + 5)] : []),
+      ...(more.children ?? []),
+    ],
+  };
+}
+fixtures.push({
+  id: 'steering-faces',
+  title: 'A weekly steering table with its own faces: pinned label and block columns, section grounds, weights by level and change lines at 10 px',
+  kind: 'example',
+  tags: ['theme'],
+  data: {
+    columns: [
+      { id: 'kpi', kind: 'rowLabel', label: 'KPI', width: 232 },
+      ...STEER_WEEKS.map((week, index) => ({
+        id: `w${week}`, kind: 'value' as const, label: `W${week}`, subLabel: `${((index * 7 + 29) % 30) + 1} ${index < 5 ? 'Jul' : index < 9 ? 'Aug' : 'Sep'}`, width: 72,
+      })),
+      { id: 'avg', kind: 'value', label: 'Average', subLabel: '14 weeks', width: 104, pin: 'end', padEnd: 24, band: 'fill', noteLine: false },
+    ],
+    rows: [
+      { id: 'sec-sales', label: 'Sales', role: 'section', foldable: false, children: [
+        steerKpi('sales', 'Net sales', '1,234', steerLine(4120, 38, 55), ['wow', 'yoy'], { unitAffix: '$k', children: [
+          steerKpi('sales-web', 'Web shop', '1,234', steerLine(2380, 31, 40), ['yoy']),
+          steerKpi('sales-stores', 'Stores', '1,234', steerLine(1740, 7, 22), ['yoy']),
+        ] }),
+        steerKpi('orders', 'Orders', '1,234', steerLine(61200, 420, 900), ['wow', 'yoy', 'plan']),
+        steerKpi('basket', 'Basket value', '1.1', steerLine(67.3, 0.2, 0.6), ['yoy'], { unitAffix: '$' }),
+      ] },
+      { id: 'sec-service', label: 'Service', role: 'section', foldable: false, children: [
+        steerKpi('ontime', 'On-time delivery', '1.1%', steerLine(93.4, 0.1, 0.5), ['wow', 'yoy']),
+        steerKpi('returns', 'Return rate', '1.1%', steerLine(6.8, -0.05, 0.3), ['wow', 'yoy', 'plan'], { polarity: 'lowerIsBetter', children: [
+          steerKpi('returns-web', 'Web shop', '1.1%', steerLine(9.1, -0.07, 0.4), ['yoy'], { polarity: 'lowerIsBetter' }),
+        ] }),
+      ] },
+    ],
+  },
+  options: {
+    outlineMarks: false,
+    expansion: { depth: 'all' },
+    // 24 px to a level-0 name and 16 px more per level, 4 px before a figure and 8 px after it,
+    // 12 px after a name and 24 px after the block figure.
+    labelIndent: { base: 24, step: 16 },
+    cellPadX: { start: 4, end: 8 },
+    labelPadEnd: 12,
+    stickyLabels: { divider: 'always' },
+    scrollSnap: 'columns',
+    rowExtent: 'tracks',
+    margin: { left: 0, right: 0 },
+    theme: { preset: 'standard', overrides: {
+      color: { ink: '#1c1f24', inkMuted: '#5c5f66', inkMeta: '#6b6e75', background: '#ffffff', neutral: '#ededeb', good: '#157c48', bad: '#b42318', rule: '#1c1f24' },
+      type: { label: { size: 13 } },
+      table: {
+        head: { case: 'asis', size: 12, lineHeight: 16 / 12, weight: 600, tracking: 0,
+          subLabel: { size: 10, lineHeight: 1.3 }, rowLabel: { line: 'last', size: 10, lineHeight: 1.3, ink: 'inkMuted' } },
+        headPad: { top: 10, bottom: 8 },
+        // The head closes on the rule colour, set to the ink above; each section and the table close on the row hairline.
+        closeRule: 'grid',
+        rows: { lineHeight: 18 / 13, pad: 8, weights: [500, 400] },
+        section: { size: 11, lineHeight: 14 / 11, weight: 500, tracking: 0.14, ink: 'inkMeta', rule: 'hair' },
+        sectionPad: { top: 14, bottom: 6 },
+        grounds: { section: '#f6f6f5' },
+        inline: { size: 10, lineHeight: 1.3, weight: 500, gap: 0, labelIndent: 0 },
+        qualifier: { sizeDelta: -2, weight: 400 },
+        weights: { blockFigure: 'row' },
+        inks: { subLabel: '#6b6e75', secondary: '#6b6e75' },
+        ruleWidths: { row: 1 },
+        ruleInk: '#e2e2df',
+      },
+    } },
+    size: { width: 1376 },
+    title: 'Net sales rose through the fourteen weeks',
+    subtitle: { measure: 'Weekly steering', period: 'W27 to W40' },
+    source: 'Illustrative weeks',
+  },
+});
+
 registerFixtures('table', fixtures);

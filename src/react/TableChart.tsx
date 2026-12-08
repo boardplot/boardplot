@@ -72,6 +72,7 @@ import {
 import { presetLanguage } from '../core/charts/table/presets';
 import {
   browserSlack,
+  cellPadEnd,
   pinnedColumns,
   trackTemplate,
   trackTotal,
@@ -103,7 +104,7 @@ import type {
 } from '../core/types/table';
 import { stickySettings } from '../core/charts/table/sticky';
 // Both table renderers share subtitles, source lines and note disclosure.
-import { ENGINE_NOTE_KINDS, insetTint, tableFrame, tableGroundTextStyle, tablePresentation, tableRenderTheme, tableStylesheet } from './tablePresentation';
+import { ENGINE_NOTE_KINDS, insetTint, tableFrame, tableGroundTextStyle, tablePresentation, tableRenderTheme, tableStylesheet, type TableGridExtras } from './tablePresentation';
 import { useStableValue } from './useStableValue';
 import { PROBE_STYLE, useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { useDisplayWarnings } from './useDisplayWarnings';
@@ -721,8 +722,19 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const statement = resolved?.table.rows.some(row => row.sign === -1 || row.operator !== undefined || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver') ?? false;
   const cohort = tableOptions?.density?.startsWith('cohort') ?? false;
   const manyLabelLines = (tableOptions?.rowLabelLines ?? 2) > 2;
+  // The options that bring rules of their own: a table without them keeps the stylesheet and the markup it had.
+  const authoredPad = tableOptions?.cellPadX;
+  const padEndOn = (typeof authoredPad === 'object' && authoredPad.end !== authoredPad.start) || tableOptions?.labelPadEnd !== undefined
+    || (resolved?.table.columns.some(column => column.padEnd !== undefined) ?? false);
+  const pinEndOn = resolved?.table.columns.some(column => column.pin === 'end') ?? false;
+  const bandFillOn = resolved?.table.columns.some(column => column.band === 'fill') ?? false;
+  const dividerOn = typeof stickyLabels === 'object' && stickyLabels !== null && stickyLabels.divider === 'always';
+  const snapOn = tableOptions?.scrollSnap === 'columns';
+  const gridExtras = useMemo((): TableGridExtras | undefined => padEndOn || pinEndOn || bandFillOn || dividerOn || snapOn
+    ? { padEnd: padEndOn, pinEnd: pinEndOn, bandFill: bandFillOn, divider: dividerOn, snap: snapOn } : undefined,
+  [padEndOn, pinEndOn, bandFillOn, dividerOn, snapOn]);
   // The selected palette paints the chips and the tone text, as the SVG layout passes it.
-  const stylesheet = useMemo(() => theme && tableStylesheet(theme, request?.target, statement, cohort, typeof stickyLabels === 'object', textScaleOf(request?.options), tableOptions?.palette, manyLabelLines), [theme, request?.target, request?.options.textScale, request?.options.textSize, statement, cohort, typeof stickyLabels === 'object', tableOptions?.palette, manyLabelLines]);
+  const stylesheet = useMemo(() => theme && tableStylesheet(theme, request?.target, statement, cohort, typeof stickyLabels === 'object', textScaleOf(request?.options), tableOptions?.palette, manyLabelLines, gridExtras), [theme, request?.target, request?.options.textScale, request?.options.textSize, statement, cohort, typeof stickyLabels === 'object', tableOptions?.palette, manyLabelLines, gridExtras]);
   const themeScope = useMemo(() => stylesheet === undefined ? '' : stylesheetHash(stylesheet), [stylesheet]);
 
   const floorRevision = useDeferredRevision();
@@ -970,8 +982,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       if (group && next.groupId === undefined) groupRowStart.add(next.id);
       divided = true;
     }
-    return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, divided };
-  }, [table, columns, tableOptions?.figures, tableOptions?.rowExtent]);
+    // The columns that pin to the right end: the unbroken run of `pin: 'end'` columns that closes the drawn columns.
+    let endPins: Map<Id, number> | undefined;
+    for (let index = columns.length - 1; index >= 0 && columns[index]!.pin === 'end'; index--) (endPins ??= new Map()).set(columns[index]!.id, columns.length - 1 - index);
+    return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, divided,
+      ...(tableOptions?.labelPadEnd === undefined ? {} : { labelPadEnd: tableOptions.labelPadEnd }), ...(endPins === undefined ? {} : { endPins }) };
+  }, [table, columns, tableOptions?.figures, tableOptions?.rowExtent, tableOptions?.labelPadEnd]);
   const density = tableOptions?.density ?? 'regular';
   /**
    * How many leading columns pin: `true` is one, a number is that many.
@@ -1142,11 +1158,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const glued = measured.columnHeaderText(column);
     const track = measured.widths.get(column.id);
     if (track === undefined || !glued.includes('\u00a0')) return [column.id, glued] as const;
-    const room = Math.round(track) - 2 * padX - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
+    const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
       - (sortableIds.has(column.id) ? SORT_CHEVRON_RESERVE : 0);
     const fits = glued.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), measured.fonts.header).width <= room);
     return [column.id, fits ? glued : glued.replace(/\u00a0/gu, ' ')] as const;
-  })), [measured, allColumns, padX, width.measure, sortableIds]);
+  })), [measured, allColumns, padX, width.measure, sortableIds, tableOptions]);
   const headFonts = measured?.fonts;
   const frameRoom = !rowToFrame || tableOptions?.frameFill === 'none' ? undefined
     : available === undefined ? undefined : available - (measured?.spacerTotal ?? 0);
@@ -1230,6 +1246,24 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
     return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && !((width.get(`bp-spacer:${id}`) ?? 0) > 0)) };
   }, [gridTracks, allColumns, hiddenColumns, groupMarks]);
+  /**
+   * The right-end pins: each column's offset from the right edge, as a variable its cells read. They hold only where
+   * the pinned columns of both sides leave a whole scrolling column in view, as the left pins do.
+   */
+  const endPinVars = useMemo(() => {
+    const ranks = groupMarks.endPins;
+    if (ranks === undefined) return undefined;
+    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
+    const viewport = scrollWidth ?? (container.ready ? container.size.width : undefined);
+    const vars: Record<string, string> = {};
+    let right = 0;
+    for (const [id, rank] of ranks) {
+      vars[`--bp-pin-right-${rank}`] = `${right}px`;
+      right += widths.get(id) ?? 0;
+    }
+    const scrolling = Math.max(0, ...allColumns.filter(column => !pinned.has(column.id) && !ranks.has(column.id)).map(column => widths.get(column.id) ?? 0));
+    return viewport !== undefined && pinEnd + right + scrolling > viewport ? undefined : vars;
+  }, [groupMarks.endPins, gridTracks, scrollWidth, container.ready, container.size.width, allColumns, pinned, pinEnd]);
   const gridStyle = useMemo(() => ({
     ...(manyLabelLines ? { '--bp-label-lines': tableOptions?.rowLabelLines } : {}),
     // Under 'frame' the empty track is at least the right margin wide.
@@ -1245,18 +1279,22 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     // and the table takes the page width.
     '--bp-cols-print': `${gridTracks.map((track) => (track.width === 0 ? '0px' : `${track.natural}fr`)).join(' ')}${reachFrame ? ' 0px' : ''}`,
     '--bp-cell-pad-x': `${padX}px`,
+    ...(padEndOn && tableOptions !== undefined ? { '--bp-cell-pad-end': `${cellPadEnd(tableOptions, padX, { kind: 'value' })}px` } : {}),
+    ...endPinVars,
     ...(frameStart > 0 ? { '--bp-reach-pad-x': `${padX + frameStart}px`, '--bp-pad-x-base': `${padX}px` } : {}),
     // Use the same label ladder for track measurement and CSS padding.
     '--bp-indent-base': `${indents.base}px`,
     '--bp-indent-step': `${indents.step}px`,
     ...(headFonts === undefined ? {} : headVars(headFonts)),
-  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, padX, headFonts, reachFrame, frameReach, frameStart, indents]);
+  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, padX, headFonts, reachFrame, frameReach, frameStart, indents, padEndOn, tableOptions, endPinVars]);
   /**
    * Under 'frame' the rows run through an authored right margin as well:
    * the margin insets the columns, and the scroll box reaches past it to
    * the figure's edge, so the empty track takes the margin too.
    */
   const reachEnd = reachFrame && marginRight > 0 ? marginRight : 0;
+  // `scrollSnap: 'columns'`: the scroll box stops on whole columns, right of the pinned ones.
+  const snapStyle = useMemo((): CSSProperties | undefined => snapOn ? { scrollSnapType: 'x mandatory', scrollPaddingInlineStart: pinEnd } : undefined, [snapOn, pinEnd]);
   const scrollStyle = frameStart + reachEnd > 0
     ? {
       ...(frameStart > 0 ? { marginInlineStart: -frameStart } : {}),
@@ -1745,6 +1783,10 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     'data-bp-sticky-head': stickyObject && sticky.on ? (sticky.head === false ? 'off' : sticky.head) : undefined,
     'data-bp-sticky-sections': stickyObject && sticky.sections ? '' : undefined,
     'data-bp-scrolled': scrolled ? '' : undefined,
+    'data-bp-pad-end': padEndOn ? '' : undefined,
+    'data-bp-pin-end': endPinVars === undefined ? undefined : '',
+    'data-bp-divider': dividerOn && sticky.on ? '' : undefined,
+    'data-bp-snap': snapOn ? '' : undefined,
     'data-bp-group-rule': (tableOptions.groupRule ?? 'span') === 'span' ? 'span' : undefined,
     'data-bp-group-align': tableOptions.groupAlign === 'left' || tableOptions.groupAlign === 'right' ? tableOptions.groupAlign : undefined,
     // The right end: every row closes on a hairline in the group
@@ -1889,11 +1931,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
               </div>
             </div>
           ) : null}
-          <div ref={setScroller} className="bp-scroll">{bodyGroup}</div>
+          <div ref={setScroller} className="bp-scroll" style={snapStyle}>{bodyGroup}</div>
           {cells.layer}
         </div>
       ) : (
-        <div ref={setScroller} className="bp-scroll" style={scrollStyle}>
+        <div ref={setScroller} className="bp-scroll" style={snapStyle === undefined ? scrollStyle : { ...scrollStyle, ...snapStyle }}>
           <div ref={grid.tableRef} {...gridProps} style={{ ...gridStyle, ...stickyVars, ...printFit, '--bp-pin-end': `${pinEnd}px` } as CSSProperties}>
             {headGroup}
             {bodyGroup}
@@ -1991,6 +2033,25 @@ interface GroupMarks {
   groundsOnly: ReadonlySet<Id>;
   /** The SVG draws a group or band divider, so the right end takes its ink. */
   divided: boolean;
+  /** `labelPadEnd`: the row-label column's own end air. */
+  labelPadEnd?: number;
+  /** The trailing `pin: 'end'` columns, each with its place from the right end (0 is the last column). */
+  endPins?: ReadonlyMap<Id, number>;
+}
+
+/** What `padEnd`, `pin: 'end'` and `band: 'fill'` put on a column's head and body cells; undefined on every other column. */
+function columnExtras(column: ResolvedColumn, groupMarks: GroupMarks): { pinEnd: '' | undefined; fill: '' | undefined; style: CSSProperties | undefined } | undefined {
+  const padEnd = column.padEnd ?? (column.kind === 'rowLabel' ? groupMarks.labelPadEnd : undefined);
+  const rank = groupMarks.endPins?.get(column.id);
+  if (padEnd === undefined && rank === undefined && column.band !== 'fill') return undefined;
+  return {
+    pinEnd: rank === undefined ? undefined : '',
+    fill: column.band === 'fill' ? '' : undefined,
+    style: padEnd === undefined && rank === undefined ? undefined : {
+      ...(padEnd === undefined ? {} : { '--bp-cell-pad-end': `${padEnd}px` }),
+      ...(rank === undefined ? {} : { '--bp-pin-right': `var(--bp-pin-right-${rank},0px)` }),
+    } as CSSProperties,
+  };
 }
 
 /** One top-level row and everything under it; the tree the grid renders. */
@@ -2273,6 +2334,10 @@ const TableHead = memo(function TableHead({
           const sortable = sortableIds.has(column.id);
           const active = sortable && sort?.column === column.id ? sort.direction : undefined;
           const text = headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {});
+          const extras = columnExtras(column, groupMarks);
+          // `table.head.rowLabel`: the row-label head in its own face, on the sub-label line where the theme asks for it.
+          const ownHead = column.kind === 'rowLabel' ? theme?.table?.head?.rowLabel : undefined;
+          const labelHead = ownHead === undefined ? undefined : ownHead.line === 'last' && hasSubLabels && column.subLabel === undefined ? 'last' : '';
           return (
             <div
               key={column.id}
@@ -2293,7 +2358,10 @@ const TableHead = memo(function TableHead({
               data-emphasis={column.emphasis}
               data-bp-pin={pinned.has(column.id) ? '' : undefined}
               data-bp-pin-last={pinned.get(column.id)?.last === true ? '' : undefined}
-              style={headCellStyle(pinned.get(column.id), trackColumn?.get(column.id))}
+              data-bp-pin-end={extras?.pinEnd}
+              data-bp-band-fill={extras?.fill}
+              data-bp-label-head={labelHead}
+              style={extras?.style === undefined ? headCellStyle(pinned.get(column.id), trackColumn?.get(column.id)) : { ...headCellStyle(pinned.get(column.id), trackColumn?.get(column.id)), ...extras.style }}
               className={alignmentClass({ align: column.headAlign ?? column.align })}
             >
               {sortable ? (
@@ -2310,7 +2378,7 @@ const TableHead = memo(function TableHead({
               ) : (
                 <span className="bp-head-label">{text}</span>
               )}
-              {!hasSubLabels ? null : column.subLabel === undefined
+              {!hasSubLabels || labelHead === 'last' ? null : column.subLabel === undefined
                 ? <span className="bp-head-sub bp-head-sub-spacer" aria-hidden="true" />
                 : <span className="bp-head-sub">{column.subLabel}</span>}
             </div>
@@ -2984,6 +3052,7 @@ function cellAttributes(
   if (cell.deEmphasized) classes.push('bp-muted');
   const key = `${encodeURIComponent(cell.rowId)}:${encodeURIComponent(column.id)}`;
   const hidden = hiddenColumns.has(column.id) || rowHidden;
+  const extras = columnExtras(column, groupMarks);
   return {
     'data-col-id': column.id,
     'data-bp-row': cell.rowId,
@@ -3015,11 +3084,14 @@ function cellAttributes(
             : undefined,
     'data-bp-pin': placement.pin === undefined ? undefined : '',
     'data-bp-pin-last': placement.pin?.last === true ? '' : undefined,
+    'data-bp-pin-end': extras?.pinEnd,
+    'data-bp-band-fill': extras?.fill,
     // The heat lane is paint, and the cell's own background is where it
     // belongs: a rule in the stylesheet could not know the value.
-    style: heat === undefined && placement.pin === undefined && placement.gridColumn === undefined && cell.bar === undefined
+    style: heat === undefined && placement.pin === undefined && placement.gridColumn === undefined && cell.bar === undefined && extras?.style === undefined
       ? undefined
       : {
+        ...extras?.style,
         ...(cell.bar === undefined ? {} : { '--bp-bar': String(cell.bar) }),
         ...(heat === undefined ? {} : {
           ...heat.tint,

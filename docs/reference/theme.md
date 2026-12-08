@@ -271,6 +271,14 @@ Defaults are the `bridge` preset.
 | table.head.lineHeight | number |  |  |  | Line height as a ratio of the size. Both surfaces reserve a whole-pixel line box, ceil(size x ratio): 10.5 x 1.33 gives 14. |
 | table.head.tracking | number |  |  | `0` | Letter-spacing in em of the size (0 to 0.3). |
 | table.head.case | string |  | `'upper'`, `'asis'` |  | 'upper' (the default) capitalizes column heads on the SVG and in the grid, but keeps text after the last comma, text in parentheses or square brackets, and tokens with an inner capital such as mW or kWh as authored. 'asis' keeps each field head as authored, while column-group headings always use the default rule and section rows use capitals. |
+| table.head.subLabel | object |  |  |  | Face of the second head line (columns[].subLabel), on the SVG and in the grid. Absent keys keep the micro size at line height 1.3. Its ink is table.inks.subLabel. |
+| table.head.subLabel.size | number |  |  |  | Font size in px at every density and width class. |
+| table.head.subLabel.lineHeight | number |  |  |  | Line height as a ratio of the size. Both surfaces reserve a whole-pixel line box, ceil(size x ratio): 10.5 x 1.33 gives 14. |
+| table.head.rowLabel | object |  |  |  | Head of the row-label column, on the SVG and in the grid. Absent keys keep the head face, the head ink and the first head line. |
+| table.head.rowLabel.line | string |  | `'first'`, `'last'` |  | Which head line the row-label head sits on where other heads carry a sub label: 'first' (default) the line of the head labels, 'last' the line of the sub labels. |
+| table.head.rowLabel.size | number |  |  |  | Font size in px at every density and width class. |
+| table.head.rowLabel.lineHeight | number |  |  |  | Line height as a ratio of the size. Both surfaces reserve a whole-pixel line box, ceil(size x ratio): 10.5 x 1.33 gives 14. |
+| table.head.rowLabel.ink | string |  | `'ink'`, `'inkMuted'`, `'inkMeta'` |  | Text colour of the row-label head: 'ink', 'inkMuted' or 'inkMeta'. Absent means the head ink (table.inks.head). |
 | table.section | object |  |  | `{"weight":500,"tracking":0.14,"ink":"ink"}` | Section row face, on the SVG and in the grid. Absent keys give the column-head size, the emphasis weight, line height 1.33 and tracking 0.14 em. |
 | table.section.size | number |  |  |  | Font size in px at every density and width class. |
 | table.section.weight | number |  |  | `500` | Font weight (100 to 1000). |
@@ -292,20 +300,31 @@ Defaults are the `bridge` preset.
 | table.glyphs.suppressed | string |  |  | `'–'` | Glyph of a withheld value, before the footnote marker the engine always appends. Default the em dash. |
 | table.headPad | object |  |  | `{"top":10,"bottom":8}` | Vertical air of the column-head cells, on the SVG and in the grid. Every preset sets 10 above and 8 to the head rule. Absent means no air above the head on the SVG and 7 px to the head rule, the row air in the grid. A pinned height that misses only on head and group air takes the least air first. |
 | table.headPad.top | number |  |  | `10` | Air above the text in px (0 to 24). |
-| table.headPad.bottom | number |  |  | `8` | Air below the text in px (0 to 24): to the head rule, or under the group hairline. |
+| table.headPad.bottom | number |  |  | `8` | Air below the text in px (0 to 24): to the head rule, under the group hairline, or under a section label. |
 | table.groupPad | object |  |  | `{"top":8,"bottom":4}` | Vertical air of the column-group heading row, on the SVG and in the grid: above the heading and under its hairline. Every preset sets 8 above and 4 under. Absent means 6 above and 2 under on the SVG. |
 | table.groupPad.top | number |  |  | `8` | Air above the text in px (0 to 24). |
-| table.groupPad.bottom | number |  |  | `4` | Air below the text in px (0 to 24): to the head rule, or under the group hairline. |
+| table.groupPad.bottom | number |  |  | `4` | Air below the text in px (0 to 24): to the head rule, under the group hairline, or under a section label. |
+| table.sectionPad | object |  |  |  | Vertical air of every section row, on the SVG and in the grid: above and below its label, the first section under the head too. It replaces the row air and table.section.spaceBefore. Absent keeps both. |
+| table.sectionPad.top | number |  |  |  | Air above the text in px (0 to 24). |
+| table.sectionPad.bottom | number |  |  |  | Air below the text in px (0 to 24): to the head rule, under the group hairline, or under a section label. |
+| table.inline | object |  |  |  | The lines a row prints under its value, on the SVG and in the grid: change lines, and the note line of a column (columns[].noteLine). Absent keys keep one step under the row size at line height 1.3, weight 400, 2 px above the first line and 8 px label indent. |
+| table.inline.size | number |  |  |  | Font size in px of every line under a value, at every density and width class. |
+| table.inline.lineHeight | number |  |  |  | Line height as a ratio of the size. Both surfaces reserve a whole-pixel line box, ceil(size x ratio): 10 x 1.3 gives 13. |
+| table.inline.weight | number |  |  |  | Weight of the figures on a line under a value, and of a note line under a figure (100 to 1000). The label of a line keeps 400. |
+| table.inline.gap | number |  |  |  | Air in px between the value and the first line under it (0 to 16). Default 2. The lines themselves stack without a gap. |
+| table.inline.labelIndent | number |  |  |  | How far in px the label of a line under a value starts in from its row's label (0 to 48). Default 8; 0 puts both on one left edge. |
 | table.mark | string |  | `'bare'`, `'boxed'` | `'bare'` | Outline mark: bare or boxed. Every preset sets bare; absent in a custom theme, steering tables draw boxed. |
 | table.dataGap | string |  | `'word'`, `'glyph'` |  | What a value the data lacks prints, such as a month not yet reported: 'word' the n/a word ('k. A.' in German), 'glyph' the missing glyph. Absent means 'glyph' where table.glyphs.missing is set (every preset sets it), else 'word'. A cohort grid and nulls: 'blank' keep their own mark. |
 | table.rows | object |  |  |  | Body rows on one face, on the SVG and in the grid: every rung prints at the label size with this line height and air, so a deep row is as tall as a top one. The ladder then steps weight and indent only. Absent keeps the level ladder. |
 | table.rows.lineHeight | number |  |  |  | Line height as a ratio of the size. Both surfaces reserve a whole-pixel line box, ceil(size x ratio): 10.5 x 1.33 gives 14. |
 | table.rows.pad | number |  |  |  | Air above and below a body row's line box in px (0 to 16). |
+| table.rows.weights | array |  |  |  | Weight by rung (100 to 1000), on the label and on every figure of a data row, on the SVG and in the grid: one entry per rung, the last entry repeats. [500, 400] prints a top-level row at 500 and every row under it at 400, also a top-level row with no rows under it. It replaces the parent and leaf rule and table.weights.member, measure and figures for those rows. Subtotal, result, total and section rows keep their own weight. |
 | table.weights | object |  |  | `{"emphasis":600}` | Label and figure weights by row kind, plus block-column figures and change lines. Absent keys keep the current face. |
 | table.weights.emphasis | number |  |  | `600` | Weight of totals, subtotals, results and parent rows, on labels and figures (100 to 1000). Default 600 in every shipped preset; absent in a custom theme, the type.emphasis weight. |
 | table.weights.subtotal | number |  |  |  | Subtotal label weight. Default table.weights.emphasis. |
 | table.weights.result | number |  |  |  | Result label weight. Default table.weights.emphasis. |
 | table.weights.block | number |  |  |  | Strong block-column figure weight. Default table.weights.emphasis. |
+| table.weights.blockFigure | string |  | `'emphasis'`, `'row'` |  | Which weight the figures of a strong column take: 'emphasis' (default) table.weights.block, 'row' the weight of their own row. |
 | table.weights.figures | object |  |  |  | Figure weights per presentation kind. |
 | table.weights.figures.member | number |  |  |  | Member figure weight. Default 400 on a leaf and table.weights.emphasis on a parent. |
 | table.weights.figures.measure | number |  |  |  | Measure figure weight. Default 400 on a leaf and table.weights.emphasis on a parent. |
@@ -317,6 +336,7 @@ Defaults are the `bridge` preset.
 | table.grounds | object |  |  | `{"total":"transparent"}` | Grounds a 'fill' tone paints. An absent key washes its tone toward the background. |
 | table.grounds.subtotal | string |  |  |  | Subtotal row ground. Default none; transparent means no fill. |
 | table.grounds.total | string |  |  | `'transparent'` | Total row ground. Every preset sets transparent: no fill, the total rule and weight mark the total. Absent in a custom theme, twice the band tint. |
+| table.grounds.section | string |  |  |  | Section row ground, across the full row width, on the SVG and in the grid. Default none; transparent means no fill. |
 | table.grounds.good | string |  |  |  | Ground of a good judgment. Transparent means no fill. |
 | table.grounds.goodStrong | string |  |  |  | Ground of a good judgment past its strong threshold (a cell with strong: true). Transparent means no fill. |
 | table.grounds.warn | string |  |  |  | Ground of a watch judgment. Transparent means no fill. |
@@ -342,6 +362,7 @@ Defaults are the `bridge` preset.
 | table.qualifier | object |  |  |  | Unit affix size and gap. |
 | table.qualifier.sizeDelta | number |  |  |  | Size change from the label in px. Default -2. |
 | table.qualifier.gap | number |  |  |  | Gap after the label in px. Default 4. |
+| table.qualifier.weight | number |  |  |  | Unit affix weight (100 to 1000). Default the label weight. |
 | table.toggle | object |  |  |  | Fold toggle dimensions. |
 | table.toggle.size | number |  |  |  | Box size in px. Default 11. |
 | table.toggle.gap | number |  |  |  | Offset before the label in px. Default 17. |

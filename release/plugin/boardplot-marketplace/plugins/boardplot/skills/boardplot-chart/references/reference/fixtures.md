@@ -460,6 +460,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | table-look-keys | table.hierarchy | example | A theme sets the quiet row rule, its width and the secondary ink; each open block opens on the rule ink |
 | no-column-heads | table.hierarchy | example | No head row and no group heading: the first row starts at the top of the table |
 | head-align | table.hierarchy | example | The figures stay right under a head set left |
+| steering-faces | table.hierarchy | example | A weekly steering table with its own faces: pinned label and block columns, section grounds, weights by level and change lines at 10 px |
 
 ## waterfall
 

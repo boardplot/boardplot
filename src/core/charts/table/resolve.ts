@@ -2138,6 +2138,8 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     // table's dates sit under each other on the right.
     emphasis: c.emphasis ?? (c.kind === 'rowLabel' ? language.labelEmphasis : undefined),
     ...(c.band === undefined ? {} : { band: c.band }),
+    ...(c.pin === undefined ? {} : { pin: c.pin }),
+    ...(c.padEnd === undefined ? {} : { padEnd: c.padEnd }),
     ...(c.noteLine === undefined ? {} : { noteLine: c.noteLine }),
     ...(c.headAlign === undefined ? {} : { headAlign: c.headAlign }),
     // A cohort grid centres its figures: every cell in a period column is

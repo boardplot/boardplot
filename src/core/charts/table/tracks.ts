@@ -13,7 +13,7 @@ import { lineBlockWidth, twoLineWidth, type FontSpec, type TextMeasurer } from '
 import type { Theme } from '../../types/theme';
 import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
-import type { ResolvedCell, ResolvedColumn, ResolvedRow, ResolvedTable, RowRole } from '../../types/table';
+import type { ResolvedCell, ResolvedColumn, ResolvedRow, ResolvedTable, RowRole, TableOptions } from '../../types/table';
 import type { LevelLadder, TableDensity } from './ladder';
 import { groupHeadingFloors, type GroupHeadingCell, type GroupHeadingFaces } from './groupHeading';
 import { qualifierFont } from './statement';
@@ -85,6 +85,10 @@ export const DEFAULT_TRACK_GROWTH = 2.5;
  * place the indent is chosen; SVG and React read it.
  */
 export const INLINE_LABEL_INDENT = 8;
+/** The indent of a change line's label past its row's label: `table.inline.labelIndent`, else 8 px. */
+export function inlineLabelIndent(theme: Theme): number {
+  return theme.table?.inline?.labelIndent ?? INLINE_LABEL_INDENT;
+}
 
 /** Ordered level maxima for one intrinsic-body policy. Published entries are never changed. */
 export interface BodyWidthMeasurement {
@@ -168,7 +172,7 @@ export function tableFonts(theme: Theme, ladder: LevelLadder, denseColumns = 0):
   const sectionSize = section?.size ?? headSize;
   return {
     header: { family: theme.type.family, size: headSize, weight: head?.weight ?? theme.type.axis.weight, lineHeight: 1.2, letterSpacing: headTracking },
-    sub: { family: theme.type.family, size: Math.max(headFloor, ladder.micro), weight: (theme.type.micro ?? theme.type.footnote).weight, lineHeight: 1.2 },
+    sub: { family: theme.type.family, size: head?.subLabel?.size ?? Math.max(headFloor, ladder.micro), weight: (theme.type.micro ?? theme.type.footnote).weight, lineHeight: 1.2 },
     group: { family: theme.type.family, size: groupSize, weight: theme.type.axis.weight, lineHeight: 1.2, letterSpacing: groupSize * GROUP_TRACKING_EM },
     body: { family: theme.type.family, size: label, weight: theme.type.label.weight, lineHeight: 1.2 },
     total: { family: theme.type.family, size: ladder.total, weight: tableEmphasis(theme), lineHeight: 1.2 },
@@ -179,6 +183,21 @@ export function tableFonts(theme: Theme, ladder: LevelLadder, denseColumns = 0):
     // Data-bearing chips stop at the label floor.
     chip: { family: theme.type.family, size: Math.max(labelFloor, theme.type.footnote.size), weight: theme.type.label.weight, lineHeight: 1.2 },
   };
+}
+
+/** The start air of the cells: the `cellPadX` option's number, or its `start`. */
+export function cellPadStart(pad: TableOptions['cellPadX']): number | undefined {
+  return typeof pad === 'object' ? pad.start : pad;
+}
+
+/**
+ * The end air of one column's cells, head and body: `columns[].padEnd`, then `labelPadEnd` on the
+ * row-label column, then `cellPadX.end`. Absent all three it is the start air, as before. Where a tighter rung
+ * shrinks the start air, the authored `cellPadX.end` keeps its distance from the start.
+ */
+export function cellPadEnd(options: Pick<TableOptions, 'cellPadX' | 'labelPadEnd'>, start: number, column: Pick<ResolvedColumn, 'kind' | 'padEnd'>): number {
+  return column.padEnd ?? (column.kind === 'rowLabel' ? options.labelPadEnd : undefined)
+    ?? (typeof options.cellPadX === 'object' ? Math.max(0, start + options.cellPadX.end - options.cellPadX.start) : start);
 }
 
 /** Normal horizontal cell padding; the shared width pass selects a dense fallback only when needed. */
@@ -200,6 +219,9 @@ export function rowFont(theme: Theme, ladder: LevelLadder, fonts: TableFonts, ro
  */
 export function kindFont(font: FontSpec, kind: ResolvedRow['kind'], label: boolean, theme: Theme): FontSpec {
   if (kind === undefined || kind === 'section') return font;
+  const italic = kind === 'driver' && theme.table?.driver?.italic !== false ? { style: 'italic' as const } : {};
+  // `table.rows.weights`: the rung's weight holds on the label and the figures of every data row.
+  if (theme.table?.rows?.weights !== undefined && kind !== 'subtotal' && kind !== 'result') return { ...font, ...italic };
   const weights = theme.table?.weights;
   const weight = kind === 'detail' || kind === 'split' || kind === 'driver' ? font.weight
     : label ? weights?.[kind] ?? (kind === 'result' || kind === 'subtotal' ? tableEmphasis(theme) : font.weight)
@@ -212,7 +234,7 @@ export function kindFont(font: FontSpec, kind: ResolvedRow['kind'], label: boole
  * de-emphasized cell. The tracks measure this face, so a bold label gets the room it draws in.
  */
 export function strongColumnFont(font: FontSpec, column: Pick<ResolvedColumn, 'emphasis'> | undefined, cell: ResolvedCell, kind: ResolvedRow['kind'], theme: Theme): FontSpec {
-  return column?.emphasis === 'strong' && !cell.deEmphasized && kind !== 'subtotal' && kind !== 'result'
+  return column?.emphasis === 'strong' && theme.table?.weights?.blockFigure !== 'row' && !cell.deEmphasized && kind !== 'subtotal' && kind !== 'result'
     ? { ...font, weight: theme.table?.weights?.block ?? tableEmphasis(theme) } : font;
 }
 
@@ -226,8 +248,10 @@ export function inlineFont(theme: Theme, ladder: LevelLadder, _step: number, _si
 /** Change text follows its own row's value face on both surfaces. */
 export const CHANGE_LINE_MIN_PX = 11;
 export const CHANGE_LINE_SIZE_STEP_PX = 1;
-export function changeLineFont(theme: Theme, ladder: LevelLadder, step: number): FontSpec {
-  return { family: theme.type.family, size: Math.max(CHANGE_LINE_MIN_PX, ladder.size(step) - CHANGE_LINE_SIZE_STEP_PX), weight: 400, lineHeight: 1.2 };
+export function changeLineFont(theme: Theme, ladder: LevelLadder, step: number, label = false): FontSpec {
+  // `table.inline`: the theme's size on every line, and its weight on the figures. A line's label keeps 400.
+  const inline = theme.table?.inline;
+  return { family: theme.type.family, size: inline?.size ?? Math.max(CHANGE_LINE_MIN_PX, ladder.size(step) - CHANGE_LINE_SIZE_STEP_PX), weight: label ? 400 : inline?.weight ?? 400, lineHeight: 1.2 };
 }
 
 /**
@@ -252,12 +276,14 @@ export interface WidthContext {
   fonts: TableFonts;
   cellFont: (cell: ResolvedCell) => FontSpec;
   inlineFont: (level: number, signed: boolean) => FontSpec;
-  changeFont?: (level: number) => FontSpec;
+  changeFont?: (level: number, label?: boolean) => FontSpec;
   /** Indent of a row label at this level; 0 on a table that is not a tree. */
   rowIndent: (level: number) => number;
   /** An inline line label's indent past its row's (`inlineLabelIndent`); absent, a new target's 8 px. */
   inlineIndent?: number;
   padX: number;
+  /** A column's end air where it differs from `padX` (`cellPadEnd`); absent, `padX`. */
+  padEnd?: (column: ResolvedColumn) => number;
   headerText: (column: ResolvedColumn) => string;
   /** Room an encoding reserves beside the value (the in-cell bar, the arrow). */
   reserve?: (column: ResolvedColumn) => number;
@@ -451,7 +477,7 @@ function intrinsicBodyWidths(column: ResolvedColumn, rows: readonly ResolvedRow[
     if (index < 0) { index = levels.length; levels.push(step); widths.push(0); }
     let cellMax = Math.max(widths[index]!, width);
     for (const line of row.inlineRows ?? []) {
-      const lineFont = ctx.changeFont?.(row.step) ?? ctx.inlineFont(row.step, line.polarity !== undefined);
+      const lineFont = ctx.changeFont?.(row.step, isRowLabel) ?? ctx.inlineFont(row.step, line.polarity !== undefined);
       const text = isRowLabel ? line.label : (line.cells[column.id]?.displayed ?? '');
       if (!text) continue;
       const tabular = !isRowLabel && ctx.figures?.(column, cell.displayed, text);
@@ -542,6 +568,11 @@ export function primeValueBodyWidths(cols: readonly ResolvedColumn[], rows: read
   }
 }
 
+/** The air on both sides of one column's cells. */
+export function padBoth(ctx: Pick<WidthContext, 'padX' | 'padEnd'>, column: ResolvedColumn): number {
+  return ctx.padX + (ctx.padEnd?.(column) ?? ctx.padX);
+}
+
 export function intrinsicColumnWidth(
   column: ResolvedColumn,
   rows: readonly ResolvedRow[],
@@ -554,7 +585,7 @@ export function intrinsicColumnWidth(
   let cellMax = 0;
   const body = intrinsicBodyWidths(column, rows, ctx, figuresOnly);
   for (let index = 0; index < body.widths.length; index++) cellMax = Math.max(cellMax, body.widths[index]! + (isRowLabel ? ctx.rowIndent(body.levels[index]!) : 0));
-  const natural = Math.ceil(Math.max(headerW, cellMax + (figuresOnly ? 0 : ctx.reserve?.(column) ?? 0)) + 2 * ctx.padX);
+  const natural = Math.ceil(Math.max(headerW, cellMax + (figuresOnly ? 0 : ctx.reserve?.(column) ?? 0)) + padBoth(ctx, column));
   return column.kind === 'rowLabel' && column.width === undefined && column.maxWidth !== undefined ? Math.min(natural, column.maxWidth) : natural;
 }
 
@@ -607,7 +638,7 @@ export function authoredWidthWarnings(col: ResolvedColumn, index: number, track:
     // A value or computed track already holds its widest figure, so what a
     // shortfall cuts there is the head, or a note or reserve beside the figures.
     const figuresFit = col.kind !== 'text' && col.kind !== 'status' && col.kind !== 'rowLabel';
-    const headCut = figuresFit && Math.ceil(headerContentWidth(col, ctx) + 2 * ctx.padX) > track;
+    const headCut = figuresFit && Math.ceil(headerContentWidth(col, ctx) + padBoth(ctx, col)) > track;
     const cut = col.kind === 'rowLabel' ? 'the labels are' : !figuresFit ? 'the cells are' : headCut ? 'the column head is' : 'the notes beside the figures are';
     warnings.push({
       code: 'table-column-clipped',
@@ -667,7 +698,7 @@ export function headsFit(
 ): boolean {
   for (const column of columns) {
     const fixed = column.width !== undefined || column.kind === 'encoding' || (!figures && column.cellEncoding?.type === 'heat');
-    if (fixed && Math.ceil(headerContentWidth(column, ctx) + 2 * ctx.padX) > widthOf(column.id)) return false;
+    if (fixed && Math.ceil(headerContentWidth(column, ctx) + padBoth(ctx, column)) > widthOf(column.id)) return false;
   }
   const ids = columns.map((column) => column.id);
   return groupHeadingFloors(groups, ids, widthOf, () => false, faces, ctx.measure, cell).size === 0;
@@ -895,7 +926,7 @@ export function wrapFloorWidth(
   column: ResolvedColumn,
   rows: readonly ResolvedRow[],
   headerWidth: number,
-  ctx: Pick<WidthContext, 'measure' | 'fonts' | 'cellFont' | 'padX'>,
+  ctx: Pick<WidthContext, 'measure' | 'fonts' | 'cellFont' | 'padX' | 'padEnd'>,
 ): number {
   let content = 0;
   for (const row of rows) {
@@ -905,5 +936,5 @@ export function wrapFloorWidth(
     const noteWidth = cell.note ? ctx.measure(` ${cell.note}`, ctx.fonts.note).width : 0;
     content = Math.max(content, longestWord(cell.displayed, font, ctx.measure) + noteWidth);
   }
-  return Math.ceil(Math.max(headerWidth, content) + 2 * ctx.padX);
+  return Math.ceil(Math.max(headerWidth, content) + padBoth(ctx, column));
 }

@@ -20,5 +20,5 @@ export function operatorWidth(rows: readonly ResolvedRow[], theme: Theme): numbe
 }
 
 export function qualifierFont(font: FontSpec, theme: Theme): FontSpec {
-  return { ...font, size: Math.max(1, font.size + (theme.table?.qualifier?.sizeDelta ?? -2)), weight: theme.type.label.weight };
+  return { ...font, size: Math.max(1, font.size + (theme.table?.qualifier?.sizeDelta ?? -2)), weight: theme.table?.qualifier?.weight ?? theme.type.label.weight };
 }

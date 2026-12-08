@@ -701,7 +701,18 @@ export interface ThemeTable {
    * under its size. `case: 'asis'` prints the authored label ("Apr 25");
    * 'upper', like absent, sets it in capitals.
    */
-  head?: ThemeTableFace & { case?: 'upper' | 'asis' };
+  head?: ThemeTableFace & {
+    case?: 'upper' | 'asis';
+    /** The second head line (`columns[].subLabel`): its size in px and its line height as a ratio. Absent: the micro step at 1.3. */
+    subLabel?: { size?: number; lineHeight?: number };
+    /**
+     * The head of the row-label column. `line: 'last'` sets it on the last head
+     * line, beside the sub labels, where other heads carry one ('first', like
+     * absent, keeps it on the line of the head labels). `size`, `lineHeight` and
+     * `ink` give it a face of its own; absent, the head face and the head ink.
+     */
+    rowLabel?: { line?: 'first' | 'last'; size?: number; lineHeight?: number; ink?: 'ink' | 'inkMuted' | 'inkMeta' };
+  };
   /**
    * Section rows; `ink` picks the text colour of the heading. `spaceBefore`
    * is the air in px above the label of a section that follows other rows,
@@ -711,6 +722,19 @@ export interface ThemeTable {
    * 'hair' the row hairline in the ink `headRule` picks.
    */
   section?: ThemeTableFace & { ink?: 'ink' | 'inkMuted' | 'inkMeta'; case?: 'upper' | 'asis'; spaceBefore?: number; rule?: 'heavy' | 'hair' };
+  /**
+   * Air in px above and below the label of every section row, the first one
+   * under the head too. It replaces the row air and `section.spaceBefore`.
+   */
+  sectionPad?: ThemeTablePad;
+  /**
+   * The lines a row prints under its value (change lines, and the note line of
+   * a column): `size` in px, `lineHeight` as a ratio, `weight` of the figures
+   * (a line's label keeps 400), `gap` in px between the value and the first
+   * line, and `labelIndent` in px from the row label to a line's label.
+   * Absent: one step under the row at 1.3, weight 400, 2 px and 8 px.
+   */
+  inline?: { size?: number; lineHeight?: number; weight?: number; gap?: number; labelIndent?: number };
   /** True: density changes row height and cell padding only, never a type size. */
   fixedType?: boolean;
   /** Px of air the compact density takes off each side of a body or total row. Absent: half of the row's regular air, rounded down. */
@@ -748,9 +772,15 @@ export interface ThemeTable {
    * height and this air above and below the line box, on the SVG and in the
    * grid. The ladder then steps weight and indent only.
    */
-  rows?: { lineHeight?: number; pad?: number };
+  rows?: {
+    lineHeight?: number; pad?: number;
+    /** Weight by rung, on the label and on every figure of the row: one entry per rung, the last one repeats. It replaces the parent and leaf weights of data rows. A subtotal and a result keep their own. */
+    weights?: number[];
+  };
   /** Weights by row kind. Member and measure rows default to regular weight on leaves and emphasis on parents. Subtotals and results default to emphasis. `emphasis` is that weight for totals, subtotals, results and parents (default the `type.emphasis` weight). */
   weights?: { emphasis?: number; member?: number; measure?: number; subtotal?: number; result?: number; figures?: { member?: number; measure?: number; subtotal?: number; result?: number }; block?: number;
+    /** Which weight the figures of a `strong` column take: 'emphasis' (default) the `block` weight, 'row' the weight of their row. */
+    blockFigure?: 'emphasis' | 'row';
     /** @deprecated Retired: ignored, and warns `option-deprecated` with a fix that removes it. */
     change?: number };
   /**
@@ -767,14 +797,14 @@ export interface ThemeTable {
   resultRule?: 'ink' | 'rule' | 'none';
   finalRule?: 'double' | 'rule' | 'none';
   driver?: { italic?: boolean };
-  /** Size delta from the label, and air after it, in px. Defaults -2 and 4. */
-  qualifier?: { sizeDelta?: number; gap?: number };
+  /** Size delta from the label, and air after it, in px. Defaults -2 and 4. `weight`: absent, the label weight. */
+  qualifier?: { sizeDelta?: number; gap?: number; weight?: number };
   toggle?: { size?: number; gap?: number };
   operator?: { width?: number };
   /** How a judged cell prints its tone: 'ink' (default) colours the figure; 'fill' paints the cell ground and keeps the figure in the text ink. */
   tones?: 'ink' | 'fill';
-  /** Grounds of a 'fill' tone. An absent key washes its tone toward the background; goodStrong is a judgment past its strong threshold. */
-  grounds?: { good?: string; goodStrong?: string; warn?: string; bad?: string; subtotal?: string; total?: string };
+  /** Grounds of a 'fill' tone. An absent key washes its tone toward the background; goodStrong is a judgment past its strong threshold. `section` paints every section row across the table. */
+  grounds?: { good?: string; goodStrong?: string; warn?: string; bad?: string; subtotal?: string; total?: string; section?: string };
   /** Grounds of a size bar (a cell's `bar`): `fill`, and `muted` in a muted column. Absent, the ink washed toward the background. */
   bar?: { fill?: string; muted?: string };
   /** The line under the column heads, and under a section heading whose `section.rule` is 'hair': 'rule' (default) in the rule ink, 'ink' in the text ink. */

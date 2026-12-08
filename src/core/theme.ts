@@ -825,8 +825,8 @@ const scaledThemes = new WeakMap<Theme, Map<string, Theme>>();
 
 /**
  * The theme with every text size multiplied by `textScale`: the six roles,
- * their S and L steps, the KPI eyebrow and the absolute table faces (head,
- * section). Line heights and tracking are ratios and stay; the table toggle
+ * their S and L steps, the KPI eyebrow and the absolute table faces (head
+ * with its sub label and row-label head, section, the lines under a value). Line heights and tracking are ratios and stay; the table toggle
  * is a box, and the qualifier's size delta stays in px. A scale under 1 stops at the target's
  * floor of each role (scaleTextAtFloor). Cached per theme, scale and target, so
  * one chart keeps one theme object (React snapshot keys read it).
@@ -857,7 +857,10 @@ function scaledTextTheme(theme: Theme, textScale: number, target: RenderTarget, 
     },
     ...(table ? { table: {
       ...table,
-      ...(table.head ? { head: face(table.head, tableHeadFloorPx(target)) } : {}),
+      ...(table.head ? { head: { ...face(table.head, tableHeadFloorPx(target)),
+        ...(table.head.subLabel ? { subLabel: face(table.head.subLabel, floors.micro) } : {}),
+        ...(table.head.rowLabel ? { rowLabel: face(table.head.rowLabel, tableHeadFloorPx(target)) } : {}) } } : {}),
+      ...(table.inline ? { inline: face(table.inline, floors.micro) } : {}),
       ...(table.section ? { section: face(table.section, floors.label) } : {}),
     } } : {}),
   });
@@ -2072,7 +2075,7 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return best;
   }
   if (source.kind === 'brighter-pole') return brighterPole(theme);
-  if (source.kind === 'table-ground') return cellGroundColor(theme, source.ground);
+  if (source.kind === 'table-ground') return source.ground === 'section' ? theme.table?.grounds?.section ?? theme.color.background : cellGroundColor(theme, source.ground);
   if (source.kind === 'ground-text') {
     const ground = compositeColor(paintColor(theme, source.ground), theme.color.background);
     const near = paintColor(theme, source.near);
