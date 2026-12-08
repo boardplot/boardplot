@@ -2,7 +2,7 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
-## Unreleased
+## 0.69.0
 
 ### Table
 
@@ -16,6 +16,14 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
   - Block column: `columns[].band: 'fill'` paints a column's head and cells in the neutral colour. React: `columns[].pin: 'end'` keeps the last column or columns at the right edge of the scroll box. The pin holds while the pinned columns and the widest scrolling column fit the box, as the left pin does.
   - React: `stickyLabels.divider: 'always'` draws a 1 px line on the right edge of the pinned label column, at rest and while scrolled. `scrollSnap: 'columns'` makes the sideways scroll stop on whole columns.
   - The fixture `steering-faces` sets all of them.
+
+### Line
+
+- Line: `latestPoint` takes `'all'` to ring the last point of every series, and a list of series ids to ring the named ones. No default changes.
+
+### Hover card
+
+- Hover card: a long series name wraps and prints in full instead of ending in "…". A row wraps only when its own name and value do not fit the card. There is no option to bring back the cut name.
 
 ## 0.68.1
 
