@@ -2,6 +2,10 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+- React cohort heatmaps on dashboards keep the signup labels and starting sizes fixed when the rates no longer fit and the author has highlighted one period. The reader can select a period without changing the order of the columns. Set `interactive={false}` to restore the previous fixed heatmap with its original highlight. Static exports are unchanged.
+
 ## 0.69.0
 
 ### Table

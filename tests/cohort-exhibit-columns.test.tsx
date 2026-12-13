@@ -295,3 +295,31 @@ it('aligns every figure of a period column on one shared right edge centred unde
   const centredCells = centred.labels.filter((item) => item.id.startsWith('cohort-cell:') && item.id.endsWith(':t1'));
   for (const cell of centredCells) expect(cell.rect.x + cell.rect.w / 2).toBeCloseTo(headCentre, 6);
 });
+
+// The phone card lost all 78 percentages, including the month its headline compared.
+it('keeps cohort rates and their chronological headings when the reader changes the highlighted month', async () => {
+  const fixture = getFixtures('cohort').find(item => item.id === 'saas-logo-retention')!;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const show = (width: number) => createElement(CohortChart, { ...fixture.options as CohortOptions, data: fixture.data as CohortData, target: 'dashboard', size: { width } });
+  try {
+    await act(async () => root.render(show(320)));
+    await act(async () => { await import('../src/react/CohortWindow'); });
+    const matrix = host.querySelector('[data-bp-scroll]')!;
+    expect(matrix).not.toBeNull();
+    const headings = () => [...matrix.querySelectorAll('button')].map(button => button.textContent);
+    expect(headings()).toEqual(Array.from({ length: 12 }, (_, i) => 'M' + i));
+    expect(matrix.querySelector('button[aria-pressed=true]')?.textContent).toBe('M3');
+    expect(matrix.querySelector('[data-bp-label="c01:t3"]')?.textContent).toBe('50%');
+    expect(matrix.querySelector('[data-bp-label="c09:t3"]')?.textContent).toBe('64%');
+    const select = host.querySelector('select')!;
+    const order = headings();
+    act(() => { select.value = 't6'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(headings()).toEqual(order);
+    expect(matrix.querySelector('button[aria-pressed=true]')?.textContent).toBe('M6');
+    expect([...matrix.querySelectorAll('text')].filter(cell => cell.textContent?.endsWith('%'))).toHaveLength(78);
+    await act(async () => root.render(show(720)));
+    expect(host.querySelector('select')).toBeNull();
+    expect(host.querySelector('[data-bp-label="c09:t3"]')?.textContent).toBe('64%');
+  } finally { act(() => root.unmount()); }
+});

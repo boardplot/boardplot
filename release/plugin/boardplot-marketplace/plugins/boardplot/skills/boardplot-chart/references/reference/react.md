@@ -467,6 +467,10 @@ A host that gives the chart more room after a refusal decides what the reader se
 
 On the `dashboard` target a chart with axes that its card is too narrow for scrolls sideways in its own box, with the labels left of the plot pinned in view. The box carries `data-bp-scroll`, and `role="region"` while it scrolls. It draws no scroll cue: `onScrollChange` reports its state with the record a table's scroller reports, so the host draws its edge fade from it.
 
+On the `dashboard` target a cohort heatmap with a single highlighted period, such as `highlight="t3"`, keeps its rates readable when they no longer fit. The signup labels and starting sizes stay in view. Pick a period from the list or press its heading. The period scrolls into view in its original position. A thin rule marks its heading. The counts under the table give the active count and denominator for the latest cohort that reached the period.
+
+The picker belongs to the live React view. The authored title, static SVG, print, server preview, prepared charts and exports keep the authored highlight. Layout warnings describe the static drawing. Set `interactive={false}` to keep that drawing on screen too. The pure and stepped exhibits keep their own layouts.
+
 ## Content security policy
 
 A strict content security policy needs two allowances for styles, and one setting keeps the console free of a reported violation.
