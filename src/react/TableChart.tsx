@@ -91,7 +91,7 @@ import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparklin
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
 import type { LintWarning, Paint, RefusedLayout, SceneNode } from '../core/types/scene';
-import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
+import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, TEXT_ASCENT, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
 import type { Id } from '../core/types/cell';
 import type {
   ResolvedCell,
@@ -3411,7 +3411,7 @@ function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
       return <circle {...common} cx={node.cx} cy={node.cy} r={node.r}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
     case 'text':
-      return <text {...common} x={node.x} y={node.y + node.font.size * SPARK_TEXT_ASCENT}
+      return <text {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
         textAnchor={node.align === 'end' ? 'end' : node.align === 'middle' ? 'middle' : 'start'}
         fontFamily={node.font.family} fontSize={node.font.size} fontWeight={node.font.weight}
         fill={resolvePaint(node.ink, theme)}>{node.lines.join(' ')}</text>;
@@ -3419,9 +3419,6 @@ function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
       return null;
   }
 }
-
-/** The baseline the SVG serializer and the scene renderer both use. */
-const SPARK_TEXT_ASCENT = 0.88;
 
 function CellContent({
   cell,
