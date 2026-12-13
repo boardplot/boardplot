@@ -994,32 +994,24 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   const section=(label:string,id=`dimswitch:section:${++sections}`) => rows.push({id,label,role:'section',kind:'section'});
   /** The last result of each statement block takes the closing rule. */
   const closeResults = (from: number) => { const last = rows.slice(from).filter(r => r.kind === 'result' && !r.inline).pop(); if (last) last.final = true; };
-  const addMembers=(m:DimSwitchMeasure,parent:string,parentMember:string|undefined,rung:number,memberLevel:number) => {
-    for (const member of ordered(parentMember)) {
-      if (!applies(m,member.id)) continue;
-      const row=addMeasure(m,member.id,parent,rung,member.label,'detail');
-      addSplits(m,member.id,parent,rung);
-      levels[row.id]=statementDepth+memberLevel+1;
-      addMembers(m,row.id,member.id,rung+1,memberLevel+1);
-    }
-  };
   // Statements keep the same child order in each view. Only the by-measure view adds members at the leaves.
-  const line = (m: DimSwitchMeasure, member: string, parent: string | undefined, rung: number, first: boolean) => {
+  const line = (m: DimSwitchMeasure, member: string, parent: string | undefined, rung: number, first: boolean,
+    addMembers?: (measure: DimSwitchMeasure, parentId: string, level: number) => void) => {
     const row = addMeasure(m, member, parent, rung);
     if (inStatement(m)) statementRow(m, row, first);
     addSplits(m, member, parent, rung);
     const kids = childrenOf(m.id);
     if (kids.length) {
-      levels[row.id] = (variant === 'by-member' ? memberLevels : 0) + lineLevel(m) + 1;
+      levels[row.id] = (addMembers ? 0 : memberLevels) + lineLevel(m) + 1;
       let firstPart = true;
       for (const child of kids) {
         const driver = isDriver(child);
-        line(child, member, row.id, rung + 1, !driver && firstPart);
+        line(child, member, row.id, rung + 1, !driver && firstPart, addMembers);
         if (!driver) firstPart = false;
       }
-    } else if (variant === 'by-measure') {
+    } else if (addMembers) {
       levels[row.id] = statementDepth + 1;
-      addMembers(m, row.id, undefined, rung + 1, 1);
+      addMembers(m, row.id, rung + 1);
     }
   };
   let totalBlockEnd=0;
@@ -1027,6 +1019,15 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     // Groups head their own section; the measures before the first group sit under the total's heading.
     const grouped=roots.some(m=>m.group!==undefined);
     let current:string|null=null, groupStart=rows.length;
+    const walk=(m:DimSwitchMeasure,parent:string,rung:number,parentMember?:string,memberLevel=1) => {
+      for (const member of ordered(parentMember)) {
+        if (!applies(m,member.id)) continue;
+        const row=addMeasure(m,member.id,parent,rung,member.label,'detail');
+        addSplits(m,member.id,parent,rung);
+        levels[row.id]=statementDepth+memberLevel+1;
+        walk(m,row.id,rung+1,member.id,memberLevel+1);
+      }
+    };
     let firstLine=true;
     for (const m of roots) {
       if (!applies(m,totalId)) continue;
@@ -1037,7 +1038,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
         if (headHidden(current)) sections++;
         else section(m.group === undefined ? data.dimension.total.heading ?? data.dimension.total.label : data.groupHeadings?.[m.group] ?? m.group);
       }
-      line(m,totalId,undefined,0,firstLine);
+      line(m,totalId,undefined,0,firstLine,walk);
       if (!isDriver(m)) firstLine=false;
     }
     closeResults(groupStart);
