@@ -247,6 +247,24 @@ it('names missing calculation inputs while keeping structural and authored place
   expect(kit.cells.a!.displayed).toBe('\u2013'); expect(kit.cells.c!.displayed).toBe('\u2013');
 });
 
+// A rise from 1 to 12 used to look like a comparison against zero, even in the computed values.
+it('keeps large finite percent changes for positive references', () => {
+  const { table, computedCells } = resolveTable({
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'now', kind: 'value' }, { id: 'prior', kind: 'value' },
+      { id: 'change', kind: 'computed', format: '+1,234%', calc: { op: 'percentDelta', a: 'now', b: 'prior' } }],
+    rows: [
+      { id: 'gain', cells: { now: 12, prior: 1 } },
+      { id: 'loss', cells: { now: -10, prior: 1 } },
+      { id: 'zero', cells: { now: 12, prior: 0 } },
+      { id: 'equal', cells: { now: 0, prior: 0 } },
+      { id: 'negative', cells: { now: 12, prior: -1 } },
+      { id: 'missing', cells: { now: 12, prior: null } },
+    ],
+  });
+  expect(table.rows.map(row => row.cells.change!.displayed)).toEqual(['+1,100%', '−1,100%', 'n.m.', 'n/a', 'n.m.', '–']);
+  expect(computedCells.filter(cell => cell.colId === 'change').map(cell => cell.raw)).toEqual([1100, -1100, null, null, null, null]);
+});
+
 // A result row printed a dash in a percent change column although its own plan and actual cells exist.
 it('prints the percent change of a result row from its own cells', () => {
   const data: TableData = {
