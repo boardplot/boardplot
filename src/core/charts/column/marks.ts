@@ -32,7 +32,7 @@ import {
   type FlagMarker,
   type NormSer,
 } from './model';
-import { cellValueFmt, contentOf, shareTextOf } from './domain';
+import { cellValueFmt, contentOf, integratedTick, shareTextOf } from './domain';
 import type { ColumnStaircaseMemo } from './plot';
 import { rangeWhisker } from '../band/rangeWhisker';
 import { anomalyRuleLines, drawAnomalyRules, emitAnomalyFlag } from './anomaly';
@@ -434,7 +434,7 @@ function referenceMarks(
   behindTickYs: Map<Id, number[]>,
   planEnds: number | undefined,
 ): ColumnMarks['referenceTicks'] {
-  const { theme, measure, cats, refSeries, variant, plottedOf, refStyle, pyRef, pyGrowth, valueSpec } = domain;
+  const { theme, measure, cats, refSeries, variant, plottedOf, refStyle, valueSpec } = domain;
   const { band, y } = area;
   const referenceTicks: ColumnMarks['referenceTicks'] = [];
   if (variant === 'stacked100') {
@@ -471,7 +471,7 @@ function referenceMarks(
       // The shown text is the series' own: one formatter call serves both unless the cell has its own format.
       const refDrawn = valueSpec.forSeries(s, s.vals[ci]?.format)(v);
       const refDisplay = { value: refDrawn, shows: { value: s.vals[ci]?.format === undefined ? refDrawn : valueSpec.forSeries(s)(v) } };
-      const integrated = pyRef?.id === s.id && pyGrowth.has(c.id);
+      const integrated = integratedTick(domain, s, ci);
       // A gap under 4 px for the outside tick falls back to the tick across the column (dense cards).
       const reach = outsideTickReach(domain, band, ci) ?? 8;
       const out = integrated || (outside && reach >= 4);

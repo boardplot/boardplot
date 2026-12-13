@@ -9,6 +9,8 @@ export const EN = {
   "noFlaggedPeriod": "No period is flagged.",
   "noFlaggedPeriodClause": " No period flagged.",
   "priorYearKey": "PY",
+  "fullStackTitle": "Overall · {v1}",
+  "fullStackReference": "{v1} (all series) · Growth unavailable for this selection",
   "anomalyCountOf": "{v1} of the",
 } as const;
 const DE: { [K in keyof typeof EN]: string } = {
@@ -20,6 +22,8 @@ const DE: { [K in keyof typeof EN]: string } = {
   "noFlaggedPeriod": "Keine Periode markiert.",
   "noFlaggedPeriodClause": " Keine Periode markiert.",
   "priorYearKey": "PY",
+  "fullStackTitle": "Gesamt · {v1}",
+  "fullStackReference": "{v1} (alle Reihen) · Keine Wachstumsrate für diese Auswahl",
   "anomalyCountOf": "{v1} von",
 };
 

@@ -32,7 +32,7 @@ import { emphasisWeight } from '../../theme';
 import { netInsideStack, outsideTickReach } from './marks';
 import { NET_TICK_REACH } from './netTick';
 import type { IntegratedVariancePoint } from './layout';
-import { contentOf, edgeNameFont, kindSetting, pyTickKeyed, tickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, cellValueFmt, shareTextOf, toDateOnValues } from './domain';
+import { contentOf, edgeNameFont, integratedTick, kindSetting, pyTickKeyed, tickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, cellValueFmt, shareTextOf, toDateOnValues } from './domain';
 import { toDateLabel } from '../../partialPeriod';
 import {
   ANOMALY_FLAG_GAP,
@@ -849,7 +849,7 @@ export function planColumnLabels(
   warnings: LintWarning[],
   onOmittedTotal?: () => void,
 ) {
-  const { measure, cats, stackTotals, variant, pyRef, pyGrowth } = domain;
+  const { measure, cats, stackTotals, variant } = domain;
   const { strongFont, tickFont, band, y } = area;
   emptyCategoryMarkers(domain, area, requests);
   const growthPoints = planColumnTotals(domain, area, scene, requests, onOmittedTotal);
@@ -871,12 +871,12 @@ export function planColumnLabels(
     // beside its column, every value of the series drops the name ("400"). Authored tick content keeps it,
     // and so do two or more references, whose ticks look alike.
     const nameless = domain.refStyle !== 'marker' && domain.refSeries.length === 1 && tickContent!.includes('series') && tickKeyed(domain.options, area.frame.legend, s.id) &&
-      cats.some((c, ci) => ci < cats.length - 1 && domain.plottedOf(s, ci) !== null &&
-        leadOf(ci, pyRef?.id === s.id && pyGrowth.has(c.id)) + measure(textOf(ci, tickContent!), tickFont).width > band.step - band.bandwidth);
+      cats.some((_, ci) => ci < cats.length - 1 && domain.plottedOf(s, ci) !== null &&
+        leadOf(ci, integratedTick(domain, s, ci)) + measure(textOf(ci, tickContent!), tickFont).width > band.step - band.bandwidth);
     cats.forEach((c, ci) => {
       const v = domain.plottedOf(s, ci);
       if (v === null) return;
-      const integrated = pyRef?.id === s.id && pyGrowth.has(c.id);
+      const integrated = integratedTick(domain, s, ci);
       const ry = y(v);
       const bx = band.position(ci);
       // Where the key names the integrated PY tick, its label is the value alone ("82").

@@ -2,7 +2,7 @@
 
 # Built-in words
 
-Every word a chart prints itself can be replaced in `options.strings`, or for all charts in `BoardplotTheme`. This page lists all 700 keys with their English default. A retired key still draws with an `option-deprecated` warning. An unknown key is refused with the nearest key as the hint. Authored text, such as titles and series names, is never changed.
+Every word a chart prints itself can be replaced in `options.strings`, or for all charts in `BoardplotTheme`. This page lists all 702 keys with their English default. A retired key still draws with an `option-deprecated` warning. An unknown key is refused with the nearest key as the hint. Authored text, such as titles and series names, is never changed.
 
 A word with a field in braces, such as `{count}`, keeps the field in the replacement. A word written for a plural, such as `{v1|slice|slices}`, keeps that form.
 
@@ -251,6 +251,8 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `forecastHeader` | `FC` | shared |
 | `formula` | `{measure} = active / {basis}` | cohort |
 | `formulaCount` | `{formula}; n per cohort in the row label.` | cohort |
+| `fullStackReference` | `{v1} (all series) · Growth unavailable for this selection` | column |
+| `fullStackTitle` | `Overall · {v1}` | column |
 | `gapAbove` | `above {v1}` | bullet |
 | `gapBelow` | `below {v1}` | bullet |
 | `gapBetween` | `Gap between {first} and {second}` | shared |

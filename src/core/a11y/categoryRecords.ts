@@ -86,8 +86,9 @@ function comparisons(ctx: RecordContext, matrix: Matrix, source: Matrix['series'
   const variant = (ctx.request.options as { variant?: string }).variant;
   const stacked = ctx.request.type === 'combo' ? !source.kind || source.kind === 'column'
     : ['stacked', 'stacked100', 'stacked-area', 'stacked100-area'].includes(variant ?? '');
+  // A legend click can leave one part visible. The reference still belongs to the original stack.
   const stackedComponent = stacked &&
-    matrix.series.filter(series => series.role !== 'reference' &&
+    (ctx.request.data as ChartData).series.filter(series => series.role !== 'reference' &&
       (ctx.request.type !== 'combo' || !series.kind || series.kind === 'column')).length > 1;
   const hasSecondAxis = ctx.request.type === 'combo' && ctx.geometry.derived.secondaryDomain !== undefined;
   return refs.map(({ series: reference, scenario }) => {
