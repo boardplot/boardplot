@@ -831,14 +831,6 @@ export function frameFillAmounts(widths: readonly number[], slack: number, growt
   return { values, remainder: room > valueRoom ? room - valueRoom : 0 };
 }
 
-export function frameFillExtras(tracks: readonly { id: Id; width: number }[], slack: number, growth?: number | false, labelId?: Id): Map<Id, number> {
-  const { values, remainder } = frameFillAmounts(tracks.map(track => track.width), slack, growth);
-  const extras = new Map<Id, number>();
-  for (let index = 0; index < values.length; index++) extras.set(tracks[index]!.id, values[index]!);
-  if (labelId !== undefined && remainder > 0) extras.set(labelId, remainder);
-  return extras;
-}
-
 /** Keep the longest requested pin prefix that leaves a whole scrolling column visible. */
 export function pinnedColumns(
   columns: readonly Pick<ResolvedColumn, 'id'>[],
