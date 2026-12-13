@@ -908,22 +908,23 @@ function prepareTableCandidate(
   const labelHead = new Map<Id, number>();
   /** Rows whose unit affix sits on its own line under the label (the order before a cut). */
   const affixBelow = new Set<Id>();
-  // a cut row label keeps the tail that tells it from its siblings.
-  const labelTexts = (colId: Id) => rows.flatMap((row) => row.role === 'section' ? [] : [row.cells[colId]?.displayed ?? '']);
+  // Only cut labels need the other entries in the single row-label column.
+  let labels: string[] | undefined;
+  const labelTexts = (id: Id) => labels ??= rows.flatMap(row => row.role === 'section' ? [] : [row.cells[id]?.displayed ?? '']);
   for (const row of rows) {
     // A section heading spans the table and wraps to two lines before its cut, so
     // "GROWTH FROM FIRST…" never prints beside free table width.
-    const sectionCol = row.role === 'section' ? cols.find((col) => col.kind === 'rowLabel') : undefined;
-    const sectionCell = sectionCol === undefined ? undefined : row.cells[sectionCol.id];
-    if (sectionCol !== undefined && sectionCell?.displayed) {
+    const sectionCell = row.role === 'section' && labelColumnId !== undefined ? row.cells[labelColumnId] : undefined;
+    if (labelColumnId !== undefined && sectionCell?.displayed) {
       const font = cellFont(sectionCell);
       const text = theme.table?.section?.case === 'asis' ? sectionCell.displayed : sectionCell.displayed.toUpperCase();
       const badgeW = row.badge === undefined ? 0 : Math.round(measure(row.badge.text, fonts.chip).width + 2 * CHIP_PAD_X) + BADGE_GAP;
-      const room = tableW - (colX.get(sectionCol.id)!.x - gridX) - 2 * cellPadX - rowIndent(indentStep(sectionCell)) - affixRoom(row, font) - badgeW;
+      const room = tableW - (colX.get(labelColumnId)!.x - gridX) - 2 * cellPadX - rowIndent(indentStep(sectionCell)) - affixRoom(row, font) - badgeW;
       if (measure(text, font).width > room) {
         const wrap = fitText(text, font, Math.max(room, 20), 2, measure, { target: options.target, typeRole: 'label' });
-        wrappedLines.set(tableCellKey(row.id, sectionCol.id), wrap.lines);
-        if (wrap.title !== undefined) cutTitles.set(tableCellKey(row.id, sectionCol.id), wrap.title);
+        const key = tableCellKey(row.id, labelColumnId);
+        wrappedLines.set(key, wrap.lines);
+        if (wrap.title !== undefined) cutTitles.set(key, wrap.title);
         if (wrap.lines.length > 1) rowExtra.set(row.id, Math.ceil((wrap.lines.length - 1) * font.size * 1.2));
       }
     }
@@ -1767,7 +1768,7 @@ function prepareTableCandidate(
       // Under `table.sectionPad` the label keeps the theme's air above and below instead of the row's middle.
       const drop = isSection ? Math.max(0, rh - sectionNatural() - (rowExtra.get(row.id) ?? 0))
         + (sectionPad === undefined ? 0 : (sectionPad.top ?? levelPad(1, false)) - (sectionPad.bottom ?? levelPad(1, false))) : 0;
-      emitCell(cell, row, col.id, cx, w, ry + drop, rh - drop, isTotal, isSection);
+      emitCell(cell, row, col, cx, w, ry + drop, rh - drop, isTotal, isSection);
     }
 
     // Row separators: every rule is a hairline and says what it separates
@@ -1877,7 +1878,7 @@ function prepareTableCandidate(
   function emitCell(
     cell: ResolvedCell,
     row: ResolvedRow,
-    colId: Id,
+    col: ResolvedColumn,
     cx: number,
     w: number,
     ry: number,
@@ -1885,8 +1886,7 @@ function prepareTableCandidate(
     isTotal: boolean,
     isSection: boolean,
   ) {
-    const rowId = row.id;
-    const col = cols.find((c) => c.id === colId)!;
+    const rowId = row.id, colId = col.id;
     const font = cellFont(cell);
     const owner = { rowId, colId };
     // An open period: no figure and no glyph, the band ground under it.
@@ -2067,9 +2067,9 @@ function prepareTableCandidate(
     const lineAffix = affixBelow.has(rowId) ? 0 : affixWidth;
     const maxW = contentW - indent - badgeReserve - lineAffix
       - (cell.note && col.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
-    const wrappedCell = wrappedLines.get(tableCellKey(rowId, colId));
-    const { text, title: cutTitle } = plannedCellText.get(tableCellKey(rowId, colId)) ?? cellText(
-      cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(tableCellKey(rowId, colId)), measure, theme.table?.section?.case,
+    const key = tableCellKey(rowId, colId), wrappedCell = wrappedLines.get(key);
+    const { text, title: cutTitle } = plannedCellText.get(key) ?? cellText(
+      cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(key), measure, theme.table?.section?.case,
     );
     const lines = wrappedCell ?? [text];
     // A section heading spans the table, and its text and chip align across it as one group, as

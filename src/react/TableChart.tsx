@@ -1172,6 +1172,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const measuredTracks = measured?.gridTracks ?? [];
   const keptTracks = useStableValue(reuseGrid ? measuredTracks : undefined);
   const gridTracks = keptTracks ?? measuredTracks;
+  const viewport = scrollWidth ?? (container.ready ? container.size.width : undefined);
+  const gridWidth = useMemo(() => trackTotal(gridTracks), [gridTracks]);
+  const trackWidth = useMemo(() => {
+    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
+    return (id: Id) => widths.get(id) ?? 0;
+  }, [gridTracks]);
 
   /**
    * Which track each column sits in, 1-based, once spacers have shifted
@@ -1193,17 +1199,14 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    */
   const pinned = useMemo(() => pinnedColumns(
     allColumns.filter(column => !hiddenColumns.has(column.id)),
-    gridTracks,
-    stickyCount,
-    scrollWidth ?? (container.ready ? container.size.width : undefined),
-  ), [stickyCount, gridTracks, allColumns, hiddenColumns, scrollWidth, container.ready, container.size.width]);
+    trackWidth, stickyCount, viewport,
+  ), [stickyCount, trackWidth, allColumns, hiddenColumns, viewport]);
   // Where the pinned columns end, so a column-group label can stay in view beside them.
   const pinEnd = useMemo(() => {
-    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
     let end = 0;
-    for (const [id, pin] of pinned) if (pin.last) end = pin.left + (widths.get(`bp-spacer:${id}`) ?? 0) + (widths.get(id) ?? 0);
+    for (const [id, pin] of pinned) if (pin.last) end = pin.left + trackWidth(`bp-spacer:${id}`) + trackWidth(id);
     return end;
-  }, [pinned, gridTracks]);
+  }, [pinned, trackWidth]);
   /**
    * The groups wider than the room the scroll box shows beside the pinned
    * columns. A centred heading over such a group would sit off screen until
@@ -1213,20 +1216,18 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const wideGroups = useMemo(() => {
     const wide = new Set<Id>();
     // The scroll box reports its width only where it differs from the container's.
-    const box = scrollWidth ?? (container.ready ? container.size.width : undefined);
-    const room = box === undefined ? undefined : box - pinEnd;
+    const room = viewport === undefined ? undefined : viewport - pinEnd;
     if (room === undefined || room <= 0) return wide;
-    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
     // In drawn order, so the spacer before a group's first drawn column stays outside it.
     const groupWidths = new Map<Id, number>();
     for (const column of allColumns) {
       if (column.groupId === undefined || hiddenColumns.has(column.id)) continue;
       const before = groupWidths.get(column.groupId);
-      groupWidths.set(column.groupId, (before ?? 0) + (widths.get(column.id) ?? 0) + (before === undefined ? 0 : widths.get(`bp-spacer:${column.id}`) ?? 0));
+      groupWidths.set(column.groupId, (before ?? 0) + trackWidth(column.id) + (before === undefined ? 0 : trackWidth(`bp-spacer:${column.id}`)));
     }
     for (const [id, width] of groupWidths) if (width > room + 0.5) wide.add(id);
     return wide;
-  }, [allColumns, gridTracks, hiddenColumns, scrollWidth, container.ready, container.size.width, pinEnd]);
+  }, [allColumns, trackWidth, hiddenColumns, viewport, pinEnd]);
   /**
    * The left edge of every drawn column, from the grid's start, and of each
    * one that opens a group. A section heading is one cell across those
@@ -1234,18 +1235,17 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    * through the heading. Only the last track flexes, so every edge before it is exact.
    */
   const columnEdges = useMemo(() => {
-    const width = new Map(gridTracks.map((track) => [track.id, track.width]));
     const left = new Map<Id, number>();
     let x = 0;
     for (const column of allColumns) {
       if (hiddenColumns.has(column.id)) continue;
-      x += width.get(`bp-spacer:${column.id}`) ?? 0;
+      x += trackWidth(`bp-spacer:${column.id}`);
       left.set(column.id, x);
-      x += width.get(column.id) ?? 0;
+      x += trackWidth(column.id);
     }
     // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
-    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && !((width.get(`bp-spacer:${id}`) ?? 0) > 0)) };
-  }, [gridTracks, allColumns, hiddenColumns, groupMarks]);
+    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && trackWidth(`bp-spacer:${id}`) <= 0) };
+  }, [trackWidth, allColumns, hiddenColumns, groupMarks]);
   /**
    * The right-end pins: each column's offset from the right edge, as a variable its cells read. They hold only where
    * the pinned columns of both sides leave a whole scrolling column in view, as the left pins do.
@@ -1253,17 +1253,15 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const endPinVars = useMemo(() => {
     const ranks = groupMarks.endPins;
     if (ranks === undefined) return undefined;
-    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
-    const viewport = scrollWidth ?? (container.ready ? container.size.width : undefined);
     const vars: Record<string, string> = {};
     let right = 0;
     for (const [id, rank] of ranks) {
       vars[`--bp-pin-right-${rank}`] = `${right}px`;
-      right += widths.get(id) ?? 0;
+      right += trackWidth(id);
     }
-    const scrolling = Math.max(0, ...allColumns.filter(column => !pinned.has(column.id) && !ranks.has(column.id)).map(column => widths.get(column.id) ?? 0));
+    const scrolling = Math.max(0, ...allColumns.filter(column => !pinned.has(column.id) && !ranks.has(column.id)).map(column => trackWidth(column.id)));
     return viewport !== undefined && pinEnd + right + scrolling > viewport ? undefined : vars;
-  }, [groupMarks.endPins, gridTracks, scrollWidth, container.ready, container.size.width, allColumns, pinned, pinEnd]);
+  }, [groupMarks.endPins, trackWidth, viewport, allColumns, pinned, pinEnd]);
   const gridStyle = useMemo(() => ({
     ...(manyLabelLines ? { '--bp-label-lines': tableOptions?.rowLabelLines } : {}),
     // Under 'frame' the empty track is at least the right margin wide.
@@ -1274,7 +1272,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     '--bp-cols': reachFrame ? `${trackTemplate(gridTracks)} minmax(${frameReach > 0 ? `${frameReach}px` : 0},1fr)` : trackTemplate(gridTracks),
     // The table is exactly as wide as the columns it draws; room a capped
     // fill did not use stays to the right of it.
-    '--bp-table-width': reachFrame ? `max(${Math.round((trackTotal(gridTracks) + frameReach) * 10) / 10}px, 100%)` : `${trackTotal(gridTracks)}px`,
+    '--bp-table-width': reachFrame ? `max(${Math.round((gridWidth + frameReach) * 10) / 10}px, 100%)` : `${gridWidth}px`,
     // Print has no animation to protect, so the tracks may be proportional
     // and the table takes the page width.
     '--bp-cols-print': `${gridTracks.map((track) => (track.width === 0 ? '0px' : `${track.natural}fr`)).join(' ')}${reachFrame ? ' 0px' : ''}`,
@@ -1286,7 +1284,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     '--bp-indent-base': `${indents.base}px`,
     '--bp-indent-step': `${indents.step}px`,
     ...(headFonts === undefined ? {} : headVars(headFonts)),
-  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, padX, headFonts, reachFrame, frameReach, frameStart, indents, padEndOn, tableOptions, endPinVars]);
+  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, gridWidth, padX, headFonts, reachFrame, frameReach, frameStart, indents, padEndOn, tableOptions, endPinVars]);
   /**
    * Under 'frame' the rows run through an authored right margin as well:
    * the margin insets the columns, and the scroll box reaches past it to
@@ -1324,7 +1322,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const [floatClip, setFloatClip] = useState<HTMLDivElement | null>(null);
   const [floatInner, setFloatInner] = useState<HTMLDivElement | null>(null);
   const [floatId, setFloatId] = useState<Id | undefined>(undefined);
-  const gridWidth = trackTotal(gridTracks);
   // Print draws every column, as the full table does: the window opens at `beforeprint`, before the browser lays the
   // page out for print and counts its pages (printLayout.ts).
   const printing = usePrinting();
@@ -1543,21 +1540,21 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       }
       let pinnedWidth = 0;
       for (const [id, pin] of pinned) {
-        if (pin.last) pinnedWidth = pin.left + (gridTracks.find((track) => track.id === id)?.width ?? 0);
+        if (pin.last) pinnedWidth = pin.left + trackWidth(id);
       }
       scrollBoxTo(scroller, Math.max(0, offset - pinnedWidth), behavior);
     },
     scrollTo: (left, behavior) => {
       if (scroller !== null) scrollBoxTo(scroller, left, behavior);
     },
-  }), [scroller, gridTracks, pinned, handleTracks]);
+  }), [scroller, gridTracks, trackWidth, pinned, handleTracks]);
   /**
    * The width the figure needs to show every column: its two margins and
    * the tracks and spacers. Under 'frame' the first track already carries
    * the left margin it reaches through, so the margin counts once.
    */
   const contentWidth = tracks.length === 0 ? undefined
-    : Math.ceil(marginLeft - frameStart + trackTotal(gridTracks) + Math.max(0, marginRight));
+    : Math.ceil(marginLeft - frameStart + gridWidth + Math.max(0, marginRight));
   const contentListener = useRef(onContentWidth);
   contentListener.current = onContentWidth;
   useEffect(() => {
