@@ -2,6 +2,15 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+### DimSwitch
+
+- Relative changes use the unrounded reference and include increases above 999%. A rise from 0.04 to 0.08 is +100%. A rise from 1 to 12 is +1,100%. A nonzero level that would round to zero gains digits. The rules for zero, negative and missing references stay the same.
+- Small percentage-point differences keep their sign and significant digits. Zero minus zero prints zero for absolute and percentage-point differences. A comparison with a partial prior keeps its value and stays neutral.
+- A missing Total keeps the member values available. Expand the measure to see the members. Boardplot derives a total only with `dimension.sums: true`.
+- A mounted React table keeps the selected depth when a filter removes levels. The table shows the remaining levels and restores the selection when the levels return. New depths and static specs still require a valid level.
+
 ## 0.69.0
 
 ### Table

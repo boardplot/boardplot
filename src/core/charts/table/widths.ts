@@ -227,9 +227,11 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       }
       // The collapsed hint is paid for at the natural width only: the floor a frame may squeeze the
       // label track to stays the label's, and a squeezed hint is cut instead.
+      // When the last card fit wraps heads, let the row labels use their lines too before dropping a period.
+      const labelLines = options[LABEL_WRAP_FLOOR] && !view.scroll && view.headLines === 2 ? options.rowLabelLines : undefined;
       const minimumWidth = col.wrap ? wrapFloorWidth(col, widthRows, view.scroll ? headerContentWidth(col, context)
         : measure(columnHeaderText(col), faces.header).width + (context.headerReserve?.(col) ?? 0), context)
-        : col.kind === 'rowLabel' ? intrinsicColumnWidth(col, widthRows, { ...context, hint: undefined }) : intrinsicWidth;
+        : col.kind === 'rowLabel' ? intrinsicColumnWidth(col, widthRows, { ...context, hint: undefined, labelLines }) : intrinsicWidth;
       minimumWidths[index] = minimumWidth;
       // A heat lane with its figures off takes the 22 px cell over an
       // authored width: that width was set for the figures it does not

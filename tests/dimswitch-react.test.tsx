@@ -205,6 +205,25 @@ it('describes its table with options.a11y.description when the author writes one
  expect(html).toContain(`class="bp-summary">${description}</p>`);
 });
 
+// Filtering the last member used to replace a working depth-2 grid with a refusal.
+it('keeps the selected depth while the outline shrinks and grows',()=>{
+ const host=document.createElement('div'), root=createRoot(host), refused=vi.fn();
+ const data:DimSwitchData={...exampleData,measures:[exampleData.measures[0]!],
+  dimension:{...exampleData.dimension,headline:['orders'],members:[exampleData.dimension.members[0]!]},
+  facts:exampleData.facts.filter(f=>f.memberId==='total' || f.memberId==='paid')};
+ const filtered={...data,facts:data.facts.map(f=>f.periodId==='range' && f.memberId==='paid' ? {...f,sums:{orders:0}} : f)};
+ const draw=(data:DimSwitchData)=>act(()=>root.render(<DimSwitchChart data={data} depth={2} show="withData" size={{width:900}} onRefused={refused}/>));
+ draw(data);
+ expect(host.textContent).toContain('Paid Search');
+ draw(filtered);
+ expect(host.textContent).toContain('Orders');
+ expect(host.textContent).not.toContain('Paid Search');
+ draw(data);
+ expect(host.textContent).toContain('Paid Search');
+ expect(refused).not.toHaveBeenCalled();
+ act(()=>root.unmount());
+ expect(()=>compileDimSwitch(filtered,{depth:2,show:'withData'})).toThrow(/depth/);
+});
 // The table's key check would refuse keys the compile keeps, and a depth 1 compile must not claim a blank table on a depth 2 screen.
 it('draws the row keys, and judges a blank table on the folds on screen',()=>{
  const host=document.createElement('div'), root=createRoot(host);

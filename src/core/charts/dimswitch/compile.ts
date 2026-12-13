@@ -12,11 +12,11 @@ import { closestKey } from '../../schema/unknownKeyWords';
 import { cappedItems } from '../../frame';
 import { localeStrings, stringFields } from '../../strings';
 import { chartString as tableString } from '../../strings/table';
-import { AUTHORED_EXAMPLES, AUTOMATIC_FORMAT, LABEL_ONLY_ROW, MAGNITUDE_FIGURES, MAGNITUDE_GROUP, parseFormatExample, percentChangeSpec, PERIOD_FIGURES, RULE_SET, readFormatExamples, specUnitKind, UNIT_STAND_INS, unitMagnitude, withUnitStandIns, type MagnitudeGroupSource } from '../../formatSpec';
+import { AUTHORED_EXAMPLES, AUTOMATIC_FORMAT, formatWithSpec, LABEL_ONLY_ROW, MAGNITUDE_DIVISOR, MAGNITUDE_FIGURES, MAGNITUDE_GROUP, parseFormatExample, percentChangeSpec, PERIOD_FIGURES, RULE_SET, readFormatExamples, specUnitKind, UNIT_STAND_INS, unitMagnitude, withUnitStandIns, type MagnitudeGroupSource } from '../../formatSpec';
 import type { RuleSet } from '../../numberRule';
 import { requestMemo } from '../../layoutPlan';
 import { fixedNumbers } from '../../fixedLists';
-import { hasFormatRecord } from '../../formatPrecision';
+import { hasFormatRecord, nonzeroDecimals, roundsToZero } from '../../formatPrecision';
 import { DIMSWITCH_TABLE, type CellState, type CellTone, type ComputedCellRecord, type TableCell, type TableRow } from '../../types/table';
 import type { LintWarning } from '../../types/scene';
 import type { CompiledDimSwitch, DimSwitchData, DimSwitchExpression, DimSwitchMeasure, DimSwitchMember, DimSwitchOptions, DimSwitchPeriod, DimSwitchSums, DimSwitchComparisonKind, DimSwitchJudgeBase } from './types';
@@ -131,7 +131,7 @@ const affix = (m: DimSwitchMeasure): string | undefined => {
   const kind = m.format ? specUnitKind(parseFormatExample(m.format)) : m.scale === 'percent' ? 'percent' : undefined;
   return (m.unit === '%' || m.unit === 'pp') && (kind === 'percent' || kind === 'pp') ? undefined : m.unit;
 };
-interface Value { raw: number | null; state: CellState; blank?: boolean; nearZero?: true; negativeBase?: true }
+interface Value { raw: number | null; state: CellState; blank?: boolean; negativeBase?: true }
 /** The pointer of the one authored entry of `list` with this id, or no pointer ([]): React compiles without the schema, so an id can repeat there. */
 const pointAt = (at: readonly (string | number)[], list: readonly { id: string }[], id: string, ...field: string[]): (string | number)[] => {
   const hits = list.flatMap((entry, index) => entry.id === id ? [index] : []);
@@ -189,21 +189,22 @@ function shapley(expr: DimSwitchExpression, ids: string[], current: number[], re
     return share;
   });
 }
-/**
- * The largest relative change a dimswitch prints; past it, or off a zero base, the cell is n.m.
- * A base that rounds to 0 at the decimals of the measure's authored format is a zero base too (0.04 under '1.0').
- * A measure with no format prints a nonzero base with the decimals it needs (never as 0), so there only an exact zero is.
- */
-const CHANGE_CAP = 999;
-function change(current: Value, prior: Value, mode: DimSwitchMeasure['change'], format: string | undefined, decimalsOf: (format: string) => number): Value {
+function change(current: Value, prior: Value, mode: DimSwitchMeasure['change']): Value {
   if (prior.raw === null) return {raw:null,state:prior.state==='missing' ? 'na' : 'nm'};
   if (current.raw === null) return {raw:null,state:current.state==='missing' ? 'missing' : 'nm'};
+  if (mode === 'pp') return {raw:cleanDiff(current.raw,prior.raw),state:'value'};
+  if (mode === 'absolute') return {raw:current.raw-prior.raw,state:'value'};
   if (current.raw === 0 && prior.raw === 0) return {raw:null,state:'missing',blank:true};
-  if (mode === 'pp' || mode === 'absolute') return {raw:current.raw-prior.raw,state:'value'};
-  if (prior.raw === 0 || (format !== undefined && prior.raw > 0 && prior.raw < 0.5 * 10 ** -decimalsOf(format))) return {raw:null,state:'nm',nearZero:true};
-  if (prior.raw < 0) return {raw:null,state:'nm'};
+  if (prior.raw <= 0) return {raw:null,state:'nm'};
   const raw=100*(current.raw-prior.raw)/prior.raw;
-  return Math.abs(raw) > CHANGE_CAP || !Number.isFinite(raw) ? {raw:null,state:'nm',nearZero:true} : {raw,state:'value'};
+  return Number.isFinite(raw) ? {raw,state:'value'} : {raw:null,state:'nm'};
+}
+// A level used for a relative comparison keeps its authored unit and gains digits only if it would read as zero.
+function smallLevelFormat(spec: ReturnType<typeof parseFormatExample>, value: number): string | undefined {
+  const divisor = MAGNITUDE_DIVISOR[spec.magnitude];
+  if (Math.abs(value) >= divisor || spec.significantDigits || spec.exponent || spec.ordinal) return;
+  const decimals = nonzeroDecimals(value / divisor, spec.decimals);
+  if (decimals > spec.decimals) return formatWithSpec((spec.thousandsSep ? 1234.2 : 0.2) * divisor, { ...spec, decimals });
 }
 const thresholds = { volume: [2,10], cost: [5,15], rate: [3,10] } as const;
 interface Judgement { tone: CellTone; strong?: true }
@@ -265,7 +266,7 @@ export function periodCardTail(data: DimSwitchData, options: DimSwitchOptions, s
     // Only a member headline can still draw a child of a measure when its splits are off.
     if (omitted.has('measure:' + m.id) || (m.parentId && !options.splits
       && ((options.variant ?? 'by-measure') === 'by-measure' || !data.dimension.headline.includes(m.id)))) continue;
-    if (m.change === 'pp' && m.format === undefined && m.unit === undefined && !figures.point.has(m.id)) return undefined;
+    if (m.change === 'pp' && !figures.point.has(m.id)) return undefined;
     if (m.change !== 'pp' && m.change !== 'absolute' && !figures.relative.has(m.id)) return undefined;
   }
   const rows = new Map(source.data.rows.map(row => [row.id, row]));
@@ -369,20 +370,17 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     return withUnitStandIns(own, () => compileDimSwitch(read.data, own, form, reuseReceiptInputs));
   }
   // Each measure uses the same formats for all members and periods.
-  const formatDecimals = new Map<string, number>();
-  const decimalsOf = (format: string) => {
-    let decimals = formatDecimals.get(format);
-    if (decimals === undefined) {
-      decimals = parseFormatExample(format).decimals;
-      formatDecimals.set(format, decimals);
-    }
-    return decimals;
+  const formats = new Map<string, ReturnType<typeof parseFormatExample>>();
+  const specOf = (format: string) => {
+    let spec = formats.get(format);
+    if (!spec) formats.set(format, spec = parseFormatExample(format, true));
+    return spec;
   };
   // A change example depends only on its kind and decimal count within this compile.
   const percentExamples: string[] = [], pointExamples: string[] = [];
   const changeExample = (points: boolean, decimals: number): string => {
     const examples = points ? pointExamples : percentExamples;
-    const value = decimals === 3 ? 0.2 : 1.2;
+    const value = !points ? 1234.2 : decimals === 3 ? 0.2 : 1.2;
     return examples[decimals] ??= points
       ? formatPercentagePoints(value, decimals, true)
       : formatAutomaticPercent(value, decimals, true);
@@ -666,16 +664,32 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   const sums = (member:string, period:string) => factOf(member,period)?.sums;
   const has = (m: DimSwitchMeasure, member:string) => measureFields.get(m)!.every(field=>available.get(member)?.has(field));
   const omissions: CompiledDimSwitch['omissions'] = [];
-  // A measure the Total lacks is left out everywhere, so both variants show the same measures. A statement line never leaves: it prints missing.
-  const applies = (m: DimSwitchMeasure, member:string) => {
-    if (inStatement(m)) return true;
-    if (!has(m, data.dimension.total.id)) {
-      const field = measureFields.get(m)!.find(f => !available.get(data.dimension.total.id)?.has(f))!;
-      if (!omissions.some(o => o.labelId === `measure:${m.id}`)) omissions.push({ labelId: `measure:${m.id}`, text: m.label, reason: 'no-number', destination: 'reading.omissions' });
-      warn('dimswitch-measure-omitted', m.id, `Measure '${m.id}' is left out of the table: the Total has no number for field '${field}'${data.dimension.sums ? ', and no member has one' : ''}. Check the field name in facts[].sums and in the measure value, or declare it in dimension.total.fields to keep the measure with a missing Total.`);
-      return false;
+  // Keep the outline down to each applicable member. A missing ancestor supplies a row, never a derived sum.
+  const ancestors = new Map<DimSwitchMeasure, Set<string>>();
+  const parentsOf = (m: DimSwitchMeasure) => {
+    let parents = ancestors.get(m);
+    if (!parents) {
+      parents = new Set<string>();
+      for (const member of data.dimension.members) if (has(m, member.id)) {
+        let parent = member.parentId;
+        while (parent !== undefined && !parents.has(parent)) {
+          parents.add(parent);
+          parent = memberIndex.get(parent)?.parentId;
+        }
+        parents.add(data.dimension.total.id);
+      }
+      ancestors.set(m, parents);
     }
-    return has(m, member);
+    return parents;
+  };
+  const applies = (m: DimSwitchMeasure, member:string) => {
+    if (inStatement(m) || has(m, member)) return true;
+    if (member !== data.dimension.total.id) return false;
+    if (parentsOf(m).has(member)) return true;
+    const field = measureFields.get(m)!.find(f => !available.get(member)?.has(f))!;
+    if (!omissions.some(o => o.labelId === `measure:${m.id}`)) omissions.push({ labelId: `measure:${m.id}`, text: m.label, reason: 'no-number', destination: 'reading.omissions' });
+    warn('dimswitch-measure-omitted', m.id, `Measure '${m.id}' is left out of the table: no member or Total supplies all its fields. The Total lacks '${field}'. Check facts[].sums and the measure value, or declare the field in dimension.total.fields to keep the measure with a missing Total.`);
+    return false;
   };
   const headline = (member: string) => {
     for (let i = 0; i < data.dimension.headline.length; i++) {
@@ -740,7 +754,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   };
   const formatOf = (m: DimSwitchMeasure) => m.format ?? (m.scale==='percent' ? '1.2%' : '1,234');
   /** Half a printed unit: a footing difference below it is rounding. */
-  const tolerance = (m: DimSwitchMeasure) => 0.5 * 10 ** -decimalsOf(formatOf(m)) + 1e-9;
+  const tolerance = (m: DimSwitchMeasure) => 0.5 * 10 ** -specOf(formatOf(m)).decimals + 1e-9;
   /** Driver values of one window: a percent driver enters as a fraction. */
   const driverValues = (ids: string[], s: DimSwitchSums | undefined, total: DimSwitchSums | undefined) => ids.map(id => {const d=measures.get(id)!, v=evaluate(exprOf(d), s, total).raw; return v === null ? null : percentMeasure(d) ? v / 100 : v;});
   /** Effects of an explained line's drivers on the line, between two windows. */
@@ -765,6 +779,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   const bars:{row:TableRow;measure:string;col:string;value:number}[]=[];
   // Relative change cells, so the relative changes of each measure print as one change set.
   const relativeChanges = new Map<string, { v: number; format?: string }[]>();
+  let widerChange = false;
   const relativeChange = (measure: string, cell: TableCell) => {
     let entries = relativeChanges.get(measure);
     if (!entries) relativeChanges.set(measure, entries = []);
@@ -773,11 +788,11 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     cell.v = Number(cell.v.toPrecision(12));
     entries.push(cell as { v: number; format?: string });
   };
-  // Point differences of a measure without a format, per measure: one signed change set, so a tiny
+  // Point differences per measure: one signed change set, so a tiny
   // difference prints its digits, never a bound such as "<+0.1pp".
   const pointChanges=new Map<string,{cell:TableCell;v:number}[]>();
   const pointChange=(m:DimSwitchMeasure,cell:TableCell)=>{
-    if (m.change!=='pp' || m.format!==undefined || m.unit!==undefined || cell===null || typeof cell!=='object' || typeof cell.v!=='number') return;
+    if (m.change!=='pp' || cell===null || typeof cell!=='object' || typeof cell.v!=='number') return;
     const list=pointChanges.get(m.id) ?? []; list.push({cell,v:cell.v}); pointChanges.set(m.id,list);
   };
   const totalId=data.dimension.total.id;
@@ -816,7 +831,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     const refTotal = reference ? sums(totalId, reference.id) : totalFact?.ref;
     const expr = exprOf(m);
     const current = evaluate(expr, currentSums, total), before = evaluate(expr, ref, refTotal);
-    return { currentSums, ref, total, refTotal, current, before, delta: change(current, before, m.change, m.format, decimalsOf) };
+    return { currentSums, ref, total, refTotal, current, before, delta: change(current, before, m.change) };
   };
   const newPeriods = form.tail ? periods.slice(0, periods.length - form.tail.periods.length) : periods;
   const comparisons = [
@@ -840,7 +855,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     const levels: number[] = [], relative: (number | null)[] = [], point: (number | null)[] = [];
     const ownFormat = m.format === undefined && m.unit === undefined, expr = exprOf(m);
     const relativeChange = m.change !== 'pp' && m.change !== 'absolute';
-    const needsChange = relativeChange || ownFormat;
+    const needsChange = m.change !== 'absolute' || ownFormat;
     const own = factsInOrder(member), totals = factsInOrder(totalId);
     for (let i = 0; i < authoredPeriods.length; i++) {
       const values = cachedPeriods?.[i];
@@ -849,7 +864,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
       if (current.raw !== null) levels.push(current.raw);
       let delta: number | null = null;
       if (needsChange && withRef.has(authoredPeriods[i]!.id)) {
-        delta = values ? values.delta.raw : change(current, evaluate(expr, fact?.ref, total?.ref), m.change, m.format, decimalsOf).raw;
+        delta = values ? values.delta.raw : change(current, evaluate(expr, fact?.ref, total?.ref), m.change).raw;
       }
       // An absolute change without a format joins the levels' set. A relative change is cleaned of float noise, as a drawn one is below.
       if (delta !== null && m.change === 'absolute' && ownFormat) levels.push(delta);
@@ -857,7 +872,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
         const drawn = delta !== null && i >= hidden.length ? changes[authoredPeriods[i]!.id] : undefined;
         relative.push(delta === null ? null : drawn && typeof drawn === 'object' && typeof drawn.v === 'number'
           ? drawn.v : Number(delta.toPrecision(12)));
-      } else if (m.change === 'pp' && ownFormat) {
+      } else if (m.change === 'pp') {
         point.push(delta);
       }
     }
@@ -873,6 +888,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     const owner = isDriver(m) ? measures.get(driverOwner.get(m.id)!)! : undefined;
     const ownFormat = formatOf(m), effectFormat = signedFormat(formatOf(owner ?? m));
     const relative = m.change !== 'pp' && m.change !== 'absolute';
+    const levelSpec = relative && m.format && m.scale !== 'money' && m.scale !== 'perUnit' ? specOf(m.format) : undefined;
     const changeFormat = m.change === 'absolute' ? signedFormat(ownFormat) : changeExample(m.change === 'pp', 1);
     const cachedPeriods = periodValuesFor(m, member);
     const readPeriod = (index: number): PeriodValues => cachedPeriods
@@ -896,12 +912,13 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
         } else if (current.raw !== null && before.raw !== null) effect = contribution(m) * (current.raw - before.raw);
         if (comparisonDrawn) records.push({rowId:`${id}:effect`,colId:comparison,op:owner ? 'dimswitch:shapley' : 'dimswitch:effect',inputs:[],raw:effect,state:effect === null ? 'nm' : 'value',displayed:'',kind:'calc'});
       }
-      const judgement=judge(m,current,before,windows,p.partial === true || (comparisonKind==='plan' && reference?.partial === true),options,effect,comparisonKind);
+      const judgement=judge(m,current,before,windows,p.partial === true || reference?.partial === true,options,effect,comparisonKind);
       values.set(col,current);
       // Bands judge the level. A change judgement colours the change it judged, never the level.
       if (comparisonKind!=='plan' && (!p.kind || rangeDrawn)) {
         const levelJudgement=m.bands ? judgeBand(m,current,[currentSums,...(needsTotal ? [total] : [])],p.partial === true,options) : NEUTRAL;
-        cells[col]=cell(current,levelJudgement);
+        const finer = levelSpec && current.raw ? smallLevelFormat(levelSpec, current.raw) : undefined;
+        cells[col]=cell(current,levelJudgement,finer);
         if (!deferred) record(id,col,m,member,p.id,current,receiptPeriod);
       }
       // A relative change and a point difference print in change sets, settled below. An absolute one prints in the row's own format,
@@ -991,7 +1008,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     let current:string|null=null, groupStart=rows.length;
     const walk=(m:DimSwitchMeasure,parent:string,parentMember:string|undefined,rung:number,memberLevel:number) => {
       for (const member of ordered(parentMember)) {
-        if (!applies(m,member.id)) continue;
+        if (!applies(m,member.id) && !parentsOf(m).has(member.id)) continue;
         const row=addMeasure(m,member.id,parent,rung,member.label,'detail');
         addSplits(m,member.id,parent,rung);
         levels[row.id]=statementDepth+memberLevel+1;
@@ -1148,8 +1165,11 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   };
   for (const [measure,list] of pointChanges) {
     const rule=changeSet(measure,list.map(entry=>entry.v),'point');
+    const m=measures.get(measure)!;
+    const oneDecimal=m.format!==undefined || m.unit!==undefined;
     for (const {cell,v} of list) {
-      const decimals=rule.groupOf(v).decimals;
+      const decimals=oneDecimal && !roundsToZero(v,1) ? 1 : rule.groupOf(v).decimals;
+      if (oneDecimal && decimals > 1) widerChange = true;
       (cell as {format?:string}).format=changeExample(true,decimals);
     }
   }
@@ -1157,7 +1177,10 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   // A table folded to fit a fixed height forms its sets over every row, as the open table does, so a change prints the same text at every size.
   for (const [measure, entries] of relativeChanges) {
     const rule = shared?.relative.get(measure) ?? changeSet(measure, entries.map(cell => cell.v), 'relative');
-    for (const cell of entries) cell.format = changeExample(false, rule.groupOf(cell.v).decimals);
+    for (const cell of entries) {
+      if (Math.abs(cell.v) >= 1000) widerChange = true;
+      cell.format = changeExample(false, rule.groupOf(cell.v).decimals);
+    }
   }
   // ---------- a hidden Total: everything above still read its rows, so the members keep the magnitude and decimals they print with it ----------
   const computedCells=totalHidden ? hideTotal() : records;
@@ -1218,7 +1241,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   const nameOf=(p:DimSwitchPeriod)=>headOf(p.kind ? 'range' : p.id,p.label);
   if (form.card) for (const [id,override] of Object.entries(overrides ?? {})) if (override.width!==undefined && (id==='label' ? override.width>CARD_LABEL_WIDTH : columnIds.includes(id))) warnings.push({code:'option-ignored',severity:'warn',field:['options','columnOverrides',id,'width'],
     message:`The table does not fit at its authored widths, so the automatic card form sizes this track by content and ignores options.columnOverrides.${id}.width.`,suggest:`Give the table more width, or remove options.columnOverrides.${id}.width.`});
-  // Engine notes (disclosures): a partial period's star, a near-zero change, the periods the card leaves out.
+  // Engine notes (disclosures): a partial period's star and the periods the card leaves out.
   const strings={...localeStrings(options.locale?.language),...options.strings};
   const running=runningColumns(data);
   const partial=[...(rangeDrawn ? [range] : []),...periods].filter(p=>running.has(p.id));
@@ -1253,7 +1276,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     // Range and its comparisons form one block between labels and periods.
     ],columnGroups:[{id:'labels',label:tableString(options,'dimswitchLabels'),heading:false,columns:['label']},...(blockColumns.length ? [{id:'block',label:tableString(options,'dimswitchRange'),heading:false,columns:blockColumns}] : [])],rows},
     // No rowExtent: under the default the rules end at the last track.
-    options:{...tableDefaults(form,pinned),...tableOptions,
+    options:{...tableDefaults(form,pinned),...(widerChange ? {rowLabelLines:2} : {}),...tableOptions,
       ...(notes.length ? {[ENGINE_NOTES]:notes} : {}),
       ...(labelWidth!==undefined && !form.card ? {[SOFT_LABEL_CAP]:true} : {}),
       ...{[LABEL_WRAP_FLOOR]:true},
