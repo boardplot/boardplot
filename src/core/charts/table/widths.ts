@@ -102,8 +102,8 @@ export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMea
   if (own.scroll && defaultColumns !== undefined
     && (defaultColumns.length !== shown.length || defaultColumns.some((col, index) => col.id !== shown[index]!.id))) {
     const base = tableWidths(table, theme, measure, options, { ...own, columns: defaultColumns });
-    const label = defaultColumns.find((col) => col.kind === 'rowLabel');
-    const track = label && base.widths.get(label.id);
+    const labelId = defaultColumns.find((col) => col.kind === 'rowLabel')?.id;
+    const track = base.tracks.find((entry) => entry.id === labelId)?.width;
     // The width the labels and their folded-row hints need, not the room a wide frame handed the label: only that keeps rows from wrapping.
     if (track !== undefined && base.labelNeed !== undefined) own.labelKeep = Math.min(track, Math.max(base.labelNeed, base.labelBeforeFill ?? 0));
   }
