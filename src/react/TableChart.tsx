@@ -17,7 +17,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type FocusEvent, type KeyboardEvent, type MouseEvent,
   type ReactElement,
@@ -36,8 +35,8 @@ import { BoardplotThemeContext, isStandardThemeProvider } from './themeContext';
 import { usePrinting, watchPrint } from './printLayout';
 import { rebindable } from './linkedBinding';
 import { useExportLink, type DrawnChart, type ExportLink } from './exportLink';
-import { checkedIdPrefix, IdPrefixContext, useScopedId } from './idPrefix';
-import { asSize, RefusalBoundary, useCard, type PerTypeSizeOptions } from './RefusalBoundary';
+import { checkedIdPrefix, useScopedId } from './idPrefix';
+import { chartContainer, useChartFrame, useCard, type PerTypeSizeOptions } from './RefusalBoundary';
 import { LayoutRefusal, LoadingPlaceholder, SizePlaceholder, type RefusalProps } from './SizePlaceholder';
 import { chartRefusals, isSizeDependentRefusal, optionRefusals } from '../core/schema/refusals';
 import { useRefusalSettle } from './useRefusalSettle';
@@ -106,7 +105,7 @@ import { stickySettings } from '../core/charts/table/sticky';
 // Both table renderers share subtitles, source lines and note disclosure.
 import { ENGINE_NOTE_KINDS, insetTint, tableFrame, tableGroundTextStyle, tablePresentation, tableRenderTheme, tableStylesheet, type TableGridExtras } from './tablePresentation';
 import { useStableValue } from './useStableValue';
-import { PROBE_STYLE, useContainerSize, type ContainerSizeOptions } from './useContainerSize';
+import { useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { useDisplayWarnings } from './useDisplayWarnings';
 import { usePrepared } from './usePrepared';
 import type { PreparedTable } from './preparedTable';
@@ -114,7 +113,7 @@ import { useRowsGate } from './rowsGate';
 import type { RowsProps } from './rowsInput';
 import type { InteractionScope } from '../core/a11y/types';
 import type { RenderTarget } from '../core/types/options';
-import type { Theme, ThemeRef } from '../core/types/theme';
+import type { Theme } from '../core/types/theme';
 import type { ChartRequest } from '../core/request';
 import { TableHoverFrame } from './hover/TableHoverFrame';
 import { hoverFlags, type HoverOption } from './useHover';
@@ -377,7 +376,6 @@ export const TableFloorRequestContext = createContext<{ request: ChartRequest; o
 let measureContext: CanvasRenderingContext2D | undefined;
 const measuredWidths = new Map<string, number>();
 const measuredDigits = new Map<string, number[]>();
-const noSubscription = () => () => {};
 const noLinkedModules: readonly DeferredName[] = [];
 const noColumnScale: ReadonlyMap<Id, never> = new Map<Id, never>();
 
@@ -400,39 +398,34 @@ function canvasTextWidth(): ((text: string, font: FontSpec) => number) | undefin
   }
   const context = measureContext;
   if (context === undefined || typeof context.measureText !== 'function') return undefined;
-  const cache = measuredWidths;
-  const digits = measuredDigits;
   // shortcut: cleared whole at a cap, an LRU if a page cycles through more strings than that.
-  if (cache.size > 50_000) cache.clear();
+  if (measuredWidths.size > 50_000) measuredWidths.clear();
   return (text, font) => {
     const face = `${font.weight ?? 400} ${font.size}px ${font.family ?? 'sans-serif'}`;
     const key = `${face}\u0000${font.letterSpacing ?? 0}\u0000${font.tabular === true}\u0000${text}`;
-    const hit = cache.get(key);
+    const hit = measuredWidths.get(key);
     if (hit !== undefined) return hit;
-    context.font = face;
-    // The measurer counts the VISIBLE width, so tracking pays for the gaps
-    // between glyphs and not for a trailing advance (core/text).
-    let width = context.measureText(text).width
-      + (font.letterSpacing ?? 0) * Math.max(0, text.length - 1);
-    // A canvas has no `font-variant-numeric`, so it measures the face's
-    // default digits. Where the grid draws the string with tabular figures
-    // (`.bp-figures`), the width pass asks with `tabular`, and every digit
-    // counts at the face's widest digit, which stands in for the tabular
-    // advance the canvas cannot ask for, as the shipped tables count it.
-    if (font.tabular === true && /[0-9]/.test(text)) {
-      let advances = digits.get(face);
-      if (advances === undefined) {
-        advances = [...'0123456789'].map((digit) => context.measureText(digit).width);
-        digits.set(face, advances);
-      }
-      const widest = Math.max(...advances);
-      for (const character of text) {
-        if (character >= '0' && character <= '9') width += widest - advances[character.charCodeAt(0) - 48]!;
-      }
-    }
-    cache.set(key, width);
+    const width = canvasAdvance(context, face, text, font.letterSpacing ?? 0, font.tabular === true, measuredDigits);
+    measuredWidths.set(key, width);
     return width;
   };
+}
+
+/** A font change needs fresh digit widths. Only the normal measurement pass uses the cache. */
+function canvasAdvance(context: CanvasRenderingContext2D, face: string, text: string, spacing: number, tabular: boolean, digits?: Map<string, number[]>): number {
+  context.font = face;
+  let width = context.measureText(text).width + spacing * Math.max(0, text.length - 1);
+  // Canvas lacks tabular figures. Use the widest digit for each digit in the grid.
+  if (tabular && /[0-9]/.test(text)) {
+    let advances = digits?.get(face);
+    if (!advances) {
+      advances = [...'0123456789'].map(digit => context.measureText(digit).width);
+      digits?.set(face, advances);
+    }
+    const widest = Math.max(...advances);
+    for (const char of text) if (char >= '0' && char <= '9') width += widest - advances[char.charCodeAt(0) - 48]!;
+  }
+  return width;
 }
 
 /** Whether the canvas now measures any of up to 64 cached strings, spread over the cache, differently. */
@@ -444,13 +437,7 @@ function canvasWidthsMoved(): boolean {
   for (const [key, width] of measuredWidths) {
     if (index++ % step !== 0) continue;
     const [face, spacing, tabular, text] = key.split('\u0000') as [string, string, string, string];
-    context.font = face;
-    let fresh = context.measureText(text).width + Number(spacing) * Math.max(0, text.length - 1);
-    if (tabular === 'true' && /[0-9]/.test(text)) {
-      const advances = [...'0123456789'].map((digit) => context.measureText(digit).width);
-      const widest = Math.max(...advances);
-      for (const character of text) if (character >= '0' && character <= '9') fresh += widest - advances[character.charCodeAt(0) - 48]!;
-    }
+    const fresh = canvasAdvance(context, face, text, Number(spacing), tabular === 'true');
     if (Math.abs(fresh - width) > 0.01) return true;
   }
   return false;
@@ -461,12 +448,8 @@ function canvasWidthsMoved(): boolean {
  * the browser says, re-taken once `document.fonts.ready` resolves so a late
  * font swap cannot leave a stale track behind.
  */
-function useWidthMeasure(base: TextMeasurer, enabled: boolean): { measure: TextMeasurer; browser: boolean } {
+function useWidthMeasure(base: TextMeasurer, enabled: boolean, hydrated: boolean): { measure: TextMeasurer; browser: boolean } {
   const [swap, setSwap] = useState(0);
-  // False while React hydrates server markup, which had no canvas to ask: the
-  // hydrating pass draws the server's tracks and the next pass measures. Read
-  // during hydration, the canvas widths never reached the DOM.
-  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   useEffect(() => {
     if (!enabled) return undefined;
     const fonts = (document as Document & { fonts?: Partial<Pick<FontFaceSet, 'ready' | 'addEventListener' | 'removeEventListener'>> }).fonts;
@@ -526,16 +509,8 @@ export function createTableChart(checkKeys?: OptionKeyCheck, linked?: readonly D
     const gate = useRowsGate({ type: 'table', data: table.data }, { rows, columns, onRowsReading }, table);
     return gate.element ?? <DrawnTable table={{ ...table, data: gate.data! }} checkKeys={checkKeys} linked={linked} />;
   }
-  // A bad value draws the refusal card in the table's own frame and never unmounts the host's root (RefusalBoundary).
   function TableChart(props: TableChartProps): ReactElement {
-    const { className, style, size, fallbackSize, ...rest } = props;
-    const { target, title, theme } = props as TableChartProps & { title?: unknown; theme?: ThemeRef };
-    const normalizedSize = useMemo(() => asSize(size), [size]);
-    const normalizedFallback = useMemo(() => asSize(fallbackSize) as ContainerSizeOptions['fallbackSize'], [fallbackSize]);
-    const table = <RefusalBoundary watch={props} size={normalizedSize} fallbackSize={normalizedFallback} target={target} theme={theme} title={title}>
-      <GatedTable {...rest} size={normalizedSize} fallbackSize={normalizedFallback} />
-    </RefusalBoundary>;
-    return className !== undefined || style !== undefined ? <div className={className} style={style}>{table}</div> : table;
+    return useChartFrame(props, GatedTable);
   }
   // The registry type this component renders, stated by the component itself —
   // the same stamp createChartComponent writes, so the public API check resolves
@@ -705,21 +680,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // spec that carries `expansion.rootsHidden` or the totals step hides its
   // roots in the grid as the SVG does.
   const rootsHidden = controlledRootsHidden ?? (resolved === undefined ? false : expansionRootsHidden(resolved.table, tableOptions?.expansion));
-  // By content: a container that reports its width re-derives the theme, and the same theme must not fit and measure
-  // every cell again.
-  // A table in a container, mounted fresh on the client, waits the frame its container takes to report a width, as a
-  // chart does, so it draws once, at that width, in the type the frame's width class sets. A host's fallbackSize, a
-  // server render and its hydration draw at once, as before.
-  // The value on the first render: a hydrated table never waits, also on the renders after hydration.
-  const [freshMount] = useState(useSyncExternalStore(noSubscription, () => true, () => false));
-  // The wait is the shared container rule (`useContainerSize`).
-  const waitsForWidth = container.waiting;
-  // By content: a container that reports its width re-derives the theme, and the same theme must not fit and measure
-  // every cell again.
+  const { freshMount, waiting: waitsForWidth } = container;
   const theme = useStableValue(useMemo(() => request && !waitsForWidth ? tableRenderTheme(request) : undefined,
     [request?.theme, request?.target, request?.size.width, tableOptions, waitsForWidth]));
   const metricMeasure = request?.fontMetrics ?? defaultMeasurer;
-  const width = useWidthMeasure(metricMeasure, measureWidths === 'browser');
+  // The first hydration render uses the same widths as the server.
+  const width = useWidthMeasure(metricMeasure, measureWidths === 'browser', container.client);
   const statement = resolved?.table.rows.some(row => row.sign === -1 || row.operator !== undefined || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver') ?? false;
   const cohort = tableOptions?.density?.startsWith('cohort') ?? false;
   const manyLabelLines = (tableOptions?.rowLabelLines ?? 2) > 2;
@@ -1677,14 +1643,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const rowIndices = useMemo(() => new Map(rows.map((row, index) => [row.id, index + headRowCount + 1])), [rows, headRowCount]);
   const columnIndices = useMemo(() => new Map(columns.map((column, index) => [column.id, index + 1])), [columns]);
 
-  const wrap = (content: ReactElement) => {
-    const body = size === 'container'
-      ? <div ref={container.wrapperRef} data-bp-container={fit} style={fillHeight ? { height: '100%' } : undefined}>
-        {container.probed && <div data-bp-probe="" aria-hidden="true" style={PROBE_STYLE} />}
-        {content}
-      </div> : content;
-    return idPrefix === undefined ? body : <IdPrefixContext.Provider value={checkedIdPrefix(idPrefix)}>{body}</IdPrefixContext.Provider>;
-  };
+  const wrap = (content: ReactElement) => chartContainer(content, container, size === 'container' ? fit : undefined, idPrefix,
+    fillHeight ? { height: '100%' } : undefined);
   // The last hook is above, so this return costs no hook: React sees the
   // same calls in the same order on the pass that draws the table.
   const refusedOptions = [
