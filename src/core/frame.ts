@@ -29,7 +29,7 @@ import {
   measureNamesUnit, subtitleUnitClause, unitWordsAsSigns, type SubtitleText, type FrameText,
 } from './frameText';
 import { parseFormatExample, unitOfSpec } from './formatSpec';
-import { hasAuthoredTypeSize, type FontSpec } from './text';
+import { TEXT_ASCENT, hasAuthoredTypeSize, type FontSpec } from './text';
 import type { Id } from './types/cell';
 import { defaultAnnotationId, type AnnotationKind } from './types/annotations';
 import { loadedDeferred } from './deferred';
@@ -49,7 +49,6 @@ import { VALUE_SELECTION } from './types/sizing';
 import type { OccupiedClaim } from './label/occupied';
 import { COMPACT_OMITTED_NOTES, LIVE_NOTE_SHOW, footerPlans, footerType, liveFooterExtra, recordFreedChrome, staticFrame, wrapFootnote } from './footer';
 import { chartString as wordingString } from './strings';
-import { TEXT_ASCENT } from './svg/renderSvg';
 import { maxOf, pushAll } from './arrays';
 
 type LegendOptionInput = 'none' | 'auto' | LegendOptions['position'] | LegendOptions | undefined;

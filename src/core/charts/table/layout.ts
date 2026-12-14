@@ -27,7 +27,7 @@ import type { Margin, Rect, Size } from '../../geometry';
 import type { OccupiedClaim } from '../../label/occupied';
 import { parseFormatExample } from '../../formatSpec';
 import { resolveSize } from '../../normalize/shared';
-import { defaultMeasurer, ellipsize, WIDTH_SAFETY, type FontSpec, type TextMeasurer } from '../../text';
+import { defaultMeasurer, ellipsize, TEXT_ASCENT, WIDTH_SAFETY, type FontSpec, type TextMeasurer } from '../../text';
 import { composedTextRole } from '../../textRole';
 import { groundTextWarnings } from '../../paintWarnings';
 import {
@@ -87,12 +87,6 @@ export interface TableMarks {
  */
 /** Crisp 1px strokes sit on half-pixel y (stroke centered → fills one row of pixels). */
 const CRISP = 0.5;
-/**
- * Baseline lock for inline notes: under dominant-baseline=text-before-edge
- * the baseline sits ≈0.88·size below the node y — a note shares its host's
- * baseline when its top is shifted by the ascent difference.
- */
-const NOTE_BASELINE_LOCK = 0.88;
 /** Constant gap between the column headers and the rule under them. */
 const HEADER_RULE_GAP = 7;
 /**
@@ -2272,7 +2266,7 @@ function prepareTableCandidate(
         x: affixBelow.has(rowId) ? tx : tx + measure(lines[lines.length - 1] ?? text, drawnFont).width + Math.max(theme.table?.qualifier?.gap ?? 4, measure(' ', affixFont).width),
         // baseline lock: the affix shares the label's baseline exactly
         y: affixBelow.has(rowId) ? textTop + lines.length * font.size * 1.2
-          : textTop + (lines.length - 1) * font.size * 1.2 + (font.size - affixFont.size) * NOTE_BASELINE_LOCK,
+          : textTop + (lines.length - 1) * font.size * 1.2 + (font.size - affixFont.size) * TEXT_ASCENT,
         lines: [row.unitAffix!],
         align: 'start',
         font: affixFont,
@@ -2329,7 +2323,7 @@ function prepareTableCandidate(
           t: 'text', typeRole: 'label',
           id: `hint:${rowId}`,
           x: hintX,
-          y: textTop + (lines.length - 1) * font.size * 1.2 + (font.size - fonts.hint.size) * NOTE_BASELINE_LOCK,
+          y: textTop + (lines.length - 1) * font.size * 1.2 + (font.size - fonts.hint.size) * TEXT_ASCENT,
           lines: [hint.text],
           ...(hint.title === undefined ? {} : { title: hint.title }),
           align: 'start',
@@ -2382,7 +2376,7 @@ function prepareTableCandidate(
         align === 'end' ? tx - measure(lastLine, font).width - 4 : tx + measure(lastLine, font).width + 4;
       // baseline lock: the note shares its host numeral's baseline exactly
       const hostFont = drawnFont;
-      const noteY = textTop + (lines.length - 1) * font.size * 1.2 + (hostFont.size - fonts.note.size) * NOTE_BASELINE_LOCK;
+      const noteY = textTop + (lines.length - 1) * font.size * 1.2 + (hostFont.size - fonts.note.size) * TEXT_ASCENT;
       nodes.push({
         t: 'text', typeRole: 'footnote',
         id: tableCellNodeId('note', rowId, colId),

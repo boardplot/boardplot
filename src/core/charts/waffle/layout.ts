@@ -29,7 +29,7 @@ import { normalizeCategory, normalizeSeriesValues, NormalizeError, resolveSize }
 import { type RoundingAdjustment } from '../../shareRounding';
 import { heightOmitted, NARROW_FORM, resolveSizing, SIZE_TOLERANCE } from '../../sizing';
 import { rowDrivenHeight } from '../../rowCanvas';
-import { defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec } from '../../text';
+import { TEXT_ASCENT, defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec } from '../../text';
 import { textRole } from '../../textRole';
 import { arrowHeadPath, arrowShaftEnd } from '../../svgPath';
 import { classStepWidth, strokeToken, dashToken, canvasMargin, contrastInkPaint, colorRolePaints, markRolePaint, mixedPaint, surfaceFloorPaint, panelTypeClass, resolveTheme, seriesPaint, spaceTokens, themeForWidth } from '../../theme';
@@ -44,7 +44,6 @@ import { WAFFLE_MAX_GRID_SIDE, WAFFLE_SIZING } from './sizing';
 import { eyebrowFont, figureRole } from '../cardRoles';
 import type { WaffleDerived, WaffleMarks, WaffleOptions, WafflePanelDerived } from './types';
 import { disclosureNote, engineNote } from '../../notes';
-import { TEXT_ASCENT } from '../../svg/renderSvg';
 import { localeStrings } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
 
