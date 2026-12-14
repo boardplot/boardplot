@@ -2,6 +2,12 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+### Table
+
+- React: a size bar stays behind its figure when a two-line row label makes the row taller. The bar stood at the top of the cell, above the figure. The SVG was already right.
+
 ## 0.69.0
 
 ### Table
