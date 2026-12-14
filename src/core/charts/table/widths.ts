@@ -256,8 +256,8 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       const groupFaces = headingFaces(faces);
       const drawn = cols.map((col) => col.id);
       const isFixed = (id: Id) => {
-        const col = cols.find((candidate) => candidate.id === id);
-        return col !== undefined && (col.width !== undefined || (!figures && heatColumn(col)));
+        const col = cols[columnIndex.get(id)!]!;
+        return col.width !== undefined || (!figures && heatColumn(col));
       };
       for (const target of [widths, minimumWidths]) {
         const floors = groupHeadingFloors(table.columnGroups, drawn, (id) => target[columnIndex.get(id)!] ?? 0, isFixed, groupFaces, measure, groupCell);
