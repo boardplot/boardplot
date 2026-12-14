@@ -243,6 +243,22 @@ const signedFormat = (format: string) => format.startsWith('+') ? format : `+${f
  */
 export interface DimSwitchForm { card?: boolean; hide?: number; /** False skips the computed-cell records the React grid never reads. */ records?: false; selectionParents?: Map<string,string>; /** The period figures shared by the cards of one request. */ figures?: CardFigures; periodValues?: DimSwitchPeriodValues; tail?: CardTail }
 
+function referencePeriods(data: DimSwitchData) {
+  return requestMemo(data, 'dimswitch:reference-periods', () => new Set(data.facts.filter(f => f.ref).map(f => f.periodId)));
+}
+
+/** Adding and dropping periods require independent measures and unambiguous row and column ids. */
+function canReusePeriods(data: DimSwitchData, options: DimSwitchOptions, source: CompiledDimSwitch, periods: DimSwitchPeriod[]) {
+  return !data.dimension.sums && options.bars !== false && options.rowVisibility?.[data.dimension.total.id] !== false
+    && source.warnings.every(w => w.code === 'dimswitch-measure-omitted')
+    && !periods.some(p => !p.kind && ['label','range','pp','pl'].includes(p.id))
+    && requestMemo(data, 'dimswitch:independent-periods', () =>
+      new Set([data.dimension.total.id, ...data.dimension.members.map(member => member.id)]).size === data.dimension.members.length + 1
+      && !data.measures.some(m => m.partOf !== undefined || m.drivers !== undefined || m.sign !== undefined || m.result || m.judge?.family === 'effect')
+      && new Set(data.periods.map(p => p.id)).size === data.periods.length
+      && new Set(data.measures.map(m => m.id)).size === data.measures.length);
+}
+
 /** The older part of a wider card is built in front of the periods this fold already compiled. */
 interface CardTail {
   periods: DimSwitchPeriod[];
@@ -252,14 +268,9 @@ interface CardTail {
 }
 export function periodCardTail(data: DimSwitchData, options: DimSwitchOptions, source: CompiledDimSwitch, fromHide: number,
   hide: number, figures: CardFigures): CardTail | undefined {
-  if (!(hide > 0 && fromHide > hide) || options.columnHeads === false || options.bars === false || data.dimension.sums
-    || options.rowVisibility?.[data.dimension.total.id] === false || source.data.columns.some(col => ['range','pp','pl'].includes(col.id))
-    || source.warnings.some(warning => warning.code !== 'dimswitch-measure-omitted')) return undefined;
-  const ids = data.periods.map(p => p.id);
-  if (new Set(ids).size !== ids.length || data.periods.some(p => !p.kind && ['label','range','pp','pl'].includes(p.id))) return undefined;
-  const memberIds = [data.dimension.total.id, ...data.dimension.members.map(member => member.id)];
-  if (new Set(memberIds).size !== memberIds.length || new Set(data.measures.map(m => m.id)).size !== data.measures.length) return undefined;
-  if (data.measures.some(m => m.partOf !== undefined || m.drivers !== undefined || m.sign !== undefined || m.result || m.judge?.family === 'effect')) return undefined;
+  if (!(hide > 0 && fromHide > hide) || options.columnHeads === false
+    || source.data.columns.some(col => ['range','pp','pl'].includes(col.id))
+    || !canReusePeriods(data, options, source, data.periods)) return undefined;
   const omitted = new Set(source.omissions.map(item => item.labelId));
   for (const m of data.measures) {
     // Only a member headline can still draw a child of a measure when its splits are off.
@@ -271,7 +282,7 @@ export function periodCardTail(data: DimSwitchData, options: DimSwitchOptions, s
   const rows = new Map(source.data.rows.map(row => [row.id, row]));
   if (rows.size !== source.data.rows.length) return undefined;
   const periods = hostPeriods(data, options).slice(fromHide);
-  const references = requestMemo(data, 'dimswitch:reference-periods', () => new Set(data.facts.filter(f => f.ref).map(f => f.periodId)));
+  const references = referencePeriods(data);
   if (!periods.some(p => references.has(p.id))) return undefined;
   const records = new Map<string, ComputedCellRecord[]>();
   for (const record of source.computedCells) {
@@ -791,11 +802,10 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     assign(m.drivers);
   }
   // A displayed period whose facts carry no ref has no change to print: its change cell stays blank, never n/a.
-  const withRef = requestMemo(data, 'dimswitch:reference-periods', () => new Set(data.facts.filter(f => f.ref).map(f => f.periodId)));
-  const memberIds = [totalId, ...data.dimension.members.map(member => member.id)];
+  const withRef = referencePeriods(data);
   const deferred: PeriodRecordPlan | undefined = reuseReceiptInputs && shared && form.periodValues && !totalHidden
     && form.records !== false && !blockColumns.length && !data.dimension.sums && !driverOwner.size && !effectMeasures.length
-    && new Set(memberIds).size === memberIds.length && (!form.tail || form.tail.deferredRows)
+    && memberIndex.size === data.dimension.members.length && !memberIndex.has(totalId) && (!form.tail || form.tail.deferredRows)
     ? { total: totalId, rows: [], periods: periods.map((p, i) => ({ id: p.id, index: hidden.length + i, withRef: withRef.has(p.id) })) }
     : undefined;
   if (deferred) periodRecordPlans.set(records, deferred);
@@ -994,31 +1004,39 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   const section=(label:string,id=`dimswitch:section:${++sections}`) => rows.push({id,label,role:'section',kind:'section'});
   /** The last result of each statement block takes the closing rule. */
   const closeResults = (from: number) => { const last = rows.slice(from).filter(r => r.kind === 'result' && !r.inline).pop(); if (last) last.final = true; };
+  // Statements keep the same child order in each view. Only the by-measure view adds members at the leaves.
+  const line = (m: DimSwitchMeasure, member: string, parent: string | undefined, rung: number, first: boolean,
+    addMembers?: (measure: DimSwitchMeasure, parentId: string, level: number) => void) => {
+    const row = addMeasure(m, member, parent, rung);
+    if (inStatement(m)) statementRow(m, row, first);
+    addSplits(m, member, parent, rung);
+    const kids = childrenOf(m.id);
+    if (kids.length) {
+      levels[row.id] = (addMembers ? 0 : memberLevels) + lineLevel(m) + 1;
+      let firstPart = true;
+      for (const child of kids) {
+        const driver = isDriver(child);
+        line(child, member, row.id, rung + 1, !driver && firstPart, addMembers);
+        if (!driver) firstPart = false;
+      }
+    } else if (addMembers) {
+      levels[row.id] = statementDepth + 1;
+      addMembers(m, row.id, rung + 1);
+    }
+  };
   let totalBlockEnd=0;
   if (variant==='by-measure') {
     // Groups head their own section; the measures before the first group sit under the total's heading.
     const grouped=roots.some(m=>m.group!==undefined);
     let current:string|null=null, groupStart=rows.length;
-    const walk=(m:DimSwitchMeasure,parent:string,parentMember:string|undefined,rung:number,memberLevel:number) => {
+    const walk=(m:DimSwitchMeasure,parent:string,rung:number,parentMember?:string,memberLevel=1) => {
       for (const member of ordered(parentMember)) {
         if (!applies(m,member.id)) continue;
         const row=addMeasure(m,member.id,parent,rung,member.label,'detail');
         addSplits(m,member.id,parent,rung);
         levels[row.id]=statementDepth+memberLevel+1;
-        walk(m,row.id,member.id,rung+1,memberLevel+1);
+        walk(m,row.id,rung+1,member.id,memberLevel+1);
       }
-    };
-    const line=(m:DimSwitchMeasure,parent:string|undefined,rung:number,first:boolean) => {
-      const row=addMeasure(m,totalId,parent,rung);
-      if (inStatement(m)) statementRow(m,row,first);
-      addSplits(m,totalId,parent,rung);
-      const kids=childrenOf(m.id);
-      if (kids.length) {
-        // Parts and drivers sit under the line; it takes no member rows, so the two kinds of children never mix.
-        levels[row.id]=lineLevel(m)+1;
-        let firstPart=true;
-        for (const k of kids) {line(k,row.id,rung+1,isDriver(k) ? false : firstPart); if (!isDriver(k)) firstPart=false;}
-      } else {levels[row.id]=statementDepth+1; walk(m,row.id,undefined,rung+1,1);}
     };
     let firstLine=true;
     for (const m of roots) {
@@ -1030,7 +1048,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
         if (headHidden(current)) sections++;
         else section(m.group === undefined ? data.dimension.total.heading ?? data.dimension.total.label : data.groupHeadings?.[m.group] ?? m.group);
       }
-      line(m,undefined,0,firstLine);
+      line(m,totalId,undefined,0,firstLine,walk);
       if (!isDriver(m)) firstLine=false;
     }
     closeResults(groupStart);
@@ -1039,18 +1057,6 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     const block=(member:string,parentRow:string,rung:number) => {
       const groups=new Map<string,string>();
       const start=rows.length;
-      const line=(m:DimSwitchMeasure,parent:string,at:number,first:boolean) => {
-        const row=addMeasure(m,member,parent,at);
-        if (inStatement(m)) statementRow(m,row,first);
-        addSplits(m,member,parent,at);
-        const kids=childrenOf(m.id);
-        if (kids.length) {
-          // The statement opens after every member level.
-          levels[row.id]=memberLevels+lineLevel(m)+1;
-          let firstPart=true;
-          for (const k of kids) {line(k,row.id,at+1,isDriver(k) ? false : firstPart); if (!isDriver(k)) firstPart=false;}
-        }
-      };
       const firstIn=new Map<string,boolean>();
       for (const m of roots.filter(m=>applies(m,member) && (member!==totalId || m.inTotalBlock!==false))) {
         let parent=parentRow, at=rung+1;
@@ -1066,7 +1072,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
           parent=groupRow; at=rung+2;
         }
         const g=m.group ?? '';
-        line(m,parent,at,firstIn.get(g) ?? true); firstIn.set(g,false);
+        line(m,member,parent,at,firstIn.get(g) ?? true); firstIn.set(g,false);
       }
       // One closing result per statement group of the block.
       for (const g of statementGroups) {const last=rows.slice(start).filter(r=>r.kind==='result' && groupOf(measures.get((JSON.parse(r.id) as string[]).pop()!)!)===g).pop(); if (last) last.final=true;}
@@ -1316,19 +1322,10 @@ export function projectDimSwitchCard(data: DimSwitchData, options: DimSwitchOpti
   fromHide: number, hide: number): ProjectedDimSwitchCard | undefined {
   const periods = hostPeriods(data, options);
   if (!(fromHide > 0 && hide > fromHide && hide < periods.length)) return undefined;
-  if (data.dimension.sums || options.rowVisibility?.[data.dimension.total.id] === false || options.bars === false
-    || data.measures.some(m => m.partOf !== undefined || m.drivers !== undefined || m.result || m.sign !== undefined || m.judge?.family === 'effect')
-    || wider.warnings.some(w => w.code !== 'dimswitch-measure-omitted')) return undefined;
-  const reserved = new Set(['label', 'range', 'pp', 'pl']);
-  const members = [data.dimension.total, ...data.dimension.members];
-  if (periods.some(p => reserved.has(p.id))
-    || new Set(data.periods.map(p => p.id)).size !== data.periods.length
-    || new Set(data.measures.map(m => m.id)).size !== data.measures.length
-    || new Set(members.map(m => m.id)).size !== members.length) return undefined;
-
+  if (!canReusePeriods(data, options, wider, periods)) return undefined;
   const visible = periods.slice(hide);
   const previous = periods.slice(fromHide);
-  const references = requestMemo(data, 'dimswitch:reference-periods', () => new Set(data.facts.filter(f => f.ref).map(f => f.periodId)));
+  const references = referencePeriods(data);
   if (previous.some(p => references.has(p.id)) !== visible.some(p => references.has(p.id))) return undefined;
   const range = data.periods.find(p => p.kind === 'range')!;
   const running = runningColumns(data);
