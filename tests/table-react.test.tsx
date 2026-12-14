@@ -2038,6 +2038,15 @@ it('marks only value cells for tone grounds', () => {
   expect(container.querySelector('[data-bp-row="r"][data-bp-column="s"]')?.hasAttribute('data-bp-figure')).toBe(false);
 });
 
+// A two-line row label makes the row taller and the figures centre in it: a bar
+// fixed to the cell's top then stood above its figure. The bar hangs on the
+// figure's own line.
+it('draws the size bar on the line of its figure, not at the top of the cell', () => {
+  const css = tableStylesheet(resolveTheme('standard'), undefined, undefined);
+  expect(css).toContain('[data-bp-bar] .bp-value::before{content:"";display:block;position:absolute;z-index:-1;left:1px;margin-top:2px;');
+  expect(css).not.toContain('[data-bp-bar]::before');
+});
+
 // A theme without tertiary ink must still print state glyphs in muted ink.
 it('keeps state glyphs in the secondary ink without a tertiary theme colour', () => {
   const theme = resolveTheme('standard');

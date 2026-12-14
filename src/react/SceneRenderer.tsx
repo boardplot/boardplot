@@ -1,4 +1,5 @@
-import { assertEmbeddedImage } from '../core/image';
+import { validateScene } from '../core/svg/sceneValidation';
+import { sceneHatches, rectPaint, textPlacement, type HatchFills } from '../core/svg/sceneDrawing';
 import { plainText } from '../core/inlineBold';
 import { ENGINE_REV } from '../core/engine';
 import { NormalizeError } from '../core/normalize/shared';
@@ -8,17 +9,17 @@ import { NormalizeError } from '../core/normalize/shared';
  */
 
 import { Fragment, useContext, type CSSProperties, type KeyboardEvent, type ReactElement } from 'react';
-import { hatchPatternId, hatchTile, isHatchPattern, POINTER_TRANSPARENT_PARTS } from '../core/svgPath';
+import { POINTER_TRANSPARENT_PARTS } from '../core/svgPath';
 import type { ScenePaint } from './scenePaint';
 import { resolvePaint } from '../core/svg/paint';
 import { BoardplotThemeContext } from './themeContext';
 import { useScopedId } from './idPrefix';
-import { strokeToken, hatchGapFactor, hatchPaint, hatchStrokeWidthFor, PLAN_MUTED_PAINT, solidMutedPlan } from '../core/theme';
+import { strokeToken } from '../core/theme';
 import { haloPaint } from '../core/haloPaint';
 import { numericVariant, textRole } from '../core/textRole';
 import { sceneAttributes } from './sceneAttributes';
 import type { Id } from '../core/types/cell';
-import type { HatchLook, HatchPattern, Paint, SceneNode } from '../core/types/scene';
+import type { Paint, SceneNode } from '../core/types/scene';
 import type { RenderGeometry } from './prepared';
 import type { Theme } from '../core/types/theme';
 
@@ -41,189 +42,14 @@ interface SceneRendererProps {
 const SERIES_POINTER_PARTS: ReadonlySet<string> = new Set(['line', 'lineCasing', 'area', 'marker', 'labelSwatch', 'swatch']);
 const SERIES_KEY_PARTS: ReadonlySet<string> = new Set(['series', 'legendLabel']);
 
-const TEXT_ASCENT = 0.88;
-
 /** Inherited host text properties the layout did not measure with. */
 const TEXT_RESETS: CSSProperties = {
   textTransform: 'none', letterSpacing: 'normal', wordSpacing: 'normal', fontStyle: 'normal', fontVariant: 'normal',
 };
-const NON_FINITE_PATH = /NaN|Infinity/;
 
 function invalidGeometry(detail: string): never {
   throw new NormalizeError('invalid-geometry', '', `invalid React geometry ${detail}`,
     'Check the options and the data for a value that is not a finite number, such as an axis bound or a size written as text.');
-}
-
-function assertNumber(
-  label: string,
-  value: unknown,
-  minimum?: number,
-  optional = false,
-  maximum?: number,
-): void {
-  if (optional && value === undefined) return;
-  if (
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    (minimum !== undefined && value < minimum) ||
-    (maximum !== undefined && value > maximum)
-  ) {
-    invalidGeometry(`numeric ${label} '${String(value)}'`);
-  }
-}
-
-function assertRect(
-  label: string,
-  rect: { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | undefined,
-): void {
-  if (!rect || typeof rect !== 'object') invalidGeometry(label);
-  assertNumber(`${label}.x`, rect.x);
-  assertNumber(`${label}.y`, rect.y);
-  assertNumber(`${label}.w`, rect.w, 0);
-  assertNumber(`${label}.h`, rect.h, 0);
-}
-
-/** Reject malformed third-party geometry before React writes partial SVG markup. */
-function assertRenderableGeometry(geometry: RenderGeometry): void {
-  if (!geometry || typeof geometry !== 'object') invalidGeometry('root');
-  assertNumber('size.width', geometry.size?.width, 0);
-  assertNumber('size.height', geometry.size?.height, 0);
-  if (!Array.isArray(geometry.scene)) invalidGeometry('scene');
-  if (
-    !geometry.a11y ||
-    typeof geometry.a11y.title !== 'string' ||
-    typeof geometry.a11y.desc !== 'string'
-  ) {
-    invalidGeometry('a11y title/description');
-  }
-  const ids = new Set<string>();
-  for (const node of geometry.scene) {
-    if (!node || typeof node !== 'object' || typeof node.id !== 'string' || node.id.length === 0) {
-      invalidGeometry('scene node id');
-    }
-    if (ids.has(node.id)) invalidGeometry(`duplicate node id '${node.id}'`);
-    ids.add(node.id);
-    assertNumber(`${node.id}.opacity`, node.opacity, 0, true, 1);
-    assertNumber(`${node.id}.tx`, node.tx, undefined, true);
-    assertNumber(`${node.id}.ty`, node.ty, undefined, true);
-    switch (node.t) {
-      case 'image':
-        assertRect(`${node.id}.rect`, node.rect);
-        assertEmbeddedImage(node.src);
-        break;
-      case 'rect':
-        assertRect(`${node.id}.rect`, node.rect);
-        assertNumber(`${node.id}.strokeWidth`, node.strokeWidth, 0, true);
-        assertNumber(`${node.id}.radius`, node.radius, 0, true);
-        break;
-      case 'line':
-        assertNumber(`${node.id}.x1`, node.x1);
-        assertNumber(`${node.id}.y1`, node.y1);
-        assertNumber(`${node.id}.x2`, node.x2);
-        assertNumber(`${node.id}.y2`, node.y2);
-        assertNumber(`${node.id}.width`, node.width, 0);
-        node.dash?.forEach((value, index) => assertNumber(`${node.id}.dash.${index}`, value, 0));
-        break;
-      case 'path':
-        if (typeof node.d !== 'string' || NON_FINITE_PATH.test(node.d)) {
-          invalidGeometry(`path ${node.id}.d`);
-        }
-        assertNumber(`${node.id}.width`, node.width, 0, true);
-        node.dash?.forEach((value, index) => assertNumber(`${node.id}.dash.${index}`, value, 0));
-        break;
-      case 'circle':
-        assertNumber(`${node.id}.cx`, node.cx);
-        assertNumber(`${node.id}.cy`, node.cy);
-        assertNumber(`${node.id}.r`, node.r, 0);
-        break;
-      case 'text':
-        assertNumber(`${node.id}.x`, node.x);
-        assertNumber(`${node.id}.y`, node.y);
-        if (!Array.isArray(node.lines) || node.lines.some((line) => typeof line !== 'string')) {
-          invalidGeometry(`text lines ${node.id}`);
-        }
-        if (node.runs !== undefined || node.lineRuns !== undefined) {
-          if (node.lineRuns !== undefined && (node.runs !== undefined || !Array.isArray(node.lineRuns) || node.lineRuns.length !== node.lines.length)) {
-            invalidGeometry(`text lineRuns ${node.id}`);
-          }
-          const lists = node.lineRuns ?? [node.runs!];
-          // Iteration visits sparse holes as undefined at this public boundary.
-          for (let line = 0; line < lists.length; line++) {
-            const runs = lists[line];
-            if (!Array.isArray(runs) || runs.length === 0) invalidGeometry(`text runs ${node.id}`);
-            for (const candidate of runs as unknown[]) {
-              const { text, weight } = typeof candidate === 'object' && candidate !== null
-                ? candidate as { text?: unknown; weight?: unknown } : {};
-              if (typeof text !== 'string' || (weight !== undefined &&
-                  (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 1 || weight > 1000))) {
-                invalidGeometry(`text runs ${node.id}`);
-              }
-            }
-            if ((!node.lineRuns && node.lines.length !== 1) || node.lines[line] !== runs.map(run => run.text).join('')) {
-              invalidGeometry(`text runs ${node.id} — lines = concatenated runs`);
-            }
-          }
-        }
-        assertNumber(`${node.id}.font.size`, node.font?.size, 0);
-        assertNumber(`${node.id}.font.weight`, node.font?.weight, 0);
-        assertNumber(`${node.id}.font.lineHeight`, node.font?.lineHeight, 0, true);
-        assertNumber(`${node.id}.font.letterSpacing`, node.font?.letterSpacing, undefined, true);
-        if (node.backing) assertRect(`${node.id}.backing`, node.backing);
-        break;
-      default:
-        invalidGeometry(`node type '${String((node as { t?: unknown }).t)}'`);
-    }
-  }
-}
-
-function resolvedHatch(fill: Paint, theme: Theme, scope: string, paint: ScenePaint, ground?: Paint, look?: HatchLook, kind: HatchPattern = 'hatch45') {
-  const stroke = paint(hatchPaint(fill, theme, ground, look));
-  const background = paint(ground ?? { token: 'background' });
-  const { hatchAngle } = theme.pattern;
-  const width = hatchStrokeWidthFor(theme, look);
-  const gap = theme.pattern.hatchGap * hatchGapFactor(look);
-  return { id: `${scope}-${hatchPatternId(stroke, background, hatchAngle, gap, width)}${kind === 'hatch45' ? '' : `-${kind}`}`, stroke, background, gap, width, kind };
-}
-
-/** Hatch defs present in a scene, one per pattern. */
-function ScenePatternDefs({
-  geometry,
-  theme,
-  scope,
-  paint,
-}: {
-  geometry: RenderGeometry;
-  theme: Theme;
-  scope: string;
-  paint: ScenePaint;
-}): ReactElement | null {
-  const patterns = new Map<string, { stroke: string; background: string; gap: number; width: number; kind: HatchPattern }>();
-  for (const node of geometry.scene) {
-    if ((node.t === 'rect' || node.t === 'path') && isHatchPattern(node.pattern) && node.fill) {
-      const pattern = resolvedHatch(node.fill, theme, scope, paint, node.t === 'rect' ? node.hatchGround : undefined, node.hatch, node.pattern);
-      patterns.set(pattern.id, pattern);
-    }
-  }
-  if (patterns.size === 0) return null;
-  return (
-    <defs>
-      {[...patterns.entries()].map(([id, pattern]) => {
-        // The same pre-rotated tile as the SVG serializer: no patternTransform.
-        const { size, d, strokeWidth } = hatchTile(pattern.gap, pattern.width, pattern.kind);
-        return <pattern key={id} id={id} patternUnits="userSpaceOnUse" width={size} height={size}>
-          <rect width={size} height={size} fill={pattern.background} />
-          {/* Stroke only, as the SVG serializer writes it. */}
-          <path d={d} fill="none" stroke={pattern.stroke} strokeWidth={strokeWidth} />
-        </pattern>;
-      })}
-    </defs>
-  );
-}
-
-function renderedPathFill(node: Extract<SceneNode, { t: 'path' }>, theme: Theme, scope: string, paint: ScenePaint): string {
-  if (!node.fill) return 'none';
-  return isHatchPattern(node.pattern)
-    ? `url(#${resolvedHatch(node.fill, theme, scope, paint, undefined, node.hatch, node.pattern).id})` : paint(node.fill);
 }
 
 export function SceneRenderer({
@@ -238,7 +64,7 @@ export function SceneRenderer({
 }: SceneRendererProps): ReactElement {
   const provider = useContext(BoardplotThemeContext);
   const patternScope = useScopedId();
-  assertRenderableGeometry(geometry);
+  validateScene(geometry, invalidGeometry);
   const { size, presentation } = geometry;
   const natural = presentation?.naturalSize;
   const width = natural?.unit === 'pt' ? `${natural.width}pt` : size.width;
@@ -246,6 +72,7 @@ export function SceneRenderer({
   const legendItems = new Map(geometry.legend?.items.flatMap(item => [[item.swatchNodeId, item.id], [item.labelId, item.id]] as [string, string][]) ?? []);
   const { paint, background, style: variables } = provider?.scenePaint(geometry, theme) ?? { paint: (source: Paint) => resolvePaint(source, theme), background: theme.color.background, style: {} };
 
+  const { patterns, fills } = sceneHatches(geometry.scene, () => ({ theme, paint }), id => `${patternScope}-${id}`);
   return (
     <svg
       viewBox={`0 0 ${size.width} ${size.height}`}
@@ -267,10 +94,16 @@ export function SceneRenderer({
     >
       {geometry.a11y.includeTitle === true && <title>{plainText(geometry.a11y.title)}</title>}
       <desc id={`${patternScope}-desc`}>{plainText(geometry.a11y.desc)}</desc>
-      <ScenePatternDefs geometry={geometry} theme={theme} scope={patternScope} paint={paint} />
+      {patterns.size > 0 && <defs>
+        {[...patterns.values()].map(({ id, size, background, d, stroke, strokeWidth }) =>
+          <pattern key={id} id={id} patternUnits="userSpaceOnUse" width={size} height={size}>
+            <rect width={size} height={size} fill={background} />
+            <path d={d} fill="none" stroke={stroke} strokeWidth={strokeWidth} />
+          </pattern>)}
+      </defs>}
       {canvasBackground !== 'transparent' && <rect x={0} y={0} width={size.width} height={size.height} fill={background} />}
       {geometry.scene.map((node) => {
-        const drawn = <Node key={node.id} node={node} theme={theme} paint={paint} patternScope={patternScope} onClick={onElementClick} onSeriesClick={onSeriesClick} legendItem={legendItems.get(node.id)} focusStops={focusStops} />;
+        const drawn = <Node key={node.id} node={node} theme={theme} paint={paint} fills={fills} onClick={onElementClick} onSeriesClick={onSeriesClick} legendItem={legendItems.get(node.id)} focusStops={focusStops} />;
         return node.tx || node.ty ? <g key={node.id} transform={`translate(${node.tx ?? 0},${node.ty ?? 0})`}>{drawn}</g> : drawn;
       })}
     </svg>
@@ -280,7 +113,7 @@ export function SceneRenderer({
 function Node({
   node,
   theme,
-  patternScope,
+  fills,
   paint,
   onClick,
   onSeriesClick,
@@ -289,14 +122,13 @@ function Node({
 }: {
   node: SceneNode;
   theme: Theme;
-  patternScope: string;
+  fills: HatchFills | undefined;
   paint: ScenePaint;
   onClick?: (node: SceneNode) => void;
   onSeriesClick?: (seriesId: Id) => void;
   legendItem?: string;
   focusStops?: boolean;
 }): ReactElement | null {
-  const background = paint({ token: 'background' });
   const common = { ...sceneAttributes(node, legendItem), ...nodeInteraction(node, onClick, onSeriesClick, focusStops),
     ...(POINTER_TRANSPARENT_PARTS.has(node.part) ? { pointerEvents: 'none' as const } : {}) };
 
@@ -306,11 +138,7 @@ function Node({
         href={node.src} preserveAspectRatio="xMidYMid meet" role="img" aria-label={node.alt}><title>{node.alt}</title></image>;
     case 'rect': {
       const { rect } = node;
-      // A theme's solid, muted plan look draws the outline notation without its outline.
-      const mutedPlan = node.pattern === 'outline' && solidMutedPlan(theme);
-      const hatched = isHatchPattern(node.pattern), outlined = (node.pattern === 'outline' && !mutedPlan) || node.pattern === 'hollow';
-      // A status cell's hatch fills its box without an edge (hatchEdge: false).
-      const stroke = (hatched && node.hatchEdge !== false) || outlined ? node.fill : hatched || mutedPlan ? undefined : node.stroke;
+      const { fill, stroke, strokeWidth } = rectPaint(node, theme, paint, fills);
       return (
         <rect
           {...common}
@@ -319,9 +147,9 @@ function Node({
           width={rect.w}
           height={rect.h}
           rx={node.radius}
-          fill={hatched ? `url(#${resolvedHatch(node.fill, theme, patternScope, paint, node.hatchGround, node.hatch, node.pattern as HatchPattern).id})` : outlined ? background : paint(mutedPlan ? PLAN_MUTED_PAINT : node.fill)}
-          stroke={stroke ? paint(stroke) : undefined}
-          strokeWidth={hatched ? strokeToken(theme, 'hair') : outlined ? theme.pattern.outlineStrokeWidth : stroke ? (node.strokeWidth ?? strokeToken(theme, 'mark')) : undefined}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
           {...(node.title !== undefined && common.role === undefined ? { role: 'img', 'aria-label': node.title } : {})}
         >{node.title !== undefined && <title>{node.title}</title>}</rect>
       );
@@ -345,7 +173,7 @@ function Node({
         <path
           {...common}
           d={node.d}
-          fill={renderedPathFill(node, theme, patternScope, paint)}
+          fill={fills?.get(node) ?? (node.fill ? paint(node.fill) : 'none')}
           stroke={node.stroke ? paint(node.stroke) : undefined}
           strokeWidth={node.stroke ? (node.width ?? strokeToken(theme, 'rule')) : undefined}
           strokeDasharray={node.dash?.join(' ')}
@@ -369,10 +197,7 @@ function Node({
         >{node.title !== undefined && <title>{node.title}</title>}</circle>
       );
     case 'text': {
-      const lineH = node.font.size * (node.font.lineHeight ?? 1.2);
-      const letterSpacing = node.font.letterSpacing ?? 0;
-      const x = node.x + (node.align === 'end' ? letterSpacing : node.align === 'middle' ? letterSpacing / 2 : 0);
-      const baselineY = node.y + node.font.size * TEXT_ASCENT;
+      const { x, baselineY, lineH, letterSpacing } = textPlacement(node);
       // Same shape as the SVG serializer: the <text> element itself
       // carries data-id, data-part and data-bp-role, the backing is a sibling
       // that fades with the label and still takes the label's click.
@@ -416,7 +241,7 @@ function Node({
               y={node.backing.y}
               width={node.backing.w}
               height={node.backing.h}
-              fill={background}
+              fill={paint({ token: 'background' })}
               opacity={node.opacity === undefined ? 0.92 : 0.92 * node.opacity}
               onClick={common.onClick}
             />

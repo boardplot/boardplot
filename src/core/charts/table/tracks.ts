@@ -834,14 +834,12 @@ export function frameFillAmounts(widths: readonly number[], slack: number, growt
 /** Keep the longest requested pin prefix that leaves a whole scrolling column visible. */
 export function pinnedColumns(
   columns: readonly Pick<ResolvedColumn, 'id'>[],
-  tracks: readonly Pick<ColumnTrack, 'id' | 'width'>[],
+  width: (id: Id) => number,
   count: number,
   viewport?: number,
 ): Map<Id, { left: number; last: boolean }> {
   const pins = new Map<Id, { left: number; last: boolean }>();
   if (count <= 0) return pins;
-  const widthById = new Map(tracks.map(track => [track.id, track.width]));
-  const width = (id: Id) => widthById.get(id) ?? 0;
   const drawn = columns.slice(0, count);
   let pinnedWidth = drawn.reduce((sum, column) => sum + width(`bp-spacer:${column.id}`) + width(column.id), 0);
   let scrollingWidth = Math.max(0, maxOf(columns.slice(drawn.length).map(column => width(column.id))));

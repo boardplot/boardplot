@@ -9,7 +9,7 @@ import { emphasisWeight, panelTypeClass, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
 import { CARD_CLASS_WIDTH, heightOmitted } from './sizing';
-import { TEXT_ASCENT } from './svg/renderSvg';
+import { TEXT_ASCENT } from './text';
 import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from './types/scene';
 import { round2 } from './geometry';
 import { maxOf } from './arrays';

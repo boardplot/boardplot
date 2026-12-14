@@ -31,12 +31,11 @@ import { useSharedScaleValueAxis, type ScaleGroupRef } from './scaleGroupContext
 import { LayoutRefusal, LoadingPlaceholder, SizePlaceholder, type EmptyProps, type RefusalProps } from './SizePlaceholder';
 import { useDeferrableChartLayout } from './useResolvedChartLayout';
 import { rebindable } from './linkedBinding';
-import { PROBE_STYLE, useContainerSize, type ContainerSizeOptions } from './useContainerSize';
+import { useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { usePrinting } from './printLayout';
 import { useStableValue } from './useStableValue';
 import { SIZE_TOLERANCE } from '../core/sizing';
 import { containerFit, containerHostlessHeight } from './containerLayout';
-import { checkedIdPrefix, IdPrefixContext } from './idPrefix';
 import { isFullGeometry, type PreparedChart } from './prepared';
 import { useDisplayWarnings } from './useDisplayWarnings';
 import type { ZoomOption } from './useZoom';
@@ -48,7 +47,7 @@ import type { RenderGeometry } from './prepared';
 import { markScrollRegion, scrollStateOf, type TableScrollState } from './scrollState';
 import { useChartExport, type ExportLink } from './exportLink';
 import { useRowsInput, type RowsProps } from './rowsInput';
-import { asSize, RefusalBoundary, useCard, type PerTypeSizeOptions } from './RefusalBoundary';
+import { chartContainer, useChartFrame, useCard, type PerTypeSizeOptions } from './RefusalBoundary';
 import { withStackFocus } from '../core/stackFocus';
 
 export type { HoverContentContext, HoverOption, RenderHoverContent } from './useHover';
@@ -400,15 +399,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     // A column drawn as bars hovers as a bar. One request per layout: a new one each render would report the same hover again.
     const asBar = useMemo(() => resolved.request && drawnRequest(resolved.request, { type: 'bar' }), [resolved.request]);
 
-    // The wrapper the container size is measured on; a filling chart's first
-    // child is the probe that reads the host's height (useContainerSize).
-    const frame = (children: ReactNode) => {
-      const body = container ? <div ref={measured.wrapperRef} data-bp-container={resolvedFit} style={measured.wrapperStyle}>
-        {measured.probed && <div data-bp-probe="" aria-hidden="true" style={PROBE_STYLE} />}
-        {children}
-      </div> : children as ReactElement;
-      return idPrefix === undefined ? body : <IdPrefixContext.Provider value={checkedIdPrefix(idPrefix)}>{body}</IdPrefixContext.Provider>;
-    };
+    const frame = (children: ReactElement) => chartContainer(children, measured, container ? resolvedFit : undefined, idPrefix);
 
     // The busy box takes the refusal's size: a host without a height
     // would otherwise swap heights, show or hide its scrollbar and restart the settle.
@@ -457,16 +448,8 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     </div> : chart);
   }
   const DrawnChart = Drawn as (props: object) => ReactElement;
-  // A bad value draws the refusal card in the chart's own frame and never unmounts the host's root (RefusalBoundary).
   function Chart(props: ChartProps<D, O>): ReactElement {
-    const { className, style, size, fallbackSize, ...rest } = props;
-    const { target, fixedSize, title, theme, background } = props as ChartHostProps & { title?: unknown; theme?: ThemeRef };
-    const normalizedSize = useMemo(() => asSize(size), [size]);
-    const normalizedFallback = useMemo(() => asSize(fallbackSize) as ContainerSizeOptions['fallbackSize'], [fallbackSize]);
-    const chart = <RefusalBoundary watch={props} size={normalizedSize} fallbackSize={normalizedFallback} target={target} theme={theme} background={background} title={title} fixedSize={fixedSize}>
-      <DrawnChart {...rest} size={normalizedSize} fallbackSize={normalizedFallback} />
-    </RefusalBoundary>;
-    return className !== undefined || style !== undefined ? <div className={className} style={style}>{chart}</div> : chart;
+    return useChartFrame(props, DrawnChart, props.background, props.fixedSize);
   }
   Chart.displayName = `${type[0]!.toUpperCase()}${type.slice(1)}Chart`;
   // First-class, not name-shaped: the public API check resolves type → component

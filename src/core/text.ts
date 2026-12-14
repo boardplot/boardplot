@@ -14,6 +14,9 @@
 import { BOLD_OPEN, plainText } from './inlineBold';
 import { resolveFace, type Face } from './fontMetrics';
 
+/** The top of a line box sits this fraction of the font size above its baseline. */
+export const TEXT_ASCENT = 0.88;
+
 /** An authored role size survives the frame's default key and footer sizes. */
 export const AUTHORED_TYPE_SIZE = Symbol('authoredTypeSize');
 export function hasAuthoredTypeSize(font: FontSpec): boolean {

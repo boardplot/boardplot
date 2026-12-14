@@ -532,6 +532,24 @@ function stablePeriodCells(wideData: TableData, wide: ResolveResult, options: Ta
   return stable;
 }
 
+/** Inline references must point at the new rows after a projection or a fold. */
+function linkInlineRows(rows: ResolvedRow[]) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  for (const row of rows) if (row.inlineRows) row.inlineRows = row.inlineRows.map(line => byId.get(line.id)!);
+}
+
+/** A narrower card keeps a subset of columns. A wider card appends the previous periods after the new ones. */
+function periodTable(table: ResolvedTable, columns: ResolvedColumn[], previous?: ResolvedTable, retained: ResolvedColumn[] = []) {
+  const rows = table.rows.map((row, i) => {
+    const cells = emptyIdRecord<ResolvedCell>();
+    for (const col of columns) cells[col.id] = row.cells[col.id]!;
+    if (previous) for (const col of retained) cells[col.id] = previous.rows[i]!.cells[col.id]!;
+    return { ...row, cells };
+  });
+  linkInlineRows(rows);
+  return { ...table, columns: previous ? [...columns, ...retained] : columns, rows };
+}
+
 /**
  * A compiled dimension card with the same rows and raw cells as a wider partial card, for a width probe
  * only. Authored number and percent examples keep their precision when columns disappear. Inline cells
@@ -541,14 +559,7 @@ export function projectDimSwitchWidthTable(wideData: TableData, wide: ResolveRes
   if (!stablePeriodCells(wideData, wide, options)) return undefined;
   const keep = new Set(narrowColumns.map(col => col.id));
   const columns = wide.table.columns.filter(col => keep.has(col.id));
-  const rows = wide.table.rows.map(row => {
-    const cells: Record<Id, ResolvedCell> = emptyIdRecord();
-    for (const col of columns) cells[col.id] = row.cells[col.id]!;
-    return { ...row, cells };
-  });
-  const byId = new Map(rows.map(row => [row.id, row]));
-  for (const row of rows) if (row.inlineRows) row.inlineRows = row.inlineRows.map(line => byId.get(line.id)!);
-  return { table: { ...wide.table, columns, rows }, computedCells: [], warnings: [] };
+  return { table: periodTable(wide.table, columns), computedCells: [], warnings: [] };
 }
 
 /** The new period columns of a dimension card retain the full-period row formats. */
@@ -576,17 +587,8 @@ export function extendPeriodTable(data: TableData, source: TableData, previous: 
       const old = previous.table.rows[index]!;
       return row.id !== old.id || row.unitAffix !== old.unitAffix || numeric(row) !== numeric(old);
     })) return undefined;
-    const extra = added.table.columns;
     const old = previous.table.columns.filter(col => priorIds.has(col.id));
-    const combined = added.table.rows.map((r,i) => {
-      const cells = emptyIdRecord<ResolvedCell>();
-      for (const col of extra) cells[col.id] = r.cells[col.id]!;
-      for (const col of old) cells[col.id] = previous.table.rows[i]!.cells[col.id]!;
-      return { ...r, cells };
-    });
-    const byId = new Map(combined.map(row => [row.id, row]));
-    for (const row of combined) if (row.inlineRows) row.inlineRows = row.inlineRows.map(line => byId.get(line.id)!);
-    return { ...added, table: { ...added.table, columns: [...extra, ...old], rows: combined } };
+    return { ...added, table: periodTable(added.table, added.table.columns, previous.table, old) };
   } catch (error) {
     if (!(error instanceof NormalizeError)) throw error;
     return undefined;
@@ -1237,11 +1239,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
       const expanded = resolveExpansion(flat, treeChildrenOf, current, expansionWarnings, generatedOthers);
       const base = display.result;
       const rows = base.table.rows.map(row => row.hasChildren ? { ...row, defaultExpanded: expanded.get(row.id)! } : row.inlineRows ? { ...row } : row);
-      const rowsById = new Map(rows.map(row => [row.id, row]));
-      for (let index = 0; index < rows.length; index++) {
-        const row = rows[index]!;
-        if (row.inlineRows) row.inlineRows = row.inlineRows.map(line => rowsById.get(line.id)!);
-      }
+      linkInlineRows(rows);
       view = { ...base, table: { ...base.table, rows, columnToggles: toggles }, warnings: [
         ...base.warnings.slice(0, toggleWarningAt), ...toggleWarnings,
         ...base.warnings.slice(toggleWarningAt, expansionWarningAt), ...expansionWarnings,
