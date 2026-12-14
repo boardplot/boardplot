@@ -333,7 +333,8 @@ export type TableChartProps = OptionsInput<Omit<TableOptions, 'columnVisibility'
    * The column heads are part of a selection of all cells, of a selection of whole columns, and of a range that
    * Shift with Up extends past the first row.
    * A line under the table prints Average, Count, Min, Max and Sum of the selected cells, from the values the
-   * table received or calculated. Copy puts the selected cells on the clipboard, tab-separated: a cell that holds
+   * table received or calculated. When selected totals cover selected details, it also shows their total without
+   * overlap. Copy puts the selected cells on the clipboard, tab-separated: a cell that holds
    * a number copies that full value as a plain number, every other cell copies the text it shows, and a head
    * copies the label the table received.
    * While it is on, a parent row folds by its fold mark or by Space on its label, and a click on the row selects.
@@ -370,7 +371,7 @@ function encodeStructuralIds(ids: readonly Id[]): string {
  * Values travel here, not as props: React 18 copies props with for…in, which drops symbol keys
  * (the compiled options' engine notes). `printed` hears which notes the footer printed.
  */
-export const TableFloorRequestContext = createContext<{ request: ChartRequest; options: TableOptions; printed?: (printed: readonly string[]) => void } | undefined>(undefined);
+export const TableFloorRequestContext = createContext<{ request: ChartRequest; options: TableOptions; selectionParents?: ReadonlyMap<Id, Id>; printed?: (printed: readonly string[]) => void } | undefined>(undefined);
 
 /** One canvas and one width cache for every table on the page; a font swap clears the cache. */
 let measureContext: CanvasRenderingContext2D | undefined;
@@ -1002,7 +1003,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const figures = printsFigures(tableOptions?.figures, columns);
   const grid = useTableGridNavigation(rows, columns, table?.rows);
   const selectsCells = interactions && cellSelection;
-  const cells = useTableCellSelection({ enabled: selectsCells, gridRef: grid.tableRef, rows, columns, headed: tableOptions?.columnHeads !== false, locale: tableOptions?.locale?.language,
+  const cells = useTableCellSelection({ enabled: selectsCells, gridRef: grid.tableRef, rows, columns, selectionParents: compiledRequest?.selectionParents, headed: tableOptions?.columnHeads !== false, locale: tableOptions?.locale?.language,
     styleNonce, printer: resolved === undefined ? undefined : tableCellPrinter(resolved as ResolveResult), focusCell: grid.focusCell, onChange: onCellSelectionChange });
   // Each comparison line that shows or hides runs its own height, margin and fade transition. Thousands of them
   // delayed the first frame of a large table's switch by hundreds of ms, so a large switch shows its end state at once.

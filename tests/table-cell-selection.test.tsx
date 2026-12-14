@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import '../src/core/charts';
 import type { TableData } from '../src/core/types/table';
-import { TableChart } from '../src/react';
+import { DimSwitchChart, TableChart, type TableCellSummary } from '../src/react';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -81,12 +81,55 @@ const tree: TableData = {
 
 // A click on a parent row must select its cell and leave the row open, and a total must count beside its members.
 it('selects a parent row without folding it and counts it beside its members', () => {
-  act(() => root.render(<TableChart data={tree} cellSelection />));
+  let summary: TableCellSummary | undefined;
+  act(() => root.render(<TableChart data={tree} cellSelection onCellSelectionChange={range => { summary = range?.summary; }} />));
   press(cell('north', 'amount'));
   act(() => cell('north', 'amount').click());
   expect(container.querySelector('[data-row-id="north"]')!.getAttribute('aria-expanded')).toBe('true');
   press(cell('west', 'amount'), { shiftKey: true });
-  expect(status()).toBe('Average: 20 Count: 3 Min: 10 Max: 30 Sum: 60');
+  expect(status()).toBe('Average: 20 Count: 3 Min: 10 Max: 30 Sum: 60 Total without overlap: 30');
+  expect(summary).toMatchObject({ sum: 60, sumWithoutOverlap: 30 });
+  expect(copy()).toBe('30\n10\n20');
+  press(cell('east', 'amount'));
+  press(cell('west', 'amount'), { shiftKey: true });
+  expect(summary).not.toHaveProperty('sumWithoutOverlap');
+  expect(status()).toBe('Average: 15 Count: 2 Min: 10 Max: 20 Sum: 30');
+});
+
+// A missing subtotal in one period must leave that period's detail intact, even under a zero subtotal in another.
+it('counts each selected branch once per column and preserves unrelated equal amounts', () => {
+  const values: TableData = {
+    columns: [tree.columns[0]!, ...['a', 'b'].map(id => ({ id, kind: 'value' as const, label: id, aggregate: 'source' as const }))],
+    rows: [
+      { id: 'group', cells: { a: 0, b: null } },
+      { id: 'branch', parentId: 'group', cells: { a: 10, b: 40 } },
+      { id: 'detail', parentId: 'branch', cells: { a: 10, b: 20 } },
+      { id: 'other', cells: { a: 10, b: 40 } },
+    ],
+  };
+  act(() => root.render(<TableChart data={values} cellSelection />));
+  press(cell('group', 'a'));
+  press(cell('other', 'b'), { shiftKey: true });
+  expect(status()).toContain('Sum: 130 Total without overlap: 90');
+});
+
+// DimSwitch repeats the headline measure on a member row. A different measure in that block still counts.
+it('uses the measure and member hierarchy in each DimSwitch view', () => {
+  const cube = {
+    dimension: { label: 'Channel', total: { id: 'all', label: 'Total' }, members: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], headline: ['sales'] },
+    measures: [{ id: 'sales', label: 'Sales', value: { field: 'sales' } }, { id: 'cost', label: 'Cost', value: { field: 'cost' } }],
+    periods: [{ id: 'range', label: 'Range', kind: 'range' as const }, { id: 'prior', label: 'Prior', kind: 'prior' as const }],
+    facts: ['all', 'a', 'b'].flatMap((memberId, i) => ['range', 'prior'].map(periodId => ({
+      memberId, periodId, sums: { sales: [100, 70, 30][i]!, cost: [40, 25, 15][i]! },
+    }))),
+  };
+  for (const variant of ['by-measure', 'by-member'] as const) {
+    act(() => root.render(<DimSwitchChart key={variant} data={cube} variant={variant} depth={2} cellSelection />));
+    const cells = container.querySelectorAll<HTMLElement>('[data-bp-row][data-bp-column="range"]');
+    press(cells[0]!);
+    press(cells[cells.length - 1]!, { shiftKey: true });
+    expect(status()).toContain('Sum: ' + (variant === 'by-measure' ? '280' : '380') + ' Total without overlap: 140');
+  }
 });
 
 // A section heading has no cell in a value column: the arrow keys and a range must pass it, not stop on it or count it.

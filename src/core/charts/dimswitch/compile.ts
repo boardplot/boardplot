@@ -241,7 +241,7 @@ const signedFormat = (format: string) => format.startsWith('+') ? format : `+${f
  * their content measures and narrows the label track; `hide` leaves out that
  * many periods, the first authored first, and says so in a note.
  */
-export interface DimSwitchForm { card?: boolean; hide?: number; /** False skips the computed-cell records the React grid never reads. */ records?: false; /** The period figures shared by the cards of one request. */ figures?: CardFigures; periodValues?: DimSwitchPeriodValues; tail?: CardTail }
+export interface DimSwitchForm { card?: boolean; hide?: number; /** False skips the computed-cell records the React grid never reads. */ records?: false; selectionParents?: Map<string,string>; /** The period figures shared by the cards of one request. */ figures?: CardFigures; periodValues?: DimSwitchPeriodValues; tail?: CardTail }
 
 /** The older part of a wider card is built in front of the periods this fold already compiled. */
 interface CardTail {
@@ -867,6 +867,16 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   };
   const addMeasure =(m:DimSwitchMeasure,member:string,parentId:string|undefined,rung:number,label=m.label,kind:TableRow['kind']='measure', headlineId?:string) => {
     const id=dimswitchRowId(variant,member,m.id);
+    // A member headline repeats one measure. Other measures in the same block remain independent.
+    // The headline comes first, so keep its link when the measure row follows.
+    const parents = form.selectionParents;
+    if (parents && !parents.has(id)) {
+      if (headlineId !== undefined) parents.set(id, headlineId);
+      const above = memberIndex.get(member)?.parentId ?? totalId;
+      if (m.partOf !== undefined && (variant === 'by-member' || member === totalId)) {
+        parents.set(headlineId ?? id, dimswitchRowId(variant, member, m.partOf));
+      } else if (member !== totalId) parents.set(headlineId ?? id, dimswitchRowId(variant, above, m.id));
+    }
     // Keyed by period id too: a period named __proto__ keeps its cell.
     const cells:Record<string,TableCell>=emptyIdRecord(), changes=blockCells(), effects=blockCells();
     const values=new Map<string,Value>();
