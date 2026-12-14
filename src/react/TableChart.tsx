@@ -1747,12 +1747,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     'data-bp-snap': snapOn ? '' : undefined,
     'data-bp-group-rule': (tableOptions.groupRule ?? 'span') === 'span' ? 'span' : undefined,
     'data-bp-group-align': tableOptions.groupAlign === 'left' || tableOptions.groupAlign === 'right' ? tableOptions.groupAlign : undefined,
-    // The right end: every row closes on a hairline in the group
-    // divider's ink, or the head rule's where no group opens with a
-    // divider. A cohort grid keeps its open matrix edge, as in the SVG,
-    // and so does a theme with `table.endRule: 'none'`.
     'data-bp-mark-style': theme?.table?.mark ?? (tableOptions.variant === 'steering' ? 'boxed' : 'bare'),
-    'data-bp-end': undefined,
     'data-bp-density': drawnDensity,
     // A row label takes its `rowLabelLines` before its cut, two by default, as on the SVG.
     'data-bp-label-lines': tableOptions.rowLabelLines === 1 || manyLabelLines ? String(tableOptions.rowLabelLines) : undefined,

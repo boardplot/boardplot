@@ -6,7 +6,6 @@ import '../src/core/charts';
 import { resolveTable, tableDataSchema } from '../src/core/charts/table';
 import { layoutTable } from '../src/core/charts/table/layout';
 import { columnHeaderAffix } from '../src/core/charts/table/resolve';
-import { frameFillExtras } from '../src/core/charts/table/tracks';
 import type { TableData } from '../src/core/types/table';
 import { getChart } from '../src/core/registry';
 import { requireGeometry } from '../src/core/sizing';
@@ -160,9 +159,16 @@ it('an authored row format keeps its digits on a count row', () => {
   expect(resolveTable(data()).table.rows[0]!.cells.a!.displayed).toBe('1.5M');
 });
 
-it('frame fill grows the tracks in proportion, and the label takes the rest', () => {
-  const tracks = [{ id: 'a', width: 80 }, { id: 'b', width: 40 }];
-  expect(Object.fromEntries(frameFillExtras(tracks, 500, undefined, 'label'))).toEqual({ a: 120, b: 60, label: 320 });
+// A large frame must leave the space above the value columns' growth limit to the row labels.
+it('frame fill grows the value columns to 2.5 times their width and gives the label the rest', () => {
+  const data: TableData = {
+    columns: [{ id: 'name', kind: 'rowLabel', label: 'Name' }, { id: 'a', kind: 'value', label: 'Performance' }, { id: 'b', kind: 'value', label: 'B' }],
+    rows: [{ id: 'r', label: 'North', cells: { a: 123456, b: 7 } }],
+  };
+  const options = { size: { width: 864, height: 280 }, margin: { left: 0, right: 0 } };
+  const natural = layoutTable(data, { ...options, frameFill: 'none' }).marks.columns;
+  const a = 2.5 * natural[1]!.w, b = 2.5 * natural[2]!.w;
+  expect(layoutTable(data, options).marks.columns.map(column => column.w)).toEqual([options.size.width - a - b, a, b]);
 });
 
 describe('parents re-derive ratio-of-sums (gross-margin-proof)', () => {
