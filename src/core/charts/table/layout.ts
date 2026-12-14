@@ -2,7 +2,7 @@ import { a11yDescription } from '../../a11yDescription';
 import { staticFrame } from '../../footer';
 import { COMPACT_RETRY, SIZING_ONLY, HEAD_LINES, TIGHT_SPACING, HEAD_AIR_MIN, HEAD_LOOSE, TIGHT_PAD, SUB_LINES, REGULAR_SPACING, type LayoutOptions } from './fitPolicy';
 export { REGULAR_SPACING } from './fitPolicy';
-import { tableWidths, prepareTableWidthFit, type TableWidthPlan, type TableWidthRungPlan, type TableWidthProbe, type TableWidthMiss } from './widths';
+import { prepareTableWidthFit, type TableWidthRungPlan, type TableWidthProbe, type TableWidthMiss } from './widths';
 import { PLAN_ONLY, copyPlannedValue, deferLayout, isPlanned, materializeLayout, plannedCutCount, layoutKey, optionKey, requestMemo, tableTextMeasure, withPlanInputs } from '../../layoutPlan';
 import { liftOrFallback } from '../tableFit';
 import { tableNeed, tableRung, type TableNeed, type TableRungChoice } from './need';
@@ -233,42 +233,6 @@ export function prepareTableCardExecutor(data: TableData): (options?: TableOptio
 /** The data compiler owns semantic invalidation and returns a borrowed view for every frame. */
 function resolvedForSize(data: TableData, options: TableOptions): ReturnType<typeof resolveTable> {
   return resolvePreparedTable(prepareTableData(data, options), options);
-}
-
-const widthPlans = new WeakMap<object, Map<string, ReturnType<typeof tableWidths>>>();
-
-/**
- * The tracks of one resolved table, shared by the passes that try other heights
- * at one width. The plan reads the height only for the size a `table-overflow`
- * patch names, so an open height leaves it out of the key. A layout only reads
- * the plan. A theme named by string always measures again, as `memoLayout` does.
- */
-function sharedWidthPlan(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: LayoutOptions, view: Parameters<typeof tableWidths>[4] & object, probe: TableWidthProbe | undefined): ReturnType<typeof tableWidths> | TableWidthMiss;
-function sharedWidthPlan(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: LayoutOptions, view: Parameters<typeof tableWidths>[4] & object): ReturnType<typeof tableWidths>;
-function sharedWidthPlan(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: LayoutOptions, view: Parameters<typeof tableWidths>[4] & object, probe?: TableWidthProbe): ReturnType<typeof tableWidths> | TableWidthMiss {
-  if (typeof options.theme === 'string') return tableWidths(table, theme, measure, options, view, probe);
-  const { size, [TARGET_SIZE]: target, [WIDTH_PROBE]: _probe, [COMPACT_RETRY]: _retry, [PLAN_ONLY]: _plan, ...rest } = options as LayoutOptions & TargetSizeOptions & { [WIDTH_PROBE]?: unknown };
-  // These flags choose a fit candidate or its row/frame work. Width-affecting head and spacer values are in view.
-  // Keep public options and the width solver's LABEL_WRAP_FLOOR/SOFT_LABEL_CAP flags unchanged.
-  const widthOptions = rest as Record<PropertyKey, unknown>;
-  for (const symbol of [SIZING_ONLY, REGULAR_SPACING, VERIFY_ADVICE, WIDTH_REPAIR_PROBE, HEAD_LINES, HEAD_AIR_MIN, HEAD_LOOSE, SUB_LINES, TIGHT_SPACING, ENGINE_NOTES]) delete widthOptions[symbol];
-  const heightOpen = target?.fixed.height === false || (typeof size === 'object' && size.height === undefined);
-  const key = `${optionKey(rest)}:${JSON.stringify({ rows: view.rows!.map((row) => row.id), widthRows: view.widthRows!.map((row) => row.id), columns: view.columns!.map((col) => col.id),
-    available: view.available, spacerTotal: view.spacerTotal, headLines: view.headLines, subLines: view.subLines, headGlue: view.headGlue,
-    height: heightOpen || size === undefined ? undefined : resolveSize(size).height,
-    // The theme's fonts follow the frame's type class, and two classes can share one plot width.
-    typeClass: panelTypeClass(options) ?? typeWidthClass(resolveSize(size).width) })}`;
-  let byKey = widthPlans.get(table);
-  if (!byKey) widthPlans.set(table, byKey = new Map());
-  let plan = byKey.get(key);
-  if (plan === undefined) {
-    const measured = tableWidths(table, theme, measure, options, view, probe);
-    // A later drawing pass may use this key. Only complete plans enter the cache.
-    if ('widthMiss' in measured) return measured;
-    if (byKey.size >= 32) byKey.delete(byKey.keys().next().value!);
-    byKey.set(key, plan = measured);
-  }
-  return plan;
 }
 
 /** Whether a table layout misses the size its frame fixes. */
@@ -614,13 +578,11 @@ function prepareTableCandidate(
     columns: cols, rows, widthRows, fullRows, spacerTotal,
     headLines: options[HEAD_LINES], subLines: options[SUB_LINES], headGlue: options[HEAD_LOOSE] !== true,
   };
-  const preparedWidth = options.columnHeads !== false
-    ? prepareTableWidthFit(table, theme, measure, options, widthViewBase) : undefined;
+  const preparedWidth = prepareTableWidthFit(table, theme, measure, options, widthViewBase);
   // Height settlement and width verification revisit the same horizontal tracks. Only a
   // fixed height can appear in the width warning's suggested repair.
   const recentWidths: { available: number; canvasWidth: number; warningHeight?: number; probe: boolean; plan: TableWidthRungPlan | TableWidthMiss }[] = [];
   function widthsAt(available: number, frame: LayoutOptions, size: Size, probe?: TableWidthProbe) {
-    if (!preparedWidth) return sharedWidthPlan(table, theme, measure, frame, { ...widthViewBase, available }, probe);
     const heightOpen = (frame as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false || heightOmitted(frame.size);
     const warningHeight = heightOpen ? undefined : size.height;
     const partial = probe !== undefined;
@@ -632,7 +594,7 @@ function prepareTableCandidate(
     recentWidths.push({ available, canvasWidth: size.width, warningHeight, probe: partial, plan });
     return plan;
   }
-  function prepareRows(options: LayoutOptions, widthPlan: TableWidthPlan | TableWidthRungPlan, size: Size, plot: Rect) {
+  function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
     const gridX = Math.round(plot.x);
     const cellPadX = widthPlan.cellPadX;
     const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
@@ -1028,18 +990,18 @@ function prepareTableCandidate(
   }
   let previousRows: {
     x: number; y: number; width: number; canvasWidth: number; cellPadX: number; compact: boolean;
-    fonts: TableWidthPlan['fonts']; widths: number[]; value: ReturnType<typeof prepareRows>;
+    fonts: TableWidthRungPlan['fonts']; widths: readonly number[]; value: ReturnType<typeof prepareRows>;
   } | undefined;
-  function rowsAt(options: LayoutOptions, widthPlan: TableWidthPlan | TableWidthRungPlan, size: Size, plot: Rect) {
+  function rowsAt(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
     const compact = options[COMPACT_RETRY] !== undefined;
     if (previousRows && previousRows.x === plot.x && previousRows.y === plot.y && previousRows.width === plot.w
       && previousRows.canvasWidth === size.width && previousRows.cellPadX === widthPlan.cellPadX
       && previousRows.compact === compact && previousRows.fonts === widthPlan.fonts
-      && cols.every((col, index) => previousRows!.widths[index] === widthAt(widthPlan, col.id))) return previousRows.value;
+      && widthPlan.widths.every((width, index) => previousRows!.widths[index] === width)) return previousRows.value;
     const value = prepareRows(options, widthPlan, size, plot);
     previousRows = { x: plot.x, y: plot.y, width: plot.w, canvasWidth: size.width,
       cellPadX: widthPlan.cellPadX, compact, fonts: widthPlan.fonts,
-      widths: cols.map(col => widthAt(widthPlan, col.id)), value };
+      widths: widthPlan.widths, value };
     return value;
   }
   const frameLegend = keyEntries.length + arrowEntries.length > 0 ? {
@@ -1109,7 +1071,7 @@ function prepareTableCandidate(
       }, widthPlan.cellPadX);
     }
     // Sizing can round a floor a few ULPs down. A rung the ladder can select needs its complete plan.
-    widthPlan = widthsAt(plot.w, options, size) as TableWidthPlan | TableWidthRungPlan;
+    widthPlan = widthsAt(plot.w, options, size) as TableWidthRungPlan;
   }
   cellPadX = widthPlan.cellPadX;
   if (initialCellPadX !== cellPadX) {
@@ -1123,7 +1085,6 @@ function prepareTableCandidate(
   const gridX = Math.round(plot.x);
   const gridY = Math.round(plot.y);
   const { sizingMinimums, totalW, minimumW, fonts, columnHeaderText, cellFont, indentStep, rowIndent, operatorSlot, childCount } = widthPlan;
-  const sumOf = (map: Map<Id, number> | readonly number[]): number => [...map.values()].reduce((a, b) => a + b, spacerTotal);
   pushAll(warnings, widthPlan.warnings);
   function sizingProbe(sizing: ReturnType<typeof tableSizing>, marks: TableMarks, pad = cellPadX): Geometry<TableMarks, TableDerived> {
     const probe: Geometry<TableMarks, TableDerived> = {
@@ -1142,7 +1103,7 @@ function prepareTableCandidate(
       && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.width !== false && size.width < size.width - plot.w + minimumW)) {
     return sizingProbe(tableSizing(size, plot, plot.y, totalW, minimumW), {
       table: { x: gridX, y: gridY, w: totalW, h: 0 },
-      columns: cols.map(col => ({ id: col.id, x: gridX, w: widthAt(widthPlan, col.id) })), rows: [],
+      columns: cols.map((col, i) => ({ id: col.id, x: gridX, w: widthPlan.widths[i]! })), rows: [],
       headerBand: { x: gridX, y: gridY, w: totalW, h: 0 },
     });
   }
@@ -1210,7 +1171,7 @@ function prepareTableCandidate(
   // Render rules wrapping out only when the measured width floors prove it
   // cannot fit. Measurement verifies the full frame, including fixed heights.
   let wrapFits = false;
-  if (widthPlan.wouldWrap.length > 0 && size.width - plot.w + sumOf(sizingMinimums) > size.width) {
+  if (widthPlan.wouldWrap.length > 0 && size.width - plot.w + sizingMinimums.reduce((a, b) => a + b, spacerTotal) > size.width) {
     if ((options as { [VERIFY_ADVICE]?: boolean })[VERIFY_ADVICE]) {
       const ids = new Set(widthPlan.wouldWrap.map(col => col.id));
       const wrapped = { ...authoredData, columns: authoredData.columns.map(col => ids.has(col.id) ? { ...col, wrap: true } : col) };
@@ -2446,8 +2407,8 @@ function prepareTableCandidate(
   };
 }
 
-function widthAt(plan: TableWidthPlan | TableWidthRungPlan, id: Id): number {
-  return 'columnIndex' in plan ? plan.widths[plan.columnIndex.get(id)!]! : plan.widths.get(id)!;
+function widthAt(plan: TableWidthRungPlan, id: Id): number {
+  return plan.widths[plan.columnIndex.get(id)!]!;
 }
 
 function tableSizing(size: Size, plot: Rect, bottom: number, totalW: number, minimumW: number) {

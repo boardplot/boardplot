@@ -97,30 +97,13 @@ function columnHeadings(col: ResolvedColumn, theme: Theme) {
 export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView, probe: TableWidthProbe | undefined): TableWidthPlan | TableWidthMiss;
 export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options?: WidthOptions, view?: TableWidthView): TableWidthPlan;
 export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions = {}, view: TableWidthView = {}, probe?: TableWidthProbe): TableWidthPlan | TableWidthMiss {
-  if (options.columnHeads !== false) return tableWidthsWithHeads(table, theme, measure, options, view, probe);
-  // No head draws, so no head pays for a track: only the cells size the columns.
-  const { columnHeads: _heads, ...withHeads } = options;
-  const bare = (columns: readonly ResolvedColumn[]) => columns.map((col): ResolvedColumn => {
-    const { subLabel: _sub, unitLabel: _unit, partial: _partial, scenario: _scenario, ...rest } = col;
-    return { ...rest, label: '' };
-  });
-  return tableWidthsWithHeads({ ...table, columns: bare(table.columns), columnGroups: table.columnGroups.map((group) => ({ ...group, heading: false as const })) }, theme, measure, withHeads, {
-    ...view,
-    ...(view.columns === undefined ? {} : { columns: bare(view.columns) }),
-    ...(view.allColumns === undefined ? {} : { allColumns: bare(view.allColumns) }),
-    ...(view.defaultColumns === undefined ? {} : { defaultColumns: bare(view.defaultColumns) }),
-  }, probe);
-}
-
-function tableWidthsWithHeads(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView, probe: TableWidthProbe | undefined): TableWidthPlan | TableWidthMiss;
-function tableWidthsWithHeads(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView): TableWidthPlan;
-function tableWidthsWithHeads(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView, probe?: TableWidthProbe): TableWidthPlan | TableWidthMiss {
   const { defaultColumns, ...own } = view;
   const shown = own.columns ?? visibleColumns(table);
   if (own.scroll && defaultColumns !== undefined
     && (defaultColumns.length !== shown.length || defaultColumns.some((col, index) => col.id !== shown[index]!.id))) {
-    const base = tableWidthsWithHeads(table, theme, measure, options, { ...own, columns: defaultColumns });
-    const track = base.tracks.find((entry) => entry.id === defaultColumns.find((col) => col.kind === 'rowLabel')?.id)?.width;
+    const base = tableWidths(table, theme, measure, options, { ...own, columns: defaultColumns });
+    const labelId = defaultColumns.find((col) => col.kind === 'rowLabel')?.id;
+    const track = base.tracks.find((entry) => entry.id === labelId)?.width;
     // The width the labels and their folded-row hints need, not the room a wide frame handed the label: only that keeps rows from wrapping.
     if (track !== undefined && base.labelNeed !== undefined) own.labelKeep = Math.min(track, Math.max(base.labelNeed, base.labelBeforeFill ?? 0));
   }
@@ -847,6 +830,15 @@ export function materializeTableWidthPlan(plan: TableWidthRungPlan) {
 
 /** Rungs share measured tracks across widths. Only the chosen tracks need the public column maps. */
 export function prepareTableWidthFit(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView) {
+  // With no headings, measure the body once and reuse it across frame and height retries.
+  if (options.columnHeads === false) {
+    const bare = (columns: readonly ResolvedColumn[]) => columns.map((col): ResolvedColumn => {
+      const { subLabel: _sub, unitLabel: _unit, partial: _partial, scenario: _scenario, ...rest } = col;
+      return { ...rest, label: '' };
+    });
+    table = { ...table, columns: bare(table.columns), columnGroups: table.columnGroups.map(group => ({ ...group, heading: false })) };
+    view = { ...view, columns: view.columns && bare(view.columns), allColumns: view.allColumns && bare(view.allColumns) };
+  }
   const normal = prepareTableWidthRung(table, theme, measure, options, view);
   const count = normal.measured.cols.length;
   const densePad = count >= 25 ? 3 : count >= DENSE_COLUMNS ? 5 : normal.measured.cellPadX;
