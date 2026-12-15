@@ -120,7 +120,20 @@ Boardplot is at 0.x: defaults and output can change between minor versions, and 
 
 ## AI agents
 
-For Claude Code and Codex, install the plugin. It adds the MCP server and a chart skill. This repository is its marketplace:
+Boardplot runs on your computer, so it works only where Claude or another agent runs on your computer too. It has its own plugin marketplace, this repository. A plugin search in Claude finds Boardplot only after you add that marketplace.
+
+| Where | Works | How |
+|---|---|---|
+| Claude Code and Codex | Yes | Install the plugin with the commands below |
+| The Claude desktop app, in a conversation that runs on your computer (a Cowork session) | Yes | Download `boardplot-cowork.zip` from the [latest release](https://github.com/boardplot/boardplot/releases/latest). On the app's Plugins page, choose **Add > Upload plugin**, then start a new conversation. [Anthropic's plugin guide](https://claude.com/docs/plugins/overview) has the current steps |
+| Any other MCP client that starts local stdio servers | Yes | Add the stdio server `boardplot-mcp`, as described below |
+| Claude in a browser or on a phone | Only through Claude Code Remote Control | Claude starts no local MCP server there. A plugin added there gives Claude the chart skill and no chart tools. With Remote Control, the tools run in Claude Code on your computer |
+
+Anthropic is merging chat and Cowork in the Claude apps into one place. What counts is where the conversation runs: the chart tools need a conversation that runs on your computer.
+
+The chart tools need Node.js 22.12 or newer on that computer.
+
+For Claude Code and Codex, install the plugin. It adds the MCP server and a chart skill:
 
 ```sh
 claude plugin marketplace add boardplot/boardplot
@@ -131,6 +144,8 @@ claude plugin install boardplot@boardplot
 codex plugin marketplace add boardplot/boardplot
 codex plugin add boardplot@boardplot
 ```
+
+In a running Claude Code session, the same two steps are slash commands: `/plugin marketplace add boardplot/boardplot`, then `/plugin install boardplot@boardplot`. Start a new session after the install.
 
 The plugin installs the npm package at its own version into a Boardplot cache folder, so PNG works without a browser. For a machine without npm registry access, each release also has an offline ZIP with the runtime bundled; that route needs Chrome or Chromium for PNG. See [the plugin README](https://github.com/boardplot/boardplot/blob/main/release/plugin/boardplot-marketplace/plugins/boardplot/README.md).
 
