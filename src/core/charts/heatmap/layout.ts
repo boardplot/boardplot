@@ -185,7 +185,8 @@ const TURNED = Symbol('heatmapTurned');
  * schema nor the React props take it.
  */
 export type HeatmapLayoutOptions = HeatmapOptions & {
-  heatKey?: { chartType: KeyRequiredType; items: { id: Id; label: string; paint: Paint; stroke?: Paint }[] };
+  /** A number as a label is a cell value: the key prints it as its cell does. */
+  heatKey?: { chartType: KeyRequiredType; items: { id: Id; label: string | number; paint: Paint; stroke?: Paint }[] };
   /** The end of a row's label that is never cut, by row id: the cohort size (rowLabelBand). */
   rowSuffix?: Record<Id, string>;
   [TURNED]?: true;
@@ -576,7 +577,7 @@ export function layoutHeatmap(
   const anyLowBase = rows.some((r) => r.cells.some((c) => c.v !== null && lowBase(c)));
   const lowBaseKey = lowBaseKeyLabel(options.minBase ?? 0, options.locale?.language);
   const scaleItems = glyph !== 'harvey' && !bubble && allValues.length > 0 && panelTypeClass(options) === undefined
-    ? options.heatKey?.items ?? [...(continuousKey ? [] : colourScaleKey()), ...(missingCells
+    ? options.heatKey?.items.map((item) => ({ ...item, label: typeof item.label === 'number' ? displayFor(item.label, pctMatrix, null) : item.label })) ?? [...(continuousKey ? [] : colourScaleKey()), ...(missingCells
       ? [...(plainNoData ? [noDataKey('scale:none', chartString(options, 'noData'))] : []), ...statesPresent.map((state) => noDataKey(`scale:${state}`, stateNames[state], NAMED_STATE_PATTERN[state]))]
       : []), ...(anyLowBase ? [{ id: 'scale:lowBase', label: lowBaseKey, paint: { token: 'neutralMark' } as Paint, pattern: 'hatch45' as const, hatchGround: { token: 'background' } as Paint }] : [])]
     : undefined;

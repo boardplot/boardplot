@@ -209,7 +209,7 @@ function validateColorFields(
   c.casePair?.forEach((color, i) => {
     if (!parseColor(color)) push('unparseable-color', 'error', `color.casePair[${i}] = '${color}' is not parseable. ${COLOR_FIX}`);
   });
-  for (const k of ['focus', 'spark', 'neutralMark', 'goodFill', 'badFill', 'warnFill', 'inkMeta', 'rest', 'othersMark', 'markInk', 'heatTop', 'heatTopInk', 'onFillInk', 'onFillLightInk', 'rule', 'reference'] as const) {
+  for (const k of ['focus', 'spark', 'neutralMark', 'goodFill', 'badFill', 'warnFill', 'inkMeta', 'rest', 'othersMark', 'markInk', 'heatTop', 'heatTopInk', 'cohortLow', 'cohortMid', 'cohortHigh', 'onFillInk', 'onFillLightInk', 'rule', 'reference'] as const) {
     const value = c[k];
     if (value !== undefined && !parseColor(value)) {
       push('unparseable-color', 'error', `color.${k} = '${value}' is not a parseable color. ${COLOR_FIX}`);

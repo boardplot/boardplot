@@ -60,6 +60,15 @@ export interface Theme {
     heatTop?: string;
     heatTopInk?: string;
     /**
+     * The three colours of the cohort chart's default scale: the lowest
+     * shown rate, the median and the highest. A rate between two of them
+     * takes their linear mix. Absent means `badFill`, `warnFill` and
+     * `goodFill`: the cells carry the cohort tokens either way.
+     */
+    cohortLow?: string;
+    cohortMid?: string;
+    cohortHigh?: string;
+    /**
      * The fallback text inks on a fill where neither `ink` nor `inkInverse`
      * reaches 4.5:1: the dark one and the light one. Absent means
      * '#050505' and '#FFFFFF'. The pair needs 20.25:1 between its two inks

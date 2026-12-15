@@ -1027,6 +1027,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | retention-stepped-content | cohort.stepped | example | Measured cohort columns and a separated weighted average |
 | retention-previous-period | cohort.stepped | example | Period-to-period retention with absolute stepped fills and no total row |
 | logo-retention-method-note | cohort.heatmap | example | Logo retention with the retention formula and the anchor column explained |
+| logo-retention-sequential | cohort.heatmap | example | Logo retention in tints of one colour on a fixed 0% to 100% scale |
 | crowded-average-bases | cohort.stepped | torture | Hidden average bases name their periods |
 | emphasis-disabled | cohort.pure | example | Pure cohort without threshold emphasis |
 | fractional-step-key | cohort.stepped | torture | Cohort classes keep fractional open upper bounds |
