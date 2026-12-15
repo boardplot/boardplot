@@ -3,7 +3,7 @@ import { EMPTY_DATA } from '../../emptyData';
 import { NormalizeError } from '../../normalize/shared';
 import { bandFor } from '../../bandSelect';
 import { formatAutomaticPercent, formatPercentagePoints } from '../../format';
-import { ENGINE_NOTES, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP } from '../table/tracks';
+import { ENGINE_NOTES, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP } from '../table/tracks';
 import type { ResolveResult } from '../table/resolve';
 import { defaultNotePlacement, disclosureNote, disclosuresShown, engineNote, shownNoteKinds } from '../../notes';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
@@ -1272,7 +1272,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     options:{...tableDefaults(form,pinned),...tableOptions,
       ...(notes.length ? {[ENGINE_NOTES]:notes} : {}),
       ...(labelWidth!==undefined && !form.card ? {[SOFT_LABEL_CAP]:true} : {}),
-      ...{[LABEL_WRAP_FLOOR]:true},
+      ...{[LABEL_WRAP_FLOOR]:true,[STRONG_PARENTS]:true},
       // The object form of stickyLabels without `columns` keeps the compiled default: label, Range, vs prior (and vs plan).
       ...(typeof tableOptions.stickyLabels==='object' && tableOptions.stickyLabels.columns===undefined ? {stickyLabels:{...tableOptions.stickyLabels,columns:pinned}} : {}),
       ...(data.effectLabel ? {inlineVisibility:{effect:false,...tableOptions.inlineVisibility}} : {}),

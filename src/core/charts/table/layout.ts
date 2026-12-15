@@ -49,13 +49,14 @@ import type { Geometry, SceneNode, LintWarning, Paint, PaintWarningRule } from '
 import type { ColumnKind, ResolvedCell, ResolvedColumn, ResolvedRow, RowRole, TableData, TableDerived, TableOptions } from '../../types/table';
 import { arrowKey, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
 import { tableCellKey, tableCellNodeId } from './cellKey';
-import { isCohortDensity, levelLadder, lineBoxAt } from './ladder';
+import { isCohortDensity, levelLadder, lineBoxAt, strongRow, strongRows } from './ladder';
 import { presetLanguage } from './presets';
 import {
   CHIP_PAD_X, HINT_GAP, MARK_SIZE, kindFont, strongColumnFont,
   HEADING_CUT_MIN as CUT_MIN, SECTION_CHIP_GAP as BADGE_GAP,
   ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, cellPadX as trackCellPadX, figureFont, inlineFont as ladderInlineFont, changeLineFont,
   rowFont as ladderRowFont,
+  STRONG_PARENTS,
 } from './tracks';
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { qualifierFont, tableInk, tableRuleInk } from './statement';
@@ -111,9 +112,6 @@ function cellRole(kind: ColumnKind, text: string): { role?: 'category' } {
 const TABLE_PAD_MAX = 16;
 /** The air kept between the stretched rows and the footer. */
 const STANDOFF_BELOW = 12;
-/** A body row that holds no rows of its own: the rows that take spare canvas height. */
-const isLeafRow = (row: ResolvedRow): boolean => row.role !== 'total' && row.role !== 'section' && !row.hasChildren;
-
 /** The cell air each candidate layout drew, for the need it answers. */
 const cellPads = new WeakMap<Geometry<TableMarks, TableDerived>, number>();
 const cellPadOf = (geometry: Geometry<TableMarks, TableDerived>): number => cellPads.get(geometry)!;
@@ -574,6 +572,7 @@ function prepareTableCandidate(
     if (ladder.rowHeight !== undefined) ladder.rowHeight = ladder.lineBox(ladder.label) + 2;
   }
   const { lineBox, pad: levelPad } = ladder;
+  const strong = strongRows(theme, table.rows, options[STRONG_PARENTS]);
   const widthViewBase = {
     columns: cols, rows, widthRows, fullRows, spacerTotal,
     headLines: options[HEAD_LINES], subLines: options[SUB_LINES], headGlue: options[HEAD_LOOSE] !== true,
@@ -628,7 +627,7 @@ function prepareTableCandidate(
       const space = theme.table?.section?.spaceBefore ?? lineBox(ladder.label);
       return sectionNatural() + Math.round(row.id === rows[0]?.id ? Math.min(space, lineBox(ladder.label) / 4) : space);
     }
-    const pad = levelPad(row.step, row.hasChildren);
+    const pad = levelPad(row.step, strongRow(strong, row));
     // A matrix density is a fixed pitch: the row takes it whatever its
     // level, and the 1 px rule under it is the grid's own gap.
     // Heat-only: the 14 px cell of the board, or the line box the resolved
@@ -1197,6 +1196,8 @@ function prepareTableCandidate(
   // The sizing above keeps the natural height, so the table still reports the least it needs.
   let tableH = naturalTableH;
   if (options.heightFill !== 'none' && fixedHeightCanvas(options) && ladder.rowHeight === undefined && figures) {
+    // The rows under the group heads take it: every body row that draws no extra air of its own.
+    const isLeafRow = (row: ResolvedRow): boolean => row.role === 'data' && !strongRow(strong, row);
     const leaves = rows.filter(isLeafRow);
     const room = Math.min(...leaves.map((row) => 2 * (TABLE_PAD_MAX - levelPad(row.step, false))));
     const extra = spareShare(plot.y + plot.h - y - 4 - STANDOFF_BELOW, leaves.length, room, true);

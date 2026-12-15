@@ -8,7 +8,7 @@ import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import type { ResolvedTable, ResolvedColumn, ResolvedRow, ResolvedCell, TableOptions } from '../../types/table';
-import { isCohortDensity, levelLadder } from './ladder';
+import { boldRow, isCohortDensity, levelLadder, rowFace, strongRows } from './ladder';
 import { textScaleOf, tableHeadFloorPx } from '../../typeFloors';
 import { targetFloorsPx, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { footerType } from '../../footer';
@@ -20,7 +20,7 @@ import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, heatCo
 import { operatorWidth, qualifierFont } from './statement';
 import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap } from './groupHeading';
 import {
-  DENSE_COLUMNS, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
+  DENSE_COLUMNS, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
   changeLineFont, encodingReserve, intrinsicColumnWidth, authoredTrackWidth, authoredWidthWarnings,
   browserSlack, wrapFloorWidth, sectionChipFloor, collapsedHintWidth, headsFit, frameFillAmounts, primeValueBodyWidths,
@@ -71,7 +71,7 @@ export interface TableWidthView {
   scrollBox?: { width: number; inset: number };
 }
 
-export type WidthOptions = TableOptions & { [LABEL_WRAP_FLOOR]?: boolean; [SOFT_LABEL_CAP]?: boolean };
+export type WidthOptions = TableOptions & { [LABEL_WRAP_FLOOR]?: boolean; [STRONG_PARENTS]?: boolean; [SOFT_LABEL_CAP]?: boolean };
 
 /** Only a discarded regular rung may stop before its tracks and warnings are complete. */
 export interface TableWidthProbe { canvasWidth: number; footerInset: number }
@@ -378,12 +378,13 @@ function measurementTheme(theme: Theme) {
   const table = theme.table;
   return [theme.type, table?.head && [table.head.size, table.head.weight, table.head.tracking, table.head.case, table.head.subLabel?.size],
     table?.section && [table.section.size, table.section.weight, table.section.tracking, table.section.case],
-    table?.fixedType, table?.rows !== undefined, table?.rows?.weights, table?.inline, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
+    table?.fixedType, rowFace(theme) !== undefined, table?.rows?.weights, table?.inline, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
 }
 
 function prepareWidthTypography(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions,
   cols: readonly ResolvedColumn[], rows: readonly ResolvedRow[], widthRows: readonly ResolvedRow[]) {
   const ladder = levelLadder(theme, options.density ?? 'regular', options.target, textScaleOf(options));
+  const strong = strongRows(theme, table.rows, options[STRONG_PARENTS]);
   const regularFonts = tableFonts(theme, ladder);
   const rowById = new Map([...widthRows, ...rows].map(row => [row.id, row]));
   const colById = new Map(cols.map(col => [col.id, col]));
@@ -399,7 +400,7 @@ function prepareWidthTypography(table: ResolvedTable, theme: Theme, measure: Tex
     const totalFace = kind === undefined || (kind !== 'subtotal' && kind !== 'result' && kind !== 'driver' &&
       ((kind !== 'member' && kind !== 'measure') || theme.table?.weights?.figures?.[kind] === undefined));
     if (cell.role === 'total' && cell.kind !== 'rowLabel' && totalFace) return regularFonts.totalValue;
-    const font = kindFont(ladderRowFont(theme, ladder, regularFonts, cell.role, cellStep(cell), row?.hasChildren === true, hasChanges.has(cell.rowId)), kind, cell.kind === 'rowLabel', theme);
+    const font = kindFont(ladderRowFont(theme, ladder, regularFonts, cell.role, cellStep(cell), row !== undefined && boldRow(strong, row), hasChanges.has(cell.rowId)), kind, cell.kind === 'rowLabel', theme);
     return cell.state === 'value' ? strongColumnFont(font, colById.get(cell.colId), cell, kind, theme) : font;
   }
   // Table measurers read font fields. On one row they vary only by label and strong-column treatment.

@@ -2184,6 +2184,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
       ...(row.parentId === null ? {} : { parentId: row.parentId }),
       hasChildren,
       ...(hasChildren ? { defaultExpanded: expansion.get(row.id)! } : {}),
+      ...(generatedOthers.has(row.id) ? { others: true as const } : {}),
       level: row.level,
       step: ladderStep(row, flatById, levelOffset),
       ...(indentStep === undefined ? {} : { indentStep }),
