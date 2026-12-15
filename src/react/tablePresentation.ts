@@ -18,7 +18,7 @@ import {
 import { tableInk } from '../core/charts/table/statement';
 import { checkedFontFamily, checkedMotionEasing } from '../core/themeRules';
 import { interactionTokens } from '../core/a11y/theme';
-import { INLINE_LINE_RATIO, LINE_BOX_EPSILON, LINE_RATIO, levelLadder } from '../core/charts/table/ladder';
+import { INLINE_LINE_RATIO, LINE_BOX_EPSILON, LINE_RATIO, levelLadder, rowFace } from '../core/charts/table/ladder';
 import { chipPaints, onTableGround, tableGround, toneTextPaint } from '../core/charts/table/chips';
 import { CHANGE_LINE_MIN_PX, CHANGE_LINE_SIZE_STEP_PX, changeLineFont, ENGINE_NOTES, INLINE_LABEL_INDENT, SORT_BUTTON_MIN, tableFonts } from '../core/charts/table/tracks';
 import { resolveCanvasOptions, resolveSize, resolveSubtitle } from '../core/normalize/shared';
@@ -71,6 +71,8 @@ interface TableStyleFeatures {
   sticky?: boolean;
   /** Options whose rules a table without them does not carry. */
   extras?: TableGridExtras;
+  /** The rows marked `data-bp-strong-row` draw bold and with the air of a group head. Absent: the rows with children do. */
+  strongLevel?: boolean;
 }
 
 /** The table options that add their own rules to the stylesheet. Absent, the stylesheet is the one every other table draws with. */
@@ -239,8 +241,8 @@ export const insetTint = (color: string) => ({
 const insetTintCss = (color: string): string => Object.entries(insetTint(color))
   .map(([key, value]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${value}`).join(';');
 
-export function tableStylesheet(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, cohort = false, sticky = false, textScale = 1, palette?: string, manyLabelLines = false, extras?: TableGridExtras): string {
-  return renderTableStyle(theme, { inCellBar: true, rowHighlight: true, anchorWash: true, statement, cohort, sticky, manyLabelLines, extras }, target, textScale, palette);
+export function tableStylesheet(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, cohort = false, sticky = false, textScale = 1, palette?: string, manyLabelLines = false, extras?: TableGridExtras, strongLevel = false): string {
+  return renderTableStyle(theme, { inCellBar: true, rowHighlight: true, anchorWash: true, statement, cohort, sticky, manyLabelLines, extras, strongLevel }, target, textScale, palette);
 }
 
 /**
@@ -351,6 +353,11 @@ function renderTableStyle(
   const changeFace = changeLineFont(theme, ladder, 0, true);
   // `table.weights.blockFigure: 'row'`: a strong column's figures keep the weight of their row.
   const rowWeightBlock = theme.table?.weights?.blockFigure === 'row';
+  // The rows with the air of a group head, and of those the bold ones: a driver keeps the label weight.
+  const strongRow = features.strongLevel ? '[data-bp-strong-row]' : '[data-has-children]';
+  const boldRow = features.strongLevel ? `${strongRow}:not(:where([data-bp-kind="driver"]))` : strongRow;
+  // A cell of the bold level whose state is not a value (open, missing) keeps the label weight, as the SVG draws it.
+  const boldCell = features.strongLevel ? ':where(:not([data-state]),[data-state="value"])' : '*';
   const headRatio = theme.table?.head?.lineHeight ?? LINE_RATIO;
   const sectionSpace = theme.table?.section?.spaceBefore ?? ladder.lineBox(ladder.label);
   const declarations = [
@@ -465,14 +472,14 @@ ${theme.table?.ofWhich === 'ink' ? '' : '.bp-table-grid [role="row"][data-relati
 .bp-table-grid [role="row"][data-role="section"]>*{justify-content:flex-end;padding-block:var(--bp-pad-leaf);font-weight:${tableEmphasis(theme)};text-transform:uppercase;letter-spacing:.14em;color:var(--bp-ink)}
 .bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="section"]>*{padding-top:calc(var(--bp-pad-leaf) + var(--bp-section-space))}.bp-table-grid :is([data-bp-rowgroup="body"],[data-bp-row-page="0"])>.bp-rowwrap:first-child>[role="row"][data-role="section"]>*,.bp-table-grid [data-bp-rowgroup="body"]>.bp-section-scope:first-child>.bp-rowwrap:first-child>[role="row"][data-role="section"]>*{padding-top:calc(var(--bp-pad-leaf) + var(--bp-section-lead))}
 .bp-table-grid [role="row"][data-bp-step="1"]{--bp-row-size:calc(var(--bp-level-1-size) + var(--bp-size-step))}.bp-table-grid [role="row"][data-bp-step="2"]{--bp-row-size:calc(var(--bp-level-2-size) + var(--bp-size-step))}.bp-table-grid [role="row"][data-bp-step="3"]{--bp-row-size:calc(var(--bp-level-3-size) + var(--bp-size-step))}.bp-table-grid [role="row"][data-role="section"]{--bp-row-size:calc(var(--bp-label-size) + var(--bp-size-step) - 1px)}
-.bp-table-grid [role="row"][data-bp-step="1"]:not([data-has-children]),.bp-table-grid [role="row"][data-bp-step="2"]{--bp-row-pad:var(--bp-pad-leaf)}.bp-table-grid [role="row"][data-bp-step="3"]{--bp-row-pad:var(--bp-pad-deep)}
-.bp-table-grid [role="row"][data-role="data"][data-bp-step]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [role="row"][data-role="data"][data-bp-step][data-has-children]>*{font-weight:${tableEmphasis(theme)}}
+.bp-table-grid [role="row"][data-bp-step="1"]:not(${strongRow}),.bp-table-grid [role="row"][data-bp-step="2"]{--bp-row-pad:var(--bp-pad-leaf)}.bp-table-grid [role="row"][data-bp-step="3"]{--bp-row-pad:var(--bp-pad-deep)}
+.bp-table-grid [role="row"][data-role="data"][data-bp-step]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [role="row"][data-role="data"][data-bp-step]${boldRow}>${boldCell}{font-weight:${tableEmphasis(theme)}}
 .bp-table-grid [role="row"][data-bp-step="3"][data-role="data"] [role="rowheader"]{color:var(--bp-ink)}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind][data-has-children]>*{font-weight:${tableEmphasis(theme)}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]${boldRow}>${boldCell}{font-weight:${tableEmphasis(theme)}}
 ${rowWeightBlock ? '' : `.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>[data-emphasis="strong"]{font-weight:${theme.table?.weights?.block ?? tableEmphasis(theme)}}`}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>[data-emphasis="strong"].bp-muted{font-weight:${theme.type.label.weight}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"][data-has-children]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? tableEmphasis(theme)))}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"][data-has-children]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? tableEmphasis(theme)))}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"]>[role="rowheader"],.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"]>[role="rowheader"]{font-weight:${theme.type.label.weight};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"][data-has-children]>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"][data-has-children]>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"]${boldRow}>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? tableEmphasis(theme)))}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"]${boldRow}>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? tableEmphasis(theme)))}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"]>[role="rowheader"],.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"]>[role="rowheader"]{font-weight:${theme.type.label.weight};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"]${boldRow}>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"]${boldRow}>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}
 .bp-table-grid [role="row"][data-role="total"].bp-total{--bp-row-size:calc(var(--bp-label-size) + var(--bp-size-step));--bp-row-pad:var(--bp-pad-total)}.bp-table-grid [role="row"][data-role="total"].bp-total>*{font-weight:${tableEmphasis(theme)};border-top:var(--bp-stroke-rule) solid var(--bp-rule);border-bottom:var(--bp-stroke-rule) solid var(--bp-rule)}
 .bp-table-grid [data-bp-band]{background:var(--bp-emphasis)}.bp-table-grid [role="row"][data-bp-ground="emphasis"]>[data-bp-band]{background:var(--bp-column-band-strong)}.bp-table-grid [data-bp-group-start]{border-inline-start:var(--bp-stroke-row) solid var(--bp-rule-row)}.bp-table-grid [data-bp-group-end]{border-inline-end:var(--bp-stroke-row) solid var(--bp-rule-row)}
 .bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-toggle,.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-mark{box-sizing:border-box;width:${theme.table?.toggle?.size ?? 11}px;height:${theme.table?.toggle?.size ?? 11}px;inset-inline-start:-${theme.table?.toggle?.gap ?? 17}px;top:round(down,calc((var(--bp-row-line) - ${theme.table?.toggle?.size ?? 11}px)/2),1px);transform:none;border:var(--bp-stroke-hair) solid var(--bp-toggle);color:var(--bp-ink);background:linear-gradient(currentColor,currentColor) center/5px 1px no-repeat,var(--bp-background)}.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-toggle[aria-expanded="false"],.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-mark[data-bp-outline-mark="closed"]{background:linear-gradient(currentColor,currentColor) center/5px 1px no-repeat,linear-gradient(currentColor,currentColor) center/1px 5px no-repeat,var(--bp-background)}.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-toggle svg,.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-mark svg{display:none}
@@ -638,11 +645,12 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
     rules.push(`.bp-table-grid[data-bp-operators] .bp-columns>*:first-child{padding-inline-start:calc(var(--bp-cell-pad-x) + ${operatorSize}px)}.bp-table-grid[data-bp-operators][data-bp-tree] .bp-columns>*:first-child{padding-inline-start:calc(var(--bp-cell-pad-x) + var(--bp-indent-base,24px) + ${operatorSize}px)}`);
     rules.push(`.bp-table-grid .bp-operator{display:none}.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-value,.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-label-line>.bp-value{position:relative;padding-inline-start:${operatorSize}px;box-sizing:border-box}.bp-table-grid[data-bp-operators] .bp-operator{display:block;position:absolute;inset-inline-start:0;width:${operatorSize}px;color:${table?.inks?.operator === undefined ? 'var(--bp-ink-2)' : paint(table.inks.operator)}}`);
   }
-  if (table?.rows !== undefined) {
+  const face = rowFace(theme);
+  if (face !== undefined) {
     // One face for every rung (`table.rows`): the line box takes the theme's
     // ratio, a micro-pixel off before rounding up as the ladder does. A
     // section heading stands 14 px clear of the rows above it, 2 px at the top.
-    const ratio = table.rows.lineHeight;
+    const ratio = face.lineHeight;
     if (ratio !== undefined) {
       rules.push(`.bp-table{--bp-line-ratio:${cssValue(String(ratio))}}`,
         `.bp-table-grid [role="row"]{--bp-row-line:round(up,calc(var(--bp-row-size)*${cssValue(String(ratio))} - ${LINE_BOX_EPSILON}px),1px)}`);
@@ -774,7 +782,7 @@ function faceRules(theme: Theme): string[] {
     rules.push('.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>[data-bp-label-head="last"]{justify-content:flex-end}');
   }
   const weights = table?.rows?.weights;
-  if (weights?.length) {
+  if (Array.isArray(weights) && weights.length > 0) {
     // One weight per rung on the label and the figures; the last entry holds for every deeper rung.
     const dataRow = `${GRID_OVER} [data-bp-rowgroup="body"] [role="row"][data-role="data"]:not([data-bp-kind="subtotal"],[data-bp-kind="result"])`;
     rules.push(`${dataRow}[data-bp-step]>*{font-weight:${cssValue(String(weights[weights.length - 1]))}}`);

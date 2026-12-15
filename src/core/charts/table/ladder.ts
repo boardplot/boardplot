@@ -9,6 +9,7 @@ import { readerFloorPx, tableHeadFloorPx } from '../../typeFloors';
 import { DEFAULT_TARGET, scaleTextPx, targetFloorsPx } from '../../target';
 import type { RenderTarget } from '../../types/options';
 import { tableEmphasis, microType } from '../../theme';
+import type { ResolvedRow } from '../../types/table';
 import type { Theme } from '../../types/theme';
 
 export type TableDensity = 'compact' | 'regular' | 'relaxed' | 'cohort' | 'cohort-small';
@@ -28,6 +29,42 @@ export function isCohortDensity(density: TableDensity): density is 'cohort' | 'c
   return density === 'cohort' || density === 'cohort-small';
 }
 
+/** Which rows draw strong, so bold and with the air of a group head: every row of one rung, the rows with children, or none. */
+export type StrongRows = number | 'parents' | undefined;
+
+/**
+ * A table with row levels draws its highest data rung strong, whether a row there has children or not. A data row
+ * with children makes levels. A section heading, a total and the Others row of `topN` do not, so a flat list under
+ * one of them stays regular. A theme that sets `table.rows.weights`, and a dimswitch (`parents`), go by each
+ * row's children instead.
+ */
+export function strongRows(theme: Theme, rows: readonly ResolvedRow[], parents = false): StrongRows {
+  if (parents || theme.table?.rows?.weights !== undefined) return 'parents';
+  let top = Infinity, levels = false;
+  for (const row of rows) {
+    if (row.role !== 'data' || row.inline === true) continue;
+    top = Math.min(top, row.step);
+    levels ||= row.hasChildren && row.others !== true;
+  }
+  return levels ? top : undefined;
+}
+
+/** Whether a row takes the air of a group head. A total, a subtotal and a result are no level rows: theirs goes by their children. */
+export function strongRow(strong: StrongRows, row: ResolvedRow): boolean {
+  return strong === 'parents' || row.role !== 'data' || row.kind === 'subtotal' || row.kind === 'result' ? row.hasChildren : row.step === strong;
+}
+
+/** Whether a row draws bold: a strong row, but a driver stays regular at every level. */
+export function boldRow(strong: StrongRows, row: ResolvedRow): boolean {
+  return strongRow(strong, row) && (strong === 'parents' || row.kind !== 'driver');
+}
+
+/** The theme's `table.rows` where it puts every rung on one face. `weights: 'parents'` alone names a weight rule, not a face. */
+export function rowFace(theme: Theme): NonNullable<Theme['table']>['rows'] {
+  const rows = theme.table?.rows;
+  return rows?.weights === 'parents' && rows.lineHeight === undefined && rows.pad === undefined ? undefined : rows;
+}
+
 /**
  * Every function here takes a RUNG, not an authored depth: `ResolvedRow.step`,
  * which skips the section headings and carries `options.levelOffset`.
@@ -41,16 +78,16 @@ export interface LevelLadder {
   textScale: number;
   /** Type size of a row at this rung (rung 0 is the KPI line). */
   size: (level: number) => number;
-  /** Emphasis on a parent row; the label role weight on a leaf. */
-  weight: (level: number, hasChildren: boolean) => number;
+  /** The table emphasis on a bold row (`boldRow`), the label role weight on the others; a theme's weight list replaces both. */
+  weight: (level: number, bold: boolean) => number;
   /**
-   * Air above and below the line box. Extra air marks a group head only:
-   * the top rung takes 7 px, a rung-1 row with children takes 7
-   * (a group row, 30 px) and a rung-1 leaf 4 (the
-   * sub rows of a steering table). From rung 2 down children add nothing,
-   * so a Line with children measures 23 like its siblings and a Sub-line 21.
+   * Air above and below the line box. Extra air marks a group head only (`strongRow`):
+   * the top rung takes 7 px, a strong rung-1 row takes 7
+   * (a group row, 30 px) and any other rung-1 row 4 (the
+   * sub rows of a steering table). From rung 2 down a strong row adds nothing,
+   * so a Line measures 23 like its siblings and a Sub-line 21.
    */
-  pad: (level: number, hasChildren: boolean) => number;
+  pad: (level: number, strong: boolean) => number;
   /** Whole-pixel line box, so the grid and its rules stay crisp. */
   lineBox: (size: number) => number;
   /**
@@ -119,7 +156,7 @@ export function lineBoxAt(size: number, ratio: number): number {
 export function levelLadder(theme: Theme, density: TableDensity = 'regular', target: RenderTarget = DEFAULT_TARGET, textScale = 1): LevelLadder {
   const d = (px: number): number => scaleTextPx(px, textScale);
   const grid = isCohortDensity(density) ? COHORT_GRID[density] : undefined;
-  const table = theme.table;
+  const table = theme.table, face = rowFace(theme);
   // `table.fixedType`: a density changes air, never type. The
   // cohort grids keep their matrix step: it is the grid's own face.
   const sizeStep = d(grid ? grid.sizeStep : 0);
@@ -142,7 +179,7 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
   // and a head size the theme writes holds at every density.
   // Headers stay 2 px below the smallest body face, including matrix cells,
   // but never under the head floor.
-  const body = Math.max(labelFloor, grid || table?.rows ? label : label - d(1));
+  const body = Math.max(labelFloor, grid || face ? label : label - d(1));
   const headStep = table?.head?.size ?? Math.max(axisFloor, theme.type.axis.size + (grid ? 0 : sizeStep));
   const axis = Math.max(axisFloor, Math.min(headStep, body - d(2)));
   const headRatio = table?.head?.lineHeight ?? LINE_RATIO;
@@ -151,7 +188,8 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
   const micro = microType(theme).size;
   // `table.rows`: every rung on one face, the label's, with the theme's line
   // box and air; the ladder still steps weight and indent.
-  const rows = grid ? undefined : table?.rows;
+  const rows = grid ? undefined : face;
+  const weights = Array.isArray(table?.rows?.weights) ? table.rows.weights : undefined;
   const size = (level: number): number =>
     Math.max(labelFloor, grid || rows || level <= 0 ? label : label - d(1));
   const lineBox = (value: number): number => rows?.lineHeight === undefined ? Math.ceil(value * LINE_RATIO) : lineBoxAt(value, rows.lineHeight);
@@ -207,9 +245,9 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
     inlineGap,
     size,
     // `table.rows.weights`: one weight per rung, the last entry repeats.
-    weight: (level, hasChildren) => rows?.weights?.length ? rows.weights[Math.min(Math.max(0, level), rows.weights.length - 1)]!
-      : hasChildren ? tableEmphasis(theme) : theme.type.label.weight,
-    pad: (level, hasChildren) =>
-      Math.max(rows?.pad === undefined ? 1 : 0, air(rows?.pad ?? (level <= 0 || (level === 1 && hasChildren) ? 7 : level <= 2 ? 4 : 3))),
+    weight: (level, bold) => weights?.length ? weights[Math.min(Math.max(0, level), weights.length - 1)]!
+      : bold ? tableEmphasis(theme) : theme.type.label.weight,
+    pad: (level, strong) =>
+      Math.max(rows?.pad === undefined ? 1 : 0, air(rows?.pad ?? (level <= 0 || (level === 1 && strong) ? 7 : level <= 2 ? 4 : 3))),
   };
 }

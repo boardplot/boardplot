@@ -41,7 +41,8 @@ export type ShapeNode = { opt?: true; doc?: string } & (
   | { kind: 'enum'; values: readonly (string | number)[] }
   | { kind: 'object'; props: Readonly<Record<string, ShapeNode>> }
   | { kind: 'record'; value: ShapeNode }
-  | { kind: 'array'; item: ShapeNode; min: number; max?: number }
+  // `names`: the words the key takes in place of a list.
+  | { kind: 'array'; item: ShapeNode; min: number; max?: number; names?: readonly string[] }
   | { kind: 'tuple'; items: readonly ShapeNode[] }
 );
 
@@ -191,7 +192,7 @@ export const THEME_SHAPE: ShapeNode = object({
     inline: opt(object({ size: optNum(6, 32), lineHeight: optNum(1, 2), weight: optNum(100, 1000), gap: optNum(0, 16), labelIndent: optNum(0, 48) })),
     mark: optOneOf('bare', 'boxed'),
     dataGap: optOneOf('word', 'glyph'),
-    rows: opt(object({ lineHeight: tableFace.lineHeight, pad: optNum(0, 16), weights: opt({ kind: 'array', item: weight, min: 1, max: 8 }) })),
+    rows: opt(object({ lineHeight: tableFace.lineHeight, pad: optNum(0, 16), weights: opt({ kind: 'array', item: weight, min: 1, max: 8, names: ['parents'] }) })),
     weights: opt(object({
       emphasis: optWeight, subtotal: optWeight, result: optWeight, block: optWeight, blockFigure: optOneOf('emphasis', 'row'),
       figures: opt(object(each(['member', 'measure', 'subtotal', 'result'] as const, () => optWeight))),
@@ -261,7 +262,9 @@ function checkNode(node: ShapeNode, raw: unknown, path: string, issues: string[]
       return raw;
     case 'array':
     case 'tuple': {
-      if (!Array.isArray(raw)) return expected(node.kind);
+      const names = node.kind === 'array' ? node.names ?? [] : [];
+      if (names.includes(raw as string)) return raw;
+      if (!Array.isArray(raw)) return expected([node.kind, ...names.map((name) => JSON.stringify(name))].join(' or '));
       const min = node.kind === 'tuple' ? node.items.length : node.min;
       const max = node.kind === 'tuple' ? node.items.length : node.max;
       if (raw.length < min) return add(`Too small: expected array to have >=${min} items`);

@@ -343,7 +343,7 @@ export function emphasisLabelTheme<T extends Pick<Theme, 'type'>>(theme: T): T {
   return { ...theme, type: { ...theme.type, label: { ...theme.type.label, weight: emphasisWeight(theme) } } };
 }
 
-/** The weight of table totals, subtotals, results and parent rows: `table.weights.emphasis`, else the emphasis weight. */
+/** The weight of table totals, subtotals, results and strong data rows: `table.weights.emphasis`, else the emphasis weight. */
 export function tableEmphasis(theme: Pick<Theme, 'type' | 'table'>): number {
   return theme.table?.weights?.emphasis ?? emphasisWeight(theme);
 }

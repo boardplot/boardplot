@@ -774,10 +774,17 @@ export interface ThemeTable {
    */
   rows?: {
     lineHeight?: number; pad?: number;
-    /** Weight by rung, on the label and on every figure of the row: one entry per rung, the last one repeats. It replaces the parent and leaf weights of data rows. A subtotal and a result keep their own. */
-    weights?: number[];
+    /**
+     * Weight by rung, on the label and on every figure of the row: one entry per rung, the last one repeats. It
+     * replaces the default weights of data rows. A subtotal and a result keep their own. 'parents' draws a data row
+     * with children at `weights.emphasis` and with the air of a group row, and one without at the label weight,
+     * whatever its rung; on its own it changes no size or line height. Absent: in a table with a data row that has
+     * children, the highest level of data rows draws at `weights.emphasis` (a driver at the label weight) with the
+     * air of a group row, and every deeper row at the label weight.
+     */
+    weights?: number[] | 'parents';
   };
-  /** Weights by row kind. Member and measure rows default to regular weight on leaves and emphasis on parents. Subtotals and results default to emphasis. `emphasis` is that weight for totals, subtotals, results and parents (default the `type.emphasis` weight). */
+  /** Weights by row kind. Member and measure rows default to the weight of their row (`rows.weights`). Subtotals and results default to emphasis. `emphasis` is that weight for totals, subtotals, results and the top level of a table with row levels (default the `type.emphasis` weight). */
   weights?: { emphasis?: number; member?: number; measure?: number; subtotal?: number; result?: number; figures?: { member?: number; measure?: number; subtotal?: number; result?: number }; block?: number;
     /** Which weight the figures of a `strong` column take: 'emphasis' (default) the `block` weight, 'row' the weight of their row. */
     blockFigure?: 'emphasis' | 'row';

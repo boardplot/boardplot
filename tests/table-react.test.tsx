@@ -2390,3 +2390,31 @@ it('marks the end-pinned block column, the end air of each column and the faces 
   expect(css).toMatch(/\[data-bp-step="0"\][^{]*\{[^}]*font-weight:500/);
   expect(css).toContain('--bp-inline-size:10px');
 });
+
+// No golden draws the React grid: there, rows of one level would differ in weight or air beside an SVG that draws them alike.
+it('draws rows of one level at one weight and one air, and by their children under weights: parents and in a dimswitch', () => {
+  const weights = (rowId: string) => [...new Set([...gridElement().querySelectorAll<HTMLElement>(`[data-row-id="${rowId}"]>[data-col-id]`)]
+    .map((cell) => getComputedStyle(cell).fontWeight))].join();
+  const air = (rowId: string) => getComputedStyle(gridElement().querySelector(`[data-row-id="${rowId}"]`)!).getPropertyValue('--bp-row-pad');
+  const draw = (id: string, rowIds: string[], options: TableOptions = {}) => {
+    const { data, options: own } = getFixtures('table').find((entry) => entry.id === id)! as Fixture<TableData, TableOptions>;
+    act(() => root.render(<TableChart key={id} data={data} {...own} {...options} />));
+    return rowIds.map(weights);
+  };
+  const channels = ['retail', 'wholesale', 'retail-stores'];
+  expect(draw('mixed-top-level-rows', channels)).toEqual(['600', '600', '400']);
+  expect(draw('row-weights-parents', channels)).toEqual(['600', '400', '400']);
+  // Regions start one rung down (`levelOffset: 1`), a driver is no level row, and Others alone makes no levels.
+  expect(draw('steering-level-offset', ['europe', 'ukie', 'de'])).toEqual(['600', '600', '400']);
+  expect(draw('pl-statement-operators', ['units'])).toEqual(['400']);
+  expect(draw('top-n-others', ['northwind', 'others'])).toEqual(['400', '400']);
+  const second = ['subs-direct', 'subs-retail'];
+  draw('table-level-ladder', []);
+  expect(second.map(air)).toEqual(['var(--bp-pad-leaf)', 'var(--bp-pad-leaf)']);
+  draw('table-level-ladder', [], { theme: { preset: 'bridge', overrides: { table: { rows: { weights: 'parents' } } } } });
+  expect(second.map(air)).toEqual(['var(--bp-pad-anchor)', 'var(--bp-pad-leaf)']);
+  const { data, options } = getFixtures('dimswitch').find((entry) => entry.id === 'by-measure')! as Fixture<never, object>;
+  act(() => root.render(<DimSwitchChart data={data} {...options} />));
+  const parent = gridElement().querySelector('[data-has-children][data-bp-step="1"]>[role="rowheader"]')!;
+  expect(getComputedStyle(parent).fontWeight).toBe('600');
+});

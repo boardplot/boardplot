@@ -243,12 +243,12 @@ Consulting-grade table: hierarchy with honest totals (derive/validate/source), t
 | stickyLabels.sections | boolean |  |  | Section label. Default false. true keeps the active section label under the head until the next section starts. |
 | stickyLabels.divider | string | `'scrolled'`, `'always'` |  | Line on the right edge of the last pinned column. 'scrolled' (default): a hairline shadow while the table is scrolled sideways. 'always': a 1 px line in table.ruleInk inside the column, at rest and while scrolled, on head and body rows; section rows draw none. |
 | frameFill | string | `'values'`, `'none'` | `'values'` | Under rowExtent 'frame'. 'values' (default): automatic value tracks grow in whole pixels, up to maxGrowth (default 2.5). An unauthored label track takes the rest. 'none': columns keep their widths; an empty track carries the row ground and rules to the edge. |
-| heightFill | string | `'rows'`, `'none'` | `'rows'` | Spare canvas height. 'rows' (default) spreads it over leaf rows as air, up to 16 px a side. 'none' leaves it empty. |
+| heightFill | string | `'rows'`, `'none'` | `'rows'` | Spare canvas height. 'rows' (default) spreads it as air, up to 16 px a side, over the rows under the group rows, or over every body row where there are no group rows. 'none' leaves it empty. |
 | rowLabelLines | integer |  | `2` | Lines a row label may take before a cut (default 2). A label breaks at a space or after _ - / or a dot, so a long campaign name wraps instead of ending in '…'. 1 keeps every label on one line; a higher count lets a row grow to its lines. A cut label keeps its full name in its title. |
 | lastTrackFlex | boolean |  |  | Last unauthored track takes the spare frame width when rowExtent is tracks. Default false. |
 | rowExtent | string | `'tracks'`, `'frame'` | `'frame'` | Where rows end. 'frame' (default) fills the width inside the frame margins. An explicit 'frame' also carries row grounds and rules through authored side margins. frameFill controls track growth. 'tracks' stops rows at the last column. Column bands stop at their columns. Tables use horizontal rules and explicit column separators; there is no single vertical end rule. |
 | sortIndicator | string | `'all'`, `'sorted'` |  | Sortable headers with a chevron. 'all' (the default) draws one on every sortable header; 'sorted' draws it on the sorted one alone and keeps the others' reserve, so no track moves. |
-| levelOffset | integer |  |  | Shift body rows down the ladder. Default 0. A board whose top rows are groups rather than KPI lines reads one rung too heavy: 1 steps them down in size, weight, air, ground, indent and label ink, -1 steps them up. The rungs stay floored at the top and at the deepest step. |
+| levelOffset | integer |  |  | Shift body rows down the ladder. Default 0. A board whose top rows are groups rather than KPI lines reads one rung too heavy: 1 steps them down in size, weight, air, ground, indent and label ink, -1 steps them up. The rungs stay floored at the top and at the deepest step. In a table with row levels the highest level stays bold and keeps the air of a group row. |
 | cellPadX | number \| object |  |  | Horizontal cell padding in px. Default 12; only when it cannot fit, use 5 for 20–24 columns or 3 for 25 or more. { start, end } sets the air before and after the content apart, in head and body cells, so heads and figures keep one right edge. |
 | cellPadX.start | number |  |  | Air before the content in px. |
 | cellPadX.end | number |  |  | Air after the content in px. |
@@ -552,6 +552,8 @@ Below the floor a render is refused with `size-below-floor` and the pixels it ne
 | totals-only | torture | Depth 0: the total alone, with the markets one step away |
 | totals-step | torture | Depth 'totals': the group total alone over two regions with markets |
 | mixed-top-level-rows | torture | A leaf among parents on the top rung keeps their ground |
+| row-weights-parents | example | Rows are bold by their children, not by their level |
+| top-n-others | example | A flat list cut to its top four keeps the Others row regular |
 | steering-level-offset | example | Regions one rung down under levelOffset, the total on its own step |
 | steering-week-grain | example | Week grain: fixed tracks, ISO weeks under the dates, chevron on the sorted column |
 | row-extent-frame | example | Rows that reach the frame edge in a card wider than the table |
