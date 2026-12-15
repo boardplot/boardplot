@@ -312,6 +312,10 @@ it('keeps cohort rates and their chronological headings when the reader changes 
     expect(matrix.querySelector('button[aria-pressed=true]')?.textContent).toBe('M3');
     expect(matrix.querySelector('[data-bp-label="c01:t3"]')?.textContent).toBe('50%');
     expect(matrix.querySelector('[data-bp-label="c09:t3"]')?.textContent).toBe('64%');
+    // Taller label rows drift: the last cohort name stood half a row below its rates.
+    const pitch = matrix.querySelector('[data-bp-mark="c02:t0"]')!.getAttribute('y') + 'px';
+    const rows = [...host.querySelectorAll('[data-bp-cohort-window] span[title]')].map(name => name.parentElement!.style.height);
+    expect(rows).toEqual(Array(12).fill(pitch));
     const select = host.querySelector('select')!;
     const order = headings();
     act(() => { select.value = 't6'; select.dispatchEvent(new Event('change', { bubbles: true })); });

@@ -57,7 +57,7 @@ export default function CohortWindow({ initial, geometry, request, draw, scrolle
           <div style={{ ...tracks, color: inkMuted, lineHeight: head + 'px' }}>
             <span>{de ? 'Kohorte' : 'Joined'}</span><span style={cell}>Start</span>
           </div>
-          {names.map(({ id, name, size }) => <div key={id} style={tracks}>
+          {names.map(({ id, name, size }) => <div key={id} style={{ ...tracks, height }}>
             <span style={{ ...cell, textAlign: 'left', paddingLeft: 0 }} title={name}>{name}</span>
             <span style={{ ...cell, background: grid, borderBottom: '1px solid ' + paper }}>{size}</span>
           </div>)}
