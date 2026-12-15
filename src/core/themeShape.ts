@@ -93,7 +93,7 @@ export const THEME_SHAPE: ShapeNode = object({
   name: { kind: 'string', min: 1 },
   color: object({
     good: color, bad: color, goodFill: optColor, badFill: optColor, rest: optColor, othersMark: optColor,
-    markInk: optColor, heatTop: optColor, heatTopInk: optColor, onFillInk: optColor, onFillLightInk: optColor,
+    markInk: optColor, heatTop: optColor, heatTopInk: optColor, cohortLow: optColor, cohortMid: optColor, cohortHigh: optColor, onFillInk: optColor, onFillLightInk: optColor,
     neutral: color, neutralLight: color, neutralMark: optColor, highlight: color, focus: optColor, spark: optColor,
     total: color, others: color, ink: color, inkInverse: color, inkMuted: color, inkMeta: optColor,
     axis: color, grid: color, rule: optColor, reference: optColor, leader: color, background: color,

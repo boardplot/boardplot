@@ -58,6 +58,12 @@ export interface CohortOptionsBase extends BaseOptionsFor<'cohort'> {
   averages?: false | 'weighted';
   /** Include the measure formula. */
   methodNote?: boolean;
+  /**
+   * Heatmap and stepped fills. 'diverging' (default): the theme's low, mid and
+   * high cohort colours. 'sequential': tints of series 1, on the heatmap pinned
+   * at 0% to 100%. An authored `palette` always paints tints of its first colour.
+   */
+  colors?: 'diverging' | 'sequential';
   /** Stepped fills compare absolute rates or normalize independently within each period. */
   formatScope?: CohortFormatScope;
   /**

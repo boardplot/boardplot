@@ -31,6 +31,12 @@ const THEME_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze
   'color.heatTop':
     'The top band of a stepped table heat lane (surface.heatSteps). Absent means color.markInk, then color.ink. A dark theme whose full ink glares as a cell sets a quieter band here, and color.heatTopInk for its figures. In dark it also caps how far centered-funnel stage shading brightens; a stage colour already at or above it fades toward the background instead.',
   'color.heatTopInk': "The figures on a stepped heat lane's top band. Absent means color.inkInverse. Once either role is set, the pair is held to 3:1 (contrast-inside-label).",
+  'color.cohortLow':
+    "The lowest shown rate of a cohort chart, and the first bin of its stepped variant. The cohort chart paints its rates on a three-colour scale: color.cohortLow at the lowest shown rate, color.cohortMid at the median and color.cohortHigh at the highest, with a linear mix in between. Absent means color.badFill. Under colorblindSafe the scale takes color.colorblind.badFill here. A palette or colors: 'sequential' uses tints of one colour and reads none of the three keys.",
+  'color.cohortMid':
+    'The median shown rate of a cohort chart, and the middle bin of its stepped variant. Absent means color.warnFill.',
+  'color.cohortHigh':
+    'The highest shown rate of a cohort chart, and the last bin of its stepped variant. Absent means color.goodFill. Under colorblindSafe the scale takes color.colorblind.goodFill here.',
   'color.onFillInk':
     "The dark fallback ink for text on a fill where neither color.ink nor color.inkInverse reaches 4.5:1, a mid-tone heat band or chip. Absent means '#050505'. With color.onFillLightInk it must stand 20.25:1 apart, so one of the two reaches 4.5:1 on every fill; a pair that cannot is warned as ink-on-fill, with the fill relative-luminance band where neither reaches it.",
   'color.onFillLightInk':
