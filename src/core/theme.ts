@@ -343,7 +343,7 @@ export function emphasisLabelTheme<T extends Pick<Theme, 'type'>>(theme: T): T {
   return { ...theme, type: { ...theme.type, label: { ...theme.type.label, weight: emphasisWeight(theme) } } };
 }
 
-/** The weight of table totals, subtotals, results and parent rows: `table.weights.emphasis`, else the emphasis weight. */
+/** The weight of table totals, subtotals, results and strong data rows: `table.weights.emphasis`, else the emphasis weight. */
 export function tableEmphasis(theme: Pick<Theme, 'type' | 'table'>): number {
   return theme.table?.weights?.emphasis ?? emphasisWeight(theme);
 }
@@ -416,6 +416,10 @@ export const standardTheme: Theme = {
       'gantt-cadence': '#477EAF',
     },
     colorblind: { good: '#457FE0', bad: '#A48228', badFill: LIGHT_CB_BAD_FILL },
+    // The cohort scale: the theme's dark ink reads at 4.5:1 or more on each colour and on every mix.
+    cohortLow: '#EE7D70',
+    cohortMid: '#FCE38C',
+    cohortHigh: '#66C094',
     warn: '#8F6A00',
     warnFill: LIGHT_WARN_FILL,
   },
@@ -457,6 +461,10 @@ export const standardDarkTheme: Theme = {
     // The light presets' rust bad fill, hatched, sits 6.5 OKLab from a cell
     // with no status on the navy page; this page keeps colorblind.bad as fill.
     colorblind: { good: standardTheme.color.colorblind.good, bad: standardTheme.color.colorblind.bad },
+    // The cohort scale: the theme's dark ink reads at 4.5:1 or more on each colour and on every mix.
+    cohortLow: '#E2685C',
+    cohortMid: '#E3C96E',
+    cohortHigh: '#45B082',
     warn: DARK_WARN,
     warnFill: DARK_WARN,
     status: {
@@ -528,6 +536,10 @@ export const notationTheme: Theme = {
     // accent and an orange apart from the amber warn under protan and deutan
     // vision, both mid-tone so ink furniture and the page read against them.
     colorblind: { good: '#5588FB', bad: '#E16D08', badFill: LIGHT_CB_BAD_FILL },
+    // The cohort scale: the theme's dark ink reads at 4.5:1 or more on each colour and on every mix.
+    cohortLow: '#EC8278',
+    cohortMid: '#F7E49C',
+    cohortHigh: '#6BC199',
     warn: '#896600',
     warnFill: LIGHT_WARN_FILL,
   },
@@ -576,6 +588,10 @@ export const notationDarkTheme: Theme = {
     series: [...NOTATION_DARK_SERIES],
     // Strongest first, as on standard-dark; the quietest step sits 2.3:1 on the page.
     stack: ['#D5D5D5', '#858585', '#4A4A4A'],
+    // The cohort scale: the theme's dark ink reads at 4.5:1 or more on each colour and on every mix.
+    cohortLow: '#E2685C',
+    cohortMid: '#DEC878',
+    cohortHigh: '#45B082',
     warn: DARK_WARN,
     warnFill: DARK_WARN,
     status: {
@@ -1837,7 +1853,7 @@ export function rampSlots(
 }
 
 /** The optional colour roles and the required role each resolves to when a theme leaves it out. */
-const OPTIONAL_ROLE_FALLBACK = { focus: 'highlight', spark: 'neutralMark', neutralMark: 'neutral', goodFill: 'good', badFill: 'bad', warnFill: 'warn', inkMeta: 'inkMuted', rest: 'neutralLight', othersMark: 'others', markInk: 'ink', heatTop: 'markInk', heatTopInk: 'inkInverse', rule: 'axis', reference: 'axis' } as const;
+const OPTIONAL_ROLE_FALLBACK = { focus: 'highlight', spark: 'neutralMark', neutralMark: 'neutral', goodFill: 'good', badFill: 'bad', warnFill: 'warn', inkMeta: 'inkMuted', rest: 'neutralLight', othersMark: 'others', markInk: 'ink', heatTop: 'markInk', heatTopInk: 'inkInverse', cohortLow: 'badFill', cohortMid: 'warnFill', cohortHigh: 'goodFill', rule: 'axis', reference: 'axis' } as const;
 type OptionalRole = keyof typeof OPTIONAL_ROLE_FALLBACK;
 
 /** Resolve optional and custom status tokens through the renderer's fallback chain. */

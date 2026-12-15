@@ -161,7 +161,7 @@ export function valueLabelsIgnoredWarning(type: 'bar' | 'column', variant: strin
  * per variant. A spec without any of them reads no table below.
  */
 const VARIANT_SCOPED_KEYS: ReadonlySet<string> = new Set([
-  'annotations', 'arrow', 'averageMarker', 'averages', 'baseValue', 'cap', 'cascade', 'cohortSizeLabel', 'connectors', 'currentValue', 'designatedPeriod', 'diverging',
+  'annotations', 'arrow', 'averageMarker', 'averages', 'baseValue', 'cap', 'cascade', 'cohortSizeLabel', 'colors', 'connectors', 'currentValue', 'designatedPeriod', 'diverging',
   'excludeCurrentPeriod', 'exhibitLabel', 'formatScope', 'gapColumn', 'grandTotalLabels', 'heightFill', 'netLine', 'rebase100', 'rounding', 'showPercentSign',
   'stageShade', 'targetColumns', 'tornado', 'totalCvr', 'worstDropCallout',
 ]);
@@ -311,7 +311,7 @@ function ignoreVariantSettings(type: string, chart: unknown, options: Record<str
     // false stays with its own refusal, which names the one variant that takes it.
     if (variant !== 'pure' && typeof options.designatedPeriod === 'number') drop(['options', 'designatedPeriod'], variant);
     if (variant !== 'heatmap' && set('averages')) drop(['options', 'averages'], variant);
-    if (variant === 'pure') dropAll(['legend', 'formatScope'], variant);
+    if (variant === 'pure') dropAll(['legend', 'formatScope', 'colors'], variant);
   } else if (type === 'bar') {
     const variant = typeof options.variant === 'string' ? options.variant : 'grouped';
     if (variant !== 'tornado') dropAll(['tornado', 'baseValue'], variant);

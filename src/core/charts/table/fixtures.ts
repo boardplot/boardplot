@@ -2086,6 +2086,54 @@ fixtures.push({
   },
 });
 
+/** The same rows with `table.rows.weights: 'parents'`: Retail and Online are bold by their children, Wholesale beside them is regular. */
+fixtures.push({
+  id: 'row-weights-parents',
+  title: 'Rows are bold by their children, not by their level',
+  kind: 'example',
+  tags: ['theme'],
+  data: structuredClone(fixtures[fixtures.length - 1]!.data),
+  options: {
+    expansion: { depth: 'all' },
+    theme: { preset: 'bridge', overrides: { table: { rows: { weights: 'parents' } } } },
+    title: 'Online grows while wholesale slips',
+    subtitle: { measure: 'Net sales', period: 'FY26' },
+    unit: '$k',
+    source: 'Synthetic channel table',
+  },
+});
+
+/** A flat list under `topN`: Others holds the folded rows, but the table has one level, so Others is regular like the rows above it. */
+fixtures.push({
+  id: 'top-n-others',
+  title: 'A flat list cut to its top four keeps the Others row regular',
+  kind: 'example',
+  tags: [],
+  data: {
+    columns: [
+      { id: 'label', kind: 'rowLabel', label: 'Supplier' },
+      { id: 'py', kind: 'value', label: '2025', format: '1,234' },
+      { id: 'ac', kind: 'value', label: '2026', format: '1,234' },
+    ],
+    rows: [
+      { id: 'northwind', label: 'Northwind Paper', cells: { py: 1240, ac: 1385 } },
+      { id: 'harbour', label: 'Harbour Freight', cells: { py: 905, ac: 1010 } },
+      { id: 'lumen', label: 'Lumen Energy', cells: { py: 760, ac: 840 } },
+      { id: 'cedar', label: 'Cedar Cleaning', cells: { py: 515, ac: 530 } },
+      { id: 'atlas', label: 'Atlas Couriers', cells: { py: 240, ac: 265 } },
+      { id: 'quill', label: 'Quill Office Supplies', cells: { py: 180, ac: 150 } },
+      { id: 'beacon', label: 'Beacon Security', cells: { py: 95, ac: 110 } },
+    ],
+  },
+  options: {
+    topN: { n: 4 },
+    title: 'Four suppliers take nearly nine tenths of the spend',
+    subtitle: { measure: 'Supplier spend', period: 'FY26' },
+    unit: '$k',
+    source: 'Synthetic supplier table',
+  },
+});
+
 /**
  * `levelOffset`: a board whose top rows are regions, not KPI
  * lines, steps every row one rung down, so the regions read at 11/15 on the

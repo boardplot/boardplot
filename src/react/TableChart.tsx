@@ -69,6 +69,7 @@ import {
   type TableSort,
 } from '../core/charts/table/view';
 import { presetLanguage } from '../core/charts/table/presets';
+import { strongRow, strongRows, type StrongRows } from '../core/charts/table/ladder';
 import {
   browserSlack,
   cellPadEnd,
@@ -78,6 +79,7 @@ import {
   ENGINE_NOTES,
   SOFT_LABEL_CAP,
   LABEL_WRAP_FLOOR,
+  STRONG_PARENTS,
   SORT_CHEVRON_RESERVE,
   type TableFonts,
 } from '../core/charts/table/tracks';
@@ -585,6 +587,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const widthOptions = compiledRequest?.options ?? options;
   const softLabelCap = (widthOptions as { [SOFT_LABEL_CAP]?: boolean })[SOFT_LABEL_CAP] === true;
   const labelWrapFloor = (widthOptions as { [LABEL_WRAP_FLOOR]?: boolean })[LABEL_WRAP_FLOOR] === true;
+  const strongParents = (widthOptions as { [STRONG_PARENTS]?: boolean })[STRONG_PARENTS] === true;
   // A host mode such as annotation owns the click: nothing selects, sorts or folds.
   const onRowSelect = interactions ? authoredRowSelect : undefined;
   const sortable = interactions ? authoredSortable : false;
@@ -700,8 +703,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const gridExtras = useMemo((): TableGridExtras | undefined => padEndOn || pinEndOn || bandFillOn || dividerOn || snapOn
     ? { padEnd: padEndOn, pinEnd: pinEndOn, bandFill: bandFillOn, divider: dividerOn, snap: snapOn } : undefined,
   [padEndOn, pinEndOn, bandFillOn, dividerOn, snapOn]);
+  // A cohort grid is one level at a fixed pitch, so it takes no level rule.
+  const strong = useMemo(() => theme && resolved ? strongRows(theme, resolved.table.rows, strongParents || cohort) : undefined, [theme, resolved, strongParents, cohort]);
+  const strongLevel = strong !== 'parents';
   // The selected palette paints the chips and the tone text, as the SVG layout passes it.
-  const stylesheet = useMemo(() => theme && tableStylesheet(theme, request?.target, statement, cohort, typeof stickyLabels === 'object', textScaleOf(request?.options), tableOptions?.palette, manyLabelLines, gridExtras), [theme, request?.target, request?.options.textScale, request?.options.textSize, statement, cohort, typeof stickyLabels === 'object', tableOptions?.palette, manyLabelLines, gridExtras]);
+  const stylesheet = useMemo(() => theme && tableStylesheet(theme, request?.target, statement, cohort, typeof stickyLabels === 'object', textScaleOf(request?.options), tableOptions?.palette, manyLabelLines, gridExtras, strongLevel), [theme, request?.target, request?.options.textScale, request?.options.textSize, statement, cohort, typeof stickyLabels === 'object', tableOptions?.palette, manyLabelLines, gridExtras, strongLevel]);
   const themeScope = useMemo(() => stylesheet === undefined ? '' : stylesheetHash(stylesheet), [stylesheet]);
 
   const floorRevision = useDeferredRevision();
@@ -1070,7 +1076,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const frameWidth = size === 'container' ? container.size?.width : size === undefined ? undefined : resolveSize(size).width;
     return tableScrollRung({ table, data: layoutRequest.data as TableData, surface: {
       scroll: true, theme, measure: width.measure,
-      options: { ...tableOptions, density, target: request?.target, inlineVisibility, [SOFT_LABEL_CAP]: softLabelCap, [LABEL_WRAP_FLOOR]: labelWrapFloor },
+      options: { ...tableOptions, density, target: request?.target, inlineVisibility, [SOFT_LABEL_CAP]: softLabelCap, [LABEL_WRAP_FLOOR]: labelWrapFloor, [STRONG_PARENTS]: strongParents },
       view: {
         columns, allColumns, defaultColumns, rows, available, frameStart, keepBodyFontsOnFold: reuseGrid,
         scrollBox: frameWidth === undefined ? undefined : scrollBox(frameWidth),
@@ -1811,6 +1817,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     oneLineLabel: tableOptions.rowLabelLines === 1,
     deferLabelLines,
     anchorWash: tableOptions.anchorWash === true,
+    strong,
     barMaxima: reuseGrid && !barMaxima?.size ? noColumnScale : barMaxima!,
     grounds,
     groundMode: tableOptions.groupGround ?? theme.table?.groupGround ?? 'expanded',
@@ -2373,6 +2380,7 @@ interface SharedRowProps {
   hiddenColumns: ReadonlySet<Id>;
   collapsedSet: ReadonlySet<Id>;
   anchorWash: boolean;
+  strong: StrongRows;
   barMaxima: ReadonlyMap<Id, number>;
   grounds: ReadonlyMap<Id, 'emphasis' | 'band'>;
   /** `options.groupGround`, else the theme key. */
@@ -2543,7 +2551,7 @@ type GridRowProps = Omit<SharedRowProps, 'rowIndices' | 'closers' | 'collapsedSe
 
 function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactElement {
   const { row, collapsed, hidden, floating, isTree, readOnly, onToggleRow, onSelect, selectable, foldOn,
-    anchorWash, groundMode, grounds } = content;
+    anchorWash, strong, groundMode, grounds } = content;
   // A read-only tree folds where the host says and offers nothing to press.
   // A row authored foldable: false offers neither.
   const foldable = row.hasChildren && row.foldable !== false;
@@ -2594,6 +2602,7 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
       data-bp-floating={floating ? '' : undefined}
       data-parent-id={row.parentId}
       data-has-children={row.hasChildren ? 'true' : undefined}
+      data-bp-strong-row={strong !== 'parents' && strongRow(strong, row) ? '' : undefined}
       data-bp-kind={row.kind}
       data-bp-driver-tone={row.driverTone ? '' : undefined}
       data-bp-final={final ? '' : undefined}

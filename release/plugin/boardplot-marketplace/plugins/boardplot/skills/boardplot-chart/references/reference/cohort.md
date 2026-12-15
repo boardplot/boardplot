@@ -55,10 +55,11 @@ Cohorts by periods-since-start: counts in, every retention rate derived, weighte
 
 | Path | Type | Values | Default | Meaning |
 |---|---|---|---|---|
-| format | string |  |  | Rate format in percentage units, such as '1.0%' or '1.00' for two decimals without a sign on exhibit tables. Without a format the rates of the chart are one percent set under the default rule, and the heatmap keeps the set's decimals. The M0 anchor is neutral and the colour scale stays fixed at 0–100%. |
+| format | string |  |  | Rate format in percentage units, such as '1.0%' or '1.00' for two decimals without a sign on exhibit tables. Without a format the rates of the chart are one percent set under the default rule, and the heatmap keeps the set's decimals. The M0 anchor is neutral. The heatmap key prints its rates in the same format. |
 | basis | string | `'cohort'`, `'previous'` | `'cohort'` | 'cohort' = active / cohort base (comparable down a column); 'previous' = active / the previous period's active. |
 | averages | false \| string | `false`, `'weighted'` | `false` | Heatmap only. Weighted column average = total active / total base of the observed cohorts. |
 | methodNote | boolean |  |  | Print the measure formula. The formula for basis 'previous' is included by default. |
+| colors | string | `'diverging'`, `'sequential'` | `'diverging'` | Colours of the rates on variants 'heatmap' and 'stepped'. 'diverging' (default) runs from the theme's color.cohortLow over color.cohortMid to color.cohortHigh, red over yellow to green in every preset. On the heatmap the lowest shown rate takes the low colour, the median the mid colour and the highest the high colour, with linear mixes in between, and the key prints those three rates. Period 0 keeps its grey, and the average row takes its greys on the same three stops. On 'stepped' the five classes take even steps of the same scale. 'sequential' paints tints of the first series colour: the heatmap scale, also of the average row, then stays fixed at 0% to 100%. An authored palette always paints tints of its first colour on that fixed scale. |
 | variant | string | `'heatmap'`, `'pure'`, `'stepped'` | `'heatmap'` | Form. 'heatmap' (the default) draws the heatmap surface, which honours 'labels'. 'pure' and 'stepped' draw the exhibit. Stepped columns share the width the label and size columns leave, as pure columns do, and preserve missing-cell notes. The exhibit variants draw a fixed label set, so authoring 'labels' together with variant is refused (the legacy surface honours it). |
 | formatScope | string | `'classic'`, `'column'` |  | Stepped fills use absolute bins ('classic') or normalize within each period ('column'). |
 | steps | array |  |  | Four ascending thresholds in percentage points that split the absolute ('classic') stepped fills into five classes the key names, such as [70, 80, 85, 90] for period-to-period retention. Default [30, 40, 50, 60]. |
@@ -151,6 +152,7 @@ Below the floor a render is refused with `size-below-floor` and the pixels it ne
 | retention-stepped-content | example | Measured cohort columns and a separated weighted average |
 | retention-previous-period | example | Period-to-period retention with absolute stepped fills and no total row |
 | logo-retention-method-note | example | Logo retention with the retention formula and the anchor column explained |
+| logo-retention-sequential | example | Logo retention in tints of one colour on a fixed 0% to 100% scale |
 | crowded-average-bases | torture | Hidden average bases name their periods |
 | emphasis-disabled | example | Pure cohort without threshold emphasis |
 | fractional-step-key | torture | Cohort classes keep fractional open upper bounds |

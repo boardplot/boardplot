@@ -44,6 +44,9 @@ const FIXED_PAINT_TOKENS = new Set([
   'markInk',
   'heatTop',
   'heatTopInk',
+  'cohortLow',
+  'cohortMid',
+  'cohortHigh',
   'rule',
   'reference',
 ]);
