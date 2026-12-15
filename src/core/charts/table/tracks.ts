@@ -831,25 +831,15 @@ export function frameFillAmounts(widths: readonly number[], slack: number, growt
   return { values, remainder: room > valueRoom ? room - valueRoom : 0 };
 }
 
-export function frameFillExtras(tracks: readonly { id: Id; width: number }[], slack: number, growth?: number | false, labelId?: Id): Map<Id, number> {
-  const { values, remainder } = frameFillAmounts(tracks.map(track => track.width), slack, growth);
-  const extras = new Map<Id, number>();
-  for (let index = 0; index < values.length; index++) extras.set(tracks[index]!.id, values[index]!);
-  if (labelId !== undefined && remainder > 0) extras.set(labelId, remainder);
-  return extras;
-}
-
 /** Keep the longest requested pin prefix that leaves a whole scrolling column visible. */
 export function pinnedColumns(
   columns: readonly Pick<ResolvedColumn, 'id'>[],
-  tracks: readonly Pick<ColumnTrack, 'id' | 'width'>[],
+  width: (id: Id) => number,
   count: number,
   viewport?: number,
 ): Map<Id, { left: number; last: boolean }> {
   const pins = new Map<Id, { left: number; last: boolean }>();
   if (count <= 0) return pins;
-  const widthById = new Map(tracks.map(track => [track.id, track.width]));
-  const width = (id: Id) => widthById.get(id) ?? 0;
   const drawn = columns.slice(0, count);
   let pinnedWidth = drawn.reduce((sum, column) => sum + width(`bp-spacer:${column.id}`) + width(column.id), 0);
   let scrollingWidth = Math.max(0, maxOf(columns.slice(drawn.length).map(column => width(column.id))));

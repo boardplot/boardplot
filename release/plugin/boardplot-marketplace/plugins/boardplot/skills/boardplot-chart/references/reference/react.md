@@ -253,7 +253,11 @@ A line under the table prints Average, Count, Min, Max and Sum once more than on
 - A cell with comparison lines (`inline` rows such as MoM or YoY) counts its main value. A comparison line is no cell of its own.
 - A sparkline cell holds no number and counts as an empty cell. A cell with a bar or an arrow counts its number.
 - A row with `sign: -1` that the table prints with a reversed sign counts with the sign it prints, so the sum matches what the reader sees.
-- A calc row, a computed column and a total count like any other number cell. A selection that holds a total and its members sums both.
+- Sum includes every selected number, including totals, calculated rows and computed columns.
+
+When a selection includes a total and its detail, **Total without overlap** counts the total once in each column. Select a subtotal of 100 and its parts of 70 and 30 to see **Sum 200** and **Total without overlap 100**. Copy keeps all three cells.
+
+A selected numeric parent covers its selected additive descendants, even when only some are selected. A standalone total row covers its additive siblings. Zero counts as a value. A blank parent leaves the selected parts in the calculation. DimSwitch follows the same measure across members and counts a repeated headline once. Equal amounts in independent rows still count separately.
 
 When all selected cells print in one format, the line prints in that format ("$689k", "3.2%"). When they print in several formats, it prints plain numbers: a value of size 1 or more with at most 2 decimal places, a smaller value with every digit.
 
@@ -261,7 +265,7 @@ A copy puts the selected cells on the clipboard as text, tab-separated, one line
 
 On a table taller than its window, the summary line stays at the bottom edge of the page, or of the host box that scrolls, until the end of the table is in view. An ancestor with `overflow: hidden` or `overflow: clip` stops that. The frame of the selection is the theme's highlight colour; set the CSS custom property `--bp-cell-select` on the table for another colour. Print leaves the selection and the summary line out.
 
-`onCellSelectionChange` receives a `TableCellSelection`: `active` (the cell that holds the keyboard focus), `anchor` and `focus` (two opposite corners of the rectangle), each as `{ rowId, columnId }`, then `rowIds` and `columnIds` in the order on screen, `heads` (the column heads are part of the selection) and `summary`. The summary is `{ count, numericCount, sum, average, min, max }` with the full values; the last four are `null` when no selected cell holds a number. The types `TableCellSelection`, `TableCellRef` and `TableCellSummary` come from `boardplot/react` and `boardplot/react/table`.
+`onCellSelectionChange` receives a `TableCellSelection`: `active` (the cell that holds the keyboard focus), `anchor` and `focus` (two opposite corners of the rectangle), each as `{ rowId, columnId }`, then `rowIds` and `columnIds` in the order on screen, `heads` (the column heads are part of the selection) and `summary`. The summary contains `{ count, numericCount, sum, average, min, max }` at full precision. The last four are `null` when no selected cell holds a number. The optional `summary.sumWithoutOverlap` is present when a selected total covers another selected number. The types `TableCellSelection`, `TableCellRef` and `TableCellSummary` come from `boardplot/react` and `boardplot/react/table`.
 
 ## The dimswitch component
 
