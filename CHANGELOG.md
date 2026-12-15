@@ -4,6 +4,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ## Unreleased
 
+### Dashboard cards
+
+- React cohort heatmaps on dashboards keep the signup labels and starting sizes fixed when the rates no longer fit and the author has highlighted one period. The reader can select a period without changing the order of the columns. Set `interactive={false}` to restore the previous fixed heatmap with its original highlight. Static exports are unchanged.
+
 ### Cohort
 
 - Cohort: the rates run from red over yellow to green by default, as a spreadsheet colour scale does. On the heatmap the lowest shown rate is red, the median yellow and the highest green, with linear mixes in between. Period 0 keeps its grey. The average row stays grey and follows the same three stops: the faintest grey at the lowest shown rate, the strongest at the highest. The key prints those three rates in place of 0%, 25%, 50%, 75% and 100%. The five classes of variant `stepped` take even steps of the same scale, and the class of each cell does not change. Variant `pure` and a chart with an authored `palette` draw as before. To bring back the old look, tints of the first series colour on a scale fixed at 0% to 100%, set `options: { colors: 'sequential' }`.

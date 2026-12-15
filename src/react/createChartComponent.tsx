@@ -15,7 +15,7 @@ import type { Id } from '../core/types/cell';
 import type { DataInput } from '../core/types/dataInput';
 import type { Geometry, LintWarning } from '../core/types/scene';
 import type { OptionsInput } from '../core/types/optionInput';
-import type { RenderTarget } from '../core/types/options';
+import type { BaseOptions, RenderTarget } from '../core/types/options';
 import type { ThemeRef } from '../core/types/theme';
 import { useDeferredModule } from './deferredCore';
 import type { DeferredName } from '../core/deferred';
@@ -63,6 +63,7 @@ const DrawnSurface = memo(HoverSurface);
 const SCROLLS_WIDE = new Set(['cohort']);
 /** The pinned left strip of a scroll box (PinnedGutter), fetched when a chart first scrolls. */
 const PinnedGutter = lazy(() => import('./PinnedGutter'));
+const CohortWindow = lazy(() => import('./CohortWindow'));
 
 /** The print-only layout's input while it has nothing to lay out (`idle`). */
 const IDLE_REQUEST = { type: 'column', data: undefined } as unknown as ChartRequest;
@@ -353,7 +354,15 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     const scrollReported = useRef(false);
     const scrollLabel = useRef('');
     scrollLabel.current = typeof (options as { title?: unknown }).title === 'string' && (options as { title: string }).title ? (options as { title: string }).title : `${type} chart`;
-    const live = scrolls ? scroller : null;
+    // A narrow dashboard can recover a highlighted period without changing the static layout.
+    const labels = resolved.request?.options.labels as BaseOptions['labels'];
+    const cohortWindow = type === 'cohort' && resolved.request?.target === 'dashboard' && measured.client && !printing && !attached && !scrolls
+      && geometry && !geometry.refused && !geometry.story && geometry.warnings?.some(w => w.code === 'cohort-values-suppressed')
+      && resolved.request.options.interactive !== false && labels !== false && labels?.point !== false
+      && labels?.category !== false && labels?.series !== false
+      && (!Array.isArray(resolved.request.options.highlight) || resolved.request.options.highlight.length === 1)
+      && geometry.scene.find(node => node.part === 'colTint')?.owner.categoryId;
+    const live = scrolls || cohortWindow ? scroller : null;
     useEffect(() => {
       // A chart that stops scrolling (a wider box) reports the empty state once, so a host drops its fade.
       if (live === null) {
@@ -375,7 +384,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
         resize?.disconnect();
       };
       // A wider drawing in the same box changes the scroll width without a resize of the box.
-    }, [live, scrolls ? resolved.geometry?.size.width : undefined, scrollLabel.current]);
+    }, [live, cohortWindow ? geometry : scrolls ? resolved.geometry?.size.width : undefined, scrollLabel.current]);
     // Footer rule: the notes under the chart are HTML.
     const footer = geometry && !geometry.refused && geometry.frame?.noteList?.length ? geometry : undefined;
     const notes = useMemo(() => (footer ? chartNotes(footer) : []), [footer]);
@@ -422,9 +431,13 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     const surface = Boolean(hoverFlags(hover) || table || onRecordClick || renderHoverContent || (hover && onHoverChange));
     const draw = (shown: RenderGeometry) => {
       const view = !footer ? shown : shown === footer ? footless! : withoutSvgFooter(shown, asDrawn);
-      return surface
-        ? <DrawnSurface geometry={view} request={drawnRequest(request, view) === request ? request : asBar!} prepared={attached} hover={hover} table={table} responsive={!fixedSize && (!scrolls || fitted)} background={background} styleNonce={styleNonce} extraCss={footer ? FOOTER_PRINT_CSS : ''} onSeriesClick={onSeriesClick} onRecordClick={onRecordClick} onHoverChange={onHoverChange} renderHoverContent={renderHoverContent} onStackFocus={setStackFocus} />
-        : <DrawnScene geometry={view} theme={theme} responsive={!fixedSize && (!scrolls || fitted)} background={background} onSeriesClick={onSeriesClick} />;
+      const render = (view: RenderGeometry, responsive = !fixedSize && (!scrolls || fitted)) => surface
+        ? <DrawnSurface geometry={view} request={drawnRequest(request, view) === request ? request : asBar!} prepared={attached} hover={hover} table={table} responsive={responsive} background={background} styleNonce={styleNonce} extraCss={footer ? FOOTER_PRINT_CSS : ''} onSeriesClick={onSeriesClick} onRecordClick={onRecordClick} onHoverChange={onHoverChange} renderHoverContent={renderHoverContent} onStackFocus={setStackFocus} />
+        : <DrawnScene geometry={view} theme={theme} responsive={responsive} background={background} onSeriesClick={onSeriesClick} />;
+      return cohortWindow && isFullGeometry(view)
+        ? <Suspense fallback={render(view)}><CohortWindow key={cohortWindow} initial={cohortWindow} geometry={view} request={request} draw={body => render(body, false)}
+            scroller={setScroller} background={background} /></Suspense>
+        : render(view);
     };
     const drawn = geometry;
     const chart = (
