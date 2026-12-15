@@ -67,7 +67,7 @@ export default function CohortWindow({ initial, geometry, request, draw, scrolle
             {periods.map(p => <button key={p.periodId} type="button" ref={p === selected ? heading : undefined}
               aria-pressed={p === selected} onClick={() => pick(p.periodId)}
               style={{ ...cell, scrollSnapAlign: 'start', cursor: 'pointer', font: 'inherit', fontWeight: p === selected ? 600 : 400, color: p === selected ? ink : inkMuted,
-                width: pitch, height: head, background: 'transparent', border: 0, borderBottom: p === selected ? '2px solid ' + ink : undefined, outlineOffset: -2 }}>
+                width: pitch, height: head, background: 'transparent', border: 0, borderBottom: '2px solid ' + (p === selected ? ink : 'transparent'), outlineOffset: -2 }}>
               {p.periodLabel}
             </button>)}
           </div>

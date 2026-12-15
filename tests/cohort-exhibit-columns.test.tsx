@@ -321,6 +321,9 @@ it('keeps cohort rates and their chronological headings when the reader changes 
     act(() => { select.value = 't6'; select.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(headings()).toEqual(order);
     expect(matrix.querySelector('button[aria-pressed=true]')?.textContent).toBe('M6');
+    // Every other heading showed the browser's black button border as a line below it.
+    const lines = [...matrix.querySelectorAll<HTMLElement>('button[aria-pressed=false]')].map(button => button.style.borderBottomColor);
+    expect(lines).toEqual(Array(11).fill('transparent'));
     expect([...matrix.querySelectorAll('text')].filter(cell => cell.textContent?.endsWith('%'))).toHaveLength(78);
     await act(async () => root.render(show(720)));
     expect(host.querySelector('select')).toBeNull();
