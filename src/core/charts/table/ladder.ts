@@ -177,11 +177,11 @@ export function levelLadder(theme: Theme, density: TableDensity = 'regular', tar
   const total = grid && table?.fixedType === true ? theme.type.label.size : label;
   // The heads of a cohort grid stay on the axis step whatever the cells do,
   // and a head size the theme writes holds at every density.
-  // Headers stay 2 px below the smallest body face, including matrix cells,
-  // but never under the head floor.
+  // Other heads stay 2 px below the smallest body face, including matrix
+  // cells, but never under the head floor.
   const body = Math.max(labelFloor, grid || face ? label : label - d(1));
-  const headStep = table?.head?.size ?? Math.max(axisFloor, theme.type.axis.size + (grid ? 0 : sizeStep));
-  const axis = Math.max(axisFloor, Math.min(headStep, body - d(2)));
+  const headStep = Math.max(axisFloor, theme.type.axis.size + (grid ? 0 : sizeStep));
+  const axis = Math.max(axisFloor, table?.head?.size ?? Math.min(headStep, body - d(2)));
   const headRatio = table?.head?.lineHeight ?? LINE_RATIO;
   const headBox = (value: number): number => lineBoxAt(value, headRatio);
   const sectionRatio = table?.section?.lineHeight;
