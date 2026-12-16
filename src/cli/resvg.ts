@@ -23,7 +23,7 @@ interface ResvgModule {
 let loaded: ResvgModule | null | undefined;
 
 /**
- * fontkit is a 1.9 MB chunk, and only a PNG reads raster faces, so the CLI and the MCP
+ * fontkit is a 0.6 MB chunk, and only a PNG reads raster faces, so the CLI and the MCP
  * server load it before a call that can draw a PNG (`loadRasterFonts`). A checkout that
  * has fontkit installed (tests, scripts) also finds it on first use.
  */

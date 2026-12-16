@@ -1,11 +1,11 @@
-Exact-version upstream sources (checked 2026-10-23):
+Exact-version upstream sources (checked 2026-12-16):
 
-- https://github.com/foliojs/fontkit/blob/fbf3b9ef21eebd219eb73e666faed573af0fba09/README.md (`License: MIT`).
-- https://github.com/foliojs/fontkit/blob/fbf3b9ef21eebd219eb73e666faed573af0fba09/package.json (`license: MIT`; author: Devon Govett).
+- https://github.com/foliojs/dfa/blob/0205982a2a4fff76a43ca0b678460925b409e1e9/README.md (`License: MIT`).
+- https://github.com/foliojs/dfa/blob/0205982a2a4fff76a43ca0b678460925b409e1e9/package.json (`license: MIT`; author: Devon Govett).
 
-Neither the installed package nor this upstream tag contains a full licence file. The author attribution above comes from that
+Neither the installed package nor this upstream commit contains a full licence file. The author attribution above comes from that
 version's metadata. The [standard MIT permission text](https://opensource.org/license/mit) follows;
-it is not a verbatim licence file from that tag. No copyright year has been inferred.
+it is not a verbatim licence file from that commit. No copyright year has been inferred.
 
 ```text
 MIT License

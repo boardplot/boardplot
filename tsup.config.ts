@@ -1,5 +1,6 @@
 import { defineConfig } from 'tsup';
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { distributionIdentity } from './scripts/build-identity.mjs';
 import { thirdPartyNoticesPlugin } from './scripts/third-party-notices.mjs';
 import { schemaDescriptionsPlugin } from './scripts/schema-descriptions.mjs';
@@ -69,6 +70,15 @@ export const libraryEntries = {
   'geo/world': 'src/core/geo/packs/world.ts',
 };
 
+// fontkit's unicode-properties reads `data.trie` beside its own module in Node, and dist/ has no such file.
+// Its browser variant holds the same bytes in the code, so the bundled reader needs no file on disk.
+const inlineUnicodeData = {
+  name: 'inline-unicode-data',
+  setup(build: { onResolve(match: { filter: RegExp }, resolve: (args: { resolveDir: string }) => { path: string }): void }) {
+    build.onResolve({ filter: /^#binary-trie$/ }, ({ resolveDir }) => ({ path: join(resolveDir, 'binaryTrie.browser.js') }));
+  },
+};
+
 // Code splitting is REQUIRED here, not incidental: the chart registry and the
 // geo pack registry are module-level maps. With `splitting: false` every entry
 // gets its own copy of them, and `import 'boardplot/geo/dach'` then
@@ -90,7 +100,7 @@ export default defineConfig({
     stripBareChunkImports('dist');
   },
   format: ['esm'],
-  esbuildPlugins: [thirdPartyNoticesPlugin(process.cwd()), schemaDescriptionsPlugin(process.cwd())],
+  esbuildPlugins: [thirdPartyNoticesPlugin(process.cwd()), schemaDescriptionsPlugin(process.cwd()), inlineUnicodeData],
   // Declarations come from one `tsc -p tsconfig.build.json` pass into
   // dist/types/ (see `build:types`). tsup's declaration worker rebuilt the
   // whole options type graph once per entry and needed more than the default

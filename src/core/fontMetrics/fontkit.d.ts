@@ -1,7 +1,7 @@
 /**
  * The slice of fontkit's API the `boardplot fonts build` reader uses.
  *
- * fontkit 2.x ships no type declarations. `src/cli/fontTables.ts` imports it
+ * fontkit 3.0 ships no type declarations. `src/cli/fontTables.ts` imports it
  * statically and tsup bundles it into the Node-only CLI entry, so the shipped
  * bin carries its reader; this file only keeps that reader typed, without an
  * @types package or an `any` cast at every call.
