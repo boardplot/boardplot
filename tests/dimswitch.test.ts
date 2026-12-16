@@ -363,6 +363,11 @@ describe('dimswitch partition totals with null and missing members',()=>{
   const result=compileDimSwitch(data,{depth:2});
   expect(result.omissions.map(o=>o.labelId)).toEqual(['measure:margin']);
   expect(result.warnings.find(w=>w.code==='dimswitch-measure-omitted')?.message).toContain("'profit'");
+  // The Total has the numerator here, and only the field read from the Total is missing.
+  data.measures[1]!.value={op:'div',a:{field:'sales'},b:{total:{field:'profit'}},factor:100};
+  const share=compileDimSwitch(data,{depth:2});
+  expect(share.omissions.map(o=>o.labelId)).toEqual(['measure:margin']);
+  expect(share.warnings.find(w=>w.code==='dimswitch-measure-omitted')?.message).toContain("'profit'");
  });
  // An authored Total figure must not fill a window where children that reported the field in another period have a gap.
  it('prints the Total missing where children report a field only in other periods, and keeps a parent-only field',()=>{

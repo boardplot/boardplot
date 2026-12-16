@@ -2440,10 +2440,12 @@ const TableRowGroup = memo(function TableRowGroup({ node, hidden, ...shared }: S
   const collapsed = shared.collapsedSet.has(node.row.id);
   // A subtree that mounts on open stays mounted while it folds, so it closes as it opens; it unmounts when the fold ends.
   const [closing, setClosing] = useState(false);
-  const [seenCollapsed, setSeenCollapsed] = useState(collapsed);
-  if (seenCollapsed !== collapsed) {
-    setSeenCollapsed(collapsed);
-    setClosing(collapsed && !shared.mountCollapsed);
+  // A row that a filter left without children has nothing to close when they return folded.
+  const open = node.children.length > 0 && !collapsed;
+  const [seenOpen, setSeenOpen] = useState(open);
+  if (seenOpen !== open) {
+    setSeenOpen(open);
+    setClosing(collapsed && node.children.length > 0 && !shared.mountCollapsed);
   }
   const closed = useCallback(() => setClosing(false), []);
   const deferred = !shared.mountCollapsed && !shared.paintOffscreenRows && node.children.length === 0;

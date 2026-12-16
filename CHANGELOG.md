@@ -11,8 +11,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - DimSwitch: a card that holds a change of 1,000% or more, or a point difference with extra digits, wraps its row labels to `rowLabelLines` lines before it leaves out a period.
 - DimSwitch: a small percentage-point difference keeps its sign and digits when the measure has a `format` or a `unit`. A rise from 0.40% to 0.42% prints `+0.02pp`, not `0.0pp`. With `change: "pp"` or `"absolute"`, zero against zero prints zero. Before, the cell was empty.
 - DimSwitch: a comparison against a `partial` prior period keeps its value and stays in the neutral colour, as a comparison of a partial current period already does.
-- DimSwitch: a measure that the Total lacks stays in the table with the values of its members. The Total, and a parent that lacks the measure, print a dash. Before, the measure was left out everywhere. Boardplot still derives a Total only with `dimension.sums: true`.
-- React: a mounted DimSwitch table keeps the selected `depth` when a filter removes levels. It shows the levels that are left, and the levels fold by that depth again when they return. Before, a refusal card replaced the table.
+- DimSwitch: a measure that the Total lacks stays in the table with the values of its members. The Total, and a parent that lacks the measure, print a dash. Before, the measure was left out everywhere. A measure that reads a field from the Total, such as a share, is left out with the warning `dimswitch-measure-omitted` when the Total lacks that field, also when the Total has the other fields. Before, it could draw rows of dashes without a warning. Boardplot still derives a Total only with `dimension.sums: true`.
+- React: a mounted DimSwitch table keeps the selected `depth` when a filter removes levels. It shows the levels that are left, and the levels fold by that depth again when they return. The rows that the reader opened or folded stay that way. Before, a refusal card replaced the table. A row that first appears after the table was mounted folds by the depth too. Before, it was open.
 
 ### Dashboard cards
 

@@ -671,7 +671,9 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     return byPeriod.get(period);
   };
   const sums = (member:string, period:string) => factOf(member,period)?.sums;
-  const has = (m: DimSwitchMeasure, member:string) => measureFields.get(m)!.every(field=>available.get(member)?.has(field));
+  // A field read from the Total, as in a share, is missing for every member when the Total lacks it.
+  const totalGap = new Map(data.measures.map(m => [m, totalFields(exprOf(m)).find(field => !available.get(data.dimension.total.id)?.has(field))]));
+  const has = (m: DimSwitchMeasure, member:string) => totalGap.get(m) === undefined && measureFields.get(m)!.every(field=>available.get(member)?.has(field));
   const omissions: CompiledDimSwitch['omissions'] = [];
   /** The Total and each parent above a member that has the measure: they keep a row, with a missing value where they lack it. */
   const ancestors = new Map<DimSwitchMeasure, Set<string>>();
@@ -679,8 +681,6 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     let parents = ancestors.get(m);
     if (!parents) {
       ancestors.set(m, parents = new Set<string>());
-      // A measure that reads a field the Total lacks, such as a share of the Total, has no value for any member.
-      if (!totalFields(exprOf(m)).every(field => available.get(data.dimension.total.id)?.has(field))) return parents;
       for (const member of data.dimension.members) if (has(m, member.id)) {
         let parent = member.parentId;
         while (parent !== undefined && !parents.has(parent)) {
@@ -697,7 +697,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     if (inStatement(m)) return true;
     const totalId = data.dimension.total.id;
     if (!has(m, totalId) && !parentsOf(m).has(totalId)) {
-      const field = [...totalFields(exprOf(m)), ...measureFields.get(m)!].find(f => !available.get(totalId)?.has(f))!;
+      const field = totalGap.get(m) ?? measureFields.get(m)!.find(f => !available.get(totalId)?.has(f))!;
       if (!omissions.some(o => o.labelId === `measure:${m.id}`)) omissions.push({ labelId: `measure:${m.id}`, text: m.label, reason: 'no-number', destination: 'reading.omissions' });
       warn('dimswitch-measure-omitted', m.id, `Measure '${m.id}' is left out of the table: the Total has no number for field '${field}', and no member can print the measure without it. Check the field name in facts[].sums and in the measure value, or declare it in dimension.total.fields to keep the measure with a missing Total.`);
       return false;
