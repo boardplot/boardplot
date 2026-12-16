@@ -17,6 +17,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Table
 
 - Table: in a table with rows that have children, every row of the highest level is bold and every deeper row is regular, on the SVG and in the grid. The air of a row and its share of spare canvas height go by the level too, so rows of one level are equally tall. Before, a row was bold and had more air only when it had children. A driver row is regular at every level, and the Others row of `topN` in a flat list is regular like the rows above it. To bring back the old weights and the old air, set `theme: { overrides: { table: { rows: { weights: 'parents' } } } }`.
+- Table and dimswitch: theme `table.head.size` draws at the size it sets. Before, a head on the `dashboard` target stopped 2 px below the rows, so `12` over 13 px rows drew 11 px. On the `report` and `slide` targets the same limit applied above 12 px. Group heads, and section headings without a size of their own, follow the head. A theme without `table.head.size` draws as before. For the old look, set the size that was drawn: for `tableLooks.sheet` on a dashboard that is `{ table: { head: { size: 11 } } }`.
 - React: a size bar stays behind its figure when a two-line row label makes the row taller. The bar stood at the top of the cell, above the figure. The SVG was already right.
 
 ## 0.69.0

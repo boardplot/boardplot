@@ -1165,6 +1165,17 @@ describe('size advice', () => {
   });
 });
 
+// Prevents a head size the theme sets from drawing smaller because the rows are small.
+it('draws table heads at the size the theme sets, at every density', () => {
+  const { data, options } = getFixtures('table').find(f => f.id === 'text-scale-small')!;
+  const { textScale: _textScale, ...rest } = options as { textScale?: number };
+  for (const density of ['compact', 'regular', 'relaxed']) for (const size of [11, 12, 14]) {
+    const theme = { preset: 'boardroom', overrides: { type: { label: { size: 13 } }, table: { head: { size } } } };
+    const geo = getChart('table')!.layout(data, { ...rest, target: 'dashboard', density, theme, size: { width: 720 } }) as Geometry;
+    expect([...new Set(geo.scene.flatMap(n => n.t === 'text' && n.part === 'tableHeader' ? [n.font.size] : []))]).toEqual([size]);
+  }
+});
+
 describe('textScale under 1', () => {
   // A smaller scale stops each text at the target floor; a size the theme sets under the floor stays its own.
   it('keeps table heads at the floor, and an authored smaller head at its size', async () => {
