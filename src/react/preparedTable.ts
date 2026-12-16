@@ -65,7 +65,7 @@ function preparedRow(row: ResolvedRow, rawColumns: ReadonlySet<Id>): ResolvedRow
   // Every key of a resolved row is listed, so a new row field that the grid reads cannot be dropped here unseen.
   const prepared = {
     id: row.id, label: row.label, parentId: row.parentId, hasChildren: row.hasChildren,
-    defaultExpanded: row.defaultExpanded, level: row.level, role: row.role,
+    defaultExpanded: row.defaultExpanded, others: row.others, level: row.level, role: row.role,
     // The rung the row takes on the level ladder: the grid
     // reads it for size, weight, air, ground, indent and label ink, and
     // a prepared table that dropped it would draw its own ladder.

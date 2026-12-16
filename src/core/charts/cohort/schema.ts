@@ -65,7 +65,7 @@ export const cohortDataSchema = z
 const trackOverrides = columnOverridesOption('cohort', ['width', 'align', 'headAlign', 'label']);
 
 export const cohortOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions('cohort')).safeExtend({
-  format: baseOptionsSchema.shape.format.describe("Rate format in percentage units, such as '1.0%' or '1.00' for two decimals without a sign on exhibit tables. Without a format the rates of the chart are one percent set under the default rule, and the heatmap keeps the set's decimals. The M0 anchor is neutral and the colour scale stays fixed at 0–100%."),
+  format: baseOptionsSchema.shape.format.describe("Rate format in percentage units, such as '1.0%' or '1.00' for two decimals without a sign on exhibit tables. Without a format the rates of the chart are one percent set under the default rule, and the heatmap keeps the set's decimals. The M0 anchor is neutral. The heatmap key prints its rates in the same format."),
   basis: z
     .enum(['cohort', 'previous'])
     .optional()
@@ -77,6 +77,13 @@ export const cohortOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptio
     .optional()
     .describe('Heatmap only. Weighted column average = total active / total base of the observed cohorts.'),
   methodNote: z.boolean().optional().describe("Print the measure formula. The formula for basis 'previous' is included by default."),
+  colors: z
+    .enum(['diverging', 'sequential'])
+    .optional()
+    .meta({ default: 'diverging' })
+    .describe(
+      "Colours of the rates on variants 'heatmap' and 'stepped'. 'diverging' (default) runs from the theme's color.cohortLow over color.cohortMid to color.cohortHigh, red over yellow to green in every preset. On the heatmap the lowest shown rate takes the low colour, the median the mid colour and the highest the high colour, with linear mixes in between, and the key prints those three rates. Period 0 keeps its grey, and the average row takes its greys on the same three stops. On 'stepped' the five classes take even steps of the same scale. 'sequential' paints tints of the first series colour: the heatmap scale, also of the average row, then stays fixed at 0% to 100%. An authored palette always paints tints of its first colour on that fixed scale.",
+    ),
   variant: z
     .enum(['heatmap', 'pure', 'stepped'])
     .optional()

@@ -31,6 +31,7 @@ import { staticFrame } from '../../footer';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
 import type { Geometry, LegendGeometry, LintWarning, Paint, SceneNode, ShownTexts } from '../../types/scene';
+import { scalePaint, usesThreeColours } from './colorScale';
 import { deriveRetention, missingCohortRate } from './retention';
 import { cohortFormula, cohortMeasure } from './wording';
 import type {
@@ -68,6 +69,7 @@ const STANDOFF_BELOW = 12;
 const BASE_LINE_H = 16;
 const HEADER_H = 28;
 const LEGEND_H = 18;
+/** The five stepped bins as tints of one colour: a palette or colors 'sequential'. */
 const BIN_TINTS = [0.94, 0.8, 0.58, 0.3, 0] as const;
 /** The tight retry (refuse-less): which air shrinks, the tracks' and the rows'. */
 const TIGHT_SPACING = Symbol('cohortTightSpacing');
@@ -551,6 +553,11 @@ function buildExhibit(
     options.palette,
     warnings,
   );
+  // The five stepped bins sit at even steps of the three-colour scale.
+  const binPaint = (bin: number): Paint => usesThreeColours(options)
+    ? scalePaint(bin / 4, options.colorblindSafe)
+    // Cell washes are larger than a point: tints of series 1.
+    : semanticPalettePaint(theme, options.palette, 'sequential', BIN_TINTS[bin]!);
   const size = resolveSize(options.size);
   const tightRows = options[TIGHT_SPACING]?.rows === true;
   const rowAir = tightRows ? 6 : 8;
@@ -1029,8 +1036,7 @@ function buildExhibit(
           ? period === designated
             ? { token: 'focus', tint: 0.94 }
             : rowGround
-          // Cell washes are larger than a point: tints of series 1.
-          : semanticPalettePaint(theme, options.palette, 'sequential', BIN_TINTS[bin!]!);
+          : binPaint(bin!);
       cellPaints.set(nodeId, paint);
       nodes.push({
         t: 'rect',
@@ -1109,7 +1115,7 @@ function buildExhibit(
     legendOff(warnings, 'cohort', [key.caption, ...key.labels.filter(Boolean)]);
   }
   if (showSteppedLegend) {
-    legend = addSteppedLegend(nodes, requests, fontById, labelInk, occupied, { ...frame.plot, w: tableRight - tableLeft }, scope, caption, theme, options.palette, measure, steps, keyFlow!, options.locale?.language, keyCaption);
+    legend = addSteppedLegend(nodes, requests, fontById, labelInk, occupied, { ...frame.plot, w: tableRight - tableLeft }, scope, caption, theme, binPaint, measure, steps, keyFlow!, options.locale?.language, keyCaption);
   }
 
   if (options.exhibitLabel) {
@@ -1280,7 +1286,7 @@ function addSteppedLegend(
   scope: 'classic' | 'column',
   unit: string | undefined,
   theme: ReturnType<typeof resolveTheme>,
-  palette: string | undefined,
+  binPaint: (bin: number) => Paint,
   measure: typeof defaultMeasurer,
   steps: readonly number[],
   flow: ReturnType<typeof steppedKeyFlow>,
@@ -1309,7 +1315,7 @@ function addSteppedLegend(
     if (flow.breaks.has(index)) [x, y] = [plot.x, y + flow.pitch];
     const swatchId = `cohort-legend-swatch:${index}`;
     const labelId = `cohort-legend-label:${index}`;
-    const fill = semanticPalettePaint(theme, palette, 'sequential', BIN_TINTS[index]!);
+    const fill = binPaint(index);
     nodes.push({ t: 'rect', id: swatchId, rect: { x, y, w: 12, h: 12 }, fill, owner: { categoryId: `bin${index}` }, part: 'swatch' });
     occupied.claim({ x, y, w: 12, h: 12 }, 'legend', { categoryId: `bin${index}` }, 'swatch');
     x += 12;

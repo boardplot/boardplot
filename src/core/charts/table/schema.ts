@@ -457,7 +457,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
     .describe("Under rowExtent 'frame'. 'values' (default): automatic value tracks grow in whole pixels, up to maxGrowth (default 2.5). An unauthored label track takes the rest. 'none': columns keep their widths; an empty track carries the row ground and rules to the edge."),
   heightFill: z.enum(['rows', 'none']).optional()
     .meta({ default: 'rows' })
-    .describe("Spare canvas height. 'rows' (default) spreads it over leaf rows as air, up to 16 px a side. 'none' leaves it empty."),
+    .describe("Spare canvas height. 'rows' (default) spreads it as air, up to 16 px a side, over the rows under the group rows, or over every body row where there are no group rows. 'none' leaves it empty."),
   rowLabelLines: z.number().int().positive().optional()
     .meta({ default: 2 })
     .describe("Lines a row label may take before a cut (default 2). A label breaks at a space or after _ - / or a dot, so a long campaign name wraps instead of ending in '…'. 1 keeps every label on one line; a higher count lets a row grow to its lines. A cut label keeps its full name in its title."),
@@ -469,7 +469,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
   sortIndicator: z.enum(['all', 'sorted']).optional()
     .describe("Sortable headers with a chevron. 'all' (the default) draws one on every sortable header; 'sorted' draws it on the sorted one alone and keeps the others' reserve, so no track moves."),
   levelOffset: z.number().int().min(-4).max(4).optional()
-    .describe('Shift body rows down the ladder. Default 0. A board whose top rows are groups rather than KPI lines reads one rung too heavy: 1 steps them down in size, weight, air, ground, indent and label ink, -1 steps them up. The rungs stay floored at the top and at the deepest step.'),
+    .describe('Shift body rows down the ladder. Default 0. A board whose top rows are groups rather than KPI lines reads one rung too heavy: 1 steps them down in size, weight, air, ground, indent and label ink, -1 steps them up. The rungs stay floored at the top and at the deepest step. In a table with row levels the highest level stays bold and keeps the air of a group row.'),
   cellPadX: z.union([z.number().min(0).max(24), z.strictObject({ start: z.number().min(0).max(24).describe('Air before the content in px.'), end: z.number().min(0).max(24).describe('Air after the content in px.') })]).optional()
     .describe('Horizontal cell padding in px. Default 12; only when it cannot fit, use 5 for 20–24 columns or 3 for 25 or more. { start, end } sets the air before and after the content apart, in head and body cells, so heads and figures keep one right edge.'),
   labelPadEnd: z.number().min(0).max(48).optional()
