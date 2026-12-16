@@ -41,7 +41,8 @@ export type ShapeNode = { opt?: true; doc?: string } & (
   | { kind: 'enum'; values: readonly (string | number)[] }
   | { kind: 'object'; props: Readonly<Record<string, ShapeNode>> }
   | { kind: 'record'; value: ShapeNode }
-  | { kind: 'array'; item: ShapeNode; min: number; max?: number }
+  // `names`: the words the key takes in place of a list.
+  | { kind: 'array'; item: ShapeNode; min: number; max?: number; names?: readonly string[] }
   | { kind: 'tuple'; items: readonly ShapeNode[] }
 );
 
@@ -92,7 +93,7 @@ export const THEME_SHAPE: ShapeNode = object({
   name: { kind: 'string', min: 1 },
   color: object({
     good: color, bad: color, goodFill: optColor, badFill: optColor, rest: optColor, othersMark: optColor,
-    markInk: optColor, heatTop: optColor, heatTopInk: optColor, onFillInk: optColor, onFillLightInk: optColor,
+    markInk: optColor, heatTop: optColor, heatTopInk: optColor, cohortLow: optColor, cohortMid: optColor, cohortHigh: optColor, onFillInk: optColor, onFillLightInk: optColor,
     neutral: color, neutralLight: color, neutralMark: optColor, highlight: color, focus: optColor, spark: optColor,
     total: color, others: color, ink: color, inkInverse: color, inkMuted: color, inkMeta: optColor,
     axis: color, grid: color, rule: optColor, reference: optColor, leader: color, background: color,
@@ -174,7 +175,11 @@ export const THEME_SHAPE: ShapeNode = object({
   stroke: opt(object(each(['seam', 'hair', 'rule', 'mark', 'data', 'focus', 'casing'] as const, () => optNum(0.25, 12)))),
   dash: opt(object(each(['reference', 'dotted'] as const, () => opt({ kind: 'array', item: num(0.5, 24), min: 2, max: 6 })))),
   table: opt(object({
-    head: opt(object({ ...tableFace, case: optOneOf('upper', 'asis') })),
+    head: opt(object({
+      ...tableFace, case: optOneOf('upper', 'asis'),
+      subLabel: opt(object({ size: tableFace.size, lineHeight: tableFace.lineHeight })),
+      rowLabel: opt(object({ line: optOneOf('first', 'last'), size: tableFace.size, lineHeight: tableFace.lineHeight, ink: optOneOf('ink', 'inkMuted', 'inkMeta') })),
+    })),
     section: opt(object({ ...tableFace, ink: optOneOf('ink', 'inkMuted', 'inkMeta'), case: optOneOf('upper', 'asis'), spaceBefore: optNum(0, 48), rule: optOneOf('heavy', 'hair') })),
     fixedType: flag,
     compactStep: optNum(0, 8),
@@ -183,22 +188,23 @@ export const THEME_SHAPE: ShapeNode = object({
     groupGround: optOneOf('expanded', 'always', 'none'),
     glyphs: opt(object(each(['missing', 'na', 'nm', 'suppressed'] as const, () =>
       opt(grammar(8, /^[^\u0000-\u001F\u007F]+$/, 'printable characters only'))))),
-    headPad: tablePad, groupPad: tablePad,
+    headPad: tablePad, groupPad: tablePad, sectionPad: tablePad,
+    inline: opt(object({ size: optNum(6, 32), lineHeight: optNum(1, 2), weight: optNum(100, 1000), gap: optNum(0, 16), labelIndent: optNum(0, 48) })),
     mark: optOneOf('bare', 'boxed'),
     dataGap: optOneOf('word', 'glyph'),
-    rows: opt(object({ lineHeight: tableFace.lineHeight, pad: optNum(0, 16) })),
+    rows: opt(object({ lineHeight: tableFace.lineHeight, pad: optNum(0, 16), weights: opt({ kind: 'array', item: weight, min: 1, max: 8, names: ['parents'] }) })),
     weights: opt(object({
-      emphasis: optWeight, subtotal: optWeight, result: optWeight, block: optWeight,
+      emphasis: optWeight, subtotal: optWeight, result: optWeight, block: optWeight, blockFigure: optOneOf('emphasis', 'row'),
       figures: opt(object(each(['member', 'measure', 'subtotal', 'result'] as const, () => optWeight))),
       member: optWeight, measure: optWeight,
     })),
     tones: optOneOf('ink', 'fill'),
-    grounds: opt(object(each(['subtotal', 'total', 'good', 'goodStrong', 'warn', 'bad'] as const, () => optColor))),
+    grounds: opt(object(each(['subtotal', 'total', 'section', 'good', 'goodStrong', 'warn', 'bad'] as const, () => optColor))),
     bar: opt(object({ fill: optColor, muted: optColor })),
     inks: opt(object(each(['head', 'subLabel', 'label', 'child', 'figure', 'qualifier', 'operator', 'driver', 'toggle', 'secondary'] as const, () => optColor))),
     ruleInk: optColor,
     ruleWidths: opt(object({ head: optNum(0, 8), row: optNum(0, 8) })),
-    qualifier: opt(object({ sizeDelta: optNum(-12, 12), gap: optNum(0, 48) })),
+    qualifier: opt(object({ sizeDelta: optNum(-12, 12), gap: optNum(0, 48), weight: optWeight })),
     toggle: opt(object({ size: optNum(1, 48), gap: optNum(0, 64) })),
     operator: opt(object({ width: optNum(0, 64) })),
     resultRule: optOneOf('ink', 'rule', 'none'),
@@ -256,7 +262,9 @@ function checkNode(node: ShapeNode, raw: unknown, path: string, issues: string[]
       return raw;
     case 'array':
     case 'tuple': {
-      if (!Array.isArray(raw)) return expected(node.kind);
+      const names = node.kind === 'array' ? node.names ?? [] : [];
+      if (names.includes(raw as string)) return raw;
+      if (!Array.isArray(raw)) return expected([node.kind, ...names.map((name) => JSON.stringify(name))].join(' or '));
       const min = node.kind === 'tuple' ? node.items.length : node.min;
       const max = node.kind === 'tuple' ? node.items.length : node.max;
       if (raw.length < min) return add(`Too small: expected array to have >=${min} items`);

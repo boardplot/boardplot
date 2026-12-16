@@ -120,8 +120,9 @@ describe('per-type React entries refuse unknown option keys', { timeout: 120_000
     expect(markup).toContain(`data-bp-error-path="options.${INVENTED}"`);
   });
 
-  it('refuses an unknown key with the theme checks loaded by the earlier reader card', async () => {
-    // The lazy reader validates full themes too, so the earlier refusal loaded these checks.
+  it('refuses an unknown key with the reader card theme checks loaded', async () => {
+    // The first refusal already has diagnostics while its full reader may still be loading.
+    await import('../src/react/ReaderBox');
     expect(loadedDeferred('theme-rules')).toBeDefined();
     const fixture = getFixtures('bar')[0]!;
     const Bar = await componentOf('bar');
@@ -180,12 +181,16 @@ describe('per-type React entries refuse unknown option keys', { timeout: 120_000
   it('takes every React prop of every component off before the check', () => {
     const { program, files, chartProps, tableProps } = typeProgram();
     // The names a component destructures off `props`; the rest is what optionRefusals checks.
+    const frame = program.getSourceFile(join(REACT, 'RefusalBoundary.tsx'))!.statements
+      .find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'useChartFrame')!;
     const destructured = (file: string): string[] => {
       const names: string[] = [];
       const visit = (node: ts.Node): void => {
         if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer && ts.isIdentifier(node.initializer) && node.initializer.text === 'props') {
           for (const element of node.name.elements) if (!element.dotDotDotToken) names.push((element.propertyName ?? element.name).getText());
         }
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'useChartFrame'
+          && node.arguments[0]?.getText() === 'props') visit(frame);
         ts.forEachChild(node, visit);
       };
       visit(program.getSourceFile(file)!);
@@ -193,8 +198,10 @@ describe('per-type React entries refuse unknown option keys', { timeout: 120_000
     };
     expect(chartProps).toEqual(expect.arrayContaining(['data', 'onGeometry', 'prepared', 'hover', 'idPrefix', 'fallbackSize', 'onRefused']));
     expect(tableProps).toEqual(expect.arrayContaining(['toolbar', 'collapsed', 'onCollapsedChange', 'onRowSelect', 'handleRef', 'portalContainer']));
-    expect(chartProps.filter((name) => !destructured(files.chart).includes(name))).toEqual([]);
-    expect(tableProps.filter((name) => !destructured(files.table).includes(name))).toEqual([]);
+    const chart = destructured(files.chart);
+    const table = destructured(files.table);
+    expect(chartProps.filter((name) => !chart.includes(name))).toEqual([]);
+    expect(tableProps.filter((name) => !table.includes(name))).toEqual([]);
   });
 
   it('declares no option prop its schema does not take', () => {

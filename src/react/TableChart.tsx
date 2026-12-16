@@ -17,7 +17,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type FocusEvent, type KeyboardEvent, type MouseEvent,
   type ReactElement,
@@ -36,8 +35,8 @@ import { BoardplotThemeContext, isStandardThemeProvider } from './themeContext';
 import { usePrinting, watchPrint } from './printLayout';
 import { rebindable } from './linkedBinding';
 import { useExportLink, type DrawnChart, type ExportLink } from './exportLink';
-import { checkedIdPrefix, IdPrefixContext, useScopedId } from './idPrefix';
-import { asSize, RefusalBoundary, useCard, type PerTypeSizeOptions } from './RefusalBoundary';
+import { checkedIdPrefix, useScopedId } from './idPrefix';
+import { chartContainer, useChartFrame, useCard, type PerTypeSizeOptions } from './RefusalBoundary';
 import { LayoutRefusal, LoadingPlaceholder, SizePlaceholder, type RefusalProps } from './SizePlaceholder';
 import { chartRefusals, isSizeDependentRefusal, optionRefusals } from '../core/schema/refusals';
 import { useRefusalSettle } from './useRefusalSettle';
@@ -70,14 +69,17 @@ import {
   type TableSort,
 } from '../core/charts/table/view';
 import { presetLanguage } from '../core/charts/table/presets';
+import { strongRow, strongRows, type StrongRows } from '../core/charts/table/ladder';
 import {
   browserSlack,
+  cellPadEnd,
   pinnedColumns,
   trackTemplate,
   trackTotal,
   ENGINE_NOTES,
   SOFT_LABEL_CAP,
   LABEL_WRAP_FLOOR,
+  STRONG_PARENTS,
   SORT_CHEVRON_RESERVE,
   type TableFonts,
 } from '../core/charts/table/tracks';
@@ -90,7 +92,7 @@ import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparklin
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
 import type { LintWarning, Paint, RefusedLayout, SceneNode } from '../core/types/scene';
-import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
+import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, TEXT_ASCENT, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
 import type { Id } from '../core/types/cell';
 import type {
   ResolvedCell,
@@ -103,9 +105,9 @@ import type {
 } from '../core/types/table';
 import { stickySettings } from '../core/charts/table/sticky';
 // Both table renderers share subtitles, source lines and note disclosure.
-import { ENGINE_NOTE_KINDS, insetTint, tableFrame, tableGroundTextStyle, tablePresentation, tableRenderTheme, tableStylesheet } from './tablePresentation';
+import { ENGINE_NOTE_KINDS, insetTint, tableFrame, tableGroundTextStyle, tablePresentation, tableRenderTheme, tableStylesheet, type TableGridExtras } from './tablePresentation';
 import { useStableValue } from './useStableValue';
-import { PROBE_STYLE, useContainerSize, type ContainerSizeOptions } from './useContainerSize';
+import { useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { useDisplayWarnings } from './useDisplayWarnings';
 import { usePrepared } from './usePrepared';
 import type { PreparedTable } from './preparedTable';
@@ -113,7 +115,7 @@ import { useRowsGate } from './rowsGate';
 import type { RowsProps } from './rowsInput';
 import type { InteractionScope } from '../core/a11y/types';
 import type { RenderTarget } from '../core/types/options';
-import type { Theme, ThemeRef } from '../core/types/theme';
+import type { Theme } from '../core/types/theme';
 import type { ChartRequest } from '../core/request';
 import { TableHoverFrame } from './hover/TableHoverFrame';
 import { hoverFlags, type HoverOption } from './useHover';
@@ -332,7 +334,8 @@ export type TableChartProps = OptionsInput<Omit<TableOptions, 'columnVisibility'
    * The column heads are part of a selection of all cells, of a selection of whole columns, and of a range that
    * Shift with Up extends past the first row.
    * A line under the table prints Average, Count, Min, Max and Sum of the selected cells, from the values the
-   * table received or calculated. Copy puts the selected cells on the clipboard, tab-separated: a cell that holds
+   * table received or calculated. When selected totals cover selected details, it also shows their total without
+   * overlap. Copy puts the selected cells on the clipboard, tab-separated: a cell that holds
    * a number copies that full value as a plain number, every other cell copies the text it shows, and a head
    * copies the label the table received.
    * While it is on, a parent row folds by its fold mark or by Space on its label, and a click on the row selects.
@@ -369,13 +372,12 @@ function encodeStructuralIds(ids: readonly Id[]): string {
  * Values travel here, not as props: React 18 copies props with for…in, which drops symbol keys
  * (the compiled options' engine notes). `printed` hears which notes the footer printed.
  */
-export const TableFloorRequestContext = createContext<{ request: ChartRequest; options: TableOptions; printed?: (printed: readonly string[]) => void } | undefined>(undefined);
+export const TableFloorRequestContext = createContext<{ request: ChartRequest; options: TableOptions; selectionParents?: ReadonlyMap<Id, Id>; printed?: (printed: readonly string[]) => void } | undefined>(undefined);
 
 /** One canvas and one width cache for every table on the page; a font swap clears the cache. */
 let measureContext: CanvasRenderingContext2D | undefined;
 const measuredWidths = new Map<string, number>();
 const measuredDigits = new Map<string, number[]>();
-const noSubscription = () => () => {};
 const noLinkedModules: readonly DeferredName[] = [];
 const noColumnScale: ReadonlyMap<Id, never> = new Map<Id, never>();
 
@@ -398,39 +400,34 @@ function canvasTextWidth(): ((text: string, font: FontSpec) => number) | undefin
   }
   const context = measureContext;
   if (context === undefined || typeof context.measureText !== 'function') return undefined;
-  const cache = measuredWidths;
-  const digits = measuredDigits;
   // shortcut: cleared whole at a cap, an LRU if a page cycles through more strings than that.
-  if (cache.size > 50_000) cache.clear();
+  if (measuredWidths.size > 50_000) measuredWidths.clear();
   return (text, font) => {
     const face = `${font.weight ?? 400} ${font.size}px ${font.family ?? 'sans-serif'}`;
     const key = `${face}\u0000${font.letterSpacing ?? 0}\u0000${font.tabular === true}\u0000${text}`;
-    const hit = cache.get(key);
+    const hit = measuredWidths.get(key);
     if (hit !== undefined) return hit;
-    context.font = face;
-    // The measurer counts the VISIBLE width, so tracking pays for the gaps
-    // between glyphs and not for a trailing advance (core/text).
-    let width = context.measureText(text).width
-      + (font.letterSpacing ?? 0) * Math.max(0, text.length - 1);
-    // A canvas has no `font-variant-numeric`, so it measures the face's
-    // default digits. Where the grid draws the string with tabular figures
-    // (`.bp-figures`), the width pass asks with `tabular`, and every digit
-    // counts at the face's widest digit, which stands in for the tabular
-    // advance the canvas cannot ask for, as the shipped tables count it.
-    if (font.tabular === true && /[0-9]/.test(text)) {
-      let advances = digits.get(face);
-      if (advances === undefined) {
-        advances = [...'0123456789'].map((digit) => context.measureText(digit).width);
-        digits.set(face, advances);
-      }
-      const widest = Math.max(...advances);
-      for (const character of text) {
-        if (character >= '0' && character <= '9') width += widest - advances[character.charCodeAt(0) - 48]!;
-      }
-    }
-    cache.set(key, width);
+    const width = canvasAdvance(context, face, text, font.letterSpacing ?? 0, font.tabular === true, measuredDigits);
+    measuredWidths.set(key, width);
     return width;
   };
+}
+
+/** A font change needs fresh digit widths. Only the normal measurement pass uses the cache. */
+function canvasAdvance(context: CanvasRenderingContext2D, face: string, text: string, spacing: number, tabular: boolean, digits?: Map<string, number[]>): number {
+  context.font = face;
+  let width = context.measureText(text).width + spacing * Math.max(0, text.length - 1);
+  // Canvas lacks tabular figures. Use the widest digit for each digit in the grid.
+  if (tabular && /[0-9]/.test(text)) {
+    let advances = digits?.get(face);
+    if (!advances) {
+      advances = [...'0123456789'].map(digit => context.measureText(digit).width);
+      digits?.set(face, advances);
+    }
+    const widest = Math.max(...advances);
+    for (const char of text) if (char >= '0' && char <= '9') width += widest - advances[char.charCodeAt(0) - 48]!;
+  }
+  return width;
 }
 
 /** Whether the canvas now measures any of up to 64 cached strings, spread over the cache, differently. */
@@ -442,13 +439,7 @@ function canvasWidthsMoved(): boolean {
   for (const [key, width] of measuredWidths) {
     if (index++ % step !== 0) continue;
     const [face, spacing, tabular, text] = key.split('\u0000') as [string, string, string, string];
-    context.font = face;
-    let fresh = context.measureText(text).width + Number(spacing) * Math.max(0, text.length - 1);
-    if (tabular === 'true' && /[0-9]/.test(text)) {
-      const advances = [...'0123456789'].map((digit) => context.measureText(digit).width);
-      const widest = Math.max(...advances);
-      for (const character of text) if (character >= '0' && character <= '9') fresh += widest - advances[character.charCodeAt(0) - 48]!;
-    }
+    const fresh = canvasAdvance(context, face, text, Number(spacing), tabular === 'true');
     if (Math.abs(fresh - width) > 0.01) return true;
   }
   return false;
@@ -459,12 +450,8 @@ function canvasWidthsMoved(): boolean {
  * the browser says, re-taken once `document.fonts.ready` resolves so a late
  * font swap cannot leave a stale track behind.
  */
-function useWidthMeasure(base: TextMeasurer, enabled: boolean): { measure: TextMeasurer; browser: boolean } {
+function useWidthMeasure(base: TextMeasurer, enabled: boolean, hydrated: boolean): { measure: TextMeasurer; browser: boolean } {
   const [swap, setSwap] = useState(0);
-  // False while React hydrates server markup, which had no canvas to ask: the
-  // hydrating pass draws the server's tracks and the next pass measures. Read
-  // during hydration, the canvas widths never reached the DOM.
-  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   useEffect(() => {
     if (!enabled) return undefined;
     const fonts = (document as Document & { fonts?: Partial<Pick<FontFaceSet, 'ready' | 'addEventListener' | 'removeEventListener'>> }).fonts;
@@ -524,16 +511,8 @@ export function createTableChart(checkKeys?: OptionKeyCheck, linked?: readonly D
     const gate = useRowsGate({ type: 'table', data: table.data }, { rows, columns, onRowsReading }, table);
     return gate.element ?? <DrawnTable table={{ ...table, data: gate.data! }} checkKeys={checkKeys} linked={linked} />;
   }
-  // A bad value draws the refusal card in the table's own frame and never unmounts the host's root (RefusalBoundary).
   function TableChart(props: TableChartProps): ReactElement {
-    const { className, style, size, fallbackSize, ...rest } = props;
-    const { target, title, theme } = props as TableChartProps & { title?: unknown; theme?: ThemeRef };
-    const normalizedSize = useMemo(() => asSize(size), [size]);
-    const normalizedFallback = useMemo(() => asSize(fallbackSize) as ContainerSizeOptions['fallbackSize'], [fallbackSize]);
-    const table = <RefusalBoundary watch={props} size={normalizedSize} fallbackSize={normalizedFallback} target={target} theme={theme} title={title}>
-      <GatedTable {...rest} size={normalizedSize} fallbackSize={normalizedFallback} />
-    </RefusalBoundary>;
-    return className !== undefined || style !== undefined ? <div className={className} style={style}>{table}</div> : table;
+    return useChartFrame(props, GatedTable);
   }
   // The registry type this component renders, stated by the component itself —
   // the same stamp createChartComponent writes, so the public API check resolves
@@ -608,6 +587,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const widthOptions = compiledRequest?.options ?? options;
   const softLabelCap = (widthOptions as { [SOFT_LABEL_CAP]?: boolean })[SOFT_LABEL_CAP] === true;
   const labelWrapFloor = (widthOptions as { [LABEL_WRAP_FLOOR]?: boolean })[LABEL_WRAP_FLOOR] === true;
+  const strongParents = (widthOptions as { [STRONG_PARENTS]?: boolean })[STRONG_PARENTS] === true;
   // A host mode such as annotation owns the click: nothing selects, sorts or folds.
   const onRowSelect = interactions ? authoredRowSelect : undefined;
   const sortable = interactions ? authoredSortable : false;
@@ -703,26 +683,31 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // spec that carries `expansion.rootsHidden` or the totals step hides its
   // roots in the grid as the SVG does.
   const rootsHidden = controlledRootsHidden ?? (resolved === undefined ? false : expansionRootsHidden(resolved.table, tableOptions?.expansion));
-  // By content: a container that reports its width re-derives the theme, and the same theme must not fit and measure
-  // every cell again.
-  // A table in a container, mounted fresh on the client, waits the frame its container takes to report a width, as a
-  // chart does, so it draws once, at that width, in the type the frame's width class sets. A host's fallbackSize, a
-  // server render and its hydration draw at once, as before.
-  // The value on the first render: a hydrated table never waits, also on the renders after hydration.
-  const [freshMount] = useState(useSyncExternalStore(noSubscription, () => true, () => false));
-  // The wait is the shared container rule (`useContainerSize`).
-  const waitsForWidth = container.waiting;
-  // By content: a container that reports its width re-derives the theme, and the same theme must not fit and measure
-  // every cell again.
+  const { freshMount, waiting: waitsForWidth } = container;
   const theme = useStableValue(useMemo(() => request && !waitsForWidth ? tableRenderTheme(request) : undefined,
     [request?.theme, request?.target, request?.size.width, tableOptions, waitsForWidth]));
   const metricMeasure = request?.fontMetrics ?? defaultMeasurer;
-  const width = useWidthMeasure(metricMeasure, measureWidths === 'browser');
+  // The first hydration render uses the same widths as the server.
+  const width = useWidthMeasure(metricMeasure, measureWidths === 'browser', container.client);
   const statement = resolved?.table.rows.some(row => row.sign === -1 || row.operator !== undefined || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver') ?? false;
   const cohort = tableOptions?.density?.startsWith('cohort') ?? false;
   const manyLabelLines = (tableOptions?.rowLabelLines ?? 2) > 2;
+  // The options that bring rules of their own: a table without them keeps the stylesheet and the markup it had.
+  const authoredPad = tableOptions?.cellPadX;
+  const padEndOn = (typeof authoredPad === 'object' && authoredPad.end !== authoredPad.start) || tableOptions?.labelPadEnd !== undefined
+    || (resolved?.table.columns.some(column => column.padEnd !== undefined) ?? false);
+  const pinEndOn = resolved?.table.columns.some(column => column.pin === 'end') ?? false;
+  const bandFillOn = resolved?.table.columns.some(column => column.band === 'fill') ?? false;
+  const dividerOn = typeof stickyLabels === 'object' && stickyLabels !== null && stickyLabels.divider === 'always';
+  const snapOn = tableOptions?.scrollSnap === 'columns';
+  const gridExtras = useMemo((): TableGridExtras | undefined => padEndOn || pinEndOn || bandFillOn || dividerOn || snapOn
+    ? { padEnd: padEndOn, pinEnd: pinEndOn, bandFill: bandFillOn, divider: dividerOn, snap: snapOn } : undefined,
+  [padEndOn, pinEndOn, bandFillOn, dividerOn, snapOn]);
+  // A cohort grid is one level at a fixed pitch, so it takes no level rule.
+  const strong = useMemo(() => theme && resolved ? strongRows(theme, resolved.table.rows, strongParents || cohort) : undefined, [theme, resolved, strongParents, cohort]);
+  const strongLevel = strong !== 'parents';
   // The selected palette paints the chips and the tone text, as the SVG layout passes it.
-  const stylesheet = useMemo(() => theme && tableStylesheet(theme, request?.target, statement, cohort, typeof stickyLabels === 'object', textScaleOf(request?.options), tableOptions?.palette, manyLabelLines), [theme, request?.target, request?.options.textScale, request?.options.textSize, statement, cohort, typeof stickyLabels === 'object', tableOptions?.palette, manyLabelLines]);
+  const stylesheet = useMemo(() => theme && tableStylesheet(theme, request?.target, statement, cohort, typeof stickyLabels === 'object', textScaleOf(request?.options), tableOptions?.palette, manyLabelLines, gridExtras, strongLevel), [theme, request?.target, request?.options.textScale, request?.options.textSize, statement, cohort, typeof stickyLabels === 'object', tableOptions?.palette, manyLabelLines, gridExtras, strongLevel]);
   const themeScope = useMemo(() => stylesheet === undefined ? '' : stylesheetHash(stylesheet), [stylesheet]);
 
   const floorRevision = useDeferredRevision();
@@ -970,8 +955,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       if (group && next.groupId === undefined) groupRowStart.add(next.id);
       divided = true;
     }
-    return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, divided };
-  }, [table, columns, tableOptions?.figures, tableOptions?.rowExtent]);
+    // The columns that pin to the right end: the unbroken run of `pin: 'end'` columns that closes the drawn columns.
+    let endPins: Map<Id, number> | undefined;
+    for (let index = columns.length - 1; index >= 0 && columns[index]!.pin === 'end'; index--) (endPins ??= new Map()).set(columns[index]!.id, columns.length - 1 - index);
+    return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, divided,
+      ...(tableOptions?.labelPadEnd === undefined ? {} : { labelPadEnd: tableOptions.labelPadEnd }), ...(endPins === undefined ? {} : { endPins }) };
+  }, [table, columns, tableOptions?.figures, tableOptions?.rowExtent, tableOptions?.labelPadEnd]);
   const density = tableOptions?.density ?? 'regular';
   /**
    * How many leading columns pin: `true` is one, a number is that many.
@@ -986,7 +975,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const figures = printsFigures(tableOptions?.figures, columns);
   const grid = useTableGridNavigation(rows, columns, table?.rows);
   const selectsCells = interactions && cellSelection;
-  const cells = useTableCellSelection({ enabled: selectsCells, gridRef: grid.tableRef, rows, columns, headed: tableOptions?.columnHeads !== false, locale: tableOptions?.locale?.language,
+  const cells = useTableCellSelection({ enabled: selectsCells, gridRef: grid.tableRef, rows, columns, selectionParents: compiledRequest?.selectionParents, headed: tableOptions?.columnHeads !== false, locale: tableOptions?.locale?.language,
     styleNonce, printer: resolved === undefined ? undefined : tableCellPrinter(resolved as ResolveResult), focusCell: grid.focusCell, onChange: onCellSelectionChange });
   // Each comparison line that shows or hides runs its own height, margin and fade transition. Thousands of them
   // delayed the first frame of a large table's switch by hundreds of ms, so a large switch shows its end state at once.
@@ -1087,7 +1076,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const frameWidth = size === 'container' ? container.size?.width : size === undefined ? undefined : resolveSize(size).width;
     return tableScrollRung({ table, data: layoutRequest.data as TableData, surface: {
       scroll: true, theme, measure: width.measure,
-      options: { ...tableOptions, density, target: request?.target, inlineVisibility, [SOFT_LABEL_CAP]: softLabelCap, [LABEL_WRAP_FLOOR]: labelWrapFloor },
+      options: { ...tableOptions, density, target: request?.target, inlineVisibility, [SOFT_LABEL_CAP]: softLabelCap, [LABEL_WRAP_FLOOR]: labelWrapFloor, [STRONG_PARENTS]: strongParents },
       view: {
         columns, allColumns, defaultColumns, rows, available, frameStart, keepBodyFontsOnFold: reuseGrid,
         scrollBox: frameWidth === undefined ? undefined : scrollBox(frameWidth),
@@ -1142,11 +1131,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const glued = measured.columnHeaderText(column);
     const track = measured.widths.get(column.id);
     if (track === undefined || !glued.includes('\u00a0')) return [column.id, glued] as const;
-    const room = Math.round(track) - 2 * padX - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
+    const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
       - (sortableIds.has(column.id) ? SORT_CHEVRON_RESERVE : 0);
     const fits = glued.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), measured.fonts.header).width <= room);
     return [column.id, fits ? glued : glued.replace(/\u00a0/gu, ' ')] as const;
-  })), [measured, allColumns, padX, width.measure, sortableIds]);
+  })), [measured, allColumns, padX, width.measure, sortableIds, tableOptions]);
   const headFonts = measured?.fonts;
   const frameRoom = !rowToFrame || tableOptions?.frameFill === 'none' ? undefined
     : available === undefined ? undefined : available - (measured?.spacerTotal ?? 0);
@@ -1156,6 +1145,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const measuredTracks = measured?.gridTracks ?? [];
   const keptTracks = useStableValue(reuseGrid ? measuredTracks : undefined);
   const gridTracks = keptTracks ?? measuredTracks;
+  const viewport = scrollWidth ?? (container.ready ? container.size.width : undefined);
+  const gridWidth = useMemo(() => trackTotal(gridTracks), [gridTracks]);
+  const trackWidth = useMemo(() => {
+    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
+    return (id: Id) => widths.get(id) ?? 0;
+  }, [gridTracks]);
 
   /**
    * Which track each column sits in, 1-based, once spacers have shifted
@@ -1177,17 +1172,14 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    */
   const pinned = useMemo(() => pinnedColumns(
     allColumns.filter(column => !hiddenColumns.has(column.id)),
-    gridTracks,
-    stickyCount,
-    scrollWidth ?? (container.ready ? container.size.width : undefined),
-  ), [stickyCount, gridTracks, allColumns, hiddenColumns, scrollWidth, container.ready, container.size.width]);
+    trackWidth, stickyCount, viewport,
+  ), [stickyCount, trackWidth, allColumns, hiddenColumns, viewport]);
   // Where the pinned columns end, so a column-group label can stay in view beside them.
   const pinEnd = useMemo(() => {
-    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
     let end = 0;
-    for (const [id, pin] of pinned) if (pin.last) end = pin.left + (widths.get(`bp-spacer:${id}`) ?? 0) + (widths.get(id) ?? 0);
+    for (const [id, pin] of pinned) if (pin.last) end = pin.left + trackWidth(`bp-spacer:${id}`) + trackWidth(id);
     return end;
-  }, [pinned, gridTracks]);
+  }, [pinned, trackWidth]);
   /**
    * The groups wider than the room the scroll box shows beside the pinned
    * columns. A centred heading over such a group would sit off screen until
@@ -1197,20 +1189,18 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const wideGroups = useMemo(() => {
     const wide = new Set<Id>();
     // The scroll box reports its width only where it differs from the container's.
-    const box = scrollWidth ?? (container.ready ? container.size.width : undefined);
-    const room = box === undefined ? undefined : box - pinEnd;
+    const room = viewport === undefined ? undefined : viewport - pinEnd;
     if (room === undefined || room <= 0) return wide;
-    const widths = new Map(gridTracks.map(track => [track.id, track.width]));
     // In drawn order, so the spacer before a group's first drawn column stays outside it.
     const groupWidths = new Map<Id, number>();
     for (const column of allColumns) {
       if (column.groupId === undefined || hiddenColumns.has(column.id)) continue;
       const before = groupWidths.get(column.groupId);
-      groupWidths.set(column.groupId, (before ?? 0) + (widths.get(column.id) ?? 0) + (before === undefined ? 0 : widths.get(`bp-spacer:${column.id}`) ?? 0));
+      groupWidths.set(column.groupId, (before ?? 0) + trackWidth(column.id) + (before === undefined ? 0 : trackWidth(`bp-spacer:${column.id}`)));
     }
     for (const [id, width] of groupWidths) if (width > room + 0.5) wide.add(id);
     return wide;
-  }, [allColumns, gridTracks, hiddenColumns, scrollWidth, container.ready, container.size.width, pinEnd]);
+  }, [allColumns, trackWidth, hiddenColumns, viewport, pinEnd]);
   /**
    * The left edge of every drawn column, from the grid's start, and of each
    * one that opens a group. A section heading is one cell across those
@@ -1218,18 +1208,33 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    * through the heading. Only the last track flexes, so every edge before it is exact.
    */
   const columnEdges = useMemo(() => {
-    const width = new Map(gridTracks.map((track) => [track.id, track.width]));
     const left = new Map<Id, number>();
     let x = 0;
     for (const column of allColumns) {
       if (hiddenColumns.has(column.id)) continue;
-      x += width.get(`bp-spacer:${column.id}`) ?? 0;
+      x += trackWidth(`bp-spacer:${column.id}`);
       left.set(column.id, x);
-      x += width.get(column.id) ?? 0;
+      x += trackWidth(column.id);
     }
     // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
-    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && !((width.get(`bp-spacer:${id}`) ?? 0) > 0)) };
-  }, [gridTracks, allColumns, hiddenColumns, groupMarks]);
+    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && trackWidth(`bp-spacer:${id}`) <= 0) };
+  }, [trackWidth, allColumns, hiddenColumns, groupMarks]);
+  /**
+   * The right-end pins: each column's offset from the right edge, as a variable its cells read. They hold only where
+   * the pinned columns of both sides leave a whole scrolling column in view, as the left pins do.
+   */
+  const endPinVars = useMemo(() => {
+    const ranks = groupMarks.endPins;
+    if (ranks === undefined) return undefined;
+    const vars: Record<string, string> = {};
+    let right = 0;
+    for (const [id, rank] of ranks) {
+      vars[`--bp-pin-right-${rank}`] = `${right}px`;
+      right += trackWidth(id);
+    }
+    const scrolling = Math.max(0, ...allColumns.filter(column => !pinned.has(column.id) && !ranks.has(column.id)).map(column => trackWidth(column.id)));
+    return viewport !== undefined && pinEnd + right + scrolling > viewport ? undefined : vars;
+  }, [groupMarks.endPins, trackWidth, viewport, allColumns, pinned, pinEnd]);
   const gridStyle = useMemo(() => ({
     ...(manyLabelLines ? { '--bp-label-lines': tableOptions?.rowLabelLines } : {}),
     // Under 'frame' the empty track is at least the right margin wide.
@@ -1240,23 +1245,27 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     '--bp-cols': reachFrame ? `${trackTemplate(gridTracks)} minmax(${frameReach > 0 ? `${frameReach}px` : 0},1fr)` : trackTemplate(gridTracks),
     // The table is exactly as wide as the columns it draws; room a capped
     // fill did not use stays to the right of it.
-    '--bp-table-width': reachFrame ? `max(${Math.round((trackTotal(gridTracks) + frameReach) * 10) / 10}px, 100%)` : `${trackTotal(gridTracks)}px`,
+    '--bp-table-width': reachFrame ? `max(${Math.round((gridWidth + frameReach) * 10) / 10}px, 100%)` : `${gridWidth}px`,
     // Print has no animation to protect, so the tracks may be proportional
     // and the table takes the page width.
     '--bp-cols-print': `${gridTracks.map((track) => (track.width === 0 ? '0px' : `${track.natural}fr`)).join(' ')}${reachFrame ? ' 0px' : ''}`,
     '--bp-cell-pad-x': `${padX}px`,
+    ...(padEndOn && tableOptions !== undefined ? { '--bp-cell-pad-end': `${cellPadEnd(tableOptions, padX, { kind: 'value' })}px` } : {}),
+    ...endPinVars,
     ...(frameStart > 0 ? { '--bp-reach-pad-x': `${padX + frameStart}px`, '--bp-pad-x-base': `${padX}px` } : {}),
     // Use the same label ladder for track measurement and CSS padding.
     '--bp-indent-base': `${indents.base}px`,
     '--bp-indent-step': `${indents.step}px`,
     ...(headFonts === undefined ? {} : headVars(headFonts)),
-  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, padX, headFonts, reachFrame, frameReach, frameStart, indents]);
+  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, gridWidth, padX, headFonts, reachFrame, frameReach, frameStart, indents, padEndOn, tableOptions, endPinVars]);
   /**
    * Under 'frame' the rows run through an authored right margin as well:
    * the margin insets the columns, and the scroll box reaches past it to
    * the figure's edge, so the empty track takes the margin too.
    */
   const reachEnd = reachFrame && marginRight > 0 ? marginRight : 0;
+  // `scrollSnap: 'columns'`: the scroll box stops on whole columns, right of the pinned ones.
+  const snapStyle = useMemo((): CSSProperties | undefined => snapOn ? { scrollSnapType: 'x mandatory', scrollPaddingInlineStart: pinEnd } : undefined, [snapOn, pinEnd]);
   const scrollStyle = frameStart + reachEnd > 0
     ? {
       ...(frameStart > 0 ? { marginInlineStart: -frameStart } : {}),
@@ -1286,7 +1295,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const [floatClip, setFloatClip] = useState<HTMLDivElement | null>(null);
   const [floatInner, setFloatInner] = useState<HTMLDivElement | null>(null);
   const [floatId, setFloatId] = useState<Id | undefined>(undefined);
-  const gridWidth = trackTotal(gridTracks);
   // Print draws every column, as the full table does: the window opens at `beforeprint`, before the browser lays the
   // page out for print and counts its pages (printLayout.ts).
   const printing = usePrinting();
@@ -1505,21 +1513,21 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       }
       let pinnedWidth = 0;
       for (const [id, pin] of pinned) {
-        if (pin.last) pinnedWidth = pin.left + (gridTracks.find((track) => track.id === id)?.width ?? 0);
+        if (pin.last) pinnedWidth = pin.left + trackWidth(id);
       }
       scrollBoxTo(scroller, Math.max(0, offset - pinnedWidth), behavior);
     },
     scrollTo: (left, behavior) => {
       if (scroller !== null) scrollBoxTo(scroller, left, behavior);
     },
-  }), [scroller, gridTracks, pinned, handleTracks]);
+  }), [scroller, gridTracks, trackWidth, pinned, handleTracks]);
   /**
    * The width the figure needs to show every column: its two margins and
    * the tracks and spacers. Under 'frame' the first track already carries
    * the left margin it reaches through, so the margin counts once.
    */
   const contentWidth = tracks.length === 0 ? undefined
-    : Math.ceil(marginLeft - frameStart + trackTotal(gridTracks) + Math.max(0, marginRight));
+    : Math.ceil(marginLeft - frameStart + gridWidth + Math.max(0, marginRight));
   const contentListener = useRef(onContentWidth);
   contentListener.current = onContentWidth;
   useEffect(() => {
@@ -1641,14 +1649,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const rowIndices = useMemo(() => new Map(rows.map((row, index) => [row.id, index + headRowCount + 1])), [rows, headRowCount]);
   const columnIndices = useMemo(() => new Map(columns.map((column, index) => [column.id, index + 1])), [columns]);
 
-  const wrap = (content: ReactElement) => {
-    const body = size === 'container'
-      ? <div ref={container.wrapperRef} data-bp-container={fit} style={fillHeight ? { height: '100%' } : undefined}>
-        {container.probed && <div data-bp-probe="" aria-hidden="true" style={PROBE_STYLE} />}
-        {content}
-      </div> : content;
-    return idPrefix === undefined ? body : <IdPrefixContext.Provider value={checkedIdPrefix(idPrefix)}>{body}</IdPrefixContext.Provider>;
-  };
+  const wrap = (content: ReactElement) => chartContainer(content, container, size === 'container' ? fit : undefined, idPrefix,
+    fillHeight ? { height: '100%' } : undefined);
   // The last hook is above, so this return costs no hook: React sees the
   // same calls in the same order on the pass that draws the table.
   const refusedOptions = [
@@ -1745,14 +1747,13 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     'data-bp-sticky-head': stickyObject && sticky.on ? (sticky.head === false ? 'off' : sticky.head) : undefined,
     'data-bp-sticky-sections': stickyObject && sticky.sections ? '' : undefined,
     'data-bp-scrolled': scrolled ? '' : undefined,
+    'data-bp-pad-end': padEndOn ? '' : undefined,
+    'data-bp-pin-end': endPinVars === undefined ? undefined : '',
+    'data-bp-divider': dividerOn && sticky.on ? '' : undefined,
+    'data-bp-snap': snapOn ? '' : undefined,
     'data-bp-group-rule': (tableOptions.groupRule ?? 'span') === 'span' ? 'span' : undefined,
     'data-bp-group-align': tableOptions.groupAlign === 'left' || tableOptions.groupAlign === 'right' ? tableOptions.groupAlign : undefined,
-    // The right end: every row closes on a hairline in the group
-    // divider's ink, or the head rule's where no group opens with a
-    // divider. A cohort grid keeps its open matrix edge, as in the SVG,
-    // and so does a theme with `table.endRule: 'none'`.
     'data-bp-mark-style': theme?.table?.mark ?? (tableOptions.variant === 'steering' ? 'boxed' : 'bare'),
-    'data-bp-end': undefined,
     'data-bp-density': drawnDensity,
     // A row label takes its `rowLabelLines` before its cut, two by default, as on the SVG.
     'data-bp-label-lines': tableOptions.rowLabelLines === 1 || manyLabelLines ? String(tableOptions.rowLabelLines) : undefined,
@@ -1816,6 +1817,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     oneLineLabel: tableOptions.rowLabelLines === 1,
     deferLabelLines,
     anchorWash: tableOptions.anchorWash === true,
+    strong,
     barMaxima: reuseGrid && !barMaxima?.size ? noColumnScale : barMaxima!,
     grounds,
     groundMode: tableOptions.groupGround ?? theme.table?.groupGround ?? 'expanded',
@@ -1889,11 +1891,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
               </div>
             </div>
           ) : null}
-          <div ref={setScroller} className="bp-scroll">{bodyGroup}</div>
+          <div ref={setScroller} className="bp-scroll" style={snapStyle}>{bodyGroup}</div>
           {cells.layer}
         </div>
       ) : (
-        <div ref={setScroller} className="bp-scroll" style={scrollStyle}>
+        <div ref={setScroller} className="bp-scroll" style={snapStyle === undefined ? scrollStyle : { ...scrollStyle, ...snapStyle }}>
           <div ref={grid.tableRef} {...gridProps} style={{ ...gridStyle, ...stickyVars, ...printFit, '--bp-pin-end': `${pinEnd}px` } as CSSProperties}>
             {headGroup}
             {bodyGroup}
@@ -1991,6 +1993,25 @@ interface GroupMarks {
   groundsOnly: ReadonlySet<Id>;
   /** The SVG draws a group or band divider, so the right end takes its ink. */
   divided: boolean;
+  /** `labelPadEnd`: the row-label column's own end air. */
+  labelPadEnd?: number;
+  /** The trailing `pin: 'end'` columns, each with its place from the right end (0 is the last column). */
+  endPins?: ReadonlyMap<Id, number>;
+}
+
+/** What `padEnd`, `pin: 'end'` and `band: 'fill'` put on a column's head and body cells; undefined on every other column. */
+function columnExtras(column: ResolvedColumn, groupMarks: GroupMarks): { pinEnd: '' | undefined; fill: '' | undefined; style: CSSProperties | undefined } | undefined {
+  const padEnd = column.padEnd ?? (column.kind === 'rowLabel' ? groupMarks.labelPadEnd : undefined);
+  const rank = groupMarks.endPins?.get(column.id);
+  if (padEnd === undefined && rank === undefined && column.band !== 'fill') return undefined;
+  return {
+    pinEnd: rank === undefined ? undefined : '',
+    fill: column.band === 'fill' ? '' : undefined,
+    style: padEnd === undefined && rank === undefined ? undefined : {
+      ...(padEnd === undefined ? {} : { '--bp-cell-pad-end': `${padEnd}px` }),
+      ...(rank === undefined ? {} : { '--bp-pin-right': `var(--bp-pin-right-${rank},0px)` }),
+    } as CSSProperties,
+  };
 }
 
 /** One top-level row and everything under it; the tree the grid renders. */
@@ -2273,6 +2294,10 @@ const TableHead = memo(function TableHead({
           const sortable = sortableIds.has(column.id);
           const active = sortable && sort?.column === column.id ? sort.direction : undefined;
           const text = headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {});
+          const extras = columnExtras(column, groupMarks);
+          // `table.head.rowLabel`: the row-label head in its own face, on the sub-label line where the theme asks for it.
+          const ownHead = column.kind === 'rowLabel' ? theme?.table?.head?.rowLabel : undefined;
+          const labelHead = ownHead === undefined ? undefined : ownHead.line === 'last' && hasSubLabels && column.subLabel === undefined ? 'last' : '';
           return (
             <div
               key={column.id}
@@ -2293,7 +2318,10 @@ const TableHead = memo(function TableHead({
               data-emphasis={column.emphasis}
               data-bp-pin={pinned.has(column.id) ? '' : undefined}
               data-bp-pin-last={pinned.get(column.id)?.last === true ? '' : undefined}
-              style={headCellStyle(pinned.get(column.id), trackColumn?.get(column.id))}
+              data-bp-pin-end={extras?.pinEnd}
+              data-bp-band-fill={extras?.fill}
+              data-bp-label-head={labelHead}
+              style={extras?.style === undefined ? headCellStyle(pinned.get(column.id), trackColumn?.get(column.id)) : { ...headCellStyle(pinned.get(column.id), trackColumn?.get(column.id)), ...extras.style }}
               className={alignmentClass({ align: column.headAlign ?? column.align })}
             >
               {sortable ? (
@@ -2310,7 +2338,7 @@ const TableHead = memo(function TableHead({
               ) : (
                 <span className="bp-head-label">{text}</span>
               )}
-              {!hasSubLabels ? null : column.subLabel === undefined
+              {!hasSubLabels || labelHead === 'last' ? null : column.subLabel === undefined
                 ? <span className="bp-head-sub bp-head-sub-spacer" aria-hidden="true" />
                 : <span className="bp-head-sub">{column.subLabel}</span>}
             </div>
@@ -2352,6 +2380,7 @@ interface SharedRowProps {
   hiddenColumns: ReadonlySet<Id>;
   collapsedSet: ReadonlySet<Id>;
   anchorWash: boolean;
+  strong: StrongRows;
   barMaxima: ReadonlyMap<Id, number>;
   grounds: ReadonlyMap<Id, 'emphasis' | 'band'>;
   /** `options.groupGround`, else the theme key. */
@@ -2522,7 +2551,7 @@ type GridRowProps = Omit<SharedRowProps, 'rowIndices' | 'closers' | 'collapsedSe
 
 function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactElement {
   const { row, collapsed, hidden, floating, isTree, readOnly, onToggleRow, onSelect, selectable, foldOn,
-    anchorWash, groundMode, grounds } = content;
+    anchorWash, strong, groundMode, grounds } = content;
   // A read-only tree folds where the host says and offers nothing to press.
   // A row authored foldable: false offers neither.
   const foldable = row.hasChildren && row.foldable !== false;
@@ -2573,6 +2602,7 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
       data-bp-floating={floating ? '' : undefined}
       data-parent-id={row.parentId}
       data-has-children={row.hasChildren ? 'true' : undefined}
+      data-bp-strong-row={strong !== 'parents' && strongRow(strong, row) ? '' : undefined}
       data-bp-kind={row.kind}
       data-bp-driver-tone={row.driverTone ? '' : undefined}
       data-bp-final={final ? '' : undefined}
@@ -2984,6 +3014,7 @@ function cellAttributes(
   if (cell.deEmphasized) classes.push('bp-muted');
   const key = `${encodeURIComponent(cell.rowId)}:${encodeURIComponent(column.id)}`;
   const hidden = hiddenColumns.has(column.id) || rowHidden;
+  const extras = columnExtras(column, groupMarks);
   return {
     'data-col-id': column.id,
     'data-bp-row': cell.rowId,
@@ -3015,11 +3046,14 @@ function cellAttributes(
             : undefined,
     'data-bp-pin': placement.pin === undefined ? undefined : '',
     'data-bp-pin-last': placement.pin?.last === true ? '' : undefined,
+    'data-bp-pin-end': extras?.pinEnd,
+    'data-bp-band-fill': extras?.fill,
     // The heat lane is paint, and the cell's own background is where it
     // belongs: a rule in the stylesheet could not know the value.
-    style: heat === undefined && placement.pin === undefined && placement.gridColumn === undefined && cell.bar === undefined
+    style: heat === undefined && placement.pin === undefined && placement.gridColumn === undefined && cell.bar === undefined && extras?.style === undefined
       ? undefined
       : {
+        ...extras?.style,
         ...(cell.bar === undefined ? {} : { '--bp-bar': String(cell.bar) }),
         ...(heat === undefined ? {} : {
           ...heat.tint,
@@ -3339,7 +3373,7 @@ function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
       return <circle {...common} cx={node.cx} cy={node.cy} r={node.r}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
     case 'text':
-      return <text {...common} x={node.x} y={node.y + node.font.size * SPARK_TEXT_ASCENT}
+      return <text {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
         textAnchor={node.align === 'end' ? 'end' : node.align === 'middle' ? 'middle' : 'start'}
         fontFamily={node.font.family} fontSize={node.font.size} fontWeight={node.font.weight}
         fill={resolvePaint(node.ink, theme)}>{node.lines.join(' ')}</text>;
@@ -3347,9 +3381,6 @@ function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
       return null;
   }
 }
-
-/** The baseline the SVG serializer and the scene renderer both use. */
-const SPARK_TEXT_ASCENT = 0.88;
 
 function CellContent({
   cell,

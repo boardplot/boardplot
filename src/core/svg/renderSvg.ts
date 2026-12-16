@@ -1,4 +1,5 @@
-import { assertEmbeddedImage } from '../image';
+import { svgChecks, validateScene } from './sceneValidation';
+import { sceneHatches, rectPaint, textPlacement, type HatchFills } from './sceneDrawing';
 import { plainText } from '../inlineBold';
 import { ENGINE_REV } from '../engine';
 /**
@@ -7,10 +8,10 @@ import { ENGINE_REV } from '../engine';
  * same geometry + theme ⇒ identical bytes.
  */
 
-import type { Geometry, HatchLook, Paint, SceneNode } from '../types/scene';
+import type { Geometry, Paint, SceneNode } from '../types/scene';
 import type { Theme } from '../types/theme';
-import { hatchPatternId, hatchTile, isHatchPattern, POINTER_TRANSPARENT_PARTS } from '../svgPath';
-import { strokeToken, hatchGapFactor, hatchPaint, hatchStrokeWidthFor, PLAN_MUTED_PAINT, resolveTheme, solidMutedPlan } from '../theme';
+import { POINTER_TRANSPARENT_PARTS } from '../svgPath';
+import { strokeToken, resolveTheme } from '../theme';
 import { sceneThemeBindings } from '../repaintGeometry';
 import { haloPaint } from '../haloPaint';
 import { numericVariant, textRole } from '../textRole';
@@ -173,128 +174,6 @@ function validateNumber(
   }
 }
 
-const VALID_LINE_CAPS = new Set(['butt', 'round', 'square']);
-
-function validateLineCap(label: string, value: string | undefined): void {
-  if (value !== undefined && !VALID_LINE_CAPS.has(value)) {
-    throw new Error(`invalid SVG lineCap ${label} '${value}'`);
-  }
-}
-
-/**
- * Every other coordinate a node carries is a `number` and goes through
- * validateNumber. A path's coordinates are already serialized into one opaque
- * string, so nothing looked at them — pie wrote
- * `d="MNaN NaNLNaN NaNANaN NaN 0 1 1 NaN NaNZ"` into a file the CLI then
- * reported as ok. This applies the same numeric check to the one attribute that
- * escaped it.
- *
- * 'NaN', 'Infinity' and '-Infinity' are the ONLY strings JavaScript produces
- * for a non-finite number, so matching them exactly (case-sensitively)
- * covers the class without touching anything else in `d`. Deliberately narrow:
- * hostile or malformed path text is an ESCAPING question and belongs to the
- * escaping boundary, which is asserted separately and must keep escaping rather
- * than throw.
- */
-const NON_FINITE_IN_PATH = /NaN|Infinity/;
-
-function validatePathData(label: string, d: string): void {
-  const nonFinite = NON_FINITE_IN_PATH.exec(d);
-  if (!nonFinite) return;
-  throw new Error(
-    `invalid SVG path ${label}: non-finite coordinate '${nonFinite[0]}' in '${d.slice(0, 60)}'`,
-  );
-}
-
-function validateRectNumbers(
-  label: string,
-  rect: { x: number; y: number; w: number; h: number },
-): void {
-  validateNumber(`${label}.x`, rect.x);
-  validateNumber(`${label}.y`, rect.y);
-  validateNumber(`${label}.w`, rect.w, 0);
-  validateNumber(`${label}.h`, rect.h, 0);
-}
-
-function validateGeometryNumbers(geometry: Geometry): void {
-  validateNumber('size.width', geometry.size.width, 0);
-  validateNumber('size.height', geometry.size.height, 0);
-  for (const node of geometry.scene) {
-    validateNumber(`${node.id}.tx`, node.tx);
-    if (node.opacity !== undefined && (typeof node.opacity !== 'number' || !(node.opacity >= 0 && node.opacity <= 1))) throw new Error(`invalid geometry opacity ${node.id}`);
-    validateNumber(`${node.id}.ty`, node.ty);
-    if (node.t === 'rect') {
-      validateRectNumbers(`${node.id}.rect`, node.rect);
-      validateNumber(`${node.id}.strokeWidth`, node.strokeWidth, 0);
-      validateNumber(`${node.id}.radius`, node.radius, 0);
-    } else if (node.t === 'image') {
-      validateRectNumbers(`${node.id}.rect`, node.rect);
-      assertEmbeddedImage(node.src);
-    } else if (node.t === 'line') {
-      validateNumber(`${node.id}.x1`, node.x1);
-      validateNumber(`${node.id}.y1`, node.y1);
-      validateNumber(`${node.id}.x2`, node.x2);
-      validateNumber(`${node.id}.y2`, node.y2);
-      validateNumber(`${node.id}.width`, node.width, 0);
-      node.dash?.forEach((value, index) =>
-        validateNumber(`${node.id}.dash[${index}]`, value, 0),
-      );
-      validateLineCap(`${node.id}.lineCap`, node.lineCap);
-    } else if (node.t === 'path') {
-      validatePathData(`${node.id}.d`, node.d);
-      validateNumber(`${node.id}.width`, node.width, 0);
-      node.dash?.forEach((value, index) =>
-        validateNumber(`${node.id}.dash[${index}]`, value, 0),
-      );
-      validateLineCap(`${node.id}.lineCap`, node.lineCap);
-    } else if (node.t === 'circle') {
-      validateNumber(`${node.id}.cx`, node.cx);
-      validateNumber(`${node.id}.cy`, node.cy);
-      validateNumber(`${node.id}.r`, node.r, 0);
-    } else {
-      validateNumber(`${node.id}.x`, node.x);
-      validateNumber(`${node.id}.y`, node.y);
-      validateNumber(`${node.id}.font.size`, node.font.size, 0);
-      validateNumber(`${node.id}.font.weight`, node.font.weight, 0);
-      if (node.font.style !== undefined && node.font.style !== 'normal' && node.font.style !== 'italic') throw new Error(`invalid SVG font style ${node.id}`);
-      validateNumber(`${node.id}.font.lineHeight`, node.font.lineHeight, 0);
-      validateNumber(`${node.id}.font.letterSpacing`, node.font.letterSpacing);
-      if (node.runs !== undefined || node.lineRuns !== undefined) {
-        if (node.lineRuns !== undefined && (node.runs !== undefined || !Array.isArray(node.lineRuns) || node.lineRuns.length !== node.lines.length)) {
-          throw new Error(`invalid SVG text lineRuns ${node.id} — one run list per line, without runs`);
-        }
-        const lists = node.lineRuns ?? [node.runs!];
-        for (let line = 0; line < lists.length; line++) {
-          const runs = lists[line];
-          const field = node.lineRuns ? `lineRuns[${line}]` : 'runs';
-          if (!Array.isArray(runs) || runs.length === 0) {
-            throw new Error(`invalid SVG text ${field} ${node.id} — expected a non-empty array`);
-          }
-          // Index loops visit sparse holes at this public boundary.
-          for (let index = 0; index < runs.length; index++) {
-            const run: unknown = runs[index];
-            if (typeof run !== 'object' || run === null) {
-              throw new Error(`invalid SVG text run ${node.id}.${field}[${index}] — expected an object`);
-            }
-            const { text, weight } = run as { text?: unknown; weight?: unknown };
-            if (typeof text !== 'string') {
-              throw new Error(`invalid SVG text run ${node.id}.${field}[${index}].text — expected a string`);
-            }
-            validateNumber(`${node.id}.${field}[${index}].weight`, weight as number | undefined, 1);
-            if (typeof weight === 'number' && weight > 1000) {
-              throw new Error(`invalid SVG numeric ${node.id}.${field}[${index}].weight '${weight}' — above 1000`);
-            }
-          }
-          if ((!node.lineRuns && node.lines.length !== 1) || node.lines[line] !== runs.map(run => run.text).join('')) {
-            throw new Error(`invalid SVG text ${field} ${node.id} — lines must equal the concatenated run texts`);
-          }
-        }
-      }
-      if (node.backing) validateRectNumbers(`${node.id}.backing`, node.backing);
-    }
-  }
-}
-
 function validateThemeNumbers(theme: Theme): void {
   validateNumber('theme.pattern.hatchGap', theme.pattern.hatchGap, Number.MIN_VALUE);
   validateNumber('theme.pattern.hatchStrokeWidth', theme.pattern.hatchStrokeWidth, 0);
@@ -323,6 +202,9 @@ function validateThemeColors(theme: Theme): void {
     color.markInk,
     color.heatTop,
     color.heatTopInk,
+    color.cohortLow,
+    color.cohortMid,
+    color.cohortHigh,
     color.onFillInk,
     color.onFillLightInk,
     color.rule,
@@ -369,16 +251,7 @@ function paintFormatter(theme: Theme): PaintFormatter {
   };
 }
 
-/**
- * Baseline offset from the top of the line box, as a fraction of
- * font-size. Node y-coordinates are line-box TOPS (layout convention);
- * the renderer emits the baseline explicitly because WebKit ignores
- * dominant-baseline="text-before-edge". 0.88 matches the visual position
- * text-before-edge produced in spec-correct rasterizers (A/B verified)
- * and equals the table layout's NOTE_BASELINE_LOCK.
- */
-/** Baseline offset from the line-box top as a fraction of font size (Helvetica/Arial ascent). */
-export const TEXT_ASCENT = 0.88;
+export { TEXT_ASCENT } from '../text';
 
 const n2 = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
 
@@ -478,7 +351,7 @@ function renderSvgInternal(
 ): string {
   validateThemeColors(theme);
   validateThemeNumbers(theme);
-  validateGeometryNumbers(geometry);
+  validateScene(geometry, detail => { throw new Error(`invalid SVG ${detail}`); }, svgChecks);
   const formatter = paintFormatter(theme);
   // The CLI export paints explicit panel themes as their layouts do.
   const bindings = sceneThemeBindings(geometry).map(binding => {
@@ -527,30 +400,16 @@ function renderSvgInternal(
   }
   out.push(`<desc id="${descId}">${esc(plainText(geometry.a11y.desc), 'a11y.desc')}</desc>`);
 
-  // Collect required pattern defs from the scene.
-  const patternDefs = new Map<string, string>();
-  for (const node of geometry.scene) {
-    if ((node.t === 'rect' || node.t === 'path') && isHatchPattern(node.pattern) && node.fill) {
-      const { theme, formatter } = contextFor(node);
-      const ground = node.t === 'rect' ? node.hatchGround : undefined;
-      const { id, stroke, background: bg, gap, width } = resolvedHatchPattern(node.fill, theme, formatter, idScope, ground, node.hatch, node.pattern);
-      if (!patternDefs.has(id)) {
-        const tile = hatchTile(gap, width, node.pattern);
-        patternDefs.set(
-          id,
-          `<pattern id="${esc(id, 'pattern id')}" patternUnits="userSpaceOnUse" width="${tile.size}" height="${tile.size}">` +
-            `<rect width="${tile.size}" height="${tile.size}" fill="${bg}"/>` +
-            // A stroke-only path: without fill="none" its computed fill is
-            // black, which paints nothing but reads as a raw black in a
-            // colour audit.
-            `<path d="${tile.d}" fill="none" stroke="${stroke}" stroke-width="${tile.strokeWidth}"/>` +
-            `</pattern>`,
-        );
-      }
-    }
-  }
-  if (patternDefs.size > 0) {
-    out.push(`<defs>${[...patternDefs.values()].join('')}</defs>`);
+  const { patterns, fills } = sceneHatches(geometry.scene, node => {
+    const { theme, formatter } = contextFor(node);
+    return { theme, paint: formatter.attr };
+  }, id => scopedId(id, idScope));
+  if (patterns.size) {
+    const defs = [...patterns.values()].map(({ id, size, background, d, stroke, strokeWidth }) =>
+      `<pattern id="${esc(id, 'pattern id')}" patternUnits="userSpaceOnUse" width="${size}" height="${size}">` +
+      `<rect width="${size}" height="${size}" fill="${background}"/>` +
+      `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}"/></pattern>`);
+    out.push(`<defs>${defs.join('')}</defs>`);
   }
 
   if (opts.background !== false) {
@@ -561,7 +420,7 @@ function renderSvgInternal(
 
   for (const node of geometry.scene) {
     const context = contextFor(node);
-    out.push(renderNode(node, context.theme, context.formatter, interaction, idScope, theme.type.family));
+    out.push(renderNode(node, context.theme, context.formatter, interaction, fills, theme.type.family));
   }
 
   out.push('</svg>');
@@ -589,12 +448,12 @@ function renderNode(
   theme: Theme,
   formatter: PaintFormatter,
   interaction?: InteractiveContext,
-  idScope?: string,
+  fills?: HatchFills,
   rootFontFamily = theme.type.family,
 ): string {
   const tf = node.tx || node.ty ? ` transform="translate(${n2(node.tx ?? 0)},${n2(node.ty ?? 0)})"` : '';
   try {
-    return renderNodeInner(node, theme, formatter, tf, interaction, idScope, rootFontFamily);
+    return renderNodeInner(node, theme, formatter, tf, interaction, fills, rootFontFamily);
   } catch (error) {
     // Name the node that carries the unrepresentable string: without it the
     // author is told a character is bad but not which of 40 labels holds it.
@@ -655,35 +514,13 @@ function interactiveAttrs(node: SceneNode, context: InteractiveContext | undefin
 }
 
 
-function resolvedHatchPattern(
-  fill: Paint, theme: Theme, formatter: PaintFormatter, idScope?: string,
-  ground?: Paint, look?: HatchLook, pattern: 'hatch45' | 'crosshatch' | 'horizontal' | 'vertical' = 'hatch45',
-) {
-  const stroke = formatter.attr(hatchPaint(fill, theme, ground, look));
-  const background = ground ? formatter.attr(ground) : formatter.background();
-  const { hatchAngle } = theme.pattern;
-  const width = hatchStrokeWidthFor(theme, look);
-  const gap = theme.pattern.hatchGap * hatchGapFactor(look);
-  return { id: scopedId(hatchPatternId(stroke, background, hatchAngle, gap, width) + (pattern === 'hatch45' ? '' : `-${pattern}`), idScope), stroke, background, gap, width };
-}
-
-function renderedPathFill(
-  node: Extract<SceneNode, { t: 'path' }>,
-  theme: Theme, formatter: PaintFormatter, idScope?: string,
-): string {
-  if (!node.fill) return 'none';
-  return isHatchPattern(node.pattern)
-    ? `url(#${resolvedHatchPattern(node.fill, theme, formatter, idScope, undefined, node.hatch, node.pattern).id})`
-    : formatter.attr(node.fill);
-}
-
 function renderNodeInner(
   node: SceneNode,
   theme: Theme,
   formatter: PaintFormatter,
   tf: string,
   interaction?: InteractiveContext,
-  idScope?: string,
+  fills?: HatchFills,
   rootFontFamily = theme.type.family,
 ): string {
   const rc = interactiveAttrs(node, interaction) + (node.opacity === undefined ? '' : ` opacity="${node.opacity}"`)
@@ -695,24 +532,8 @@ function renderNodeInner(
     }
     case 'rect': {
       const { rect } = node;
-      let fill: string;
-      let extra = '';
-      if (isHatchPattern(node.pattern)) {
-        const stroke = formatter.attr(node.fill);
-        fill = `url(#${resolvedHatchPattern(node.fill, theme, formatter, idScope, node.hatchGround, node.hatch, node.pattern).id})`;
-        extra = node.hatchEdge === false ? '' : ` stroke="${stroke}" stroke-width="${strokeToken(theme, 'hair')}"`;
-      } else if (node.pattern === 'outline' && solidMutedPlan(theme)) {
-        // A theme's solid, muted plan look: no outline.
-        fill = formatter.attr(PLAN_MUTED_PAINT);
-      } else if (node.pattern === 'outline' || node.pattern === 'hollow') {
-        fill = formatter.background();
-        extra = ` stroke="${formatter.attr(node.fill)}" stroke-width="${theme.pattern.outlineStrokeWidth}"`;
-      } else {
-        fill = formatter.attr(node.fill);
-        if (node.stroke) {
-          extra = ` stroke="${formatter.attr(node.stroke)}" stroke-width="${node.strokeWidth ?? strokeToken(theme, 'mark')}"`;
-        }
-      }
+      const { fill, stroke, strokeWidth } = rectPaint(node, theme, formatter.attr, fills);
+      const extra = stroke === undefined ? '' : ` stroke="${stroke}" stroke-width="${strokeWidth}"`;
       const radius = node.radius ? ` rx="${n2(node.radius)}"` : '';
       const open = `<rect${tf} data-id="${esc(node.id, 'node.id')}" data-part="${esc(node.part, 'node.part')}"${rc} x="${n2(rect.x)}" y="${n2(rect.y)}" width="${n2(rect.w)}" height="${n2(rect.h)}"${radius} ${fillAttr(fill)}${extra}`;
       // A rectangle that stands for text carries it, the way an image does.
@@ -725,7 +546,7 @@ function renderNodeInner(
       return `<line${tf} data-id="${esc(node.id, 'node.id')}" data-part="${esc(node.part, 'node.part')}"${rc} x1="${n2(node.x1)}" y1="${n2(node.y1)}" x2="${n2(node.x2)}" y2="${n2(node.y2)}" stroke="${formatter.attr(node.stroke)}" stroke-width="${node.width}"${dash}${lineCap}/>`;
     }
     case 'path': {
-      const fill = renderedPathFill(node, theme, formatter, idScope);
+      const fill = fills?.get(node) ?? (node.fill ? formatter.attr(node.fill) : 'none');
       const stroke = node.stroke
         ? ` stroke="${formatter.attr(node.stroke)}" stroke-width="${node.width ?? strokeToken(theme, 'rule')}"`
         : '';
@@ -742,17 +563,12 @@ function renderNodeInner(
     case 'text': {
       const anchor = node.align === 'start' ? 'start' : node.align === 'end' ? 'end' : 'middle';
       const font = node.font;
-      const lineH = font.size * (font.lineHeight ?? 1.2);
+      const { x: tx0, baselineY, lineH, letterSpacing: ls } = textPlacement(node);
       const ink = formatter.attr(node.ink);
       const backing = node.backing
         ? `<rect x="${n2(node.backing.x)}" y="${n2(node.backing.y)}" width="${n2(node.backing.w)}" height="${n2(node.backing.h)}" fill="${formatter.background()}" opacity="0.92"/>`
         : '';
-      // letter-spacing adds a trailing advance after the LAST glyph too —
-      // shift end/middle anchors so tracked text keeps its shared edge
-      const ls = font.letterSpacing ?? 0;
       const lsAttr = ls ? ` letter-spacing="${n2(ls)}"` : '';
-      const lsShift = ls ? (node.align === 'end' ? ls : node.align === 'middle' ? ls / 2 : 0) : 0;
-      const tx0 = node.x + lsShift;
       // Styled runs (single line): tspans WITHOUT x, so the font engine owns
       // the intra-line advance — a per-run x would re-print the width model's
       // error into the joins (see SceneNode.runs).
@@ -776,12 +592,6 @@ function renderNodeInner(
       // The root <svg> carries the theme family; a node repeats it only when it differs.
       const family =
         font.family && font.family !== rootFontFamily ? ` font-family="${esc(font.family, 'font.family')}"` : '';
-      // node.y is the TOP of the line box; emit the BASELINE explicitly.
-      // dominant-baseline="text-before-edge" is ignored by WebKit/Safari
-      // (every table read as struck-through there) — explicit ascent math
-      // renders identically everywhere. ASCENT approximates the Helvetica/
-      // Arial/SF ascent as a fraction of font-size.
-      const baselineY = node.y + font.size * TEXT_ASCENT;
       const rotateAttr = node.rotate ? ` transform="rotate(${n2(node.rotate)} ${n2(tx0)} ${n2(baselineY)})"` : '';
       // Figures only on numeric roles; names and prose keep the font default.
       const role = textRole(node);

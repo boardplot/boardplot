@@ -17,12 +17,11 @@ import { structureCount } from '../../structureCounts';
  *     cells in a column; on a triangle that is ever fewer cohorts presented as
  *     an average. `derived` is rebuilt from this package's own arithmetic and
  *     the host's max/min/rowMeans/colMeans never leave.
- *  3. THE HOST'S OWN RAMP ANCHOR. It is the largest OBSERVED cell, so a single
- *     re-activation above its own base repaints the whole exhibit paler and
- *     moves the darkest ink onto the anomaly. This adapter pins the ramp at
- *     100% — the definition of a full cohort — and paints period 0, which is
- *     100% by construction and can never vary, as structural furniture rather
- *     than as the strongest signal on the page.
+ *  3. THE HOST'S OWN RAMP. This adapter paints every cell itself: the rates on
+ *     the three-colour scale of colorScale.ts, or, with a palette or
+ *     colors 'sequential', on tints of one colour pinned at 100%, the
+ *     definition of a full cohort. Period 0 is 100% by construction and can
+ *     never vary, so it is painted as structural furniture.
  */
 
 import { chartTheme } from '../chartEnv';
@@ -35,6 +34,7 @@ import type { Cell, Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { HeatmapOptions } from '../../types/options';
 import type { Geometry, Paint, SceneNode } from '../../types/scene';
+import { rateStops, scalePaint, scaleShare, usesThreeColours } from './colorScale';
 import { AVERAGE_ROW_ID, deriveRetention, missingCohortRate } from './retention';
 import { cohortBasisWarnings, cohortFormula } from './wording';
 import { layoutCohortExhibit, normalizeVisiblePeriods } from './exhibit';
@@ -54,6 +54,8 @@ import { claimId, HOST_CLAIMS, type HostClaims } from '../../claims/ids';
 
 /** Options the adapter answers itself rather than forwarding. */
 const ANSWERED_HERE = ['palette', 'sort', 'valueAxis', 'annotations'] as const;
+/** The average row's grey at the lowest shown rate: the faintest step that the pinned ramp's key draws without an outline. */
+const LIGHTEST_AVERAGE_TINT = 0.75;
 
 export function layoutCohort(
   data: CohortData,
@@ -156,16 +158,23 @@ export function layoutCohort(
     warnings,
   );
   /**
-   * The engine's continuous ramp is `1 - v/max(observed)`. Same shape here, but
-   * the anchor is PINNED AT 100% — the definition of a whole cohort. Without
+   * The one-colour ramp of a palette, of colors 'sequential' and of the average
+   * row. The engine's continuous ramp is `1 - v/max(observed)`. Same shape here,
+   * but the anchor is PINNED AT 100% — the definition of a whole cohort. Without
    * the pin, one re-activation cell above its own base rescales every other
    * cell paler and hands the darkest ink to the anomaly instead of the story.
    * Values above 100% clamp to full ink; `cohort-above-base` names them.
    */
   const rampTint = (r: number): number => clamp(1 - Math.min(r, 1), 0, 1);
-  const cohortPaint = (r: number): Paint =>
-    // The ramp is tints of series 1.
-    semanticPalettePaint(theme, options.palette, 'sequential', rampTint(r));
+  const threeColours = usesThreeColours(options);
+  // The rates the chart draws after period 0, from the unrounded ratios.
+  const stops = threeColours
+    ? rateStops(derived.cohorts.flatMap((row) => visibleSpan(row).flatMap((t) => (t === 0 ? [] : row.retention[t] ?? []))))
+    : undefined;
+  const cohortPaint = (r: number): Paint => stops
+    ? scalePaint(scaleShare(r, stops), options.colorblindSafe)
+    // The ramp is tints of series 1, or of the palette's first rank.
+    : semanticPalettePaint(theme, options.palette, 'sequential', rampTint(r));
   /**
    * Period 0 is 100% BY CONSTRUCTION and can never vary. On the ramp it is the
    * darkest, first-read ink on the page and carries no information at all, so
@@ -174,9 +183,14 @@ export function layoutCohort(
    * losing its in-cell numbers on a small canvas is not a silent loss.
    */
   const ANCHOR_PAINT = semanticPalettePaint(theme, options.palette, 'neutral', 0.86);
-  /** The computed row is not a cohort; it rides its own grey ramp. */
+  /**
+   * The computed row is not a cohort; it rides its own grey ramp, on the scale
+   * of the rates: between the same three stops, or pinned at 100%. An average
+   * outside the stops takes the grey of the nearest end.
+   */
   const averagePaint = (r: number): Paint =>
-    semanticPalettePaint(theme, options.palette, 'neutralMark', rampTint(r));
+    semanticPalettePaint(theme, options.palette, 'neutralMark',
+      stops ? LIGHTEST_AVERAGE_TINT * (1 - clamp(scaleShare(r, stops), 0, 1)) : rampTint(r));
   const cssOf = (paint: Paint): string => paintColor(theme, paint);
   // Paints are handed to the engine as an explicit fill so the label solver
   // picks its ink against the colour actually painted, then written back onto
@@ -260,26 +274,29 @@ export function layoutCohort(
       // every width alike. The unrounded ratio stays in `derived`.
       format: options.format,
       // Continuous ramp, in-cell values. Every cell carries an explicit fill
-      // from the pinned ramp above, so the engine's own observed-maximum anchor
+      // from the scale above, so the engine's own observed-maximum anchor
       // never reaches the ink.
       scale: 'continuous',
       variant: 'value',
-      // The key names the pinned ramp, not the host's observed one.
+      // The key names the scale above, not the host's observed ramp.
       heatKey: {
         chartType: 'cohort',
         items: [
-          ...[0, 0.25, 0.5, 0.75, 1].map((r) => ({
+          // The three stops, each with its own rate; stops at one rate share one swatch.
+          ...(threeColours ? stops ? (['low', 'median', 'high'] as const).flatMap((stop, i) => (i > 0 && stops[i] === stops[i - 1] ? [] : [{
+            id: `scale:${stop}`, label: stops[i]! * 100, paint: cohortPaint(stops[i]!),
+          }])) : [] : [0, 0.25, 0.5, 0.75, 1].map((r) => ({
             id: `scale:${r * 100}`,
             // The top swatch also paints cells above their own base.
             label: r === 1 && derived.cohorts.some((cohort) => visibleSpan(cohort).some((t) => { const value = cohort.retention[t]; return value !== null && value !== undefined && value > 1; })) ? '100%+' : `${r * 100}%`,
             paint: cohortPaint(r),
             ...(rampTint(r) >= 0.8 ? { stroke: { token: 'neutralMark' } as Paint } : {}),
-          })),
+          }))),
           // Period 0 is grey, not the ramp's 100%: the key says why.
           ...(shown.has(0) ? [{ id: 'scale:base', label: chartString(options, 'periodBase', { period: periodNames[0] }), paint: ANCHOR_PAINT }] : []),
           // The average row rides its own grey ramp; its swatch shows the
-          // ramp at 50%, so the key covers every fill drawn.
-          ...(derived.averages ? [{ id: 'scale:average', label: chartString(options, 'averageGrey'), paint: averagePaint(0.5) }] : []),
+          // ramp at the median or at 50%, so the key covers every fill drawn.
+          ...(derived.averages ? [{ id: 'scale:average', label: chartString(options, 'averageGrey'), paint: averagePaint(stops?.[1] ?? 0.5) }] : []),
         ],
       },
       highlight: withAverageRow(options.highlight, derived.averages !== undefined),
@@ -543,6 +560,7 @@ function stripAnswered(options: CohortOptions): HeatmapOptions {
   delete rest.total;
   delete rest.visiblePeriods;
   delete rest.methodNote;
+  delete rest.colors;
   return keepShownNotes(options, rest) as HeatmapOptions;
 }
 

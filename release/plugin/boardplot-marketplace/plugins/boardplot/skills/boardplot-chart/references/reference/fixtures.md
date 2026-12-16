@@ -402,6 +402,8 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | totals-only | table.steering | torture | Depth 0: the total alone, with the markets one step away |
 | totals-step | table.steering | torture | Depth 'totals': the group total alone over two regions with markets |
 | mixed-top-level-rows | table.hierarchy | torture | A leaf among parents on the top rung keeps their ground |
+| row-weights-parents | table.hierarchy | example | Rows are bold by their children, not by their level |
+| top-n-others | table.hierarchy | example | A flat list cut to its top four keeps the Others row regular |
 | steering-level-offset | table.steering | example | Regions one rung down under levelOffset, the total on its own step |
 | steering-week-grain | table.steering | example | Week grain: fixed tracks, ISO weeks under the dates, chevron on the sorted column |
 | row-extent-frame | table.steering | example | Rows that reach the frame edge in a card wider than the table |
@@ -460,6 +462,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | table-look-keys | table.hierarchy | example | A theme sets the quiet row rule, its width and the secondary ink; each open block opens on the rule ink |
 | no-column-heads | table.hierarchy | example | No head row and no group heading: the first row starts at the top of the table |
 | head-align | table.hierarchy | example | The figures stay right under a head set left |
+| steering-faces | table.hierarchy | example | A weekly steering table with its own faces: pinned label and block columns, section grounds, weights by level and change lines at 10 px |
 
 ## waterfall
 
@@ -1026,6 +1029,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | retention-stepped-content | cohort.stepped | example | Measured cohort columns and a separated weighted average |
 | retention-previous-period | cohort.stepped | example | Period-to-period retention with absolute stepped fills and no total row |
 | logo-retention-method-note | cohort.heatmap | example | Logo retention with the retention formula and the anchor column explained |
+| logo-retention-sequential | cohort.heatmap | example | Logo retention in tints of one colour on a fixed 0% to 100% scale |
 | crowded-average-bases | cohort.stepped | torture | Hidden average bases name their periods |
 | emphasis-disabled | cohort.pure | example | Pure cohort without threshold emphasis |
 | fractional-step-key | cohort.stepped | torture | Cohort classes keep fractional open upper bounds |

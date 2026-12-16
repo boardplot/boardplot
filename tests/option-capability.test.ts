@@ -401,6 +401,7 @@ describe('published option behaviour census', () => {
     'bar.colorblindSafe': { fixture: 'option-sign-color' },
     'butterfly.colorblindSafe': { options: { annotations: [{ kind: 'delta', at: { categoryId: 'c2', seriesId: 'prodB' }, vs: { categoryId: 'c2', seriesId: 'prodA' } }, { kind: 'note', at: 'c1', text: 'Census note', status: 'bad' }] } },
     'choropleth.colorblindSafe': { options: { scale: { kind: 'diverging', midpoint: 0, polarity: 'higherIsBetter' } }, reason: 'Needs two scale poles.' },
+    'cohort.colorblindSafe': { fixture: 'saas-logo-retention' },
     'column.colorblindSafe': { fixture: 'actuals-forecast-operating-rate' },
     'combo.colorblindSafe': { fixture: 'weekly-events-lane' },
     'dot.colorblindSafe': { fixture: 'share-shift-arrow' },
@@ -713,6 +714,7 @@ describe('published option behaviour census', () => {
     ["dimswitch table", "foldOn", "React click behaviour (TableChart.tsx). No test covers it."],
     ["dimswitch table", "stickyLabels", "Sticky host positioning. tests/table-react.test.tsx covers it."],
     ["dimswitch table", "sortIndicator", "The React sort head (TableChart.tsx). No test covers it."],
+    ["dimswitch table", "scrollSnap", "The React scroll box (TableChart.tsx). tests/table-react.test.tsx covers it."],
   ];
 
   /**
@@ -737,7 +739,7 @@ describe('published option behaviour census', () => {
    * Types | option | why nothing can act.
    */
   const NOTHING_TO_ACT_ON: readonly (readonly [string, string, string])[] = [
-    ["bartable cohort histogram treemap waffle", "colorblindSafe", "These types paint no good and bad pair, and the swap acts only on that pair (registry.ts:763, schema/shared.ts:1553)."],
+    ["bartable histogram treemap waffle", "colorblindSafe", "These types paint no good and bad pair, and the swap acts only on that pair (registry.ts:763, schema/shared.ts:1553)."],
     ["box", "colorblindSafe", "Not sure: the negative diff tone (annotateArms.ts:726) is not swapped."],
     ["gantt", "smallValues", "Gantt prints dates only; its format is never (gantt/layout.ts:66)."],
     ["likert", "smallValues", "Shares use the explicit share format (likert/layout.ts:549), and a share that rounds to zero is dropped (likert/layout.ts:716)."],

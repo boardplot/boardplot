@@ -1,5 +1,4 @@
 import { columnHeadText, tableDisplayFloor, tableFrameMode } from '../core/charts/table/widths';
-import type { BaseOptions } from '../core/types/options';
 import { compositeColor, contrastRatio, mixColors } from '../core/color';
 import { isSafeSvgColor, resolvePaint } from '../core/svg/paint';
 import {
@@ -19,7 +18,7 @@ import {
 import { tableInk } from '../core/charts/table/statement';
 import { checkedFontFamily, checkedMotionEasing } from '../core/themeRules';
 import { interactionTokens } from '../core/a11y/theme';
-import { INLINE_LINE_RATIO, LINE_BOX_EPSILON, LINE_RATIO, levelLadder, type TableDensity } from '../core/charts/table/ladder';
+import { INLINE_LINE_RATIO, LINE_BOX_EPSILON, LINE_RATIO, levelLadder, rowFace } from '../core/charts/table/ladder';
 import { chipPaints, onTableGround, tableGround, toneTextPaint } from '../core/charts/table/chips';
 import { CHANGE_LINE_MIN_PX, CHANGE_LINE_SIZE_STEP_PX, changeLineFont, ENGINE_NOTES, INLINE_LABEL_INDENT, SORT_BUTTON_MIN, tableFonts } from '../core/charts/table/tracks';
 import { resolveCanvasOptions, resolveSize, resolveSubtitle } from '../core/normalize/shared';
@@ -42,7 +41,7 @@ import type { ResolvedChartRequest } from '../core/request';
 import { DEFAULT_TARGET, scaleTextPx } from '../core/target';
 import type { RenderTarget } from '../core/types/options';
 import type { PresentationInfo } from '../core/types/sizing';
-import type { StickyLabels, TableOptions } from '../core/types/table';
+import type { TableOptions } from '../core/types/table';
 import type { Theme } from '../core/types/theme';
 import type { Paint } from '../core/types/scene';
 
@@ -59,20 +58,6 @@ export function tablePresentation(request: ResolvedChartRequest, table: Resolved
     tableFrame(table, request.options as TableOptions));
 }
 
-interface RenderTableHtmlOptions extends Pick<BaseOptions, 'title' | 'subtitle' | 'unit' | 'source' | 'footnotes' | 'notes' | 'target' | 'mode' | 'size' | 'margin' | 'canvas' | 'strings' | 'locale' | 'a11y' | 'theme' | 'textScale' | 'textSize'> {
-  caption?: string;
-  interactive?: boolean;
-  stickyLabels?: StickyLabels;
-  density?: TableDensity;
-  anchorWash?: boolean;
-  /**
-   * Fragment mode (report compiler): omit the per-table <style> block —
-   * the host document emits the table stylesheet ONCE via
-   * tableStylesheet(theme).
-   */
-  fragment?: boolean;
-}
-
 interface TableStyleFeatures {
   inCellBar: boolean;
   rowHighlight: boolean;
@@ -84,6 +69,24 @@ interface TableStyleFeatures {
   manyLabelLines?: boolean;
   /** The object form of `stickyLabels` is in use: its page head, head switch and section rules come with it, and a 0.27 table draws none of them. */
   sticky?: boolean;
+  /** Options whose rules a table without them does not carry. */
+  extras?: TableGridExtras;
+  /** The rows marked `data-bp-strong-row` draw bold and with the air of a group head. Absent: the rows with children do. */
+  strongLevel?: boolean;
+}
+
+/** The table options that add their own rules to the stylesheet. Absent, the stylesheet is the one every other table draws with. */
+export interface TableGridExtras {
+  /** A column's end air differs from its start air (`cellPadX.end`, `labelPadEnd`, `columns[].padEnd`). */
+  padEnd?: boolean;
+  /** `columns[].pin: 'end'`. */
+  pinEnd?: boolean;
+  /** `columns[].band: 'fill'`. */
+  bandFill?: boolean;
+  /** `stickyLabels.divider: 'always'`. */
+  divider?: boolean;
+  /** `scrollSnap: 'columns'`. */
+  snap?: boolean;
 }
 
 /**
@@ -121,7 +124,7 @@ export const ENGINE_NOTE_KINDS = Symbol('tableEngineNoteKinds');
  */
 export function tableFrame(
   table: ResolvedTable,
-  options: RenderTableHtmlOptions,
+  options: TableOptions & { caption?: string },
   rows: readonly ResolvedRow[] = table.rows,
   columns: readonly ResolvedColumn[] = table.columns,
   footer?: TableFooter,
@@ -238,8 +241,8 @@ export const insetTint = (color: string) => ({
 const insetTintCss = (color: string): string => Object.entries(insetTint(color))
   .map(([key, value]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${value}`).join(';');
 
-export function tableStylesheet(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, cohort = false, sticky = false, textScale = 1, palette?: string, manyLabelLines = false): string {
-  return renderTableStyle(theme, { inCellBar: true, rowHighlight: true, anchorWash: true, statement, cohort, sticky, manyLabelLines }, target, textScale, palette);
+export function tableStylesheet(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, cohort = false, sticky = false, textScale = 1, palette?: string, manyLabelLines = false, extras?: TableGridExtras, strongLevel = false): string {
+  return renderTableStyle(theme, { inCellBar: true, rowHighlight: true, anchorWash: true, statement, cohort, sticky, manyLabelLines, extras, strongLevel }, target, textScale, palette);
 }
 
 /**
@@ -347,7 +350,14 @@ function renderTableStyle(
   // The head face the SVG draws, and the ratio both surfaces take
   // its line box from: ceil(size x ratio), the micro-pixel off first.
   const headFace = tableFonts(theme, ladder).header;
-  const changeFace = changeLineFont(theme, ladder, 0);
+  const changeFace = changeLineFont(theme, ladder, 0, true);
+  // `table.weights.blockFigure: 'row'`: a strong column's figures keep the weight of their row.
+  const rowWeightBlock = theme.table?.weights?.blockFigure === 'row';
+  // The rows with the air of a group head, and of those the bold ones: a driver keeps the label weight.
+  const strongRow = features.strongLevel ? '[data-bp-strong-row]' : '[data-has-children]';
+  const boldRow = features.strongLevel ? `${strongRow}:not(:where([data-bp-kind="driver"]))` : strongRow;
+  // A cell of the bold level whose state is not a value (open, missing) keeps the label weight, as the SVG draws it.
+  const boldCell = features.strongLevel ? ':where(:not([data-state]),[data-state="value"])' : '*';
   const headRatio = theme.table?.head?.lineHeight ?? LINE_RATIO;
   const sectionSpace = theme.table?.section?.spaceBefore ?? ladder.lineBox(ladder.label);
   const declarations = [
@@ -462,14 +472,14 @@ ${theme.table?.ofWhich === 'ink' ? '' : '.bp-table-grid [role="row"][data-relati
 .bp-table-grid [role="row"][data-role="section"]>*{justify-content:flex-end;padding-block:var(--bp-pad-leaf);font-weight:${tableEmphasis(theme)};text-transform:uppercase;letter-spacing:.14em;color:var(--bp-ink)}
 .bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="section"]>*{padding-top:calc(var(--bp-pad-leaf) + var(--bp-section-space))}.bp-table-grid :is([data-bp-rowgroup="body"],[data-bp-row-page="0"])>.bp-rowwrap:first-child>[role="row"][data-role="section"]>*,.bp-table-grid [data-bp-rowgroup="body"]>.bp-section-scope:first-child>.bp-rowwrap:first-child>[role="row"][data-role="section"]>*{padding-top:calc(var(--bp-pad-leaf) + var(--bp-section-lead))}
 .bp-table-grid [role="row"][data-bp-step="1"]{--bp-row-size:calc(var(--bp-level-1-size) + var(--bp-size-step))}.bp-table-grid [role="row"][data-bp-step="2"]{--bp-row-size:calc(var(--bp-level-2-size) + var(--bp-size-step))}.bp-table-grid [role="row"][data-bp-step="3"]{--bp-row-size:calc(var(--bp-level-3-size) + var(--bp-size-step))}.bp-table-grid [role="row"][data-role="section"]{--bp-row-size:calc(var(--bp-label-size) + var(--bp-size-step) - 1px)}
-.bp-table-grid [role="row"][data-bp-step="1"]:not([data-has-children]),.bp-table-grid [role="row"][data-bp-step="2"]{--bp-row-pad:var(--bp-pad-leaf)}.bp-table-grid [role="row"][data-bp-step="3"]{--bp-row-pad:var(--bp-pad-deep)}
-.bp-table-grid [role="row"][data-role="data"][data-bp-step]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [role="row"][data-role="data"][data-bp-step][data-has-children]>*{font-weight:${tableEmphasis(theme)}}
+.bp-table-grid [role="row"][data-bp-step="1"]:not(${strongRow}),.bp-table-grid [role="row"][data-bp-step="2"]{--bp-row-pad:var(--bp-pad-leaf)}.bp-table-grid [role="row"][data-bp-step="3"]{--bp-row-pad:var(--bp-pad-deep)}
+.bp-table-grid [role="row"][data-role="data"][data-bp-step]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [role="row"][data-role="data"][data-bp-step]${boldRow}>${boldCell}{font-weight:${tableEmphasis(theme)}}
 .bp-table-grid [role="row"][data-bp-step="3"][data-role="data"] [role="rowheader"]{color:var(--bp-ink)}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind][data-has-children]>*{font-weight:${tableEmphasis(theme)}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>[data-emphasis="strong"]{font-weight:${theme.table?.weights?.block ?? tableEmphasis(theme)}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>[data-emphasis="strong"].bp-muted{font-weight:${theme.type.label.weight}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"][data-has-children]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? tableEmphasis(theme)))}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"][data-has-children]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? tableEmphasis(theme)))}}
-.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"]>[role="rowheader"],.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"]>[role="rowheader"]{font-weight:${theme.type.label.weight};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"][data-has-children]>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"][data-has-children]>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>*{font-weight:${theme.type.label.weight}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]${boldRow}>${boldCell}{font-weight:${tableEmphasis(theme)}}
+${rowWeightBlock ? '' : `.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>[data-emphasis="strong"]{font-weight:${theme.table?.weights?.block ?? tableEmphasis(theme)}}`}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind]>[data-emphasis="strong"].bp-muted{font-weight:${theme.type.label.weight}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="member"]${boldRow}>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.member ?? tableEmphasis(theme)))}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"]>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? theme.type.label.weight))};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="measure"]${boldRow}>[role="rowheader"]{font-weight:${cssValue(String(theme.table?.weights?.measure ?? tableEmphasis(theme)))}}
+.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"]>[role="rowheader"],.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"]>[role="rowheader"]{font-weight:${theme.type.label.weight};color:var(--bp-ink)}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="detail"]${boldRow}>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}.bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-role="data"][data-bp-step][data-bp-kind="split"]${boldRow}>[role="rowheader"]{font-weight:${tableEmphasis(theme)}}
 .bp-table-grid [role="row"][data-role="total"].bp-total{--bp-row-size:calc(var(--bp-label-size) + var(--bp-size-step));--bp-row-pad:var(--bp-pad-total)}.bp-table-grid [role="row"][data-role="total"].bp-total>*{font-weight:${tableEmphasis(theme)};border-top:var(--bp-stroke-rule) solid var(--bp-rule);border-bottom:var(--bp-stroke-rule) solid var(--bp-rule)}
 .bp-table-grid [data-bp-band]{background:var(--bp-emphasis)}.bp-table-grid [role="row"][data-bp-ground="emphasis"]>[data-bp-band]{background:var(--bp-column-band-strong)}.bp-table-grid [data-bp-group-start]{border-inline-start:var(--bp-stroke-row) solid var(--bp-rule-row)}.bp-table-grid [data-bp-group-end]{border-inline-end:var(--bp-stroke-row) solid var(--bp-rule-row)}
 .bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-toggle,.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-mark{box-sizing:border-box;width:${theme.table?.toggle?.size ?? 11}px;height:${theme.table?.toggle?.size ?? 11}px;inset-inline-start:-${theme.table?.toggle?.gap ?? 17}px;top:round(down,calc((var(--bp-row-line) - ${theme.table?.toggle?.size ?? 11}px)/2),1px);transform:none;border:var(--bp-stroke-hair) solid var(--bp-toggle);color:var(--bp-ink);background:linear-gradient(currentColor,currentColor) center/5px 1px no-repeat,var(--bp-background)}.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-toggle[aria-expanded="false"],.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-mark[data-bp-outline-mark="closed"]{background:linear-gradient(currentColor,currentColor) center/5px 1px no-repeat,linear-gradient(currentColor,currentColor) center/1px 5px no-repeat,var(--bp-background)}.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-toggle svg,.bp-table-grid[data-bp-mark-style="boxed"] .bp-tree-mark svg{display:none}
@@ -479,12 +489,12 @@ ${theme.table?.ofWhich === 'ink' ? '' : '.bp-table-grid [role="row"][data-relati
 .bp-table-grid [data-bp-defer-row]{content-visibility:auto;contain-intrinsic-size:auto calc(var(--bp-label-size)*var(--bp-line-ratio) + 2*var(--bp-pad-anchor) + 1px + var(--bp-defer-lines,0)*(var(--bp-inline-box) + var(--bp-inline-gap)))}
 .bp-table-grid [data-bp-member-open]>[role="gridcell"]>*,.bp-table-grid [data-bp-member-open] .bp-line,.bp-table-grid [data-bp-member-open] .bp-unit-affix{visibility:hidden}
 .bp-table-grid [data-bp-rowgroup="body"] [role="row"][data-bp-divider]>*{border-top-color:var(--bp-rule)}
-.bp-table-grid [role="row"]>[data-bp-bar]:not([data-bp-pin]){position:relative}.bp-table-grid [role="row"]>[data-bp-bar]>*{position:relative}.bp-table-grid [role="row"]>[data-bp-bar]::before{content:"";position:absolute;left:1px;top:calc(var(--bp-row-pad) + 2px);height:calc(var(--bp-row-line) - 4px);width:calc((100% - 1px)*var(--bp-bar,0));background:var(--bp-size-bar);pointer-events:none}.bp-table-grid [role="row"]>[data-bp-bar][data-emphasis="muted"]::before{background:var(--bp-size-bar-muted)}.bp-table-grid [role="row"][data-bp-member-open]>[data-bp-bar]::before{content:none}
-.bp-table-grid[data-bp-end="grid"]{--bp-end-ink:var(--bp-rule-row)}.bp-table-grid[data-bp-end="rule"]{--bp-end-ink:var(--bp-rule)}.bp-table-grid[data-bp-end] [role="row"]{position:relative}.bp-table-grid[data-bp-end] [role="row"]::after{content:"";position:absolute;top:var(--bp-end-top,0px);bottom:0;inset-inline-end:0;width:var(--bp-stroke-hair);background:var(--bp-end-ink);pointer-events:none}.bp-table-grid[data-bp-end] [role="row"][data-bp-spacer]{--bp-end-top:var(--bp-row-spacer)}.bp-table-grid[data-bp-end] :is([data-bp-rowgroup="body"],[data-bp-row-page="0"])>.bp-rowwrap:first-child>[role="row"]{--bp-end-top:0px}.bp-table-grid[data-bp-end="grid"] [role="row"].bp-total::after{top:calc(var(--bp-end-top,0px) + 1px);bottom:1px}.bp-table-grid [data-emphasis="muted"]{color:var(--bp-ink-2)}.bp-table-grid [data-emphasis="strong"]{font-weight:${theme.table?.weights?.block ?? tableEmphasis(theme)}}
+.bp-table-grid [role="row"]>[data-bp-bar]:not([data-bp-pin]){position:relative}.bp-table-grid [role="row"]>[data-bp-bar]{isolation:isolate}.bp-table-grid [role="row"]>[data-bp-bar] .bp-value::before{content:"";display:block;position:absolute;z-index:-1;left:1px;margin-top:2px;height:calc(var(--bp-row-line) - 4px);width:calc((100% - 1px)*var(--bp-bar,0));background:var(--bp-size-bar);pointer-events:none}.bp-table-grid [role="row"]>[data-bp-bar][data-emphasis="muted"] .bp-value::before{background:var(--bp-size-bar-muted)}.bp-table-grid [role="row"][data-bp-member-open]>[data-bp-bar] .bp-value::before{content:none}
+.bp-table-grid [data-emphasis="muted"]{color:var(--bp-ink-2)}${rowWeightBlock ? '' : `.bp-table-grid [data-emphasis="strong"]{font-weight:${theme.table?.weights?.block ?? tableEmphasis(theme)}}`}
 .bp-table-grid .bp-num{align-items:flex-end;text-align:right}.bp-table-grid .bp-figures{font-variant-numeric:${figures} lining-nums}.bp-table-grid .bp-center{align-items:center;text-align:center}.bp-table-grid [data-tone="good"]{color:var(--bp-good-text)}.bp-table-grid [data-tone="bad"]{color:var(--bp-bad-text)}.bp-table-grid [data-tone="warn"]{color:var(--bp-warn-text)}.bp-table-grid .bp-muted{color:var(--bp-ink-2)}.bp-table-grid .bp-note{margin-inline-start:.35em;color:var(--bp-ink-2);font-size:var(--bp-footnote-size);font-weight:var(--bp-footnote-weight);line-height:var(--bp-footnote-line-height)}
 .bp-table-grid a{color:inherit;text-decoration-thickness:.08em;text-underline-offset:.14em}.bp-table-grid[data-bp-variant="status"] .bp-chip{border-radius:0}.bp-table-grid .bp-label-line{position:relative;align-self:stretch;max-width:100%;min-width:0}.bp-table-grid .bp-section-line{position:relative;align-self:stretch;display:flex;align-items:center;max-width:100%;min-width:0}.bp-table-grid .bp-num>.bp-section-line{justify-content:flex-end}.bp-table-grid .bp-center>.bp-section-line{justify-content:center}.bp-table-grid .bp-section-line>.bp-value{min-width:0}.bp-table-grid .bp-section-badge{display:flex;flex:none;margin-inline-start:8px;text-transform:none;letter-spacing:normal}.bp-table-grid .bp-chip{display:inline-block;vertical-align:top;padding:.16em .52em;border-radius:var(--bp-chip-radius);background:var(--bp-chip-neutral-bg);color:var(--bp-chip-neutral-ink);font-size:var(--bp-footnote-size);font-weight:${theme.type.label.weight};line-height:var(--bp-axis-line-height);white-space:nowrap;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}${(['good', 'bad', 'warn'] as const).map((tone) => `.bp-table-grid [data-tone="${tone}"] .bp-chip{background:var(--bp-chip-${tone}-bg);color:var(--bp-chip-${tone}-ink)}`).join('')}.bp-table-grid .bp-status-mark{display:inline-flex;align-items:center;gap:.4em;max-width:100%;font-size:calc(var(--bp-label-size) + var(--bp-size-step));color:var(--bp-ink);font-weight:${theme.type.label.weight};white-space:nowrap}.bp-table-grid .bp-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis}.bp-table-grid .bp-status-square{flex:none;width:.6em;height:.6em;background:var(--bp-ink-muted)}${(['good', 'bad', 'warn'] as const).map((tone) => `.bp-table-grid [data-tone="${tone}"] .bp-status-square{background:var(--bp-${tone})}`).join('')}
 .bp-table-grid [role="gridcell"]:focus-visible,.bp-table-grid [role="rowheader"]:focus-visible{outline:2px solid var(--bp-highlight);outline-offset:-2px}
-figure.bp-table>.bp-col-toolbar .bp-col-toggle:focus-visible,.bp-table .bp-col-toggle:focus-visible,.bp-table-grid .bp-tree-toggle:focus-visible,figure.bp-table>.bp-expand:focus-visible{outline:2px solid var(--bp-highlight);outline-offset:2px}
+figure.bp-table>.bp-col-toolbar .bp-col-toggle:focus-visible,.bp-table .bp-col-toggle:focus-visible,.bp-table-grid .bp-tree-toggle:focus-visible{outline:2px solid var(--bp-highlight);outline-offset:2px}
 figure.bp-table>.bp-col-toolbar{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;align-items:center;margin:.15em 0 .6em;background:var(--bp-emphasis);isolation:isolate}figure.bp-table>.bp-col-toolbar .bp-col-toggle{margin-inline-start:0}.bp-table .bp-col-toggle{position:relative;min-height:24px;margin-inline-start:.65em;padding:3px 10px;color:var(--bp-ink-muted);background:transparent;border:0;font:inherit;font-weight:${theme.type.axis.weight};font-size:var(--bp-axis-size);cursor:pointer;transition:background var(--bp-motion-fade) var(--bp-motion-easing),color var(--bp-motion-fade) var(--bp-motion-easing),box-shadow var(--bp-motion-fade) var(--bp-motion-easing)}.bp-table .bp-col-toggle[aria-pressed="true"]{color:var(--bp-background);background:var(--bp-ink);box-shadow:0 0 0 .5px var(--bp-grid),0 1px 2px var(--bp-tile-shadow)}@media (pointer:coarse){.bp-table .bp-col-toggle::before{content:"";position:absolute;z-index:-1;top:50%;left:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}}
 .bp-table-grid[data-bp-sticky] [data-bp-rowgroup="head"]{position:sticky;top:0;z-index:3;background:var(--bp-background)}.bp-table-grid[data-bp-sticky] [data-bp-rowgroup="head"] [role="row"]>*{background:var(--bp-background)}.bp-table-grid[data-bp-sticky] [role="row"]>[data-bp-pin]{position:sticky;left:var(--bp-pin-left,0px);z-index:2;background:var(--bp-background)}.bp-table-grid[data-bp-sticky] [role="row"][data-bp-ground]>[data-bp-pin]{background:linear-gradient(var(--bp-row-ground),var(--bp-row-ground)),var(--bp-background)}.bp-table-grid[data-bp-sticky] [data-bp-rowgroup="head"] [role="row"]>[data-bp-pin]{z-index:4}.bp-table-grid[data-bp-sticky] [role="row"]>[data-bp-pin-last]{box-shadow:1px 0 0 var(--bp-rule-row)}.bp-table-grid[data-bp-sticky] [role="row"]>[data-bp-section-pin]{overflow:clip}.bp-table-grid[data-bp-sticky] [data-bp-section-pin]>*{position:sticky;left:calc(var(--bp-pin-left,0px) + var(--bp-cell-pad-x));align-self:flex-start}.bp-table-grid[data-bp-sticky] [role="row"][data-role="section"]>[data-bp-pin]{overflow:visible}.bp-table-grid[data-bp-sticky] [role="row"][data-role="section"]>[data-bp-pin]>:not(.bp-section-rule){align-self:flex-start;width:calc(100% + var(--bp-section-spill,0px));max-width:none}
 .bp-table-grid[data-bp-sticky] [role="row"]>[data-bp-pin][data-bp-band]{background:var(--bp-emphasis)}
@@ -493,11 +503,11 @@ figure.bp-table>.bp-col-toolbar{display:inline-flex;flex-wrap:wrap;gap:2px;paddi
 .bp-table-grid[data-bp-sticky] [role="row"][data-bp-member-open]>[data-bp-pin][data-bp-band]{background:var(--bp-band)}
 .bp-table-grid[data-bp-sticky]:not([data-bp-scrolled]) [role="row"]>[data-bp-pin-last]{box-shadow:none}
 .bp-table-grid[data-bp-figures="off"] [data-bp-rowgroup="body"] [role="row"][data-role="data"]>*{box-sizing:content-box;height:max(14px,calc((var(--bp-label-size) + var(--bp-size-step))*var(--bp-line-ratio)));height:max(14px,round(up,calc((var(--bp-label-size) + var(--bp-size-step))*var(--bp-line-ratio)),1px));padding-top:0;padding-bottom:0}.bp-table-grid [data-bp-grounds-only]{padding-inline:0}
-.bp-table .bp-footnotes{margin:.7em 0 0;padding-inline:var(--bp-note-indent,0);list-style:none;color:var(--bp-ink-muted);font-size:var(--bp-foot-size);font-weight:var(--bp-footnote-weight);line-height:var(--bp-footnote-line-height)}.bp-table .bp-notes{margin:.7em 0 0;padding-inline:var(--bp-note-indent,0);color:var(--bp-ink-muted);font-size:var(--bp-foot-size)}.bp-table .bp-notes .bp-footnotes{margin-top:.3em;padding-inline:0}.bp-table .bp-notes-print{display:none}@media print{.bp-table .bp-notes{display:none}.bp-table .bp-notes-print{display:block}}figure.bp-table>.bp-expand{display:none;margin-top:.7em;padding:.35em .65em;color:var(--bp-highlight);background:transparent;border:var(--bp-stroke-hair) solid var(--bp-highlight);font:inherit;cursor:pointer}figure.bp-table:has(>.bp-scroll>[data-bp-wired])>.bp-expand{display:inline-block}.bp-table [hidden]{display:none!important}
+.bp-table .bp-footnotes{margin:.7em 0 0;padding-inline:var(--bp-note-indent,0);list-style:none;color:var(--bp-ink-muted);font-size:var(--bp-foot-size);font-weight:var(--bp-footnote-weight);line-height:var(--bp-footnote-line-height)}.bp-table .bp-notes{margin:.7em 0 0;padding-inline:var(--bp-note-indent,0);color:var(--bp-ink-muted);font-size:var(--bp-foot-size)}.bp-table .bp-notes .bp-footnotes{margin-top:.3em;padding-inline:0}.bp-table .bp-notes-print{display:none}@media print{.bp-table .bp-notes{display:none}.bp-table .bp-notes-print{display:block}}.bp-table [hidden]{display:none!important}
 @media print{.bp-table .bp-tree-toggle,.bp-table .bp-col-toggle,figure.bp-table>.bp-col-toolbar,.bp-table .bp-sort svg{display:none!important}.bp-scroll,.bp-scroll:has(>[data-bp-sticky]){overflow:visible}.bp-table-grid{width:100%}.bp-table-grid [role="row"]{grid-template-columns:var(--bp-cols-print,var(--bp-cols))}.bp-table-grid .bp-children{max-height:none!important;opacity:1!important}}
 @keyframes bp-rows-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.bp-table[data-bp-mount="open"] .bp-children{animation:bp-rows-in var(--bp-motion-layout) var(--bp-motion-easing)}
 @keyframes bp-card-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.bp-interaction-card-slot{animation:none!important}.bp-table-grid [role="row"],.bp-table-grid [role="row"]>*,.bp-table-grid .bp-line,.bp-table-grid .bp-children,.bp-table .bp-tree-toggle,.bp-table .bp-col-toggle{transition:none}}${tableRules}${headPadRules()}${featureStyles}${features.sticky ? STICKY_RULES : ''}
+@media (prefers-reduced-motion:reduce){.bp-interaction-card-slot{animation:none!important}.bp-table-grid [role="row"],.bp-table-grid [role="row"]>*,.bp-table-grid .bp-line,.bp-table-grid .bp-children,.bp-table .bp-tree-toggle,.bp-table .bp-col-toggle{transition:none}}${tableRules}${headPadRules()}${featureStyles}${features.sticky ? STICKY_RULES : ''}${optionRules(theme, features.extras)}
 </style>`;
 }
 
@@ -556,6 +566,7 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
     if (figures !== undefined) rules.push(`${bodyRow}${statementKind}[data-bp-kind="${kind}"][data-bp-step]>[role="gridcell"]{font-weight:${figures}}`);
     if (label !== undefined && (kind === 'subtotal' || kind === 'result')) rules.push(`${bodyRow}${statementKind}[data-bp-kind="${kind}"][data-bp-step]>[role="rowheader"]{font-weight:${label}}`);
   }
+  let driverCellRule: string | undefined;
   if (statement) {
     const resultRule = table?.resultRule ?? 'ink';
     rules.push(`${bodyRow}[data-role][data-row-id][data-bp-step][data-bp-kind="result"]>*{border-top:${resultRule === 'none' ? '0' : `1px solid var(--bp-${resultRule})`}}`);
@@ -568,7 +579,8 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
     // row that `options.driverTones` allows (`data-bp-driver-tone`): that one keeps its tone.
     const driverRow = `${bodyRow}[data-role][data-bp-kind="driver"][data-bp-step]`;
     rules.push(`${driverRow}>[role],${bodyRow}[data-bp-kind="driver"] .bp-line,${bodyRow} .bp-line[data-bp-kind="driver"]{font-style:${table?.driver?.italic === false ? 'normal' : 'italic'}}`,
-      `${driverRow}:not([data-bp-driver-tone])>[role],${driverRow}[data-bp-driver-tone]>[role]:not([data-tone]),${bodyRow}[data-bp-kind="driver"] .bp-line:not([data-tone]),${bodyRow}[data-bp-kind="driver"]:not([data-bp-driver-tone]) .bp-line:not([data-bp-driver-tone]),${bodyRow} .bp-line[data-bp-kind="driver"]:not([data-tone]),${bodyRow} .bp-line[data-bp-kind="driver"]:not([data-bp-driver-tone]){color:${driverInk}}`);
+      `${bodyRow}[data-bp-kind="driver"] .bp-line:not([data-tone]),${bodyRow}[data-bp-kind="driver"]:not([data-bp-driver-tone]) .bp-line:not([data-bp-driver-tone]),${bodyRow} .bp-line[data-bp-kind="driver"]:not([data-tone]),${bodyRow} .bp-line[data-bp-kind="driver"]:not([data-bp-driver-tone]){color:${driverInk}}`);
+    driverCellRule = `${driverRow}:not([data-bp-driver-tone])>[role],${driverRow}[data-bp-driver-tone]>[role]:not([data-tone]),${bodyRow}[data-bp-kind="driver"] .bp-unit-affix{color:${driverInk}}`;
   }
   // A row wash (highlight or anchor) paints over the authored ground, as on the SVG, so its row keeps the page's inks.
   const unwashed = ':not([data-highlight-tone]):not([data-anchor])';
@@ -633,11 +645,12 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
     rules.push(`.bp-table-grid[data-bp-operators] .bp-columns>*:first-child{padding-inline-start:calc(var(--bp-cell-pad-x) + ${operatorSize}px)}.bp-table-grid[data-bp-operators][data-bp-tree] .bp-columns>*:first-child{padding-inline-start:calc(var(--bp-cell-pad-x) + var(--bp-indent-base,24px) + ${operatorSize}px)}`);
     rules.push(`.bp-table-grid .bp-operator{display:none}.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-value,.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-label-line>.bp-value{position:relative;padding-inline-start:${operatorSize}px;box-sizing:border-box}.bp-table-grid[data-bp-operators] .bp-operator{display:block;position:absolute;inset-inline-start:0;width:${operatorSize}px;color:${table?.inks?.operator === undefined ? 'var(--bp-ink-2)' : paint(table.inks.operator)}}`);
   }
-  if (table?.rows !== undefined) {
+  const face = rowFace(theme);
+  if (face !== undefined) {
     // One face for every rung (`table.rows`): the line box takes the theme's
     // ratio, a micro-pixel off before rounding up as the ladder does. A
     // section heading stands 14 px clear of the rows above it, 2 px at the top.
-    const ratio = table.rows.lineHeight;
+    const ratio = face.lineHeight;
     if (ratio !== undefined) {
       rules.push(`.bp-table{--bp-line-ratio:${cssValue(String(ratio))}}`,
         `.bp-table-grid [role="row"]{--bp-row-line:round(up,calc(var(--bp-row-size)*${cssValue(String(ratio))} - ${LINE_BOX_EPSILON}px),1px)}`);
@@ -720,12 +733,105 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
       if (inks !== undefined) rules.push(`${bodyRow}:not([data-bp-member-open]):not(.bp-total)>[role="gridcell"][data-bp-figure][data-tone="${tone}"]${strong ? '[data-bp-strong]' : ':not([data-bp-strong])'}{${inks}}`);
     }
   }
-  if (statement) {
-    const ink = table?.inks?.driver === undefined ? 'var(--bp-ink-2)' : paint(table.inks.driver);
-    const driverRow = `${bodyRow}[data-role][data-bp-kind="driver"][data-bp-step]`;
-    rules.push(`${driverRow}:not([data-bp-driver-tone])>[role],${driverRow}[data-bp-driver-tone]>[role]:not([data-tone]),${bodyRow}[data-bp-kind="driver"] .bp-unit-affix{color:${ink}}`);
-  }
+  // Driver text keeps its color after the cell fill rules.
+  if (driverCellRule !== undefined) rules.push(driverCellRule);
+  rules.push(...faceRules(theme));
   return `\n${rules.join('\n')}`;
+}
+
+/** Six class steps: a rule that must win over the row, kind and first-section rules above. */
+const GRID_OVER = '.bp-table-grid'.repeat(7);
+
+/**
+ * The theme keys that set a face or an air of their own: change lines (`table.inline`), the second head line
+ * (`table.head.subLabel`), the row-label head (`table.head.rowLabel`), weights by rung (`table.rows.weights`), the unit
+ * weight (`table.qualifier.weight`) and the section row (`table.grounds.section`, `table.sectionPad`). A theme without
+ * them adds no rule.
+ */
+function faceRules(theme: Theme): string[] {
+  const table = theme.table;
+  const rules: string[] = [];
+  const px = (value: number): string => cssValue(`${value}px`);
+  const box = (size: string, ratio: number): string => `round(up,calc(${size}*${cssValue(String(ratio))} - ${LINE_BOX_EPSILON}px),1px)`;
+  const inline = table?.inline;
+  if (inline?.size !== undefined) rules.push(`.bp-table-grid{--bp-inline-size:${px(inline.size)}}`, `.bp-table-grid [role="row"]{--bp-change-size:${px(inline.size)}}`);
+  if (inline?.lineHeight !== undefined) {
+    rules.push(`.bp-table-grid{--bp-inline-box:${box('var(--bp-inline-size)', inline.lineHeight)}}`,
+      `.bp-table-grid [role="row"]:has(.bp-line[data-bp-line]:not(.bp-line-off)){--bp-inline-box:${box('max(var(--bp-inline-size),var(--bp-change-size))', inline.lineHeight)}}`);
+  }
+  if (inline?.gap !== undefined) rules.push(`.bp-table-grid{--bp-inline-gap:${px(inline.gap)}}`);
+  // The figures and the note under a figure take the weight; a line's label keeps its own.
+  if (inline?.weight !== undefined) rules.push(`.bp-table-grid [role="gridcell"] .bp-line,.bp-table-grid [role="gridcell"] .bp-note-line{font-weight:${cssValue(String(inline.weight))}}`);
+  if (inline?.labelIndent !== undefined) rules.push(`.bp-table-grid [role="rowheader"] .bp-line.bp-line{padding-inline-start:${px(inline.labelIndent)}}`);
+  const sub = table?.head?.subLabel;
+  if (sub?.size !== undefined || sub?.lineHeight !== undefined) {
+    const size = sub.size === undefined ? 'var(--bp-micro-size)' : px(sub.size);
+    const line = sub.lineHeight === undefined ? `calc(${size}*1.3)` : box(size, sub.lineHeight);
+    rules.push(`.bp-table-grid .bp-head-sub.bp-head-sub{font-size:${size};line-height:${line}}`, `.bp-table-grid .bp-head-sub-spacer.bp-head-sub-spacer{height:${line}}`);
+  }
+  const labelHead = table?.head?.rowLabel;
+  if (labelHead !== undefined) {
+    const face: string[] = [];
+    if (labelHead.size !== undefined) face.push(`font-size:${px(labelHead.size)}`);
+    if (labelHead.size !== undefined || labelHead.lineHeight !== undefined) {
+      face.push(`line-height:${box(labelHead.size === undefined ? 'var(--bp-header-size,var(--bp-head-size))' : px(labelHead.size), labelHead.lineHeight ?? table?.head?.lineHeight ?? LINE_RATIO)}`);
+    }
+    if (labelHead.ink !== undefined) face.push(`color:${labelHead.ink === 'ink' ? 'var(--bp-ink)' : labelHead.ink === 'inkMeta' ? 'var(--bp-ink-meta,var(--bp-ink-muted))' : 'var(--bp-ink-muted)'}`);
+    if (face.length > 0) rules.push(`.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>[data-bp-label-head]{${face.join(';')}}`);
+    // On the last head line: the cell carries no spacer line, and its label sits on the sub-label line.
+    rules.push('.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>[data-bp-label-head="last"]{justify-content:flex-end}');
+  }
+  const weights = table?.rows?.weights;
+  if (Array.isArray(weights) && weights.length > 0) {
+    // One weight per rung on the label and the figures; the last entry holds for every deeper rung.
+    const dataRow = `${GRID_OVER} [data-bp-rowgroup="body"] [role="row"][data-role="data"]:not([data-bp-kind="subtotal"],[data-bp-kind="result"])`;
+    rules.push(`${dataRow}[data-bp-step]>*{font-weight:${cssValue(String(weights[weights.length - 1]))}}`);
+    weights.slice(0, -1).forEach((weight, step) => rules.push(`${dataRow}[data-bp-step="${step}"]>*{font-weight:${cssValue(String(weight))}}`));
+    if (table?.weights?.blockFigure !== 'row') {
+      rules.push(`${dataRow}[data-bp-step]>[data-emphasis="strong"]:not(.bp-muted){font-weight:${cssValue(String(table?.weights?.block ?? emphasisWeight(theme)))}}`);
+    }
+  }
+  if (table?.qualifier?.weight !== undefined) rules.push(`.bp-table-grid .bp-unit-affix.bp-unit-affix{font-weight:${cssValue(String(table.qualifier.weight))}}`);
+  const sectionGround = table?.grounds?.section;
+  if (sectionGround !== undefined) {
+    const inks = farGroundInks(theme, { css: sectionGround });
+    rules.push(`.bp-table-grid [role="row"][data-role="section"]{--bp-row-ground:${cssValue(checkedCssColor(sectionGround))}}`,
+      // A pinned section label keeps the ground over the page colour, so nothing shows through it.
+      '.bp-table-grid[data-bp-sticky] [role="row"][data-role="section"]>[data-bp-pin]{background:linear-gradient(var(--bp-row-ground),var(--bp-row-ground)),var(--bp-background)}',
+      ...(inks === undefined ? [] : [`.bp-table-grid [role="row"][data-role="section"]>*{${inks}}`]));
+  }
+  const sectionPad = table?.sectionPad;
+  if (sectionPad !== undefined) {
+    // Every section takes this air, the first one too: it replaces the row air and the space before a section.
+    rules.push(`${GRID_OVER} [role="row"][data-role="section"]>*{padding-top:${sectionPad.top === undefined ? 'var(--bp-pad-leaf)' : px(sectionPad.top)};padding-bottom:${sectionPad.bottom === undefined ? 'var(--bp-pad-leaf)' : px(sectionPad.bottom)}}`);
+  }
+  return rules;
+}
+
+/** The rules of the options in `TableGridExtras`, after every rule they refine. */
+function optionRules(theme: Theme, extras: TableGridExtras | undefined): string {
+  if (extras === undefined) return '';
+  const rules: string[] = [];
+  // One end air for head and body cells of a column, so heads and figures keep one right edge.
+  if (extras.padEnd) rules.push('.bp-table-grid[data-bp-pad-end] [role="row"]:not([data-role="section"])>:not([data-bp-hidden],[data-bp-grounds-only],[data-bp-filler],[data-encoding="sparkline"]){padding-inline-end:var(--bp-cell-pad-end)}');
+  if (extras.divider) {
+    // A 1 px line inside the last pinned column, at rest and while scrolled. A section row draws none.
+    rules.push('.bp-table-grid[data-bp-sticky][data-bp-divider] [role="row"]:not([data-role="section"])>[data-bp-pin-last]{box-shadow:inset -1px 0 0 var(--bp-rule-row)}',
+      '.bp-table-grid[data-bp-sticky][data-bp-divider] [role="row"][data-role="section"]>[data-bp-pin-last]{box-shadow:none}');
+  }
+  if (extras.pinEnd) {
+    rules.push('.bp-table-grid.bp-table-grid[data-bp-pin-end] [role="row"]>[data-bp-pin-end]{position:sticky;right:var(--bp-pin-right,0px);z-index:2;background:var(--bp-background)}',
+      '.bp-table-grid.bp-table-grid[data-bp-pin-end] [role="row"][data-bp-ground]>[data-bp-pin-end]{background:linear-gradient(var(--bp-row-ground),var(--bp-row-ground)),var(--bp-background)}',
+      '.bp-table-grid.bp-table-grid[data-bp-pin-end] [data-bp-rowgroup="head"] [role="row"]>[data-bp-pin-end]{z-index:4}');
+  }
+  if (extras.bandFill) {
+    const inks = farGroundInks(theme, { token: 'neutral' });
+    rules.push(`${GRID_OVER} [role="row"]>[data-bp-band-fill]{background:var(--bp-neutral)${inks === undefined ? '' : `;${inks}`}}`);
+  }
+  if (extras.snap) {
+    rules.push('.bp-table-grid[data-bp-snap] [data-bp-rowgroup="head"] .bp-columns>:not([data-bp-pin],[data-bp-pin-end]),.bp-table-grid[data-bp-snap] [data-bp-rowgroup="body"] [role="row"]>[role="gridcell"]:not([data-bp-pin],[data-bp-pin-end]){scroll-snap-align:start}');
+  }
+  return rules.length === 0 ? '' : `\n${rules.join('\n')}`;
 }
 
 function renderFeatureStyles(
