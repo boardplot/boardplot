@@ -309,8 +309,9 @@ describe('hover card and highlight on a column fixture', () => {
     expect(svg.querySelector('[data-part="interaction-card"]')).toBeNull();
     expect(parseFloat(portal.style.width)).toBe(width);
     expect(parseFloat(portal.style.height)).toBe(height);
-    expect(Number(portal.querySelector('svg')!.getAttribute('width'))).toBe(width);
-    expect(Number(portal.querySelector('svg')!.getAttribute('height'))).toBe(height);
+    // CSS prints a length with six significant digits, the SVG attribute prints all of them.
+    expect(Number(portal.querySelector('svg')!.getAttribute('width'))).toBeCloseTo(width, 2);
+    expect(Number(portal.querySelector('svg')!.getAttribute('height'))).toBeCloseTo(height, 2);
     // Without the top layer the card is fixed to the viewport, so it adds nothing to the page's scroll area.
     const [left, top] = portal.style.translate.split(' ').map(parseFloat) as [number, number];
     expect(portal.style.position).toBe('fixed');
