@@ -10,7 +10,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Column
 
-- React: a stacked column chart with a prior-year total no longer prints a wrong growth rate after a legend click. The prior-year total covers all series, so it does not compare with the part of the stack that stays visible. While a series is hidden, the growth rates are gone, the prior-year ticks and their values stay, and the legend entry reads "PY (all series) · Growth unavailable for this selection". The hover card of the last visible series no longer states a change against that total. Everything returns when all series are visible again. The string key `fullStackReference` sets the text of the legend entry.
+- React: a stacked column chart with a prior-year total no longer prints a wrong growth rate after a legend click. The prior-year total covers all series, so it does not compare with the part of the stack that stays visible. While a series is hidden, the growth rates are gone, the prior-year ticks and their values stay, and the legend entry reads "PY (all series)". The hover card of the last visible series no longer states a change against that total. Everything returns when all series are visible again. The string key `fullStackReference` sets the text of the legend entry.
 
 ### Cohort
 

@@ -251,7 +251,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `forecastHeader` | `FC` | shared |
 | `formula` | `{measure} = active / {basis}` | cohort |
 | `formulaCount` | `{formula}; n per cohort in the row label.` | cohort |
-| `fullStackReference` | `{v1} (all series) · Growth unavailable for this selection` | column |
+| `fullStackReference` | `{v1} (all series)` | column |
 | `gapAbove` | `above {v1}` | bullet |
 | `gapBelow` | `below {v1}` | bullet |
 | `gapBetween` | `Gap between {first} and {second}` | shared |

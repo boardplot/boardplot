@@ -146,7 +146,7 @@ it('keeps the full prior year as a reference until all stack parts are visible a
     onHoverChange={records => { comparison = records.find(record => record.target.owner.seriesId === 'amer')?.comparisons[0]; }} />);
   expect(labels()).toContain('+8.9%');
   click(label('EMEA'));
-  expect(labels()).toEqual(expect.arrayContaining(['72', '90', expect.stringContaining('PY (all series)')]));
+  expect(labels()).toEqual(expect.arrayContaining(['72', '90', 'PY (all series)']));
   expect(labels()).toContain((fixture.options as { title: string }).title);
   expect(growth).toBeUndefined();
   expect(labels().some(text => text?.includes('20.0%'))).toBe(false);
