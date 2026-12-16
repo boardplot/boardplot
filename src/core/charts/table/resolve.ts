@@ -145,9 +145,6 @@ function stateGlyphs(theme: Theme | undefined, notApplicable: string = STATE_GLY
   };
 }
 
-/** The largest percent change a table prints; past it the cell is n.m. */
-export const PERCENT_DELTA_CAP = 999;
-
 /** The mark on the head of a column whose total skipped a missing value, and on its note. */
 export const PARTIAL_MARKER = '†';
 /** The partial-aggregate note, led by the mark the table carries: the head's † or the cell word ("(partial)"). */
@@ -1192,7 +1189,6 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     TableColumn,
     { kind: 'computed' }
   >[];
-  // A change printed n.m. for a near-zero base, or over totals of different rows, says so once, in the locale's words.
   const calcNotes = evaluateTableCalcs(flat, valueCols, computedCols, rawState, records, leafTotal, data.columnGroups ?? [], colById, noPrevious, id => {
     const row = flatById.get(id);
     return row ? signTo(row, null) : folded.hidden.get(id)?.sign ?? 1;
@@ -3309,8 +3305,6 @@ function evaluateTableCalcs(
     if (seen) seen.cells += 1;
     else negativeBase.set(key, { scope, rowId, colId, cells: 1 });
   };
-  /** Whether a percent change printed n.m. for a near-zero base, so the table adds its note. */
-  /** Whether a figure printed n.m. because its operands sum different rows. */
   // rawState also holds the rows topN.rest false omits; calcs may read them.
   const rowIds = new Set(rawState.keys());
   const calcRows = new Set(flat.filter((row) => row.calc).map((row) => row.id));
@@ -3467,8 +3461,6 @@ interface CalcOutcome {
   inputs: { rowId: Id; colId: Id; value: number }[];
   /** A ratio of a value that divides by a negative cell and prints as plain arithmetic. */
   negativeBase?: true;
-  /** A percent change printed n.m. because its base is near zero. */
-  nearZero?: true;
 }
 
 /**
@@ -3508,7 +3500,6 @@ function evalCalc(
   const isState = (v: Node): v is NonValue => typeof v !== 'number';
   /** Canonical text of the sub-expression last evaluated by `evalNode`. */
   let expr = '';
-  let nearZero = false;
   let negativeBase = false;
   const emit = (text: string): void => {
     expr = text;
@@ -3582,20 +3573,10 @@ function evalCalc(
         if (isState(a) && isState(b)) return worse(a, b);
         if (isState(a)) return a;
         if (isState(b)) return b;
-        if (b === 0) {
-          if (a === 0) return 'na';
-          // €650k vs €0 plan must scream; a zero base is the nearest to zero there is.
-          nearZero = true;
-          return 'nm';
-        }
-        // One rule with kpi and variance: a percent change off a negative
-        // reference is not meaningful either.
+        if (b === 0) return a === 0 ? 'na' : 'nm';
         if (b < 0) return 'nm';
-        // A change past +-999 % says the base is near zero, not that the figure grew; it prints n.m.
         const change = (100 * (a - b)) / b;
-        if (Math.abs(change) <= PERCENT_DELTA_CAP) return change;
-        nearZero = true;
-        return 'nm';
+        return Number.isFinite(change) ? change : 'nm';
       }
       case 'share': {
         const sign = contributionSign(typeof node.of === 'string' ? row.id : node.of.row);
@@ -3627,7 +3608,7 @@ function evalCalc(
 
   const result = evalNode(calc);
   const op = 'ref' in calc ? `ref(${expr})` : 'lit' in calc ? `lit(${expr})` : expr;
-  if (isState(result)) return { raw: null, state: result, op, inputs, ...(nearZero && result === 'nm' ? { nearZero: true as const } : {}) };
+  if (isState(result)) return { raw: null, state: result, op, inputs };
   return { raw: result, state: 'value', op, inputs, ...(negativeBase ? { negativeBase: true as const } : {}) };
 }
 
