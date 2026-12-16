@@ -70,7 +70,8 @@ export const SOFT_LABEL_CAP = Symbol('tableSoftLabelCap');
  * The label track never shrinks below the width where every row label prints
  * whole on two lines broken at a space, its unit on a line of its own, and
  * every word of the head whole. A dimswitch sets it: below that width its card
- * form or a refusal takes over, so no label is cut to a stub.
+ * form or a refusal takes over, so no label is cut to a stub. 'wide-changes': a change takes more room than usual,
+ * so the last card fit may wrap the row labels, as it wraps the heads, before it leaves out a period.
  */
 export const LABEL_WRAP_FLOOR = Symbol('tableLabelWrapFloor');
 /** A row draws strong by its children, as under `table.rows.weights: 'parents'`, whatever its level. A dimswitch sets it. */

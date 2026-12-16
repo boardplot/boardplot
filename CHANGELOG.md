@@ -6,10 +6,13 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### DimSwitch
 
-- Relative changes use the unrounded reference and include increases above 999%. A rise from 0.04 to 0.08 is +100%. A rise from 1 to 12 is +1,100%. A nonzero level that would round to zero gains digits. The rules for zero, negative and missing references stay the same.
-- Small percentage-point differences keep their sign and significant digits. Zero minus zero prints zero for absolute and percentage-point differences. A comparison with a partial prior keeps its value and stays neutral.
-- A missing Total keeps the member values available. Expand the measure to see the members. Boardplot derives a total only with `dimension.sums: true`.
-- A mounted React table keeps the selected depth when a filter removes levels. The table shows the remaining levels and restores the selection when the levels return. New depths and static specs still require a valid level.
+- DimSwitch: a relative change prints its value at any size when its reference is above zero. A rise from 1 to 12 prints `+1,100%`. The cap of ±999% is gone: before, a larger change printed `n.m.`. There is no option to bring back the cap.
+- DimSwitch: a relative change is calculated from the values you supply, never from the printed text. A rise from 0.04 to 0.08 prints `+100%` under `format: "1.0"` too. Before, it printed `n.m.`, because 0.04 prints as `0.0` there. A reference that is zero, negative or missing prints as before.
+- DimSwitch: a card that holds a change of 1,000% or more, or a point difference with extra digits, wraps its row labels to `rowLabelLines` lines before it leaves out a period.
+- DimSwitch: a small percentage-point difference keeps its sign and digits when the measure has a `format` or a `unit`. A rise from 0.40% to 0.42% prints `+0.02pp`, not `0.0pp`. With `change: "pp"` or `"absolute"`, zero against zero prints zero. Before, the cell was empty.
+- DimSwitch: a comparison against a `partial` prior period keeps its value and stays in the neutral colour, as a comparison of a partial current period already does.
+- DimSwitch: a measure that the Total lacks stays in the table with the values of its members. The Total, and a parent that lacks the measure, print a dash. Before, the measure was left out everywhere. Boardplot still derives a Total only with `dimension.sums: true`.
+- React: a mounted DimSwitch table keeps the selected `depth` when a filter removes levels. It shows the levels that are left, and the levels fold by that depth again when they return. Before, a refusal card replaced the table.
 
 ### Dashboard cards
 

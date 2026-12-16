@@ -224,6 +224,30 @@ it('keeps the selected depth while the outline shrinks and grows',()=>{
  act(()=>root.unmount());
  expect(()=>compileDimSwitch(filtered,{depth:2,show:'withData'})).toThrow(/depth/);
 });
+// Data that was refused first and then corrected opened the rows that defaultCollapsed folds.
+it('keeps defaultCollapsed when the first data was refused',()=>{
+ const host=document.createElement('div'), root=createRoot(host), paid=dimswitchRowId('by-member','paid');
+ const draw=(headline:string[])=>act(()=>root.render(<DimSwitchChart data={{...exampleData,dimension:{...exampleData.dimension,headline}}} variant="by-member" depth={2} defaultCollapsed={[paid]} size={{width:900}}/>));
+ draw(['unknown']);
+ draw(exampleData.dimension.headline);
+ expect(Array.from(host.querySelectorAll<HTMLElement>('[data-row-id]')).find(r=>r.dataset.rowId===paid)!.querySelector('button')!.getAttribute('aria-expanded')).toBe('false');
+ act(()=>root.unmount());
+});
+// A variant chosen while a filter hid the levels opened every level when they returned.
+it('folds returning levels by the depth after a variant change',()=>{
+ const host=document.createElement('div'), root=createRoot(host);
+ const none={...exampleData,dimension:{...exampleData.dimension,members:[]},facts:exampleData.facts.filter(f=>f.memberId==='total')};
+ const draw=(data:DimSwitchData,variant:'by-measure'|'by-member')=>act(()=>root.render(<DimSwitchChart data={data} variant={variant} depth={2} size={{width:900}}/>));
+ const open=()=>Array.from(host.querySelectorAll<HTMLElement>('[data-row-id]')).filter(r=>r.querySelector('button')?.getAttribute('aria-expanded')==='true').map(r=>r.dataset.rowId);
+ draw(exampleData,'by-member');
+ const expected=open();
+ draw(exampleData,'by-measure');
+ draw(none,'by-measure');
+ draw(none,'by-member');
+ draw(exampleData,'by-member');
+ expect(open()).toEqual(expected);
+ act(()=>root.unmount());
+});
 // The table's key check would refuse keys the compile keeps, and a depth 1 compile must not claim a blank table on a depth 2 screen.
 it('draws the row keys, and judges a blank table on the folds on screen',()=>{
  const host=document.createElement('div'), root=createRoot(host);

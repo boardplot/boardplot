@@ -586,7 +586,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // React props and request normalization omit symbol keys. Keep the compiler's width rules in context.
   const widthOptions = compiledRequest?.options ?? options;
   const softLabelCap = (widthOptions as { [SOFT_LABEL_CAP]?: boolean })[SOFT_LABEL_CAP] === true;
-  const labelWrapFloor = (widthOptions as { [LABEL_WRAP_FLOOR]?: boolean })[LABEL_WRAP_FLOOR] === true;
+  const labelWrapFloor = (widthOptions as { [LABEL_WRAP_FLOOR]?: boolean | 'wide-changes' })[LABEL_WRAP_FLOOR] ?? false;
   const strongParents = (widthOptions as { [STRONG_PARENTS]?: boolean })[STRONG_PARENTS] === true;
   // A host mode such as annotation owns the click: nothing selects, sorts or folds.
   const onRowSelect = interactions ? authoredRowSelect : undefined;

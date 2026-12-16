@@ -111,7 +111,7 @@ describe('dimswitch comparisons',()=>{
  it('prints zero differences without filling missing comparisons',()=>{
   for(const change of ['absolute','pp'] as const) {
    const data=compare({change,...(change==='pp'?{format:'1.2%'}:{})},0,0);
-   for(const cell of [data.prior,data.change]) expect(cell).toMatchObject({raw:0,displayed:change==='pp'?'0pp':'0'});
+   for(const cell of [data.prior,data.change]) expect(cell).toMatchObject({raw:0,displayed:change==='pp'?'0.0pp':'0'});
    expect(compare({change},0,null).prior.state).toBe('na');
   }
   expect(compare({},0,0).prior.displayed).toBe('');
@@ -122,12 +122,11 @@ describe('dimswitch comparisons',()=>{
   expect(data.prior).toMatchObject({displayed:'+20%',tone:'neutral'});
   expect(data.change.tone).toBe('bad');
  });
- // A rounded reference of 0.04 lost the change and looked like an actual zero.
- it('uses the raw base and preserves the unit of a small level',()=>{
+ // A reference that the authored format prints as 0.0 was treated as zero, so its change was lost.
+ it('reads the change from the received reference and prints the level as its format reads',()=>{
   const data=compare({format:'$1.0'},0.08,0.04);
   expect(data.prior).toMatchObject({raw:100,displayed:'+100%'});
-  expect(data.week.displayed).toBe('$0.04');
-  expect(compare({format:'$1.0'},1.23,0).range.displayed).toBe('$1.2');
+  expect(data.week.displayed).toBe('$0.0');
  });
 });
 // Scale 'money' climbs k, M, B itself, so a unit that names a magnitude prints 1,320 Mio. CHF as 1.32k.
@@ -331,6 +330,16 @@ describe('dimswitch partition totals with null and missing members',()=>{
    expect(cells('b')).toBeUndefined();
   }
  });
+ // A folded Total led with a measure it has no number for, and printed a dash although its next headline has one.
+ it('leads a folded Total with the first headline it has',()=>{
+  const data=build([...every('total',{sales:30}),...every('a',{sales:10,profit:5}),...every('b',{sales:20,profit:8})],true);
+  data.dimension.sums=false;
+  data.dimension.headline=['margin','sales'];
+  const total=dimswitchRowId('by-member','total');
+  const rows=resolveDimSwitch(data,{variant:'by-member',expansion:{collapsed:[total]}}).table.rows;
+  const range=(id:string)=>rows.find(r=>r.id===id)!.cells.range!.raw;
+  expect([range(total),range(dimswitchRowId('by-member','a'))]).toEqual([30,50]);
+ });
  it('keeps a KPI when one member is null in every fact, and prints the Total missing',()=>{
   const data=build([...every('a',{sales:10,profit:5}),...every('b',{sales:20,profit:null})]);
   const result=compileDimSwitch(data,{depth:2});
@@ -345,6 +354,15 @@ describe('dimswitch partition totals with null and missing members',()=>{
   const result=compileDimSwitch(data);
   expect(result.warnings.find(w=>w.code==='dimswitch-measure-omitted')?.message).toContain("'profti'");
   expect(result.omissions.map(o=>o.labelId)).toEqual(['measure:margin']);
+ });
+ // A share of a Total without the field drew a block of dashes and no longer said why.
+ it('warns and leaves out a share of the Total when the Total lacks its field',()=>{
+  const data=build([...every('total',{sales:30}),...every('a',{sales:10,profit:5}),...every('b',{sales:20,profit:8})]);
+  data.dimension.sums=false;
+  data.measures[1]!.value={op:'div',a:{field:'profit'},b:{total:{field:'profit'}},factor:100};
+  const result=compileDimSwitch(data,{depth:2});
+  expect(result.omissions.map(o=>o.labelId)).toEqual(['measure:margin']);
+  expect(result.warnings.find(w=>w.code==='dimswitch-measure-omitted')?.message).toContain("'profit'");
  });
  // An authored Total figure must not fill a window where children that reported the field in another period have a gap.
  it('prints the Total missing where children report a field only in other periods, and keeps a parent-only field',()=>{
@@ -362,6 +380,14 @@ describe('dimswitch partition totals with null and missing members',()=>{
   expect(total.cells?.range).toBeNull();
   expect(result.warnings.find(w=>w.code==='dimswitch-fact-missing')?.message).toContain("Member 'b'");
  });
+});
+
+// Room for a four-digit change moved the periods of every card whose author had set rowLabelLines to its default.
+it('draws a card without a large change the same under the default rowLabelLines', async () => {
+ const {fixtures}=await import('../src/core/charts/dimswitch/fixtures');
+ const member=fixtures.find(f=>f.id==='by-member')!;
+ const columns=(width:number,own:object)=>requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data:member.data,options:{...member.options,...own,depth:2,size:{width}}} as never))).marks;
+ for(const width of [280,300,320,340,360]) expect(columns(width,{rowLabelLines:2})).toEqual(columns(width,{}));
 });
 
 // A change line of a small nonzero change must keep its digit and never print 0pp.

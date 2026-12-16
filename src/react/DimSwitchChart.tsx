@@ -184,10 +184,10 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   },[compiled,depth,stableOptions.expansion]);
   const expansionKey=JSON.stringify(stableOptions.expansion ?? null);
   const maxDepth=compiled?.maxDepth;
-  const [manual,setManual]=useState(()=>({variant,depth:maxDepth!==undefined && depth<=maxDepth ? depth : undefined,expansion:expansionKey,collapsed:refused ? undefined : defaultCollapsed ?? depthDefaults}));
+  const [manual,setManual]=useState(()=>({variant,depth:maxDepth!==undefined && depth>maxDepth ? undefined : depth,expansion:expansionKey,collapsed:refused ? undefined : defaultCollapsed ?? depthDefaults,levels:compiled?.levels}));
   // A filter can remove levels. Keep the last valid selection and its folds for when those levels return.
   // A new depth still goes through the compiler's normal validation.
-  const shownDepth=maxDepth!==undefined && depth===manual.depth ? Math.min(depth,maxDepth) : depth;
+  const shownDepth=maxDepth!==undefined && depth===manual.depth && manual.collapsed!==undefined ? Math.min(depth,maxDepth) : depth;
   if(maxDepth!==undefined && (!Number.isInteger(depth) || depth<1 || shownDepth>maxDepth)) {
    withEngineNotes(()=>compileDimSwitch(stableData,{...compileOptions,variant,depth,splits},{records:false}),true);
    throw new Error(`dimswitch depth must be between 1 and ${maxDepth}`);
@@ -198,7 +198,15 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   // A host that let go of the folds (it pressed the depth already shown) gets the depth's folds back.
   const held=controlledCollapsed!==undefined;
   const [wasHeld,setWasHeld]=useState(held);
-  if(wasHeld!==held){setWasHeld(held); if(!held) setManual({variant,depth,expansion:expansionKey,collapsed:depthDefaults});}
+  if(wasHeld!==held){setWasHeld(held); if(!held) setManual({variant,depth,expansion:expansionKey,collapsed:depthDefaults,levels:compiled?.levels});}
+  // The levels are back. A row that the kept folds never met, such as one of a variant chosen meanwhile, folds as the depth says.
+  const shrunk=shownDepth<depth;
+  const [wasShrunk,setWasShrunk]=useState(shrunk);
+  if(wasShrunk!==shrunk && compiled){
+   setWasShrunk(shrunk);
+   const late=shrunk ? [] : depthDefaults.filter(id=>!(id in (manual.levels ?? {})));
+   if(late.length) setManual({...manual,collapsed:[...manual.collapsed ?? [],...late]});
+  }
   const changed=manual.variant!==variant || manual.depth!==depth || manual.expansion!==expansionKey;
   const collapsed=changed ? depthDefaults : controlledCollapsed ?? manual.collapsed ?? defaultCollapsed ?? depthDefaults;
   const previous=useRef({variant,depth,splits});
@@ -208,11 +216,11 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
     const before=previous.current;
     const reason=before.variant!==variant ? 'variant' : before.depth!==depth ? 'depth' : before.splits!==splits ? 'splits' : undefined;
     previous.current={variant,depth,splits};
-    if(changed || manual.collapsed===undefined) setManual({variant,depth,expansion:expansionKey,collapsed});
+    if(changed || manual.collapsed===undefined) setManual({variant,depth,expansion:expansionKey,collapsed,levels:compiled?.levels});
     if(reason) callback.current?.({variant,depth,splits,collapsed},reason);
   },[variant,depth,splits,changed,collapsed,expansionKey,refused,manual.collapsed]);
   const toggle=(next:string[])=>{
-    setManual({variant,depth,expansion:expansionKey,collapsed:next});
+    setManual({variant,depth,expansion:expansionKey,collapsed:next,levels:manual.levels});
     callback.current?.({variant,depth,splits,collapsed:next},'collapsed');
   };
   // The host's onWarnings gets the compile warnings first, then the table's, once per distinct set (as TableChart does).
