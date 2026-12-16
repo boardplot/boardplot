@@ -12,8 +12,8 @@ import { cellSelector, type TableGridFocus } from './tableGrid';
 /**
  * Spreadsheet cell selection for the table grid (`cellSelection` on TableChart): a click selects a cell, a drag or
  * Shift selects a rectangle, the keys work as in a spreadsheet, and a status line under the table prints
- * Average, Count, Min, Max and Sum of the selection. The numbers come from the resolved cells (`raw`), never from
- * the printed text.
+ * Average, Count, Min, Max and Sum. A second total counts overlapping rows once. The numbers come from the
+ * resolved cells (`raw`), never from the printed text.
  *
  * A section heading is one wide cell that sits in the label column: its row has no cell in any other column. A
  * range that crosses a heading in other columns passes it, and the arrow keys pass it there too.
@@ -33,6 +33,8 @@ export interface TableCellSummary {
   count: number;
   numericCount: number;
   sum: number | null;
+  /** Present when a selected total covers another selected value in the same column. */
+  sumWithoutOverlap?: number;
   average: number | null;
   min: number | null;
   max: number | null;
@@ -127,14 +129,40 @@ function examplePrinter(format: string): ((value: number) => string) | undefined
   return examplePrinters.get(format);
 }
 
+// A standalone total restates its additive siblings. A total with children covers its own branch.
+// Use row ids so a total at the bottom works exactly like one at the top.
+function tableParents(rows: readonly ResolvedRow[]): Map<Id, Id> {
+  const totals = new Map<Id | undefined, Id>();
+  for (const row of rows) {
+    if (row.role === 'total' && !row.hasChildren && row.relation === 'additive') totals.set(row.parentId, row.id);
+  }
+  const parents = new Map<Id, Id>();
+  for (const row of rows) {
+    if (row.relation !== 'additive') continue;
+    const parent = row.role === 'total' ? row.parentId : totals.get(row.parentId) ?? row.parentId;
+    if (parent !== undefined) parents.set(row.id, parent);
+  }
+  return parents;
+}
+
 /**
  * The numbers of the cells in `rows` x `columns`, and how to print them. A statistic prints as its cells print a
  * number: `printer` is the table's own, so a row or a cell with its own format prints in its own unit. Cells of
  * several formats (money and percent) print each statistic alike only by chance: then `print` is undefined, since no
  * unit is true for all of them.
  */
-function summarizeCells(rows: readonly ResolvedRow[], columns: readonly ResolvedColumn[], printer?: TableCellPrinter): { summary: TableCellSummary; print: ((value: number) => string) | undefined } {
+function summarizeCells(rows: readonly ResolvedRow[], columns: readonly ResolvedColumn[], parents?: ReadonlyMap<Id, Id>, printer?: TableCellPrinter): { summary: TableCellSummary; print: ((value: number) => string) | undefined } {
   let count = 0, numericCount = 0, sum = 0, min = Infinity, max = -Infinity;
+  let once = 0, overlap = false;
+  const selected = parents?.size ? new Map(rows.map(row => [row.id, row])) : undefined;
+  // A blank parent in this column covers nothing. A selected zero still covers its parts.
+  const covered = (row: ResolvedRow, column: Id) => {
+    if (!parents || !selected) return false;
+    for (let id = parents.get(row.id); id !== undefined; id = parents.get(id)) {
+      if (cellNumber(selected.get(id)?.cells[column]) !== undefined) return true;
+    }
+    return false;
+  };
   // One printer for each format among the cells, by the format's identity.
   const prints = new Map<unknown, ((value: number) => string) | undefined>();
   for (const row of rows) for (const column of columns) {
@@ -150,13 +178,19 @@ function summarizeCells(rows: readonly ResolvedRow[], columns: readonly Resolved
     }
     numericCount++;
     sum += value;
+    if (selected) {
+      if (covered(row, column.id)) overlap = true;
+      else once += value;
+    }
     if (value < min) min = value;
     if (value > max) max = value;
   }
   const some = numericCount > 0;
-  const summary = { count, numericCount, sum: some ? sum : null, average: some ? sum / numericCount : null, min: some ? min : null, max: some ? max : null };
+  const summary: TableCellSummary = { count, numericCount, sum: some ? sum : null, average: some ? sum / numericCount : null, min: some ? min : null, max: some ? max : null };
+  if (overlap) summary.sumWithoutOverlap = once;
   const [first, ...others] = [...prints.values()];
   const values = some ? [summary.average!, summary.min!, summary.max!, sum] : [];
+  if (overlap) values.push(once);
   const alike = first !== undefined && others.every((other) => other !== undefined && values.every((value) => other(value) === first(value)));
   return { summary, print: alike ? first : undefined };
 }
@@ -191,12 +225,14 @@ function dataEdge(filled: (index: number) => boolean, from: number, direction: n
   return Math.max(0, Math.min(last, index));
 }
 
-export function useTableCellSelection({ enabled, gridRef, rows, columns, headed, locale, styleNonce, printer, focusCell, onChange }: {
+export function useTableCellSelection({ enabled, gridRef, rows, columns, selectionParents, headed, locale, styleNonce, printer, focusCell, onChange }: {
   enabled: boolean;
   gridRef: RefObject<HTMLDivElement | null>;
   /** The rows and columns on screen, in their order on screen. */
   rows: readonly ResolvedRow[];
   columns: readonly ResolvedColumn[];
+  /** DimSwitch groups the same measure across members, independently of display order. */
+  selectionParents?: ReadonlyMap<Id, Id>;
   /** The table draws its column heads. */
   headed: boolean;
   locale: string | undefined;
@@ -269,14 +305,16 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
     return { top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row), left: Math.min(a.column, b.column), right: Math.max(a.column, b.column), active };
   }, [enabled, range, rows, columns]);
 
+  const multipleRows = span !== undefined && span.bottom > span.top;
+  const parents = useMemo(() => multipleRows ? selectionParents ?? tableParents(rows) : undefined, [multipleRows, selectionParents, rows]);
   const selection = useMemo((): (TableCellSelection & { print: ((value: number) => string) | undefined }) | null => {
     if (span === undefined || range === null) return null;
     const selectedRows = rows.slice(span.top, span.bottom + 1), selectedColumns = columns.slice(span.left, span.right + 1);
-    const heads = headed && range.heads === true, { summary, print } = summarizeCells(selectedRows, selectedColumns, printer);
+    const heads = headed && range.heads === true, { summary, print } = summarizeCells(selectedRows, selectedColumns, parents, printer);
     // A head is a text cell of the selection: it adds to Count, as a head row does in a spreadsheet.
     if (heads) summary.count += selectedColumns.filter((column) => columnHeadText(column, {}) !== '' || column.subLabel !== undefined).length;
     return { active: range.active, anchor: range.anchor, focus: range.focus, rowIds: selectedRows.map((row) => row.id), columnIds: selectedColumns.map((column) => column.id), heads, summary, print };
-  }, [span, range, rows, columns, printer, headed]);
+  }, [span, range, rows, columns, parents, printer, headed]);
 
   const changed = useRef(onChange);
   changed.current = onChange;
@@ -712,7 +750,7 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
     );
   }
 
-  // As a spreadsheet's status bar: nothing for one cell, the count alone for cells without a number, else the five numbers.
+  // The range keeps its spreadsheet statistics. Add the second total only for overlapping rows.
   const items: [string, string][] = [];
   if (selection !== null && several && selection.summary.count > 0) {
     const { summary } = selection;
@@ -721,6 +759,7 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, headed,
     if (summary.numericCount > 0) items.push(['Average', print(summary.average!)]);
     items.push(['Count', whole(summary.count)]);
     if (summary.numericCount > 0) items.push(['Min', print(summary.min!)], ['Max', print(summary.max!)], ['Sum', print(summary.sum!)]);
+    if (summary.sumWithoutOverlap !== undefined) items.push(['Total without overlap', print(summary.sumWithoutOverlap)]);
   }
   const status = (
     <>

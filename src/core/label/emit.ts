@@ -8,7 +8,7 @@ import { contrastRatio, parseColor } from '../color';
  * geometry's label index for the pin UI.
  */
 
-import type { FontSpec } from '../text';
+import { TEXT_ASCENT, type FontSpec } from '../text';
 import { emphasisWeight, WEIGHT_EMPHASIS } from '../theme';
 import type { PlacedLabel, SceneNode } from '../types/scene';
 import { fillEdgesOff, haloHatchedInsideLabels, LABEL_PLATE_RADIUS, labelPlate } from '../markVisibility';
@@ -128,16 +128,12 @@ function splitHalf(scene: readonly SceneNode[], index: number): boolean {
 }
 
 /**
- * Baseline below the line-box top, as the renderers draw it (renderSvg TEXT_ASCENT). A one-line
- * label whose face the measurer knows is set so its cap band, which carries the figures, centres
+ * A one-line label whose face the measurer knows is set so its cap band, which carries the figures, centres
  * on the rect centre: the rect is centred on its mark, so the figures sit optically on it.
  * Centring the 1.2 em line box instead set them about 0.08 em high, and faces with other cap
  * heights (Geist 0.71, Newsreader, Inter 0.73) drifted apart. A label without a known face keeps
  * the line-box top.
- */
-const TEXT_ASCENT = 0.88;
-
-/**
+ *
  * One-line labels of one kind that share a right edge but start at different
  * x are a right-aligned column. They print anchored at that edge: placed at
  * x = edge - measured width, a viewer that substitutes the font (GitHub shows

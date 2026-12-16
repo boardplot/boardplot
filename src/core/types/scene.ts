@@ -68,6 +68,11 @@ export type PaintToken =
   // them resolves to markInk (then ink) and inkInverse.
   | 'heatTop'
   | 'heatTopInk'
+  // The stops of the cohort chart's default colour scale; a theme without them
+  // resolves to badFill, warnFill and goodFill.
+  | 'cohortLow'
+  | 'cohortMid'
+  | 'cohortHigh'
   // A table's structural rule and a slope's rails; a theme without
   // `color.rule` / `color.reference` resolves them to its axis.
   | 'rule'
@@ -185,7 +190,7 @@ export type ThemePaintSource =
     }
   | { kind: 'brighter-pole' }
   /** A table cell ground (`table.grounds`, `table.bar`), resolved in the theme painted in. */
-  | { kind: 'table-ground'; ground: 'good' | 'goodStrong' | 'warn' | 'bad' | 'bar' | 'barMuted' }
+  | { kind: 'table-ground'; ground: 'good' | 'goodStrong' | 'warn' | 'bad' | 'bar' | 'barMuted' | 'section' }
   /** A table text role (`table.inks`), resolved in the theme painted in: a repaint keeps the client's inks and the derived child ink. */
   | { kind: 'table-ink'; role: 'head' | 'subLabel' | 'label' | 'child' | 'figure' | 'qualifier' | 'operator' | 'driver' | 'toggle' | 'secondary' | 'rule' }
   /**

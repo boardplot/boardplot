@@ -248,6 +248,15 @@ fixtures.push({
   options: { ...logoRetention.options, methodNote: true, size: { width: 720, height: 613 } },
 });
 
+// Coverage: the rates as tints of series 1 on the scale pinned at 0% to 100%.
+fixtures.push({
+  ...logoRetention,
+  id: 'logo-retention-sequential',
+  title: 'Logo retention in tints of one colour on a fixed 0% to 100% scale',
+  tags: ['coverage'],
+  options: { ...logoRetention.options, colors: 'sequential' },
+});
+
 fixtures.push({
   id: 'crowded-average-bases', title: 'Hidden average bases name their periods', kind: 'torture',
   data: { periodLabel: 'Month', cohorts: Array.from({ length: 6 }, (_, i) => ({
