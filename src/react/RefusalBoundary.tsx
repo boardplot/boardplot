@@ -1,4 +1,4 @@
-import { Component, createContext, useContext, useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Component, createContext, useContext, useMemo, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { Size } from '../core/geometry';
 import { NormalizeError } from '../core/normalize/shared';
 import { DEFAULT_TARGET, resolveTargetSize } from '../core/target';
@@ -7,7 +7,8 @@ import type { RenderTarget } from '../core/types/options';
 import type { ThemeRef } from '../core/types/theme';
 import type { RefusalFinding } from '../core/schema/refusals';
 import { BoardplotThemeContext } from './themeContext';
-import { noSubscription, type ContainerSizeOptions } from './useContainerSize';
+import { checkedIdPrefix, IdPrefixContext } from './idPrefix';
+import { noSubscription, PROBE_STYLE, type useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { LayoutRefusal } from './SizePlaceholder';
 import { useIsomorphicLayoutEffect } from './useIsomorphicLayoutEffect';
 import { layoutRefusal } from '../core/emptyData';
@@ -21,6 +22,36 @@ export type PerTypeSizeOptions = Omit<ContainerSizeOptions, 'size' | 'fallbackSi
 
 export function asSize(size: PerTypeSizeOptions['size']): ContainerSizeOptions['size'] {
   return typeof size === 'number' ? { width: size } : size;
+}
+
+type FrameProps = PerTypeSizeOptions & { className?: string; style?: CSSProperties; target?: RenderTarget; title?: unknown; theme?: ThemeRef };
+
+/** Use the same dimensions for a drawing and the card that replaces it on failure. */
+export function useChartFrame<P extends FrameProps>(
+  props: P,
+  Draw: (props: Omit<P, 'size' | 'fallbackSize' | 'className' | 'style'> & ContainerSizeOptions) => ReactElement,
+  background?: 'theme' | 'transparent',
+  fixedSize?: boolean,
+): ReactElement {
+  const { className, style, size, fallbackSize, ...rest } = props;
+  const normalized = useMemo(() => asSize(size), [size]);
+  const fallback = useMemo(() => asSize(fallbackSize) as ContainerSizeOptions['fallbackSize'], [fallbackSize]);
+  const chart = <RefusalBoundary watch={props} size={normalized} fallbackSize={fallback} target={props.target} theme={props.theme} title={props.title} background={background} fixedSize={fixedSize}>
+    <Draw {...rest} size={normalized} fallbackSize={fallback} />
+  </RefusalBoundary>;
+  return className !== undefined || style !== undefined ? <div className={className} style={style}>{chart}</div> : chart;
+}
+
+/** A filling container measures the host height with its first child. */
+export function chartContainer(
+  content: ReactElement, measured: ReturnType<typeof useContainerSize>, fit: ContainerSizeOptions['fit'],
+  idPrefix?: string, style = measured.wrapperStyle,
+): ReactElement {
+  const body = fit === undefined ? content : <div ref={measured.wrapperRef} data-bp-container={fit} style={style}>
+    {measured.probed && <div data-bp-probe="" aria-hidden="true" style={PROBE_STYLE} />}
+    {content}
+  </div>;
+  return idPrefix === undefined ? body : <IdPrefixContext.Provider value={checkedIdPrefix(idPrefix)}>{body}</IdPrefixContext.Provider>;
 }
 
 function findingOf(error: NormalizeError): RefusalFinding {

@@ -8,7 +8,7 @@ import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import type { ResolvedTable, ResolvedColumn, ResolvedRow, ResolvedCell, TableOptions } from '../../types/table';
-import { isCohortDensity, levelLadder } from './ladder';
+import { boldRow, isCohortDensity, levelLadder, rowFace, strongRows } from './ladder';
 import { textScaleOf, tableHeadFloorPx } from '../../typeFloors';
 import { targetFloorsPx, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { footerType } from '../../footer';
@@ -20,7 +20,7 @@ import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, heatCo
 import { operatorWidth, qualifierFont } from './statement';
 import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap } from './groupHeading';
 import {
-  DENSE_COLUMNS, LABEL_WRAP_FLOOR, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
+  DENSE_COLUMNS, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
   changeLineFont, encodingReserve, intrinsicColumnWidth, authoredTrackWidth, authoredWidthWarnings,
   browserSlack, wrapFloorWidth, sectionChipFloor, collapsedHintWidth, headsFit, frameFillAmounts, primeValueBodyWidths,
@@ -71,7 +71,7 @@ export interface TableWidthView {
   scrollBox?: { width: number; inset: number };
 }
 
-export type WidthOptions = TableOptions & { [LABEL_WRAP_FLOOR]?: boolean; [SOFT_LABEL_CAP]?: boolean };
+export type WidthOptions = TableOptions & { [LABEL_WRAP_FLOOR]?: boolean; [STRONG_PARENTS]?: boolean; [SOFT_LABEL_CAP]?: boolean };
 
 /** Only a discarded regular rung may stop before its tracks and warnings are complete. */
 export interface TableWidthProbe { canvasWidth: number; footerInset: number }
@@ -97,30 +97,13 @@ function columnHeadings(col: ResolvedColumn, theme: Theme) {
 export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView, probe: TableWidthProbe | undefined): TableWidthPlan | TableWidthMiss;
 export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options?: WidthOptions, view?: TableWidthView): TableWidthPlan;
 export function tableWidths(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions = {}, view: TableWidthView = {}, probe?: TableWidthProbe): TableWidthPlan | TableWidthMiss {
-  if (options.columnHeads !== false) return tableWidthsWithHeads(table, theme, measure, options, view, probe);
-  // No head draws, so no head pays for a track: only the cells size the columns.
-  const { columnHeads: _heads, ...withHeads } = options;
-  const bare = (columns: readonly ResolvedColumn[]) => columns.map((col): ResolvedColumn => {
-    const { subLabel: _sub, unitLabel: _unit, partial: _partial, scenario: _scenario, ...rest } = col;
-    return { ...rest, label: '' };
-  });
-  return tableWidthsWithHeads({ ...table, columns: bare(table.columns), columnGroups: table.columnGroups.map((group) => ({ ...group, heading: false as const })) }, theme, measure, withHeads, {
-    ...view,
-    ...(view.columns === undefined ? {} : { columns: bare(view.columns) }),
-    ...(view.allColumns === undefined ? {} : { allColumns: bare(view.allColumns) }),
-    ...(view.defaultColumns === undefined ? {} : { defaultColumns: bare(view.defaultColumns) }),
-  }, probe);
-}
-
-function tableWidthsWithHeads(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView, probe: TableWidthProbe | undefined): TableWidthPlan | TableWidthMiss;
-function tableWidthsWithHeads(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView): TableWidthPlan;
-function tableWidthsWithHeads(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView, probe?: TableWidthProbe): TableWidthPlan | TableWidthMiss {
   const { defaultColumns, ...own } = view;
   const shown = own.columns ?? visibleColumns(table);
   if (own.scroll && defaultColumns !== undefined
     && (defaultColumns.length !== shown.length || defaultColumns.some((col, index) => col.id !== shown[index]!.id))) {
-    const base = tableWidthsWithHeads(table, theme, measure, options, { ...own, columns: defaultColumns });
-    const track = base.tracks.find((entry) => entry.id === defaultColumns.find((col) => col.kind === 'rowLabel')?.id)?.width;
+    const base = tableWidths(table, theme, measure, options, { ...own, columns: defaultColumns });
+    const labelId = defaultColumns.find((col) => col.kind === 'rowLabel')?.id;
+    const track = base.tracks.find((entry) => entry.id === labelId)?.width;
     // The width the labels and their folded-row hints need, not the room a wide frame handed the label: only that keeps rows from wrapping.
     if (track !== undefined && base.labelNeed !== undefined) own.labelKeep = Math.min(track, Math.max(base.labelNeed, base.labelBeforeFill ?? 0));
   }
@@ -256,8 +239,8 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       const groupFaces = headingFaces(faces);
       const drawn = cols.map((col) => col.id);
       const isFixed = (id: Id) => {
-        const col = cols.find((candidate) => candidate.id === id);
-        return col !== undefined && (col.width !== undefined || (!figures && heatColumn(col)));
+        const col = cols[columnIndex.get(id)!]!;
+        return col.width !== undefined || (!figures && heatColumn(col));
       };
       for (const target of [widths, minimumWidths]) {
         const floors = groupHeadingFloors(table.columnGroups, drawn, (id) => target[columnIndex.get(id)!] ?? 0, isFixed, groupFaces, measure, groupCell);
@@ -395,12 +378,13 @@ function measurementTheme(theme: Theme) {
   const table = theme.table;
   return [theme.type, table?.head && [table.head.size, table.head.weight, table.head.tracking, table.head.case, table.head.subLabel?.size],
     table?.section && [table.section.size, table.section.weight, table.section.tracking, table.section.case],
-    table?.fixedType, table?.rows !== undefined, table?.rows?.weights, table?.inline, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
+    table?.fixedType, rowFace(theme) !== undefined, table?.rows?.weights, table?.inline, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
 }
 
 function prepareWidthTypography(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions,
   cols: readonly ResolvedColumn[], rows: readonly ResolvedRow[], widthRows: readonly ResolvedRow[]) {
   const ladder = levelLadder(theme, options.density ?? 'regular', options.target, textScaleOf(options));
+  const strong = strongRows(theme, table.rows, options[STRONG_PARENTS]);
   const regularFonts = tableFonts(theme, ladder);
   const rowById = new Map([...widthRows, ...rows].map(row => [row.id, row]));
   const colById = new Map(cols.map(col => [col.id, col]));
@@ -416,7 +400,7 @@ function prepareWidthTypography(table: ResolvedTable, theme: Theme, measure: Tex
     const totalFace = kind === undefined || (kind !== 'subtotal' && kind !== 'result' && kind !== 'driver' &&
       ((kind !== 'member' && kind !== 'measure') || theme.table?.weights?.figures?.[kind] === undefined));
     if (cell.role === 'total' && cell.kind !== 'rowLabel' && totalFace) return regularFonts.totalValue;
-    const font = kindFont(ladderRowFont(theme, ladder, regularFonts, cell.role, cellStep(cell), row?.hasChildren === true, hasChanges.has(cell.rowId)), kind, cell.kind === 'rowLabel', theme);
+    const font = kindFont(ladderRowFont(theme, ladder, regularFonts, cell.role, cellStep(cell), row !== undefined && boldRow(strong, row), hasChanges.has(cell.rowId)), kind, cell.kind === 'rowLabel', theme);
     return cell.state === 'value' ? strongColumnFont(font, colById.get(cell.colId), cell, kind, theme) : font;
   }
   // Table measurers read font fields. On one row they vary only by label and strong-column treatment.
@@ -847,6 +831,15 @@ export function materializeTableWidthPlan(plan: TableWidthRungPlan) {
 
 /** Rungs share measured tracks across widths. Only the chosen tracks need the public column maps. */
 export function prepareTableWidthFit(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: WidthOptions, view: TableWidthView) {
+  // With no headings, measure the body once and reuse it across frame and height retries.
+  if (options.columnHeads === false) {
+    const bare = (columns: readonly ResolvedColumn[]) => columns.map((col): ResolvedColumn => {
+      const { subLabel: _sub, unitLabel: _unit, partial: _partial, scenario: _scenario, ...rest } = col;
+      return { ...rest, label: '' };
+    });
+    table = { ...table, columns: bare(table.columns), columnGroups: table.columnGroups.map(group => ({ ...group, heading: false })) };
+    view = { ...view, columns: view.columns && bare(view.columns), allColumns: view.allColumns && bare(view.allColumns) };
+  }
   const normal = prepareTableWidthRung(table, theme, measure, options, view);
   const count = normal.measured.cols.length;
   const densePad = count >= 25 ? 3 : count >= DENSE_COLUMNS ? 5 : normal.measured.cellPadX;

@@ -51,7 +51,7 @@ import { isHatchPattern } from './svgPath';
 import { contrastRatio, relativeLuminance, parseColor } from './color';
 import { MARK_CONTRAST_FLOOR } from './themeRules';
 import { contrastInkPaint, mixedPaint, paintColor, paintTokenColor, strokeToken } from './theme';
-import { measureText } from './text';
+import { measureText, TEXT_ASCENT } from './text';
 import { createOccupiedIndex } from './label/occupied';
 import type { Geometry, MarkOnBand, Paint, PlacedLabel, SceneNode, SeparationRule } from './types/scene';
 import type { Theme } from './types/theme';
@@ -791,8 +791,6 @@ const FRAME_TEXT_PARTS = new Set(['title', 'subtitle', 'source', 'footnote', 'no
 /** Where the glyphs of a text line sit in its line box, as a share of the font size (TEXT_ASCENT 0.88 less the ascender 0.74; plus the descender 0.21). */
 const GLYPH_TOP = 0.14;
 const GLYPH_BOTTOM = 1.09;
-/** renderSvg's TEXT_ASCENT: the baseline sits this share of the font size below the top of the line box. */
-const TEXT_ASCENT = 0.88;
 
 interface GlyphBox { x0: number; y0: number; x1: number; y1: number; ax: number; ay: number; cos: number; sin: number }
 

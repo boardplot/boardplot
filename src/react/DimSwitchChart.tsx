@@ -27,7 +27,7 @@ import { optionRefusals } from '../core/schema/refusals';
 import { normalizeOptionShapes } from '../core/normalize/optionShapes';
 import { retireChartSettings } from '../core/retired';
 import { LayoutRefusal, LoadingPlaceholder, SizePlaceholder, type RefusalProps } from './SizePlaceholder';
-import { asSize, RefusalBoundary, useCard } from './RefusalBoundary';
+import { useChartFrame, useCard } from './RefusalBoundary';
 import { freezeValue, useStableValue } from './useStableValue';
 import { useRowsGate } from './rowsGate';
 import type { ContainerSizeOptions } from './useContainerSize';
@@ -97,13 +97,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   return gate.element ?? <DrawnDimSwitch {...chart} data={gate.data!}/>;
  }
  function DimSwitchChart(props: DimSwitchChartProps): ReactElement {
-  const {className,style,size,fallbackSize,...rest}=props;
-  const normalizedSize=useMemo(()=>asSize(size),[size]);
-  const normalizedFallback=useMemo(()=>asSize(fallbackSize) as ContainerSizeOptions['fallbackSize'],[fallbackSize]);
-  const chart=<RefusalBoundary watch={props} size={normalizedSize} fallbackSize={normalizedFallback} target={props.target} theme={props.theme} title={props.title}>
-   <GatedDimSwitch {...rest} size={normalizedSize} fallbackSize={normalizedFallback}/>
-  </RefusalBoundary>;
-  return className!==undefined || style!==undefined ? <div className={className} style={style}>{chart}</div> : chart;
+  return useChartFrame(props, GatedDimSwitch);
  }
  function DrawnDimSwitch(props: NormalizedProps): ReactElement {
   return useCard(drawDimSwitch, props, 'dimswitch');
@@ -151,18 +145,19 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   const values=useMemo(()=>{
     try {
       return withEngineNotes(()=>{
-        const result=compileDimSwitch(stableData,{...compileOptions,variant,depth:1,splits},{records:false});freezeValue(result.data);
+        const selectionParents=cellSelection ? new Map<string,string>() : undefined;
+        const result=compileDimSwitch(stableData,{...compileOptions,variant,depth:1,splits},{records:false,selectionParents});freezeValue(result.data);
         // A hidden Total contributes additional figure arrays on symbol properties outside the frozen cells.
         if (compileOptions.rowVisibility?.[stableData.dimension.total.id]!==false) ownCompiledTable(result.data);
         const notes=(result.options as {[ENGINE_NOTES]?:string[]})[ENGINE_NOTES] ?? [];
         const kinds=new Map(notes.flatMap(note=>{const meta=engineNoteMeta(note); return meta ? [[note,meta] as const] : [];}));
-        return kinds.size ? {...result,options:{...result.options,[ENGINE_NOTE_KINDS]:kinds}} : result;
+        return {...result,selectionParents,options:kinds.size ? {...result.options,[ENGINE_NOTE_KINDS]:kinds} : result.options};
       },true);
     } catch(error) {
       if(error instanceof DimSwitchIdError) return error;
       throw error;
     }
-  },[stableData,compileOptions,variant,splits]);
+  },[stableData,compileOptions,variant,splits,cellSelection]);
   const compilation=useMemo(()=>{
     if (!ordinaryFolds || !expansion || values instanceof DimSwitchIdError) return values;
     const folded=new Set(values.depthCollapsed);
@@ -223,7 +218,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   const [printed,setPrinted]=useState<readonly string[]>();
   const readPrinted=useCallback((next:readonly string[])=>setPrinted(before=>before!==undefined && before.join('\n')===next.join('\n') ? before : next),[]);
   const compiledOptions=compiled?.options;
-  const tableRequest=useMemo(()=>compiledOptions && {request:floorRequest,options:compiledOptions,printed:readPrinted},[floorRequest,compiledOptions,readPrinted]);
+  const tableRequest=useMemo(()=>compiledOptions && {request:floorRequest,options:compiledOptions,selectionParents:compiled?.selectionParents,printed:readPrinted},[floorRequest,compiledOptions,compiled?.selectionParents,readPrinted]);
   const readTable=useCallback((next:LintWarning[])=>setTableWarnings(before=>before!==undefined && JSON.stringify(before)===JSON.stringify(next) ? before : next),[]);
   const warningsCallback=useRef(onWarnings); warningsCallback.current=onWarnings;
   const reported=useRef<string|undefined>(undefined);

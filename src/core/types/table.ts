@@ -555,8 +555,9 @@ export interface TableOptions extends BaseOptionsFor<'table'> {
   frameFill?: 'values' | 'none';
   /**
    * Spare height of a pinned canvas (a slide, a print page, an authored
-   * height). 'rows' (default) spreads it over the leaf rows as air, up to
-   * 16 px above and below each line. 'none' keeps the rows at their natural
+   * height). 'rows' (default) spreads it as air, up to 16 px above and below
+   * each line, over the rows under the group rows, or over every body row
+   * where there are no group rows. 'none' keeps the rows at their natural
    * height. An open height takes the rows' own height either way.
    */
   heightFill?: 'rows' | 'none';
@@ -596,7 +597,8 @@ export interface TableOptions extends BaseOptionsFor<'table'> {
    * moves them down a rung in size, weight, air, ground, indent and label
    * ink, `-1` moves them up one. Default 0, and the rungs stay floored at 0
    * and at the ladder's deepest step. A total takes no offset: it restates
-   * its siblings and is not a rung.
+   * its siblings and is not a rung. In a table with row levels the highest
+   * level stays bold and keeps the air of a group row, whatever its rung.
    */
   levelOffset?: number;
   /**
@@ -753,6 +755,8 @@ export interface ResolvedRow {
   hasChildren: boolean;
   /** Present iff hasChildren. */
   defaultExpanded?: boolean;
+  /** The Others row that `topN` generates over the rows it folds. */
+  others?: true;
   level: number;
   /**
    * The rung this row takes on the level ladder: size, weight, air, ground,
