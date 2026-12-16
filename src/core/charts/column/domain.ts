@@ -44,7 +44,7 @@ import { isIncomplete, warnShareRoundingDrift } from '../../dataGaps';
 import { roundingUnavailable, shareRoundingNotes, sumConsistentShares, type RoundingAdjustment } from '../../shareRounding';
 import { chosenValueIndices } from '../band/valueSelection';
 import { partialKeyForced, runningPeriodIds, saysToDate, toDateFits } from '../../partialPeriod';
-import { chartString } from '../../strings/column';
+import { chartString } from '../../strings';
 import { anomalyCorridor, columnAnomalyModel, refuseColumnEncodings, type AnomalyModel } from './anomaly';
 import type { ColumnDomain, ColumnEnv, ColumnVariant, ComputedTotal, IntegratedValue, NormSer } from './model';
 import { PANEL_KEYED } from './model';
@@ -1039,9 +1039,8 @@ function buildColumnDomain(data: ChartData, options: AnomalyColumnOptions, warni
   if (population) options = liveWindowOptions({ ...options, annotations: population.annotations }, population.sampling);
   const meanSpan = viewportMeanSpan(population);
   const basis = population ? columnBasis(variant, cats, dataSeries, warnings, ranked) : source;
-  // A single prior-year total has no breakdown to filter with the stack. Keep its ticks and scope the original title.
+  // A single prior-year total has no breakdown to filter with the stack. Keep its ticks and drop the growth against it.
   const filteredPY = pyRef && dataSeries !== keySeries;
-  if (filteredPY && options.title) options = { ...options, title: chartString(options, 'fullStackTitle', { v1: options.title }) };
   // The reconciliation face of the exhibit raster: the reader-facing rounding
   // IS valueSpec.spec, so display math re-derives through the same spec.
   const pyGrowth = pyRef && !filteredPY
