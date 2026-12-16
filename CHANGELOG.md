@@ -19,6 +19,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table: in a table with rows that have children, every row of the highest level is bold and every deeper row is regular, on the SVG and in the grid. The air of a row and its share of spare canvas height go by the level too, so rows of one level are equally tall. Before, a row was bold and had more air only when it had children. A driver row is regular at every level, and the Others row of `topN` in a flat list is regular like the rows above it. To bring back the old weights and the old air, set `theme: { overrides: { table: { rows: { weights: 'parents' } } } }`.
 - React: a size bar stays behind its figure when a two-line row label makes the row taller. The bar stood at the top of the cell, above the figure. The SVG was already right.
 
+### Fonts
+
+- `boardplot fonts build` reads fonts with a new version of its font reader (fontkit 3) and writes slightly different tables for some fonts. The soft hyphen is 0 wide, the widths of some variable fonts change by at most 1/1000 em, and a few fonts get a new ascent, descent and line gap. `--check` can therefore exit 1 once on a table that an earlier release built, although the fonts are the same. Build the table again and save it.
+
 ## 0.69.0
 
 ### Table
