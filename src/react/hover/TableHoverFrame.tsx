@@ -45,6 +45,21 @@ function clientBox(element: HTMLElement) {
   };
 }
 
+/**
+ * The cells under `block`, without the row blocks above `top` or below `bottom`: the block's own box answers for
+ * every row in it. This runs on each scroll frame. Reading every cell of a long table there took most of the frame
+ * and laid out rows the browser had skipped (`content-visibility`).
+ */
+function cellsBetween(block: Element, top: number, bottom: number): HTMLElement[] {
+  if (block.matches('[role="row"]')) return Array.from(block.querySelectorAll<HTMLElement>('[data-bp-row][data-bp-column],[role="columnheader"]'));
+  if (block.matches('.bp-rowwrap,[data-bp-row-page]')) {
+    const box = block.getBoundingClientRect();
+    // A block with `display: contents` has no box, so its rows answer for themselves.
+    if (box.width > 0 && (box.bottom <= top || box.top >= bottom)) return [];
+  }
+  return Array.from(block.children).flatMap(child => cellsBetween(child, top, bottom));
+}
+
 function cellPosition(cell: HTMLElement, container: HTMLElement, portal?: HTMLElement,
   visibleIds?: { rows: ReadonlySet<string>; columns: ReadonlySet<string> }) {
   const document = cell.ownerDocument;
@@ -96,7 +111,8 @@ function cellPosition(cell: HTMLElement, container: HTMLElement, portal?: HTMLEl
     x: (box.left - viewport.left) / sx, y: (box.top - viewport.top) / sy,
     w: (box.right - box.left) / sx, h: (box.bottom - box.top) / sy,
   });
-  for (const element of Array.from(cell.closest('.bp-table-grid')?.querySelectorAll<HTMLElement>('[data-bp-row][data-bp-column],[role="columnheader"]') ?? [])) {
+  const grid = cell.closest('.bp-table-grid');
+  for (const element of grid ? cellsBetween(grid, top, bottom) : []) {
     if (!isVisible(element)) continue;
     const box = element.getBoundingClientRect();
     const visible = { left: Math.max(left, box.left), top: Math.max(top, box.top),

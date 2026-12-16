@@ -30,6 +30,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Table
 
+- React: a long table scrolls smoothly while the pointer is on a figure. The hover code read the position of every cell on each scroll frame. It now reads only the rows on screen. The card and the row highlight follow the pointer as before.
 - Table: in a table with rows that have children, every row of the highest level is bold and every deeper row is regular, on the SVG and in the grid. The air of a row and its share of spare canvas height go by the level too, so rows of one level are equally tall. Before, a row was bold and had more air only when it had children. A driver row is regular at every level, and the Others row of `topN` in a flat list is regular like the rows above it. To bring back the old weights and the old air, set `theme: { overrides: { table: { rows: { weights: 'parents' } } } }`.
 - React: a size bar stays behind its figure when a two-line row label makes the row taller. The bar stood at the top of the cell, above the figure. The SVG was already right.
 - Table: a calculated percent change (`percentDelta`) prints its value at any size when its reference is above zero. A rise from 1 to 12 prints `+1,100%` under the format `+1,234%`. The cap of ±999% is gone: before, a larger change printed `n.m.`. A reference that is zero, negative or missing prints as before. There is no option to bring back the cap.

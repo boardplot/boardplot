@@ -515,6 +515,43 @@ describe('TableChart uncontrolled state', () => {
     expect(Number(container.querySelector('[data-bp-mark]')?.textContent)).toBe(20);
   });
 
+  // With the pointer on a figure, each scroll frame read the box of every cell, so a long table scrolled in jerks.
+  it('reads only the rows on screen when the page scrolls under a hovered cell', async () => {
+    const { loadHoverEngine } = await import('../src/react/useHover');
+    await loadHoverEngine();
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Item' }, { id: 'value', kind: 'value', label: 'Value' }],
+      rows: Array.from({ length: 300 }, (_, index) => ({ id: `r${index}`, label: `Item ${index}`, cells: { value: index } })),
+    };
+    await act(async () => root.render(<TableChart data={data} hover />));
+    // jsdom has no layout: rows of 20 px below each other, everything else as large as the table.
+    let scrolled = 0;
+    const read = new Set<number>();
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const row = this.closest<HTMLElement>('.bp-rowwrap')?.dataset.bpRowWrap;
+        const index = row === undefined ? undefined : Number(row.slice(1));
+        if (index !== undefined && this.matches('[data-bp-column]')) read.add(index);
+        return new DOMRect(0, (index ?? 0) * 20 - scrolled, 100, index === undefined ? 6000 : 20);
+      }),
+    ];
+    try {
+      act(() => { container.querySelector('[data-bp-row="r10"][data-bp-column="value"]')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+      read.clear();
+      scrolled = 100;
+      await act(async () => {
+        window.dispatchEvent(new Event('scroll'));
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      });
+      expect(container.querySelector('[data-bp-active-row]')?.getAttribute('data-bp-active-row')).toBe('r10');
+      expect(read.has(10)).toBe(true);
+      // After the scroll the 600 px table box ends at 500 px: row 29 starts at 480.
+      expect(Math.max(...read)).toBe(29);
+    } finally { for (const spy of spies) spy.mockRestore(); }
+  });
+
   it('seeds the management report from the IR and expands rows and forecast detail', () => {
     const selected = managementFixture();
     const expected = resolveTable(selected.data, selected.options).table;
