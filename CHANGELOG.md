@@ -2,17 +2,7 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
-## Unreleased
-
-### DimSwitch
-
-- DimSwitch: a relative change prints its value at any size when its reference is above zero. A rise from 1 to 12 prints `+1,100%`. The cap of ±999% is gone: before, a larger change printed `n.m.`. There is no option to bring back the cap.
-- DimSwitch: a relative change is calculated from the values you supply, never from the printed text. A rise from 0.04 to 0.08 prints `+100%` under `format: "1.0"` too. Before, it printed `n.m.`, because 0.04 prints as `0.0` there. A reference that is zero, negative or missing prints as before.
-- DimSwitch: a card that holds a change of 1,000% or more, or a point difference with extra digits, wraps its row labels to `rowLabelLines` lines before it leaves out a period.
-- DimSwitch: a small percentage-point difference keeps its sign and digits when the measure has a `format` or a `unit`. A rise from 0.40% to 0.42% prints `+0.02pp`, not `0.0pp`. With `change: "pp"` or `"absolute"`, zero against zero prints zero. Before, the cell was empty.
-- DimSwitch: a comparison against a `partial` prior period keeps its value and stays in the neutral colour, as a comparison of a partial current period already does.
-- DimSwitch: a measure that the Total lacks stays in the table with the values of its members. The Total, and a parent that lacks the measure, print a dash. Before, the measure was left out everywhere. A measure that reads a field from the Total, such as a share, is left out with the warning `dimswitch-measure-omitted` when the Total lacks that field, also when the Total has the other fields. Before, it could draw rows of dashes without a warning. Boardplot still derives a Total only with `dimension.sums: true`.
-- React: a mounted DimSwitch table keeps the selected `depth` when a filter removes levels. It shows the levels that are left, and the levels fold by that depth again when they return. The rows that the reader opened or folded stay that way. Before, a refusal card replaced the table. A row that first appears after the table was mounted folds by the depth too. Before, it was open.
+## 0.70.0
 
 ### Dashboard cards
 
@@ -35,10 +25,26 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table and dimswitch: theme `table.head.size` draws at the size it sets. Before, a head on the `dashboard` target stopped 2 px below the rows, so `12` over 13 px rows drew 11 px. On the `report` and `slide` targets the same limit applied above 12 px. Group heads, and section headings without a size of their own, follow the head. A theme without `table.head.size` draws as before. For the old look, set the size that was drawn: for `tableLooks.sheet` on a dashboard that is `{ table: { head: { size: 11 } } }`.
 - React: a size bar stays behind its figure when a two-line row label makes the row taller. The bar stood at the top of the cell, above the figure. The SVG was already right.
 - Table: a calculated percent change (`percentDelta`) prints its value at any size when its reference is above zero. A rise from 1 to 12 prints `+1,100%` under the format `+1,234%`. The cap of ±999% is gone: before, a larger change printed `n.m.`. A reference that is zero, negative or missing prints as before. There is no option to bring back the cap.
+- React: with `cellSelection`, the line under the table shows a second total when the selection holds a parent row or a total together with rows that it adds up. Sum still adds every selected number. "Total without overlap" counts the parent once in each column and leaves out its selected children. A subtotal of 100 selected with its parts of 70 and 30 reads Sum 200 and Total without overlap 100. On `DimSwitchChart` it also counts a headline measure once when a member's own rows repeat it. `onCellSelectionChange` hands it over in the new field `summary.sumWithoutOverlap`, which is present only when selected rows overlap. The other numbers of the line and the copied cells are as before.
+
+### DimSwitch
+
+- DimSwitch: a relative change prints its value at any size when its reference is above zero. A rise from 1 to 12 prints `+1,100%`. The cap of ±999% is gone: before, a larger change printed `n.m.`. There is no option to bring back the cap.
+- DimSwitch: a relative change is calculated from the values you supply, never from the printed text. A rise from 0.04 to 0.08 prints `+100%` under `format: "1.0"` too. Before, it printed `n.m.`, because 0.04 prints as `0.0` there. A reference that is zero, negative or missing prints as before.
+- DimSwitch: a card that holds a change of 1,000% or more, or a point difference with extra digits, wraps its row labels to `rowLabelLines` lines before it leaves out a period.
+- DimSwitch: a small percentage-point difference keeps its sign and digits when the measure has a `format` or a `unit`. A rise from 0.40% to 0.42% prints `+0.02pp`, not `0.0pp`. With `change: "pp"` or `"absolute"`, zero against zero prints zero. Before, the cell was empty.
+- DimSwitch: a comparison against a `partial` prior period keeps its value and stays in the neutral colour, as a comparison of a partial current period already does.
+- DimSwitch: a measure that the Total lacks stays in the table with the values of its members. The Total, and a parent that lacks the measure, print a dash. Before, the measure was left out everywhere. A measure that reads a field from the Total, such as a share, is left out with the warning `dimswitch-measure-omitted` when the Total lacks that field, also when the Total has the other fields. Before, it could draw rows of dashes without a warning. Boardplot still derives a Total only with `dimension.sums: true`.
+- React: a mounted DimSwitch table keeps the selected `depth` when a filter removes levels. It shows the levels that are left, and the levels fold by that depth again when they return. The rows that the reader opened or folded stay that way. Before, a refusal card replaced the table. A row that first appears after the table was mounted folds by the depth too. Before, it was open.
 
 ### Fonts
 
 - `boardplot fonts build` reads fonts with a new version of its font reader (fontkit 3) and writes slightly different tables for some fonts. The soft hyphen is 0 wide, the widths of some variable fonts change by at most 1/1000 em, and a few fonts get a new ascent, descent and line gap. `--check` can therefore exit 1 once on a table that an earlier release built, although the fonts are the same. Build the table again and save it.
+
+### Package and README
+
+- The installed package takes 13.6 MB instead of 14.9 MB. The font reader for `boardplot fonts build` and PNG output takes 0.6 MB instead of 1.9 MB. `THIRD_PARTY_NOTICES.md` names the new versions and no longer lists seven packages that the reader does not need any more, such as brotli.
+- The README says where Boardplot works: in Claude Code and Codex, in the Claude desktop app when the conversation runs on your computer, and in any other MCP client that starts local servers. In a browser or on a phone, Claude reaches the chart tools only through Claude Code Remote Control. A plugin search in Claude finds Boardplot only after you add its marketplace.
 
 ## 0.69.0
 
