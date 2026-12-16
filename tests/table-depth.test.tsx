@@ -105,11 +105,12 @@ const transitionEnd = (element: Element) => act(() => {
 
 it('folds a dimswitch subtree before it unmounts, and at once under reduced motion', () => {
   // jsdom lays nothing out and runs no transition: give the subtree a height and the fold a duration.
+  // A computed style is read-only, as in a browser, so the duration is answered in front of it.
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(120);
   let duration = '0.2s';
   const style = window.getComputedStyle;
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
-    Object.assign(style(element, pseudo), { transitionDuration: duration }));
+    new Proxy(style(element, pseudo), { get: (real, key) => key === 'transitionDuration' ? duration : Reflect.get(real, key) }));
   const subtree = () => host.querySelector(`[data-bp-children="${CSS.escape(orders)}"]`);
   drawSwitch();
   act(() => rowToggle(orders).click());
