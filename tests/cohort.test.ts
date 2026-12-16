@@ -310,8 +310,8 @@ describe('cohort — retention arithmetic', () => {
     expect(node.display).toEqual({ state: 'Not yet reached' });
   });
 
-  it('keys its shading on the pinned 0–100% ramp, and names the grey base column ', () => {
-    const geometry = layout(clean());
+  it("keys colors 'sequential' on the pinned 0–100% ramp, and names the grey base column ", () => {
+    const geometry = layout(clean(), { colors: 'sequential' });
     const keys = geometry.scene.filter((node) => node.t === 'text' && node.part === 'legendLabel').flatMap((node) => (node.t === 'text' ? node.lines : []));
     const full = geometry.scene.find((node) => node.t === 'rect' && node.part === 'swatch' && node.owner.seriesId === 'scale:100');
     expect({ keys, full: full?.t === 'rect' ? full.fill : undefined })
@@ -442,7 +442,7 @@ describe('cohort — the computed row is not a cohort, and says how thin it is',
     const paintOf = (rowId: string, t: number): unknown =>
       (geometry.scene.find((n) => n.id === `cell:${rowId}:t${t}`) as { fill?: unknown }).fill;
     expect(paintOf(AVERAGE_ROW_ID, 1)).toEqual({ token: 'neutralMark', tint: expect.any(Number) });
-    expect(paintOf('big', 1)).toEqual({ token: 'series-1', theme: { kind: 'series', index: 0 }, tint: expect.any(Number) }); // the ramp is tints of series 1
+    expect(paintOf('big', 1)).toEqual({ token: 'cohortMid' }); // the median of 20%, 40% and 70%
   });
 
 });
@@ -475,19 +475,19 @@ describe('cohort — the ink says which blank is which, and where the ramp is an
     expect((geometry.scene.find((n) => n.id === 'cell:b:t2') as { pattern?: string }).pattern).toBeUndefined();
   });
 
-  it('pins the ramp at 100% so one cell above its base cannot repaint the exhibit', () => {
+  it("pins the ramp of colors 'sequential' at 100% so one cell above its base cannot repaint the exhibit", () => {
     const calm = layout({
       cohorts: [
         { id: 'a', active: [100, 60, 30] },
         { id: 'b', active: [80, 50] },
       ],
-    });
+    }, { colors: 'sequential' });
     const spike = layout({
       cohorts: [
         { id: 'a', active: [100, 60, 30] },
         { id: 'b', active: [80, 130] },
       ],
-    });
+    }, { colors: 'sequential' });
     expect(spike.warnings.map((w) => w.code)).toContain('cohort-above-base');
     // Same rate, same ink: the anomaly moves nothing but its own cell.
     expect(paintOf(spike, 'cell:a:t1')).toEqual(paintOf(calm, 'cell:a:t1'));
@@ -498,13 +498,30 @@ describe('cohort — the ink says which blank is which, and where the ramp is an
   });
 
   it('paints period 0 as furniture, not as the darkest thing on the page', () => {
-    const geometry = layout(clean());
+    const geometry = layout(clean(), { colors: 'sequential' });
     const anchor = paintOf(geometry, 'cell:a:t0') as { token: string; tint: number };
     expect(anchor.token).toBe('neutral');
     // A 60% cell must out-ink the 100%-by-definition column.
     const cell = paintOf(geometry, 'cell:a:t1') as { token: string; tint: number };
     expect(cell.token).toBe('series-1');
     expect(anchor.tint).toBeGreaterThan(cell.tint);
+  });
+
+  // No fixture has rates that tie with the median: a division by the empty span would paint no colour, and the key would list one rate twice.
+  it('paints a rate equal to the median in the mid colour and keys each stop rate once', () => {
+    const stops = (cohorts: CohortData['cohorts'], options: CohortOptions = {}) => {
+      const geometry = layout({ cohorts }, options);
+      return {
+        cells: geometry.scene.flatMap((node) => (node.t === 'rect' && node.part === 'cell' && node.owner.categoryId === 't1' ? [(node.fill as { token: string }).token] : [])),
+        key: geometry.scene.flatMap((node) => (node.t === 'text' && node.part === 'legendLabel' ? node.lines : [])),
+      };
+    };
+    const rows = (...counts: number[]) => counts.map((count, i) => ({ id: `c${i}`, active: [100, count] }));
+    expect(stops(rows(40, 40))).toEqual({ cells: ['cohortMid', 'cohortMid'], key: ['40%', 'Period 0 base'] });
+    expect(stops(rows(20, 50, 50))).toEqual({ cells: ['cohortLow', 'cohortMid', 'cohortMid'], key: ['20%', '50%', 'Period 0 base'] });
+    // The median of an even count is the mean of the two middle rates; a hidden period sets no stop.
+    expect(stops([{ id: 'a', active: [100, 60, 5] }, { id: 'b', active: [100, 30] }], { visiblePeriods: [0, 1] }))
+      .toEqual({ cells: ['cohortHigh', 'cohortLow'], key: ['30%', '45%', '60%', 'Period 0 base'] });
   });
 
   it('warns when cell rates are too small to print', () => {

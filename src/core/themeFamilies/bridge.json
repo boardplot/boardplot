@@ -72,6 +72,9 @@
       "bad": "#E16D08",
       "badFill": "#A0431A"
     },
+    "cohortLow": "#F8696B",
+    "cohortMid": "#FFEB84",
+    "cohortHigh": "#63BE7B",
     "warn": "#876400",
     "warnFill": "#F5A800"
   },

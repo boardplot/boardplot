@@ -31,6 +31,12 @@ const THEME_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze
   'color.heatTop':
     'The top band of a stepped table heat lane (surface.heatSteps). Absent means color.markInk, then color.ink. A dark theme whose full ink glares as a cell sets a quieter band here, and color.heatTopInk for its figures. In dark it also caps how far centered-funnel stage shading brightens; a stage colour already at or above it fades toward the background instead.',
   'color.heatTopInk': "The figures on a stepped heat lane's top band. Absent means color.inkInverse. Once either role is set, the pair is held to 3:1 (contrast-inside-label).",
+  'color.cohortLow':
+    "The lowest shown rate of a cohort chart, and the first bin of its stepped variant. The cohort chart paints its rates on a three-colour scale: color.cohortLow at the lowest shown rate, color.cohortMid at the median and color.cohortHigh at the highest, with a linear mix in between. Absent means color.badFill. Under colorblindSafe the scale takes color.colorblind.badFill here. A palette or colors: 'sequential' uses tints of one colour and reads none of the three keys.",
+  'color.cohortMid':
+    'The median shown rate of a cohort chart, and the middle bin of its stepped variant. Absent means color.warnFill.',
+  'color.cohortHigh':
+    'The highest shown rate of a cohort chart, and the last bin of its stepped variant. Absent means color.goodFill. Under colorblindSafe the scale takes color.colorblind.goodFill here.',
   'color.onFillInk':
     "The dark fallback ink for text on a fill where neither color.ink nor color.inkInverse reaches 4.5:1, a mid-tone heat band or chip. Absent means '#050505'. With color.onFillLightInk it must stand 20.25:1 apart, so one of the two reaches 4.5:1 on every fill; a pair that cannot is warned as ink-on-fill, with the fill relative-luminance band where neither reaches it.",
   'color.onFillLightInk':
@@ -280,12 +286,12 @@ const THEME_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze
   'table.inks.toggle': 'Fold toggle ink: the +/- mark, and the box under mark boxed. Default table.inks.secondary.',
   'table.inks.secondary': 'The one table ink that steps back behind a value: change lines, unit affixes, group notes, cell notes and hints, state glyphs, zero figures, muted columns and the fold toggle. On the SVG and in the grid. Bridge #5B6B86, Boardroom #5B6878, standard-dark #9EC3E2. Absent, color.inkMuted.',
   'table.ruleInk': 'The quiet table rule, on the SVG and in the grid: row rules, the column-group rule and the column dividers. Bridge #D9DEE8, Boardroom #C3D3E3, standard-dark #344B60. Absent, 25% of color.ink mixed into the background.',
-  'table.weights.emphasis': 'Weight of totals, subtotals, results and parent rows, on labels and figures (100 to 1000). Default 600 in every shipped preset; absent in a custom theme, the type.emphasis weight.',
+  'table.weights.emphasis': 'Weight of totals, subtotals, results and the data rows that table.rows.weights draws strong, on labels and figures (100 to 1000). Default 600 in every shipped preset; absent in a custom theme, the type.emphasis weight.',
   'table.weights.subtotal': 'Subtotal label weight. Default table.weights.emphasis.',
   'table.weights.result': 'Result label weight. Default table.weights.emphasis.',
   'table.weights.figures': 'Figure weights per presentation kind.',
-  'table.weights.figures.member': 'Member figure weight. Default 400 on a leaf and table.weights.emphasis on a parent.',
-  'table.weights.figures.measure': 'Measure figure weight. Default 400 on a leaf and table.weights.emphasis on a parent.',
+  'table.weights.figures.member': 'Member figure weight. Default the weight of its row (table.rows.weights).',
+  'table.weights.figures.measure': 'Measure figure weight. Default the weight of its row (table.rows.weights).',
   'table.weights.figures.subtotal': 'Subtotal figure weight. Default table.weights.emphasis.',
   'table.weights.figures.result': 'Result figure weight. Default table.weights.emphasis.',
   'table.weights.block': 'Strong block-column figure weight. Default table.weights.emphasis.',
@@ -336,7 +342,7 @@ const THEME_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze
   'table.mark': 'Outline mark: bare or boxed. Every preset sets bare; absent in a custom theme, steering tables draw boxed.',
   'table.rows': 'Body rows on one face, on the SVG and in the grid: every rung prints at the label size with this line height and air, so a deep row is as tall as a top one. The ladder then steps weight and indent only. Absent keeps the level ladder.',
   'table.rows.pad': 'Air above and below a body row\'s line box in px (0 to 16).',
-  'table.rows.weights': 'Weight by rung (100 to 1000), on the label and on every figure of a data row, on the SVG and in the grid: one entry per rung, the last entry repeats. [500, 400] prints a top-level row at 500 and every row under it at 400, also a top-level row with no rows under it. It replaces the parent and leaf rule and table.weights.member, measure and figures for those rows. Subtotal, result, total and section rows keep their own weight.',
+  'table.rows.weights': "Weight by rung (100 to 1000), on the label and on every figure of a data row, on the SVG and in the grid: one entry per rung, the last entry repeats. [500, 400] prints a top-level row at 500 and every row under it at 400, also a top-level row with no rows under it. It replaces table.weights.member, measure and figures for those rows. 'parents' prints a row with children at table.weights.emphasis and with the air of a group row, and a row without at the label weight, whatever its rung, as in 0.69 and earlier; set alone, it changes no size or line height. Absent: in a table with a data row that has children, every row of the highest level prints at table.weights.emphasis with the air of a group row, and every deeper row at the label weight; in any other table every data row prints at the label weight. A section heading, a total and the Others row of topN make no levels by their children, and a driver row prints at the label weight at every level. A dimswitch goes by children unless a list is set. Subtotal, result, total and section rows keep their own weight.",
   'table.sectionPad': 'Vertical air of every section row, on the SVG and in the grid: above and below its label, the first section under the head too. It replaces the row air and table.section.spaceBefore. Absent keeps both.',
   'table.inline': 'The lines a row prints under its value, on the SVG and in the grid: change lines, and the note line of a column (columns[].noteLine). Absent keys keep one step under the row size at line height 1.3, weight 400, 2 px above the first line and 8 px label indent.',
   'table.inline.size': 'Font size in px of every line under a value, at every density and width class.',
@@ -353,8 +359,8 @@ const THEME_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze
   'table.head.rowLabel.lineHeight': 'Line height of the row-label head as a ratio of its size; both surfaces reserve ceil(size x ratio).',
   'table.head.rowLabel.ink': "Text colour of the row-label head: 'ink', 'inkMuted' or 'inkMeta'. Absent means the head ink (table.inks.head).",
   'table.weights': 'Label and figure weights by row kind, plus block-column figures and change lines. Absent keys keep the current face.',
-  'table.weights.member': 'Label weight of a member row, such as a channel (100 to 1000). Default 400 on a leaf and table.weights.emphasis on a parent.',
-  'table.weights.measure': 'Label weight of a measure row, such as a KPI (100 to 1000). Default 400 on a leaf and table.weights.emphasis on a parent.',
+  'table.weights.member': 'Label weight of a member row, such as a channel (100 to 1000). Default the weight of its row (table.rows.weights).',
+  'table.weights.measure': 'Label weight of a measure row, such as a KPI (100 to 1000). Default the weight of its row (table.rows.weights).',
   'table.tones':
     "How a judged cell prints its tone. 'ink' (default) colours the figure; 'fill' paints the cell ground in table.grounds and keeps the figure in the text ink, so colour sits only where performance is judged.",
   'table.grounds': "Grounds a 'fill' tone paints. An absent key washes its tone toward the background.",
@@ -402,6 +408,7 @@ export function themeFieldReference(defaults: unknown): SchemaFieldReference[] {
       rows.push({
         path: parts.join('.'), type, required: !child.opt, description: describeThemeField(child.doc ?? parts.join('.')),
         ...(child.kind === 'enum' ? { values: [...child.values], valuesExhaustive: true } : {}),
+        ...(child.kind === 'array' && child.names ? { values: [...child.names], valuesExhaustive: false } : {}),
         ...(own !== undefined ? { default: own } : {}),
       });
       visit(child, parts, own);

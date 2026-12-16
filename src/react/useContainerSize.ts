@@ -216,7 +216,7 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
   return {
     wrapperRef,
     /** False on the server and during the matching first hydration render. */
-    client,
+    client, freshMount,
     /** The wrapper's style, and whether it holds the probe (`PROBE_STYLE`, `data-bp-probe`) as its first child. */
     wrapperStyle: probed ? FILL_STYLE : undefined,
     probed,

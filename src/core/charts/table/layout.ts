@@ -2,7 +2,7 @@ import { a11yDescription } from '../../a11yDescription';
 import { staticFrame } from '../../footer';
 import { COMPACT_RETRY, SIZING_ONLY, HEAD_LINES, TIGHT_SPACING, HEAD_AIR_MIN, HEAD_LOOSE, TIGHT_PAD, SUB_LINES, REGULAR_SPACING, type LayoutOptions } from './fitPolicy';
 export { REGULAR_SPACING } from './fitPolicy';
-import { tableWidths, prepareTableWidthFit, type TableWidthPlan, type TableWidthRungPlan, type TableWidthProbe, type TableWidthMiss } from './widths';
+import { prepareTableWidthFit, type TableWidthRungPlan, type TableWidthProbe, type TableWidthMiss } from './widths';
 import { PLAN_ONLY, copyPlannedValue, deferLayout, isPlanned, materializeLayout, plannedCutCount, layoutKey, optionKey, requestMemo, tableTextMeasure, withPlanInputs } from '../../layoutPlan';
 import { liftOrFallback } from '../tableFit';
 import { tableNeed, tableRung, type TableNeed, type TableRungChoice } from './need';
@@ -27,7 +27,7 @@ import type { Margin, Rect, Size } from '../../geometry';
 import type { OccupiedClaim } from '../../label/occupied';
 import { parseFormatExample } from '../../formatSpec';
 import { resolveSize } from '../../normalize/shared';
-import { defaultMeasurer, ellipsize, WIDTH_SAFETY, type FontSpec, type TextMeasurer } from '../../text';
+import { defaultMeasurer, ellipsize, TEXT_ASCENT, WIDTH_SAFETY, type FontSpec, type TextMeasurer } from '../../text';
 import { composedTextRole } from '../../textRole';
 import { groundTextWarnings } from '../../paintWarnings';
 import {
@@ -49,13 +49,14 @@ import type { Geometry, SceneNode, LintWarning, Paint, PaintWarningRule } from '
 import type { ColumnKind, ResolvedCell, ResolvedColumn, ResolvedRow, RowRole, TableData, TableDerived, TableOptions } from '../../types/table';
 import { arrowKey, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
 import { tableCellKey, tableCellNodeId } from './cellKey';
-import { isCohortDensity, levelLadder, lineBoxAt } from './ladder';
+import { isCohortDensity, levelLadder, lineBoxAt, strongRow, strongRows } from './ladder';
 import { presetLanguage } from './presets';
 import {
   CHIP_PAD_X, HINT_GAP, MARK_SIZE, kindFont, strongColumnFont,
   HEADING_CUT_MIN as CUT_MIN, SECTION_CHIP_GAP as BADGE_GAP,
   ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, cellPadX as trackCellPadX, figureFont, inlineFont as ladderInlineFont, changeLineFont,
   rowFont as ladderRowFont,
+  STRONG_PARENTS,
 } from './tracks';
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { qualifierFont, tableInk, tableRuleInk } from './statement';
@@ -87,12 +88,6 @@ export interface TableMarks {
  */
 /** Crisp 1px strokes sit on half-pixel y (stroke centered → fills one row of pixels). */
 const CRISP = 0.5;
-/**
- * Baseline lock for inline notes: under dominant-baseline=text-before-edge
- * the baseline sits ≈0.88·size below the node y — a note shares its host's
- * baseline when its top is shifted by the ascent difference.
- */
-const NOTE_BASELINE_LOCK = 0.88;
 /** Constant gap between the column headers and the rule under them. */
 const HEADER_RULE_GAP = 7;
 /**
@@ -117,9 +112,6 @@ function cellRole(kind: ColumnKind, text: string): { role?: 'category' } {
 const TABLE_PAD_MAX = 16;
 /** The air kept between the stretched rows and the footer. */
 const STANDOFF_BELOW = 12;
-/** A body row that holds no rows of its own: the rows that take spare canvas height. */
-const isLeafRow = (row: ResolvedRow): boolean => row.role !== 'total' && row.role !== 'section' && !row.hasChildren;
-
 /** The cell air each candidate layout drew, for the need it answers. */
 const cellPads = new WeakMap<Geometry<TableMarks, TableDerived>, number>();
 const cellPadOf = (geometry: Geometry<TableMarks, TableDerived>): number => cellPads.get(geometry)!;
@@ -239,42 +231,6 @@ export function prepareTableCardExecutor(data: TableData): (options?: TableOptio
 /** The data compiler owns semantic invalidation and returns a borrowed view for every frame. */
 function resolvedForSize(data: TableData, options: TableOptions): ReturnType<typeof resolveTable> {
   return resolvePreparedTable(prepareTableData(data, options), options);
-}
-
-const widthPlans = new WeakMap<object, Map<string, ReturnType<typeof tableWidths>>>();
-
-/**
- * The tracks of one resolved table, shared by the passes that try other heights
- * at one width. The plan reads the height only for the size a `table-overflow`
- * patch names, so an open height leaves it out of the key. A layout only reads
- * the plan. A theme named by string always measures again, as `memoLayout` does.
- */
-function sharedWidthPlan(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: LayoutOptions, view: Parameters<typeof tableWidths>[4] & object, probe: TableWidthProbe | undefined): ReturnType<typeof tableWidths> | TableWidthMiss;
-function sharedWidthPlan(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: LayoutOptions, view: Parameters<typeof tableWidths>[4] & object): ReturnType<typeof tableWidths>;
-function sharedWidthPlan(table: ResolvedTable, theme: Theme, measure: TextMeasurer, options: LayoutOptions, view: Parameters<typeof tableWidths>[4] & object, probe?: TableWidthProbe): ReturnType<typeof tableWidths> | TableWidthMiss {
-  if (typeof options.theme === 'string') return tableWidths(table, theme, measure, options, view, probe);
-  const { size, [TARGET_SIZE]: target, [WIDTH_PROBE]: _probe, [COMPACT_RETRY]: _retry, [PLAN_ONLY]: _plan, ...rest } = options as LayoutOptions & TargetSizeOptions & { [WIDTH_PROBE]?: unknown };
-  // These flags choose a fit candidate or its row/frame work. Width-affecting head and spacer values are in view.
-  // Keep public options and the width solver's LABEL_WRAP_FLOOR/SOFT_LABEL_CAP flags unchanged.
-  const widthOptions = rest as Record<PropertyKey, unknown>;
-  for (const symbol of [SIZING_ONLY, REGULAR_SPACING, VERIFY_ADVICE, WIDTH_REPAIR_PROBE, HEAD_LINES, HEAD_AIR_MIN, HEAD_LOOSE, SUB_LINES, TIGHT_SPACING, ENGINE_NOTES]) delete widthOptions[symbol];
-  const heightOpen = target?.fixed.height === false || (typeof size === 'object' && size.height === undefined);
-  const key = `${optionKey(rest)}:${JSON.stringify({ rows: view.rows!.map((row) => row.id), widthRows: view.widthRows!.map((row) => row.id), columns: view.columns!.map((col) => col.id),
-    available: view.available, spacerTotal: view.spacerTotal, headLines: view.headLines, subLines: view.subLines, headGlue: view.headGlue,
-    height: heightOpen || size === undefined ? undefined : resolveSize(size).height,
-    // The theme's fonts follow the frame's type class, and two classes can share one plot width.
-    typeClass: panelTypeClass(options) ?? typeWidthClass(resolveSize(size).width) })}`;
-  let byKey = widthPlans.get(table);
-  if (!byKey) widthPlans.set(table, byKey = new Map());
-  let plan = byKey.get(key);
-  if (plan === undefined) {
-    const measured = tableWidths(table, theme, measure, options, view, probe);
-    // A later drawing pass may use this key. Only complete plans enter the cache.
-    if ('widthMiss' in measured) return measured;
-    if (byKey.size >= 32) byKey.delete(byKey.keys().next().value!);
-    byKey.set(key, plan = measured);
-  }
-  return plan;
 }
 
 /** Whether a table layout misses the size its frame fixes. */
@@ -616,17 +572,16 @@ function prepareTableCandidate(
     if (ladder.rowHeight !== undefined) ladder.rowHeight = ladder.lineBox(ladder.label) + 2;
   }
   const { lineBox, pad: levelPad } = ladder;
+  const strong = strongRows(theme, table.rows, options[STRONG_PARENTS]);
   const widthViewBase = {
     columns: cols, rows, widthRows, fullRows, spacerTotal,
     headLines: options[HEAD_LINES], subLines: options[SUB_LINES], headGlue: options[HEAD_LOOSE] !== true,
   };
-  const preparedWidth = options.columnHeads !== false
-    ? prepareTableWidthFit(table, theme, measure, options, widthViewBase) : undefined;
+  const preparedWidth = prepareTableWidthFit(table, theme, measure, options, widthViewBase);
   // Height settlement and width verification revisit the same horizontal tracks. Only a
   // fixed height can appear in the width warning's suggested repair.
   const recentWidths: { available: number; canvasWidth: number; warningHeight?: number; probe: boolean; plan: TableWidthRungPlan | TableWidthMiss }[] = [];
   function widthsAt(available: number, frame: LayoutOptions, size: Size, probe?: TableWidthProbe) {
-    if (!preparedWidth) return sharedWidthPlan(table, theme, measure, frame, { ...widthViewBase, available }, probe);
     const heightOpen = (frame as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false || heightOmitted(frame.size);
     const warningHeight = heightOpen ? undefined : size.height;
     const partial = probe !== undefined;
@@ -638,7 +593,7 @@ function prepareTableCandidate(
     recentWidths.push({ available, canvasWidth: size.width, warningHeight, probe: partial, plan });
     return plan;
   }
-  function prepareRows(options: LayoutOptions, widthPlan: TableWidthPlan | TableWidthRungPlan, size: Size, plot: Rect) {
+  function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
     const gridX = Math.round(plot.x);
     const cellPadX = widthPlan.cellPadX;
     const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
@@ -672,7 +627,7 @@ function prepareTableCandidate(
       const space = theme.table?.section?.spaceBefore ?? lineBox(ladder.label);
       return sectionNatural() + Math.round(row.id === rows[0]?.id ? Math.min(space, lineBox(ladder.label) / 4) : space);
     }
-    const pad = levelPad(row.step, row.hasChildren);
+    const pad = levelPad(row.step, strongRow(strong, row));
     // A matrix density is a fixed pitch: the row takes it whatever its
     // level, and the 1 px rule under it is the grid's own gap.
     // Heat-only: the 14 px cell of the board, or the line box the resolved
@@ -908,22 +863,23 @@ function prepareTableCandidate(
   const labelHead = new Map<Id, number>();
   /** Rows whose unit affix sits on its own line under the label (the order before a cut). */
   const affixBelow = new Set<Id>();
-  // a cut row label keeps the tail that tells it from its siblings.
-  const labelTexts = (colId: Id) => rows.flatMap((row) => row.role === 'section' ? [] : [row.cells[colId]?.displayed ?? '']);
+  // Only cut labels need the other entries in the single row-label column.
+  let labels: string[] | undefined;
+  const labelTexts = (id: Id) => labels ??= rows.flatMap(row => row.role === 'section' ? [] : [row.cells[id]?.displayed ?? '']);
   for (const row of rows) {
     // A section heading spans the table and wraps to two lines before its cut, so
     // "GROWTH FROM FIRST…" never prints beside free table width.
-    const sectionCol = row.role === 'section' ? cols.find((col) => col.kind === 'rowLabel') : undefined;
-    const sectionCell = sectionCol === undefined ? undefined : row.cells[sectionCol.id];
-    if (sectionCol !== undefined && sectionCell?.displayed) {
+    const sectionCell = row.role === 'section' && labelColumnId !== undefined ? row.cells[labelColumnId] : undefined;
+    if (labelColumnId !== undefined && sectionCell?.displayed) {
       const font = cellFont(sectionCell);
       const text = theme.table?.section?.case === 'asis' ? sectionCell.displayed : sectionCell.displayed.toUpperCase();
       const badgeW = row.badge === undefined ? 0 : Math.round(measure(row.badge.text, fonts.chip).width + 2 * CHIP_PAD_X) + BADGE_GAP;
-      const room = tableW - (colX.get(sectionCol.id)!.x - gridX) - 2 * cellPadX - rowIndent(indentStep(sectionCell)) - affixRoom(row, font) - badgeW;
+      const room = tableW - (colX.get(labelColumnId)!.x - gridX) - 2 * cellPadX - rowIndent(indentStep(sectionCell)) - affixRoom(row, font) - badgeW;
       if (measure(text, font).width > room) {
         const wrap = fitText(text, font, Math.max(room, 20), 2, measure, { target: options.target, typeRole: 'label' });
-        wrappedLines.set(tableCellKey(row.id, sectionCol.id), wrap.lines);
-        if (wrap.title !== undefined) cutTitles.set(tableCellKey(row.id, sectionCol.id), wrap.title);
+        const key = tableCellKey(row.id, labelColumnId);
+        wrappedLines.set(key, wrap.lines);
+        if (wrap.title !== undefined) cutTitles.set(key, wrap.title);
         if (wrap.lines.length > 1) rowExtra.set(row.id, Math.ceil((wrap.lines.length - 1) * font.size * 1.2));
       }
     }
@@ -1033,18 +989,18 @@ function prepareTableCandidate(
   }
   let previousRows: {
     x: number; y: number; width: number; canvasWidth: number; cellPadX: number; compact: boolean;
-    fonts: TableWidthPlan['fonts']; widths: number[]; value: ReturnType<typeof prepareRows>;
+    fonts: TableWidthRungPlan['fonts']; widths: readonly number[]; value: ReturnType<typeof prepareRows>;
   } | undefined;
-  function rowsAt(options: LayoutOptions, widthPlan: TableWidthPlan | TableWidthRungPlan, size: Size, plot: Rect) {
+  function rowsAt(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
     const compact = options[COMPACT_RETRY] !== undefined;
     if (previousRows && previousRows.x === plot.x && previousRows.y === plot.y && previousRows.width === plot.w
       && previousRows.canvasWidth === size.width && previousRows.cellPadX === widthPlan.cellPadX
       && previousRows.compact === compact && previousRows.fonts === widthPlan.fonts
-      && cols.every((col, index) => previousRows!.widths[index] === widthAt(widthPlan, col.id))) return previousRows.value;
+      && widthPlan.widths.every((width, index) => previousRows!.widths[index] === width)) return previousRows.value;
     const value = prepareRows(options, widthPlan, size, plot);
     previousRows = { x: plot.x, y: plot.y, width: plot.w, canvasWidth: size.width,
       cellPadX: widthPlan.cellPadX, compact, fonts: widthPlan.fonts,
-      widths: cols.map(col => widthAt(widthPlan, col.id)), value };
+      widths: widthPlan.widths, value };
     return value;
   }
   const frameLegend = keyEntries.length + arrowEntries.length > 0 ? {
@@ -1114,7 +1070,7 @@ function prepareTableCandidate(
       }, widthPlan.cellPadX);
     }
     // Sizing can round a floor a few ULPs down. A rung the ladder can select needs its complete plan.
-    widthPlan = widthsAt(plot.w, options, size) as TableWidthPlan | TableWidthRungPlan;
+    widthPlan = widthsAt(plot.w, options, size) as TableWidthRungPlan;
   }
   cellPadX = widthPlan.cellPadX;
   if (initialCellPadX !== cellPadX) {
@@ -1128,7 +1084,6 @@ function prepareTableCandidate(
   const gridX = Math.round(plot.x);
   const gridY = Math.round(plot.y);
   const { sizingMinimums, totalW, minimumW, fonts, columnHeaderText, cellFont, indentStep, rowIndent, operatorSlot, childCount } = widthPlan;
-  const sumOf = (map: Map<Id, number> | readonly number[]): number => [...map.values()].reduce((a, b) => a + b, spacerTotal);
   pushAll(warnings, widthPlan.warnings);
   function sizingProbe(sizing: ReturnType<typeof tableSizing>, marks: TableMarks, pad = cellPadX): Geometry<TableMarks, TableDerived> {
     const probe: Geometry<TableMarks, TableDerived> = {
@@ -1147,7 +1102,7 @@ function prepareTableCandidate(
       && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.width !== false && size.width < size.width - plot.w + minimumW)) {
     return sizingProbe(tableSizing(size, plot, plot.y, totalW, minimumW), {
       table: { x: gridX, y: gridY, w: totalW, h: 0 },
-      columns: cols.map(col => ({ id: col.id, x: gridX, w: widthAt(widthPlan, col.id) })), rows: [],
+      columns: cols.map((col, i) => ({ id: col.id, x: gridX, w: widthPlan.widths[i]! })), rows: [],
       headerBand: { x: gridX, y: gridY, w: totalW, h: 0 },
     });
   }
@@ -1215,7 +1170,7 @@ function prepareTableCandidate(
   // Render rules wrapping out only when the measured width floors prove it
   // cannot fit. Measurement verifies the full frame, including fixed heights.
   let wrapFits = false;
-  if (widthPlan.wouldWrap.length > 0 && size.width - plot.w + sumOf(sizingMinimums) > size.width) {
+  if (widthPlan.wouldWrap.length > 0 && size.width - plot.w + sizingMinimums.reduce((a, b) => a + b, spacerTotal) > size.width) {
     if ((options as { [VERIFY_ADVICE]?: boolean })[VERIFY_ADVICE]) {
       const ids = new Set(widthPlan.wouldWrap.map(col => col.id));
       const wrapped = { ...authoredData, columns: authoredData.columns.map(col => ids.has(col.id) ? { ...col, wrap: true } : col) };
@@ -1241,6 +1196,8 @@ function prepareTableCandidate(
   // The sizing above keeps the natural height, so the table still reports the least it needs.
   let tableH = naturalTableH;
   if (options.heightFill !== 'none' && fixedHeightCanvas(options) && ladder.rowHeight === undefined && figures) {
+    // The rows under the group heads take it: every body row that draws no extra air of its own.
+    const isLeafRow = (row: ResolvedRow): boolean => row.role === 'data' && !strongRow(strong, row);
     const leaves = rows.filter(isLeafRow);
     const room = Math.min(...leaves.map((row) => 2 * (TABLE_PAD_MAX - levelPad(row.step, false))));
     const extra = spareShare(plot.y + plot.h - y - 4 - STANDOFF_BELOW, leaves.length, room, true);
@@ -1767,7 +1724,7 @@ function prepareTableCandidate(
       // Under `table.sectionPad` the label keeps the theme's air above and below instead of the row's middle.
       const drop = isSection ? Math.max(0, rh - sectionNatural() - (rowExtra.get(row.id) ?? 0))
         + (sectionPad === undefined ? 0 : (sectionPad.top ?? levelPad(1, false)) - (sectionPad.bottom ?? levelPad(1, false))) : 0;
-      emitCell(cell, row, col.id, cx, w, ry + drop, rh - drop, isTotal, isSection);
+      emitCell(cell, row, col, cx, w, ry + drop, rh - drop, isTotal, isSection);
     }
 
     // Row separators: every rule is a hairline and says what it separates
@@ -1877,7 +1834,7 @@ function prepareTableCandidate(
   function emitCell(
     cell: ResolvedCell,
     row: ResolvedRow,
-    colId: Id,
+    col: ResolvedColumn,
     cx: number,
     w: number,
     ry: number,
@@ -1885,8 +1842,7 @@ function prepareTableCandidate(
     isTotal: boolean,
     isSection: boolean,
   ) {
-    const rowId = row.id;
-    const col = cols.find((c) => c.id === colId)!;
+    const rowId = row.id, colId = col.id;
     const font = cellFont(cell);
     const owner = { rowId, colId };
     // An open period: no figure and no glyph, the band ground under it.
@@ -2067,9 +2023,9 @@ function prepareTableCandidate(
     const lineAffix = affixBelow.has(rowId) ? 0 : affixWidth;
     const maxW = contentW - indent - badgeReserve - lineAffix
       - (cell.note && col.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
-    const wrappedCell = wrappedLines.get(tableCellKey(rowId, colId));
-    const { text, title: cutTitle } = plannedCellText.get(tableCellKey(rowId, colId)) ?? cellText(
-      cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(tableCellKey(rowId, colId)), measure, theme.table?.section?.case,
+    const key = tableCellKey(rowId, colId), wrappedCell = wrappedLines.get(key);
+    const { text, title: cutTitle } = plannedCellText.get(key) ?? cellText(
+      cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(key), measure, theme.table?.section?.case,
     );
     const lines = wrappedCell ?? [text];
     // A section heading spans the table, and its text and chip align across it as one group, as
@@ -2272,7 +2228,7 @@ function prepareTableCandidate(
         x: affixBelow.has(rowId) ? tx : tx + measure(lines[lines.length - 1] ?? text, drawnFont).width + Math.max(theme.table?.qualifier?.gap ?? 4, measure(' ', affixFont).width),
         // baseline lock: the affix shares the label's baseline exactly
         y: affixBelow.has(rowId) ? textTop + lines.length * font.size * 1.2
-          : textTop + (lines.length - 1) * font.size * 1.2 + (font.size - affixFont.size) * NOTE_BASELINE_LOCK,
+          : textTop + (lines.length - 1) * font.size * 1.2 + (font.size - affixFont.size) * TEXT_ASCENT,
         lines: [row.unitAffix!],
         align: 'start',
         font: affixFont,
@@ -2329,7 +2285,7 @@ function prepareTableCandidate(
           t: 'text', typeRole: 'label',
           id: `hint:${rowId}`,
           x: hintX,
-          y: textTop + (lines.length - 1) * font.size * 1.2 + (font.size - fonts.hint.size) * NOTE_BASELINE_LOCK,
+          y: textTop + (lines.length - 1) * font.size * 1.2 + (font.size - fonts.hint.size) * TEXT_ASCENT,
           lines: [hint.text],
           ...(hint.title === undefined ? {} : { title: hint.title }),
           align: 'start',
@@ -2382,7 +2338,7 @@ function prepareTableCandidate(
         align === 'end' ? tx - measure(lastLine, font).width - 4 : tx + measure(lastLine, font).width + 4;
       // baseline lock: the note shares its host numeral's baseline exactly
       const hostFont = drawnFont;
-      const noteY = textTop + (lines.length - 1) * font.size * 1.2 + (hostFont.size - fonts.note.size) * NOTE_BASELINE_LOCK;
+      const noteY = textTop + (lines.length - 1) * font.size * 1.2 + (hostFont.size - fonts.note.size) * TEXT_ASCENT;
       nodes.push({
         t: 'text', typeRole: 'footnote',
         id: tableCellNodeId('note', rowId, colId),
@@ -2452,8 +2408,8 @@ function prepareTableCandidate(
   };
 }
 
-function widthAt(plan: TableWidthPlan | TableWidthRungPlan, id: Id): number {
-  return 'columnIndex' in plan ? plan.widths[plan.columnIndex.get(id)!]! : plan.widths.get(id)!;
+function widthAt(plan: TableWidthRungPlan, id: Id): number {
+  return plan.widths[plan.columnIndex.get(id)!]!;
 }
 
 function tableSizing(size: Size, plot: Rect, bottom: number, totalW: number, minimumW: number) {

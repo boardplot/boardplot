@@ -11,6 +11,21 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - A missing Total keeps the member values available. Expand the measure to see the members. Boardplot derives a total only with `dimension.sums: true`.
 - A mounted React table keeps the selected depth when a filter removes levels. The table shows the remaining levels and restores the selection when the levels return. New depths and static specs still require a valid level.
 
+### Dashboard cards
+
+- React cohort heatmaps on dashboards keep the signup labels and starting sizes fixed when the rates no longer fit and the author has highlighted one period. The reader can select a period without changing the order of the columns. Set `interactive={false}` to restore the previous fixed heatmap with its original highlight. Static exports are unchanged.
+
+### Cohort
+
+- Cohort: the rates run from red over yellow to green by default, as a spreadsheet colour scale does. On the heatmap the lowest shown rate is red, the median yellow and the highest green, with linear mixes in between. Period 0 keeps its grey. The average row stays grey and follows the same three stops: the faintest grey at the lowest shown rate, the strongest at the highest. The key prints those three rates in place of 0%, 25%, 50%, 75% and 100%. The five classes of variant `stepped` take even steps of the same scale, and the class of each cell does not change. Variant `pure` and a chart with an authored `palette` draw as before. To bring back the old look, tints of the first series colour on a scale fixed at 0% to 100%, set `options: { colors: 'sequential' }`.
+- Cohort: new theme keys `color.cohortLow`, `color.cohortMid` and `color.cohortHigh` set the three colours. Every preset sets them. A theme without them uses `color.badFill`, `color.warnFill` and `color.goodFill`.
+- Cohort: `colorblindSafe: true` paints the two ends of the scale in the theme's colour-blind pair. The option had no effect on a cohort chart before.
+
+### Table
+
+- Table: in a table with rows that have children, every row of the highest level is bold and every deeper row is regular, on the SVG and in the grid. The air of a row and its share of spare canvas height go by the level too, so rows of one level are equally tall. Before, a row was bold and had more air only when it had children. A driver row is regular at every level, and the Others row of `topN` in a flat list is regular like the rows above it. To bring back the old weights and the old air, set `theme: { overrides: { table: { rows: { weights: 'parents' } } } }`.
+- React: a size bar stays behind its figure when a two-line row label makes the row taller. The bar stood at the top of the cell, above the figure. The SVG was already right.
+
 ## 0.69.0
 
 ### Table

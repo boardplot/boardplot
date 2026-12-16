@@ -73,6 +73,8 @@ export const SOFT_LABEL_CAP = Symbol('tableSoftLabelCap');
  * form or a refusal takes over, so no label is cut to a stub.
  */
 export const LABEL_WRAP_FLOOR = Symbol('tableLabelWrapFloor');
+/** A row draws strong by its children, as under `table.rows.weights: 'parents'`, whatever its level. A dimswitch sets it. */
+export const STRONG_PARENTS = Symbol('tableStrongParents');
 /** Width an encoding column claims whatever it draws. */
 export const ENCODING_WIDTH = 88;
 /**
@@ -206,22 +208,22 @@ export function cellPadX(_columnCount: number): number {
 }
 
 /** The face a row draws at its rung, shared by the SVG and the HTML grid. */
-export function rowFont(theme: Theme, ladder: LevelLadder, fonts: TableFonts, role: RowRole, level: number, hasChildren: boolean, hasChanges = false): FontSpec {
+export function rowFont(theme: Theme, ladder: LevelLadder, fonts: TableFonts, role: RowRole, level: number, bold: boolean, hasChanges = false): FontSpec {
   if (role === 'section') return fonts.section;
   if (role === 'total') return fonts.total;
   const size = hasChanges ? Math.max(ladder.size(level), CHANGE_LINE_MIN_PX) : ladder.size(level);
-  return { family: theme.type.family, size, weight: ladder.weight(level, hasChildren), lineHeight: 1.2 };
+  return { family: theme.type.family, size, weight: ladder.weight(level, bold), lineHeight: 1.2 };
 }
 
 /**
  * A presentation kind keeps the row face unless the theme sets its weight.
- * Subtotals, results and parent rows use emphasis; leaves stay regular.
+ * Subtotals and results use emphasis.
  */
 export function kindFont(font: FontSpec, kind: ResolvedRow['kind'], label: boolean, theme: Theme): FontSpec {
   if (kind === undefined || kind === 'section') return font;
   const italic = kind === 'driver' && theme.table?.driver?.italic !== false ? { style: 'italic' as const } : {};
-  // `table.rows.weights`: the rung's weight holds on the label and the figures of every data row.
-  if (theme.table?.rows?.weights !== undefined && kind !== 'subtotal' && kind !== 'result') return { ...font, ...italic };
+  // A `table.rows.weights` list: the rung's weight holds on the label and the figures of every data row.
+  if (Array.isArray(theme.table?.rows?.weights) && kind !== 'subtotal' && kind !== 'result') return { ...font, ...italic };
   const weights = theme.table?.weights;
   const weight = kind === 'detail' || kind === 'split' || kind === 'driver' ? font.weight
     : label ? weights?.[kind] ?? (kind === 'result' || kind === 'subtotal' ? tableEmphasis(theme) : font.weight)
@@ -831,25 +833,15 @@ export function frameFillAmounts(widths: readonly number[], slack: number, growt
   return { values, remainder: room > valueRoom ? room - valueRoom : 0 };
 }
 
-export function frameFillExtras(tracks: readonly { id: Id; width: number }[], slack: number, growth?: number | false, labelId?: Id): Map<Id, number> {
-  const { values, remainder } = frameFillAmounts(tracks.map(track => track.width), slack, growth);
-  const extras = new Map<Id, number>();
-  for (let index = 0; index < values.length; index++) extras.set(tracks[index]!.id, values[index]!);
-  if (labelId !== undefined && remainder > 0) extras.set(labelId, remainder);
-  return extras;
-}
-
 /** Keep the longest requested pin prefix that leaves a whole scrolling column visible. */
 export function pinnedColumns(
   columns: readonly Pick<ResolvedColumn, 'id'>[],
-  tracks: readonly Pick<ColumnTrack, 'id' | 'width'>[],
+  width: (id: Id) => number,
   count: number,
   viewport?: number,
 ): Map<Id, { left: number; last: boolean }> {
   const pins = new Map<Id, { left: number; last: boolean }>();
   if (count <= 0) return pins;
-  const widthById = new Map(tracks.map(track => [track.id, track.width]));
-  const width = (id: Id) => widthById.get(id) ?? 0;
   const drawn = columns.slice(0, count);
   let pinnedWidth = drawn.reduce((sum, column) => sum + width(`bp-spacer:${column.id}`) + width(column.id), 0);
   let scrollingWidth = Math.max(0, maxOf(columns.slice(drawn.length).map(column => width(column.id))));

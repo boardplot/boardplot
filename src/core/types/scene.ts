@@ -68,6 +68,11 @@ export type PaintToken =
   // them resolves to markInk (then ink) and inkInverse.
   | 'heatTop'
   | 'heatTopInk'
+  // The stops of the cohort chart's default colour scale; a theme without them
+  // resolves to badFill, warnFill and goodFill.
+  | 'cohortLow'
+  | 'cohortMid'
+  | 'cohortHigh'
   // A table's structural rule and a slope's rails; a theme without
   // `color.rule` / `color.reference` resolves them to its axis.
   | 'rule'
