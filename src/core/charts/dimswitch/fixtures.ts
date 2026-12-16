@@ -61,7 +61,7 @@ fixtures.push({id:'total-bottom',title:'Channels and their KPIs with the Total b
 fixtures.push({id:'no-group-heads',title:'KPIs without their section heads',kind:'example',data:sheet,options:{title:'Channel performance',variant:'by-measure',depth:2,rowVisibility:{'group:':false,'group:Unit costs':false}}});
 /** The group's measures sit directly under each member. */
 fixtures.push({id:'no-group-heads-by-member',title:'Channels with grouped KPIs and no group label rows',kind:'example',data:sheet,options:{title:'Channel performance',variant:'by-member',depth:2,rowVisibility:{'group:Unit costs':false}}});
-// The engine notes in German on a phone card: a base that rounds to zero prints n.m., and the card leaves out the first week.
+// The small positive reference values give five-digit percentage changes beside two weeks on a phone card.
 const nearZero:DimSwitchData={...fixtures[1]!.data,facts:fixtures[1]!.data.facts.map(f=>f.memberId==='organic' && f.periodId==='prior' ? {...f,sums:{...f.sums,orders:0.4,nc:0.2}} : f)};
 fixtures.push({id:'card-notes-de',title:'German engine notes on a phone card',kind:'torture',data:nearZero,options:{...fixtures[1]!.options,title:'Channel overview',depth:2,locale:{language:'de'},size:{width:320}}});
 registerFixtures('dimswitch',fixtures);

@@ -205,6 +205,86 @@ it('describes its table with options.a11y.description when the author writes one
  expect(html).toContain(`class="bp-summary">${description}</p>`);
 });
 
+// Filtering the last member used to replace a working depth-2 grid with a refusal.
+it('keeps the selected depth while the outline shrinks and grows',()=>{
+ const host=document.createElement('div'), root=createRoot(host), refused=vi.fn();
+ const data:DimSwitchData={...exampleData,measures:[exampleData.measures[0]!],
+  dimension:{...exampleData.dimension,headline:['orders'],members:[exampleData.dimension.members[0]!]},
+  facts:exampleData.facts.filter(f=>f.memberId==='total' || f.memberId==='paid')};
+ const filtered={...data,facts:data.facts.map(f=>f.periodId==='range' && f.memberId==='paid' ? {...f,sums:{orders:0}} : f)};
+ const draw=(data:DimSwitchData)=>act(()=>root.render(<DimSwitchChart data={data} depth={2} show="withData" size={{width:900}} onRefused={refused}/>));
+ draw(data);
+ expect(host.textContent).toContain('Paid Search');
+ draw(filtered);
+ expect(host.textContent).toContain('Orders');
+ expect(host.textContent).not.toContain('Paid Search');
+ draw(data);
+ expect(host.textContent).toContain('Paid Search');
+ expect(refused).not.toHaveBeenCalled();
+ act(()=>root.unmount());
+ expect(()=>compileDimSwitch(filtered,{depth:2,show:'withData'})).toThrow(/depth/);
+});
+// Data that was refused first and then corrected opened the rows that defaultCollapsed folds.
+it('keeps defaultCollapsed when the first data was refused',()=>{
+ const host=document.createElement('div'), root=createRoot(host), paid=dimswitchRowId('by-member','paid');
+ const draw=(headline:string[])=>act(()=>root.render(<DimSwitchChart data={{...exampleData,dimension:{...exampleData.dimension,headline}}} variant="by-member" depth={2} defaultCollapsed={[paid]} size={{width:900}}/>));
+ draw(['unknown']);
+ draw(exampleData.dimension.headline);
+ expect(Array.from(host.querySelectorAll<HTMLElement>('[data-row-id]')).find(r=>r.dataset.rowId===paid)!.querySelector('button')!.getAttribute('aria-expanded')).toBe('false');
+ act(()=>root.unmount());
+});
+describe('folds of a mounted table while a filter hides levels',()=>{
+ const none={...exampleData,dimension:{...exampleData.dimension,members:[]},facts:exampleData.facts.filter(f=>f.memberId==='total')};
+ const searchA=dimswitchRowId('by-member','search-a');
+ type View={variant:'by-measure'|'by-member';collapsed?:string[]};
+ const mount=()=>{
+  const host=document.createElement('div'), root=createRoot(host), reported:string[][]=[];
+  const rows=()=>Array.from(host.querySelectorAll<HTMLElement>('[data-row-id]'));
+  return {
+   reported,
+   draw:(data:DimSwitchData,view:View)=>act(()=>root.render(<DimSwitchChart data={data} {...view} depth={2} size={{width:900}} onViewChange={next=>reported.push(next.collapsed)}/>)),
+   open:()=>rows().filter(r=>r.querySelector('button')?.getAttribute('aria-expanded')==='true').map(r=>r.dataset.rowId),
+   toggle:(id:string)=>act(()=>rows().find(r=>r.dataset.rowId===id)!.querySelector('button')!.click()),
+   unmount:()=>act(()=>root.unmount()),
+  };
+ };
+ // A variant chosen while a filter hid the levels opened every level when they returned.
+ // A row the reader then opened closed again with the next filter, and `collapsed` named rows twice.
+ it('folds returning levels by the depth and keeps the rows the reader opened',()=>{
+  const table=mount(), view:View={variant:'by-member'};
+  table.draw(exampleData,view);
+  const expected=table.open();
+  table.draw(exampleData,{variant:'by-measure'});
+  table.draw(none,{variant:'by-measure'});
+  table.draw(none,view);
+  table.draw(exampleData,view);
+  expect(table.open()).toEqual(expected);
+  table.toggle(searchA);
+  table.draw(none,view);
+  table.draw(exampleData,view);
+  expect(table.open()).toContain(searchA);
+  table.toggle(searchA);
+  expect([...table.reported.at(-1)!].sort()).toEqual([searchA,dimswitchRowId('by-member','search-b')]);
+  table.unmount();
+ });
+ // A host that stores `next.collapsed`, also as JSON, got an empty list while the levels were away, and it opened them all.
+ it('folds returning levels for a host that stores the reported list, and leaves a list of the host alone',()=>{
+  const table=mount(), opened=(collapsed:(reported:string[])=>string[]|undefined,before?:string[])=>{
+   table.draw(exampleData,{variant:'by-measure',collapsed:before});
+   table.draw(none,{variant:'by-measure',collapsed:before});
+   table.draw(none,{variant:'by-member',collapsed:before});
+   table.draw(none,{variant:'by-member',collapsed:collapsed(table.reported.at(-1)!)});
+   table.draw(exampleData,{variant:'by-member',collapsed:collapsed(table.reported.at(-1)!)});
+   return table.open();
+  };
+  const uncontrolled=opened(()=>undefined);
+  expect(uncontrolled).not.toContain(searchA);
+  expect(opened(list=>list)).toEqual(uncontrolled);
+  expect(opened(list=>JSON.parse(JSON.stringify(list)))).toEqual(uncontrolled);
+  expect(opened(()=>[],[])).toContain(searchA);
+  table.unmount();
+ });
+});
 // The table's key check would refuse keys the compile keeps, and a depth 1 compile must not claim a blank table on a depth 2 screen.
 it('draws the row keys, and judges a blank table on the folds on screen',()=>{
  const host=document.createElement('div'), root=createRoot(host);

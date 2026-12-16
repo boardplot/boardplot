@@ -71,7 +71,7 @@ export interface TableWidthView {
   scrollBox?: { width: number; inset: number };
 }
 
-export type WidthOptions = TableOptions & { [LABEL_WRAP_FLOOR]?: boolean; [STRONG_PARENTS]?: boolean; [SOFT_LABEL_CAP]?: boolean };
+export type WidthOptions = TableOptions & { [LABEL_WRAP_FLOOR]?: boolean | 'wide-changes'; [STRONG_PARENTS]?: boolean; [SOFT_LABEL_CAP]?: boolean };
 
 /** Only a discarded regular rung may stop before its tracks and warnings are complete. */
 export interface TableWidthProbe { canvasWidth: number; footerInset: number }
@@ -210,9 +210,11 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       }
       // The collapsed hint is paid for at the natural width only: the floor a frame may squeeze the
       // label track to stays the label's, and a squeezed hint is cut instead.
+      // LABEL_WRAP_FLOOR 'wide-changes': where the last card fit wraps heads, the row labels use their lines too.
+      const labelLines = options[LABEL_WRAP_FLOOR] === 'wide-changes' && !view.scroll && view.headLines === 2 ? options.rowLabelLines ?? 2 : undefined;
       const minimumWidth = col.wrap ? wrapFloorWidth(col, widthRows, view.scroll ? headerContentWidth(col, context)
         : measure(columnHeaderText(col), faces.header).width + (context.headerReserve?.(col) ?? 0), context)
-        : col.kind === 'rowLabel' ? intrinsicColumnWidth(col, widthRows, { ...context, hint: undefined }) : intrinsicWidth;
+        : col.kind === 'rowLabel' ? intrinsicColumnWidth(col, widthRows, { ...context, hint: undefined, labelLines }) : intrinsicWidth;
       minimumWidths[index] = minimumWidth;
       // A heat lane with its figures off takes the 22 px cell over an
       // authored width: that width was set for the figures it does not
@@ -260,7 +262,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     }
     // LABEL_WRAP_FLOOR: the label track holds every label whole on its `rowLabelLines` lines, its unit and its inline
     // lines on their own lines, and every head word, over a hard maxWidth too.
-    let labelFloor = options[LABEL_WRAP_FLOOR] === true && labelColumn !== undefined
+    let labelFloor = options[LABEL_WRAP_FLOOR] && labelColumn !== undefined
       ? labelWrapFloor(labelColumn, faces) + labelLead : 0;
     if (labelFloor > 0) for (const target of [widths, minimumWidths]) target[columnIndex.get(labelColumn!.id)!] = Math.max(target[columnIndex.get(labelColumn!.id)!]!, labelFloor);
     if (view.scroll && labelColumn?.width === undefined && labelColumn !== undefined) {

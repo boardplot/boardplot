@@ -49,6 +49,23 @@ export type DimSwitchChartProps = Omit<TableChartProps, 'data' | 'rows' | 'colum
  onViewChange?: (next: DimSwitchView, reason: DimSwitchViewReason) => void;
 };
 
+interface FoldState {
+ variant: DimSwitchVariant;
+ depth: number;
+ expansion: string;
+ /** The folds to begin with, when the host gave them. Without it the depth decides. */
+ start?: readonly string[];
+ /** The rows the reader folded (true) or opened (false). Absent until a valid table was drawn. */
+ folds?: Readonly<Record<string, boolean>>;
+ /** The list `onViewChange` got last, and the host's own list at that moment. */
+ sent?: { list: readonly string[]; own?: readonly string[] };
+}
+const sameIds = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => {
+ if (a === undefined || b === undefined || a.length !== b.length) return false;
+ const ids = new Set(b);
+ return a.every(id => ids.has(id));
+};
+
 function DimSwitchRefusal({ failure, data, options, size, fallbackSize, onRefused, renderRefused }: RefusalProps & Pick<ContainerSizeOptions, 'size' | 'fallbackSize'> & {
  failure: DimSwitchIdError | string;
  data: DimSwitchData;
@@ -120,9 +137,6 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   const hostResolver=!isStandardThemeProvider(provider);
   if (exporter || hostResolver) separateFloor.current=true;
   const floorInline=useStableValue(inlineVisibility);
-  const floor=useMemo(()=>({type:'dimswitch',data:stableData,options:{...stableOptions,variant,depth,splits,inlineVisibility:floorInline}}),
-    [stableData,stableOptions,variant,depth,splits,floorInline]);
-  const floorRequest=useStableValue(separateFloor.current ? floor : undefined) ?? floor;
   // Ordinary folds select rows. Folding the by-member Total can also replace its headline.
   const {expansion, ...valueOptions}=stableOptions;
   const totalId=stableData?.dimension?.total?.id;
@@ -173,12 +187,6 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   const warningRecords=useMemo(()=>compiled?.warnings.length ? copyPlannedValue(compiled.warnings) : compiled?.warnings,
     [stableData,warningOptions,variant,splits,failedCompile]);
 
-  const maxDepth=compiled?.maxDepth;
-  // A depth past the outline levels (a filter can leave fewer) is the compile's own refusal, which the boundary draws as a card.
-  if(maxDepth!==undefined && (!Number.isInteger(depth) || depth<1 || depth>maxDepth)) {
-   withEngineNotes(()=>compileDimSwitch(stableData,{...compileOptions,variant,depth,splits},{records:false}),true);
-   throw new Error(`dimswitch depth must be between 1 and ${maxDepth}`);
-  }
   const foreign=failedCompile ? undefined : foreignRowId(controlledCollapsed) ?? foreignRowId(defaultCollapsed);
   const refused=failedCompile || foreign!==undefined;
   // Depth only selects folds. Keep the compiled values and table widths.
@@ -192,13 +200,34 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
     return [...ids];
   },[compiled,depth,stableOptions.expansion]);
   const expansionKey=JSON.stringify(stableOptions.expansion ?? null);
-  const [manual,setManual]=useState(()=>({variant,depth,expansion:expansionKey,collapsed:refused ? undefined : defaultCollapsed ?? depthDefaults}));
+  const maxDepth=compiled?.maxDepth;
+  // The folds begin at a list of the host, or at the depth. The reader's own folds stay on top of that start,
+  // so they outlive a filter, and a row that comes back or appears later folds as the start says.
+  const [manual,setManual]=useState<FoldState>(()=>({variant,depth,expansion:expansionKey,start:defaultCollapsed,folds:refused || depth>maxDepth! ? undefined : {}}));
+  // A filter can remove levels: the selected depth stays. A new depth still goes through the compiler's normal validation.
+  const shownDepth=maxDepth!==undefined && depth===manual.depth && manual.folds ? Math.min(depth,maxDepth) : depth;
+  if(maxDepth!==undefined && (!Number.isInteger(depth) || depth<1 || shownDepth>maxDepth)) {
+   withEngineNotes(()=>compileDimSwitch(stableData,{...compileOptions,variant,depth,splits},{records:false}),true);
+   throw new Error(`dimswitch depth must be between 1 and ${maxDepth}`);
+  }
+  const floor=useMemo(()=>({type:'dimswitch',data:stableData,options:{...stableOptions,variant,depth:shownDepth,splits,inlineVisibility:floorInline}}),
+    [stableData,stableOptions,variant,shownDepth,splits,floorInline]);
+  const floorRequest=useStableValue(separateFloor.current ? floor : undefined) ?? floor;
   // A host that let go of the folds (it pressed the depth already shown) gets the depth's folds back.
   const held=controlledCollapsed!==undefined;
   const [wasHeld,setWasHeld]=useState(held);
-  if(wasHeld!==held){setWasHeld(held); if(!held) setManual({variant,depth,expansion:expansionKey,collapsed:depthDefaults});}
+  if(wasHeld!==held){setWasHeld(held); if(!held) setManual({variant,depth,expansion:expansionKey,folds:{}});}
+  // A host that passes back the list it got shares the folds of this table. Any other list is its own and is drawn as it is.
+  const {sent}=manual;
+  const own=sent && (controlledCollapsed===sent.list || sameIds(controlledCollapsed,sent.list) && !sameIds(controlledCollapsed,sent.own)) ? undefined : controlledCollapsed;
   const changed=manual.variant!==variant || manual.depth!==depth || manual.expansion!==expansionKey;
-  const collapsed=changed ? depthDefaults : controlledCollapsed ?? manual.collapsed ?? defaultCollapsed ?? depthDefaults;
+  const start=manual.folds ? manual.start : defaultCollapsed;
+  const kept=useMemo(()=>{
+    const ids=new Set(start ?? depthDefaults);
+    for(const [id,folded] of Object.entries(manual.folds ?? {})) if(folded) ids.add(id); else ids.delete(id);
+    return [...ids];
+  },[start,depthDefaults,manual.folds]);
+  const collapsed=changed ? depthDefaults : own ?? kept;
   const previous=useRef({variant,depth,splits});
   const callback=useRef(onViewChange); callback.current=onViewChange;
   useEffect(()=>{
@@ -206,11 +235,13 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
     const before=previous.current;
     const reason=before.variant!==variant ? 'variant' : before.depth!==depth ? 'depth' : before.splits!==splits ? 'splits' : undefined;
     previous.current={variant,depth,splits};
-    if(changed || manual.collapsed===undefined) setManual({variant,depth,expansion:expansionKey,collapsed});
+    if(changed || !manual.folds || reason) setManual({variant,depth,expansion:expansionKey,...(changed ? {folds:{}} : {start,folds:manual.folds ?? {}}),
+      sent:reason && collapsed!==own ? {list:collapsed,own} : undefined});
     if(reason) callback.current?.({variant,depth,splits,collapsed},reason);
-  },[variant,depth,splits,changed,collapsed,expansionKey,refused,manual.collapsed]);
+  },[variant,depth,splits,changed,collapsed,expansionKey,refused,manual.folds]);
   const toggle=(next:string[])=>{
-    setManual({variant,depth,expansion:expansionKey,collapsed:next});
+    const folds=Object.fromEntries([...collapsed.map(id=>[id,false] as const),...next.map(id=>[id,true] as const)]);
+    setManual({variant,depth,expansion:expansionKey,...(own ? {start:own,folds} : {start,folds:{...manual.folds,...folds}}),sent:{list:next,own}});
     callback.current?.({variant,depth,splits,collapsed:next},'collapsed');
   };
   // The host's onWarnings gets the compile warnings first, then the table's, once per distinct set (as TableChart does).
