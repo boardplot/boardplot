@@ -203,7 +203,9 @@ function columnBandFraction(plotW: number, count: number): number {
  * authored name is kept as written.
  */
 function referenceKeyLabel(domain: ColumnDomain, s: NormSer): string {
-  return s.scenario === 'PY' && s.label.trim() === 'PY' ? chartString(domain.options, 'priorYearKey') : s.label;
+  const label = s.scenario === 'PY' && s.label.trim() === 'PY' ? chartString(domain.options, 'priorYearKey') : s.label;
+  return s === domain.pyRef && domain.dataSeries !== domain.keySeries
+    ? chartString(domain.options, 'fullStackReference', { v1: label }) : label;
 }
 
 /** Whether any column carries an interval whisker (a grid panel leaves the key to its grid). */

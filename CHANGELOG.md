@@ -18,6 +18,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - React cohort heatmaps on dashboards keep the signup labels and starting sizes fixed when the rates no longer fit and the author has highlighted one period. The reader can select a period without changing the order of the columns. Set `interactive={false}` to restore the previous fixed heatmap with its original highlight. Static exports are unchanged.
 
+### Column
+
+- React: a stacked column chart with a prior-year total no longer prints a wrong growth rate after a legend click. The prior-year total covers all series, so it does not compare with the part of the stack that stays visible. While a series is hidden, the growth rates are gone, the prior-year ticks and their values stay, and the legend entry reads "PY (all series)". The hover card of the last visible series no longer states a change against that total. Everything returns when all series are visible again. The string key `fullStackReference` sets the text of the legend entry.
+
 ### Cohort
 
 - Cohort: the rates run from red over yellow to green by default, as a spreadsheet colour scale does. On the heatmap the lowest shown rate is red, the median yellow and the highest green, with linear mixes in between. Period 0 keeps its grey. The average row stays grey and follows the same three stops: the faintest grey at the lowest shown rate, the strongest at the highest. The key prints those three rates in place of 0%, 25%, 50%, 75% and 100%. The five classes of variant `stepped` take even steps of the same scale, and the class of each cell does not change. Variant `pure` and a chart with an authored `palette` draw as before. To bring back the old look, tints of the first series colour on a scale fixed at 0% to 100%, set `options: { colors: 'sequential' }`.

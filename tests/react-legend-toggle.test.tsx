@@ -134,3 +134,28 @@ it('makes the focus button of a legend label larger than the label', async () =>
   expect(button.style.width).toBe('6px');
   expect(button.style.height).toBe('6px');
 });
+
+// A legend click compared a regional subtotal with the whole prior year, even in the last region's hover card.
+it('keeps the full prior year as a reference until all stack parts are visible again', async () => {
+  const fixture = getFixtures('column').find(entry => entry.id === 'integrated-stacked-variance')!;
+  const labels = () => Array.from(host.querySelectorAll('svg text'), node => node.textContent);
+  let growth: unknown;
+  let comparison: unknown;
+  await render(<ColumnChart data={fixture.data as never} {...fixture.options as object}
+    onGeometry={geometry => { growth = geometry.derived.integratedVariance; }}
+    onHoverChange={records => { comparison = records.find(record => record.target.owner.seriesId === 'amer')?.comparisons[0]; }} />);
+  expect(labels()).toContain('+8.9%');
+  click(label('EMEA'));
+  expect(labels()).toEqual(expect.arrayContaining(['72', '90', 'PY (all series)']));
+  expect(labels()).toContain((fixture.options as { title: string }).title);
+  expect(growth).toBeUndefined();
+  expect(labels().some(text => text?.includes('20.0%'))).toBe(false);
+  click(label('APAC'));
+  fire(host.querySelector('[data-id="mark:amer:q4"]')!, Object.assign(new Event('pointermove', { bubbles: true }),
+    { pointerType: 'mouse', clientX: 0, clientY: 0 }));
+  expect(comparison).toMatchObject({ current: { raw: 55 }, reference: { raw: 90 }, delta: { state: 'unavailable' }, percent: { state: 'unavailable' } });
+  click(label('EMEA'));
+  expect(growth).toBeUndefined();
+  click(label('APAC'));
+  expect(labels()).toEqual(expect.arrayContaining(['98', '90', 'PY', '+8.9%']));
+});
