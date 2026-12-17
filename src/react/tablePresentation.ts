@@ -660,8 +660,9 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
   }
   // The badge reaches 6 px past its figure, as the SVG badge does; its cell value clips overflow,
   // so that box reaches as far, or the clip cuts the badge back to the figure.
+  // A host page's border-box reset must not shrink this box.
   rules.push('.bp-table-grid .bp-polarity-badge{font:inherit;line-height:inherit;letter-spacing:inherit;padding:2px 6px;margin:-2px -6px;vertical-align:baseline;max-width:none;overflow:visible}',
-    '.bp-table-grid .bp-value:has(>.bp-polarity-badge){padding:2px 6px;margin:-2px -6px}');
+    '.bp-table-grid .bp-value:has(>.bp-polarity-badge){box-sizing:content-box;padding:2px 6px;margin:-2px -6px}');
   if (table?.tones === 'fill') {
     // A judged cell paints its ground and keeps the figure in the text ink; a
     // ground stands 1 px inside the cell (`insetTint`), clear of the rules

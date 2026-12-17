@@ -2064,6 +2064,8 @@ it('draws polarity chips with the SVG paints on total grounds', () => {
   act(() => root.render(<TableChart data={data} encodings={{ v: 'polarityBadge' }} measureWidths="tables" />));
   // Default number rule: before "12.0".
   expect(container.querySelector('[data-bp-row="total"][data-bp-column="v"] .bp-polarity-badge')?.textContent).toBe('12');
+  // Under a host page's border-box reset, the box would lose its 12 px of padding and clip the end of the figure.
+  expect(tableStylesheet(resolveTheme(undefined))).toMatch(/\.bp-value:has\(>\.bp-polarity-badge\)\{[^}]*box-sizing:content-box/);
 });
 
 // A status chip must not acquire the extra figure ground that the SVG leaves out.

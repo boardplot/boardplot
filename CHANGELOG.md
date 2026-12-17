@@ -2,6 +2,12 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+### Table
+
+- React: a figure on a tinted badge prints in full on a page whose CSS sets `box-sizing: border-box` for all elements, as Tailwind's reset does. Before, the end of the figure, such as the percent sign of `−12.4%`, was cut. The SVG was already right.
+
 ## 0.70.0
 
 ### Dashboard cards
