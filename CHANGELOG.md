@@ -2,7 +2,7 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
-## Unreleased
+## 0.70.1
 
 ### Table
 
