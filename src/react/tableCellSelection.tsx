@@ -100,6 +100,9 @@ const STYLE = [
   // On a table taller than its window the status line stays at the bottom edge of the page or of the host box that
   // scrolls, over the pinned columns.
   'figure.bp-table>.bp-cell-status{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:1.6em;min-height:2.2em;box-sizing:border-box;margin:0;padding:.35em var(--bp-note-indent,0);background:var(--bp-emphasis);color:var(--bp-ink-muted);font-size:var(--bp-label-size);line-height:1.5;font-variant-numeric:tabular-nums}',
+  // Without figures the line keeps its room, so the page does not jump, and paints nothing over the rows under it. It
+  // is not hidden: a hidden line is no live region, and a screen reader could miss its first figures.
+  'figure.bp-table>.bp-cell-status:empty{background:none}',
   'figure.bp-table>.bp-cell-status>span{white-space:nowrap}',
   'figure.bp-table>.bp-cell-status b{font-weight:inherit;color:var(--bp-ink)}',
   '@media print{.bp-cell-layer,figure.bp-table>.bp-cell-status{display:none}}',

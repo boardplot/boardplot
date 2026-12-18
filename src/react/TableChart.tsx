@@ -1153,19 +1153,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   }, [gridTracks]);
 
   /**
-   * Which track each column sits in, 1-based, once spacers have shifted
-   * them. Only a table WITH spacers places its cells explicitly: auto
-   * placement would put the next cell into the empty track.
-   */
-  const trackColumn = useMemo(() => {
-    if (!hasSpacers && !windowed) return undefined;
-    const index = new Map<Id, number>();
-    gridTracks.forEach((track, position) => {
-      if (!track.id.startsWith('bp-spacer:')) index.set(track.id, position + 1);
-    });
-    return index;
-  }, [gridTracks, hasSpacers, windowed]);
-  /**
    * The pinned core columns: `stickyLabels` names how many, each
    * one takes the width of the tracks before it as its offset, and the last
    * of them carries the hairline that shows where the scrolling starts.
@@ -1202,24 +1189,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     return wide;
   }, [allColumns, trackWidth, hiddenColumns, viewport, pinEnd]);
   /**
-   * The left edge of every drawn column, from the grid's start, and of each
-   * one that opens a group. A section heading is one cell across those
-   * columns, so it draws their dividers itself, as the SVG runs a divider
-   * through the heading. Only the last track flexes, so every edge before it is exact.
-   */
-  const columnEdges = useMemo(() => {
-    const left = new Map<Id, number>();
-    let x = 0;
-    for (const column of allColumns) {
-      if (hiddenColumns.has(column.id)) continue;
-      x += trackWidth(`bp-spacer:${column.id}`);
-      left.set(column.id, x);
-      x += trackWidth(column.id);
-    }
-    // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
-    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && trackWidth(`bp-spacer:${id}`) <= 0) };
-  }, [trackWidth, allColumns, hiddenColumns, groupMarks]);
-  /**
    * The right-end pins: each column's offset from the right edge, as a variable its cells read. They hold only where
    * the pinned columns of both sides leave a whole scrolling column in view, as the left pins do.
    */
@@ -1235,6 +1204,65 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const scrolling = Math.max(0, ...allColumns.filter(column => !pinned.has(column.id) && !ranks.has(column.id)).map(column => trackWidth(column.id)));
     return viewport !== undefined && pinEnd + right + scrolling > viewport ? undefined : vars;
   }, [groupMarks.endPins, trackWidth, viewport, allColumns, pinned, pinEnd]);
+  // Print draws every column, as the full table does: the window opens at `beforeprint`, before the browser lays the
+  // page out for print and counts its pages (printLayout.ts).
+  const printing = usePrinting();
+  /**
+   * `scrollSnap: 'columns'`: the empty width after the last scrolling column that makes the scroll end the start of a
+   * whole column. `rest` is the width from a column's start to the end of the table; the first scrolling column whose
+   * rest fits beside the pinned columns starts there, and the room is what its rest leaves free.
+   */
+  const snapRoom = useMemo(() => {
+    let rest = gridWidth + frameReach;
+    if (!snapOn || printing || viewport === undefined || rest <= viewport) return 0;
+    for (const track of gridTracks) {
+      const scrolls = track.width > 0 && !track.id.startsWith('bp-spacer:') && !pinned.has(track.id)
+        && (endPinVars === undefined || groupMarks.endPins?.has(track.id) !== true);
+      if (scrolls && rest <= viewport - pinEnd) return viewport - pinEnd - rest;
+      rest -= track.width;
+    }
+    return 0;
+  }, [snapOn, printing, viewport, gridTracks, gridWidth, frameReach, pinned, pinEnd, endPinVars, groupMarks.endPins]);
+  // The room is a track of its own before the columns pinned to the right end, else part of the trailing empty track.
+  const roomBefore = snapRoom > 0 && endPinVars !== undefined ? [...groupMarks.endPins!.keys()].pop() : undefined;
+  const roomTrack = roomBefore === undefined ? undefined : gridTracks.findIndex(track => track.id === roomBefore);
+  const tailRoom = roomTrack === undefined ? snapRoom : 0;
+  const trailingTrack = reachFrame || tailRoom > 0;
+  /**
+   * Which track each column sits in, 1-based, once spacers have shifted
+   * them. Only a table WITH spacers places its cells explicitly: auto
+   * placement would put the next cell into the empty track. The head also
+   * does with room before the end pins; in a body row the room's own cell
+   * holds that track.
+   */
+  const headTrackColumn = useMemo(() => {
+    if (!hasSpacers && !windowed && roomTrack === undefined) return undefined;
+    const index = new Map<Id, number>();
+    gridTracks.forEach((track, position) => {
+      if (!track.id.startsWith('bp-spacer:')) index.set(track.id, position + (roomTrack !== undefined && position >= roomTrack ? 2 : 1));
+    });
+    return index;
+  }, [gridTracks, hasSpacers, windowed, roomTrack]);
+  const trackColumn = hasSpacers || windowed ? headTrackColumn : undefined;
+  /**
+   * The left edge of every drawn column, from the grid's start, and of each
+   * one that opens a group. A section heading is one cell across those
+   * columns, so it draws their dividers itself, as the SVG runs a divider
+   * through the heading. Only the last track flexes, so every edge before it is exact.
+   */
+  const columnEdges = useMemo(() => {
+    const left = new Map<Id, number>();
+    let x = 0;
+    for (const column of allColumns) {
+      if (hiddenColumns.has(column.id)) continue;
+      x += trackWidth(`bp-spacer:${column.id}`);
+      if (column.id === roomBefore) x += snapRoom;
+      left.set(column.id, x);
+      x += trackWidth(column.id);
+    }
+    // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
+    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && trackWidth(`bp-spacer:${id}`) <= 0) };
+  }, [trackWidth, allColumns, hiddenColumns, groupMarks, roomBefore, snapRoom]);
   const gridStyle = useMemo(() => ({
     ...(manyLabelLines ? { '--bp-label-lines': tableOptions?.rowLabelLines } : {}),
     // Under 'frame' the empty track is at least the right margin wide.
@@ -1242,10 +1270,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     // natural width left the margin out gave a card that sizes itself to
     // its content (`width: max-content`) no room for it: the card shrank by
     // the margin and the last column met its edge.
-    '--bp-cols': reachFrame ? `${trackTemplate(gridTracks)} minmax(${frameReach > 0 ? `${frameReach}px` : 0},1fr)` : trackTemplate(gridTracks),
+    '--bp-cols': `${roomTrack === undefined ? trackTemplate(gridTracks) : `${trackTemplate(gridTracks.slice(0, roomTrack))} ${snapRoom}px ${trackTemplate(gridTracks.slice(roomTrack))}`}${
+      reachFrame ? ` minmax(${frameReach + tailRoom > 0 ? `${frameReach + tailRoom}px` : 0},1fr)` : tailRoom > 0 ? ` ${tailRoom}px` : ''}`,
     // The table is exactly as wide as the columns it draws; room a capped
     // fill did not use stays to the right of it.
-    '--bp-table-width': reachFrame ? `max(${Math.round((gridWidth + frameReach) * 10) / 10}px, 100%)` : `${gridWidth}px`,
+    '--bp-table-width': reachFrame ? `max(${Math.round((gridWidth + frameReach + snapRoom) * 10) / 10}px, 100%)` : `${gridWidth + snapRoom}px`,
     // Print has no animation to protect, so the tracks may be proportional
     // and the table takes the page width.
     '--bp-cols-print': `${gridTracks.map((track) => (track.width === 0 ? '0px' : `${track.natural}fr`)).join(' ')}${reachFrame ? ' 0px' : ''}`,
@@ -1257,7 +1286,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     '--bp-indent-base': `${indents.base}px`,
     '--bp-indent-step': `${indents.step}px`,
     ...(headFonts === undefined ? {} : headVars(headFonts)),
-  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, gridWidth, padX, headFonts, reachFrame, frameReach, frameStart, indents, padEndOn, tableOptions, endPinVars]);
+  } as CSSProperties), [manyLabelLines, tableOptions?.rowLabelLines, gridTracks, gridWidth, padX, headFonts, reachFrame, frameReach, frameStart, indents, padEndOn, tableOptions, endPinVars, snapRoom, roomTrack, tailRoom]);
   /**
    * Under 'frame' the rows run through an authored right margin as well:
    * the margin insets the columns, and the scroll box reaches past it to
@@ -1276,11 +1305,15 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   /**
    * The trailing empty track's cell: placed explicitly on a grid that places
    * its cells. It belongs to the row, so it takes the row's grounds, rules,
-   * hover and highlight; a column band stops at its column.
+   * hover and highlight; a column band stops at its column. The room before
+   * the end pins is a second one, on its own track.
    */
-  const filler = useMemo(() => reachFrame
-    ? (trackColumn === undefined ? {} : { gridColumn: gridTracks.length + 1 })
-    : undefined, [reachFrame, trackColumn, gridTracks.length]);
+  const fillers = useMemo(() => {
+    const cells: (CSSProperties | undefined)[] = [];
+    if (roomTrack !== undefined) cells.push({ gridRow: 1, gridColumn: roomTrack + 1 });
+    if (trailingTrack) cells.push(trackColumn === undefined ? undefined : { gridColumn: gridTracks.length + (roomTrack === undefined ? 1 : 2) });
+    return cells.length === 0 ? undefined : cells;
+  }, [trailingTrack, trackColumn, gridTracks.length, roomTrack]);
 
   /**
    * The host API of the scroller. The scroller is Boardplot's, since
@@ -1295,9 +1328,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const [floatClip, setFloatClip] = useState<HTMLDivElement | null>(null);
   const [floatInner, setFloatInner] = useState<HTMLDivElement | null>(null);
   const [floatId, setFloatId] = useState<Id | undefined>(undefined);
-  // Print draws every column, as the full table does: the window opens at `beforeprint`, before the browser lays the
-  // page out for print and counts its pages (printLayout.ts).
-  const printing = usePrinting();
   // Print: a table whose columns need more than its printed box draws at their width and scales down into the box,
   // as a chart does, so no column is squeezed until its figures drop out. The box is read where the page is already
   // laid out for print (printLayout.ts); a table of fixed size keeps it.
@@ -1344,7 +1374,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       headBox?.removeEventListener('scroll', follow);
       resize?.disconnect();
     };
-  }, [scroller, headBox, gridWidth, container.size?.width, fillHeight, rows, theme, drawnDensity]);
+  }, [scroller, headBox, gridWidth, snapRoom, container.size?.width, fillHeight, rows, theme, drawnDensity]);
   /**
    * Column windowing: a wide table builds the cells of the pinned columns, the focused column and the
    * columns within half a viewport of the scroll box, and swaps them as the reader scrolls. The track list keeps
@@ -1432,11 +1462,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     allColumns.forEach((column, index) => {
       if (windowIds.has(column.id)) { plan.push(index); run = undefined; return; }
       if (hiddenColumns.has(column.id)) { run = undefined; return; }
-      if (run !== undefined && Math.floor(run.to / LITE_BLOCK) === Math.floor(index / LITE_BLOCK)) { run.to = index; return; }
+      // A run never crosses the room before the end pins: that track has a cell of its own.
+      if (run !== undefined && column.id !== roomBefore && Math.floor(run.to / LITE_BLOCK) === Math.floor(index / LITE_BLOCK)) { run.to = index; return; }
       plan.push(run = { from: index, to: index });
     });
     return plan;
-  }, [windowIds, allColumns, hiddenColumns]);
+  }, [windowIds, allColumns, hiddenColumns, roomBefore]);
   // `sticky.sections`: the section label pins under the head, whose height the stylesheet reads as `--bp-head-h`.
   // It is measured, so a column toggle, a fold, a font swap or a resize that changes the head moves it too.
   const stickySections = sticky.sections;
@@ -1787,7 +1818,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       sort={sort}
       onToggleSort={toggleSort}
       pinned={pinned}
-      trackColumn={trackColumn}
+      trackColumn={headTrackColumn}
+      roomBefore={roomBefore}
       theme={theme}
       headTexts={headTexts}
       windowIds={windowIds}
@@ -1836,7 +1868,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     onSelect: selectRow,
     selectable: isRowSelectable,
     labelLead: rowLabelLead,
-    filler,
+    fillers,
     focus: grid.focus,
     pinned,
     trackColumn,
@@ -1854,7 +1886,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const bodyGroup = (
     <div role="rowgroup" data-bp-rowgroup="body">
       {rowWindowed ? rowPages.map((nodes, index) => <TableRowPage key={index} {...rowShared} nodes={nodes} index={index} contain={containRowPages && !labelsWrap && !printing}
-        filler={frameReach === 0 && gridWidth >= container.size.width ? undefined : filler}
+        fillers={frameReach + snapRoom === 0 && gridWidth >= container.size.width ? undefined : fillers}
         light={!printing && !rowPagesInView.has(index) && !nodes.some(node => node.row.id === grid.focus?.rowId)} />)
         : sticky.sections && !pageHead
         ? sectionScopes(rowTree).map((item) => 'scope' in item
@@ -2128,6 +2160,8 @@ interface TableHeadProps {
   onToggleSort: (column: ResolvedColumn) => void;
   pinned: ReadonlyMap<Id, { left: number; last: boolean }>;
   trackColumn: ReadonlyMap<Id, number> | undefined;
+  /** The first end-pinned column, where the room of `scrollSnap: 'columns'` sits before it. */
+  roomBefore: Id | undefined;
   /** The head's case comes from `table.head.case`. */
   theme: Pick<Theme, 'table'> | undefined;
   /** The head text of each column as the core draws it, once the tracks are measured. */
@@ -2162,6 +2196,7 @@ const TableHead = memo(function TableHead({
   onToggleSort,
   pinned,
   trackColumn,
+  roomBefore,
   theme,
   headTexts,
   windowIds,
@@ -2256,7 +2291,8 @@ const TableHead = memo(function TableHead({
         style={{
           gridColumn: trackColumn === undefined
             ? `span ${span.fullSpan}`
-            : `${trackColumn.get(column.id) ?? 1} / span ${span.fullSpan}`,
+            // A group that runs on into the pinned end columns spans the room before them too.
+            : `${trackColumn.get(column.id) ?? 1} / span ${span.fullSpan + (roomBefore !== undefined && column.id !== roomBefore && group.columnIds.includes(roomBefore) ? 1 : 0)}`,
         }}
         data-group-id={group.id}
         data-colspan-full={toggles.length > 0 ? span.fullSpan : undefined}
@@ -2406,10 +2442,11 @@ interface SharedRowProps {
   /** A glyph before each row label, in a box its authored width wide. */
   labelLead: TableRowLabelLead | undefined;
   /**
-   * The hidden cell of the trailing empty track under `rowExtent: 'frame'`,
-   * with its explicit track on a grid with spacers; undefined draws none.
+   * The hidden cells of the empty tracks, each with its explicit track where
+   * it needs one: the trailing one under `rowExtent: 'frame'` and the room of
+   * `scrollSnap: 'columns'`. Undefined draws none.
    */
-  filler: { gridColumn?: number } | undefined;
+  fillers: readonly (CSSProperties | undefined)[] | undefined;
   focus: TableGridFocus | undefined;
   /** The pinned core columns and their offsets; empty where nothing pins. */
   pinned: ReadonlyMap<Id, { left: number; last: boolean }>;
@@ -2632,7 +2669,7 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
 const TableRowCells = memo(function TableRowCells({
   reuseGrid, palette, oneLineLabel, row, columnIndices, light, floating, columns, hiddenColumns, collapsed, hidden,
   barMaxima, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
-  inlineVisibility, onToggleRow, staticMarks, labelLead, filler, focus, pinned, trackColumn, columnEdges,
+  inlineVisibility, onToggleRow, staticMarks, labelLead, fillers, focus, pinned, trackColumn, columnEdges,
   figures, liteSlots, columnPlan, foldable, toggles, selects, foldsOnRow,
 }: Omit<GridRowProps, 'rowIndex' | 'final'> & {
   foldable: boolean; toggles: boolean; selects: boolean; foldsOnRow: boolean;
@@ -2791,12 +2828,10 @@ const TableRowCells = memo(function TableRowCells({
           );
         })
       )}
-      {/* The trailing empty track: no content and no role, only the
-          ground, the rule, the hover and the highlight the row paints. A
-          section heading spans it already. */}
-      {filler === undefined || row.role === 'section' ? null : (
-        <div aria-hidden="true" data-bp-filler="" style={filler.gridColumn === undefined ? undefined : { gridColumn: filler.gridColumn }} />
-      )}
+      {/* The empty tracks: no content and no role, only the ground, the
+          rule, the hover and the highlight the row paints. A section
+          heading spans them already. */}
+      {row.role === 'section' ? null : fillers?.map((style, index) => <div key={index} aria-hidden="true" data-bp-filler="" style={style} />)}
     </>
   );
 });

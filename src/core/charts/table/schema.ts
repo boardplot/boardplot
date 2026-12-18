@@ -475,7 +475,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
   labelPadEnd: z.number().min(0).max(48).optional()
     .describe('Air in px between the content and the right edge of the row-label column. Absent: the cell air.'),
   scrollSnap: z.literal('columns').optional()
-    .describe("React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns."),
+    .describe("React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns. The scroll end is a whole-column position too, with an empty strip narrower than one column after the last column."),
   groupRule: z.enum(['label', 'span']).optional()
     .meta({ default: 'span' })
     .describe("Heading rule. 'span' (default) rules every column of the group, so it shows which columns the heading covers; 'label' underlines the heading text alone."),

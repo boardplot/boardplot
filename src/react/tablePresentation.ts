@@ -830,7 +830,8 @@ function optionRules(theme: Theme, extras: TableGridExtras | undefined): string 
     rules.push(`${GRID_OVER} [role="row"]>[data-bp-band-fill]{background:var(--bp-neutral)${inks === undefined ? '' : `;${inks}`}}`);
   }
   if (extras.snap) {
-    rules.push('.bp-table-grid[data-bp-snap] [data-bp-rowgroup="head"] .bp-columns>:not([data-bp-pin],[data-bp-pin-end]),.bp-table-grid[data-bp-snap] [data-bp-rowgroup="body"] [role="row"]>[role="gridcell"]:not([data-bp-pin],[data-bp-pin-end]){scroll-snap-align:start}');
+    // The grid carries `data-bp-pin-end` while its end pins hold; in a frame too narrow for them those columns scroll and snap too.
+    rules.push('.bp-table-grid[data-bp-snap] [data-bp-rowgroup="head"] .bp-columns>:not([data-bp-pin],[data-bp-pin-end] [data-bp-pin-end]),.bp-table-grid[data-bp-snap] [data-bp-rowgroup="body"] [role="row"]>[role="gridcell"]:not([data-bp-pin],[data-bp-pin-end] [data-bp-pin-end]){scroll-snap-align:start}');
   }
   return rules.length === 0 ? '' : `\n${rules.join('\n')}`;
 }

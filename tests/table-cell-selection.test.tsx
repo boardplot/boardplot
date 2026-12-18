@@ -42,6 +42,8 @@ const status = (): string => container.querySelector('[data-bp-cell-status]')!.t
 // The status line must add up the values the table received, count only the cells that hold a value, and say nothing for one cell.
 it('sums a selected range from the received values', () => {
   act(() => root.render(<TableChart data={data} cellSelection />));
+  // An empty status line with a ground covers the last visible row of a table taller than the window, and a hidden one is no live region for a screen reader.
+  expect(getComputedStyle(container.querySelector('[data-bp-cell-status]')!)).toMatchObject({ backgroundColor: 'rgba(0, 0, 0, 0)', visibility: 'visible' });
   press(cell('a', 'rate'));
   expect(status()).toBe('');
   press(cell('c', 'rate'), { shiftKey: true });
