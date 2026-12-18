@@ -56,3 +56,30 @@ it('a month row on a narrow card thins instead of turning', () => {
   expect(codes).toContain('category-stride');
   expect(codes).not.toContain('category-labels-rotated');
 });
+
+// On a phone card sixteen bins turned -90° from 295 px on, although the same row printed flat at 280 px.
+it.each([
+  ['a hyphen', 295, (from: number) => `${from}-${from + 10}`],
+  ['a hyphen', 334, (from: number) => `${from}-${from + 10}`],
+  ['an open last bin', 295, (from: number) => (from === 250 ? '250+' : `${from}–${from + 10}`)],
+  ['an open last bin', 334, (from: number) => (from === 250 ? '250+' : `${from}–${from + 10}`)],
+  ['an open first bin', 295, (from: number) => (from === 100 ? '<110' : `${from}–${from + 10}`)],
+  ['an open first bin', 334, (from: number) => (from === 100 ? '<110' : `${from}–${from + 10}`)],
+])('a row of number ranges with %s thins flat at %i px and keeps the highlighted name', (_, width, name) => {
+  const categories = Array.from({ length: 16 }, (_, i) => ({ id: `b${i}`, label: name(100 + 10 * i) }));
+  const spec = { type: 'column', data: { categories, series: [{ id: 'a', label: 'Orders', values: [3, 6, 11, 19, 30, 44, 58, 66, 63, 52, 39, 27, 17, 10, 5, 2] }] }, options: { highlight: ['b7'] } };
+  const body = render({ spec, format: 'svg', target: 'dashboard', width: `${width}px`, height: '320px' }).body as any;
+  const codes = (body.warnings as { code: string }[]).map((warning) => warning.code);
+  expect(codes).toContain('category-stride');
+  expect(codes).not.toContain('category-labels-rotated');
+  expect(body.svg).toContain(`>${categories[7]!.label}<`);
+  expect(categories.filter(({ label }) => body.svg.includes(`>${label.replace('<', '&lt;')}<`)).length).toBeGreaterThanOrEqual(4);
+});
+
+// Codes joined by a hyphen look like ranges; read as bins, a narrow card would leave most of them without a name.
+it('a row of codes whose numbers do not rise keeps every name', () => {
+  const codes = ['737-800', '747-400', '757-200', '767-300', '777-200', '787-900', '717-200', '727-100', '707-320', '737-700', '747-800', '757-300', '767-400', '777-300', '787-800', '737-900'];
+  const spec = { type: 'column', data: { categories: codes.map((label) => ({ id: id(label), label })), series: [{ id: 'a', label: 'Orders', values: codes.map((_, i) => 10 + i) }] }, options: {} };
+  const body = render({ spec, format: 'svg', target: 'dashboard', width: '295px', height: '320px' }).body as any;
+  expect((body.warnings as { code: string }[]).map((warning) => warning.code)).toContain('category-labels-rotated');
+});

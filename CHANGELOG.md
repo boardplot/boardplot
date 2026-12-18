@@ -4,6 +4,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ## Unreleased
 
+### Column
+
+- Column and combo: a row of number ranges on a phone card prints every nth name flat instead of turning all names by 90°. This covers names such as `100-110`, `€100–110` and `100–110 kg`, and a row whose first or last bin is open, such as `<100` or `190+`, as long as the numbers rise from bin to bin. On a column chart a highlighted bin that is not an nth name prints its name above its bar. On a combo chart it prints its name only when it is an nth name, as in a row of months. A row of plain ranges with an en dash, such as `100–110`, already printed flat and draws as before. A wider chart that has room for names at 45° draws as before. There is no option to bring back the names turned by 90°.
+
 ### Table
 
 - React: with `cellSelection`, the line under the table paints nothing while no cell is marked. Before, an empty band covered the last visible row of a table taller than the window. The line keeps its room, so the page does not move when the first cells are marked.
