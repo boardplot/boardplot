@@ -205,7 +205,7 @@ A KPI table: measures by one hierarchical dimension by period, switchable betwee
 | cellPadX.start | number |  |  | Air before the content in px. |
 | cellPadX.end | number |  |  | Air after the content in px. |
 | labelPadEnd | number |  |  | Air in px between the content and the right edge of the row-label column. Absent: the cell air. |
-| scrollSnap | string | `'columns'` |  | React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns. |
+| scrollSnap | string | `'columns'` |  | React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns. The scroll end is a whole-column position too, with an empty strip narrower than one column after the last column. |
 | maxGrowth | number \| false | `false` (or another value of its type) | `2.5` | Value-track growth cap; default 2.5, false removes the cap. Applies to SVG and React frame fill; the label track takes the remaining width. Also caps React container fit growth. |
 | labelIndent | object |  |  | Tree indent from row edge. Absent: cell air without marks; cell air plus 24 with outlineMarks: true or interactive fold buttons. Then 16 per rung. |
 | labelIndent.base | number |  |  | Level-0 start from row edge, padding included. |

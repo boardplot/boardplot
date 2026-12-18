@@ -251,7 +251,7 @@ Consulting-grade table: hierarchy with honest totals (derive/validate/source), t
 | cellPadX.start | number |  |  | Air before the content in px. |
 | cellPadX.end | number |  |  | Air after the content in px. |
 | labelPadEnd | number |  |  | Air in px between the content and the right edge of the row-label column. Absent: the cell air. |
-| scrollSnap | string | `'columns'` |  | React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns. |
+| scrollSnap | string | `'columns'` |  | React only. 'columns' makes the sideways scroll stop on whole columns: each scrolling column snaps to the right edge of the pinned columns. The scroll end is a whole-column position too, with an empty strip narrower than one column after the last column. |
 | groupRule | string | `'label'`, `'span'` | `'span'` | Heading rule. 'span' (default) rules every column of the group, so it shows which columns the heading covers; 'label' underlines the heading text alone. |
 | groupAlign | string | `'left'`, `'center'`, `'right'` | `'center'` | Heading position. 'center' (default) centres the heading over its columns; in the React grid a group wider than the visible scroll area starts its heading at the first column, and the heading stays in view while the group scrolls. 'left' always starts it at the first column, 'right' ends it at the last. A heading wider than its columns starts at the first column. |
 | maxGrowth | number \| false | `false` (or another value of its type) | `2.5` | Value-track growth cap; default 2.5, false removes the cap. Applies to SVG and React frame fill; the label track takes the remaining width. Also caps React container fit growth. |

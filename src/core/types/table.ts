@@ -610,7 +610,7 @@ export interface TableOptions extends BaseOptionsFor<'table'> {
   cellPadX?: number | { start: number; end: number };
   /** Air in px between the row-label column's content and its right edge. Absent, the table's cell air. */
   labelPadEnd?: number;
-  /** React only. 'columns' makes the sideways scroll box stop on whole columns, each one at the right edge of the pinned columns. */
+  /** React only. 'columns' makes the sideways scroll box stop on whole columns, each one at the right edge of the pinned columns. The scroll end is one too, with an empty strip narrower than one column after the last column. */
   scrollSnap?: 'columns';
   /**
    * How far a column-group heading's hairline runs. 'span' (the default)

@@ -2409,6 +2409,26 @@ describe('TableChart and DimSwitchChart print the cells the SVG prints', () => {
   });
 });
 
+// A column-snapped table scrolled to its end cut the column beside the pinned labels: the last scroll position fell inside a column.
+it('leaves room after the last scrolling column, so a column-snapped scroll ends on whole columns', () => {
+  const { data, options = {} } = getFixtures('table').find((entry) => entry.id === 'steering-faces')! as Fixture<TableData, TableOptions>;
+  const view = (frame: number, own: TableOptions, columns = data.columns) => {
+    act(() => root.render(<TableChart data={{ ...data, columns }} {...own} />));
+    const scroller = container.querySelector<HTMLElement>('.bp-scroll')!;
+    Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: frame });
+    act(() => { scroller.dispatchEvent(new Event('scroll')); });
+    const { style } = gridElement();
+    return { tracks: style.getPropertyValue('--bp-cols').split(' ').slice(-3), width: style.getPropertyValue('--bp-table-width') };
+  };
+  // Labels of 232 px, fourteen weeks of 72 px and an end-pinned column of 104 px: 384 px stay for the weeks at 720 px, so five fit and 24 px are free.
+  expect(view(720, options)).toEqual({ tracks: ['72px', '24px', '104px'], width: '1368px' });
+  expect(view(900, options)).toEqual({ tracks: ['72px', '60px', '104px'], width: '1404px' });
+  expect(view(1400, options)).toEqual({ tracks: ['72px', '72px', '104px'], width: '1344px' });
+  expect(view(720, { ...options, scrollSnap: undefined })).toEqual({ tracks: ['72px', '72px', '104px'], width: '1344px' });
+  // Without an end pin the room follows the last week: 488 px hold six weeks, and 56 px are free.
+  expect(view(720, options, data.columns.slice(0, -1))).toEqual({ tracks: ['72px', '72px', '56px'], width: '1296px' });
+});
+
 // No golden draws the React grid: without these marks a steering table loses its right-pinned block column, the shared right edge of heads and figures, and its weights by level.
 it('marks the end-pinned block column, the end air of each column and the faces of a steering table', () => {
   const { data, options } = getFixtures('table').find((entry) => entry.id === 'steering-faces')! as Fixture<TableData, TableOptions>;

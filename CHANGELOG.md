@@ -7,6 +7,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Table
 
 - React: with `cellSelection`, the line under the table paints nothing while no cell is marked. Before, an empty band covered the last visible row of a table taller than the window. The line keeps its room, so the page does not move when the first cells are marked.
+- React: with `scrollSnap: 'columns'`, a table scrolled to its right end shows whole columns from the pinned labels on. Before, the column beside the pinned labels was cut at the scroll end. The reader now sees an empty strip, narrower than one column, after the last scrolling column. It sits left of a column with `pin: 'end'`, and the rows run through it. `handle.scrollState()` and `onScrollChange` report the scroll width with the strip. `table` and `dimswitch` both do this. The strip is new. To bring back the old end position, remove `scrollSnap`.
 
 ## 0.70.1
 
