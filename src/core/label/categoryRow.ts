@@ -41,7 +41,7 @@ import { cutWithTitle, fitText, type FittedText } from './fitText';
 import { footnoteMark } from '../footnoteMark';
 import type { LintWarning } from '../types/scene';
 import { PRIORITY, type LabelRequest } from './solver';
-import { isDateNumericTickSequence, startsWithMonth, PROSE_TICK_MAX_LINES, tickLabelX } from './tickRow';
+import { isDateNumericTickSequence, isNumericRangeSequence, startsWithMonth, PROSE_TICK_MAX_LINES, tickLabelX } from './tickRow';
 import { disclosureNote } from '../notes';
 import { spread1DResult } from '../collide';
 import { maxOf, minOf } from '../arrays';
@@ -198,7 +198,7 @@ export interface CategoryRowInput {
    */
   rotate90?: boolean;
   /**
-   * Names that are not an ordered row (a numbered sequence, periods) keep one name per column:
+   * Names that are not an ordered row (a numbered sequence, periods, numeric ranges) keep one name per column:
    * where 45° has no room the row turns -90°, else it cuts with an ellipsis, and it never thins
    * by fit. Column and combo set it where no rank key prints (notes.show without 'disclosure').
    */
@@ -1494,8 +1494,9 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     // Each name stays within its own slot (a mekko sliver keeps its name in the note).
     if (!flat.some((info) => info.truncated) && flat.every((info, i) => info.w <= widthAt(i)) && fits(flat, all, 4)) return plan(font, flat, all, font === baseFont ? 'fit' : 'font-down');
   }
-  // A nominal row that keeps every name turns -90° only where 45° has no room. A period row thins instead: a reader fills in the months between.
-  const everyName = input.everyName === true && !orderedProse && !periodRow;
+  // A nominal row that keeps every name turns -90° only where 45° has no room. A row of periods or numeric ranges thins instead: a reader fills in the months or bins between.
+  const rangeRow = input.everyName === true && !input.stackNames && !orderedProse && !periodRow && isNumericRangeSequence(labels);
+  const everyName = input.everyName === true && !orderedProse && !periodRow && !rangeRow;
   const room45 = allowRotate && rotateFonts.some((font) => step * SIN45 >= font.size * (font.lineHeight ?? 1.2) + 2);
   if (allowRotate && (input.rotate90 || everyName && !room45)) {
     // Vertical names stand side by side: the pitch holds one line and 2 px.
@@ -1609,7 +1610,8 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   // of ellipses names nothing.
   const single = measureAll(baseFont, 1);
   if (!everyName && single.some((info, i) => info.w <= widthAt(i) * n - padding)) {
-    return namesByFit(labels, single, baseFont, undefined, pinned, input.priority, fits, plan, ownsItsRoom);
+    // Bins keep one even step: judged name by name, a short open bin ('<100') would fit alone and stand for the whole row.
+    return namesByFit(labels, single, baseFont, undefined, pinned, input.priority, fits, plan, rangeRow ? undefined : ownsItsRoom);
   }
   // The cut comes last: of the wrapped and stepped-down forms that
   // still fit the row, the one that cuts the fewest names is drawn.

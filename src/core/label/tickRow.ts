@@ -141,6 +141,45 @@ export function isDateNumericTickSequence(labels: readonly string[]): boolean {
   return seen > 0;
 }
 
+const RANGE_NUMBER = '([+\\-\u2212]?\\d+(?:[,. \\u202F\\u00A0]\\d+)*)';
+const NUMERIC_RANGE = new RegExp(`^(\\D*?)${RANGE_NUMBER}(\\D*?)\\s*[-\\u2010-\\u2014\\u2212]\\s*(\\D*?)${RANGE_NUMBER}(\\D*)$`, 'u');
+const ONE_NUMBER = new RegExp(`^(\\D*?)${RANGE_NUMBER}(\\D*)$`, 'u');
+const OPEN_END = /[<>\u2264\u2265+]/gu;
+// shortcut: numbers compare without their separators, so decimal bins of unequal digit counts ('0.5-1') are no range row and keep the turned names.
+const rangeNumber = (text: string): number => Number(text.replace(/[,. \u202F\u00A0]/gu, '').replace('\u2212', '-'));
+
+/**
+ * A row of numeric ranges (bins): every name is the same text around two
+ * numbers joined by a dash ('100-110', '€100–110', '100–110 kg'), and the bins
+ * rise: the second number is above the first, and no bin starts below the end
+ * of the bin before it. The first and the last bin may be open ('<100', '190+').
+ * Such a row is ordered, so a reader fills in the bins between two names. Codes
+ * and scores ('737-800', '3-1') do not rise and stay names.
+ */
+export function isNumericRangeSequence(labels: readonly string[]): boolean {
+  const names = labels.map((label) => label.trim()).filter(Boolean);
+  const ranges = names.map((name) => NUMERIC_RANGE.exec(name));
+  const textsOf = (range: RegExpExecArray) => [range[1]!, range[3]!, range[4]!, range[6]!].map((text) => text.trim());
+  const first = ranges.find((range) => range !== null);
+  if (!first) return false;
+  const texts = textsOf(first);
+  let end = -Infinity;
+  return ranges.every((range, i) => {
+    const before = end;
+    if (range) {
+      const start = rangeNumber(range[2]!);
+      end = rangeNumber(range[5]!);
+      return start >= before && end > start && textsOf(range).every((text, k) => text === texts[k]);
+    }
+    if (i !== 0 && i !== names.length - 1) return false;
+    const bare = names[i]!.replace(OPEN_END, '').trim();
+    const open = bare === names[i] ? null : ONE_NUMBER.exec(bare);
+    if (!open) return false;
+    end = rangeNumber(open[2]!);
+    return end >= before && open[1]!.trim() === texts[0] && open[3]!.trim() === texts[3];
+  });
+}
+
 /**
  * The x of a tick label's rect. `cx` is the tick position, `width`
  * the measured label width. Callers edge-anchor the first and last labels of
