@@ -2,6 +2,12 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+### Table
+
+- React: with `cellSelection`, the line under the table paints nothing while no cell is marked. Before, an empty band covered the last visible row of a table taller than the window. The line keeps its room, so the page does not move when the first cells are marked.
+
 ## 0.70.1
 
 ### Table
