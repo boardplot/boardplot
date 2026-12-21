@@ -236,6 +236,8 @@ describe('data gaps', () => {
     // A missing part prints nothing on a drawn column; no share of the known parts prints.
     expect(shares.labels.filter((l) => l.kind === 'segment' && l.owner.categoryId === 'q1').map((l) => l.text)).toEqual([]);
     expect(codes(shares)).toContain('incomplete-composition');
+    // A 100% column and a percent mekko are drawn full: without the note their reader took the known parts for the whole.
+    for (const type of ['bar', 'column', 'mekko']) expect(noteTexts(lay(type, partial, { variant: 'stacked100' })), type).toContain('Q1: shares of known parts only.');
     const columnTotals = lay('column', partial, { variant: 'stacked' });
     expect(columnTotals.labels.filter((l) => l.kind === 'grandTotal').map((l) => l.lines ?? [l.text])).toEqual([['60'], ['100']]);
     expect(noteTexts(columnTotals)).toContain('Totals add the known parts only: Q1 without B.');

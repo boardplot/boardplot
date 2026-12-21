@@ -58,7 +58,7 @@ import { signPaint } from '../band/sign';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve } from './anomaly';
 import { segmentHatchGround } from './marks';
 import { referenceMarkerKey } from '../band/ticks';
-import { netLineName } from '../band/stacks';
+import { knownPartsSharesNote, netLineName } from '../band/stacks';
 import { disclosuresShown } from '../../notes';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '../../label/staircase';
@@ -440,8 +440,9 @@ export function columnValueNotes(domain: ColumnDomain): string[] {
   ];
 }
 
-/** A total that misses a part adds the known parts; the note names the parts it lacks. */
+/** A total that misses a part adds the known parts; the note names the parts it lacks. A 100% stack names the category. */
 function knownPartsNote(domain: ColumnDomain): string[] {
+  if (domain.variant === 'stacked100') return knownPartsSharesNote(domain.cats, domain.incompleteCats, domain.options);
   if (domain.variant !== 'stacked' || domain.gtContent === null || domain.incompleteCats.size === 0) return [];
   const { options } = domain;
   return caveatNoteLine(options.strings!.knownPartsTotals!, domain.cats.flatMap((c, ci) => {
