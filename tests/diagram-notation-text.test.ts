@@ -3,6 +3,8 @@ import '../src/core/charts';
 import { render } from '../src/cli/render';
 import { getFixtures } from '../src/fixtures';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
+import { contrastRatio } from '../src/core/color';
+import { paintColor, resolveTheme } from '../src/core/theme';
 
 const notation = (id: string): string => {
   const { data, options } = getFixtures('diagram').find((entry) => entry.id === id)!;
@@ -127,6 +129,21 @@ describe('diagram hierarchy group titles', () => {
       edges: [1, 2, 3, 4].map((index) => ({ id: `e${index}`, source: { nodeId: 'root' }, target: { nodeId: `b${index}` } })),
     }, options: { variant: 'hierarchy', size: { width } } });
     for (const width of [600, 840]) expect((render({ spec: spec(width), format: 'svg' } as never).body as any).ok, `${width} px`).toBe(true);
+  });
+});
+
+describe('diagram step numbers', () => {
+  // The number took the step's own fill on a white disc: 1.20:1 for a muted step, 2.00:1 for a warning.
+  it('reads at the text floor on its disc for every role, on a light and a dark page', () => {
+    const roles = ['primary', 'secondary', 'muted', 'good', 'warn', 'bad'];
+    const nodes = roles.map((role, index) => ({ id: role, kind: 'step', shape: { kind: 'chevron' }, label: `Step ${index}`, role }));
+    for (const preset of ['standard', 'standard-dark'] as const) {
+      const theme = resolveTheme(preset);
+      const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data: { nodes }, options: { variant: 'linear-process', title: 'Steps', theme: preset, size: { width: 560 } } } as never)) as any;
+      const numbers = geometry.labels.filter((label: any) => label.id.startsWith('badge-label:') && !label.hidden);
+      expect(numbers).toHaveLength(roles.length);
+      for (const label of numbers) expect(contrastRatio(paintColor(theme, label.ink), theme.color.background), `${preset} ${label.owner.pointId}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 

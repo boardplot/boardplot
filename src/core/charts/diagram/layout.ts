@@ -14,7 +14,7 @@ import { labelCtx, PRIORITY, seatLeader, solveLabels, type LabelRequest, type So
 import { NormalizeError, resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, isCachedTextMeasurer, wrapNameText, wrapText, type FontSpec } from '../../text';
 import { hasCompleteTableWidths } from '../../fontMetrics/injected';
-import { classStepWidth, layoutStepKey, emphasisWeight, headingWeight, resolveSurface, strokeToken, canvasMargin, paintColor, panelTypeClass } from '../../theme';
+import { classStepWidth, groundTextPaint, layoutStepKey, emphasisWeight, headingWeight, resolveSurface, strokeToken, canvasMargin, paintColor, panelTypeClass } from '../../theme';
 import type {
   DiagramData,
   DiagramDerived,
@@ -598,7 +598,7 @@ function layoutDiagramPass(
   // A compact layout's own inks: a muted description, a numeral in its step's fill.
   for (const label of solvedStructural.placed) {
     const node = org?.badgePaint && label.id.startsWith('badge-label:') ? data.nodes.find((candidate) => candidate.id === label.owner.pointId) : undefined;
-    const ink = org?.labelInks?.get(label.id) ?? (node ? nodeFillPaint(node, diagramPalette, theme) : undefined);
+    const ink = org?.labelInks?.get(label.id) ?? (node ? groundTextPaint(nodeFillPaint(node, diagramPalette, theme), org!.badgePaint!) : undefined);
     if (ink && !label.hidden) label.ink = ink;
   }
   pushAll(warnings, solvedStructural.warnings);
