@@ -302,7 +302,8 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
     const w = measure(lead, font).width + measure(totalText, bold).width;
     const h = measure('0', font).height;
     const right = plot.x + plot.w;
-    const onRow = right - maxOf(row.map((node) => node.x + measure(node.lines.join(' '), node.font).width)) >= w + 16;
+    // A key column beside the plot shares its height with the circle: only a key row above or below the plot has free width.
+    const onRow = (rowY < plot.y || rowY >= plot.y + plot.h) && right - maxOf(row.map((node) => node.x + measure(node.lines.join(' '), node.font).width)) >= w + 16;
     const text = `${lead}${totalText}`;
     // The key claims its whole row, so the total is drawn here rather than seated by the label solver.
     if (!onRow) occupied.claim({ x: right - w, y: plot.y, w, h }, 'legend', {});

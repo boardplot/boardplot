@@ -6,6 +6,7 @@ import { requireGeometry } from '../src/core/sizing';
 import { checkItemBudget } from '../src/core/itemBudget';
 import { layoutTreemap } from '../src/core/charts/treemap/layout';
 import type { ChartReading } from '../src/core/reading';
+import type { TreemapMarks } from '../src/core/charts/treemap/types';
 
 // Zero and null items must not prevent positive cells from drawing or enter their totals and limits.
 it('leaves zero and null items out of the drawn treemap and names them in a note', () => {
@@ -186,4 +187,14 @@ it('keeps the smallest cell labels in the reading', async () => {
     expect.objectContaining({ labelId: 'item:air-taxis', text: 'Air taxis 14', destination: 'reading.omissions' }),
     expect.objectContaining({ labelId: 'item:prefab-housing', text: 'Prefab housing 0.4', destination: 'reading.omissions' }),
   ]));
+});
+
+// With the key on the left the total was drawn over the circle's dark cells.
+it('keeps the total off the circle when the key stands on the left', async () => {
+  const { getFixtures } = await import('../src/fixtures');
+  const fixture = getFixtures('treemap').find((f) => f.id === 'growth-circle')!;
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'treemap', data: fixture.data, options: { ...fixture.options, legend: { position: 'left' }, size: { width: 480 } } } as never)));
+  const total = geometry.scene.find((node) => node.id === 'label:total:all') as { y: number };
+  const ys = (geometry.marks as unknown as TreemapMarks).cells.flatMap((cell) => (geometry.scene.find((node) => node.id === cell.nodeId) as { d: string }).d.match(/-?[\d.]+/g)!.map(Number).filter((_, i) => i % 2 === 1));
+  expect(Math.min(...ys)).toBeGreaterThan(total.y + 10);
 });
