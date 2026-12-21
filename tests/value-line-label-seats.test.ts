@@ -145,3 +145,16 @@ it('draws a target tolerance band over the wash of a highlighted category, and a
     expect(order, type).toEqual(type === 'dot' ? ['wash', 'goal'] : ['era', 'wash', 'goal']);
   }
 });
+
+// A corridor too low for two lines of text printed one bound inside the plot and the other outside its right edge.
+it('prints both bounds of a low corridor beside its right end', () => {
+  const data = { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], series: [{ id: 'c', label: 'Volume', values: [30, 32, 35, 37, 36, 40] }] };
+  for (const [low, high] of [[31, 38], [34, 37]]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data, options: { size: { width: 720, unit: 'px' } }, annotations: [{ id: 'plan', kind: 'band', style: 'corridor', low, high }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const [bottom, top] = ['low', 'high'].map((end) => geometry.labels.find((label) => label.id === `annotation:plan:${end}`)!);
+    expect([bottom!.hidden, top!.hidden]).toEqual([undefined, undefined]);
+    expect(bottom!.rect.x).toBe(top!.rect.x);
+    expect(top!.rect.y + top!.rect.h).toBeLessThan(bottom!.rect.y);
+  }
+});

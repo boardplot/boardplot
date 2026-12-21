@@ -4,7 +4,7 @@
  * supplied for valueLine. Missing anchors stay missing.
  */
 import { defaultSetSpec, formatWithSpec, type NumberFormatSpec } from './formatSpec';
-import { rectsOverlap, type Rect } from './geometry';
+import { rectContains, rectsOverlap, type Rect } from './geometry';
 import { PRIORITY, type LabelRequest, type SlotCandidate } from './label/solver';
 import type { OccupiedIndex } from './label/occupied';
 import { arrowLook } from './annotationArrow';
@@ -67,6 +67,8 @@ export interface TargetScaleInput {
   strings?: StringsSpec;
   /** Value lines whose tolerance band the chart's key names with its bounds: such a band prints no bounds of its own. */
   toleranceKeyed?: ReadonlySet<Id>;
+  /** The drawn page: a bound may stand beside the plot while it stays on it. */
+  solveCtx?: { canvas?: Rect };
 }
 
 export function isCeilingClaim(o: OccupiedRect, ceilingRects?: readonly Rect[]): boolean {
@@ -294,14 +296,24 @@ function boundText(ctx: TargetPassCtx, v: number): string {
 /**
  * A corridor or tolerance band prints both bounds at its
  * edges. On a horizontal value axis they stand over the band's two edges; on
- * a vertical one they sit inside the band at its top and bottom edge.
+ * a vertical one they sit inside the band at its top and bottom edge. A band
+ * too low to hold both prints both beside its right end where the page has room,
+ * so the pair never splits over the plot's edge.
  */
 function boundLabels(ctx: TargetPassCtx, rect: Rect, bounds: { low: number; high: number }, mapper: { scale: (v: number) => number; axis: 'x' | 'y' }, priority: number): void {
   const font = { family: ctx.input.theme.type.family, ...ctx.input.theme.type.axis };
-  for (const [end, value] of [['low', bounds.low], ['high', bounds.high]] as const) {
+  const parts = ([['low', bounds.low], ['high', bounds.high]] as const).map(([end, value]) => {
     const text = boundText(ctx, value);
-    const size = ctx.input.measure(text, font);
-    const edge = mapper.scale(value);
+    return { end, text, size: ctx.input.measure(text, font), edge: mapper.scale(value) };
+  });
+  const height = parts[0]!.size.height;
+  // A band lower than one line of text spreads the two numbers just enough to stand under each other.
+  const spread = Math.max(0, height + 2 - rect.h) / 2;
+  const beside = parts.map(({ size, edge }): Rect => ({ x: rect.x + rect.w + 4, w: size.width, h: size.height,
+    y: edge - size.height / 2 + (edge < rect.y + rect.h / 2 ? -spread : spread) }));
+  const pairBeside = mapper.axis === 'y' && rect.h < 2 * height + 8
+    && beside.every((seat) => ctx.input.solveCtx?.canvas !== undefined && rectContains(ctx.input.solveCtx.canvas, seat, 0) && !ctx.input.occupied.hits(seat, 2));
+  for (const [index, { end, text, size, edge }] of parts.entries()) {
     const candidates: SlotCandidate[] = mapper.axis === 'x'
       ? [
           { slot: 'overEdge', rect: { x: edge - size.width / 2, y: rect.y - size.height - 4, w: size.width, h: size.height }, penalty: 0 },
@@ -312,6 +324,7 @@ function boundLabels(ctx: TargetPassCtx, rect: Rect, bounds: { low: number; high
           { slot: 'besideEdge', rect: { x: rect.x + rect.w + 4, y: edge - size.height / 2, w: size.width, h: size.height }, penalty: 1 },
           { slot: 'insideEdgeLeft', rect: { x: rect.x + 4, y: edge < rect.y + rect.h / 2 ? edge + 3 : edge - 3 - size.height, w: size.width, h: size.height }, penalty: 2 },
         ];
+    if (pairBeside) candidates.unshift({ slot: 'besideEdge', rect: beside[index]!, penalty: 0 });
     ctx.labelRequests.push({
       id: `annotation:${ctx.id}:${end}`, kind: 'annotation', owner: { annotationId: ctx.id },
       text, lines: [text], typeRole: 'label', font, priority, candidates, role: 'value',
