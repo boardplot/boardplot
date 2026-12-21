@@ -176,10 +176,10 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
     .filter(nextToArrow)
     .map((rect, index): SlotCandidate => ({ ...backed, slot: `backedPast:${index + 1}`, rect, penalty: 4.5 + index * 0.1 }));
   const duration = it.endDay - it.startDay;
-  // The repair pass seats a name that spills over its bar beside it, even where an event or today rule runs through that seat: the rule breaks around the text.
+  // The repair pass seats a name that spills over its bar beside it, on either side, even where an event or today rule runs through that seat: the rule breaks around the text.
   const seats = clearOfLeader((fits
     ? [inside, ...insideShape, ...slideCandidates, insideStart, insideEnd, right, left, ...past, ...offCentre]
-    : [ctx.crossRules ? { ...right, overRules: true } : right, left, backed, ...past, ...offCentre]).filter(clearOfMarks));
+    : [...[right, left].map(seat => (ctx.crossRules ? { ...seat, overRules: true } : seat)), backed, ...past, ...offCentre]).filter(clearOfMarks));
   ctx.requests.push({
     id: `item:${it.rowId}:${it.id}`,
     kind: 'item', typeRole: 'label',

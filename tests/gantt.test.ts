@@ -521,6 +521,11 @@ it('gantt seats phone bar names beside their bars and still names some weeks', (
   const care = name('hypercare');
   expect(care.rect.x < bar('hypercare').x + bar('hypercare').w && care.rect.x + care.rect.w > bar('hypercare').x).toBe(true);
   expect(geometry.scene.filter(node => node.id.startsWith('header:minor:') && node.id.endsWith(':text')).length).toBeGreaterThan(0);
+  // At 340 px the seat right of the last test bar leaves the canvas and the today line runs through the left one: the name printed across its bar.
+  const small = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: fixture.data,
+    options: { ...fixture.options, target: 'dashboard', size: { width: 340 } }, annotations: fixture.annotations }));
+  if (small.refused) throw new Error('gantt refused');
+  expect(small.labels.find(label => label.text === 'QA cycles')?.slot).toBe('outsideLeft');
 });
 
 // A last week name clamped into the tier landed on the name before it (wide glyphs, a 280 px chart) instead of staying unprinted.
