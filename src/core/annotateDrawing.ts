@@ -11,7 +11,7 @@ import { valueMapper } from './annotateTargets';
 import { boxGap, rectsOverlap, segmentSpanInRect, type Point, type Rect } from './geometry';
 import type { OccupiedIndex } from './label/occupied';
 import type { SlotCandidate } from './label/solver';
-import { arrowLook } from './annotationArrow';
+import { arrowLook, type ArrowLook } from './annotationArrow';
 import { dashToken, strokeToken } from './theme';
 import type { Annotation, DrawingPoint } from './types/annotations';
 import type { Id, OwnerRef } from './types/cell';
@@ -35,8 +35,8 @@ const VALUE_REACH = 12;
 /** Air between a text and the value it stands over. */
 const VALUE_GAP = 4;
 
-/** Arrow shafts by node id: the head, and the tip its shaft points to. */
-export type DrawingCuts = Map<Id, { headId: Id; tip: Point }>;
+/** Arrow shafts by node id: the head, the tip its shaft points to, and the arrow's look. */
+export type DrawingCuts = Map<Id, { headId: Id; tip: Point; look: ArrowLook }>;
 
 /**
  * A resolved point. `band` is the span of its category along the category axis, for a point given as { categoryId, value }.
@@ -239,17 +239,17 @@ export function drawDrawing(
   const shaftId = run(from, { x: tip.x - ux * shaft, y: tip.y - uy * shaft });
   const headId = nid('drawingHead');
   nodes.push({ t: 'path', id: headId, d: look.head(tip, Math.atan2(uy, ux)), fill: { token: 'ink' }, owner, part: 'drawing' });
-  cuts.set(shaftId, { headId, tip });
+  cuts.set(shaftId, { headId, tip, look });
   return [shaftId, headId];
 }
 
 /** The stretches of the run from `a` to `b` that clear every label, in order. Undefined when no label is in the way. */
-function stretchesClearOfText(occupied: OccupiedIndex, a: Point, b: Point): [Point, Point][] | undefined {
+function stretchesClearOfText(occupied: OccupiedIndex, a: Point, b: Point, air = CUT_CLEARANCE): [Point, Point][] | undefined {
   const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
-  const spans = occupied.hitsWhich(box, CUT_CLEARANCE)
+  const spans = occupied.hitsWhich(box, air)
     .filter((claim) => claim.kind === 'label')
     .flatMap((claim) => {
-      const span = segmentSpanInRect(a, b, claim.rect, CUT_CLEARANCE);
+      const span = segmentSpanInRect(a, b, claim.rect, air);
       return span ? [span] : [];
     })
     .sort((u, v) => u[0] - v[0]);
@@ -269,7 +269,8 @@ function stretchesClearOfText(occupied: OccupiedIndex, a: Point, b: Point): [Poi
 /**
  * After the solve: each drawn run breaks around every label it crosses, with a
  * warning that names the annotation. The rest of the drawing stays. An arrow
- * whose tip lost its shaft, or lies on a label, loses its head too.
+ * whose tip lies on a label, or lost its shaft to one, ends before that label
+ * with its head there. It loses its head only when no run is left for a head and a shaft.
  */
 export function cutDrawingsAroundText(nodes: SceneNode[], placed: PlacedAnnotation[], occupied: OccupiedIndex, warnings: LintWarning[], cuts: DrawingCuts): void {
   const warned = new Set<Id>();
@@ -277,11 +278,26 @@ export function cutDrawingsAroundText(nodes: SceneNode[], placed: PlacedAnnotati
     const node = nodes[i]!;
     if (node.t !== 'line' || node.part !== 'drawing') continue;
     const a = { x: node.x1, y: node.y1 };
-    const b = { x: node.x2, y: node.y2 };
-    const stretches = stretchesClearOfText(occupied, a, b);
+    let b = { x: node.x2, y: node.y2 };
+    let stretches = stretchesClearOfText(occupied, a, b);
     const arrow = cuts.get(node.id);
     const headOnText = arrow !== undefined && (stretchesClearOfText(occupied, b, arrow.tip) !== undefined);
     if (!stretches && !headOnText) continue;
+    let headless = arrow !== undefined && (headOnText || (stretches !== undefined && stretches.at(-1)?.[1] !== b));
+    if (arrow && headless) {
+      const { look } = arrow;
+      const run = stretchesClearOfText(occupied, a, arrow.tip, CUT_CLEARANCE + look.half)
+        ?.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) >= look.depth + look.minShaft).at(-1);
+      const head = nodes.find((entry) => entry.id === arrow.headId);
+      if (run && head?.t === 'path') {
+        const tip = run[1];
+        const angle = Math.atan2(tip.y - a.y, tip.x - a.x);
+        head.d = look.head(tip, angle);
+        b = { x: tip.x - Math.cos(angle) * look.shaftEnd, y: tip.y - Math.sin(angle) * look.shaftEnd };
+        stretches = stretchesClearOfText(occupied, a, b);
+        headless = false;
+      }
+    }
     const id = node.owner.annotationId!;
     const record = placed.find((entry) => entry.id === id);
     const pieces = (stretches ?? [[a, b] as [Point, Point]]).map(([p, q], n) => ({ ...node, id: n === 0 ? node.id : `${node.id}:${n}`, x1: p.x, y1: p.y, x2: q.x, y2: q.y }));
@@ -289,8 +305,7 @@ export function cutDrawingsAroundText(nodes: SceneNode[], placed: PlacedAnnotati
     nodes.length = i;
     nodes.push(...pieces, ...after);
     if (record) record.nodeIds = record.nodeIds.filter((nodeId) => nodeId !== node.id).concat(pieces.map((piece) => piece.id));
-    const lastReachesEnd = stretches === undefined || stretches.at(-1)?.[1] === b;
-    if (arrow && (headOnText || !lastReachesEnd)) {
+    if (arrow && headless) {
       const headAt = nodes.findIndex((entry) => entry.id === arrow.headId);
       if (headAt >= 0) nodes.splice(headAt, 1);
       if (record) record.nodeIds = record.nodeIds.filter((nodeId) => nodeId !== arrow.headId);

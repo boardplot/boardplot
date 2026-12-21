@@ -60,6 +60,19 @@ it('text at a value inside a bar draws there', () => {
   expect(text.slot).toBe('at');
 });
 
+// An arrow to a column top meets the value printed there: it lost its head to that value, or its head vanished in the dark column, and read as a plain line.
+it('an arrow that meets a value ends before it with its head', () => {
+  const data = { categories: columns.categories, series: [{ id: 's', label: 'S', values: [100, 60, 120] }] };
+  const definition = getChartDefinition('column')!;
+  const geometry = definition.layout(definition.normalize(data), { size: { width: 480, height: 320 }, annotations: [{ kind: 'arrow', id: 'down', from: 'a', to: 'b' }, { kind: 'arrow', id: 'up', from: 'b', to: 'c' }] } as never) as ReturnType<typeof layoutColumn>;
+  const head = (id: string) => geometry.scene.find((node) => node.id.includes('drawingHead') && node.owner.annotationId === id) as { d: string; fill: object };
+  const value = geometry.labels.find((label) => label.kind === 'point' && label.owner.categoryId === 'b')!.rect;
+  const points = [...head('down').d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+  expect(points).toHaveLength(3);
+  expect(points.every(([x, y]) => x < value.x || y < value.y)).toBe(true);
+  expect(head('up').fill).toMatchObject({ theme: { kind: 'line-on-fill' } });
+});
+
 // A mark's own value held the only seat a text on that category had, so the plainest text annotation never drew at any size.
 it('text on a category stands past the value printed there', () => {
   const data = { ...columns, series: [{ id: 's', label: 'S', values: [40, -60, -25] }] };
