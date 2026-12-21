@@ -465,7 +465,9 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const atDefault = gutterAt(defaultGutter);
   // A readout also moves above its panel where its gutter block is taller than an authored plot height.
   // The authored gutter does not change this choice.
-  const narrow = frame.plot.w - defaultGutter - gutterGap < valueRoom || atDefault.heights.some((h, i) => stack.heights !== undefined && Math.ceil(h) > stack.heights[i]!);
+  const tight = atDefault.heights.flatMap((h, i) => stack.heights !== undefined && Math.ceil(h) > stack.heights[i]! ? [i] : []);
+  const slim = frame.plot.w - defaultGutter - gutterGap < valueRoom;
+  const narrow = slim || tight.length > 0;
   const authoredGutter = narrow ? undefined : stack.columnOverrides?.gutter?.width;
   // A narrower gutter that makes a readout taller gives way on a canvas or plot that cannot grow.
   const heldHeight = !automatic || stack.heights !== undefined || options.rows !== undefined;
@@ -1006,5 +1008,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       structureCount('categories', data.categories.length, undefined, options),
       structureCount('series', data.measures.length, undefined, options),
     ], { counts }),
-    warnings:[...solved.warnings,...stackColumnWarnings(stack,narrow,gutterFloored,gutterCapped,stack.variant==='focus'&&!look),...segmentShareWarnings(data,look)],debug:{occupied:occupied.snapshot(),decisions:solved.decisions}},unprinted);
+    warnings:[...solved.warnings,...(slim || !tight.length ? [] : [{ code: 'metric-stack-readouts-above', severity: 'info' as const, field: ['options', 'stack', 'heights'],
+      message: `${tight.map(i => `the readout of panel '${data.panels[i]!.id}' needs ${Math.ceil(atDefault.heights[i]!)} px beside its plot, more than its height of ${stack.heights![i]} px`).join('; ')}, so every readout sits above its panel`,
+      suggest: `Set options.stack.heights to [${stack.heights!.map((h, i) => Math.max(h, Math.ceil(atDefault.heights[i]!))).join(', ')}] to keep the readouts beside the plots, or leave it out.` }]),...stackColumnWarnings(stack,narrow,gutterFloored,gutterCapped,stack.variant==='focus'&&!look),...segmentShareWarnings(data,look)],debug:{occupied:occupied.snapshot(),decisions:solved.decisions}},unprinted);
 }
