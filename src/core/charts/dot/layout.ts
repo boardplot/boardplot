@@ -43,6 +43,7 @@ import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { seatsPastBlockers } from '../../label/slots';
 import {
+  CROSSABLE_RULE_PART,
   labelCtx,
   isOwnMark,
   PRIORITY,
@@ -790,7 +791,8 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
       owner: {},
       part: 'baseline',
     });
-    occupied.claim({ x: baselineX - 1, y: plot.y, w: 2, h: plot.h }, 'axis', {});
+    // A name above its pair may cross the zero line, which breaks around it.
+    occupied.claim({ x: baselineX - 1, y: plot.y, w: 2, h: plot.h }, 'axis', {}, rowHeaders ? CROSSABLE_RULE_PART : undefined);
   }
 
   // anchors for the annotation resolver: {categoryId, seriesId?} → dot center
@@ -1188,6 +1190,7 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
               h: cl.h,
             },
             penalty: 0,
+            ...(rowHeaders ? { overRules: true } : {}),
           },
         ],
       });
