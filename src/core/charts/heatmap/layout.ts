@@ -661,6 +661,17 @@ export function layoutHeatmap(
   if (authoredBand !== undefined && nameTrack!.width! - ROW_BAND_GAP < rowBandFloor) warnings.push(widthFloored('heatmap', 'label'));
   const rowSuffixShort = fittedRows.short;
 
+  // The matrix prints one text for every cell and the key, the same at every size. Where a value
+  // does not fit its cell at the label floor, the matrix prints none of its numbers: a matrix never
+  // prints some cells and not others. A column that holds one value in every cell (a cohort's first
+  // period) may stay blank.
+  const floorFont = { ...labelFont, size: readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options)) };
+  const constantCol = cols.map((_, ci) => {
+    const held = rows.flatMap((r) => r.cells[ci]!.v ?? []);
+    return held.length >= 2 && held.every((v) => v === held[0]);
+  });
+  const printsAll = (width: number | ((ci: number) => number)) => rows.every((r) => measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), floorFont, measure, typeof width === 'number' ? () => width : width, Infinity, 4)
+    .every((value, ci) => value === null || value.fits || constantCol[ci]));
   // A cell note gets a side seat only within 15% of the remaining grid width.
   const notes = annotations.filter(a => a.kind === 'callout' || a.kind === 'note');
   const noteSize = (a: Annotation, width = plot0.w, maxLines?: number) => {
@@ -669,8 +680,9 @@ export function layoutHeatmap(
     const row = rows.find(r => typeof ref !== 'string' && ref && 'seriesId' in ref && r.id === ref.seriesId);
     const value = row?.cells[ci]?.v ?? colMeans[cols[ci]?.id ?? ''] ?? 0;
     let body = 'text' in a ? a.text ?? '${value}' : '${value}';
-    // A cell value that fits is already printed; the callout omits its duplicate too.
-    if (cellLabelsOn && row && (plot0.w - rowBandW - ROW_BAND_GAP) / cols.length > measure(shownFor(value, pctMatrix, null, row), labelFont).width + 6) {
+    // A cell value that fits is already printed; the callout omits its duplicate too. The value matrix prints all its numbers or none.
+    const pitch = (plot0.w - rowBandW - ROW_BAND_GAP) / cols.length;
+    if (cellLabelsOn && row && /\$\{value\}$/.test(body) && (valueStyle ? printsAll(pitch - CELL_GAP) : pitch > measure(shownFor(value, pctMatrix, null, row), labelFont).width + 6)) {
       body = body.replace(/:\s*\n\$\{value\}$/, '');
     }
     const glyphRoom = ('icon' in a && a.icon) || ('status' in a && a.status) ? 29 : 0;
@@ -702,24 +714,27 @@ export function layoutHeatmap(
     sideNotes = sideNotes.filter(a => a !== widest);
   }
   const rowNotes = notes.filter(a => !sideNotes.includes(a));
+  const isAbove = (a: Annotation) => 'preferSide' in a && a.preferSide === 'above';
+  // A note row under or above the value matrix starts at the grid, beside the row names.
+  const noteRoom = plot0.w - (valueStyle ? rowBandW + ROW_BAND_GAP + sideWidth('left') : 0);
   for (const a of rowNotes) {
     const ref = 'at' in a ? a.at : undefined;
     if (typeof ref === 'string' || !ref || !('categoryId' in ref) || !ref.seriesId || !('text' in a)) continue;
     const row = rows.find(r => r.id === ref.seriesId), col = cols.find(c => c.id === ref.categoryId);
     // The value matrix keeps the authored line breaks.
     const body = valueStyle ? (a.text ?? '${value}').replace(/[ \t]*\n[ \t]*/g, '\n') : (a.text ?? '${value}').replace(/\s*\n\s*/g, ' ');
-    // Under the value matrix the row's name stands once at the left of the note row,
-    // and the generated story callout names its column itself ("Aug low").
-    if (a.id!.startsWith('lead:')) continue;
-    const nameAtLeft = valueStyle && !('preferSide' in a && a.preferSide === 'above');
-    const names = [...(nameAtLeft ? [] : [row?.label ?? ref.seriesId]), col?.label ?? ref.categoryId].filter(name => {
+    // Right under its own row a note needs no row name, and the generated story callout names its column itself ("Aug low").
+    const underOwnRow = valueStyle && row === rows.at(-1) && !isAbove(a);
+    const names = [...(underOwnRow ? [] : [row?.label ?? ref.seriesId]), ...(a.id!.startsWith('lead:') ? [] : [col?.label ?? ref.categoryId])].filter(name => {
       const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       return !new RegExp(`(?:^|[^\\p{L}\\p{N}])${literal}(?:\\s*:|$)`, 'u').test(body);
     });
-    a.text = names.length ? `${names.join(' · ')}: ${body}` : body;
-    noteSizes.set(a.id!, noteSize(a));
+    // Two notes under the grid for one row take the name on a line of its own, so each stays narrow enough to stand at its caret.
+    const shared = valueStyle && !isAbove(a) && rowNotes.some(b => b !== a && !isAbove(b) && 'at' in b && typeof b.at === 'object' && 'seriesId' in b.at && b.at.seriesId === ref.seriesId);
+    a.text = names.length ? `${names.join(' · ')}:${shared ? '\n' : ' '}${body}` : body;
+    noteSizes.set(a.id!, noteSize(a, noteRoom));
   }
-  const aboveNotes = rowNotes.filter(a => 'preferSide' in a && a.preferSide === 'above');
+  const aboveNotes = rowNotes.filter(isAbove);
   const belowNotes = rowNotes.filter(a => !aboveNotes.includes(a));
   const rowHeight = (items: Annotation[]) => items.reduce((sum, a) => sum + noteSizes.get(a.id!)!.h + 8, 0);
   const caretRoom = valueStyle && belowNotes.length > 0 ? CARET_ROOM : 0;
@@ -1004,20 +1019,9 @@ export function layoutHeatmap(
   // A styled value matrix row is 22 px on a card under 480 px and
   // 26 px under 720 px (28 wider), never less than a value line or its name needs.
   const rowFloor = valueStyle && classStepWidth(size.width) < 720 ? (size.width < 480 ? VALUE_ROW_CARD : VALUE_ROW_NARROW) : valueStyle && size.width >= 960 ? VALUE_ROW_WIDE : 28;
-  // The matrix prints one text for every cell and the key, the same at every size. Where a value
-  // does not fit its cell at the label floor, the matrix prints none of its numbers: a matrix never
-  // prints some cells and not others. A column that holds one value in every cell (a cohort's first
-  // period) may stay blank.
-  const floorFont = { ...labelFont, size: readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options)) };
-  const constantCol = cols.map((_, ci) => {
-    const held = rows.flatMap((r) => r.cells[ci]!.v ?? []);
-    return held.length >= 2 && held.every((v) => v === held[0]);
-  });
-  const allFit = () => rows.every((r) => measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), floorFont, measure, colWidth, Infinity, 4)
-    .every((value, ci) => value === null || value.fits || constantCol[ci]));
   // A value matrix whose columns hold no value even at the label floor reads from colour
   // alone, so its rows need no value line.
-  const valueLineH = valueStyle && cellLabelsOn && !allFit() ? 0 : labelFont.size * 1.2 + 8;
+  const valueLineH = valueStyle && cellLabelsOn && !printsAll(colWidth) ? 0 : labelFont.size * 1.2 + 8;
   const harveyRow = harveyList ? HARVEY_LIST_ROW : classStepWidth(size.width) >= 720 ? HARVEY_ROW : HARVEY_ROW_CARD;
   const naturalCellH = bubbleStyle ? bubbleNaturalH : harveyStyle ? Math.max(harveyRow, maxOf(rowLines.map(label => label.h + 4))) : Math.max(bubble ? Math.min(cellW, BUBBLE_MAX) : 0,
     Math.max(rowFloor, valueLineH, maxOf(rowLines.map(label => label.h + 4))));
@@ -1612,20 +1616,6 @@ export function layoutHeatmap(
     const align = x + w >= plot0.x + plot0.w - 0.5 ? 'end' : x <= gridX + 0.5 ? 'start' : 'middle';
     rowNoteAlign.set(`label:${label.id}`, { align, x: round2(align === 'end' ? x + w : align === 'start' ? x : x + w / 2) });
   }
-  // The row a note row speaks of stands once at its left, in the row band.
-  const namedRows = new Set<Id>();
-  if (valueStyle) for (const group of belowRows) {
-    const ref = group.map(a => ('at' in a ? a.at : undefined)).find(r => typeof r === 'object' && r !== null && 'seriesId' in r && r.seriesId !== undefined) as { seriesId: Id } | undefined;
-    const row = ref && rows.find(r => r.id === ref.seriesId);
-    const top = minOf(group.flatMap(a => annResult.labels.filter(l => l.owner.annotationId === a.id && !l.hidden).map(l => l.rect.y)));
-    if (!row || !Number.isFinite(top) || namedRows.has(row.id)) continue;
-    namedRows.add(row.id);
-    // A highlighted row needs no second name: its bold label and frame already
-    // point the callout at it, and a lone name under the grid would read as
-    // one more row.
-    if (highlights.has(row.id)) continue;
-    nodes.push({ t: 'text', id: `noteRow:${row.id}`, x: round2(plot0.x + rowBandW), y: round2(top), lines: [row.label], align: 'end', font: labelFont, ink: { token: 'inkMuted' }, typeRole: 'label', owner: { seriesId: row.id }, part: 'annotation' });
-  }
   // A wrapped row label is right-aligned line by line to the grid edge.
   const labelRects = new Map(allLabels.map((label) => [`label:${label.id}`, label.rect]));
   const rowBandIds = new Set(rows.map((r) => rowLabelId(r)));
@@ -1642,7 +1632,7 @@ export function layoutHeatmap(
     ).map((node): SceneNode => node.t === 'text' && !bubbleStyle && !harveyStyle && nameAlign === undefined && node.part === 'series' && node.lines.length > 1 && node.align === 'start'
       ? { ...node, align: 'end', x: labelRects.get(node.id)!.x + labelRects.get(node.id)!.w }
       // A note row under the value matrix aligns its lines on the caret.
-      : node.t === 'text' && rowNoteAlign.has(node.id) ? { ...node, ...rowNoteAlign.get(node.id)! }
+      : node.t === 'text' && rowNoteAlign.has(node.id.replace(/:body$/, '')) ? { ...node, ...rowNoteAlign.get(node.id.replace(/:body$/, ''))! }
       // A missing value's dash is quieter than any value.
       : node.t === 'text' && node.part === 'point' && node.lines.length === 1 && node.lines[0] === '–' && nullCellLabels.has(node.id)
         ? { ...node, ink: { token: 'inkMuted' } } : node));

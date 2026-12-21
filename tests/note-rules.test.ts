@@ -61,6 +61,19 @@ describe('note rules', () => {
     expect(noteLine('Lead', ['a', 'b'], { notes: { maxListed: 0 } })).toEqual(['Lead: 2 items.']);
   });
 
+  // Under a narrow heatmap the caret of a callout stands at the last row, so a note for another row read as a note on that row.
+  it('names the row of a callout under the grid unless it is the row above the note', () => {
+    const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+    const series = ['North', 'South', 'East'].map((label, ri) => ({ id: label, label, values: categories.map((_, ci) => 11 + ri * 3 + ci) }));
+    const textOf = (seriesId: string) => {
+      const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories, series }, options: { title: 'Return rate', highlight: seriesId, size: { width: 420 } },
+        annotations: [{ kind: 'callout', id: 'note', at: { categoryId: 'Apr', seriesId }, text: 'Carrier strike' }] } as never)));
+      return geo.labels.find(label => label.owner.annotationId === 'note')!.text;
+    };
+    expect(textOf('South')).toBe('South · Apr: Carrier strike');
+    expect(textOf('East')).toBe('Apr: Carrier strike');
+  });
+
   // A heatmap callout on a printed cell lost its ${value} and the words before it with no word to the author.
   it('says so when a callout leaves ${value} to the mark that prints it', () => {
     const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories: ['a', 'b'], series: [{ id: 's', label: 'S', values: [1.5, -2.8] }] },
