@@ -20,7 +20,7 @@ import type { DiagramData, DiagramMarks } from '../types/diagram';
 import type { ResolvedCell, ResolvedColumn, TableData, TableDerived, TableRow, TableOptions } from '../types/table';
 import { resolveChartRequest, type RequestOptions } from '../request';
 import { derivedValue, makeRecord, numericValue, targetId, textValue, type RecordContext } from './recordsShared';
-import { DERIVED_PERCENT_FORMAT } from './valueText';
+import { DERIVED_PERCENT_FORMAT, displayedValueText } from './valueText';
 import { parseFormatExample, specUnitKind } from '../formatSpec';
 import { unscaledUnit } from './valueText';
 import type { InteractionRecord, InteractionScope, InteractionValue } from './types';
@@ -97,13 +97,29 @@ function authoredRowSpecs(data: TableData): Map<string, { format?: string; calc?
   return specs;
 }
 
+/**
+ * A sparkline cell holds no value of its own: it reads as the first and last
+ * value of the columns it draws ("$40k → $60k"), and as missing where none of
+ * them is observed.
+ */
+function readSparklines(cells: TableRecordCell[], locale?: string): TableRecordCell[] {
+  return cells.map(entry => {
+    const { row, column: { encoding } } = entry;
+    if (encoding?.type !== 'sparkline') return entry;
+    const drawn = row.role === 'section' ? []
+      : encoding.sourceColumns.flatMap(id => cells.find(cell => cell.column.id === id && cell.value.state === 'value') ?? []);
+    const ends = drawn.length > 1 ? [drawn[0]!, drawn.at(-1)!] : drawn;
+    return { ...entry, value: textValue(ends.map(cell => displayedValueText(cell.value, locale)).join(' → ') || null) };
+  });
+}
+
 function tableRecordCells(table: TableDerived['table'], data: TableData, options: TableOptions = {}): TableRecordCell[] {
   const withheld = suppressedTableCells(data);
   const rowSpecs = authoredRowSpecs(data);
   const authoredFormat = new Set(data.columns.filter(columnOwnsFormat).map((column) => column.id));
   // A currency sign or code (no unit text, no percent) as the chart's unit, with no chart format.
   const currency = options.unit !== undefined && options.format === undefined && !isUnitText(options.unit) && !isPercentUnit(options.unit);
-  return table.rows.flatMap(row => rowSpecs.get(row.id)?.labelOnly ? [] : table.columns.flatMap(column => {
+  return table.rows.flatMap(row => rowSpecs.get(row.id)?.labelOnly ? [] : readSparklines(table.columns.flatMap(column => {
     const resolved = row.cells[column.id];
     // The resolved cell already prints the theme's glyph; a record
     // keeps it, so records, hover and CSV say what the table shows.
@@ -122,7 +138,7 @@ function tableRecordCells(table: TableDerived['table'], data: TableData, options
       value.unit = [options.unit, value.scaledUnit ? value.unit : undefined].filter(Boolean).join(' ');
     }
     return [{ row, column, cell, value }];
-  }));
+  }), options.locale?.language));
 }
 
 /** The value band a table cell fell in (`TableCellObject.bands`), as a hover and accessible field. Only a named band says anything. */

@@ -682,6 +682,18 @@ it('names the number on every card by its series, panel or sparkline name, with 
   expect(texts(margin[0]!)).toEqual(['Q1', 'Margin: 12.5%']);
 });
 
+// The card of a trend cell read "Unavailable (no observation)" over a drawn line.
+it('reads a sparkline cell as the first and last value of its line, and as missing only without one', () => {
+  const { request, geometry } = build({ type: 'table', data: {
+    columns: [{ id: 'name', kind: 'rowLabel', label: 'Region' }, ...['q1', 'q2', 'q3'].map(id => ({ id, kind: 'value', label: id, format: '$1.2k' })),
+      { id: 'trend', kind: 'encoding', label: 'Trend', encoding: { type: 'sparkline', kind: 'line', sourceColumns: ['q1', 'q2', 'q3'] } }],
+    rows: [{ id: 'north', label: 'North', cells: { q1: 1200, q2: 900, q3: 1500 } }, { id: 'south', label: 'South', cells: { q1: null, q2: 800, q3: { value: null, state: 'suppressed' } } },
+      { id: 'east', label: 'East', cells: {} }],
+  }, options: { size: { width: 720 } } });
+  const trend = interactionRecords({ request, geometry, scope: request.scope, claims: [] }).filter(record => record.target.owner.colId === 'trend');
+  expect(trend.map(record => labelCardContent(record).rows[1]!.text)).toEqual(['$1.2k → $1.5k', '$0.8k', '–']);
+});
+
 // A German card read "low" and "high" beside a key that says "Spanne, niedrig bis hoch".
 it('names the ends of a range in the chart language', () => {
   const { request, geometry } = build({ type: 'column', data: { categories: ['Q1'], series: [{ id: 'r', label: 'Umsatz', values: [{ number: 96, range: { low: 89, high: 104, mid: 96 } }] }] },
