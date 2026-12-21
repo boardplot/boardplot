@@ -572,7 +572,7 @@ export const gridOptionsSchema = baseOptionsSchema
       .boolean()
       .optional()
       .describe(
-        "Default: panels share one y scale in every sharedAxis mode only with evidence that they show one measure: every numeric panel names the same non-empty unit and format, the grid names a unit, or the panels come from repeat or a scaleGroup. Without that evidence each panel keeps its own scale, also when all panels are the same chart type. Set true to share panels without a unit, false for independent panel domains. Metric stacks always use independent zero scales and refuse true.",
+        "Default: panels share one y scale in every sharedAxis mode only with evidence that they show one measure: every numeric panel names the same non-empty unit and format, the grid names a unit, or the panels come from repeat or a scaleGroup. Without that evidence each panel keeps its own scale, also when all panels are the same chart type. A relative variance panel shows percent, so it keeps its own scale beside panels in another unit. Set true to share panels without a unit, false for independent panel domains. Metric stacks always use independent zero scales and refuse true.",
       ),
     panelOrder: z
       .enum(['sheet', 'lastDesc', 'lastAsc', 'totalDesc', 'totalAsc'])

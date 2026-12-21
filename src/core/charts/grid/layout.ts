@@ -3089,7 +3089,7 @@ function resolveSharedYDomains(
     );
   }
 
-  const clampWarnings = leaveClampedPanelsOut(groups, panels);
+  const clampWarnings = leaveOwnScalesOut(groups, panels, options);
 
   // One source of truth for "which group is this panel in", used by the domain
   // union below and by the write-back at the end.
@@ -3136,17 +3136,33 @@ function ownYScale(panel: GridPanelSpec): 'clamp' | 'log' | undefined {
  * collides with the clamp. A log axis keeps its own too: its domain is not the
  * linear one the group shares. The implicit group drops such a panel
  * silently, the way it drops any panel it cannot pin; an authored group says so.
+ * A relative variance panel draws percent changes, so it leaves a group that reads another unit.
  */
-function leaveClampedPanelsOut(groups: Map<string, number[]>, panels: GridPanelSpec[]): LintWarning[] {
+function leaveOwnScalesOut(groups: Map<string, number[]>, panels: GridPanelSpec[], options: GridLayoutOptions): LintWarning[] {
   const warnings: LintWarning[] = [];
+  const percentChange = (panel: GridPanelSpec) => panel.type === 'variance' && panel.options?.variant === 'relative';
   for (const [group, indexes] of groups) {
-    const own = indexes.filter((index) => ownYScale(panels[index]!) !== undefined);
+    const percentGroup = indexes.every((index) => percentChange(panels[index]!)
+      || (panelScaleSemantics(panels[index]!)?.unit ?? options.unit?.trim()) === '%');
+    const ownScale = (index: number) => ownYScale(panels[index]!) ?? (!percentGroup && percentChange(panels[index]!) ? 'percent' : undefined);
+    const own = indexes.filter((index) => ownScale(index) !== undefined);
     if (own.length === 0) continue;
     groups.set(group, indexes.filter((index) => !own.includes(index)));
-    if (group === DEFAULT_Y_GROUP) continue;
-    for (const reason of ['clamp', 'log'] as const) {
-      const names = own.filter((index) => ownYScale(panels[index]!) === reason).map((index) => `'${panels[index]!.id ?? index}'`).join(', ');
+    if (group === DEFAULT_Y_GROUP && options.sharedScale !== true) continue;
+    for (const reason of ['clamp', 'log', 'percent'] as const) {
+      const names = own.filter((index) => ownScale(index) === reason).map((index) => `'${panels[index]!.id ?? index}'`).join(', ');
       if (!names) continue;
+      if (reason === 'percent') {
+        warnings.push({
+          code: 'scale-percent',
+          severity: 'warn',
+          message: `panel ${names} draws percent changes, so it keeps its own y scale and does not share the scale of the other panels`,
+          suggest: "draw variant 'absolute' to share the scale",
+        });
+        continue;
+      }
+      // The default share leaves these two out without a word, also under sharedScale:true.
+      if (group === DEFAULT_Y_GROUP) continue;
       warnings.push({
         code: `scale-${reason}`,
         severity: 'warn',

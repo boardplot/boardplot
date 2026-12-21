@@ -1598,6 +1598,8 @@ export interface GridOptions extends Omit<BaseOptionsFor<'grid'>, 'format'> {
    * shared chart type is no evidence. Set true to share panels without a
    * unit, false to keep independent domains. A grid with a nonnumeric panel or mismatched unit or
    * format stays independent unless an authored scale group says otherwise.
+   * A relative variance panel shows percent, so it keeps its own scale beside
+   * panels in another unit.
    */
   sharedScale?: boolean;
   /**

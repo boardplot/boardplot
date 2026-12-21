@@ -1043,3 +1043,18 @@ it.each([
   expect(perUnit[1]).toBeCloseTo(perUnit[0]!, 5);
   expect(perUnit[2]).toBeCloseTo(perUnit[0]!, 5);
 });
+
+// Naming the unit of the columns put the percent tier on the money scale, where every pin stood on the baseline.
+it.each([undefined, true])('keeps a percent variance tier off the scale of the columns: sharedScale %s', (sharedScale) => {
+  const data = { categories: [{ id: 'a', label: 'Q1' }, { id: 'b', label: 'Q2' }], series: [
+    { id: 'ac', label: 'Actual', scenario: 'AC', values: [1240, 1470] }, { id: 'py', label: 'Last year', scenario: 'PY', role: 'reference', values: [1100, 1180] }] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    { id: 'c', type: 'column', data }, { id: 'abs', type: 'variance', data, options: { variant: 'absolute', variance: { vs: 'py' } } },
+    { id: 'rel', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' }, valueAxis: { show: true } } },
+  ] }, options: { unit: '$k', sharedScale, size: { width: 800 } } } as never)) as Geometry<{ panels: { id: string; chart: { geometry: Geometry<object> } }[] }>;
+  const tier = geometry.marks.panels.find((panel) => panel.id === 'rel')!;
+  const ticks = tier.chart.geometry.axes.find((axis) => axis.axis === 'y')!.ticks.map((tick) => Number(tick.at));
+  expect(Math.max(...ticks)).toBeGreaterThan(10);
+  expect(Math.max(...ticks)).toBeLessThan(100);
+  expect(geometry.warnings.some((warning) => warning.code === 'scale-percent')).toBe(sharedScale === true);
+});
