@@ -1411,6 +1411,7 @@ function prepareTableCandidate(
   for (const col of headsDrawn ? cols : []) {
     if (!col.label && col.kind === 'rowLabel') continue;
     const { x: cx, w } = colX.get(col.id)!;
+    const headGround = col.band === 'fill' ? fillBandPaint : undefined;
     const headAlign = col.headAlign ?? col.align;
     const align = headAlign === 'right' ? 'end' : headAlign === 'center' ? 'middle' : 'start';
     // The label column's header text starts where the level-0 labels start:
@@ -1434,7 +1435,7 @@ function prepareTableCandidate(
       ...(headFit.title ? { title: label } : {}),
       align,
       font: headFont,
-      ink: ownHead?.ink === undefined ? tableInk('head') : { token: ownHead.ink },
+      ink: groundInk(headGround, ownHead?.ink === undefined ? tableInk('head') : { token: ownHead.ink }),
       owner: { colId: col.id },
       part: 'tableHeader',
     });
@@ -1448,7 +1449,7 @@ function prepareTableCandidate(
       ...(subFits.get(col.id)!.title ? { title: col.subLabel } : {}),
       align,
       font: fonts.sub,
-      ink: tableInk('subLabel'),
+      ink: groundInk(headGround, tableInk('subLabel')),
       owner: { colId: col.id },
       part: 'tableHeaderSub',
     });
@@ -1573,6 +1574,7 @@ function prepareTableCandidate(
     token: 'neutral',
     theme: { kind: 'mix', from: { token: 'ink' }, to: totalGroundPaint, weight: surface.bandTint },
   };
+  const sectionGroundPaint: Paint = { token: 'background', theme: { kind: 'table-ground', ground: 'section' } };
   const grounds = rowGrounds(table);
   // The column band each row draws under a banded column, by row and column: the ground that column's text reads on.
   const columnBandFills = new Map<string, Paint>();
@@ -1633,7 +1635,7 @@ function prepareTableCandidate(
     else if (ri > 0 && row.divider) nodes.push(rule(`rule:divider:${row.id}`, ry, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableDividerRule'));
     const customGround = authoredGround(row, isTotal);
     // `table.grounds.section`: the section row's own ground, across the full row.
-    if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { token: 'background', theme: { kind: 'table-ground', ground: 'section' } }, owner: { rowId: row.id }, part: 'tableSectionGround' });
+    if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: sectionGroundPaint, owner: { rowId: row.id }, part: 'tableSectionGround' });
     if (row.kind === 'result' && theme.table?.resultRule !== 'none') nodes.push(rule(`rule:result:${row.id}`, ry, { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, strokeToken(theme, 'hair'), 'tableResultRule'));
     if (ground !== undefined && customGround === undefined && !(isTotal && totalGroundless)) {
       const part = isTotal ? 'tableTotalGround' : ground === 'emphasis' ? 'tableGroupGround' : 'tableGroupBand';
@@ -1871,13 +1873,14 @@ function prepareTableCandidate(
     // inside the line box.
     const toneFill = figureCell && cell.tone !== 'neutral' && theme.table?.tones === 'fill' && !isTotal ? tableGround(cell.tone === 'good' && cell.strong ? 'goodStrong' : cell.tone) : undefined;
     if (toneFill !== undefined) nodes.push({ t: 'rect', id: tableCellNodeId('toneground', rowId, colId), rect: tintBox, fill: toneFill, owner, part: 'tableToneGround' });
-    // Plain cells keep the shared ink. Only the strong column band needs its own ink without an authored row ground.
+    // Plain cells keep the shared ink. A section's own ground, the strong column band and a column on the neutral
+    // fill need their own ink without an authored row ground.
     // An authored row still uses its topmost ground: a row wash, a column band, else the authored ground.
     // A tone fill or a heat band takes over where drawn.
     const rowGround = authoredGround(row, isTotal);
     const columnBand = columnBandFills.get(`${rowId}\0${colId}`);
-    let textGround: Paint | undefined = toneFill ?? (rowGround === undefined
-      ? (columnBand === strongColumnBandPaint && !rowWashes.has(rowId) ? columnBand : undefined)
+    let textGround: Paint | undefined = toneFill ?? (isSection ? (theme.table?.grounds?.section === undefined ? undefined : sectionGroundPaint) : rowGround === undefined
+      ? ((columnBand === strongColumnBandPaint || columnBand === fillBandPaint) && !rowWashes.has(rowId) ? columnBand : undefined)
       : rowWashes.get(rowId) ?? columnBand ?? { css: rowGround });
     if (figureCell && cell.bar !== undefined && cell.bar > 0) {
       const top = (inline.extra + head > 0 ? blockTop : ry + (rh - ruleSpace - valueBox) / 2) + 2;

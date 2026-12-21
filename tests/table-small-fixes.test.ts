@@ -810,6 +810,28 @@ it('prints table tone text at 4.5:1 or more on its ground', () => {
   }
 });
 
+// The ink of the page printed 3.2:1 on the dark neutral block of a `band: 'fill'` column, a judged figure 1.0:1.
+it("prints the head, the figures and the tones of a band: 'fill' column at 4.5:1 or more on its block", () => {
+  const theme = resolveTheme(undefined);
+  const scene = layout('table', {
+    columns: [
+      { id: 'name', kind: 'rowLabel', label: 'Region' },
+      { id: 'a', kind: 'value', label: 'Q1' },
+      { id: 'b', kind: 'value', label: 'Q2' },
+      { id: 'd', kind: 'computed', label: 'Change', subLabel: 'vs. Q1', band: 'fill', polarity: 'higherIsBetter', calc: { op: 'percentDelta', a: 'b', b: 'a' } },
+    ],
+    rows: [
+      { id: 'n', label: 'North', cells: { a: 120, b: 140 } },
+      { id: 's', label: 'South', cells: { a: 90, b: 80 } },
+      { id: 't', label: 'Total', kind: 'result', cells: { a: 210, b: 220 } },
+    ],
+  }, { title: 'North grew' }).scene;
+  const texts = scene.filter((node): node is Extract<SceneNode, { t: 'text' }> => node.t === 'text' && node.owner?.colId === 'd');
+  const block = scene.find((node): node is Extract<SceneNode, { t: 'rect' }> => node.t === 'rect' && node.part === 'tableColumnBand')!;
+  expect(texts.length).toBeGreaterThanOrEqual(5);
+  for (const node of texts) expect(contrastRatio(paintColor(theme, node.ink), paintColor(theme, block.fill!)), node.id).toBeGreaterThanOrEqual(4.5);
+});
+
 // A theme-authored total ground must not leave a toned figure under 4.5:1 on it.
 it('deepens tone text for a light authored total ground', () => {
   const base = resolveTheme();
