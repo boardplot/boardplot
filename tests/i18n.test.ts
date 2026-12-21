@@ -184,6 +184,17 @@ describe('categoryAxis.dateTicks', () => {
     expect(byId.warnings.map((warning) => warning.code)).not.toContain('date-ticks-unsupported');
   });
 
+  // Days labelled by the author ('2 Feb') printed 'Jan Feb Feb Mar Mar' under a column chart, at days that start no month.
+  it.each(['column', 'combo'])('prints each month once, at its first day, under a year of labelled %s days', (type) => {
+    const days = Array.from({ length: 350 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)));
+    const categories = days.map((date) => ({ id: formatDate(date, 'yyyy-MM-dd'), date: formatDate(date, 'yyyy-MM-dd'), label: formatDate(date, 'd MMM') }));
+    const geo = layout(type, { data: { categories, series: [{ id: 'v', label: 'Orders', values: days.map((_, i) => 100 + (i * 37) % 50) }] } });
+    const names = geo.scene.flatMap((node) => node.t === 'text' && node.id.startsWith('label:category:') ? [{ text: node.lines.join(' '), day: node.owner.categoryId!.slice(8) }] : []);
+    const months = names.filter(({ text }) => /^[A-Z]/.test(text));
+    expect(months.length).toBeGreaterThan(3);
+    expect(months.map(({ day }) => day)).toEqual(months.map(() => '01'));
+  });
+
   // Passes reuse the last month row; ids that hold spaces and newlines must not make two lists share it.
   it('keeps the month rows of two category lists apart', () => {
     const days = Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2024, 9, 25 + i)).toISOString().slice(0, 10));
