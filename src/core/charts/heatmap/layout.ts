@@ -833,6 +833,18 @@ export function layoutHeatmap(
   if (monthColumns && headerPlan.step === 'stride' && !cols.some(c => c.footnote !== undefined)) {
     headerPlan.keep = cols.map((_, ci) => (cols.length - 1 - ci) % headerPlan.stride === 0);
   }
+  // A highlighted column keeps its name when names thin: the routine names too near to it give way.
+  if (headerPlan.step === 'stride') {
+    const { infos, x } = headerPlan, keep = [...headerPlan.keep];
+    cols.forEach((c, ci) => {
+      if (keep[ci] || !highlights.has(c.id)) return;
+      const near = cols.flatMap((_, other) => keep[other] && x(other) < x(ci) + infos[ci]!.w + 4 && x(ci) < x(other) + infos[other]!.w + 4 ? [other] : []);
+      if (near.some((other) => highlights.has(cols[other]!.id) || cols[other]!.footnote !== undefined)) return;
+      for (const other of near) keep[other] = false;
+      keep[ci] = true;
+    });
+    headerPlan = { ...headerPlan, keep };
+  }
   const flatHeader = (plan: typeof headerPlan) => ['fit', 'wrap', 'font-down'].includes(plan.step) && plan.rotation === 0 && plan.maxLines <= 2;
   // A turned header that cannot stand in one row staggers its names on two
   // tiers, each name the width of two columns.
