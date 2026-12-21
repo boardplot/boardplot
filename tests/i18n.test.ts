@@ -72,10 +72,22 @@ describe('locale numbers and dates', () => {
       { id: 'build', kind: 'bar', label: 'Build', start: '2026-11-02', end: '2027-02-26' }, { id: 'go', kind: 'milestone', label: 'Go', start: '2026-12-07' }] }] } }, { locale, today: '2026-12-07' }));
     expect(gantt).toContain(`Go · ${short}`);
     expect(gantt).toContain(full);
+    // A date column without a format, and one with its own, which stays exact.
+    const table = texts(layout('table', { data: { columns: [{ id: 'n', kind: 'rowLabel', label: 'Invoice' }, { id: 'd', label: 'Due', kind: 'date' }, { id: 'e', label: 'Paid', kind: 'date', format: 'd MMM yy' }],
+      rows: [{ id: 'r', label: 'Rent', cells: { d: '2026-12-07', e: '2026-12-07' } }] } }, { locale }));
+    expect(table).toContain(full);
+    expect(table).toMatch(/7 De[cz]\.? 26/);
     const days = Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
     const line = { categories: days.map((id) => ({ id, date: id })), series: [{ id: 'v', label: 'Visits', values: days.map((_, i) => 10 + i) }] };
     const names = layout('line', { data: line }, { locale, annotations: [{ kind: 'event', id: 'e', date: '2026-12-07', label: 'Launch' }] });
     expect(names.scene.flatMap((node) => node.t === 'text' && /event/.test(node.id) ? node.lines : []).join(' ')).toContain(short);
+  });
+
+  // A German Gantt that starts mid-week printed an empty first cell before 'KW 46', because 'KW 45' missed the clipped cell.
+  it.each([[560, 'W45 | W46'], [960, 'KW 45 | KW 46']])('names the clipped first week of a German Gantt at %i px', (width, weeks) => {
+    const data = { rows: [{ id: 'a', label: 'Plan', items: [{ id: 'build', kind: 'bar', label: 'Build', start: '2026-11-04', end: '2026-12-28' },
+      { id: 'live', kind: 'milestone', label: 'Go live', start: '2026-11-19' }] }] };
+    expect(texts(layout('gantt', { data }, { size: { width }, locale: { language: 'de-DE' }, calendar: { span: 'data' } }))).toContain(weeks);
   });
 
   // A weekly table printed W01 2025 between W52 2025 and W02 2026 for the week that starts on 29 December 2025.

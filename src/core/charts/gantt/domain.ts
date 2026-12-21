@@ -6,7 +6,7 @@
 
 import { chartTheme } from '../chartEnv';
 import { parseISODate } from '../../dateFormat';
-import { dayText } from '../../dateNames';
+import { dayStyle, dayText } from '../../dateNames';
 import { NormalizeError, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { compareText, defaultMeasurer } from '../../text';
 import { resolveSemanticPaletteTheme, resolveSurface, emphasisWeight } from '../../theme';
@@ -221,7 +221,10 @@ function ganttCalendar(items: NormItem[], cadenceDays: number[], options: GanttO
     });
   }
   // A start-day head names each week by the day it starts on, under the month tier.
-  const tier = startDay && granularity === 'weeks' ? { ...TIERS.weeks, minorFmts: ['d'] } : TIERS[granularity];
+  const tier = granularity !== 'weeks' ? TIERS[granularity]
+    : startDay ? { ...TIERS.weeks, minorFmts: ['d'] }
+      // German names a week 'KW 7', as its axes do; cells too narrow for that keep 'W7'.
+      : dayStyle(options.locale?.language) === 'de' ? { ...TIERS.weeks, minorFmts: ["'KW 'w", "'W'w"] } : TIERS.weeks;
   const d0Day = dataSpan ? dataStart : dayNum(floorTo(tier.minor, dateFromDay(minDay)));
   const d1Day = dataSpan ? dataEnd : dayNum(ceilTo(tier.minor, dateFromDay(maxDay)));
 

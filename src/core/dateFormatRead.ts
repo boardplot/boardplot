@@ -1,4 +1,4 @@
-import { dateNames } from './dateNames';
+import { dateNames, dayStyle } from './dateNames';
 
 export interface DateFormatNote {
   readonly kind: 'unknown' | 'ambiguous' | 'fiscal';
@@ -14,7 +14,8 @@ export interface DateFormatRead {
 
 type Context = 'table' | 'time';
 const readCache = new Map<string, DateFormatRead>();
-const TABLE_DEFAULT = 'd MMM yyyy';
+/** The date of a table column without a format, in the order of the chart language. */
+const TABLE_DEFAULT = { de: 'd. MMM yyyy', us: 'MMM d, yyyy', en: 'd MMM yyyy' };
 const DATE_TOKENS = /yyyy|YYYY|yy|YY|MMMMM|MMMM|mmmm|MMM|mmm|MM|mm|M|m|dddd|ddd|dd|DD|d|D|QQQ|QQ|Q|ww|w/g;
 const TIME_TOKENS = /yyyy|YYYY|yy|YY|MMMM|mmmm|MMM|mmm|MM|mm|M|m|dddd|ddd|dd|DD|d|D|QQQ|QQ|Q|HH|H|hh|h|ss|SSS|a/g;
 const SEPARATOR = /^[ ./,–-]+$/;
@@ -189,7 +190,7 @@ function readExample(text: string, language?: string): DateFormatRead | undefine
 }
 
 function parseDateFormat(text: string | undefined, context: Context, language?: string): DateFormatRead {
-  const fallback = context === 'table' ? TABLE_DEFAULT : undefined;
+  const fallback = context === 'table' ? TABLE_DEFAULT[dayStyle(language)] : undefined;
   if (text === undefined) return { pattern: fallback, notes: [] };
   const pattern = readPattern(text, context);
   if (pattern !== undefined) return { pattern, notes: /'FY'\s*(?:yyyy|yy)/i.test(pattern) ? [fiscalNote()] : [] };
@@ -199,7 +200,7 @@ function parseDateFormat(text: string | undefined, context: Context, language?: 
     pattern: fallback,
     notes: [{
       kind: 'unknown',
-      message: `Date format '${text}' was not read. ${context === 'table' ? "The default 'd MMM yyyy' is used." : 'The default ticks are used.'}`,
+      message: `Date format '${text}' was not read. ${context === 'table' ? `The default '${fallback}' is used.` : 'The default ticks are used.'}`,
       suggest: "Write an example such as '30 Sep 2026' or a pattern such as 'dd.MM.yyyy'. Quote literal words with single quotes.",
     }],
   };

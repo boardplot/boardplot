@@ -273,7 +273,8 @@ function headerRow(
   const isFull = (i: number) =>
     dayNum(starts[i]!) >= d0Day &&
     (i + 1 < starts.length ? dayNum(starts[i + 1]!) : dayNum(nextOf(unit, starts[i]!))) <= d1Day;
-  const voters = starts.map((_, i) => i).filter(isFull);
+  // A clipped week that holds the short name votes too: the German 'KW 45' must not blank it.
+  const voters = starts.map((_, i) => i).filter((i) => isFull(i) || (unit === 'week' && fits(formatDate(starts[i]!, fmts[fmts.length - 1]!), i)));
   const electorate = voters.length > 0 ? voters : starts.map((_, i) => i);
   const rowFmtIndex = fmts.findIndex((f) =>
     electorate.every((i) => fits(formatDate(starts[i]!, f), i)),
@@ -287,10 +288,10 @@ function headerRow(
   // empty — its rect and grid stroke still mark the period, and printing
   // ink wider than the cell would bleed into the neighbour cell; a
   // sub-glyph sliver cannot hold any label.
-  // A year row is the exception: its shorter format ('yy') is a whole-row
-  // fallback, so a clipped edge year never prints "27" beside "2026".
+  // A year or week row is the exception: its shorter format ('yy', German 'W7') is a
+  // whole-row fallback, so a clipped edge year never prints "27" beside "2026".
   const fromFmt = rowFmtIndex === -1 ? fmts.length - 1 : rowFmtIndex;
-  const cellFmts = fmts.slice(fromFmt, unit === 'year' ? fromFmt + 1 : undefined);
+  const cellFmts = fmts.slice(fromFmt, unit === 'year' || unit === 'week' ? fromFmt + 1 : undefined);
   // A start-day cell names the day it starts on, a clipped first cell the chart's first day, flush left.
   // A name may take `span` cells: its neighbours stay blank.
   const nameOf = (i: number, span: number): string | undefined => {
