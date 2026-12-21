@@ -73,6 +73,20 @@ it('an arrow that meets a value ends before it with its head', () => {
   expect(head('up').fill).toMatchObject({ theme: { kind: 'line-on-fill' } });
 });
 
+// A callout on a negative bar was squeezed between the row's name and the bar, or dropped, while its row was empty past the zero line.
+it('a callout on a negative bar stands past the zero line in its own row', () => {
+  const definition = getChartDefinition('bar')!;
+  const data = { categories: ['Onboarding', 'Checkout', 'Search', 'Support', 'Billing'], series: [{ id: 's', label: 'Change', values: [12, 8, 3, -4, -15] }] };
+  for (const width of [360, 480, 600]) {
+    const geometry = definition.layout(definition.normalize(data), { size: { width, height: 240 }, annotations: [{ kind: 'callout', id: 'c', at: { categoryId: 'Billing' }, text: 'New flow since May launch' }] } as never) as ReturnType<typeof layoutColumn>;
+    const label = geometry.labels.find((entry) => entry.owner.annotationId === 'c')!;
+    const bar = geometry.scene.find((node) => node.t === 'rect' && node.id.startsWith('mark:') && node.owner.categoryId === 'Billing') as { rect: { x: number; y: number; w: number; h: number } };
+    expect(label.hidden).toBeUndefined();
+    expect(label.rect.x).toBeGreaterThan(bar.rect.x + bar.rect.w);
+    expect(Math.abs(label.rect.y + label.rect.h / 2 - bar.rect.y - bar.rect.h / 2)).toBeLessThan(2);
+  }
+});
+
 // A mark's own value held the only seat a text on that category had, so the plainest text annotation never drew at any size.
 it('text on a category stands past the value printed there', () => {
   const data = { ...columns, series: [{ id: 's', label: 'S', values: [40, -60, -25] }] };

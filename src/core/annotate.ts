@@ -1985,6 +1985,14 @@ function calloutLabel(
     const place = Math.max(0, stackMembers.indexOf(ann));
     for (let k = 0; k < sharing; k++) stackSeats.push(mk(`aboveStack${k}`, at.x - w / 2, base - h - k * (h + 4), 0.1 * (1 + Math.abs(k - place))));
   }
+  // A row's own labels and marks, level with the anchor.
+  const rowClaims = input.calloutRowPitch !== undefined && (kind === 'callout' || kind === 'note')
+    ? input.occupied.hitsWhich({ x: input.plot.x, y: sideY - 2, w: input.plot.w, h: 4 }) : [];
+  // The seat right of a negative bar starts past the bar's zero end: at the anchor, its left end, the text would lie on the bar.
+  const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap
+    ? maxOf([right, ...rowClaims.filter((claim) => claim.kind === 'mark').map((claim) => claim.rect.x + claim.rect.w)]) : right;
+  const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => claim.kind === 'label' && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
+  const besideZero = (rect: Rect) => zeroEnd > right ? { leaderFrom: { x: zeroEnd, y: Math.min(Math.max(rect.y + rect.h / 2, top), bottom) } } : {};
   let all: SlotCandidate[] = [
     mk(
       'above',
@@ -1995,7 +2003,9 @@ function calloutLabel(
     ),
     // Beside a point anchor a glyph's disc sits centred on the point
     // it stands for, and its text beside the disc; beside a box it keeps off it.
-    mk('right', right + gap * (onPoint ? 1 : 2), sideY - h / 2, prefer === 'right' ? -1 : 1, true),
+    zeroEnd > right
+      ? { ...mk('right', rowRight, sideY - h / 2, prefer === 'right' ? -1 : 3.2), ...besideZero({ x: rowRight, y: sideY - h / 2, w, h }) }
+      : mk('right', right + gap * (onPoint ? 1 : 2), sideY - h / 2, prefer === 'right' ? -1 : 1, true),
     mk('left', left - w - gap * (onPoint ? 1 : 2), sideY - h / 2, prefer === 'left' ? -1 : 2, true),
     mk(
       'below',
@@ -2042,8 +2052,8 @@ function calloutLabel(
     ? input.calloutRowPitch : undefined;
   if (reach !== undefined) {
     // The row's own labels (a bar's value or total) stand beside the anchor, so the text starts past them.
-    const rowLabels = input.occupied.hitsWhich({ x: input.plot.x, y: sideY - 2, w: input.plot.w, h: 4 }).filter((claim) => claim.kind === 'label');
-    const from = Math.max(right + gap * 2, ...rowLabels.filter((claim) => claim.rect.x >= right - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
+    const rowLabels = rowClaims.filter((claim) => claim.kind === 'label');
+    const from = rowRight;
     const to = Math.min(left - gap * 2, ...rowLabels.filter((claim) => claim.rect.x + claim.rect.w <= left + 1).map((claim) => claim.rect.x - gap));
     const wrapBeside = (slot: string, room: number, penalty: number) => {
       if (room >= w || room < lineH * 4) return [];
@@ -2052,7 +2062,7 @@ function calloutLabel(
       if (pieces.some((piece) => piece.truncated) || wrapped.length < 2 || wrapped.length > 3) return [];
       const ww = Math.max(...wrapped.map((line) => input.measure(line, font).width));
       const rect = { x: slot === 'rightWrap' ? from : to - ww, y: sideY - (lineH * wrapped.length) / 2, w: ww, h: lineH * wrapped.length };
-      return [{ slot, rect, penalty, lines: wrapped, leaderFrom: edgeToward(rect) }];
+      return [{ slot, rect, penalty, lines: wrapped, leaderFrom: edgeToward(rect), ...(slot === 'rightWrap' ? besideZero(rect) : {}) }];
     };
     all = [...all, ...wrapBeside('rightWrap', input.plot.x + input.plot.w - from, 3.45), ...wrapBeside('leftWrap', to - input.plot.x, 3.46)]
       .sort((a, b) => a.penalty - b.penalty);
