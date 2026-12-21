@@ -271,6 +271,36 @@ it('switches many comparison lines without motion and keeps the motion of a smal
   expect(still()).toBe(false);
 });
 
+// A narrower card slid the columns to their new widths, so the last ones were cut off for a moment.
+it('moves the column tracks only while a column opens or closes', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'a', kind: 'value', label: 'A' }, { id: 'b', kind: 'value', label: 'B' }],
+    rows: [{ id: 'r', label: 'Row', cells: { a: 1, b: 2 } }],
+    columnToggles: [{ id: 'more', label: 'More', columns: ['b'], defaultVisible: true }],
+  };
+  const draw = (width: number, more: boolean) =>
+    act(() => root.render(<TableChart data={data} size={{ width }} columnVisibility={{ more }} />));
+  vi.useFakeTimers();
+  // jsdom resolves no custom property, so the rule's duration is given here.
+  const style = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    new Proxy(style(element, pseudo), { get: (real, key) => key === 'transitionDuration' ? '0.16s' : Reflect.get(real, key) }));
+  try {
+    draw(1000, true);
+    const row = container.querySelector('[role="row"]')!;
+    const rules = Array.from(document.head.querySelector<HTMLStyleElement>('style[data-bp-table-theme]')!.sheet!.cssRules)
+      .filter((entry): entry is CSSStyleRule => entry instanceof CSSStyleRule && entry.style.getPropertyValue('transition').includes('grid-template-columns'));
+    expect(rules).toHaveLength(1);
+    const moves = () => row.matches(rules[0]!.selectorText);
+    draw(800, true);
+    expect(moves()).toBe(false);
+    draw(800, false);
+    expect(moves()).toBe(true);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(moves()).toBe(false);
+  } finally { spy.mockRestore(); vi.useRealTimers(); }
+});
+
 describe('TableChart uncontrolled state', () => {
   // Pinned summary columns must leave the period values reachable in a narrow card.
   it('reduces pins until a full scrolling column fits', () => {

@@ -1034,10 +1034,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     observer?.observe(sample);
     return () => observer?.disconnect();
   }, [containRowPages, grid.tableRef, rows]);
-  const hiddenColumns = useMemo(() => {
+  // By content: the head animates the tracks when this set changes, and new data alone must not.
+  const hiddenColumns = useStableValue(useMemo(() => {
     const drawn = new Set(columns.map((column) => column.id));
     return new Set(allColumns.filter((column) => !drawn.has(column.id)).map((column) => column.id));
-  }, [allColumns, columns]);
+  }, [allColumns, columns]));
   const reuseGrid = resolved !== undefined && !exposed && (metricMeasure === defaultMeasurer || isCachedTextMeasurer(metricMeasure));
   // A warning listener can retain the records it received, even after it detaches.
   const reportedWarnings = useRef(false);
@@ -2237,6 +2238,8 @@ const TableHead = memo(function TableHead({
     togglesByGroup.set(groupId, toggles);
   }
 
+  // The tracks slide only while a column opens or closes (`data-bp-columns-moving` on the grid, set before the
+  // browser styles the new tracks); a resize or new data draws them at once.
   // A head cell whose track opens from zero grows over the layout transition.
   // It keeps its label on one line (`data-bp-opening`) until the track is
   // full width, so the head row does not stretch while the track is narrow.
@@ -2248,16 +2251,21 @@ const TableHead = memo(function TableHead({
     if (was === hiddenColumns) return;
     const head = headRef.current;
     const row = head?.querySelector('[role="row"]');
-    if (!head || !row) return;
+    const grid = head?.closest('.bp-table-grid');
+    if (!head || !row || !grid) return;
+    grid.setAttribute('data-bp-columns-moving', '');
     const ms = parseFloat(getComputedStyle(row).transitionDuration) * 1000;
-    if (!(ms > 0)) return;
     const opened = (ids: readonly Id[]) => ids.every((id) => was.has(id)) && ids.some((id) => !hiddenColumns.has(id));
     const cells = [...head.querySelectorAll<HTMLElement>('[data-col-id],[data-group-id]')].filter((cell) =>
       cell.dataset.colId !== undefined
         ? opened([cell.dataset.colId])
         : opened(groupById.get(cell.dataset.groupId!)?.columnIds ?? []));
     cells.forEach((cell) => cell.setAttribute('data-bp-opening', ''));
-    const done = () => cells.forEach((cell) => cell.removeAttribute('data-bp-opening'));
+    const done = () => {
+      grid.removeAttribute('data-bp-columns-moving');
+      cells.forEach((cell) => cell.removeAttribute('data-bp-opening'));
+    };
+    if (!(ms > 0)) return done();
     const timer = setTimeout(done, ms);
     return () => { clearTimeout(timer); done(); };
   }, [hiddenColumns]);
