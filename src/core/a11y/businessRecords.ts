@@ -1,5 +1,6 @@
 import { chartString } from '../strings/a11y-businessRecords';
 import { chartString as bulletString } from '../strings/bullet';
+import { chartString as pvmString } from '../strings/pvm';
 import { labelOn } from '../charts/labelOn';
 import type { WaterfallMarks, WaterfallDerived } from '../charts/waterfall/layout';
 import type { KpiMarks, KpiDerived } from '../charts/kpi/layout';
@@ -452,7 +453,9 @@ function pvm(ctx: RecordContext): InteractionRecord[] {
     const value = bar.id === 'prior' ? geo.derived.priorRevenue : bar.id === 'current' ? geo.derived.currentRevenue : effect?.value;
     const ids = effect ? (effect.id === 'new' ? geo.derived.new : effect.id === 'lost' ? geo.derived.lost : geo.derived.common) : data.items.map(item => item.id);
     return makeRecord(ctx, { categoryId: bar.id }, derived(ctx, value), {
-      label: effect?.label ?? bar.id, anchor: bar.rect, members: ids.map(categoryId => ({ categoryId })),
+      // A total carries the period name its bar draws.
+      label: effect?.label ?? (bar.id === 'prior' ? data.priorLabel ?? pvmString(ctx.request.options, 'prior') : data.currentLabel ?? pvmString(ctx.request.options, 'current')),
+      anchor: bar.rect, members: ids.map(categoryId => ({ categoryId })),
     });
   });
 }

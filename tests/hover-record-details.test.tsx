@@ -682,6 +682,17 @@ it('names the number on every card by its series, panel or sparkline name, with 
   expect(texts(margin[0]!)).toEqual(['Q1', 'Margin: 12.5%']);
 });
 
+// The card of a price-volume-mix total was headed "prior" or "current" beside an axis that names the period.
+it('titles the card of a price-volume-mix total as its bar', () => {
+  const titles = (data: object, options: object = {}) => {
+    const { request, geometry } = build({ type: 'pvm', data: { quantityUnit: 'units', items: [{ id: 'a', prior: { qty: 100, revenue: 1000 }, current: { qty: 120, revenue: 1500 } }, { id: 'b', prior: { qty: 50, revenue: 800 }, current: { qty: 60, revenue: 900 } }], ...data }, options: { size: { width: 640, height: 360 }, ...options } });
+    const records = interactionRecords({ request, geometry, scope: request.scope, claims: [] });
+    return [records[0]!, records.at(-1)!].map(record => labelCardContent(record).rows[0]!.text);
+  };
+  expect(titles({ priorLabel: 'FY24', currentLabel: 'FY25' })).toEqual(['FY24', 'FY25']);
+  expect(titles({}, { locale: { language: 'de' } })).toEqual(['Vorher', 'Aktuell']);
+});
+
 describe('default card rows', () => {
   const card = (spec: object, category?: string, series?: string) => {
     const { request, geometry } = build(spec);
