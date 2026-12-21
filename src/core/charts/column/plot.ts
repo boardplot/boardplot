@@ -298,6 +298,12 @@ function bandKeyRow(domain: ColumnDomain, paints: ColumnLegendPaints, eventKey: 
   return { options: { position: 'top' }, items };
 }
 
+/** The room a 100% mark takes left of the plot, its default side: its text and tick (indicator100LabelRect). An authored left margin stays as given. */
+function indicatorLeftReserve({ annList, options, variant, theme, measure }: ColumnDomain): number {
+  return variant === 'stacked100' && options.margin?.left === undefined && annList.some((a) => a.kind === 'indicator100' && a.side !== 'right')
+    ? measure('100%', { family: theme.type.family, ...theme.type.axis }).width + 14 : 0;
+}
+
 /** The margins and legend use the chart data, axis and typography at this width. */
 function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, warnings: LintWarning[], eventKey?: FrameBand) {
   const { options, theme, size, measure, anomaly, corridorShown, statFmt, netLineOn, netLineSeries, variant } = domain;
@@ -319,15 +325,18 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
   // Right-edge series names take their own room from the band (columnBand), so a
   // stacked100 chart that prints them keeps the token margin, not its 56 px gutter too.
   const edgeNamesRight = options.seriesLabels?.at !== 'left-edge' && rightEdgeSeriesLabels(domain).length > 0;
+  // A 100% mark on the left alone leaves the right side its plain margin (indicatorLeftReserve).
+  const indicatorRight = variant === 'stacked100' && !edgeNamesRight
+    && !(domain.annList.some((a) => a.kind === 'indicator100') && domain.annList.every((a) => a.kind !== 'indicator100' || a.side !== 'right'));
   const margin = {
     ...tokenMargin,
-    right: Math.max(variant === 'stacked100' && !edgeNamesRight ? 56 : tokenMargin.right, decorationRight),
+    right: Math.max(indicatorRight ? 56 : tokenMargin.right, decorationRight),
     bottom: ratioTierCanRender(options.ratioTier, domain.cats, domain.seriesNorm) ? 3 : tokenMargin.bottom,
     ...options.margin,
   };
   // Preserve authored margins and decoration seats; narrow empty gutters first.
   const axisFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
-  const axisReserve = domain.va.show ? measureValueAxisWidth([domain.dLo, domain.dHi], domain.fmt, theme, measure, 5, domain.valueSpec.spec) : 0;
+  const axisReserve = domain.va.show ? measureValueAxisWidth([domain.dLo, domain.dHi], domain.fmt, theme, measure, 5, domain.valueSpec.spec) : indicatorLeftReserve(domain);
   const categoryWidth = Math.max(0, maxOf(domain.cats.map(c => measure(c.label ?? c.id, axisFont).width))) + 4;
   const narrowGutters = domain.cats.length > 0 && categoryWidth > (size.width - margin.left - margin.right - axisReserve) / domain.cats.length;
   if (narrowGutters) {
@@ -485,9 +494,9 @@ function requiredColumnValueWidth(domain: ColumnDomain): number {
 
 /** The horizontal band depends on the frame's sides and key. Its category row also depends on height. */
 function columnBandWidth(domain: ColumnDomain, frame: FrameResult, valueAxisReserve: number, tickFont: FontSpec, stair: boolean, valueWidth?: { px?: number }) {
-  const { options, theme, measure, cats, va } = domain;
-  let plotX0 = frame.plot.x + (va.show ? valueAxisReserve : 0);
-  let plotW0 = va.show
+  const { options, theme, measure, cats } = domain;
+  let plotX0 = frame.plot.x + valueAxisReserve;
+  let plotW0 = valueAxisReserve > 0
     ? Math.max(10, frame.plot.w - valueAxisReserve)
     : frame.plot.w;
   // A grid panel can place its categories inside the plot; the plot keeps its edges.
@@ -705,7 +714,7 @@ function columnBand(
   const keyed = !!domain.pyRef && pyTickKeyed(domain, frame.legend);
   const { x, w } = frame.plot;
   const axisShown = !!domain.va.show;
-  const title = planCategoryTitle(options, tickFont, measure, frame.plot.w - (axisShown ? valueAxisReserve : 0), warnings);
+  const title = planCategoryTitle(options, tickFont, measure, frame.plot.w - valueAxisReserve, warnings);
   const entries = search && bandsBySearch.get(search);
   const shared = entries?.find(entry => entry.stacks === domain.stacks && entry.left === x && entry.width === w
     && entry.axis === valueAxisReserve && entry.axisShown === axisShown && entry.keyed === keyed && entry.stair === stair);
@@ -861,7 +870,7 @@ export function columnPlotArea(
   const axisSpec = variant === 'stacked100' ? undefined : percentAxis ? valueSpec.percentSpec : valueSpec.spec;
   const valueAxisReserve = va.show
     ? measureValueAxisWidth([dLo, dHi], axisFmt, theme, measure, 5, axisSpec)
-    : 0;
+    : indicatorLeftReserve(domain);
   const ratioTierPrepared = prepareRatioTier(
     options.ratioTier,
     cats,
@@ -1074,7 +1083,7 @@ export function columnPlotArea(
     const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
     frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - (plotH0NoBand - hangingReserveNoBand));
     // value axis: measure first, shrink the plot, gridlines behind marks
-    if (va.show) {
+    if (valueAxisReserve > 0) {
       plot.x += valueAxisReserve;
       plot.w = Math.max(10, plot.w - valueAxisReserve);
     }

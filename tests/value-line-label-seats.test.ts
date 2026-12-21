@@ -180,3 +180,16 @@ it('keeps the average label off the edge of a phone card', () => {
     expect(label.rect.x).toBeGreaterThanOrEqual(geometry.plot.x);
   }
 });
+
+// Asking for the 100% mark removed it: its default side is the left, and the column chart kept room for it on the right only.
+it('draws an authored 100% mark at its default side', () => {
+  const data = { categories: ['2024', '2025'], series: [{ id: 'a', label: 'A', values: [36, 46] }, { id: 'b', label: 'B', values: [60, 61] }] };
+  for (const width of [360, 720]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data, options: { variant: 'stacked100', size: { width, unit: 'px' } }, annotations: [{ kind: 'indicator100', id: 'full' }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const label = geometry.labels.find((entry) => entry.id === 'indicator100:full')!;
+    expect(label.hidden).toBeUndefined();
+    expect(label.rect.x + label.rect.w).toBeLessThan(geometry.plot.x);
+    expect(geometry.scene.some((node) => node.part === 'indicator100')).toBe(true);
+  }
+});
