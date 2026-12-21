@@ -50,7 +50,7 @@ import { pointCountText } from '../clamp';
 import { inView, resolveScatterDomain, resolveScatterEnv } from './domain';
 import { planScatterLabels, scatterSolveCtx } from './labels';
 import { DENSE_POINTS, layoutScatterMarks, quadrantBoxRect, sizeMarkerOf, type ScatterMarkGeometry } from './marks';
-import { plotSizeKey, sizeKeyTitleExceedsPlot, sizeKeyItems, type PlotSizeKey } from './sizeKey';
+import { plotSizeKey, sizeKeyForm, sizeKeyTitleExceedsPlot, sizeKeyItems, type PlotSizeKey } from './sizeKey';
 import { QUADRANT_BOXES, quadrantBoxName, type ScatterDerived, type ScatterDomain, type ScatterEnv, type ScatterPaints, type ScatterMarks, type ScatterPlotArea } from './model';
 import { type ScatterFrameMeasurements, scatterDotRadius, scatterPaints, scatterPlotArea, solveScatterFrame } from './plot';
 import { gridZones, zoneKeyItems } from './zones';
@@ -642,17 +642,32 @@ function scatterHeightInputs(data: ScatterData, options: ScatterStrategyOptions 
 }
 
 export function layoutScatter(...args: Parameters<typeof layoutScatterRun>): ReturnType<typeof layoutScatterRun> {
-  if (seatProbe.depth === 0) {
+  const outer = seatProbe.depth === 0;
+  if (outer) {
     seatProbe.left = SEAT_PROBE_BUDGET;
     seatProbe.dotLeft = DOT_SEAT_PROBES;
+    sizeKeyForm.taller = false;
   }
   seatProbe.depth++;
+  let geometry: ReturnType<typeof layoutScatterRun>;
   try {
-    return withLeaderPathNumbers(() => layoutScatterRun(...args));
+    geometry = withLeaderPathNumbers(() => layoutScatterRun(...args));
   } finally {
     seatProbe.depth--;
   }
+  if (!outer || !sizeKeyForm.taller || sizeKeyForm.tight) return geometry;
+  // The taller size key took room: where that costs any text, the chart keeps the tight key.
+  sizeKeyForm.tight = true;
+  try {
+    const tight = layoutScatter(...args);
+    const left = printedTexts(geometry);
+    return printedTexts(tight).every((text) => left.includes(text) && left.splice(left.indexOf(text), 1)) ? geometry : tight;
+  } finally {
+    sizeKeyForm.tight = false;
+  }
 }
+
+const printedTexts = (geometry: Pick<Geometry, 'scene'>): string[] => geometry.scene.flatMap((node) => (node.t === 'text' ? [node.lines.join(' ')] : []));
 
 function layoutScatterRun(
   data: ScatterData,
