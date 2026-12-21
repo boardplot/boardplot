@@ -207,12 +207,24 @@ function categoryRecord(ctx: RecordContext, matrix: Matrix, mark: CellMark): Int
   const bump = ctx.request.type === 'line' ? (ctx.geometry.derived as unknown as LineDerived).bump : undefined;
   const rankIndex = matrix.displayedIndex.get(mark.categoryId) ?? -1;
   if (bump?.ranks[series.id]?.[rankIndex] != null) record.rank = { value: bump.ranks[series.id]![rankIndex]!, of: bump.participants[mark.categoryId]!, policy: 'competition', direction: bump.direction === 'higherIsBetter' ? 'desc' : 'asc' };
-  const sort = ctx.request.options.sort?.categories;
-  if (ctx.request.type === 'bar' && (sort === 'asc' || sort === 'desc')) {
-    const order = (ctx.geometry.derived as unknown as BarDerived).order;
-    record.rank = { value: order.indexOf(mark.categoryId) + 1, of: order.length, policy: 'display-order', direction: sort };
-  }
   return record;
+}
+
+/**
+ * The rank of each bar of a sorted chart with one data series, from the
+ * values: ties share a rank, and a bar without a value ranks where the sort
+ * puts it, as 0. Bars of several series stand in the order of their totals,
+ * which ranks no series.
+ * The Others bar is a sum of the rest and is not ranked.
+ */
+function rankBars(ctx: RecordContext, matrix: Matrix, records: readonly InteractionRecord[]): void {
+  const sort = ctx.request.options.sort?.categories;
+  const [ranked, ...rest] = matrix.series.filter(series => series.role !== 'reference');
+  if (ctx.request.type !== 'bar' || (sort !== 'asc' && sort !== 'desc') || !ranked || rest.length) return;
+  const own = records.filter(({ target: { owner } }) => owner.seriesId === ranked.id && matrix.categoryIndex.has(owner.categoryId!));
+  const sorted = ({ value: { raw } }: InteractionRecord) => typeof raw === 'number' ? raw : 0;
+  const values = own.map(sorted).sort((a, b) => sort === 'desc' ? b - a : a - b);
+  for (const record of own) record.rank = { value: values.indexOf(sorted(record)) + 1, of: own.length, policy: 'competition', direction: sort };
 }
 
 /**
@@ -331,6 +343,7 @@ export function categoryRecords(ctx: RecordContext): InteractionRecord[] | undef
       records.push(categoryRecord(ctx, matrix, { seriesId: series.id, categoryId: category.id, nodeIds: [], anchor: gapAnchor(ctx, marks, matrix, series.id, category.id) }));
     }
   }
+  rankBars(ctx, matrix, records);
   // The weighted Total column is the engine's arithmetic: its figures read as computed, without float residue.
   if (computed && ti >= 0) return records.map(record => record.target.owner.categoryId === computed.categoryId && record.value.kind === 'number' && record.value.derived === undefined
     ? { ...record, value: { ...record.value, ...(typeof record.value.raw === 'number' ? { raw: withoutResidue(record.value.raw) } : {}), derived: 'number' as const } } : record);

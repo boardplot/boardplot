@@ -701,6 +701,18 @@ describe('default card rows', () => {
       ['Total:', '$300'], ['Plan:', '$290', true]]);
   });
 
+  // The place in the drawn order stood as a rank: the highest value of a series read "2 of 4", equal bars differed, and Others had a rank.
+  it('ranks the bars of a sorted single series by value, and no bar of several series or of the rest', () => {
+    const data = (...series: (number | null)[][]) => ({ categories: ['A', 'B', 'C', 'D', 'E'].slice(0, series[0]!.length),
+      series: series.map((values, index) => ({ id: `s${index}`, label: `S${index}`, values })) });
+    const rank = (chart: object, options: object, category: string) => card({ type: 'bar', data: chart, options: { sort: 'desc', size: { width: 640, height: 360 }, ...options } }, category)
+      .find(row => row[0] === 'Rank:')?.[1];
+    expect(['A', 'B', 'C', 'D'].map(id => rank(data([42, 90, 42, 10]), {}, id))).toEqual(['2 of 4, highest first', '1 of 4, highest first', '2 of 4, highest first', '4 of 4, highest first']);
+    expect(['A', '__others'].map(id => rank(data([50, 40, 30, 29, 28]), { topN: 2 }, id))).toEqual(['1 of 2, highest first', undefined]);
+    expect(rank(data([90, 38], [60, 99]), {}, 'B')).toBeUndefined();
+    expect(['A', 'C'].map(id => rank(data([42, null, 90]), {}, id))).toEqual(['2 of 3, highest first', '1 of 3, highest first']);
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
