@@ -474,6 +474,14 @@ it('reports authored dimswitch width paths for clipped columns', async () => {
  for(const warning of warnings) expect(warning.field).toEqual(['options','widths',warning.owner?.colId==='pp'?'change':'period']);
 });
 
+// A head that printed in full on two lines was reported as cut, at an "authored" width that nobody set.
+it('reports a cut head only where a word of it is wider than the default track', () => {
+ const clipped=(label:string)=>requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data:{...exampleData,periods:exampleData.periods.map(p=>p.kind==='prior'?{...p,label}:p)},options:{size:{width:700}}})))
+  .warnings.filter(w=>w.code==='table-column-clipped').map(w=>w.message);
+ expect(clipped('Four weeks before')).toEqual([]);
+ expect(clipped('Vorjahresvergleichszeitraum')).toEqual([expect.stringContaining('the column head is cut at its default width')]);
+});
+
 // The tight-spacing advice named a size at which the same warning came back: the card there took one more period.
 it('advises a size at which compact spacing holds', () => {
   const fixture = getFixtures('dimswitch').find(entry => entry.id === 'statement-plain')!;

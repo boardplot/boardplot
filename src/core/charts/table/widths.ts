@@ -738,7 +738,7 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     const track = grown ?? widths[columnIndex.get(col.id)!]!;
     const minimum = col.kind === 'rowLabel' && col.width !== undefined && minimumWidths[columnIndex.get(col.id)!]! > track
       ? intrinsicColumnWidth(col, widthRows, { ...chosen.context, labelLines: options.rowLabelLines ?? 2 }) : minimumWidths[columnIndex.get(col.id)!]!;
-    const found = authoredWidthWarnings(col, table.columns.findIndex(authored => authored.id === col.id), track, minimum, chosen.context);
+    const found = authoredWidthWarnings(col, table.columns.findIndex(authored => authored.id === col.id), track, minimum, widthRows, chosen.context);
     warnings.push(...(grown === undefined ? found : found.filter(warning => warning.code === 'table-column-widened'
       || widths[columnIndex.get(col.id)!]! < minimumWidths[columnIndex.get(col.id)!]!)));
   }

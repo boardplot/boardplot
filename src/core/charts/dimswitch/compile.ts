@@ -30,7 +30,7 @@ const key = (...parts: string[]) => JSON.stringify(parts);
 export class DimSwitchIdError extends NormalizeError {}
 
 /** The caller edits dimswitch widths, not the columns made by this compiler. */
-export function dimSwitchTableWarnings(warnings: readonly LintWarning[], overrides?: DimSwitchOptions['columnOverrides']): LintWarning[] {
+export function dimSwitchTableWarnings(warnings: readonly LintWarning[], { columnOverrides: overrides, widths }: Pick<DimSwitchOptions, 'columnOverrides' | 'widths'>): LintWarning[] {
   return warnings.map(warning => {
     if ((warning.code !== 'table-column-clipped' && warning.code !== 'table-column-widened') || warning.owner?.colId === undefined) return warning;
     const id = warning.owner.colId;
@@ -39,6 +39,7 @@ export function dimSwitchTableWarnings(warnings: readonly LintWarning[], overrid
     if (overrides?.[id]?.width !== undefined) return { ...warning, field: ['options', 'columnOverrides', id, 'width'],
       suggest: `Set options.columnOverrides.${id}.width to ${need} px or more so this column fits.` };
     return { ...warning, field: ['options', 'widths', width],
+      ...(widths?.[width] === undefined ? { message: warning.message.replace('the authored width', 'its default width') } : {}),
       suggest: `Set options.widths.${width} to ${need} px or more so this column fits.` };
   });
 }

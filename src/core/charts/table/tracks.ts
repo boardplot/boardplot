@@ -620,7 +620,7 @@ export function authoredTrackWidth(column: ResolvedColumn, rows: readonly Resolv
  * to print its widest figure, `table-column-clipped` where the track is narrower than the content
  * needs. `index` is the column's place in `data.columns`.
  */
-export function authoredWidthWarnings(col: ResolvedColumn, index: number, track: number, minimumWidth: number, ctx: WidthContext): LintWarning[] {
+export function authoredWidthWarnings(col: ResolvedColumn, index: number, track: number, minimumWidth: number, rows: readonly ResolvedRow[], ctx: WidthContext): LintWarning[] {
   if (col.width === undefined || (col.kind !== 'value' && col.kind !== 'computed' && col.kind !== 'text' && col.kind !== 'status' && col.kind !== 'rowLabel')) return [];
   const warnings: LintWarning[] = [];
   if (track > col.width) {
@@ -641,7 +641,10 @@ export function authoredWidthWarnings(col: ResolvedColumn, index: number, track:
     // A value or computed track already holds its widest figure, so what a
     // shortfall cuts there is the head, or a note or reserve beside the figures.
     const figuresFit = col.kind !== 'text' && col.kind !== 'status' && col.kind !== 'rowLabel';
-    const headCut = figuresFit && Math.ceil(headerContentWidth(col, ctx) + padBoth(ctx, col)) > track;
+    // The head wraps on as many lines as it needs, so only a word wider than the track is cut.
+    const headCut = figuresFit && Math.ceil(headWordWidth(col, ctx) + padBoth(ctx, col)) > track;
+    if (figuresFit && !headCut
+      && intrinsicColumnWidth({ ...col, subLabel: undefined }, rows, { ...ctx, headerText: () => '', headerReserve: undefined }) <= track) return warnings;
     const cut = col.kind === 'rowLabel' ? 'the labels are' : !figuresFit ? 'the cells are' : headCut ? 'the column head is' : 'the notes beside the figures are';
     warnings.push({
       code: 'table-column-clipped',
@@ -674,6 +677,13 @@ export function headerContentWidth(column: ResolvedColumn, ctx: WidthContext): n
     // The label column's header sits where the level-0 labels sit,
     // so the track pays for that indent as the labels' own rows do.
     + (column.kind === 'rowLabel' ? ctx.rowIndent(0) : 0);
+}
+
+/** The widest word of a column's head and sub-label: the least room in which both print whole. */
+function headWordWidth(column: ResolvedColumn, ctx: WidthContext): number {
+  const widest = (text: string, font: FontSpec) => Math.max(0, ...text.split(/\s+/).map((word) => ctx.measure(word, font).width));
+  const text = ctx.headerText(column);
+  return Math.max(widest(text, ctx.fonts.header) + headerTrailing(text, ctx) + (ctx.headerReserve?.(column) ?? 0), widest(column.subLabel ?? '', ctx.fonts.sub));
 }
 
 /** The tracking step CSS draws after a header's last letter, where the surface asks for it. */

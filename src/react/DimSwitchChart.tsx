@@ -269,7 +269,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
     // The compile runs at depth 1 and depth only selects folds, so a hidden Total's blank table is judged on the folds on screen.
     const totalId=stableData.dimension.total.id, totalGone=stableOptions.rowVisibility?.[totalId]===false && compiled.data.columns.length>1;
     const compileWarnings=warningRecords.filter(warning=>warning.code!==LABELS_ONLY || warning.field?.[1]!=='rowVisibility');
-    const all=[...retired.warnings,...compileWarnings,...(totalGone ? hiddenTotalFoldWarnings(compiled.data.rows,collapsed,totalId) : []),...(inPanel ? [partialNoteWarning(compiled.partialNote!)] : []),...dimSwitchTableWarnings(tableWarnings,stableOptions.columnOverrides)];
+    const all=[...retired.warnings,...compileWarnings,...(totalGone ? hiddenTotalFoldWarnings(compiled.data.rows,collapsed,totalId) : []),...(inPanel ? [partialNoteWarning(compiled.partialNote!)] : []),...dimSwitchTableWarnings(tableWarnings,stableOptions)];
     const key=JSON.stringify(all);
     if(reported.current===key) return;
     reported.current=key;
