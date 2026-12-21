@@ -1631,7 +1631,8 @@ export interface FrameBand {
 
 /**
  * Where each key item starts a new row (index 0 never does). Rows fill
- * greedily. When that leaves a single item alone on the last row, the same
+ * greedily, and a heading stays on one row with all its keys where a row
+ * holds them. When that leaves a single item alone on the last row, the same
  * number of rows is balanced instead: every row
  * keeps two items or more, no row ends on a heading (a size key's title stays
  * with its rings), and the widest row is as narrow as it can be. Nothing
@@ -1639,9 +1640,12 @@ export interface FrameBand {
  */
 export function keyRowStarts(widths: readonly number[], headings: readonly boolean[], rowW: number, gap = ITEM_GAP): boolean[] {
   const starts = widths.map(() => false);
+  const span = (from: number, to: number) => widths.slice(from, to).reduce((sum, w) => sum + w, 0) + gap * (to - from - 1);
   let x = 0;
   widths.forEach((w, i) => {
-    if (i > 0 && x + w > rowW && x > 0) {
+    const next = headings[i] ? headings.indexOf(true, i + 1) : 0;
+    const group = headings[i] ? span(i, next < 0 ? widths.length : next) : w;
+    if (i > 0 && x + (group <= rowW ? group : w) > rowW && x > 0) {
       starts[i] = true;
       x = 0;
     }
@@ -1650,7 +1654,6 @@ export function keyRowStarts(widths: readonly number[], headings: readonly boole
   const rows = starts.filter(Boolean).length + 1;
   const lastStart = starts.lastIndexOf(true);
   if (rows < 2 || lastStart !== widths.length - 1 || widths.length < 2 * rows || widths.length > 16) return starts;
-  const span = (from: number, to: number) => widths.slice(from, to).reduce((sum, w) => sum + w, 0) + gap * (to - from - 1);
   let best: { widest: number; cuts: number[] } | undefined;
   const walk = (from: number, left: number, cuts: number[], widest: number) => {
     if (best && widest >= best.widest) return;
