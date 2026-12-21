@@ -61,9 +61,9 @@ const DrawnSurface = memo(HoverSurface);
 
 /** Chart types whose width refusal scrolls instead of drawing the refusal card, and every type that draws axes (below). */
 const SCROLLS_WIDE = new Set(['cohort']);
-/** The pinned left strip of a scroll box (PinnedGutter), fetched when a chart first scrolls. */
-const PinnedGutter = lazy(() => import('./PinnedGutter'));
-const CohortWindow = lazy(() => import('./CohortWindow'));
+/** The pinned left strip of a scroll box (PinnedGutter), fetched when a chart first scrolls. A missing chunk must not take down the page: the chart draws without it. */
+const PinnedGutter = lazy(() => import('./PinnedGutter').catch(() => ({ default: () => null })));
+const CohortWindow = lazy(() => import('./CohortWindow').catch(() => ({ default: ({ plain }: { plain: ReactElement }) => plain })));
 
 /** The input of a second layout (all periods, a scroll box, print) while it has nothing to lay out (`idle`). */
 const IDLE_REQUEST = { type: 'column', data: undefined } as unknown as ChartRequest;
@@ -436,10 +436,11 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       const render = (view: RenderGeometry, responsive = !fixedSize && (!scrolls || fitted)) => surface
         ? <DrawnSurface geometry={view} request={drawnRequest(request, view) === request ? request : asBar!} prepared={attached} hover={hover} table={table} responsive={responsive} background={background} styleNonce={styleNonce} extraCss={footer ? FOOTER_PRINT_CSS : ''} onSeriesClick={onSeriesClick} onRecordClick={onRecordClick} onHoverChange={onHoverChange} renderHoverContent={renderHoverContent} onStackFocus={setStackFocus} />
         : <DrawnScene geometry={view} theme={theme} responsive={responsive} background={background} onSeriesClick={onSeriesClick} />;
+      const plain = render(view);
       return cohortWindow && isFullGeometry(view)
-        ? <Suspense fallback={render(view)}><CohortWindow key={cohortWindow} initial={cohortWindow} geometry={view} request={request} draw={body => render(body, false)}
-            scroller={setScroller} background={background} /></Suspense>
-        : render(view);
+        ? <Suspense fallback={plain}><CohortWindow key={cohortWindow} initial={cohortWindow} geometry={view} request={request} draw={body => render(body, false)}
+            scroller={setScroller} background={background} plain={plain} /></Suspense>
+        : plain;
     };
     const drawn = geometry;
     const chart = (
