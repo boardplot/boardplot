@@ -64,6 +64,15 @@ describe('locale numbers and dates', () => {
     expect(formatDate(date, 'dd.MM.yyyy')).toBe('15.05.2026');
     expect(formatDate(date, 'dd.MM.yyyy', 'de-DE')).toBe('15.05.2026');
   });
+
+  // A weekly table printed W01 2025 between W52 2025 and W02 2026 for the week that starts on 29 December 2025.
+  it('writes the year of the ISO week beside a week number, and the calendar year beside a day or month', () => {
+    const start = new Date(Date.UTC(2025, 11, 29));
+    expect(formatDate(start, "'W'ww yyyy")).toBe('W01 2026');
+    expect(formatDate(start, "ddd 'Mon' w/yy")).toBe('Mon Mon 1/26');
+    expect(formatDate(new Date(Date.UTC(2027, 0, 1)), "'W'ww yyyy")).toBe('W53 2026');
+    expect(formatDate(start, "d MMM yyyy, 'W'ww")).toBe('29 Dec 2025, W01');
+  });
 });
 
 describe('built-in wording block', () => {
