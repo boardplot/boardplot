@@ -898,10 +898,10 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       const labelText = val + (p.panel.type === 'column' && p.states[ci] === 'partial' && partialNoteIds.has(data.categories[ci]!.id) ? marker(stateNotes.partial) : '');
       if(p.panel.type==='column') {
         const width=barWidth;
-        let sum=0;
+        let sum=0,joints='';
         const values='sum'in p.panel.measure?p.parts.map(part=>part[ci]!):[v];
         values.forEach((part,si)=>{
-          const h=part!/domainMax*plot.h;sum+=part!;
+          const h=part!/domainMax*plot.h;if(sum>0&&h>0)joints+=`M${n(x-width/2)} ${n(py(sum))}H${n(x+width/2)}`;sum+=part!;
           const paints = values.length > 1 && 'sum' in p.panel.measure && !look ? measurePaints.get(p.panel.measure.sum[si]!)! : undefined;
           // A provisional bar keeps its measure's paint as a hatch; the dashed outline marks it too.
           // A stacked one keeps its segments a grey step apart in a grey theme (hatchStripeColor).
@@ -929,6 +929,8 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
             centerText(`${p.panel.id}:share:${category.id}:${si}`, share.text, keyFont, x, sy, partOwner, ink, 'label', 'point', share.claimId);
           }
         });
+        // Pale parts deepen to one stripe colour on the page, so a line marks where each hatched part ends.
+        if(provisional&&joints)emit({t:'path',id:`${p.panel.id}:joints:${category.id}`,d:joints,stroke:muted,width:strokeToken(theme, 'mark'),owner:cellOwner,part:'provisionalOutline'},ci);
         if(provisional)emit({t:'path',id:`${p.panel.id}:outline:${category.id}`,d:`M${n(x-width/2)} ${n(baseline)}V${n(top)}H${n(x+width/2)}V${n(baseline)}`,stroke:muted,width:strokeToken(theme, 'mark'),dash:dashToken(theme, 'reference'),owner:cellOwner,part:'provisionalOutline'},ci);
       } else if (look && !provisional) {
         // The focus look draws no point per category: an open ring on the base window, a dot with a halo on the focus.
