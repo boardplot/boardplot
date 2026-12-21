@@ -11,8 +11,7 @@
  * labels always win, and nothing changes unless every category has a date.
  */
 import { DATE_TICK_STRIDES, planDateTicks, type DateTickInterval } from './dateTicks';
-import { dateNames } from './dateNames';
-import { wordLanguage } from './numberMarks';
+import { dateNames, dayStyle } from './dateNames';
 import { calendarPoint, dayUnit, monthIndex, type CalendarUnit } from './calendarPoint';
 import { isoWeek } from './isoDate';
 import type { Category } from './types/data';
@@ -65,9 +64,7 @@ function deriveCalendar(categories: readonly Raw[], language?: string, yearRow =
   if (kinds.size !== 1) return undefined;
   const kind = [...kinds][0]!;
   const unit: CalendarUnit = kind === 'day' ? dayUnit(points.map((point) => point!.date)) : kind;
-  const tag = (wordLanguage(language) ?? 'en').toLowerCase().replace(/_/g, '-');
-  const de = tag === 'de' || tag.startsWith('de-');
-  const us = tag === 'en-us';
+  const style = dayStyle(language);
   const { monthsShort: months, daysShort } = dateNames(language);
   const inRow = yearRow && (unit === 'day' || unit === 'month' || unit === 'quarter');
   let previous: number | undefined;
@@ -96,10 +93,10 @@ function deriveCalendar(categories: readonly Raw[], language?: string, yearRow =
     const base = unit === 'year' ? String(year)
       : unit === 'quarter' ? `Q${Math.floor(date.getUTCMonth() / 3) + 1}`
         : unit === 'month' ? month
-          : unit === 'week' ? (de ? `KW ${week}` : `W${week}`)
-            : de ? `${day}. ${month}` : us ? `${month} ${day}` : `${day} ${month}`;
+          : unit === 'week' ? (style === 'de' ? `KW ${week}` : `W${week}`)
+            : style === 'de' ? `${day}. ${month}` : style === 'us' ? `${month} ${day}` : `${day} ${month}`;
     if (inRow && unit === 'day') calendar.weekday = `${daysShort[date.getUTCDay()]!} ${base}`;
-    const named = `${base}${us && unit === 'day' ? ',' : ''} ${year}`;
+    const named = `${base}${style === 'us' && unit === 'day' ? ',' : ''} ${year}`;
     names[i] = unit === 'year' ? base : named;
     category.label = yearShown ? named : base;
     if (years) calendar.named = named;

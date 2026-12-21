@@ -11,6 +11,7 @@
  */
 
 import { formatDate } from './dateFormat';
+import { dayText } from './dateNames';
 import { localeStrings } from './strings';
 import { parseISODate } from './isoDate';
 import { NormalizeError } from './normalize/shared';
@@ -238,7 +239,7 @@ function bucketLabel(start: number, grain: ZoomGrain, language?: string): string
     case 'year': return formatDate(date, 'yyyy', language);
     case 'quarter': return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}`;
     case 'month': return formatDate(date, 'MMM yy', language);
-    default: return formatDate(date, 'd MMM', language);
+    default: return dayText(date, language, false);
   }
 }
 
@@ -284,9 +285,9 @@ function coverText(from: number, to: number, start: number, end: number, grain: 
   const unit = daily ? GRAIN_MS.day : GRAIN_MS[grain.unit] >= GRAIN_MS.day || (to - from) % 3_600_000 === 0 ? 3_600_000 : 60_000;
   const name = (instant: number) => {
     const wall = wallDate(instant, zone);
-    if (daily) return formatDate(wall, 'd MMM yyyy', language);
+    if (daily) return dayText(wall, language);
     const clock = `${String(wall.getUTCHours()).padStart(2, '0')}:${String(wall.getUTCMinutes()).padStart(2, '0')}`;
-    return GRAIN_MS[grain.unit] >= GRAIN_MS.day ? `${formatDate(wall, 'd MMM', language)} ${clock}` : clock;
+    return GRAIN_MS[grain.unit] >= GRAIN_MS.day ? `${dayText(wall, language, false)} ${clock}` : clock;
   };
   // A part of an hour counts in tenths ("12.5 of 24 hours"), so the count is never rounded up.
   const count = new Intl.NumberFormat(language ?? 'en', { maximumFractionDigits: 1 }).format(Math.floor(((to - from) / unit) * 10) / 10);

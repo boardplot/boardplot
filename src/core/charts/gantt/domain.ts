@@ -6,6 +6,7 @@
 
 import { chartTheme } from '../chartEnv';
 import { parseISODate } from '../../dateFormat';
+import { dayText } from '../../dateNames';
 import { NormalizeError, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { compareText, defaultMeasurer } from '../../text';
 import { resolveSemanticPaletteTheme, resolveSurface, emphasisWeight } from '../../theme';
@@ -343,7 +344,7 @@ export const ganttItemPrintsName = (item: NormItem, env: GanttEnv): boolean =>
 export function ganttItemLabel(item: NormItem, env: GanttEnv): { text: string; missing: string[] } {
   const parts = itemLabelParts(item, env);
   const selected = Array.isArray(env.options.labels === false ? undefined : env.options.labels?.item);
-  const date = (day: number) => env.formatDate(day, 'd MMM');
+  const date = (day: number) => dayText(dateFromDay(day), env.options.locale?.language, false);
   const missing: string[] = [];
   const texts = parts.map(part => {
     const text = part === 'category' ? item.label

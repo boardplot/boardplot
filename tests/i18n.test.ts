@@ -65,6 +65,19 @@ describe('locale numbers and dates', () => {
     expect(formatDate(date, 'dd.MM.yyyy', 'de-DE')).toBe('15.05.2026');
   });
 
+  // A German Gantt chart printed 'Heute, 7 Dez. 2026' and an event '22 Juni' beside the axis date '22. Juni'.
+  it.each([['de-DE', '7. Dez.', '7. Dez. 2026'], ['en-US', 'Dec 7', 'Dec 7, 2026'], ['en-GB', '7 Dec', '7 Dec 2026']])('writes the dates of %s in the order of its axis', (language, short, full) => {
+    const locale = { language };
+    const gantt = texts(layout('gantt', { data: { rows: [{ id: 'a', label: 'Plan', items: [
+      { id: 'build', kind: 'bar', label: 'Build', start: '2026-11-02', end: '2027-02-26' }, { id: 'go', kind: 'milestone', label: 'Go', start: '2026-12-07' }] }] } }, { locale, today: '2026-12-07' }));
+    expect(gantt).toContain(`Go · ${short}`);
+    expect(gantt).toContain(full);
+    const days = Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
+    const line = { categories: days.map((id) => ({ id, date: id })), series: [{ id: 'v', label: 'Visits', values: days.map((_, i) => 10 + i) }] };
+    const names = layout('line', { data: line }, { locale, annotations: [{ kind: 'event', id: 'e', date: '2026-12-07', label: 'Launch' }] });
+    expect(names.scene.flatMap((node) => node.t === 'text' && /event/.test(node.id) ? node.lines : []).join(' ')).toContain(short);
+  });
+
   // A weekly table printed W01 2025 between W52 2025 and W02 2026 for the week that starts on 29 December 2025.
   it('writes the year of the ISO week beside a week number, and the calendar year beside a day or month', () => {
     const start = new Date(Date.UTC(2025, 11, 29));

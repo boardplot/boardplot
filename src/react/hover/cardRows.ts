@@ -7,8 +7,7 @@
  */
 
 import { chartString } from '../../core/strings/hover';
-import { dateNames } from '../../core/dateNames';
-import { wordLanguage } from '../../core/numberMarks';
+import { dateNames, dayText } from '../../core/dateNames';
 import { calendarPoint, dayUnit } from '../../core/calendarPoint';
 import { runningPeriodIds, saysToDate } from '../../core/partialPeriod';
 import { scenarioFillPattern } from '../../core/scenarioPairs';
@@ -67,10 +66,7 @@ function periodName(all: readonly SourceCategory[], at: number, locale: string |
   const { date } = point;
   const year = date.getUTCFullYear();
   const names = dateNames(locale);
-  const tag = (wordLanguage(locale) ?? 'en').toLowerCase().replace(/_/g, '-');
-  const day = tag === 'de' || tag.startsWith('de-') ? `${date.getUTCDate()}. ${names.monthsShort[date.getUTCMonth()]} ${year}`
-    : tag === 'en-us' ? `${names.monthsShort[date.getUTCMonth()]} ${date.getUTCDate()}, ${year}`
-      : `${date.getUTCDate()} ${names.monthsShort[date.getUTCMonth()]} ${year}`;
+  const day = dayText(date, locale);
   if (unit === 'year') return String(year);
   if (unit === 'quarter') return `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${year}`;
   if (unit === 'month') return `${names.months[date.getUTCMonth()]} ${year}`;

@@ -14,6 +14,7 @@ import type { FontSpec } from '../../text';
 import { strokeToken, markRolePaint, markRoleToken, paintColor } from '../../theme';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, PlacedAnnotation, SceneNode } from '../../types/scene';
+import { dayText } from '../../dateNames';
 import { dateFromDay, dayNum, floorTo, nextOf, type Unit } from './calendar';
 import { fmtPathNumber as f2 } from '../../curve';
 import { GANTT_ROW_PITCH } from './domain';
@@ -56,7 +57,7 @@ function itemDates(env: GanttEnv, item: NormItem): { start: string; end: string 
 }
 
 export function fmtDay(env: GanttEnv, day: number): string {
-  return env.formatDate(day, 'd MMM yyyy');
+  return dayText(dateFromDay(day), env.options.locale?.language);
 }
 
 function displayForItem(env: GanttEnv, item: NormItem): string {
