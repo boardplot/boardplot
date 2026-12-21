@@ -114,3 +114,15 @@ describe('a value in the spec does not set the length of a layout loop', () => {
     expect(noArrow.codes).toContain('annotation-empty');
   });
 });
+
+// A value line with axis 'x' drew across the y axis under its own label, and nothing said that the setting had no meaning.
+it('warns about a value-line axis or side it does not know and still draws the line', () => {
+  const scatter = (extra: object) => drawn({ type: 'scatter', data: { points: [{ id: 'a', x: 1, y: 20 }, { id: 'b', x: 4, y: 40 }] }, annotations: [{ kind: 'valueLine', value: 30, ...extra }] });
+  const { svg, warnings } = scatter({ axis: 'x', side: 'top' });
+  expect(svg).toContain('valueLine');
+  const found = (warnings as { code: string; message: string; suggest: string }[]).filter((warning) => warning.code === 'annotation-value-unknown');
+  expect(found.map(({ message, suggest }) => [message.split(' is not')[0], suggest])).toEqual([
+    ["valueLine axis 'x'", expect.stringContaining('quadrants.x')], ["valueLine side 'top'", expect.stringContaining("'left' or 'right'")],
+  ]);
+  expect(scatter({ axis: 'primary', side: 'left' }).codes).not.toContain('annotation-value-unknown');
+});
