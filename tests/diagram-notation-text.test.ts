@@ -75,6 +75,22 @@ describe('architecture columns', () => {
   });
 });
 
+describe('architecture shared runs', () => {
+  // Shop > Order, App > Order, App > Customer and Shop > Order, Shop > Customer, App > Customer drew the same lines, so the reader saw a connection that is not in the data.
+  it('draws two different sets of connections differently', () => {
+    const node = (id: string, groupId: string) => ({ id, kind: 'entity', shape: { kind: 'rectangle' }, label: id, groupId });
+    const ends = (pairs: string[][]) => {
+      const spec = { type: 'diagram', data: {
+        groups: [{ id: 'g0', title: 'Channels' }, { id: 'g1', title: 'Services' }], nodes: [node('Shop', 'g0'), node('App', 'g0'), node('Order', 'g1'), node('Customer', 'g1')],
+        edges: pairs.map(([source, target]) => ({ id: `${source}-${target}`, source: { nodeId: source }, target: { nodeId: target } })),
+      }, options: { variant: 'architecture', title: 'Connections', size: { width: 600 } } };
+      const edges = (layoutResolvedRequest(resolveChartRequest(spec as never)) as any).marks.edges;
+      return [...new Set(edges.flatMap(({ route: { points } }: any) => [points[0], points.at(-1)]).map(({ x, y }: any) => `${x}:${y}`))].sort();
+    };
+    expect(ends([['Shop', 'Order'], ['App', 'Order'], ['App', 'Customer']])).not.toEqual(ends([['Shop', 'Order'], ['Shop', 'Customer'], ['App', 'Customer']]));
+  });
+});
+
 describe('architecture refusals', () => {
   const node = (id: string, label: string, groupId: string, secondaryLabel?: string) => ({ id, kind: 'step', shape: { kind: 'rectangle' }, label, groupId, ...(secondaryLabel ? { secondaryLabel } : {}) });
   const edge = (source: string, target: string, label?: string, flow?: string) => ({ id: `${source}-${target}`, source: { nodeId: source }, target: { nodeId: target }, ...(label ? { label } : {}), ...(flow ? { flow } : {}) });
