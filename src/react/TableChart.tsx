@@ -783,13 +783,14 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    *
    * The reset key is the table's STRUCTURAL identity, not its values: replacing
    * the document resets, while new numbers in the same shape keep the reader's
-   * expansions where they put them. Reset happens during render, which is React's
+   * expansions where they put them, also when they rank the rows anew: the rows
+   * count without their order. Reset happens during render, which is React's
    * documented way to adjust state on a prop change — an effect would paint one
    * frame of the wrong table first.
    */
   const structureKey = useMemo(
     () => resolved === undefined ? '' :
-      encodeStructuralIds(resolved.table.rows.map((row) => row.id)) +
+      encodeStructuralIds(resolved.table.rows.map((row) => row.id).sort()) +
       encodeStructuralIds(resolved.table.columns.map((column) => column.id)) +
       encodeStructuralIds(resolved.table.columnToggles.map((toggle) => toggle.id)),
     [resolved?.table],

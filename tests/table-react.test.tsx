@@ -521,6 +521,23 @@ describe('TableChart uncontrolled state', () => {
     expect(renders).toBeLessThan(5);
   });
 
+  // New numbers that change the ranking of a sorted table opened every row the reader had folded.
+  it('keeps the folded rows when new values change the ranking', () => {
+    const data = (north: number): TableData => ({
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Region' }, { id: 'value', kind: 'value', label: 'Orders' }],
+      rows: [
+        { id: 'n', label: 'North', cells: { value: north }, children: [{ id: 'o', label: 'Oslo', cells: { value: 10 } }] },
+        { id: 's', label: 'South', cells: { value: 80 }, children: [{ id: 'r', label: 'Rome', cells: { value: 50 } }] },
+      ],
+    });
+    const draw = (north: number) => act(() => root.render(<TableChart data={data(north)} sort="desc" expansion={{ depth: 'all' }} />));
+    draw(30);
+    click(container.querySelector('[data-row-id="s"] .bp-tree-toggle')!);
+    draw(99);
+    expect(Array.from(container.querySelectorAll('[data-row-id]')).map((row) => row.getAttribute('data-row-id'))).toEqual(['n', 'o', 's', 'r']);
+    expect(container.querySelector('[data-bp-children="s"]')?.hasAttribute('data-bp-collapsed')).toBe(true);
+  });
+
   // Opening a large table must not build hover facts before a pointer reaches a cell, including after data updates.
   it('builds hover facts on first use and refreshes them when data changes', async () => {
     const { loadHoverEngine } = await import('../src/react/useHover');
