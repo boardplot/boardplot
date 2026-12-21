@@ -755,6 +755,14 @@ describe('heatmap cell states', () => {
     expect([body.reading.values.byState, keys]).toEqual([{ value: 1, missing: 1, suppressed: 1, nm: 1 }, ['scale:none', 'scale:nm', 'scale:suppressed']]);
   });
 
+  // A Harvey matrix drew a missing rating as an empty box that nothing explained.
+  it('stripes, dashes and names a missing Harvey rating', () => {
+    const geometry = lay('heatmap', { categories: ['a', 'b', 'c'], series: [{ id: 'r', label: 'R', values: [1, null, null], states: [null, null, 'na'] }] }, { variant: 'harvey' });
+    expect(geometry.legend?.items.map((item) => item.id)).toEqual(['scale:none', 'scale:na']);
+    expect(geometry.scene.filter((node) => node.part === 'cell' && node.t === 'rect' && node.pattern)).toHaveLength(2);
+    expect(texts(geometry).filter((text) => text === '–')).toHaveLength(2);
+  });
+
   // A template's old per-cell states stayed on refilled rows, so a cell given a number was refused and a plain empty cell stayed suppressed.
   it('lets the refilled rows decide every cell state, not the template', () => {
     const template = { type: 'heatmap', options: { title: 't' }, data: { categories: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], series: [{ id: 'm1', label: 'M1', values: [1, null], states: [null, 'suppressed'] }] } };

@@ -561,7 +561,7 @@ export function layoutHeatmap(
   // never passes for the palest value, and the key names it. A host's own key
   // (the cohort triangle's unobserved cells) keeps its plain blanks.
   // `missing: 'blank'` draws no fill and no stripe; the key or note still names it.
-  const missingCells = glyph !== 'harvey' && options.heatKey === undefined && rows.some((r) => r.cells.some((c) => c.v === null));
+  const missingCells = options.heatKey === undefined && rows.some((r) => r.cells.some((c) => c.v === null));
   const missingLook = options.missing ?? 'hatch';
   const hatchMissing = missingCells && missingLook !== 'blank';
   // A null cell with a state is named by it; one without stays plain no data.
@@ -576,10 +576,10 @@ export function layoutHeatmap(
   // draws its own key for the same scale would otherwise show two.
   const anyLowBase = rows.some((r) => r.cells.some((c) => c.v !== null && lowBase(c)));
   const lowBaseKey = lowBaseKeyLabel(options.minBase ?? 0, options.locale?.language);
-  const scaleItems = glyph !== 'harvey' && !bubble && allValues.length > 0 && panelTypeClass(options) === undefined
-    ? options.heatKey?.items.map((item) => ({ ...item, label: typeof item.label === 'number' ? displayFor(item.label, pctMatrix, null) : item.label })) ?? [...(continuousKey ? [] : colourScaleKey()), ...(missingCells
+  const scaleItems = !bubble && allValues.length > 0 && (glyph === 'harvey' || panelTypeClass(options) === undefined)
+    ? options.heatKey?.items.map((item) => ({ ...item, label: typeof item.label === 'number' ? displayFor(item.label, pctMatrix, null) : item.label })) ?? [...(glyph === 'harvey' ? harveyKey() : continuousKey ? [] : colourScaleKey()), ...(missingCells && panelTypeClass(options) === undefined
       ? [...(plainNoData ? [noDataKey('scale:none', chartString(options, 'noData'))] : []), ...statesPresent.map((state) => noDataKey(`scale:${state}`, stateNames[state], NAMED_STATE_PATTERN[state]))]
-      : []), ...(anyLowBase ? [{ id: 'scale:lowBase', label: lowBaseKey, paint: { token: 'neutralMark' } as Paint, pattern: 'hatch45' as const, hatchGround: { token: 'background' } as Paint }] : [])]
+      : []), ...(glyph !== 'harvey' && anyLowBase ? [{ id: 'scale:lowBase', label: lowBaseKey, paint: { token: 'neutralMark' } as Paint, pattern: 'hatch45' as const, hatchGround: { token: 'background' } as Paint }] : [])]
     : undefined;
   // The bubble keys (size and colour) stand in their own strip above the matrix.
   const bubbleKeys = bubble && allValues.length > 0 && panelTypeClass(options) === undefined && options.legend !== 'none';
@@ -594,19 +594,6 @@ export function layoutHeatmap(
     legend = {
       options: legendRequired(options.legend, warnings, options.heatKey?.chartType ?? 'heatmap', theme, 'the shading says how large each value is'),
       items: scaleKey,
-    };
-  } else if (glyph === 'harvey' && allValues.length > 0) {
-    const legendOptions = normalizeLegendOption(options.legend);
-    const step = (vMax - vMin) / 5;
-    if (legendOptions) legend = {
-      options: legendOptions,
-      items: [0, 1, 2, 3, 4].map((level) => ({
-        id: `level:${level}`,
-        label: isRatingScale ? String(level) : numberRange(fmt(vMin + level * step), fmt(level === 4 ? vMax : vMin + (level + 1) * step)),
-        paint: semanticPalettePaint(theme, options.palette, 'sequential'),
-        key: 'harvey' as const,
-        level,
-      })),
     };
   }
   const frameResult = solveFrame(
@@ -1136,8 +1123,9 @@ export function layoutHeatmap(
     const stopAtMiss = knownMeasure && font.size > valueFloor;
     const fitted = [];
     for (const r of rows) {
-      const values = cellLabelsOn && !bubble
-        ? measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), font, measure, colWidth, cellH, 4, stopAtMiss) : [];
+      // A Harvey ball replaces the number; its missing cell keeps the dash of the value matrix.
+      const values = labelOn('point') && !bubble
+        ? measureRowLabels(r.cells, (v, pct, meta) => glyph === 'harvey' ? null : textFor(v, pct, meta, r), font, measure, colWidth, cellH, 4, stopAtMiss) : [];
       fitted.push(values);
       if (stopAtMiss && values.at(-1)?.fits === false) break;
     }
@@ -1297,7 +1285,7 @@ export function layoutHeatmap(
         const valueAlign = turned ? undefined : overrides[c.id]?.align;
         const shows = cell.v === null ? undefined : cellShows(text, cell.v, cell.pct, cell.meta, r);
         labelRequests.push({
-          id: `point:${r.id}:${c.id}`,
+          id: `point:${cellKey(r, c)}`,
           kind: 'point',
           typeRole: 'label',
           owner,
@@ -1327,7 +1315,7 @@ export function layoutHeatmap(
         });
       } else {
         // A value without room, or turned off, prints nowhere: a host states its claim as unprinted.
-        withheld.push({ id: `point:${r.id}:${c.id}`, kind: 'point', owner });
+        withheld.push({ id: `point:${cellKey(r, c)}`, kind: 'point', owner });
         wouldShow();
         if (cellLabelsOn && cell.v !== null) {
           omittedValues++;
@@ -1833,6 +1821,13 @@ export function layoutHeatmap(
     const base = Math.pow(10, Math.floor(Math.log10(raw)));
     const m = raw / base;
     return (m <= 1 + 1e-9 ? 1 : m <= 2 + 1e-9 ? 2 : m <= 2.5 + 1e-9 ? 2.5 : m <= 5 + 1e-9 ? 5 : 10) * base;
+  }
+
+  /** The five rating levels, only where the spec places a key. */
+  function harveyKey(): LegendItemInput[] {
+    return normalizeLegendOption(options.legend) ? [0, 1, 2, 3, 4].map((level) => ({
+      id: `level:${level}`, label: String(level), paint: semanticPalettePaint(theme, options.palette, 'sequential'), key: 'harvey' as const, level,
+    })) : [];
   }
 
   function colourScaleKey(): LegendItemInput[] {
