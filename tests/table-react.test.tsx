@@ -8,7 +8,7 @@
  */
 
 import { getFixtures } from '../src/fixtures';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +55,7 @@ import {
 } from '../src/core/charts/table/view';
 import type { Fixture } from '../src/core/registry';
 import type { TableData, TableOptions } from '../src/core/types/table';
-import { DimSwitchChart, TableChart } from '../src/react';
+import { DimSwitchChart, TableChart, type TableScrollState } from '../src/react';
 import { TableChart as TableChartEntry } from '../src/react/charts/table';
 
 const actGlobal = globalThis as typeof globalThis & {
@@ -502,6 +502,23 @@ describe('TableChart uncontrolled state', () => {
     act(() => root.render(<TableChart data={data} size={{ width: 400 }} />));
     expect(container.querySelector('[data-bp-lite] [aria-colindex="46"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-col-id="total"][data-bp-pin-end]')).toHaveLength(2);
+  });
+
+  // An inline sort or collapsed made new rows on every render, so a host that stores the scroll state rendered without end.
+  it('settles when the host stores the scroll state and writes sort and collapsed inline', () => {
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Region' }, { id: 'value', kind: 'value', label: 'Orders' }],
+      rows: [{ id: 'n', label: 'North', cells: { value: 30 }, children: [{ id: 'o', label: 'Oslo', cells: { value: 30 } }] }, { id: 's', label: 'South', cells: { value: 80 } }],
+    };
+    let renders = 0;
+    function Host() {
+      renders++;
+      const [, setScroll] = useState<TableScrollState>();
+      return <TableChart data={data} size={{ width: 400 }} sort={{ column: 'value', direction: 'desc' }} collapsed={['n']}
+        onScrollChange={(next) => { if (renders < 20) setScroll(next); }} />;
+    }
+    act(() => root.render(<Host />));
+    expect(renders).toBeLessThan(5);
   });
 
   // Opening a large table must not build hover facts before a pointer reaches a cell, including after data updates.

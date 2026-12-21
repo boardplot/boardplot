@@ -829,7 +829,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       ),
     [currentColumnVisibility, resolved?.table.columnToggles],
   );
-  const sort = isSortControlled ? (isColumnSort(controlledSort) ? controlledSort : null) : uncontrolledSort;
+  // By content, as `collapsed` below: an inline `sort={{ … }}` made new rows on every host render, and a host that stores
+  // `onScrollChange` in state then rendered without end.
+  const sort = useStableValue(isSortControlled ? (isColumnSort(controlledSort) ? controlledSort : null) : uncontrolledSort);
   const sortedTable = useMemo(() => {
     if (resolved === undefined) return undefined;
     const sorted = sortRows(resolved.table, sort, request?.locale?.language);
@@ -866,7 +868,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    * and nothing offers a pointer. The rows still fold where the host says.
    */
   const readOnlyTree = (isCollapsedControlled && onCollapsedChange === undefined) || !interactions;
-  const collapsed = isCollapsedControlled ? controlledCollapsed : uncontrolledCollapsed;
+  const collapsed = useStableValue(isCollapsedControlled ? controlledCollapsed : uncontrolledCollapsed);
   // A foldable: false parent stays open whatever the host's state names.
   const collapsedSet = useMemo(() => {
     const fixed = new Set((table?.rows ?? []).filter((row) => row.foldable === false).map((row) => row.id));
