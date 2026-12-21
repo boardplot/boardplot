@@ -484,6 +484,8 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
   const spans = r.items.filter((it) => it.kind === 'bar' || it.kind === 'chevron');
   const touching = new Set(spans.filter((a) => spans.some((b) => b !== a && b.startDay <= a.endDay && a.startDay <= b.endDay)).map((a) => a.id));
   const items: ItemPlace[] = [];
+  // Diamonds paint after the bars and arrows of their row, whatever order the items are listed in.
+  const diamonds: SceneNode[] = [];
   for (const it of r.items) {
     // A shared milestone keeps the identity of the row that authored it.
     const owner: OwnerRef = { categoryId: it.rowId, segmentId: it.id };
@@ -522,7 +524,7 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
       place.cx = x(it.startDay + 0.5);
       place.rr = diamondRadius(rowH);
       place.rect = { x: place.cx - place.rr, y: cy - place.rr, w: 2 * place.rr, h: 2 * place.rr };
-      nodes.push(milestoneMark(ctx, r, place, cy, nodeId));
+      diamonds.push(milestoneMark(ctx, r, place, cy, nodeId));
     } else {
       // bracket: open square bracket spanning start→end at the row top, in ink
       const armH = (place.armH = Math.max(3, Math.min(6, rowH * 0.22)));
@@ -534,6 +536,7 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
     claims.claim(place.rect, 'mark', owner);
     itemNodes.push({ ...itemDates(env, it), id: it.id, kind: it.kind, nodeId, rect: place.rect });
   }
+  nodes.push(...diamonds);
   marks.rows.push({ id: r.id, y: ctx.band.rowY[i]!, h: ctx.band.stacked ? ctx.band.rowY[i + 1]! - ctx.band.rowY[i]! : ctx.band.rowHs[i]!, itemNodes, cadenceNodes });
   return { row: r, index: i, cy, items };
 }
