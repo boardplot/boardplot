@@ -87,11 +87,11 @@ import {
   type TableFonts,
 } from '../core/charts/table/tracks';
 import { DEFAULT_EMPTY_MESSAGE } from '../core/emptyData';
-import { emitSparkline, sparklineDomains, sparklineSourceValues } from '../core/charts/table/encodings/sparkline';
+import { emitSparkline, sparklineDomains, sparklineLastText, sparklineSourceValues } from '../core/charts/table/encodings/sparkline';
 import { arrowGlyph, arrowKey, arrowScale, printedNumber, type ArrowKeyEntry } from '../core/charts/table/encodings/arrow';
 import { badSide, heatKey, heatPaint, heatRanges, type HeatKeyEntry, type HeatRange } from '../core/charts/table/encodings/heat';
 import { heatEncodingRefusals } from '../core/charts/table/encodings/heatOptions';
-import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparkline/layout';
+import type { SparklineDomain } from '../core/charts/sparkline/layout';
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
 import { distinctCut } from '../core/label/fitText';
@@ -1696,8 +1696,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // domain per column over the drawn rows, and the box is the column's own
   // track, so the two surfaces put the same point in the same place.
   const sparkDomains = useMemo(
-    () => (table ? sparklineDomains(columns, rows) : new Map<Id, SparklineDomain>()),
-    [table, columns, rows],
+    () => (table && theme ? sparklineDomains(columns, rows, theme, request?.fontMetrics ?? defaultMeasurer) : new Map<Id, SparklineDomain>()),
+    [table, columns, rows, theme, request?.fontMetrics],
   );
   // The heat lane per column, so the React cell tints exactly as the SVG
   // rect does: same emission, same ink switch.
@@ -3454,8 +3454,6 @@ function SparklineCell({ cell, column, row, spark }: {
     return <span className="bp-muted">—</span>;
   }
   const values = sparklineSourceValues(row, encoding.sourceColumns);
-  const last = lastObservedIndex(values);
-  const lastSource = last === undefined ? undefined : encoding.sourceColumns[last];
   const box = { x: 0, y: 0, w: width, h: SPARK_CELL_HEIGHT };
   const nodes = emitSparkline(
     {
@@ -3470,7 +3468,7 @@ function SparklineCell({ cell, column, row, spark }: {
     {
       kind: encoding.kind ?? 'line',
       domain: spark.domain ?? { min: 0, max: 0 },
-      lastText: lastSource === undefined ? undefined : row.cells[lastSource]?.displayed,
+      lastText: sparklineLastText(row, encoding.sourceColumns),
     },
   );
   return (

@@ -1,7 +1,9 @@
-import type { FontSpec } from '../../../text';
+import type { FontSpec, TextMeasurer } from '../../../text';
+import type { Theme } from '../../../types/theme';
 import type { SceneNode } from '../../../types/scene';
 import type { EncodingContext, ResolvedColumn, ResolvedRow } from '../../../types/table';
 import type { Id } from '../../../types/cell';
+import { maxOf } from '../../../arrays';
 import { formatExactNumber } from '../../../format';
 import {
   emitSparklineMarks,
@@ -20,6 +22,14 @@ export function sparklineSourceValues(row: ResolvedRow, sourceColumns: readonly 
   });
 }
 
+const labelFont = (theme: Theme): FontSpec => ({ family: theme.type.family, ...theme.type.label });
+
+/** The end label of a row's sparkline: the printed text of its last observed source cell. */
+export function sparklineLastText(row: ResolvedRow, sourceColumns: readonly Id[]): string | undefined {
+  const last = lastObservedIndex(sparklineSourceValues(row, sourceColumns));
+  return last === undefined ? undefined : row.cells[sourceColumns[last]!]?.displayed;
+}
+
 export function tableSparklineDomain(
   rows: readonly ResolvedRow[],
   sourceColumns: readonly Id[],
@@ -32,18 +42,22 @@ export function tableSparklineDomain(
 }
 
 /**
- * The domain each sparkline column shares across the rows a surface draws,
+ * The domain and the end-label room each sparkline column shares across the rows a surface draws,
  * so one row's line is comparable with the next. Both renderers ask for it
  * here: the React cell draws the same shape the SVG does.
  */
 export function sparklineDomains(
   columns: readonly ResolvedColumn[],
   rows: readonly ResolvedRow[],
+  theme: Theme,
+  measure: TextMeasurer,
 ): Map<Id, SparklineDomain> {
   const domains = new Map<Id, SparklineDomain>();
   for (const column of columns) {
     if (column.kind !== 'encoding' || column.encoding?.type !== 'sparkline') continue;
-    domains.set(column.id, tableSparklineDomain(rows, column.encoding.sourceColumns, column.encoding.kind ?? 'line'));
+    const { sourceColumns, kind } = column.encoding;
+    const labels = rows.flatMap((row) => row.role === 'section' || row.inline === true ? [] : sparklineLastText(row, sourceColumns) ?? []);
+    domains.set(column.id, { ...tableSparklineDomain(rows, sourceColumns, kind ?? 'line'), labelW: Math.max(0, maxOf(labels.map((text) => measure(text, labelFont(theme)).width))) });
   }
   return domains;
 }
@@ -61,7 +75,7 @@ export function emitSparkline(
 ): SceneNode[] {
   const present = values.some((value) => value !== null);
   if (!present) {
-    const font = { family: context.theme.type.family, ...context.theme.type.label };
+    const font = labelFont(context.theme);
     // The same mark as the row's empty cells: the theme's missing glyph.
     const mark = context.theme.table?.glyphs?.missing ?? '—';
     return [
@@ -81,7 +95,7 @@ export function emitSparkline(
   }
 
   const kind = metrics.kind ?? 'line';
-  const font: FontSpec = { family: context.theme.type.family, ...context.theme.type.label };
+  const font = labelFont(context.theme);
   const lastIndex = lastObservedIndex(values);
   const lastText =
     metrics.lastText ??

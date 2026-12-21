@@ -36,6 +36,8 @@ export type TableSparklineShape = 'line' | 'column';
 export interface SparklineDomain {
   min: number;
   max: number;
+  /** The widest end label of the rows that share the domain: each row keeps its room, so one period stands at one x. */
+  labelW?: number;
 }
 
 export interface SparklineStyle {
@@ -169,7 +171,7 @@ export function plotSparkline(input: {
     const cut = cutWithTitle(input.lastText, input.font, maxLabel, measure);
     const text = cut.text;
     const size = measure(text, input.font);
-    labelReserve = size.width + LABEL_GAP;
+    labelReserve = Math.max(size.width, Math.min(maxLabel, domain.labelW ?? 0)) + LABEL_GAP;
     label = {
       x: box.x + box.w - style.padding,
       y: box.y + (box.h - size.height) / 2,

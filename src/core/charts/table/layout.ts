@@ -46,7 +46,7 @@ import type { Theme } from '../../types/theme';
 import type { Id } from '../../types/cell';
 import type { Geometry, SceneNode, LintWarning, Paint, PaintWarningRule } from '../../types/scene';
 import type { ColumnKind, ResolvedCell, ResolvedColumn, ResolvedRow, RowRole, TableData, TableDerived, TableOptions } from '../../types/table';
-import { arrowKey, arrowScale, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
+import { arrowKey, arrowScale, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineLastText, sparklineSourceValues, tableSparklineDomain } from './encodings';
 import { tableCellKey, tableCellNodeId } from './cellKey';
 import { isCohortDensity, levelLadder, lineBoxAt, strongRow, strongRows } from './ladder';
 import { presetLanguage } from './presets';
@@ -60,7 +60,7 @@ import {
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { qualifierFont, tableInk, tableRuleInk } from './statement';
 import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
-import { lastObservedIndex, type SparklineDomain } from '../sparkline/layout';
+import type { SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
@@ -1255,7 +1255,7 @@ function prepareTableCandidate(
       signed,
     });
   }
-  const sparkDomains = sparklineDomains(cols, rows);
+  const sparkDomains = sparklineDomains(cols, rows, theme, measure);
 
   // ---- header nodes ----
   if (hasGroupHeads) {
@@ -2478,8 +2478,6 @@ function encodingSparklineNodes(
 ): SceneNode[] {
   if (row.role === 'section' || col.encoding?.type !== 'sparkline') return [];
   const values = sparklineSourceValues(row, col.encoding.sourceColumns);
-  const last = lastObservedIndex(values);
-  const lastSource = last === undefined ? undefined : col.encoding.sourceColumns[last];
   return emitSparkline(
     {
       cell: row.cells[col.id]!,
@@ -2494,7 +2492,7 @@ function encodingSparklineNodes(
     {
       kind: col.encoding.kind ?? 'line',
       domain: domain ?? tableSparklineDomain([row], col.encoding.sourceColumns, col.encoding.kind ?? 'line'),
-      lastText: lastSource === undefined ? undefined : row.cells[lastSource]?.displayed,
+      lastText: sparklineLastText(row, col.encoding.sourceColumns),
       language,
     },
   );
