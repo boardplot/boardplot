@@ -66,7 +66,7 @@ function barRow(
     const end = grouped ? v : segment.end;
     const xA = x(start);
     const xB = x(end);
-    const rect: Rect = { x: Math.min(xA, xB), y: by, w: Math.max(Math.abs(xB - xA), 0.5), h: bh };
+    const rect: Rect = { x: Math.min(xA, xB), y: by, w: Math.max(Math.abs(xB - xA), grouped || start !== end ? 0.5 : 0), h: bh };
     const nodeId = `mark:${cat.id}:${s.id}`;
     const owner: OwnerRef = { seriesId: s.id, categoryId: cat.id };
     const { paint, pattern, outline } = paints.cell(s, cat, cell.meta, cell.v);

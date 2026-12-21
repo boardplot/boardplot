@@ -75,7 +75,8 @@ export function emitBarMark(ctx: BarMarkContext, nodes: SceneNode[], claims: Occ
       ...(input.displayState ? { state: input.displayState } : {}),
       ...(input.shows ? { shows: input.shows } : {}),
     }));
-    claims?.claim(input.rect, 'mark', claimOwner, input.part);
+    // A zero draws nothing, so it takes no room from a label (a split neutral's share is centred on the same line).
+    if (input.start !== input.end) claims?.claim(input.rect, 'mark', claimOwner, input.part);
     return;
   }
   if (input.pattern !== 'outline') {

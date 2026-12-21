@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { layoutResolvedRequest, renderSvg, resolveChartRequest } from '../src/index';
+import { layoutLikert } from '../src/core/charts/likert/layout';
 import { getFixtures } from '../src/fixtures';
 import { render } from '../src/cli/render';
 import { contrastRatio } from '../src/core/color';
@@ -27,6 +28,13 @@ it('likert steps a share too wide for its segment down to the reader floor inste
   const shares = result.labels.filter((label) => label.kind === 'segment' && label.owner.categoryId === 'tiny');
   expect(shares.filter((label) => label.hidden).map((label) => label.owner.seriesId)).toEqual([]);
   expect(shares.find((label) => label.owner.seriesId === 'likert:d')?.font?.size).toBe(11);
+});
+
+// A zero answer beside the centre line claimed room there, so the widest neutral segment lost its share.
+it('likert prints a split neutral share beside a negative answer of zero', () => {
+  const scale = ['--', '-', '0', '+', '++'].map((label, i) => ({ id: `o${i}`, label, ...(i === 2 ? { role: 'neutral' as const } : {}) }));
+  const result = layoutLikert({ scale, items: [{ id: 'north', values: [0, 33, 39, 15, 33] }, { id: 'south', values: [5, 33, 30, 15, 33] }] }, { values: 'counts', size: { width: 720, height: 300 } });
+  expect(result.labels.filter((label) => label.owner.categoryId === 'north' && label.kind === 'segment' && !label.hidden).map((label) => label.text)).toContain('33%');
 });
 
 // The default ramp failed its own adjacent-colour floor: the neutral beside the mildest agree on a light page, and the two mildest options on a dark page with the neutral excluded.
