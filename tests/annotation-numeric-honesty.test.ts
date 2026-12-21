@@ -1149,6 +1149,24 @@ it('draws an anchor on the one series alike with and without its seriesId (bar, 
   for (const type of ['bar', 'column', 'combo']) expect(draw(type, (id) => id), type).toBe(draw(type, (categoryId) => ({ categoryId, seriesId: 's' })));
 });
 
+const years = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: `y${from + i}`, label: `${from + i}`, date: `${from + i}-12-31` }));
+const annotated = (type: string, width: number, series: object[], annotations: object[], options: object = {}) =>
+  requireGeometry(layoutResolvedRequest(resolveChartRequest({ type, data: { categories: years(2018, 2025), series }, options: { title: 'T', size: { width }, annotations, ...options } } as never) as never));
+const REVENUE = { id: 'r', label: 'Revenue', values: [120, 132, 128, 141, 155, 149, 171, 188] };
+const MARGIN = { id: 'm', label: 'Margin', unit: '%', kind: 'line', axis: 'secondary', values: [12, 14, 11, 15, 16, 14, 18, 19] };
+/** Boxes of an annotation's arrowheads and runs, as the chart claimed them. */
+const arms = (geometry: ReturnType<typeof annotated>, part: 'arrowHead' | 'arm' | 'leg', id?: string) =>
+  geometry.debug!.occupied.filter((claim) => claim.part === part && (id === undefined || claim.owner.annotationId === id)).map((claim) => claim.rect);
+
+// The head of a growth bracket on a column under a line covered the column's value: "188" read as "1", an arrowhead and "8".
+it('ends a growth bracket over the value of a column that stands under a line', () => {
+  const at = (categoryId: string) => ({ categoryId, seriesId: 'r' });
+  const geometry = annotated('combo', 480, [REVENUE, MARGIN], [{ kind: 'cagr', from: at('y2018'), to: at('y2025') }]);
+  const value = geometry.labels.find((label) => label.text === '188')!;
+  expect(arms(geometry, 'arrowHead')).toHaveLength(1);
+  expect(boxGap(arms(geometry, 'arrowHead')[0]!, value.rect)).toBeGreaterThan(2);
+});
+
 // A target line on bar or dot must honour its category span as column does: a band only over the named row and behind the marks, line and gridlines, and the warnings column gives for the same target.
 it('draws a bar or dot target band on its row behind the marks, with the warnings of column', () => {
   const data = { categories: ['north', 'east', 'south'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Sales', values: [120, 99, 90] }] };

@@ -359,10 +359,15 @@ function drawLiftedCagrArm(
     claimSegment(input.occupied, annId, a.x, armY, armEnd, armY, 'arm');
     claimArrowHead(input.occupied, annId, b.x, armY, look, direction === 1 ? 0 : Math.PI);
   } else {
-    // A buried anchor's leg runs down to the segment edge, or to the point.
-    const reach = (anchor: AnchorResolution) => anchor.y - (anchor.lineAnchored ? 6 : 4);
-    const legStartY = buriedA ? reach(a) : fromY - ARM_START_GAP;
-    const tipY = buriedB ? reach(b) : toY - endGap;
+    // A buried anchor's leg runs down to the segment edge, or to the point; a value printed right over it
+    // (a column's, under a line) keeps the gap it has on a column that nothing stands over.
+    const reach = (anchor: AnchorResolution, valueGap: number) => {
+      const value = anchor.lineAnchored ? undefined : input.occupied.hitsWhich({ x: anchor.x - look.half, y: anchor.y - 8, w: look.half * 2, h: 7 }, 0)
+        .find(({ kind, rect }) => kind === 'label' && rect.y + rect.h <= anchor.y);
+      return value ? value.rect.y - valueGap : anchor.y - (anchor.lineAnchored ? 6 : 4);
+    };
+    const legStartY = buriedA ? reach(a, ARM_START_GAP) : fromY - ARM_START_GAP;
+    const tipY = buriedB ? reach(b, endGap) : toY - endGap;
     const legEndY = tipY - look.shaftEnd;
     const up = legRuns(input.occupied, a.x, armY, legStartY, a).reverse()
       .map(([top, bottom]) => `M${a.x} ${bottom}L${a.x} ${top}`).join('');
