@@ -1567,6 +1567,7 @@ function valueLineLabel(
   const rightTicks = input.occupied.snapshot().filter(claim => claim.kind === 'axis' && claim.rect.w > 0 && claim.rect.h > 0 && claim.rect.x >= plotRight - 0.5);
   const rightSeat = Math.max(plotRight, maxOf(rightTicks.map(claim => claim.rect.x + claim.rect.w))) + 4;
   const x = marginInTickColumn || marginTooNarrow ? input.plot.x + 4 : marginX;
+  const marginSeat = (penalty: number): SlotCandidate[] => [{ slot: 'lineEndMargin', rect: { x: marginX, y: y - size.height / 2, w: size.width, h: size.height }, penalty }];
   const candidates =
     axis === 'x'
       ? [
@@ -1605,9 +1606,7 @@ function valueLineLabel(
             : []),
           { slot: 'lineEndShifted', rect: { x, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 1 },
           { slot: 'lineEndLow', rect: { x, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 2 },
-          ...(x !== marginX
-            ? [{ slot: 'lineEndMargin', rect: { x: marginX, y: y - size.height / 2, w: size.width, h: size.height }, penalty: 3 }]
-            : []),
+          ...(x !== marginX && !marginTooNarrow ? marginSeat(3) : []),
           // A left label whose start is taken by the data steps to the line's right end, above or below it.
           { slot: 'insideEnd', rect: { x: input.plot.x + input.plot.w - size.width, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 4 },
           { slot: 'insideEndLow', rect: { x: input.plot.x + input.plot.w - size.width, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 5 },
@@ -1616,6 +1615,8 @@ function valueLineLabel(
             { slot: `insideAlong${i + 1}`, rect: { x: at, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 6 },
             { slot: `insideAlong${i + 1}Low`, rect: { x: at, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 6 },
           ]),
+          // Clamped onto the edge of the picture: only where every seat in the plot is taken.
+          ...(marginTooNarrow ? marginSeat(7) : []),
         ];
   // Last resort before the label is lost: the same seats 1 px nearer the line.
   const tight = axis === 'x' ? [] : candidates.flatMap((c) => Math.abs(c.rect.y + c.rect.h - (y - LINE_LABEL_GAP)) < 1e-6 || Math.abs(c.rect.y - (y + LINE_LABEL_GAP)) < 1e-6

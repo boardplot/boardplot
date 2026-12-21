@@ -168,3 +168,15 @@ it('keeps the record of an attainment apart from the record of its value line', 
     ['goal', 'quota 100', 'authored', 100], ['goal:attainment', '90%', 'derived', 0.9],
   ]);
 });
+
+// On a phone card the average's name was clamped onto the edge of the picture, left of the title, while the plot had a free seat.
+it('keeps the average label off the edge of a phone card', () => {
+  for (const width of [360, 400]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', options: { title: 'Losses narrow', unit: '€m', source: 'Illustrative data', averageMarker: true, size: { width, unit: 'px' } },
+      data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'], series: [{ id: 's', label: 'S', values: [-42, -45, -75, -93, -90, -68, -72, -51, -26, -32] }] } } as never));
+    if (geometry.refused) throw new Error('refused');
+    const label = geometry.labels.find((entry) => entry.kind === 'valueLine')!;
+    expect(label.hidden).toBeUndefined();
+    expect(label.rect.x).toBeGreaterThanOrEqual(geometry.plot.x);
+  }
+});
