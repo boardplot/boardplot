@@ -157,6 +157,32 @@ it('names the measured refusal for content fit despite its fixed fallback seed',
   expect(host.querySelector('svg')).not.toBeNull();
 });
 
+// Two charts in a stretched grid row took the 203 px of each other's busy box as the host's height, and the combo drew "needs more room".
+it.each([['no height', 0, undefined], ['a set height', 300, 300], ['a taller text beside them', 600, 600]] as const)(
+  'gives charts in a stretched row with %s the height of the host, never of each other', (_, given, expected) => {
+    const row = document.createElement('div');
+    row.style.display = 'grid';
+    host.append(row);
+    const cells = [0, 1].map(() => row.appendChild(document.createElement('div')));
+    const wrappers = () => cells.map(cell => cell.firstElementChild as HTMLElement);
+    // The row is as tall as its host sets it, or as the tallest chart in it.
+    const rowHeight = () => given === 300 ? 300 : Math.max(given, ...wrappers().map(({ style }) => parseFloat(style.containIntrinsicSize?.split(' ')[1] ?? '203')));
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(rowHeight);
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 360, rowHeight()));
+    onTestFinished(() => { height.mockRestore(); rect.mockRestore(); });
+    const roots = cells.map(cell => createRoot(cell));
+    onTestFinished(() => act(() => roots.forEach(one => one.unmount())));
+    act(() => roots.forEach(one => one.render(<Probe size="container" hostlessHeight={() => 270} />)));
+    wrappers().forEach(wrapper => {
+      const box = (width: number, tall: number) => ({ contentRect: new DOMRectReadOnly(0, 0, width, tall), contentBoxSize: [], borderBoxSize: [], devicePixelContentBoxSize: [] });
+      const index = observers.map(observer => observer.observe.mock.calls.some(([element]) => element === wrapper)).lastIndexOf(true);
+      callbacks[index]!([{ target: wrapper, ...box(360, 0) }, { target: wrapper.querySelector('[data-bp-probe]')!, ...box(0, given || 203) }], observers[index]!);
+    });
+    flush();
+    expect(wrappers().map(wrapper => wrapper.textContent)).toEqual(Array(2).fill(`360x${expected}:true`));
+    expect(wrappers().map(wrapper => wrapper.style.containIntrinsicSize)).toEqual(['', '']);
+  });
+
 // A phone container drew a refusal for a two-panel bartable that measure draws compact at the same width.
 it('draws a content-fit container at a width measure draws, at the height compact takes', async () => {
   const fixture = getFixtures('bartable').find(candidate => candidate.id === 'cascade-two-periods')!;
