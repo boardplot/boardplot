@@ -857,6 +857,13 @@ describe('relative diff must not invert its sign on a negative base', () => {
   });
 });
 
+// The record of a growth rate under its series name gave the name alone as the displayed text.
+it('records the whole text of a label that prints a headline over its number', () => {
+  const geometry = layoutBar({ categories: [{ id: 'a', label: '2023' }, { id: 'b', label: '2024' }], series: [{ id: 'n', label: 'North', values: [100, 121] }, { id: 's', label: 'South', values: [50, 60] }] } as never,
+    { variant: 'grouped', annotations: [{ kind: 'cagr', from: { categoryId: 'a', seriesId: 'n' }, to: { categoryId: 'b', seriesId: 'n' } }] } as never);
+  expect(claimsForChart('bar', geometry as never).find((claim) => claim.id === 'annotation:cagr-1')?.output.displayed).toBe('North +21% p.a.');
+});
+
 // ---------------------- cagr from a start at or below zero ------
 
 describe('cagr from a start at or below zero omits the rate', () => {

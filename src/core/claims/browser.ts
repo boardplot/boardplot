@@ -414,7 +414,9 @@ function bindClaimLabels(type: string, geo: Geometry<object, object>, claims: Cl
       : geo.frame.footnoteNodeIds?.includes(node.id) && node.lines.join(' ').replace(/\s+/g, ' ').includes(label.text.replace(/\s+/g, ' '))));
     const noteLocation = label?.noted ? label.noteLocation ?? (node ? `Footnote (${node.id})` : undefined) : undefined;
     // A note that only counts the value ("and 236 more") does not display it: the record says so and where it went.
-    const displayed = noteLocation ? (label!.noteCounted ? '' : label!.text) : label?.hidden ? '' : node?.t === 'text' ? node.lines.join(' ') : undefined;
+    const displayed = noteLocation ? (label!.noteCounted ? '' : label!.text) : label?.hidden ? ''
+      // A label with a headline draws two text nodes, its head and its body.
+      : node?.t === 'text' ? (label?.headLines ? label.lines : node.lines).join(' ') : undefined;
     if (displayed !== undefined) {
       claim = { ...claim, nodeId: node?.id, noteLocation, ...(noteLocation ? { drawn: false as const } : {}), output: { ...claim.output, displayed,
         ...(label?.claimText !== undefined && label.text !== label.claimText ? { state: 'authored-override' } : {}),
