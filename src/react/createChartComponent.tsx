@@ -25,7 +25,7 @@ import { ChartFooter, FOOTER_PRINT_CSS } from './ChartFooter';
 import { withoutSvgFooter } from './footerFrame';
 import { chartNotes, shownNoteKinds, type ChartNote } from '../core/notes';
 import { footerPlans, LIVE_NOTE_SHOW } from '../core/footer';
-import { chartRefusals, isSizeDependentRefusal, optionRefusals, refusalFindings } from '../core/schema/refusals';
+import { asSizeRefusal, chartRefusals, isSizeDependentRefusal, optionRefusals, refusalFindings } from '../core/schema/refusals';
 import type { OptionKeyCheck } from '../core/schema/unknownKeys';
 import { useSharedScaleValueAxis, type ScaleGroupRef } from './scaleGroupContext';
 import { LayoutRefusal, LoadingPlaceholder, SizePlaceholder, type EmptyProps, type RefusalProps } from './SizePlaceholder';
@@ -321,7 +321,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     const rewriteWarnings = zoomed.derived ? undefined : mapped.rewriteWarnings;
     const geometry = useMemo(() => {
       const drawnGeometry = resolved.geometry;
-      return drawnGeometry?.warnings && rewriteWarnings ? { ...drawnGeometry, warnings: rewriteWarnings(drawnGeometry.warnings) } as typeof drawnGeometry : drawnGeometry;
+      return drawnGeometry && asSizeRefusal(drawnGeometry.warnings && rewriteWarnings ? { ...drawnGeometry, warnings: rewriteWarnings(drawnGeometry.warnings) } as typeof drawnGeometry : drawnGeometry);
     }, [resolved.geometry, rewriteWarnings]);
     // A host that is still growing passes through sizes the chart refuses: the busy box stands in (useRefusalSettle).
     const layoutRefusals = chartRefusals(geometry?.warnings ?? []);

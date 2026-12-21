@@ -980,20 +980,26 @@ it('settles diagram size errors and draws when the container grows', async () =>
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const fixture = getFixtures('diagram').find(candidate => candidate.id === 'org-structure')!;
   const warnings = vi.fn();
+  const refused = vi.fn();
   act(() => root.render(<DiagramChart data={fixture.data} {...fixture.options} size="container" fit="fill"
-    fallbackSize={{ width: 330, height: 200 }} onWarnings={warnings} />));
+    fallbackSize={{ width: 330, height: 200 }} onWarnings={warnings} onRefused={refused} />));
   expect(host.querySelector('[data-bp-loading]')).not.toBeNull();
-  expect(host.querySelector('[data-bp-spec-error]')).toBeNull();
+  expect(host.querySelector('[data-bp-refused]')).toBeNull();
   act(() => vi.advanceTimersByTime(119));
   expect(warnings).not.toHaveBeenCalled();
+  expect(refused).not.toHaveBeenCalled();
   await act(async () => { vi.advanceTimersByTime(1); });
-  const card = host.querySelector('[data-bp-spec-error]');
+  const card = host.querySelector('[data-bp-refused]');
   expect(JSON.parse(card!.getAttribute('data-bp-diagnostics')!)).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'diagram-size-too-small' }),
   ]));
+  // The card told the reader to call the report owner, and the host never learned which size works.
+  expect(refused).toHaveBeenCalledOnce();
+  const { sizing } = refused.mock.calls[0]![0] as RefusedLayout;
+  expect(canDraw({ type: 'diagram', data: fixture.data, options: { ...fixture.options, size: { width: sizing.minWidth, height: sizing.minHeight } } }).ok).toBe(true);
   resize(960, 960);
   flush();
-  expect(host.querySelector('[data-bp-spec-error]')).toBeNull();
+  expect(host.querySelector('[data-bp-refused]')).toBeNull();
   expect(host.querySelector('svg[data-bp-chart="diagram"]')).not.toBeNull();
   expect(warnings.mock.calls.at(-1)![0].some((warning: { severity: string }) => warning.severity === 'error')).toBe(false);
 });
