@@ -18,7 +18,6 @@ import { structureCount } from '../../structureCounts';
  */
 
 import { accumulateStack } from '../band/stacks';
-import { digitSeat, digitSeatEdge } from '../band/labels';
 import { deriveCascade } from './cascade';
 import { requestMemo } from '../../layoutPlan';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
@@ -103,6 +102,15 @@ const RANGE_FILL: Paint = { token: 'neutralLight' };
 // The outline keeps the extension apart from a light segment: the grey ramps
 // of the notation themes end in a light grey as well.
 const RANGE_STROKE: Paint = { token: 'neutral' };
+/**
+ * The seat of a part's value in a bar shorter than the line box: its digits centred on the bar. The tail of a
+ * comma and the ends of a dollar sign use the air, so every value of a row stands on one line.
+ */
+function capSeat(rect: Rect, w: number, cap: number | undefined): Rect | undefined {
+  if (cap === undefined || cap + PART_AIR > rect.h) return undefined;
+  return { x: rect.x + (rect.w - w) / 2, y: rect.y + (rect.h - cap) / 2, w, h: cap };
+}
+
 /** The Total row's id in the records and hover (BARTABLE_TOTAL_ROW in a11y/structuralRecords.ts). */
 const BARTABLE_TOTAL_ROW = '__total';
 
@@ -1223,7 +1231,7 @@ export function layoutBarTable(
         if (box.width + 2 * PART_PAD > rect.w) return;
         const seat = box.height + 2 <= rect.h
           ? { x: rect.x + (rect.w - box.width) / 2, y: rect.y + (rect.h - box.height) / 2, w: box.width, h: box.height }
-          : digitSeat(rect, text, box, measure.capHeight?.(partFont), partFont.size, Math.max(PART_AIR, digitSeatEdge(theme, undefined)));
+          : capSeat(rect, box.width, measure.capHeight?.(partFont));
         if (!seat) return;
         const partId = `part:${track.panel.id}:${row.id}:${seriesId}`;
         const fill = rowPaint(r, s);

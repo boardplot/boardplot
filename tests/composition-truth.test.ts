@@ -547,6 +547,19 @@ describe('composition share invariant', () => {
 
 });
 
+describe('bartable part values', () => {
+  // A part value with a thousands comma or a dollar sign was missing from its bar, while the smaller 800 beside it printed.
+  it.each([['1,234', ['9,400', '800']], ['$1,234', ['$9,400', '$800']]])('prints every part of %s on one line', (format, texts) => {
+    const geometry = requireGeometry(getChart('bartable')!.layout({
+      categories: [{ id: 'n', label: 'North' }], series: [{ id: 'run', label: 'Run' }, { id: 'grow', label: 'Grow' }],
+      panels: [{ id: 'a', label: 'Revenue', format, values: { run: [9400], grow: [800] } }],
+    } as BarTableData, { size: { width: 900 } }));
+    const parts = geometry.labels.filter((label) => label.id.startsWith('part:'));
+    expect(parts.map((label) => label.lines[0]).sort()).toEqual([...texts].sort());
+    expect(new Set(parts.map((label) => label.rect.y)).size).toBe(1);
+  });
+});
+
 describe('bartable Total row', () => {
   // An explicit rounding policy must disclose when there is no share calculation that can use it.
   it('warns when rounding nearest has no share calculation', () => {
