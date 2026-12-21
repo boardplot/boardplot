@@ -463,6 +463,17 @@ describe('mechanical lints', () => {
     expect(hasCode('unlabeled-units', { charts: [chart({ data, options: { title: 'Sales expand', axisTitles: { primary: 'Sales, units' } } })] })).toBe(false);
   });
 
+  // A % in a growth rate, an average line or the title hid the unit line, so the bars read 20, 22, 25, 27 with no unit.
+  it.each([
+    [{ annotations: [{ kind: 'cagr', from: '2020', to: '2023' }] }], [{ averageMarker: true }], [{ title: 'Churn is up 5% on last year' }],
+  ])('annotation text and a sign in the title do not stand for the unit of the values: %j', (extra) => {
+    const { svg } = render({ spec: {
+      type: 'column', data: { categories: ['2020', '2021', '2022', '2023'], series: [{ id: 'share', label: 'Share', values: [20, 22, 25, 27] }] },
+      options: { title: 'Share is rising', unit: '%', ...extra },
+    }, return: ['svg'] }).body as { svg: string };
+    expect(svg).toMatch(/<tspan font-weight="600">Share<\/tspan><tspan>.in %<\/tspan>/);
+  });
+
   it('a unit no text carries prints as the unit line, so unit-not-shown has nothing left to report', () => {
     const rendered = (options: Record<string, unknown>) => render({ spec: {
       type: 'column', data: { categories: ['2024', '2025'], series: [{ id: 'revenue', label: 'Revenue', values: [120, 135] }] },

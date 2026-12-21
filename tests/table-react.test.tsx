@@ -1400,6 +1400,8 @@ describe('TableChart reads the footer rule notes model', () => {
     expect(subtitle()).toBe('Coverage ratio (×)');
     act(() => root.render(<TableChart data={data} target="report" unit="visits" />));
     expect(subtitle()).toBe('visits');
+    act(() => root.render(<TableChart data={data} target="report" title="Price per kt fell" unit="kt" />));
+    expect(subtitle()).toBe('kt');
     act(() => root.render(<TableChart data={data} target="report" unit="visits" unitShown />));
     expect(subtitle()).toBeUndefined();
   });
