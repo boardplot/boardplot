@@ -1998,12 +1998,16 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     // The key is reference text, never larger than the
     // target's narrow-card axis size (13 px on report, times textScale). The
     // footnote-role key (compact, automatic legends) keeps its size.
-    const footKey = input.legendFont === 'footnote' || (input.legendFont === 'compact' && theme.type.footnote.size <= secondaryType(theme).size);
+    const secondary = secondaryType(theme);
+    // An authored secondary size holds at every width; the compact and the narrow-card defaults give way.
+    const authoredKey = theme.type.secondary !== undefined && hasAuthoredTypeSize(secondary);
+    const footKey = input.legendFont === 'footnote' || (input.legendFont === 'compact' && !authoredKey && theme.type.footnote.size <= secondary.size);
     const keyCap = footKey ? Infinity
       : scaleTextAtFloor(targetTypeSizesPx(input.target ?? DEFAULT_TARGET, typeClassCap() === 'XS' ? 'XS' : 'S').axis, input.textScale ?? 1, targetFloorsPx(input.target ?? DEFAULT_TARGET).secondary);
     // Type steps: the key text takes the secondary step, 12 px from 720 px and 11 px below.
-    const keyRole = footKey ? theme.type.footnote : typeClassCap() === 'XS' ? theme.type.axis : secondaryType(theme);
-    const font = withFamily(!hasAuthoredTypeSize(keyRole) && keyRole.size > keyCap ? { ...keyRole, size: keyCap } : keyRole);
+    const keyRole = footKey ? theme.type.footnote : typeClassCap() === 'XS' && !authoredKey ? theme.type.axis : secondary;
+    const font = withFamily({ ...keyRole, ...(!hasAuthoredTypeSize(keyRole) && keyRole.size > keyCap ? { size: keyCap } : {}),
+      ...(input.legendFont !== 'footnote' && theme.type.secondary ? { weight: theme.type.secondary.weight } : {}) });
     const lineH = Math.max(SWATCH, font.size * (font.lineHeight ?? 1.2));
     const typeRole = footKey ? 'footnote' : 'secondary';
     const sideWanted = options.position === 'right' || options.position === 'left';

@@ -255,6 +255,9 @@ export function themeForWidth(theme: Theme, widthOrClass: number | TargetTypeCla
     const sized = step !== undefined && step !== base.size ? { ...base, size: step } : base;
     // Every role carries its family so the measurer picks the right table; a role's own family (theme.type.title.family) wins.
     roles[role] = sized.family ? sized : { ...sized, family: theme.type.family };
+    // A step size an override sets counts as authored in its own class only.
+    const steps = (base as { [AUTHORED_TYPE_SIZE]?: true | string })[AUTHORED_TYPE_SIZE];
+    if (typeof steps === 'string') roles[role] = { ...roles[role], [AUTHORED_TYPE_SIZE]: steps.includes(cls) } as FontSpec;
   }
   return {
     ...theme,
@@ -1021,8 +1024,11 @@ function authoredSizesHold(base: Theme, overrides: DeepPartial<Theme>): DeepPart
   if (typeof type !== 'object' || type === null) return overrides;
   const steps: Record<string, Record<string, unknown>> = {};
   const roles: Record<string, object> = {};
+  const patchScale = type.scale as Record<string, Record<string, unknown> | undefined> | undefined;
   for (const role of TYPE_ROLES) {
+    const steps = (['S', 'L'] as const).filter((column) => typeof patchScale?.[column]?.[role] === 'number').join('');
     if (typeof type[role]?.size === 'number') roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: true };
+    else if (steps && base.type[role]) roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: steps };
   }
   for (const column of ['S', 'L'] as const) {
     for (const role of TYPE_ROLES) {
@@ -1204,7 +1210,7 @@ function mergeDeep<T>(base: T, patch: DeepPartial<T> | undefined, sharePreset = 
   // The same immutable preset branch already contains every token of the patch.
   if (sharePreset && patch === base && deepFrozen.has(patch)) return base;
   const out: Record<string | symbol, unknown> = { ...(base as Record<string, unknown>) };
-  if (AUTHORED_TYPE_SIZE in patch) out[AUTHORED_TYPE_SIZE] = true;
+  if (AUTHORED_TYPE_SIZE in patch) out[AUTHORED_TYPE_SIZE] = out[AUTHORED_TYPE_SIZE] === true || patch[AUTHORED_TYPE_SIZE];
   for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
     // A theme patch names TOKENS. `__proto__`/`constructor` name machinery,
     // and assigning them here would mutate a prototype instead of the theme.
