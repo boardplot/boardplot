@@ -2647,3 +2647,20 @@ it('starts the in-cell bars of a column at one place, beside the widest number',
   expect(rooms[0]).toBe(rooms[1]);
   expect(rooms[0]).toBeGreaterThan(defaultMeasurer('212', { family: 'Arial', size: 12, weight: 400 }).width);
 });
+
+// Two names that differ only at their end were both cut there by CSS, so the two rows read the same.
+it('keeps the end of a cut name where another name starts alike, and the full name for a screen reader', () => {
+  const { data, options } = getFixtures('table').find((entry) => entry.id === 'long-campaign-names')! as Fixture<TableData, TableOptions>;
+  act(() => root.render(<TableChart data={data} {...options} size={{ width: 720 }} />));
+  const cuts = [...container.querySelectorAll('.bp-label-cut')];
+  expect(cuts.map((cut) => cut.textContent!.slice(-3))).toEqual(['…Q4', '…Q3']);
+  expect(cuts.every((cut) => cut.getAttribute('aria-hidden') === 'true')).toBe(true);
+  expect(cuts.map((cut) => cut.previousElementSibling!.textContent!.slice(-7))).toEqual(['Wave_Q4', 'Wave_Q3']);
+  // A mark before the name takes room from the first line; a cut that ignored it was cut again by CSS.
+  const flights: TableData = { columns: [{ id: 'name', kind: 'rowLabel', width: 200 }, { id: 'v', kind: 'value' }],
+    rows: ['first', 'second'].map((flight, v) => ({ id: flight, label: `Shopping Autumn collection for returning customers in Northern Europe, ${flight} flight`, cells: { v } })) };
+  act(() => root.render(<TableChart data={flights} size={{ width: 640 }} rowLabelLead={{ width: 60, render: () => <i /> }} />));
+  const led = [...container.querySelectorAll('.bp-label-cut')].map((cut) => cut.textContent!.split('\n'));
+  expect(led.map((lines) => lines[1]!.slice(-9))).toEqual(['st flight', 'nd flight']);
+  for (const [first] of led) expect(defaultMeasurer(first!, { family: 'Arial', size: 13, weight: 400 }).width).toBeLessThan(125);
+});

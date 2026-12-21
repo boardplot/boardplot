@@ -93,6 +93,7 @@ import { heatEncodingRefusals } from '../core/charts/table/encodings/heatOptions
 import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparkline/layout';
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
+import { distinctCut } from '../core/label/fitText';
 import type { LintWarning, Paint, RefusedLayout, SceneNode } from '../core/types/scene';
 import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, TEXT_ASCENT, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
 import type { Id } from '../core/types/cell';
@@ -1651,6 +1652,38 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       return width.browser ? drawn : drawn + browserSlack(font, drawn);
     })))]));
   }, [measured, theme, columns, rows, width]);
+  // CSS cuts a long name at its end. Where the start left over also starts another name, the row prints the SVG's cut, which keeps the end.
+  const labelCuts = useMemo((): ReadonlyMap<Id, string> => {
+    const cuts = new Map<Id, string>();
+    const column = columns.find((candidate) => candidate.kind === 'rowLabel');
+    if (measured === undefined || column === undefined) return noColumnScale;
+    const measure: TextMeasurer = width.browser ? width.measure : (text, font) => {
+      const drawn = width.measure(text, font);
+      return { ...drawn, width: drawn.width + browserSlack(font, drawn.width) };
+    };
+    const named = rows.filter((row) => row.role !== 'section' && row.cells[column.id] !== undefined);
+    const names = named.map((row) => row.cells[column.id]!.displayed);
+    // One character stands for the lead mark, which takes its width from the first line.
+    const lead = '\ufffc';
+    const measureLead: TextMeasurer = (text, font) => {
+      if (!text.startsWith(lead)) return measure(text, font);
+      const drawn = measure(text.slice(1), font);
+      return { ...drawn, width: drawn.width + rowLabelLead!.width };
+    };
+    for (const row of named) {
+      const cell = row.cells[column.id]!;
+      const font = measured.cellFont(cell);
+      const room = Math.floor((measured.widths.get(column.id) ?? 0) - padX - cellPadEnd(tableOptions ?? {}, padX, column) - measured.rowIndent(measured.indentStep(cell)));
+      if (room < 20 || measure(cell.displayed, font).width + (rowLabelLead?.width ?? 0) <= room) continue;
+      const mark = rowLabelLead !== undefined && leadBox(rowLabelLead, row) !== undefined ? lead : '';
+      const drawn = mark === '' ? measure : measureLead;
+      const lines = wrapText(mark + cell.displayed, font, room, tableOptions?.rowLabelLines ?? 2, drawn, true).lines;
+      const last = distinctCut(mark + cell.displayed, lines, names.map((name) => mark + name), font, room, drawn, true);
+      const cut = last === undefined ? undefined : [...lines.slice(0, -1), last].join('\n');
+      if (cut?.startsWith(mark)) cuts.set(row.id, cut.slice(mark.length));
+    }
+    return cuts.size > 0 ? cuts : noColumnScale;
+  }, [measured, columns, rows, width, padX, tableOptions, rowLabelLead]);
   // The sparkline cell draws the same mini chart the SVG does: one
   // domain per column over the drawn rows, and the box is the column's own
   // track, so the two surfaces put the same point in the same place.
@@ -1870,6 +1903,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     paintOffscreenRows: tableOptions.paintOffscreenRows === true,
     oneLineLabel: tableOptions.rowLabelLines === 1,
     deferLabelLines,
+    labelCuts,
     anchorWash: tableOptions.anchorWash === true,
     strong,
     barMaxima: reuseGrid && !barMaxima?.size ? noColumnScale : barMaxima!,
@@ -2445,6 +2479,8 @@ interface SharedRowProps {
   oneLineLabel: boolean;
   /** Label lines past the first that a deferred row reserves; only under `rowLabelLines` above 2. */
   deferLabelLines: ((row: ResolvedRow) => number) | undefined;
+  /** The printed lines of a name whose end cut reads like another name. */
+  labelCuts: ReadonlyMap<Id, string>;
   /** Rows that draw a closing rule (view.finalClosers). */
   closers: ReadonlySet<Id>;
   columns: readonly ResolvedColumn[];
@@ -2706,7 +2742,7 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
 /** A row that moves changes its accessible index and keeps its cells. */
 const TableRowCells = memo(function TableRowCells({
   reuseGrid, palette, oneLineLabel, row, columnIndices, light, floating, columns, hiddenColumns, collapsed, hidden,
-  barMaxima, barRooms, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
+  labelCuts, barMaxima, barRooms, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
   inlineVisibility, onToggleRow, staticMarks, labelLead, fillers, focus, pinned, trackColumn, columnEdges,
   figures, liteSlots, columnPlan, foldable, toggles, selects, foldsOnRow,
 }: Omit<GridRowProps, 'rowIndex' | 'final'> & {
@@ -2852,6 +2888,7 @@ const TableRowCells = memo(function TableRowCells({
                 row={row}
                 mark={mark}
                 oneLineLabel={oneLineLabel}
+                cut={labelCuts.get(row.id)}
                 before={labelLead === undefined ? undefined : leadBox(labelLead, row)}
                 barMaximum={barMaxima.get(column.id)}
                 spark={{
@@ -3342,6 +3379,8 @@ interface CellContentProps {
   row?: ResolvedRow;
   barMaximum?: number;
   barRoom?: number;
+  /** The lines a cut name prints in place of the CSS cut. */
+  cut?: string;
   spark?: SparkContext;
   /**
    * What prints after the label on the label's own line: the collapsed
@@ -3467,6 +3506,7 @@ function CellContent({
   row,
   barMaximum = 0,
   barRoom = 0,
+  cut,
   spark,
   after,
   before,
@@ -3516,6 +3556,9 @@ function CellContent({
     // The direction glyph the SVG sets before the change, in its tone:
     // the grid printed the coloured number alone.
     main = <><span className="bp-arrow" aria-hidden="true">{arrowGlyph(printedNumber(cell), barMaximum, column.cellEncoding.scale)}</span>{cell.displayed}</>;
+  } else if (cut !== undefined) {
+    // The full name stays the accessible one.
+    main = <><span className="bp-spark-text">{cell.displayed}</span><span className="bp-label-cut" aria-hidden="true">{cut}</span></>;
   } else if (column.kind === 'rowLabel') {
     // The breaks the SVG may take after _ - / . (NAME_BREAK), so a long name wraps at the same places.
     // A <wbr> breaks under `white-space: nowrap` too, so a one-line label has none.
