@@ -949,6 +949,17 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
       states.set(col.id, evalValueCell(row, col));
     }
   }
+  // A total adds only its children: without them, cells or a calc it prints the missing mark in every column.
+  for (const row of flat) {
+    if (row.role !== 'total' || row.calc !== undefined || summandsOf(row.id).length > 0 || valueCols.length === 0 || valueCols.some((col) => Object.hasOwn(row.cells, col.id))) continue;
+    warnings.push({
+      code: 'total-without-values',
+      severity: 'warn',
+      message: `total row '${row.id}' has no cells, no children and no calc, so it prints no value: a total adds its children, not the rows beside it`,
+      owner: { rowId: row.id },
+      suggest: `Nest the rows it adds under '${row.id}' as children, or give '${row.id}' cells or a calc.`,
+    });
+  }
   // A total row restates its siblings. Where it prints the sum of the siblings
   // that carry a value while one is missing or partial, it is that partial sum.
   for (const row of flat) {

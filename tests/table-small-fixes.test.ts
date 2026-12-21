@@ -1502,6 +1502,16 @@ it('warns about sparkline source ids that name no column, with a patch for a typ
   expect(found(['Jan', 'Feb'])[0]!.fix).toEqual([{ op: 'replace', path: '/data/columns/3/encoding/sourceColumns', value: ['jan', 'feb'] }]);
 });
 
+// A total beside flat rows printed a dash in every column and said nothing, also under totalPolicy 'derive'.
+it('warns about a total row without cells, children or a calc', () => {
+  const found = (total: object, children?: TableData['rows']) => resolveTable({
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'rev', kind: 'value' }],
+    rows: [{ id: 'a', cells: { rev: 500 } }, { id: 'b', cells: { rev: 300 } }, { id: 't', role: 'total', ...total, ...(children ? { children } : {}) }],
+  } as TableData).warnings.filter((w) => w.code === 'total-without-values').map((w) => w.owner);
+  expect(found({ totalPolicy: 'derive' })).toEqual([{ rowId: 't' }]);
+  expect([found({ cells: { rev: 800 } }), found({}, [{ id: 'c', cells: { rev: 2 } }])]).toEqual([[], []]);
+});
+
 // A table that filters its columns on purpose got one cell-column-unknown warning per row and key, so the response grew with the row count.
 it('warns once per cell key and stays quiet for keys that are not a typo of an empty column', () => {
   const data: TableData = {
