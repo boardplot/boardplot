@@ -18,7 +18,7 @@ import { heightOmitted } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { structureCount } from '../../structureCounts';
 import { defaultMeasurer, wrapText, type FontSpec } from '../../text';
-import { dashToken, strokeToken, canvasMargin, HATCH_STRENGTH_DEFAULT, markRolePaint, resolveTheme, secondaryFont, seriesPaint, themeForWidth } from '../../theme';
+import { dashToken, strokeToken, canvasMargin, HATCH_STRENGTH_DEFAULT, markRolePaint, resolveTheme, secondaryFont, seriesPaint, seriesTextPaint, themeForWidth } from '../../theme';
 import type { Rect } from '../../geometry';
 import type { Geometry, LintWarning, Paint, SceneNode, TypographyRole } from '../../types/scene';
 import type { OwnerRef } from '../../types/cell';
@@ -771,7 +771,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     const headlineClaim=p.readout.claims.find(c=>c.id===`stack:${p.panel.id}:headline`||c.id===`stack:${p.panel.id}:rate`)!;
     const sideBySide = showHeadline && showSpan && (head?.spanBeside || !head && compactReadout);
     const heroX = seat(sideBySide ? hero.width + 3*spanSpace + spanWidths[pi]! : hero.width);
-    if (showHeadline && !look) put(`${p.panel.id}:headline`,p.readout.headlineText,heroFont,{x:heroX,y:gy,w:hero.width,h:compactReadout ? heroFont.size : heightOf(heroFont)},owner,color,'title','point',[p.readout.headlineText],headlineClaim.id);
+    if (showHeadline && !look) put(`${p.panel.id}:headline`,p.readout.headlineText,heroFont,{x:heroX,y:gy,w:hero.width,h:compactReadout ? heroFont.size : heightOf(heroFont)},owner,p.panel.emphasis ? seriesTextPaint(accent) : color,'title','point',[p.readout.headlineText],headlineClaim.id);
     const before=p.readout.claims.find(c=>c.id===`stack:${p.panel.id}:before`)!,after=p.readout.claims.find(c=>c.id===`stack:${p.panel.id}:after`)!;
     let gx=sideBySide ? heroX : seat(spanWidths[pi]!);
     // Beside the headline the span shares its baseline: half a cap height (about 0.36 em) per size step.

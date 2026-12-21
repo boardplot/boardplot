@@ -17,6 +17,7 @@ import type { Geometry } from '../src/core/types/scene';
 import type { MetricStackDerived } from '../src/core/charts/grid/metricStackLayout';
 import { loadHoverEngine } from '../src/react/useHover';
 import { withStackFocus } from '../src/core/stackFocus';
+import { contrastRatio } from '../src/core/color';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -632,4 +633,13 @@ it('prints the latest value of a crowded focus window in a column panel', () => 
   };
   const { svg } = render({ spec: { type: 'grid', data: stack, options: { stack: { variant: 'focus' }, size: { width: 1000 } } }, return: ['svg'] }).body as { svg: string };
   expect(svg).toContain('data-id="label:a:value:W26"');
+});
+
+// A light brand accent printed the headline of the emphasised panel at 1.5:1 on the page.
+it('prints the headline of an emphasised panel at the text contrast floor under a light accent', () => {
+  const emphasised = { ...data, panels: [data.panels[0]!, { ...data.panels[1]!, emphasis: true }] };
+  const { svg } = render({ spec: { type: 'grid', theme: { preset: 'bridge', overrides: { color: { focus: '#FFC72C' } } }, data: emphasised, options: { stack: {}, size: { width: 720 } } }, return: ['svg'] }).body as { svg: string };
+  const ink = svg.match(/data-id="label:rate:headline"[^>]*?fill="([^"]+)"/)![1]!;
+  expect(contrastRatio(ink, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+  expect(svg.match(/data-id="rate:point:jan"[^>]*?fill="([^"]+)"/)![1]).toBe('#FFC72C');
 });
