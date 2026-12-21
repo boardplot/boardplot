@@ -321,6 +321,15 @@ describe('line and mekko fail closed visibly', () => {
     }
   });
 
+  // The unit stood on the first total, also over a narrow column: the long text found no seat and every second total went with it.
+  it('puts the unit of the mekko totals on the first column with room for it', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: [{ id: 'narrow' }, { id: 'mid' }, { id: 'wide' }, { id: 'widest' }],
+      series: [{ id: 'a', unit: 'USD bn', values: [0.4, 1.8, 4.2, 6.1] }, { id: 'b', unit: 'USD bn', values: [1.5, 4.7, 5.5, 7.8] }],
+    }, { size: { width: 720 } });
+    expect(geometry.labels.flatMap((label) => (label.kind === 'total' && !label.hidden ? [label.text] : [])).sort()).toEqual(['1.9', '13.9', '6.5 USD bn', '9.7']);
+  });
+
   // A column whose amounts cancel (0.1 + 0.2 - 0.3) must total exactly 0, not a 5.55e-17 residue that prints as a bound.
   it('cleans a Mekko column total at the size of its terms', () => {
     const geometry = layoutComposition('mekko', {

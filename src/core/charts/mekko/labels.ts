@@ -306,6 +306,24 @@ function headLeft(area: MekkoArea, ci: number, w: number): number {
   return area.catsOnTop && ci === area.xEdge.length - 2 ? Math.min(left, area.plot.x + area.plot.w + area.gutter - w) : left;
 }
 
+/** The text of a column's total with the unit it carries, before the word for a net value. */
+function totalText({ env, domain }: LabelCtx, ci: number, unit?: string): string {
+  const { mode } = domain;
+  const c = domain.cats[ci]!;
+  const s0 = domain.series[0]!;
+  const totalContent = contentOf(env, 'total', ['absolute']);
+  let text = '';
+  if (totalContent) {
+    if (mode === 'bar') {
+      if (domain.plottedAt(s0, ci) !== null) text = columnShownText(env, domain, ci);
+    } else {
+      text = composeText(env, totalContent, { abs: domain.columnTotals[c.id]!, pct: null, absIsPct: mode === 'unit' && domain.series.length === 1 && s0.vals[ci]!.isPct }, c.label ?? c.id, '', undefined, env.totalFmt);
+    }
+  }
+  // The shared join: a currency sign where the locale writes it ("$10,000", "10.000 $").
+  return text && unit ? withUnit(text, unit, false, env.options.locale?.language) : text;
+}
+
 /** A column's total: percent/unit the absolute column total, bar the value itself. */
 function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top: number; bot: number }, unit?: string): void {
   const { env, domain, area, paints } = ctx;
@@ -315,16 +333,7 @@ function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top
   const val0 = s0.vals[ci]!;
   const barV = mode === 'bar' ? domain.plottedAt(s0, ci) : null;
   const totalContent = contentOf(env, 'total', ['absolute']);
-  let text = '';
-  if (totalContent) {
-    if (mode === 'bar') {
-      if (barV !== null) text = columnShownText(env, domain, ci);
-    } else {
-      text = composeText(env, totalContent, { abs: domain.columnTotals[c.id]!, pct: null, absIsPct: mode === 'unit' && domain.series.length === 1 && val0.isPct }, c.label ?? c.id, '', undefined, env.totalFmt);
-    }
-  }
-  // The shared join: a currency sign where the locale writes it ("$10,000", "10.000 $").
-  if (text && unit) text = withUnit(text, unit, false, env.options.locale?.language);
+  let text = totalText(ctx, ci, unit);
   // A bar's total is its record's value: the label's text, the first one's unit joined, is its shown text.
   const shows = mode === 'bar' && barV !== null && text ? { value: text } : undefined;
   // A unit column whose stack reaches past zero both ways prints the
@@ -535,17 +544,19 @@ export function planMekkoLabels(
     ctx.requests.push(valueAxisTitleRequest(title, { x: area.frame.plot.x, y: area.widthTitle.y }, 'start', 'axis:x:title'));
   }
   const { y, y0 } = area;
-  // The first printed total names the totals' unit, as the first box names its median.
+  // The first printed total with room for it in its own column names the totals' unit: on a narrower
+  // column the longer text would find no seat. Where none has the room, the first printed total names it.
   // With no subtitle to name it, the chart unit rides the first total.
   const totalsUnit = percentTotalsUnit(domain) ??
     (domain.mode !== 'percent' && env.options.unit && !unitPrinted({ subtitle: resolveSubtitle(env.options.subtitle), unit: env.options.unit, unitShown: env.options.unitShown }) ? env.options.unit : undefined);
-  let unitNamed = false;
-  domain.cats.forEach((c, ci) => {
-    const visibleCol = colW(area, ci) >= 0.5 && (domain.anyByCat[ci]! || domain.incomplete.has(c.id));
+  const visible = (ci: number) => colW(area, ci) >= 0.5 && (domain.anyByCat[ci]! || domain.incomplete.has(domain.cats[ci]!.id));
+  const printed = totalsUnit && area.showTotals ? domain.cats.flatMap((c, ci) =>
+    (visible(ci) && !domain.invalidAt(ci) && !domain.incomplete.has(c.id) && !domain.wholeUnknown.has(c.id) ? [ci] : [])) : [];
+  const unitCol = printed.find((ci) => env.measure(totalText(ctx, ci, totalsUnit), area.strongFont).width + 4 <= colW(area, ci) + (gutterColumn(area, ci) ? area.gutter : 0)) ?? printed[0];
+  domain.cats.forEach((_c, ci) => {
+    const visibleCol = visible(ci);
     const edges = { top: y(Math.max(domain.posTop[ci]!, 0)), bot: Math.max(y0, y(Math.min(0, domain.negBot[ci]!))) };
-    const printsTotal = visibleCol && !domain.invalidAt(ci) && !domain.incomplete.has(c.id) && !domain.wholeUnknown.has(c.id);
-    if (area.showTotals) totalLabel(ctx, ci, visibleCol, edges, printsTotal && !unitNamed ? totalsUnit : undefined);
-    unitNamed ||= area.showTotals && printsTotal;
+    if (area.showTotals) totalLabel(ctx, ci, visibleCol, edges, ci === unitCol ? totalsUnit : undefined);
     if (area.showCats) categoryLabel(ctx, ci, visibleCol, edges);
   });
   if (hasLabelPosition(env.options)) for (let i = 0; i < ctx.requests.length; i++) {
