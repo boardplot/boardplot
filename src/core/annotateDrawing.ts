@@ -8,13 +8,13 @@
 import type { AnnotatePassInput } from './annotate';
 import { isCategoryAlongY } from './annotateFields';
 import { valueMapper } from './annotateTargets';
-import { segmentSpanInRect, type Point, type Rect } from './geometry';
+import { boxGap, rectsOverlap, segmentSpanInRect, type Point, type Rect } from './geometry';
 import type { OccupiedIndex } from './label/occupied';
 import type { SlotCandidate } from './label/solver';
 import { arrowLook } from './annotationArrow';
 import { dashToken, strokeToken } from './theme';
 import type { Annotation, DrawingPoint } from './types/annotations';
-import type { Id } from './types/cell';
+import type { Id, OwnerRef } from './types/cell';
 import type { LintWarning, PlacedAnnotation, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
 
@@ -30,15 +30,19 @@ const CLAIM_HALF = 1;
 const MIN_STRETCH = 4;
 /** Distance of a text annotation's seats from its point. */
 const TEXT_GAP = 8;
+/** How far from a mark's end its value may stand to count as printed there. */
+const VALUE_REACH = 12;
+/** Air between a text and the value it stands over. */
+const VALUE_GAP = 4;
 
 /** Arrow shafts by node id: the head, and the tip its shaft points to. */
 export type DrawingCuts = Map<Id, { headId: Id; tip: Point }>;
 
 /**
  * A resolved point. `band` is the span of its category along the category axis, for a point given as { categoryId, value }.
- * `mark` is the radius of the mark the point sits on (0 for a bar end), for a point given by a data anchor.
+ * `mark` is the radius of the mark the point sits on (0 for a bar end) and `owner` its data, for a point given by a data anchor.
  */
-type Resolved = (Point & { band?: [number, number]; mark?: number }) | { error: string };
+type Resolved = (Point & { band?: [number, number]; mark?: number; owner?: OwnerRef }) | { error: string };
 
 /** The air a box keeps outside a category band, the solver's label pad. */
 const BOX_BAND_PAD = 2;
@@ -47,7 +51,7 @@ const BOX_BAND_PAD = 2;
 export function resolveDrawingPoint(input: AnnotatePassInput, point: DrawingPoint): Resolved {
   if (typeof point !== 'object' || point === null || !('value' in point)) {
     const found = input.resolve(point as never);
-    return found ? { x: found.x, y: found.y, mark: found.lineAnchored ? found.markerRadius ?? POINT_MARKER_R : 0 } : { error: 'unresolvable anchor' };
+    return found ? { x: found.x, y: found.y, mark: found.lineAnchored ? found.markerRadius ?? POINT_MARKER_R : 0, owner: found.owner } : { error: 'unresolvable anchor' };
   }
   const mapper = valueMapper(input);
   if (!mapper) return { error: `this chart has no value scale, so it has no place for value ${point.value}` };
@@ -119,6 +123,38 @@ export function textSeats(at: Point, size: { w: number; h: number }): SlotCandid
     seat('right', at.x + TEXT_GAP, at.y - h / 2, 3),
     seat('left', at.x - w - TEXT_GAP, at.y - h / 2, 4),
   ];
+}
+
+/** How far over its first place a text on a mark rises to clear what stands there, such as the climb of a line, in text heights. */
+const TEXT_RISE = 2;
+
+/**
+ * The last seat of a text on a mark: past the value printed there, on the side that value stands on, and raised
+ * until it clears the lines and labels under it. Without it the value holds the seat above and the text has none.
+ */
+export function textSeatPastValue(input: AnnotatePassInput, at: Point & { owner?: OwnerRef }, size: { w: number; h: number }): SlotCandidate[] {
+  if (at.owner === undefined) return [];
+  const { occupied, plot } = input;
+  // The mark's own value or total: the label nearest the point that starts in the plot, where no category name stands.
+  const { categoryId, seriesId } = at.owner;
+  const near = { x: at.x - VALUE_REACH, y: at.y - VALUE_REACH, w: 2 * VALUE_REACH, h: 2 * VALUE_REACH };
+  const value = occupied.hitsWhich(near, 0)
+    .filter(({ kind, owner, rect }) => kind === 'label' && owner.annotationId === undefined && owner.categoryId === categoryId
+      && (seriesId === undefined || owner.seriesId === seriesId) && rectsOverlap(rect, plot))
+    .sort((a, b) => boxGap(a.rect, { ...at, w: 0, h: 0 }) - boxGap(b.rect, { ...at, w: 0, h: 0 }))[0]?.rect;
+  const seat = (slot: string, x: number, y: number): SlotCandidate[] => [{ slot, rect: { x, y, w: size.w, h: size.h }, penalty: 5, needsBacking: true }];
+  if (value && value.y <= at.y && value.y + value.h >= at.y) {
+    return value.x >= at.x ? seat('rightOfValue', value.x + value.w + TEXT_GAP, at.y - size.h / 2) : seat('leftOfValue', value.x - TEXT_GAP - size.w, at.y - size.h / 2);
+  }
+  // Between two rows of a bar or dot chart a text belongs to neither.
+  if (valueMapper(input)?.axis === 'x') return [];
+  const x = Math.max(plot.x, Math.min(at.x - size.w / 2, plot.x + plot.w - size.w));
+  // Under a negative column the text stands between its value and the category names, so it may leave the plot.
+  if (value && value.y > at.y) return seat('belowValue', x, value.y + value.h + VALUE_GAP).map((below) => ({ ...below, outsidePlot: true }));
+  const first = (value ? value.y - VALUE_GAP : at.y - TEXT_GAP) - size.h;
+  let y = first;
+  while (first - y < size.h * TEXT_RISE && occupied.hitsWhich({ x, y, w: size.w, h: size.h }, CUT_CLEARANCE).length > 0) y -= CUT_CLEARANCE;
+  return seat('aboveValue', x, y);
 }
 
 /** Claims one straight stroke: its thin box, or on a diagonal its bounding rect with the polygon of the stroke. */

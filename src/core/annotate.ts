@@ -33,7 +33,7 @@ import { arrowLook } from './annotationArrow';
 import { anchorValueBox, arrowSeats, calloutArrowLook, calloutArrowReach, finishCalloutHeads, leaderCrossesLabel, leadersOffAnchorValues, valueEdgeToward, type CalloutHeadPlan } from './annotateCallout';
 import { composedTextRole, computedTextRole } from './textRole';
 import { drawCagrArm, drawDiffArm, drawSpanBracket, trimAnnotationGuides, type ArmDrawPass } from './annotateArms';
-import { boxCorners, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeats, type DrawingCuts } from './annotateDrawing';
+import { boxCorners, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeatPastValue, textSeats, type DrawingCuts } from './annotateDrawing';
 import type { ComparisonLayout } from './annotateLinks';
 import type { GapBracketFrame, GapBracketPlan } from './annotateGapBracket';
 import { wrapText, type FontSpec, type TextMeasurer } from './text';
@@ -1768,7 +1768,7 @@ function placeDrawingText(s: AnnotationScope, ann: Extract<Annotation, { kind: '
     font,
     priority: ann.priority ?? PRIORITY.extreme,
     noLeader: true,
-    candidates: textSeats(at, size),
+    candidates: [...textSeats(at, size), ...textSeatPastValue(input, at, size)],
   });
   s.placed.push({ id, kind: 'text', computedText: ann.text, tone: 'neutral', nodeIds: [], labelId: `annotation:${id}` });
 }

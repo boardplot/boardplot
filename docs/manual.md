@@ -1015,7 +1015,7 @@ Four annotation kinds draw on data positions, so a drawing stays on its data at 
 
 | Kind | Fields | Draws |
 |---|---|---|
-| `text` | `at`, `text`, `id`, `priority` | Text on the point, or above, below, right or left of it, 8 px away. Text inside a bar gets a halo, and text never straddles a bar's edge. Text that finds no seat, such as on a pie slice or a filled heatmap cell, goes to the note with a warning. `${value}` prints as written. |
+| `text` | `at`, `text`, `id`, `priority` | Text on the point, or above, below, right or left of it, 8 px away, or past the value printed at a mark: above it on a column or line, below it under a negative column, beside it on a row. Text inside a bar gets a halo, and text never straddles a bar's edge. Text that finds no seat, such as on a pie slice or a filled heatmap cell, goes to the note with a warning. `${value}` prints as written. |
 | `line` | `from`, `to`, `dashed`, `id` | A straight line. |
 | `arrow` | `from`, `to`, `dashed`, `id` | A straight arrow, with its head at `to`. |
 | `box` | `from`, `to`, `dashed`, `id` | An unfilled box, with `from` and `to` as opposite corners. A corner given by category takes the outer edge of that category's band, so the box wraps whole bars and their values. `from` and `to` may name one category. |

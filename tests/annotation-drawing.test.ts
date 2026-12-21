@@ -60,6 +60,18 @@ it('text at a value inside a bar draws there', () => {
   expect(text.slot).toBe('at');
 });
 
+// A mark's own value held the only seat a text on that category had, so the plainest text annotation never drew at any size.
+it('text on a category stands past the value printed there', () => {
+  const data = { ...columns, series: [{ id: 's', label: 'S', values: [40, -60, -25] }] };
+  const geometry = layoutColumn(data, { size: { width: 480, height: 320 }, annotations: [{ kind: 'text', id: 'T', at: 'a', text: 'Price rise in spring' }, { kind: 'text', id: 'N', at: 'c', text: 'A longer remark on this' }] } as never);
+  const find = (test: (label: (typeof geometry.labels)[number]) => boolean) => geometry.labels.find(test)!;
+  const value = (id: string) => find((label) => label.kind === 'point' && label.owner.categoryId === id).rect;
+  const [over, under] = [find((label) => label.id === 'annotation:T'), find((label) => label.id === 'annotation:N')];
+  expect([over.hidden, under.hidden]).toEqual([undefined, undefined]);
+  expect(over.rect.y + over.rect.h).toBeLessThan(value('a').y);
+  expect(under.rect.y).toBeGreaterThan(value('c').y + value('c').h);
+});
+
 // A note takes a plain date on a time axis, so a drawing written the same way must not fail as an unknown anchor.
 it('a drawing takes plain dates on a time axis', () => {
   const data = { x: ['2024-01-01', '2024-02-01', '2024-03-01'], series: [{ id: 's', label: 'S', values: [1, 2, 3] }] };
