@@ -1508,6 +1508,11 @@ function prepareTableCandidate(
       part: 'tableGroupDivider',
     }));
   }
+  // The authored row grounds lie under the dividers, so a shaded row does not break the line.
+  for (const row of rows) {
+    const css = authoredGround(row, isTotalRow(row)), { y, h } = rowY.get(row.id)!;
+    if (css !== undefined) nodes.push({ t: 'rect', id: `statementground:${row.id}`, rect: { x: rowX, y, w: rowW, h }, fill: { css }, owner: { rowId: row.id }, part: 'tableStatementGround' });
+  }
   if (hasGroups) {
     for (const [groupIndex, g] of table.columnGroups.entries()) {
       if (groupIndex === 0 || spans[groupIndex]!.span === 0) continue;
@@ -1627,7 +1632,6 @@ function prepareTableCandidate(
     const customGround = authoredGround(row, isTotal);
     // `table.grounds.section`: the section row's own ground, across the full row.
     if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { token: 'background', theme: { kind: 'table-ground', ground: 'section' } }, owner: { rowId: row.id }, part: 'tableSectionGround' });
-    if (customGround !== undefined) nodes.push({ t: 'rect', id: `statementground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { css: customGround }, owner: { rowId: row.id }, part: 'tableStatementGround' });
     if (row.kind === 'result' && theme.table?.resultRule !== 'none') nodes.push(rule(`rule:result:${row.id}`, ry, { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, strokeToken(theme, 'hair'), 'tableResultRule'));
     if (ground !== undefined && customGround === undefined && !(isTotal && totalGroundless)) {
       const part = isTotal ? 'tableTotalGround' : ground === 'emphasis' ? 'tableGroupGround' : 'tableGroupBand';
