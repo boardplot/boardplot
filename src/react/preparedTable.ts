@@ -39,56 +39,16 @@ function preparedCell(cell: ResolvedCell, keepRaw: boolean): ResolvedCell {
   if (cell.state === 'suppressed' && (cell.note !== undefined || cell.href !== undefined)) {
     throw new Error(`Cannot prepare suppressed table cell ${cell.rowId}/${cell.colId}: note and href disclosure is unsupported`);
   }
-  return {
-    rowId: cell.rowId, colId: cell.colId, kind: cell.kind,
-    raw: cell.state === 'value' && keepRaw ? cell.raw : null,
-    state: cell.state, displayed: cell.displayed, tone: cell.tone,
-    note: cell.note, href: cell.href, deEmphasized: cell.deEmphasized, polarity: cell.polarity,
-    ...(cell.zero ? { zero: true as const } : {}),
-    ...(cell.negated ? { negated: true as const } : {}),
-    ...(cell.heat === false ? { heat: false as const } : {}),
-    ...(cell.strong ? { strong: true as const } : {}),
-    ...(cell.bar === undefined ? {} : { bar: cell.bar }),
-    ...(cell.band === undefined ? {} : { band: cell.band }),
-    scenario: cell.scenario, role: cell.role, relation: cell.relation, level: cell.level,
-  };
+  return { ...cell, raw: cell.state === 'value' && keepRaw ? cell.raw : null };
 }
 
-
-/**
- * One row as the grid reads it. The statement fields travel with it: `kind`, `sign`, `final`, `operator`,
- * `divider` and `driverTone` decide a subtotal's ground, a result's rule, an operator glyph and a driver's tone, and the
- * inline fields (`inline`, `inlineGroup`, `inlineRows`, `polarity`) place a change line inside its parent's cells. A snapshot
- * that dropped them drew a statement or a steering table differently from the live grid.
- */
+/** One row with every field the grid reads; only the raw values it does not draw stay on the server. */
 function preparedRow(row: ResolvedRow, rawColumns: ReadonlySet<Id>): ResolvedRow {
-  // Every key of a resolved row is listed, so a new row field that the grid reads cannot be dropped here unseen.
-  const prepared = {
-    id: row.id, label: row.label, parentId: row.parentId, hasChildren: row.hasChildren,
-    defaultExpanded: row.defaultExpanded, others: row.others, level: row.level, role: row.role,
-    // The rung the row takes on the level ladder: the grid
-    // reads it for size, weight, air, ground, indent and label ink, and
-    // a prepared table that dropped it would draw its own ladder.
-    step: row.step,
-    relation: row.relation, order: row.order, highlightTone: row.highlightTone,
-    kind: row.kind, sign: row.sign, final: row.final, operator: row.operator, divider: row.divider, driverTone: row.driverTone,
-    polarity: row.polarity, inline: row.inline, inlineGroup: row.inlineGroup,
-    inlineRows: row.inlineRows?.map((line) => preparedRow(line, rawColumns)),
-    // The unit a forced magnitude hoisted onto the label: it is
-    // the only place the scale is written, so a prepared table that
-    // dropped it printed bare figures with no unit anywhere.
-    unitAffix: row.unitAffix,
-    // The empty band before the row is display, and a prepared
-    // grid that dropped it closed every year gap of a cohort history.
-    spacer: row.spacer,
-    // A parent that does not fold and a section's chip are display too.
-    foldable: row.foldable,
-    badge: row.badge,
-    // A memo row's indent comes from its own step, not its level ladder rung.
-    indentStep: row.indentStep,
+  return {
+    ...row,
+    ...(row.inlineRows ? { inlineRows: row.inlineRows.map((line) => preparedRow(line, rawColumns)) } : {}),
     cells: Object.fromEntries(Object.entries(row.cells).map(([id, cell]) => [id, preparedCell(cell, rawColumns.has(id))])),
-  } satisfies Record<keyof ResolvedRow, unknown>;
-  return prepared;
+  };
 }
 
 /** Resolve on the server; serialize only the table's display model, never calculation receipts. */
@@ -97,6 +57,8 @@ export function prepareTableRender(request: ResolvedChartRequest<TableData, Tabl
   const requestKey = requestRenderKey(request);
   assertSafeSuppression(request.data);
   const { table, warnings } = resolveTable(request.data, request.options);
+  // The whole table travels: a snapshot that listed its fields dropped a new one, and the prepared grid drew without it.
+  const { provenance: _provenance, ...shown } = table;
   // A heat cell is painted from its raw value on both surfaces, so a heat
   // column keeps one: without it `heatRanges` saw an empty lane and every
   // tint went, and under `figures: false` the ground IS the reading, so the
@@ -117,23 +79,6 @@ export function prepareTableRender(request: ResolvedChartRequest<TableData, Tabl
     kind: 'table', engineRev: ENGINE_REV, requestKey, warnings,
     presentation: tablePresentation(request, table),
     records: preparedTableRecords(table, request.data, request.scope, request.options),
-    table: {
-      columns: table.columns.map(column => ({ ...column })),
-      // The whole group, not three of its fields: the band, the heading's
-      // note and the spacer track are display and a prepared grid draws
-      // them. A named list would drop the spacer, so a prepared cohort
-      // grid would close its 16 px gaps and place every cell one track off.
-      columnGroups: table.columnGroups.map(group => ({ ...group, columnIds: [...group.columnIds] })),
-      columnToggles: table.columnToggles.map(toggle => ({
-        id: toggle.id, label: toggle.label, columnIds: [...toggle.columnIds],
-        defaultVisible: toggle.defaultVisible, visible: toggle.visible,
-      })),
-      rows: table.rows.map((row) => preparedRow(row, rawColumns)),
-      unit: table.unit, footnotes: [...table.footnotes],
-      // The table's own notes read these: the partial-total note leaves with its column, the status note words its colours.
-      ...(table.partialColumnIds ? { partialColumnIds: [...table.partialColumnIds] } : {}),
-      ...(table.partialNote ? { partialNote: table.partialNote } : {}),
-      ...(table.colorblindSafe ? { colorblindSafe: table.colorblindSafe } : {}),
-    },
+    table: { ...shown, rows: table.rows.map((row) => preparedRow(row, rawColumns)) },
   };
 }
