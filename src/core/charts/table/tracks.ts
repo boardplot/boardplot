@@ -18,6 +18,7 @@ import type { LevelLadder, TableDensity } from './ladder';
 import { groupHeadingFloors, type GroupHeadingCell, type GroupHeadingFaces } from './groupHeading';
 import { qualifierFont } from './statement';
 import { statusSquare } from './chips';
+import { arrowScale } from './encodings/arrow';
 import { readerFloorPx, tableHeadFloorPx } from '../../typeFloors';
 import { scaleTextPx } from '../../target';
 import { SPARK_LABEL_SHARE } from '../sparkline/share';
@@ -921,7 +922,7 @@ export function encodingReserve(column: ResolvedColumn, measure: TextMeasurer, f
   if (encoding?.type === 'inCellBar' && (column.kind === 'value' || column.kind === 'computed')) {
     return BAR_VISUAL_RESERVE;
   }
-  if (encoding?.type === 'arrow' && column.kind === 'computed' && column.polarity) {
+  if (arrowScale(column) !== undefined) {
     return measure('↗', fonts.body).width + 4;
   }
   return 0;

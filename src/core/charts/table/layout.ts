@@ -46,7 +46,7 @@ import type { Theme } from '../../types/theme';
 import type { Id } from '../../types/cell';
 import type { Geometry, SceneNode, LintWarning, Paint, PaintWarningRule } from '../../types/scene';
 import type { ColumnKind, ResolvedCell, ResolvedColumn, ResolvedRow, RowRole, TableData, TableDerived, TableOptions } from '../../types/table';
-import { arrowKey, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
+import { arrowKey, arrowScale, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
 import { tableCellKey, tableCellNodeId } from './cellKey';
 import { isCohortDensity, levelLadder, lineBoxAt, strongRow, strongRows } from './ladder';
 import { presetLanguage } from './presets';
@@ -2065,7 +2065,8 @@ function prepareTableCandidate(
       box,
       theme,
       ...(options.palette === undefined ? {} : { palette: options.palette }),
-      ...(cell.tone === 'neutral' || enc?.type !== 'arrow' ? {} : { toneInk: toneInk(textGround, cell.tone) }),
+      // Without a polarity a change is neither good nor bad: its arrow takes the figure's ink.
+      ...(enc?.type !== 'arrow' || (cell.tone === 'neutral' && col.polarity) ? {} : { toneInk: cell.tone === 'neutral' ? groundInk(textGround, tableInk('figure')) : toneInk(textGround, cell.tone) }),
       measure,
       nodeId: (suffix: string) => tableCellNodeId(suffix, rowId, colId),
       owner,
@@ -2093,8 +2094,11 @@ function prepareTableCandidate(
           textReserve: stats.textReserve,
         }),
       );
-    } else if (col.kind === 'computed' && col.polarity && enc?.type === 'arrow' && stats) {
-      nodes.push(...emitArrow(context, { scale: enc.scale, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: cx + w - padEnd(col) }));
+    } else if (stats && arrowScale(col) !== undefined) {
+      const textW = measure(cell.displayed, font).width;
+      // A left-aligned figure moves right for its arrow, as in the grid.
+      if (align === 'start') tx += measure('↗', font).width + 4;
+      nodes.push(...emitArrow(context, { scale: arrowScale(col)!, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: align === 'end' ? tx : align === 'middle' ? tx + textW / 2 : tx + textW }));
     }
 
     // polarityBadge encoding: tinted backing behind the number

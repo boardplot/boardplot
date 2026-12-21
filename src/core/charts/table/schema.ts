@@ -373,7 +373,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
       z.literal('inCellBar')
         .describe('Horizontal magnitude bar behind a right-aligned value, with reserved text space.'),
       z.literal('arrow')
-        .describe("Direction glyph before a computed value with polarity. On a percent column the change itself is cut: a rise over 10 is a strong arrow, over 2 a weak one. Elsewhere the cut is the change's share of the column's largest change. The key says which rule applies."),
+        .describe("Direction glyph before each figure of a value or computed column. It takes the tone of the figure where the column has a polarity, else the ink. On a percent column the change itself is cut: a rise over 10 is a strong arrow, over 2 a weak one. Elsewhere the cut is the change's share of the column's largest change. The key says which rule applies."),
       z.strictObject({
         type: z.literal('arrow').describe('Select the arrow lane.'),
         scale: z.enum(['absolute', 'relative']).optional().describe("'absolute' cuts the change itself at 10 and 2 (points on a percent column); 'relative' cuts its share of the column's largest change at 10% and 2%. Default 'absolute' on a percent column, 'relative' elsewhere."),

@@ -1448,6 +1448,20 @@ it('leaves the unit in the cells when a cell format names another one', () => {
   expect(byRow.rows[0]!.cells.w!.displayed).toMatch(/^€/);
 });
 
+// 'arrow' on a column of supplied changes, or on a column without a polarity, drew nothing and said nothing.
+it('draws the arrow on a supplied column, in the ink where the column has no polarity', () => {
+  const data = (polarity?: 'higherIsBetter') => ({
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'yoy', label: 'YoY', kind: 'value', format: '+1.2%', ...(polarity ? { polarity } : {}) }],
+    rows: [{ id: 'a', label: 'A', cells: { yoy: 12.4 } }, { id: 'b', label: 'B', cells: { yoy: -4.1 } }],
+  });
+  for (const polarity of [undefined, 'higherIsBetter'] as const) {
+    const geometry = layout('table', data(polarity), { encodings: { yoy: 'arrow' }, size: { width: 480 } });
+    const arrows = geometry.scene.filter((node) => node.t === 'text' && node.part === 'tableArrow') as { lines: string[]; ink: unknown }[];
+    expect(arrows.map((node) => node.lines[0])).toEqual(['↑', '↘']);
+    if (polarity === undefined) expect(arrows.map((node) => node.ink)).toMatchObject([{ token: 'ink' }, { token: 'ink' }]);
+  }
+});
+
 // The accessible table read the percent change under a money row format as "$25" while the cell printed 25.0%.
 it('reads a percent change under a row format as a percent, as it reads one without the row format', () => {
   const data: TableData = {

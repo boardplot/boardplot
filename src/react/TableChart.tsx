@@ -88,7 +88,7 @@ import {
 } from '../core/charts/table/tracks';
 import { DEFAULT_EMPTY_MESSAGE } from '../core/emptyData';
 import { emitSparkline, sparklineDomains, sparklineSourceValues } from '../core/charts/table/encodings/sparkline';
-import { arrowGlyph, arrowKey, printedNumber, type ArrowKeyEntry } from '../core/charts/table/encodings/arrow';
+import { arrowGlyph, arrowKey, arrowScale, printedNumber, type ArrowKeyEntry } from '../core/charts/table/encodings/arrow';
 import { badSide, heatKey, heatPaint, heatRanges, type HeatKeyEntry, type HeatRange } from '../core/charts/table/encodings/heat';
 import { heatEncodingRefusals } from '../core/charts/table/encodings/heatOptions';
 import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparkline/layout';
@@ -3580,11 +3580,11 @@ function CellContent({
         <span className="bp-in-cell-value">{cell.displayed}</span>
       </span>
     );
-  } else if (column.cellEncoding?.type === 'arrow' && column.kind === 'computed' && column.polarity !== undefined &&
+  } else if (arrowScale(column) !== undefined &&
     cell.state === 'value' && typeof cell.raw === 'number') {
     // The direction glyph the SVG sets before the change, in its tone:
     // the grid printed the coloured number alone.
-    main = <><span className="bp-arrow" aria-hidden="true">{arrowGlyph(printedNumber(cell), barMaximum, column.cellEncoding.scale)}</span>{cell.displayed}</>;
+    main = <><span className="bp-arrow" aria-hidden="true">{arrowGlyph(printedNumber(cell), barMaximum, arrowScale(column)!)}</span>{cell.displayed}</>;
   } else if (cut !== undefined) {
     // The full name stays the accessible one.
     main = <><span className="bp-spark-text">{cell.displayed}</span><span className="bp-label-cut" aria-hidden="true">{cut}</span></>;

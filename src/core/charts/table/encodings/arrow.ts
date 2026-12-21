@@ -1,5 +1,4 @@
 import { readerFloorPx } from '../../../typeFloors';
-import { toneTextPaint } from '../chips';
 import { DEFAULT_TARGET } from '../../../target';
 import type { RenderTarget } from '../../../types/options';
 import type { FontSpec } from '../../../text';
@@ -18,6 +17,10 @@ interface ArrowMetrics {
 }
 
 const ARROW_GAP = 4;
+
+/** The scale of a figure column that draws arrows, supplied or computed; undefined elsewhere. Both surfaces ask this. */
+export const arrowScale = (column: ResolvedColumn): ArrowScale | undefined =>
+  column.cellEncoding?.type === 'arrow' && (column.kind === 'value' || column.kind === 'computed') ? column.cellEncoding.scale : undefined;
 
 /** The number a cell prints: its raw figure, negated where its row carries sign -1. */
 export const printedNumber = (cell: { raw: unknown; negated?: true }): number => (cell.negated ? -(cell.raw as number) : (cell.raw as number));
@@ -58,8 +61,8 @@ export interface ArrowKeyEntry {
 export function arrowKey(columns: readonly ResolvedColumn[], rows: readonly ResolvedRow[], language?: string): ArrowKeyEntry[] {
   const drawn = { absolute: new Set<string>(), relative: new Set<string>() };
   for (const column of columns) {
-    if (column.cellEncoding?.type !== 'arrow' || column.kind !== 'computed' || !column.polarity) continue;
-    const scale = column.cellEncoding.scale;
+    const scale = arrowScale(column);
+    if (scale === undefined) continue;
     const values = rows.flatMap((row) => {
       const cell = row.cells[column.id];
       return cell?.state === 'value' && typeof cell.raw === 'number' ? [printedNumber(cell)] : [];
@@ -100,7 +103,7 @@ export function emitArrow(context: EncodingContext, metrics: ArrowMetrics): Scen
       align: 'start',
       font,
       // The glyph prints in its figure's text colour, as the grid's arrow inherits it.
-      ink: context.cell.tone === 'neutral' ? { token: 'neutral' } : context.toneInk ?? toneTextPaint(context.theme, context.cell.tone, context.palette),
+      ink: context.toneInk ?? { token: 'neutral' },
       owner: context.owner,
       part: 'tableArrow',
     },
