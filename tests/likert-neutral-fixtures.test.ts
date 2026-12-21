@@ -55,3 +55,24 @@ it('likert neutral keeps the mark floor while it steps apart from its neighbours
   const fill = /data-id="mark:[^"]+:likert:n:pos"[^>]*fill="(#[0-9a-fA-F]{6})"/.exec(renderSvg(result, request.theme))![1]!;
   expect(contrastRatio(fill, request.theme.color.background)).toBeGreaterThanOrEqual(markVisibilityFloor(request.theme.color.background));
 });
+
+// The net column beside a key at the right took the seat of the longest bar's outer share, and the share disappeared.
+it('likert keeps the outer share of its longest bar beside a key at the right', () => {
+  const data = { scale: [1, 2, 3, 4].map((n) => ({ id: `o${n}`, label: `Option ${n}` })),
+    items: [[1, 8, 6, 5], [3, 2, 12, 2], [5, 6, 3, 4]].map((values, i) => ({ id: `q${i}`, label: `The people I work with every day give me the help I need, question ${i + 1}`, values, n: 800 })) };
+  for (const width of [400, 720]) {
+    const { labels } = layoutLikert(data, { title: 'Survey', values: 'counts', legend: 'right', size: { width } } as never);
+    expect(labels.find((label) => label.id === 'segment:likert:o4:q1')?.hidden, `${width}`).toBeUndefined();
+  }
+});
+
+// A key beside the plot printed over the net column (right) or over the statements above the bars (left, on a card).
+it('likert keeps its columns and stacked statements clear of a key beside the plot', () => {
+  const fixture = getFixtures('likert').find((item) => item.id === 'manager-review-4pt')!;
+  for (const [legend, width] of [['right', 720], ['right', 400], ['left', 400]] as const) {
+    const result = layoutLikert(fixture.data as never, { ...(fixture.options as object), legend, size: { width, height: 460 } } as never);
+    const key = result.legend!.rect;
+    const over = result.labels.filter(({ hidden, rect }) => !hidden && rect.x < key.x + key.w && rect.x + rect.w > key.x && rect.y < key.y + key.h && rect.y + rect.h > key.y);
+    expect(over.map((label) => label.text), `${legend} ${width}`).toEqual([]);
+  }
+});

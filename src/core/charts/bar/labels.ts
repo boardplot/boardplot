@@ -26,7 +26,7 @@ import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
 import { emphasisWeight } from '../../theme';
-import { barHalves, COMPACT_NAME_GAP, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
+import { barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
 import { noteName } from '../../calendarData';
 import { onePartDrawn, printsValue } from '../band/stacks';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -228,7 +228,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
       // keyed by a swatch of its colour as a 100 % bar's share row is, so it does not read as the
       // row's total. Where that room is taken, it is hidden as before: a sliver as too narrow.
       const endSeat = !restHidden && !twin && !onePart && !(dataSeries.length === 1 && domain.grandTotalsOn)
-        && outer.includes(own) && options.labelDensity !== 'minimal' && !fitsInside(rect, tsize, 0)
+        && outer.includes(own) && !(options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.has(`segment:${s.id}:${cat.id}`) && options.labelDensity !== 'minimal' && !fitsInside(rect, tsize, 0)
         ? stackEndSeat(own, v < 0, rowCenter, tsize) : undefined;
       if (endSeat) {
         requests.push({
@@ -318,7 +318,8 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
       const words = toDate && toDateIds.has(cat.id) ? toDateLabel(text, strongFont, toDate, domain.theme, measure) : undefined;
       const tsize = words?.size ?? measure(text, strongFont);
       // A total the caller sets in a column takes its column seat first; the seats past the bar's end stay as fallbacks.
-      const column = (options as { [TOTAL_COLUMN]?: number })[TOTAL_COLUMN];
+      const columnRoom = (options as { [TOTAL_COLUMN]?: number })[TOTAL_COLUMN];
+      const column = columnRoom === undefined ? undefined : area.frame.plot.x + area.frame.plot.w - columnRoom;
       const candidates = [
         ...(column === undefined || words ? [] : [{ slot: 'column', rect: { x: column - tsize.width, y: rowCenter - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0 }]),
         ...overValueLines(totalLabelCandidates('horizontal', { x: area.x(domain.rowEnds[ci]!.pos), y: rowCenter }, tsize))
