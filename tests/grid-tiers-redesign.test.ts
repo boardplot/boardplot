@@ -760,13 +760,14 @@ it('keeps the floor of a shared value scale below a frame that draws', () => {
   expect(draws(780)).toBe(true);
 });
 
+const baselineOf = (geometry: Geometry, id: string) => (geometry.scene.find(n => n.id === `${id}/axis:baseline`) as { y1: number }).y1;
+
 // Equal value steps must keep requested baseline anchors, and a panel that left the group must not size the others.
 it('keeps baseline anchors and resolved group membership when it equalizes shared value scales', () => {
   const categories3 = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
   const column = (id: string, values: number[], extra: object = {}) => ({ id, type: 'column', ...extra,
     data: { categories: categories3, series: [{ id: 'v', label: 'Value', values }] },
     options: { scaleGroup: { y: 'g' }, valueAxis: { show: true }, legend: 'none' } });
-  const baselineOf = (geometry: Geometry, id: string) => (geometry.scene.find(n => n.id === `${id}/axis:baseline`) as { y1: number }).y1;
   const anchored = getChart('grid')!.layout({ panels: [column('p1', [10, 20, 30], { row: 0, column: 0, title: 'With heading' }), column('p2', [5, 15, 25], { row: 0, column: 1 })] },
     { size: { width: 1000, height: 500 }, columns: [1, 1], rows: [1], anchors: { baselines: 'row' }, legend: 'none' }) as Geometry;
   expect(baselineOf(anchored, 'p2')).toBeCloseTo(baselineOf(anchored, 'p1'), 5);
@@ -782,6 +783,16 @@ it('keeps baseline anchors and resolved group membership when it equalizes share
       { size: { width: 1200, height: 600 }, sharedAxis: 'none', columns: 3, legend: 'none' }) as Geometry;
   };
   expect(baselineOf(legacy(true), 'c1')).toBeCloseTo(baselineOf(legacy(false), 'c1'), 5);
+});
+
+// The baseline anchor moved a panel by more than its distance, so the two baselines of a row stood 6 px apart.
+it('puts the baselines of a row at one height where the names of one panel wrap', () => {
+  const column = (id: string, names: string[]) => ({ id, type: 'column', data: {
+    categories: names.map((label, index) => ({ id: `c${index}`, label })), series: [{ id: 's', label: 'Sales', values: [40, 47, 54] }] } });
+  const geo = getChart('grid')!.layout({ panels: [column('short', ['North', 'South', 'East']),
+    column('long', ['Direct online sales channel', 'Partner reseller sales channel', 'Retail outlet sales channel'])] },
+  { size: { width: 720 }, columns: 2, sharedScale: false, anchors: { baselines: 'row' } }) as Geometry;
+  expect(baselineOf(geo, 'short')).toBeCloseTo(baselineOf(geo, 'long'), 5);
 });
 
 // Nine facets kept three columns on a 320 px card: every panel dropped its middle year and a title ran into a value.

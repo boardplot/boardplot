@@ -1661,7 +1661,7 @@ function layoutAuthoredGrid(
   ) {
     recordCategoryColumnAnchors(children, columnBands, sharedAnchors, warnings);
   }
-  if (baselineScope) children = alignBaselines(children, baselineScope, sharedAnchors, warnings);
+  if (baselineScope) children = alignBaselines(children, baselineScope, sharedAnchors, warnings, theme);
   // The resolver's membership, not the authored scaleGroup: a clamped or log panel left its group.
   const aboveBaseline = baselineScope ? (child: AuthoredChild) => {
     const baseline = baselineY(child.geometry);
@@ -2535,6 +2535,7 @@ function alignBaselines(
   scope: GridTrackScope,
   derived: Record<string, number>,
   warnings: LintWarning[],
+  theme: ReturnType<typeof resolveTheme>,
 ): AuthoredChild[] {
   const children = [...input];
   const eligible = (child: AuthoredChild) => child.relayout !== undefined && baselineY(child.geometry) !== null;
@@ -2553,7 +2554,7 @@ function alignBaselines(
       if (delta <= 0) continue;
       entry.child.margin = {
         ...entry.child.margin,
-        bottom: (entry.child.margin.bottom ?? 16) + delta,
+        bottom: (entry.child.margin.bottom ?? canvasMargin(theme, entry.child.slot.w).bottom) + delta,
       };
       entry.child.geometry = entry.child.relayout!(entry.child.margin);
     }
