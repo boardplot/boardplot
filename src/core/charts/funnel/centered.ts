@@ -217,6 +217,10 @@ export function layoutCenteredFunnel(
   // Geometry draws a missing value as nothing (0 wide); its text and every
   // derived rate read the nullable numbers.
   const values = numbers.values.map((row) => row.map((value) => value ?? 0));
+  // A stage narrows to the next stage's value. Where that value is missing (or there is no next stage) it keeps
+  // its own width: a point would read as a drop to zero.
+  const lower = numbers.values.map((row, si) => row.map((_, ci) => row[ci + 1] ?? values[si]![ci]!));
+  const lowerTotals = stages.map((_, ci) => lower.reduce((sum, row) => sum + row[ci]!, 0));
   const glyph = missingGlyph(theme);
   const cells = plotted.map((series, si) => normalizeSeriesValues(series, stages, si, 'values', data.series));
   if (plotted.length > 1 && cells.some(row => row.some(cell => cellMeta(cell)?.label !== undefined))) {
@@ -378,10 +382,7 @@ export function layoutCenteredFunnel(
   ): boolean => {
     if (label.h + 6 > bandHeight) return false;
     const topWidth = boundaryWidthFor(categoryIndex, funnelWidth);
-    const bottomWidth = boundaryWidthFor(
-      Math.min(categoryIndex + 1, stages.length - 1),
-      funnelWidth,
-    );
+    const bottomWidth = maxTotal > 0 ? (lowerTotals[categoryIndex]! / maxTotal) * funnelWidth : 0;
     const topT = clamp((bandHeight - label.h) / 2 / bandHeight, 0, 1);
     const bottomT = clamp((bandHeight + label.h) / 2 / bandHeight, 0, 1);
     const widthAt = (t: number) => topWidth + (bottomWidth - topWidth) * t;
@@ -460,9 +461,8 @@ export function layoutCenteredFunnel(
   stages.forEach((stage, categoryIndex) => {
     const yTop = rowsTop + categoryIndex * bandHeight;
     const yBottom = yTop + bandHeight;
-    const nextIndex = Math.min(categoryIndex + 1, stages.length - 1);
     const topWidth = boundaryWidths[stage.id]!;
-    const bottomWidth = boundaryWidths[stages[nextIndex]!.id]!;
+    const bottomWidth = scaleValue(lowerTotals[categoryIndex]!);
     const fullRect: Rect = {
       x: axisX - Math.max(topWidth, bottomWidth) / 2,
       y: yTop,
@@ -477,7 +477,7 @@ export function layoutCenteredFunnel(
 
     plotted.forEach((series, seriesIndex) => {
       const topValue = values[seriesIndex]![categoryIndex]!;
-      const bottomValue = values[seriesIndex]![nextIndex]!;
+      const bottomValue = lower[seriesIndex]![categoryIndex]!;
       const topLeft = axisX - topWidth / 2 + scaleValue(topCumulative);
       const topRight = topLeft + scaleValue(topValue);
       const bottomLeft = axisX - bottomWidth / 2 + scaleValue(bottomCumulative);
@@ -739,12 +739,12 @@ export function layoutCenteredFunnel(
     const categoryIndex = stages.findIndex((stage) => stage.id === normalized.categoryId);
     if (categoryIndex < 0) return null;
     const stage = stages[categoryIndex]!;
-    const nextIndex = Math.min(categoryIndex + 1, stages.length - 1);
+    const lowerWidth = scaleValue(lowerTotals[categoryIndex]!);
     const y = rowsTop + (categoryIndex + 0.5) * bandHeight;
     let value = stageTotals[stage.id] ?? null;
     let boundaryX = axisX + (normalized.edge === 'start' ? -1 : 1) * boundaryWidths[stage.id]! / 2;
-    let left = axisX - (boundaryWidths[stage.id]! + boundaryWidths[stages[nextIndex]!.id]!) / 4;
-    let right = axisX + (boundaryWidths[stage.id]! + boundaryWidths[stages[nextIndex]!.id]!) / 4;
+    let left = axisX - (boundaryWidths[stage.id]! + lowerWidth) / 4;
+    let right = axisX + (boundaryWidths[stage.id]! + lowerWidth) / 4;
     if ('seriesId' in normalized && normalized.seriesId) {
       const seriesIndex = plotted.findIndex((series) => series.id === normalized.seriesId);
       if (seriesIndex < 0) return null;
@@ -752,18 +752,17 @@ export function layoutCenteredFunnel(
       const topBefore = values
         .slice(0, seriesIndex)
         .reduce((sum, seriesValues) => sum + seriesValues[categoryIndex]!, 0);
-      const bottomBefore = values
+      const bottomBefore = lower
         .slice(0, seriesIndex)
-        .reduce((sum, seriesValues) => sum + seriesValues[nextIndex]!, 0);
+        .reduce((sum, seriesValues) => sum + seriesValues[categoryIndex]!, 0);
       const topLeft = axisX - boundaryWidths[stage.id]! / 2 + scaleValue(topBefore);
       boundaryX = topLeft + (normalized.edge === 'start' ? 0 : scaleValue(value ?? 0));
-      const bottomLeft =
-        axisX - boundaryWidths[stages[nextIndex]!.id]! / 2 + scaleValue(bottomBefore);
+      const bottomLeft = axisX - lowerWidth / 2 + scaleValue(bottomBefore);
       left = (topLeft + bottomLeft) / 2;
       right =
         left +
         (scaleValue(values[seriesIndex]![categoryIndex]!) +
-          scaleValue(values[seriesIndex]![nextIndex]!)) /
+          scaleValue(lower[seriesIndex]![categoryIndex]!)) /
           2;
     }
     if (value === null) return null;
@@ -829,7 +828,7 @@ export function layoutCenteredFunnel(
 
   const tallestStageLabelH = twoLineH;
   const paintWarningRules: PaintWarningRule[] = [];
-  pushAll(warnings, centeredAdjacentWarnings(marks, nodes, values, plotted, theme, { rules: paintWarningRules, before: warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss'].includes(warning.code)).length }));
+  pushAll(warnings, centeredAdjacentWarnings(marks, nodes, values, lower, plotted, theme, { rules: paintWarningRules, before: warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss'].includes(warning.code)).length }));
   // Without the total conversion column no label prints a stage's conversion from the first stage, and without the step column none prints a step.
   const unprinted = [
     ...(showTotalCvr && labelOn('point') ? [] : cumulativeCvrs.flatMap((item) => item.rate === null ? [] : [`funnel:total-cvr:${item.stageId}`])),
@@ -921,17 +920,16 @@ export function layoutCenteredFunnel(
 
 /** A trapezoid's midpoint width is the mean of its two declared boundaries. */
 function centeredAdjacentWarnings(
-  marks: FunnelMarks, nodes: readonly SceneNode[], values: readonly number[][],
+  marks: FunnelMarks, nodes: readonly SceneNode[], values: readonly number[][], lower: readonly number[][],
   series: readonly Series[], theme: Theme, capture?: AdjacentWarningCapture,
 ): LintWarning[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const samples: (SeriesColorSample & AdjacentSeriesPaintSample)[] = [];
   marks.rows.forEach((row, categoryIndex) => {
-    const nextIndex = Math.min(categoryIndex + 1, marks.rows.length - 1);
     let end = 0;
     series.forEach((series, seriesIndex) => {
       const from = end;
-      end += (values[seriesIndex]![categoryIndex]! + values[seriesIndex]![nextIndex]!) / 2;
+      end += (values[seriesIndex]![categoryIndex]! + lower[seriesIndex]![categoryIndex]!) / 2;
       const segment = row.segments.find((segment) => segment.id === series.id);
       const node = segment ? byId.get(segment.nodeId) : undefined;
       if (node?.t !== 'path' || !node.fill) return;
