@@ -1598,6 +1598,18 @@ describe('bubble matrix key height', () => {
     const drawing = (svg: string) => svg.replace(/-[0-9a-f]{10}\b/g, '').replace(/ data-bp-sizing="[^"]*"/, '');
     expect(drawing(pinned.svg)).toBe(drawing(open.svg));
   });
+
+  // One or two columns drew circles as wide as the column, so the chart grew up to four times as high as wide.
+  it('keeps normal circles in the matrix and its key when only one or two columns share the width', () => {
+    for (const columns of [1, 2]) {
+      const few = spec({ width: 720 });
+      few.data.categories.length = columns;
+      for (const row of few.data.series) { row.values.length = columns; row.sizes = row.sizes.slice(0, columns); }
+      const body = render({ spec: few, return: ['svg'] }).body as { svg: string; size: { height: number } };
+      expect(body.size.height).toBeLessThan(900);
+      expect(Math.max(...[...body.svg.matchAll(/<circle[^>]* r="([\d.]+)"/g)].map(match => Number(match[1])))).toBeLessThan(40);
+    }
+  });
 });
 
 // Prevents a slide or print canvas a few percent under the class-size floor from being refused where the same chart

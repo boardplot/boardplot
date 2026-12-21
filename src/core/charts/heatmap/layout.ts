@@ -168,6 +168,8 @@ const KEY_ENTRY_GAP = 14;
 /** Air the largest bubble keeps inside its cell, each side, and on a cell under 40 px. */
 const BUBBLE_AIR = 2;
 const BUBBLE_AIR_TIGHT = 1;
+/** The largest circle of a free size scale: with few columns the columns stay wide and the circles normal. */
+const BUBBLE_MAX = 72;
 /** How far a value's figures may reach past the edge of its circle. */
 const VALUE_OVERHANG = 1.5;
 /** Air between the two tiers of a staggered header, and between two names of one tier. */
@@ -781,11 +783,11 @@ export function layoutHeatmap(
   }
   // A levelled bubble matrix with a top-level cell keeps a compact pitch from its row names;
   // the pitch ignores value labels and number format. Without a top-level cell every value may
-  // print, so a row stays as tall as the column is wide.
+  // print, so a row stays as tall as the column is wide, up to the largest circle.
   const bubbleLo = Math.max(28, labelFont.size * 1.2 + 8, maxOf(rowLines.map((label) => label.h + 4)));
   const bubbleNaturalH = topLevelHeld
     ? turned ? bubbleLo : Math.max(bubbleLo, Math.min(cellW, 1.5 * bubbleLo))
-    : Math.max(cellW, bubbleLo);
+    : Math.max(Math.min(cellW, BUBBLE_MAX), bubbleLo);
 
   // ---- column headers: the shared category cascade ----
   // The heatmap's categories are its COLUMNS, so the reference mark belongs
@@ -1001,7 +1003,7 @@ export function layoutHeatmap(
   // alone, so its rows need no value line.
   const valueLineH = valueStyle && cellLabelsOn && !allFit() ? 0 : labelFont.size * 1.2 + 8;
   const harveyRow = harveyList ? HARVEY_LIST_ROW : classStepWidth(size.width) >= 720 ? HARVEY_ROW : HARVEY_ROW_CARD;
-  const naturalCellH = bubbleStyle ? bubbleNaturalH : harveyStyle ? Math.max(harveyRow, maxOf(rowLines.map(label => label.h + 4))) : Math.max(bubble ? cellW : 0,
+  const naturalCellH = bubbleStyle ? bubbleNaturalH : harveyStyle ? Math.max(harveyRow, maxOf(rowLines.map(label => label.h + 4))) : Math.max(bubble ? Math.min(cellW, BUBBLE_MAX) : 0,
     Math.max(rowFloor, valueLineH, maxOf(rowLines.map(label => label.h + 4))));
   // A row keeps 28 px. The colour key's own row, where it cannot sit beside
   // the subtitle, comes out of that, down to the value's line and 4 px above
@@ -1090,7 +1092,8 @@ export function layoutHeatmap(
   const harveyR = harveyStyle && !harveyList ? Math.min(cellW * 0.34, cellH * 0.286) : Math.min(cellW, cellH) * 0.34;
   // Bubble: the largest circle fills the cell's short side, so neighbours stay
   // the cell gap apart; area is proportional to the level or the size.
-  const bubbleR = bubbleStyle ? Math.max(1.5, Math.min(cellW, cellH) / 2 - (Math.min(cellW, cellH) < 40 ? BUBBLE_AIR_TIGHT : BUBBLE_AIR)) : Math.min(cellW, cellH) / 2;
+  const bubbleSide = Math.min(cellW, cellH, topLevelHeld ? Infinity : bubbleNaturalH);
+  const bubbleR = bubbleStyle ? Math.max(1.5, bubbleSide / 2 - (bubbleSide < 40 ? BUBBLE_AIR_TIGHT : BUBBLE_AIR)) : Math.min(cellW, cellH) / 2;
   const sizeMax = Math.max(0, maxOf(rows.flatMap((r) => r.cells.map((c) => c.size ?? 0))));
   const areaShare = (size: number | null): number => {
     if (!hasSizes) return 1;
@@ -1917,7 +1920,7 @@ export function layoutHeatmap(
       ...(bonus(r.id, c.id) > 0 ? { keepWhenDense: true as const } : {}),
       candidates: [inside
         ? { slot: 'insideCenter', rect: { x: cx - tsize.width / 2, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, insideFill, insidePaint: low ? { token: 'background' } : paint }
-        : { slot: 'right', rect: { x: besideX, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0 }],
+        : { slot: 'right', rect: { x: besideX, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, ...(options.bubble?.track ? { needsBacking: true } : {}) }],
     });
     return true;
   }
