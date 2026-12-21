@@ -229,6 +229,14 @@ describe('categoryAxis.dateTicks', () => {
     expect(months.map(({ day }) => day)).toEqual(months.map(() => '01'));
   });
 
+  // At some heights the row under the days ('bis heute', the year) hid the day name above it, so a running week lost its date.
+  it.each([['de', 480, 300, true], ['en', 420, 282, false]])('keeps the day name over the row under it (%s, %i x %i)', (language, width, height, partial) => {
+    const days = Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(2026, 7, 3 + 7 * i)).toISOString().slice(0, 10));
+    const geo = layout('line', { data: { categories: days.map((id, i) => ({ id, date: id, ...(partial && i === 7 ? { partial } : {}) })),
+      series: [{ id: 'v', label: 'Orders', values: [30, 50, 52, 55, 53, 58, 60, 20] }] } }, { locale: { language }, size: { width, height } });
+    expect(geo.labels.filter((label) => label.id.startsWith('category') && label.hidden === 'collision')).toEqual([]);
+  });
+
   // Passes reuse the last month row; ids that hold spaces and newlines must not make two lists share it.
   it('keeps the month rows of two category lists apart', () => {
     const days = Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2024, 9, 25 + i)).toISOString().slice(0, 10));

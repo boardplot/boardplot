@@ -625,7 +625,8 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     if (req.order !== undefined) authoredOrder = true;
     if (simpleOrder && (authoredOrder || pinOf(req))) simpleOrder = false;
   }
-  const pad = ctx.labelPad ?? 2;
+  // Two lines of a row stand exactly the pad apart: float rounding of that distance must not make them collide.
+  const pad = Math.max(0, (ctx.labelPad ?? 2) - 1e-6);
   const darkInk = ctx.darkInk ?? '#111827';
   const lightInk = ctx.lightInk ?? '#ffffff';
 
