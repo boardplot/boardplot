@@ -1438,7 +1438,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     if (!windowed || printing) return undefined;
     const key = viewKey ?? viewRange(0, 0);
     const [first, last] = key.split('\u0000');
-    const ids = new Set<Id>([...pinned.keys()]);
+    // Pinned columns of both sides are always built, and they pull in no neighbours.
+    const held = new Set<Id>([...pinned.keys(), ...(endPinVars === undefined ? [] : groupMarks.endPins!.keys())]);
+    const ids = new Set<Id>(held);
     if (focusColumn !== undefined) ids.add(focusColumn);
     let inside = false;
     for (const span of trackSpans) {
@@ -1448,12 +1450,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     }
     // Whole blocks of WINDOW_BLOCK columns: a block outside the window keeps its light cells while the reader scrolls.
     const blocks = new Set<number>();
-    allColumns.forEach((column, index) => { if (ids.has(column.id) && !pinned.has(column.id)) blocks.add(Math.floor(index / WINDOW_BLOCK)); });
+    allColumns.forEach((column, index) => { if (ids.has(column.id) && !held.has(column.id)) blocks.add(Math.floor(index / WINDOW_BLOCK)); });
     allColumns.forEach((column, index) => { if (blocks.has(Math.floor(index / WINDOW_BLOCK))) ids.add(column.id); });
     const before = windowRef.current;
     if (before !== undefined && before.size === ids.size && [...ids].every((id) => before.has(id))) return before;
     return windowRef.current = ids;
-  }, [windowed, printing, viewKey, viewRange, pinned, focusColumn, trackSpans, allColumns]);
+  }, [windowed, printing, viewKey, viewRange, pinned, endPinVars, groupMarks.endPins, focusColumn, trackSpans, allColumns]);
   // The columns a row draws, in order: an index for a drawn cell, a range for a run of light cells (one per block).
   const columnPlan = useMemo(() => {
     if (windowIds === undefined) return undefined;

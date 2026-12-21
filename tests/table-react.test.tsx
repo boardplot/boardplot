@@ -492,6 +492,18 @@ describe('TableChart uncontrolled state', () => {
     expect(last()?.textContent).toBe('Updated & still text');
   });
 
+  // Past 40 columns the pinned Total fell into the light cells, which carry no pin, so it scrolled out of view.
+  it('keeps a column pinned to the right end in a table that builds only the columns in view', () => {
+    const periods = Array.from({ length: 45 }, (_, index) => ({ id: `p${index}`, kind: 'value' as const, label: `W${index}`, width: 60 }));
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Item', width: 100 }, ...periods, { id: 'total', kind: 'value', label: 'Total', width: 60, pin: 'end' }],
+      rows: [{ id: 'r', label: 'Item', cells: Object.fromEntries([...periods.map((column) => [column.id, 1]), ['total', 45]]) }],
+    };
+    act(() => root.render(<TableChart data={data} size={{ width: 400 }} />));
+    expect(container.querySelector('[data-bp-lite] [aria-colindex="46"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-col-id="total"][data-bp-pin-end]')).toHaveLength(2);
+  });
+
   // Opening a large table must not build hover facts before a pointer reaches a cell, including after data updates.
   it('builds hover facts on first use and refreshes them when data changes', async () => {
     const { loadHoverEngine } = await import('../src/react/useHover');
