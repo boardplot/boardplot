@@ -9,7 +9,7 @@
  * never back.
  */
 
-import type { Rect } from './geometry';
+import { rectContains, type Rect } from './geometry';
 import type { Annotation } from './types/annotations';
 import type { Id } from './types/cell';
 import type { SceneNode } from './types/scene';
@@ -52,19 +52,26 @@ export function categoryTargetFields(
   };
 }
 
+/** Washes a chart lays behind its marks: a target band draws over them, or an opaque wash would hide it. */
+const WASHES = new Set(['highlightBand', 'rowTint', 'quadrantTint', 'strategyZoneCell']);
+
 /**
- * Puts the band and attainment fills of the annotation pass behind the chart's marks, gridlines
- * and lines, and the other annotation nodes on top. `owners`, when given, limits the fills that
- * move behind to those annotations; the rest stay on top, as a chart that drew them there had them.
+ * Puts the band and attainment fills of the annotation pass behind the chart's marks, gridlines and
+ * lines, and the other annotation nodes on top. A fill that would cover a wash whole, as an era shade
+ * over a highlighted category does, goes behind the washes.
  */
-export function spliceAnnotationNodes(nodes: SceneNode[], annotationNodes: SceneNode[], owners?: ReadonlySet<Id>): void {
-  const behind = (node: SceneNode) => (node.part === 'band' || node.part === 'attainment')
-    && (owners === undefined || owners.has(node.owner?.annotationId ?? ''));
-  const front = annotationNodes.filter(behind);
+export function spliceAnnotationNodes(nodes: SceneNode[], annotationNodes: SceneNode[]): void {
+  const isFill = (node: SceneNode) => node.part === 'band' || node.part === 'attainment';
+  const fills = annotationNodes.filter(isFill);
   const rest = nodes.splice(0);
-  pushAll(nodes, front);
-  pushAll(nodes, rest);
-  pushAll(nodes, annotationNodes.filter((node) => !behind(node)));
+  const washes = fills.length === 0 ? [] : rest.flatMap((node, i) => node.t === 'rect' && WASHES.has(node.part ?? '') ? [{ i, rect: node.rect }] : []);
+  const covers = (node: SceneNode) => node.t === 'rect' && washes.some((wash) => rectContains(node.rect, wash.rect, -1));
+  const at = washes.length > 0 ? washes[washes.length - 1]!.i + 1 : 0;
+  pushAll(nodes, fills.filter(covers));
+  pushAll(nodes, rest.slice(0, at));
+  pushAll(nodes, fills.filter((node) => !covers(node)));
+  pushAll(nodes, rest.slice(at));
+  pushAll(nodes, annotationNodes.filter((node) => !isFill(node)));
 }
 
 export function isCategoryAlongY(band: CategoryBand): band is { y: number; h: number } {

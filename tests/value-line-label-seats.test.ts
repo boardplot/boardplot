@@ -109,3 +109,16 @@ it('takes the value-line label off with labels.valueLine false and keeps the lin
     }
   }
 });
+
+// The wash behind a highlighted category or row covered the tolerance band there, while the key still named the range.
+it('draws a target tolerance band over the wash of a highlighted category, and an era shade under it', () => {
+  const categories = ['X', 'Y'], series = [{ id: 'a', label: 'A', values: [20, 30] }, { id: 'b', label: 'B', values: [28, 22] }];
+  for (const type of ['column', 'bar', 'dot']) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: { categories, series }, options: { highlight: 'X' }, annotations: [
+      { id: 'goal', kind: 'valueLine', value: 25, tolerance: 3 }, ...(type === 'dot' ? [] : [{ id: 'era', kind: 'band', from: 'X', to: 'Y' }]),
+    ] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const order = geometry.scene.flatMap((node) => node.part === 'band' ? [node.owner.annotationId] : node.part === 'highlightBand' || node.part === 'rowTint' ? ['wash'] : []);
+    expect(order, type).toEqual(type === 'dot' ? ['wash', 'goal'] : ['era', 'wash', 'goal']);
+  }
+});
