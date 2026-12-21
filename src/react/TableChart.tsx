@@ -53,6 +53,7 @@ import {
   expansionRootsHidden,
   groupSpans,
   heatColumn,
+  cellDrawsTabular,
   inCellBarMaxima,
   numericCell,
   printsFigures,
@@ -73,6 +74,7 @@ import { strongRow, strongRows, type StrongRows } from '../core/charts/table/lad
 import {
   browserSlack,
   cellPadEnd,
+  figureFont,
   pinnedColumns,
   trackTemplate,
   trackTotal,
@@ -1638,6 +1640,17 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     () => table && inCellBarMaxima(rows, columns),
     [table, rows, columns],
   );
+  // The widest number of each bar column, so every bar of a column starts and scales alike, as the SVG reserves it.
+  const barRooms = useMemo(() => {
+    const bars = measured && theme ? columns.filter((column) => column.cellEncoding?.type === 'inCellBar') : [];
+    return bars.length === 0 ? noColumnScale : new Map(bars.map((column) => [column.id, Math.ceil(Math.max(0, ...rows.map((row) => {
+      const cell = row.cells[column.id];
+      if (cell === undefined) return 0;
+      const font = figureFont(measured!.cellFont(cell), cellDrawsTabular(theme!, column.kind, cell.displayed));
+      const drawn = width.measure(cell.displayed, font).width;
+      return width.browser ? drawn : drawn + browserSlack(font, drawn);
+    })))]));
+  }, [measured, theme, columns, rows, width]);
   // The sparkline cell draws the same mini chart the SVG does: one
   // domain per column over the drawn rows, and the box is the column's own
   // track, so the two surfaces put the same point in the same place.
@@ -1860,6 +1873,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     anchorWash: tableOptions.anchorWash === true,
     strong,
     barMaxima: reuseGrid && !barMaxima?.size ? noColumnScale : barMaxima!,
+    barRooms,
     grounds,
     groundMode: tableOptions.groupGround ?? theme.table?.groupGround ?? 'expanded',
     heatLanes: reuseGrid && !heatLanes.size ? noColumnScale : heatLanes,
@@ -2439,6 +2453,8 @@ interface SharedRowProps {
   anchorWash: boolean;
   strong: StrongRows;
   barMaxima: ReadonlyMap<Id, number>;
+  /** px the numbers of an in-cell bar column take. */
+  barRooms: ReadonlyMap<Id, number>;
   grounds: ReadonlyMap<Id, 'emphasis' | 'band'>;
   /** `options.groupGround`, else the theme key. */
   groundMode: 'expanded' | 'always' | 'none';
@@ -2690,7 +2706,7 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
 /** A row that moves changes its accessible index and keeps its cells. */
 const TableRowCells = memo(function TableRowCells({
   reuseGrid, palette, oneLineLabel, row, columnIndices, light, floating, columns, hiddenColumns, collapsed, hidden,
-  barMaxima, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
+  barMaxima, barRooms, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
   inlineVisibility, onToggleRow, staticMarks, labelLead, fillers, focus, pinned, trackColumn, columnEdges,
   figures, liteSlots, columnPlan, foldable, toggles, selects, foldsOnRow,
 }: Omit<GridRowProps, 'rowIndex' | 'final'> & {
@@ -2812,6 +2828,7 @@ const TableRowCells = memo(function TableRowCells({
               gridColumn={trackColumn?.get(column.id)}
               labelNote={labelNote}
               barMaximum={barMaxima.get(column.id)}
+              barRoom={barRooms.get(column.id)}
               sparkDomain={sparkDomains.get(column.id)}
               sparkWidth={sparkWidths.get(column.id)}
               inlineVisibility={inlineVisibility}
@@ -2913,7 +2930,7 @@ function liteText(row: ResolvedRow, column: ResolvedColumn, inlineVisibility: Re
 const liteStyle = (gridColumn: number | undefined): CSSProperties => ({ ...(gridColumn === undefined ? {} : { gridColumn }), overflow: 'hidden', whiteSpace: 'nowrap' });
 
 /** One value cell of a grid row; memoised, so its props are the stable values the row hands down. */
-const GridValueCell = memo(function GridValueCell({ palette, row, column, colIndex, focus, groupMarks, hiddenColumns, hidden, heatLane, theme, measure, figures, pin, gridColumn, labelNote, barMaximum, sparkDomain, sparkWidth, inlineVisibility }: {
+const GridValueCell = memo(function GridValueCell({ palette, row, column, colIndex, focus, groupMarks, hiddenColumns, hidden, heatLane, theme, measure, figures, pin, gridColumn, labelNote, barMaximum, barRoom, sparkDomain, sparkWidth, inlineVisibility }: {
   row: ResolvedRow;
   column: ResolvedColumn;
   colIndex: number | undefined;
@@ -2930,6 +2947,7 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
   gridColumn: number | undefined;
   labelNote: boolean;
   barMaximum: number | undefined;
+  barRoom: number | undefined;
   sparkDomain: SparklineDomain | undefined;
   sparkWidth: number | undefined;
   inlineVisibility: Record<Id, boolean>;
@@ -2947,7 +2965,7 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
       {column.kind !== 'encoding' && column.cellEncoding === undefined && cell.kind !== 'status'
         && cell.note === undefined && cell.href === undefined
         ? <span className="bp-value">{cell.displayed}</span>
-        : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
+        : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} barRoom={barRoom} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
       {labelNote ? <span className="bp-note-spacer" aria-hidden="true" /> : null}
       {inlineLines({ row, column, visibility: inlineVisibility, noteLine: column.noteLine === true ? cell.note : undefined })}
     </div>
@@ -3323,6 +3341,7 @@ interface CellContentProps {
   column: ResolvedColumn;
   row?: ResolvedRow;
   barMaximum?: number;
+  barRoom?: number;
   spark?: SparkContext;
   /**
    * What prints after the label on the label's own line: the collapsed
@@ -3447,6 +3466,7 @@ function CellContent({
   column,
   row,
   barMaximum = 0,
+  barRoom = 0,
   spark,
   after,
   before,
@@ -3484,7 +3504,7 @@ function CellContent({
     // decides it: 'negative' takes the bad fill, so under lowerIsBetter a
     // rise is the negative side.
     main = (
-      <span className="bp-in-cell-bar" data-bar-sign={cell.raw !== 0 && badSide(cell.raw < 0, cell.polarity) ? 'negative' : 'positive'}>
+      <span className="bp-in-cell-bar" data-bar-sign={cell.raw !== 0 && badSide(cell.raw < 0, cell.polarity) ? 'negative' : 'positive'} style={{ gridTemplateColumns: `minmax(0,1fr) minmax(${barRoom}px,max-content)` }}>
         <span className="bp-in-cell-track" aria-hidden="true">
           <span className="bp-in-cell-fill" style={{ width: `${scale}%` }} />
         </span>

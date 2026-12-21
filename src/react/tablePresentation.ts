@@ -877,7 +877,7 @@ function renderFeatureStyles(
     styles.push(
       // The bar is a large fill: the focus and the bad fill, as in the SVG.
       `.bp-table{--bp-bar-positive:${barPaint(theme.color.focus ?? theme.color.highlight)};--bp-bar-negative:${barPaint(theme.color.badFill ?? theme.color.bad)}}`,
-      `.bp-table-grid .bp-in-cell-bar{display:grid;grid-template-columns:minmax(3em,1fr) max-content;column-gap:.5em;align-items:center;width:100%}.bp-table-grid .bp-in-cell-track{display:block;height:.62em}.bp-table-grid .bp-in-cell-fill{display:block;height:100%;background:var(--bp-bar-positive)}.bp-table-grid .bp-in-cell-bar[data-bar-sign="negative"] .bp-in-cell-fill{background:var(--bp-bar-negative)}.bp-table-grid .bp-in-cell-value{text-align:right}`,
+      `.bp-table-grid [data-encoding="inCellBar"]>.bp-value{align-self:stretch}.bp-table-grid .bp-in-cell-bar{display:grid;column-gap:.5em;align-items:center}.bp-table-grid .bp-in-cell-track{display:block;height:.62em}.bp-table-grid .bp-in-cell-fill{display:block;height:100%;background:var(--bp-bar-positive)}.bp-table-grid .bp-in-cell-bar[data-bar-sign="negative"] .bp-in-cell-fill{background:var(--bp-bar-negative)}.bp-table-grid .bp-in-cell-value{text-align:right}`,
     );
   }
   return styles.length === 0 ? '' : `\n${styles.join('\n')}`;

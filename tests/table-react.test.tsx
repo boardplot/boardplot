@@ -2634,3 +2634,16 @@ it('prints the figures of a strong column in the emphasis weight and leaves a mi
   const weight = (rowId: string, columnId: string) => getComputedStyle(gridElement().querySelector(`[data-row-id="${rowId}"]>[data-col-id="${columnId}"]`)!).fontWeight;
   expect([weight('a', 'plan'), weight('a', 'actual'), weight('b', 'actual')]).toEqual(['400', '600', '400']);
 });
+
+// Each cell gave the bar the room its own number left, so the bars of one column started at different places.
+it('starts the in-cell bars of a column at one place, beside the widest number', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'value', kind: 'value', label: 'Value' }],
+    rows: [{ id: 'a', label: 'Alpha', cells: { value: 20 } }, { id: 't', label: 'Total', role: 'total', cells: { value: 2120 } }],
+  };
+  act(() => root.render(<TableChart data={data} encodings={{ value: 'inCellBar' }} />));
+  const rooms = Array.from(container.querySelectorAll<HTMLElement>('.bp-in-cell-bar'), (bar) => Number(/minmax\((\d+)px, ?max-content/.exec(bar.style.gridTemplateColumns)?.[1]));
+  expect(rooms).toHaveLength(2);
+  expect(rooms[0]).toBe(rooms[1]);
+  expect(rooms[0]).toBeGreaterThan(defaultMeasurer('212', { family: 'Arial', size: 12, weight: 400 }).width);
+});
