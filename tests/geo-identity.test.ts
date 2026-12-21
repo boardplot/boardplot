@@ -479,3 +479,12 @@ test('keeps the plate of a code inside its hatched tile', () => {
     expect(plate.y + plate.h).toBeLessThan(tile.y + tile.h);
   }
 });
+
+// A world tile map at report width named IS and FI, whose letters are narrow, and left US, CN and DE without a code.
+test('steps every code of a small tile down together, so a wide code keeps its seat', () => {
+  const map = layoutTilemap({ pack: 'world', regions: ['US', 'CN', 'DE', 'GB'].map((id, i) => ({ id, value: i })) }, { size: { width: 900 } });
+  const drawn = new Set(map.labels.filter((label) => !label.hidden).map((label) => label.owner.categoryId));
+  expect(['US', 'CN', 'DE', 'GB', 'IS'].filter((id) => !drawn.has(id))).toEqual([]);
+  const sizes = new Set(map.scene.flatMap((node) => (node.t === 'text' && node.part === 'category' ? [node.font.size] : [])));
+  expect(sizes.size).toBe(1);
+});

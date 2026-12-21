@@ -402,15 +402,19 @@ function layoutTilemapPass(
   // every tile steps down to the floor together, so one map has one text size.
   const floorPx = readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options));
   const floorTheme: Theme = { ...theme, type: { ...theme.type, label: { ...theme.type.label, size: floorPx } } };
-  const labelTheme = options.regionValues !== false && floorPx < theme.type.label.size
+  const valueTheme = options.regionValues !== false && floorPx < theme.type.label.size
     && !valuesFit(pack.regions, valuesById, tileSize, theme, measure, fmt)
     && valuesFit(pack.regions, valuesById, tileSize, floorTheme, measure, fmt) ? floorTheme : theme;
+  // Where a code misses its tile, every code first runs to 1 px from the tile's edge, then steps down to the floor.
+  const [labelTheme, codeInset] = ([[valueTheme, 2], [valueTheme, 1]] as const)
+    .find(([face, inset]) => codesFit(pack.regions, tileSize - 2 * inset, geoLabelFont(face), measure))
+    ?? [floorPx < valueTheme.type.label.size ? floorTheme : valueTheme, 1];
   // Unset regionValues prints every value where every value fits its tile
   // under the bold code; otherwise the tiles keep their codes alone.
   const printValues = options.regionValues
     ?? (labelEnabled && valuesFit(pack.regions, valuesById, tileSize, labelTheme, measure, fmt));
   // Codes print bold where every code fits bold, so one map has one weight.
-  const boldCodes = codesFitBold(pack.regions, tileSize, labelTheme, measure);
+  const boldCodes = codesFit(pack.regions, tileSize - 2 * codeInset, { ...geoLabelFont(labelTheme), weight: emphasisWeight(labelTheme) }, measure);
   // Under an authored format a tile states the text its value line would print, for a value no tile prints.
   const valueDisplay = (text: string) => (options.format !== undefined ? { value: text, shows: { value: text } } : { value: text });
   for (const region of pack.regions) {
@@ -454,7 +458,7 @@ function layoutTilemapPass(
     });
     if (labelEnabled) {
       labelPlans.push(
-        tileLabelPlan(region, rect, labelBackground, labelTheme, measure, printValues && value !== null ? fmt(value) : undefined, boldCodes),
+        tileLabelPlan(region, rect, labelBackground, labelTheme, measure, printValues && value !== null ? fmt(value) : undefined, boldCodes, codeInset),
       );
     }
   }
@@ -731,8 +735,10 @@ function tileLabelPlan(
   insidePaint: Paint,
   theme: Theme,
   measure: typeof defaultMeasurer,
-  value?: string,
-  bold = false,
+  value: string | undefined,
+  bold: boolean,
+  /** The least room between the text and the tile's edge. */
+  inset: number,
 ): TileLabelPlan {
   /*
    * ONE vocabulary per map. TWIN of choropleth's labelPlanForRegion — see the
@@ -765,7 +771,7 @@ function tileLabelPlan(
     const font = strong ? { ...regular, weight: emphasisWeight(theme) } : regular;
     const width = Math.max(...lines.map((line, i) => measure(line, i === 0 ? font : regular).width));
     const h = lines.length * font.size * (font.lineHeight ?? 1.2);
-    if (width > tile.w - 4 || h > tile.h - 2) return [];
+    if (width > tile.w - 2 * inset || h > tile.h - 2) return [];
     const rect = {
       x: tile.x + (tile.w - width) / 2,
       y: tile.y + (tile.h - h) / 2,
@@ -787,7 +793,7 @@ function tileLabelPlan(
         candidates: [
           { slot, rect, penalty: tier, insideFill: paintColor(theme, insidePaint), insidePaint },
           // A glyph owns the upper-right slot. Try the lower-left within this tile.
-          { slot: `${slot}:lowerLeft`, rect: { ...rect, x: tile.x + 2, y: tile.y + tile.h - h - 1 }, penalty: tier + 1, insideFill: paintColor(theme, insidePaint), insidePaint },
+          { slot: `${slot}:lowerLeft`, rect: { ...rect, x: tile.x + Math.min(2, tile.w - inset - width), y: tile.y + tile.h - h - 1 }, penalty: tier + 1, insideFill: paintColor(theme, insidePaint), insidePaint },
         ],
       },
     }];
@@ -953,11 +959,9 @@ function valuesFit(
   });
 }
 
-/** Whether every tile's code fits its tile in bold, as tileLabelPlan measures it. */
-function codesFitBold(regions: readonly TileRegionRecord[], tile: number, theme: Theme, measure: typeof defaultMeasurer): boolean {
-  const regular = geoLabelFont(theme);
-  const bold = { ...regular, weight: emphasisWeight(theme) };
-  return regions.every((region) => Math.min(measure(region.shortName, bold).width, measure(region.id, bold).width) <= tile - 4);
+/** Whether every tile's code is at most `room` wide in this font. */
+function codesFit(regions: readonly TileRegionRecord[], room: number, font: FontSpec, measure: typeof defaultMeasurer): boolean {
+  return regions.every((region) => Math.min(measure(region.shortName, font).width, measure(region.id, font).width) <= room);
 }
 
 /**
