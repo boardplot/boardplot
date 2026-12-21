@@ -366,9 +366,10 @@ export function timeTickText(ms: number, step: TimeStep, clock: ZoneClock, langu
 /**
  * The second row under the ticks: under clock times one day per label
  * ('Sat 24 Oct'), starting at its midnight or the axis start; under days,
- * weeks and months one year per label. None under years.
+ * weeks and months one year per label. None under years, or where the tick
+ * labels already name the year (`yearNamed`).
  */
-export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: ZoneClock, ticks: readonly number[], language?: string): { at: number; text: string }[] {
+export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: ZoneClock, ticks: readonly number[], language?: string, yearNamed = false): { at: number; text: string }[] {
   if (step.unit === 'year') return [];
   const subDay = UNIT_MS[step.unit] !== undefined;
   const out: { at: number; text: string }[] = [];
@@ -378,6 +379,7 @@ export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: Zo
     for (const day of days) out.push({ at: day, text: weekdayDayMonth(wallOf(day, clock), language) });
     return out;
   }
+  if (yearNamed) return out;
   let year: number | undefined;
   for (const tick of ticks) {
     const y = wallOf(tick, clock).getUTCFullYear();
