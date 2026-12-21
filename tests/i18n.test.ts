@@ -237,6 +237,14 @@ describe('categoryAxis.dateTicks', () => {
     expect(geo.labels.filter((label) => label.id.startsWith('category') && label.hidden === 'collision')).toEqual([]);
   });
 
+  // Weekly dates that end on 8 November dropped every second month name, because 'Nov' touched '8 Nov'.
+  it.each(['line', 'column', 'combo'])('drops only the month beside the last date on a %s row with room for the others', (type) => {
+    const weeks = Array.from({ length: 33 }, (_, i) => new Date(Date.UTC(2026, 2, 29 + 7 * i)).toISOString().slice(0, 10)).map((day, i) => (i ? day : '2026-04-01'));
+    const row = texts(layout(type, { data: { categories: weeks.map((id) => ({ id, date: id })), series: [{ id: 'v', label: 'Orders', values: weeks.map((_, i) => 100 + i) }] } },
+      { categoryAxis: { dateTicks: 'months' }, size: { width: 900, height: 400 } }));
+    expect(row).toContain('Apr 2026 | May | Jun | Jul | Aug | Sep | Oct | 8 Nov');
+  });
+
   // Passes reuse the last month row; ids that hold spaces and newlines must not make two lists share it.
   it('keeps the month rows of two category lists apart', () => {
     const days = Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2024, 9, 25 + i)).toISOString().slice(0, 10));

@@ -522,20 +522,24 @@ function strideAfterFontLadder<T>(
     if (fromEnd && typeClassCap() === 'XS' && requested === undefined && shown < 2) return undefined;
     // A thinned date row keeps a calm rhythm: the first round stride that fits
     // with at most DATE_ROW_LABELS names, every tenth year rather than every fifth.
-    if (dateStride && requested !== undefined && shown > DATE_ROW_LABELS && candidates.some((next) => next > k)) return undefined;
+    if (k > 1 && dateStride && requested !== undefined && shown > DATE_ROW_LABELS && candidates.some((next) => next > k)) return undefined;
     if (!fits(infos, keep) || (restartAtYears && !steady(keep, k))) return undefined;
     return plan(baseFont, infos, keep, 'stride', {
-      stride: k / each,
+      stride: Math.max(1, k / each),
       warnings: [
         {
           code: 'category-stride',
           severity: 'info',
-          message: `category labels: showing every ${nth(k / each)} of ${ticks} (${shown} drawn) — the row does not fit all at ${baseFont.size}px`,
+          message: k === 1 ? `category labels: showing ${shown} of ${ticks} — a name beside the last one gives way, as both do not fit at ${baseFont.size}px`
+            : `category labels: showing every ${nth(k / each)} of ${ticks} (${shown} drawn) — the row does not fit all at ${baseFont.size}px`,
           suggest: 'widen the canvas or aggregate the periods to show every label',
         },
       ],
     });
   };
+  // One period beside the always-shown last label ("Nov" beside "8 Nov") gives way before the whole row thins.
+  const nearly = calendar && !fromEnd && minStride <= each ? attempt(1, false) : undefined;
+  if (nearly) return nearly;
   for (const restartAtYears of !fromEnd && yearPins.some(Boolean) ? [true, false] : [false]) {
     for (const k of candidates) {
       const found = attempt(k, restartAtYears);
