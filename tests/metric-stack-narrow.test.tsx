@@ -620,3 +620,16 @@ it('prints a rate above 100% as computed and refuses it only in a step chain', (
   ] };
   expect(render({ spec: { type: 'grid', data: chain, options: { stack: {} } } }).body).toMatchObject({ ok: false });
 });
+
+// Crowded focus columns dropped the value of the latest one and kept older ones.
+it('prints the latest value of a crowded focus window in a column panel', () => {
+  const weeks = Array.from({ length: 26 }, (_, i) => ({ id: `W${i + 1}` }));
+  const stack = {
+    categories: weeks,
+    measures: ['a', 'b'].map((id, k) => ({ id, label: id, values: weeks.map((_, i) => 21000 + 700 * i + k) })),
+    panels: ['a', 'b'].map(id => ({ id, type: 'column', title: `Panel ${id}`, unit: 'cases', measure: { sum: [id] }, readout: 'change' })),
+    windows: { base: { from: 'W1', to: 'W4', label: 'W1–W4' }, compare: { from: 'W23', to: 'W26', label: 'W23–W26' } },
+  };
+  const { svg } = render({ spec: { type: 'grid', data: stack, options: { stack: { variant: 'focus' }, size: { width: 1000 } } }, return: ['svg'] }).body as { svg: string };
+  expect(svg).toContain('data-id="label:a:value:W26"');
+});

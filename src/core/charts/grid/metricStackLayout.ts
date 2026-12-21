@@ -840,7 +840,8 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
           ]);
       }
     }
-    const latest=data.categories.reduce((last,_,ci)=>visible(ci)?ci:last,-1);
+    // The latest value of the chart, or of the focus in the focus look.
+    const latest=data.categories.reduce((last,_,ci)=>visible(ci)&&(!look||stateOf(ci)==='focus')?ci:last,-1);
     // The focus look prints the value of each focus category only, kept inside the plot with its plate:
     // at the first and the last category it moves inward instead of leaving the plot.
     const valued=(ci:number)=>look ? stateOf(ci)==='focus' : onValueRhythm(ci)||ci===latest;
@@ -912,6 +913,8 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       const valueRequest=requests.at(-1);
       if (peak?.index === ci && valueRequest?.id === valueId(ci)) valueRequest.rowPeak = { ...peak.seat, omitYielded: true };
       if(p.panel.type==='line'&&valueRequest?.id===`${p.panel.id}:value:${category.id}`)valueRequest.priority=ci===latest?PRIORITY.endpoint:PRIORITY.interior;
+      // Over crowded focus columns the latest value takes its seat first.
+      else if(look&&focusIndexes.size>1&&ci===latest&&valueRequest?.id===valueId(ci))valueRequest.priority=PRIORITY.grandTotal;
     });
     if (p.panel.type === 'column') baseLine();
     // The focus look runs the baseline under the readout too, so each panel's column and plot sit on one rule.
