@@ -172,13 +172,14 @@ export function loadDeferred(name: DeferredName): void {
 }
 
 /**
- * Why the module's last load failed, while no load is running and the module
- * is still missing: what a chart shows instead of the busy placeholder.
+ * Why the module's last load failed, while the module is still missing: what a
+ * chart shows instead of the busy placeholder. It stays while a retry runs: the
+ * same failure is announced once, so a chart that went back to busy would stay there.
  */
 export function deferredFailure(name: DeferredName): string | undefined {
   // A grid's failure names the types it needs: it comes on its DeferredCoreError.
   if (name === 'chart-cores') return undefined;
-  return held.has(name) || loading.has(name) ? undefined : failures.get(name);
+  return held.has(name) ? undefined : failures.get(name);
 }
 
 /** Loads and registers one chart core; `knows` says which types it can load. */
@@ -215,7 +216,7 @@ export function requireChartCores(types: readonly string[], has: (type: string) 
   const missing = types.filter((type) => !has(type) && coreLoader!.knows(type));
   if (missing.length === 0 && visible('chart-cores')) return;
   for (const type of missing) wantedCores.add(type);
-  const failed = loading.has('chart-cores') ? undefined : missing.map((type) => coreFailures.get(type)).find((message) => message !== undefined);
+  const failed = missing.map((type) => coreFailures.get(type)).find((message) => message !== undefined);
   throw new DeferredCoreError('chart-cores', failed);
 }
 

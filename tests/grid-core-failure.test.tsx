@@ -23,12 +23,13 @@ it('draws the grid whose panel core loaded when another grid\'s core fails in th
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => {
+  const draw = (height = 450) => act(() => {
     root.render(<>
-      <div data-grid="column"><Grid data={panels('column')} size={{ width: 800, height: 450 }} /></div>
-      <div data-grid="bar"><Grid data={panels('bar')} size={{ width: 800, height: 450 }} /></div>
+      <div data-grid="column"><Grid data={panels('column')} size={{ width: 800, height }} /></div>
+      <div data-grid="bar"><Grid data={panels('bar')} size={{ width: 800, height }} /></div>
     </>);
   });
+  draw();
   const bar = host.querySelector('[data-grid=bar]')!;
   const column = host.querySelector('[data-grid=column]')!;
   const deadline = Date.now() + 10_000;
@@ -42,6 +43,11 @@ it('draws the grid whose panel core loaded when another grid\'s core fails in th
   expect(bar.innerHTML).not.toContain('chunk-load-failed');
   expect(column.innerHTML).toContain('chunk-load-failed');
   expect(column.textContent).toContain('column chunk is missing');
+  // A new size while the core is asked for again put "Loading" back, and it stayed there.
+  draw(460);
+  draw(470);
+  await act(async () => { await new Promise(settled => setTimeout(settled, 50)); });
+  expect(column.innerHTML).toContain('chunk-load-failed');
   await act(async () => { root.unmount(); });
   host.remove();
 });
