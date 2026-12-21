@@ -733,7 +733,9 @@ export function comboPlotArea(
   if (domain.secondaryActive) for (const side of ['primary', 'secondary'] as const) {
     const group = domain.data.filter(s => s.axis === side);
     const units = new Set(group.map(s => s.unit).filter(Boolean));
-    const unit = side === 'primary' ? options.unit ?? (units.size === 1 ? [...units][0] : undefined) : units.size === 1 ? [...units][0] : undefined;
+    const shared = units.size === 1 ? [...units][0] : undefined;
+    // Under unitShown the host prints options.unit, so the primary title leaves it out.
+    const unit = side === 'primary' && options.unit ? (options.unitShown ? undefined : options.unit) : shared;
     if (unit && !textCarriesUnit(titles[side] ?? '', unit)) titles[side] = titles[side] ? `${titles[side]}, ${unit}` : unit;
   }
   const axisTitles = planComboAxisTitles({
