@@ -777,6 +777,22 @@ it('names the size that render draws in measure', () => {
   expect((render({ spec: fitted }).body as { size: { height: number } }).size.height).toBeCloseTo(found, 0);
 });
 
+describe('matrix widths', () => {
+  // The width floor counted the length of a turned column name, and that length grows with the width, so a heatmap
+  // drew at 380 px, was refused from 420 px and drew again from 505 px.
+  it('draws at every width above the first one that draws', () => {
+    const names = ['Partner onboarding across channels', 'Onboarding and renewal in Europe', 'Channel and digital', 'Partner retention and quality', 'Partner onboarding', 'Renewal quality of digital partners',
+      'Platform and services retention', 'Renewal and services', 'Channel renewal and platform', 'Europe renewal channel', 'Retention channel', 'Enterprise services and quality'];
+    const data = { categories: names.map((label, ci) => ({ id: `c${ci}`, label })),
+      series: ['North', 'South', 'East', 'West region', 'Central and Eastern', 'Online', 'Retail'].map((label, ri) => ({ id: `r${ri}`, label, values: names.map((_, ci) => (ci * 3 + ri * 7) % 10 + 0.5) })) };
+    const annotations = [{ kind: 'callout', at: { categoryId: 'c5', seriesId: 'r1' }, text: 'Strike in Dec' }];
+    const drawn = [360, 380, 400, 420, 440, 460, 480, 500, 520].map(width =>
+      layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { title: 'Scores differ', highlight: 'r1', annotations, size: { width } } } as never)).refused !== true);
+    expect(drawn).toContain(true);
+    expect(drawn.slice(drawn.indexOf(true))).not.toContain(false);
+  });
+});
+
 describe('the cost of a size refusal', () => {
   const at = (type: string, id: string, data: unknown, width: number) => {
     const fixture = getFixtures(type).find((f) => f.id === id)!;
@@ -795,7 +811,10 @@ describe('the cost of a size refusal', () => {
       return layout(data, options);
     });
     try {
-      const request = at('heatmap', 'torture-long-labels', structuredClone(dataOf('heatmap', 'torture-long-labels')), 320);
+      const data = structuredClone(dataOf('heatmap', 'torture-long-labels')) as { categories: { id: string }[]; series: { values: unknown[] }[] };
+      data.categories = Array.from({ length: 14 }, (_, i) => ({ ...data.categories[i % 5]!, id: `c${i}` }));
+      for (const row of data.series) row.values = Array.from({ length: 14 }, (_, i) => row.values[i % 5]);
+      const request = at('heatmap', 'torture-long-labels', data, 320);
       const refused = layoutResolvedRequest(request);
       expect(refused.refused).toBe(true);
       const measured = measureLayout(request, refused);

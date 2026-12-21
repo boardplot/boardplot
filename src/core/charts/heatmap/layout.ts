@@ -632,7 +632,7 @@ export function layoutHeatmap(
   // The value matrix tries one line on a card too; a name that does not fit wraps.
   const card = size.width < 480 && !valueStyle;
   const suffixed = options.rowSuffix && !turned ? rows.map((r) => ({ ...r, suffix: options.rowSuffix![r.id] })) : rows;
-  const fitRows = (maxLines: number, wider: number) => rowLabelBand(suffixed, tickFont, capW, maxLines, lineH, measure, {
+  const fitRows = (maxLines: number, wider: number, cap = capW) => rowLabelBand(suffixed, tickFont, cap, maxLines, lineH, measure, {
     ...(authoredBand === undefined ? { wider } : {}), target: options.target, textScale: textScaleOf(options), typeRole: 'axis',
     shrink: stepDownFont(theme, tickFont, 'axis', options.target, textScaleOf(options)),
   });
@@ -641,10 +641,14 @@ export function layoutHeatmap(
   const rowGutter = bracketGutter ?? 0;
   const naturalWider = gutterBudget(capW, plot0.w, ROW_BAND_GAP + rowGutter + cols.length * 28 + (cols.length - 1) * CELL_GAP);
   // Row names wrap, as a narrower width draws them, where the one-line band sets a floor above the width (NARROW_FORM).
-  const oneLine = card || (options as { [NARROW_FORM]?: true })[NARROW_FORM] ? undefined : fitRows(cellHEst >= 2 * lineH + 4 && !(valueStyle && size.width < 480) ? 2 : 1,
+  const narrowForm = (options as { [NARROW_FORM]?: true })[NARROW_FORM] === true;
+  const oneLine = card || narrowForm ? undefined : fitRows(cellHEst >= 2 * lineH + 4 && !(valueStyle && size.width < 480) ? 2 : 1,
     Math.max(naturalWider, gutterBudget(capW, plot0.w, ROW_BAND_GAP + rowGutter + cols.length + (cols.length - 1) * CELL_GAP)));
-  const fittedRows = oneLine && !(oneLine.labels.some((label) => label.title !== undefined))
+  let fittedRows = oneLine && !(oneLine.labels.some((label) => label.title !== undefined))
     ? oneLine : fitRows(2, naturalWider);
+  // There the names also wrap to the narrowest band that cuts none, so a wider chart never gives the grid less room.
+  if (narrowForm) for (let next; (next = fitRows(2, 0, fittedRows.width - 1)).width < fittedRows.width && next.short <= fittedRows.short
+    && next.labels.every((label) => label.title === undefined && label.font === tickFont);) fittedRows = next;
   // The value matrix draws a highlighted row's name bold (rowFont below): its seat and the band take the bold width.
   const rowLines = fittedRows.labels.map((label, ri) => {
     if (!valueStyle || !highlights.has(rows[ri]!.id)) return label;
@@ -1651,6 +1655,8 @@ export function layoutHeatmap(
           const heads = colLines.map((label) => (tierTicks.length ? label.w / 2 : label.w));
           const chromeW = size.width - gridRoom;
           const widths = matrixWidths(chromeW - (rowBandW - rowBandFloor), cols.length, CELL_GAP, heads, valueCellW);
+          // A turned head is cut to its place, so it needs the pitch of its line and not its length, which grows with the width.
+          if (headerRotated) widths.minWidth = chromeW - (rowBandW - rowBandFloor) + cols.length * (headerFont.size * (headerFont.lineHeight ?? 1.2) + 2) / SIN45 - CELL_GAP;
           if (!tracks) return widths;
           const free = Math.max(28, valueCellW, maxOf(heads));
           return { ...widths, naturalWidth: chromeW + tracks.widths.reduce((sum, width, ci) => sum + (tracks.authored[ci] ? width : free), 0) + (cols.length - 1) * CELL_GAP };
