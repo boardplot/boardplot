@@ -1058,3 +1058,18 @@ it.each([undefined, true])('keeps a percent variance tier off the scale of the c
   expect(Math.max(...ticks)).toBeLessThan(100);
   expect(geometry.warnings.some((warning) => warning.code === 'scale-percent')).toBe(sharedScale === true);
 });
+
+// On a phone the raised row of long values over full columns printed on the panel headings.
+it.each([['stacked panels', {}], ['placed panels', { gutters: { rows: 16 } }]])('keeps column values under their panel heading: %s', (_name, options) => {
+  const values = [98350, 98650, 97450, 99000, 98750, 98150, 87250, 76350, 38200, 97650];
+  const panel = (id: string, own: number[]) => ({ id, type: 'column', title: 'Visits by week, all channels and all markets', options: { valueLabels: 'all', format: '1,000' },
+    data: { categories: own.map((_, index) => ({ id: `w${index}`, label: `W${index + 1}` })), series: [{ id: 's', label: 'Visits', values: own }] } });
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [panel('a', values), panel('b', [...values].reverse())] },
+    options: { ...options, columns: 1, sharedAxis: 'none', size: { width: 375 } } } as never)) as Geometry;
+  for (const id of ['a', 'b']) {
+    const heading = geometry.scene.find((node) => node.t === 'text' && node.part === 'panelTitle' && node.id.includes(`panel:${id}`)) as { y: number; ty?: number };
+    const shown = geometry.labels.filter((label) => label.id.startsWith(`${id}/point:`) && !label.hidden);
+    expect(shown.length).toBeGreaterThan(7);
+    expect(Math.min(...shown.map((label) => label.rect.y))).toBeGreaterThan(heading.y + (heading.ty ?? 0));
+  }
+});

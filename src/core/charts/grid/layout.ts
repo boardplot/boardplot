@@ -772,6 +772,20 @@ function panelCaptionBand(panel: GridPanelSpec, theme: ReturnType<typeof resolve
   return { nodes, claims };
 }
 
+/** How far the labels of a panel stand in its heading, or nearer to it than the text gap. */
+function headingClash(heads: Geometry['debug']['occupied'], labels: readonly PlacedLabel[]): number {
+  let clash = 0;
+  for (const { rect: head } of heads) {
+    const bottom = head.y + head.h + FACET_HEAD_TEXT_GAP;
+    for (const { rect, hidden } of labels) {
+      if (hidden === undefined && rect.x < head.x + head.w && rect.x + rect.w > head.x && rect.y < bottom && rect.y + rect.h > head.y) {
+        clash = Math.max(clash, bottom - rect.y);
+      }
+    }
+  }
+  return clash;
+}
+
 /**
  * A facet row read against one value axis (the first panel's): the other
  * panels draw that panel's gridlines across their own plots, behind their
@@ -903,7 +917,7 @@ function layoutLegacyGrid(
   normalized: ReturnType<typeof normalizeGridData>,
   options: GridLayoutOptions,
   data: GridInput,
-  headPull = FACET_HEAD_PULL,
+  headPull?: number,
 ): LayoutResult<GridMarks, GridDerived> {
   const theme = themeForWidth(resolveTheme(options.theme), gridTypeClass(options));
   const measure = options.measure ?? defaultMeasurer;
@@ -926,6 +940,7 @@ function layoutLegacyGrid(
   // Facets with their own value axes (grid.facets) take the tight heading band; facets read
   // against one shared axis (grid.facets) keep theirs.
   const facetHeads = facets && !sharedAxis;
+  const pulled = headPull ?? (facetHeads ? FACET_HEAD_PULL : 0);
   const headedGaps = facetHeads ? facetHeadedGaps(theme.space.facetGap, canvasWidth) : undefined;
   const gap = columns === 1 ? theme.space.tierGap : headedGaps?.column ?? theme.space.facetGap;
   const slotWidth = (canvasWidth - gridMargin.left - gridMargin.right - gap * (columns - 1)) / columns;
@@ -953,7 +968,7 @@ function layoutLegacyGrid(
     const axis = isRecord(panelOptions.valueAxis) ? panelOptions.valueAxis : {};
     const firstRow = index < columns;
     const headTop = facetHeads ? FACET_HEAD_TOP : 20;
-    const pull = facetHeads && captionHeight > 0 ? headPull : 0;
+    const pull = captionHeight > 0 ? pulled : 0;
     return {
       ...(compactTiers ? panelWithoutTitle : panel),
       options: {
@@ -1011,7 +1026,7 @@ function layoutLegacyGrid(
     resolveHighlight(options.highlight).filter((id) => preparedPanels.some((panel) => panel.id === id)),
   );
 
-  const facetPull = facetHeads && preparedPanels[0] && measureCaptionBand(preparedPanels[0], theme, measure, slotWidth) > 0 ? headPull : 0;
+  const facetPull = preparedPanels[0] && measureCaptionBand(preparedPanels[0], theme, measure, slotWidth) > 0 ? pulled : 0;
   if (rowCaption && preparedPanels.length > 0) {
     // The row caption sits above the first panel's heading band, across the grid.
     const first = preparedPanels[0]!;
@@ -1022,17 +1037,19 @@ function layoutLegacyGrid(
     pushAll(captionClaims, band.claims);
   }
   // The pull lifts the plot under its heading; a top tick label it lifts into
-  // the heading takes that much pull back, with a text gap. A tick moves with
-  // the plot top, so one more layout seats it.
+  // the heading takes that much pull back, with a text gap. A value label that
+  // stands in the heading, such as a raised row over full columns, lowers the
+  // plot by the same rule. Both move with the plot top, so one more layout seats them.
   let headClash = 0;
   for (const entry of captionSlots) {
-    const band = panelCaptionBand(entry.panel, theme, measure, entry.slot, highlighted, false, facetHeads && measureCaptionBand(entry.panel, theme, measure, slotWidth) > 0 ? headPull : 0);
+    const band = panelCaptionBand(entry.panel, theme, measure, entry.slot, highlighted, false, measureCaptionBand(entry.panel, theme, measure, slotWidth) > 0 ? pulled : 0);
     entry.titleNodeId = band.nodes.find(n => n.part === 'panelTitle')?.id;
     entry.captionNodeId = band.nodes.find(n => n.part === 'panelCaption')?.id;
     pushAll(captionNodes, band.nodes);
     pushAll(captionClaims, band.claims);
-    if (facetHeads && headPull === FACET_HEAD_PULL) {
-      for (const head of band.claims) {
+    if (headPull === undefined) {
+      headClash = Math.max(headClash, headingClash(band.claims, geometry.labels.filter((label) => label.id.startsWith(`${entry.panel.id}/`))));
+      if (facetHeads) for (const head of band.claims) {
         const bottom = head.rect.y + head.rect.h + FACET_HEAD_TEXT_GAP;
         for (const claim of geometry.debug.occupied) {
           // A tick label is a text box under the heading's top; a 1 px axis line is not.
@@ -1042,7 +1059,6 @@ function layoutLegacyGrid(
       }
     }
   }
-  if (headClash > 0.01) return layoutLegacyGrid(normalized, options, data, Math.max(0, headPull - headClash));
 
   const markById = new Map(geometry.marks.panels.map((panel) => [panel.id, panel]));
   for (const entry of captionSlots) {
@@ -1079,6 +1095,19 @@ function layoutLegacyGrid(
   const sizing = rowChange.length > 0 && Math.abs(change) > 0.5 && geometry.sizing
     ? { ...geometry.sizing, naturalHeight: Math.max(geometry.sizing.minHeight, Math.ceil(geometry.size.height + change)) }
     : geometry.sizing;
+  if (headClash > 0.01) {
+    const lowered = layoutLegacyGrid(normalized, options, data, pulled - headClash);
+    // A pinned height too short for the lowered plots keeps them where they were.
+    if (!lowered.refused) {
+      if (!sizing || !lowered.sizing) return lowered;
+      // An automatic height grows by the room each row took. A canvas under the natural height is a probe, whose
+      // squashed plots stack their labels higher: it names the plain height, and the next layout measures there.
+      const probe = geometry.size.height + 1 < sizing.naturalHeight;
+      const naturalHeight = sizing.naturalHeight + (probe ? 0 : Math.ceil(rowCount * headClash));
+      if (naturalHeight > geometry.size.height) slotDemandHeight.add(lowered.frame);
+      return { ...lowered, sizing: { ...(probe ? sizing : lowered.sizing), naturalHeight } };
+    }
+  }
   return {
     ...geometry,
     ...(sizing ? { sizing } : {}),
@@ -1898,7 +1927,7 @@ function layoutAuthoredChild(
   // `definition.type`: an alias such as `profile` lays out as its chart type.
   const anchored: PanelAnchoring = panelAnchoring(definition.type, panelOptions);
   let recordOptions: object;
-  const relayout = (margin: AuthoredChild['margin'], kpiValueSize?: number): Geometry => {
+  const relayout = (margin: AuthoredChild['margin'], kpiValueSize?: number, headed = false): Geometry => {
     const captionPanel = compactTiers ? { ...panel, title: panelOptions.title === false ? undefined : authoredTitle } : panel;
     const captionLeft = anchored.captionLeft;
     const captionHeight = () => measureCaptionBand(captionPanel, theme, measure, slot.w, compactTiers, captionLeft);
@@ -1950,6 +1979,11 @@ function layoutAuthoredChild(
     const captionY = compactTiers && isAuthoredVarianceStack(panels, parentOptions)
       ? authoredOccupiedBounds(geometry).y - resolvedOptions.margin.top - theme.space.labelPad : 0;
     const band = panelCaptionBand({ ...captionPanel, options: resolvedOptions }, theme, measure, { x: 0, y: captionY, w: slot.w, h: slot.h }, new Set(resolveHighlight(parentOptions.highlight)), compactTiers, 0, captionLeft);
+    const clash = compactTiers || headed ? 0 : headingClash(band.claims, geometry.labels);
+    if (clash > 0.01) {
+      anchored.headRoom = (anchored.headRoom ?? 0) + clash;
+      return relayout(margin, kpiValueSize, true);
+    }
     pushAll(geometry.scene, band.nodes);
     pushAll(geometry.debug.occupied, band.claims);
     return geometry;
