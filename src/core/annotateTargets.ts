@@ -490,6 +490,8 @@ function attainmentTone(actual: number, plan: number, direction: Direction): 'go
 function placeAttainmentBand(
   ctx: TargetPassCtx,
   ann: Extract<Annotation, { kind: 'band' }>,
+  /** Id of the record and its label: a value line's attainment keeps its own, apart from the line's. */
+  recordId: Id = ctx.id,
 ): void {
   const mapper = valueMapper(ctx.input);
   if (!mapper) {
@@ -571,7 +573,7 @@ function placeAttainmentBand(
   const ratio = lastActual !== null && plan !== 0 ? lastActual / plan : null;
   // The attainment is a rate: a percent set of its own.
   const text = ann.label ?? (ratio === null ? '' : formatWithSpec(ratio * 100, { ...defaultSetSpec([ratio * 100], ctx.input.locale, undefined, { kind: 'percent' }), suffix: '%' }));
-  const labelId = text ? `annotation:${ctx.id}` : undefined;
+  const labelId = text ? `annotation:${recordId}` : undefined;
   if (text && labelId) {
     const font = { family: ctx.input.theme.type.family, ...ctx.input.theme.type.label };
     const size = ctx.input.measure(text, font);
@@ -588,6 +590,8 @@ function placeAttainmentBand(
       // An authored label is prose; the fallback prints the attainment percent.
       role: ann.label ? 'note' : 'value',
       candidates: [
+        // On rows the number stands in the last row itself, not over the row above it.
+        ...(mapper.axis === 'x' ? [{ slot: 'beside', rect: { x: anchor.x + anchor.w + 4, y: anchor.y + (anchor.h - size.height) / 2, w: size.width, h: size.height }, penalty: 0 }] : []),
         {
           slot: 'end',
           rect: {
@@ -611,7 +615,7 @@ function placeAttainmentBand(
     raw: ratio,
   };
   ctx.placed.push({
-    id: ctx.id,
+    id: recordId,
     kind: 'band',
     computedText: text,
     nodeIds,
@@ -755,7 +759,7 @@ export function placeValueLineTargets(
 function placeValueLineAttainment(ctx: TargetPassCtx, ann: Extract<Annotation, { kind: 'valueLine' }>, value: number): void {
   if (ann.attainment === undefined || ann.attainment === false) return;
   const spec = ann.attainment === true ? {} : ann.attainment;
-  const fakeBand: Extract<Annotation, { kind: 'band' }> = {
+  placeAttainmentBand(ctx, {
     kind: 'band',
     style: 'attainment',
     value,
@@ -763,21 +767,8 @@ function placeValueLineAttainment(ctx: TargetPassCtx, ann: Extract<Annotation, {
     from: ann.from,
     to: ann.to,
     direction: spec.direction,
-    label: typeof ann.label === 'string' ? ann.label : undefined,
     priority: ann.priority,
-  };
-  const inner: TargetPassCtx = { ...ctx, id: ctx.id };
-  const before = ctx.placed.length;
-  placeAttainmentBand(inner, fakeBand);
-  if (ctx.placed.length > before) {
-    const extra = ctx.placed.pop()!;
-    const host = ctx.placed.find((item) => item.id === ctx.id);
-    if (host) {
-      host.nodeIds = [...host.nodeIds, ...extra.nodeIds];
-      host.derivation = extra.derivation;
-      if (extra.computedText && !host.computedText) host.computedText = extra.computedText;
-    }
-  }
+  }, `${ctx.id}:attainment`);
 }
 
 export function placeEraBand(ctx: TargetPassCtx, ann: Extract<Annotation, { kind: 'band' }>): void {

@@ -158,3 +158,13 @@ it('prints both bounds of a low corridor beside its right end', () => {
     expect(top!.rect.y + top!.rect.h).toBeLessThan(bottom!.rect.y);
   }
 });
+
+// The attainment took over the value line's record: the reading listed the author's words as the engine's result, and the line's hover card read the ratio as its value.
+it('keeps the record of an attainment apart from the record of its value line', () => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'Orders', values: [80, 90] }] },
+    annotations: [{ id: 'goal', kind: 'valueLine', value: 100, attainment: true, label: 'quota' }] } as never));
+  if (geometry.refused) throw new Error('refused');
+  expect(geometry.annotations.map((placed) => [placed.id, placed.computedText, placed.derivation?.basis, placed.derivation?.raw])).toEqual([
+    ['goal', 'quota 100', 'authored', 100], ['goal:attainment', '90%', 'derived', 0.9],
+  ]);
+});
