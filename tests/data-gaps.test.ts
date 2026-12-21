@@ -763,6 +763,16 @@ describe('heatmap cell states', () => {
     expect(texts(geometry).filter((text) => text === '–')).toHaveLength(2);
   });
 
+  // A narrow matrix drew none of its numbers and its report said that nothing was left out.
+  it.each(['value', 'bubble'])('reports the values a narrow %s matrix has no room for', (variant) => {
+    const categories = Array.from({ length: 12 }, (_, ci) => `M${ci}`);
+    const series = ['a', 'b', 'c'].map((id, ri) => ({ id, label: id, values: categories.map((_, ci) => 10.25 + ci + ri) }));
+    const { body } = render({ spec: { type: 'heatmap', data: { categories, series }, options: { title: 't', variant, format: '1.23%', size: { width: 358 } } } as never, return: ['reading'] });
+    const { reading, warnings } = body as { reading: { labelsPlaced: number; omissions: { labelId: string }[] }; warnings: { code: string }[] };
+    expect(reading.omissions.filter((omission) => omission.labelId.startsWith('point:'))).toHaveLength(36);
+    expect(warnings.filter((warning) => warning.code === 'label-hidden')).toHaveLength(1);
+  });
+
   // A template's old per-cell states stayed on refilled rows, so a cell given a number was refused and a plain empty cell stayed suppressed.
   it('lets the refilled rows decide every cell state, not the template', () => {
     const template = { type: 'heatmap', options: { title: 't' }, data: { categories: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], series: [{ id: 'm1', label: 'M1', values: [1, null], states: [null, 'suppressed'] }] } };

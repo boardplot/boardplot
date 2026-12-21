@@ -1114,8 +1114,7 @@ export function layoutHeatmap(
   // gives every column room for its numbers, so a host that draws the matrix
   // at its natural width (fit 'content') shows them instead of bare colour.
   let valueCellW = 0;
-  let omittedValues = 0;
-  /** The cells whose value has no room to print, in drawing order: the note names them. */
+  /** The cells whose value has no room to print, in drawing order. */
   const hiddenCells: { r: NormRow; c: NormCol; v: number }[] = [];
   // One value font for the matrix. It steps down a pixel at a time, to
   // the target's label floor, until every row fits.
@@ -1318,12 +1317,9 @@ export function layoutHeatmap(
         });
       } else {
         // A value without room, or turned off, prints nowhere: a host states its claim as unprinted.
-        withheld.push({ id: `point:${cellKey(r, c)}`, kind: 'point', owner });
+        if (cellLabelsOn && cell.v !== null && value) omitValue(r, c, cell.v, value.text, owner);
+        else withheld.push({ id: `point:${cellKey(r, c)}`, kind: 'point', owner });
         wouldShow();
-        if (cellLabelsOn && cell.v !== null) {
-          omittedValues++;
-          hiddenCells.push({ r, c, v: cell.v });
-        }
       }
     });
   });
@@ -1362,11 +1358,9 @@ export function layoutHeatmap(
     }
   }
 
-  // when larger target type cannot print cell values, disclose the loss in static output.
-  // Cohort owns its more specific rate disclosure.
-  // The note names the hidden values (up to the shared note limit), and the value
-  // matrix prints the story value, its highlighted row's extreme, as a callout under the grid.
-  if (options.heatKey === undefined && omittedValues > 0 && valueStyle && !triedLeadCallout) {
+  // Where the cells have no room for their values, the value matrix prints the story value,
+  // its highlighted row's extreme, as a callout under the grid.
+  if (hiddenCells.length > 0 && valueStyle && !triedLeadCallout) {
     const lead = leadCallout();
     if (lead) return withLeadCallout(lead);
   }
@@ -1901,8 +1895,7 @@ export function layoutHeatmap(
     const { size: tsize, inside, beside } = measureBubbleValue(text, radius);
     const besideX = cx + radius + 2;
     if (!showBubbleValues || (!inside && !beside)) {
-      omittedValues++;
-      hiddenCells.push({ r, c, v: cell.v });
+      omitValue(r, c, cell.v, text, owner);
       return false;
     }
     const insideFill = low ? paintColor(theme, { token: 'background' }) : css;
@@ -1923,6 +1916,14 @@ export function layoutHeatmap(
         : { slot: 'right', rect: { x: besideX, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, ...(options.bubble?.track ? { needsBacking: true } : {}) }],
     });
     return true;
+  }
+
+  /** A value without room is a label the reading lists and one label-hidden warning counts. A host key reports its own. */
+  function omitValue(r: NormRow, c: NormCol, v: number, text: string, owner: OwnerRef): void {
+    hiddenCells.push({ r, c, v });
+    const request = { id: `point:${cellKey(r, c)}`, kind: 'point' as const, owner, text, lines: [text], font: labelFont, priority: PRIORITY.interior };
+    if (options.heatKey) withheld.push(request);
+    else labelRequests.push({ ...request, redundant: true, suppressedAs: 'density', candidates: [] });
   }
 
   /** Round stops between the lowest and the highest value, a third of a step clear of both ends, each label once. */
