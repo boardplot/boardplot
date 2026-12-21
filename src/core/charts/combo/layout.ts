@@ -160,7 +160,7 @@ function annotateCombo(
     if (norm.seriesId) {
       const owner = { categoryId: c.id, seriesId: norm.seriesId };
       const named = [...columns, ...domain.lines, ...domain.refs].find((s) => s.id === norm.seriesId);
-      const series = { format: named?.format, ...(named && columns.length + domain.lines.length > 1 ? { series: { id: named.id, label: named.label } } : {}) };
+      const series = { format: named?.format, percentLevel: named !== undefined && percentLevels([named]), ...(named && columns.length + domain.lines.length > 1 ? { series: { id: named.id, label: named.label } } : {}) };
       // The value as the series' own point or segment label prints it: its unit, scale and precision.
       const markValueText = (s: NonNullable<typeof named>, v: number): string => domain.valueFmtOf(s, s.vals[ci])(v);
       const reference = domain.refs.find((s) => s.id === norm.seriesId);
@@ -185,7 +185,7 @@ function annotateCombo(
     // category level: column stack total
     if (columns.length === 0) return null;
     const topPlotted = domain.posTop[ci]! > 0 ? domain.posTop[ci]! : domain.negBot[ci]!;
-    return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
+    return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, percentLevel: percentLevels(columns), ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
   };
   // extend the rect liftArm sees upward into the reserved headroom
   const lift = area.topPad - area.axisTitles.height - 8;

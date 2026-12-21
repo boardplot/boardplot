@@ -103,6 +103,8 @@ export interface AnchorResolution {
   pointValueText?: string;
   /** Format of the single series this anchor reads. */
   format?: string;
+  /** The value is a percent level: a difference of two such anchors is in percentage points. */
+  percentLevel?: boolean;
   /** The value as the anchored mark's own value label prints it (unit, scale, precision); an `abs` without a format prints it. */
   markValueText?: string;
   /**
@@ -672,7 +674,11 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     const referencePercent = ann.kind === 'valueLine'
       ? (secondaryLine ? input.secondaryPercentLevels : input.valueLinePercentLevels) ?? percent : percent;
     const referenceUnit = ann.kind === 'valueLine' ? input.valueLineUnit : undefined;
-    const baseRun = referenceUnit
+    // On a chart that mixes units, two percent anchors differ in percentage points whatever the chart's unit.
+    const points = ann.kind === 'diff' ? [ann.from, ann.to].every((ref) => input.resolve(ref)?.percentLevel)
+      : ann.kind === 'delta' && [ann.at, ann.vs].every((ref) => typeof ref === 'number' || input.resolve(ref)?.percentLevel);
+    const baseRun = points ? { ...run, fmtSigned: plain(PERCENTAGE_POINTS, true), printsZero: plainZero(PERCENTAGE_POINTS) }
+      : referenceUnit
       ? { ...run, fmt: referenceFormat
         ? (v: number) => formatWithSpec(v, { ...exampleSpec(referenceFormat, locale), prefix: '', suffix: referenceUnit })
         : plain(referenceUnit, false) }

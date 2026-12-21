@@ -724,6 +724,11 @@ function drawVerticalLevelDiff(
       { slot: 'above', rect: { x: x - tsize.width / 2, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 2 },
       { slot: 'aboveLeft', rect: { x: x - 6 - tsize.width, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 3 },
       { slot: 'belowRight', rect: { x: x + 6, y: Math.max(y0, y1) + 4, w: tsize.width, h: tsize.height }, penalty: 4 },
+      // Between two line points: right over the arrow, or one row higher, over the value the upper point prints.
+      ...(a.lineAnchored && b.lineAnchored ? [
+        { slot: 'aboveRight', rect: { x, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 5 },
+        ...(x - tsize.width < input.plot.x ? [] : [{ slot: 'aboveValue', rect: { x: x - tsize.width, y: Math.min(y0, y1) - tsize.height * 2 - 10, w: tsize.width, h: tsize.height }, penalty: 6 }]),
+      ] : []),
     ],
   });
   placed.push({

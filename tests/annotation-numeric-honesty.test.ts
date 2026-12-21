@@ -1123,6 +1123,23 @@ it('prints a difference of percent levels as a change set', () => {
   expect(geometry.labels.find((label) => label.id === 'label:annotation:delta-1' || label.id === 'annotation:delta-1')?.text).toBe('+4.4');
 });
 
+// On a combo in $m, a margin of 12.1% to 15.1% printed "+3", which reads as +$3m; the wider "+3pp (+25%)" must also find a seat on a card.
+it('prints a change of a percent line on a combo in percentage points', () => {
+  const at = (categoryId: string) => ({ categoryId, seriesId: 'm' });
+  const label = (annotation: object, options: object = {}) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id })), series: [
+      { id: 'r', label: 'Revenue', values: [120, 132, 128, 141, 150, 162] },
+      { id: 'm', label: 'Margin', unit: '%', kind: 'line', axis: 'secondary', values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1] },
+    ] }, options: { title: 'T', unit: '$m', size: { width: 480 }, annotations: [annotation], ...options } } as never) as never));
+    const found = geometry.labels.find((entry) => entry.kind === 'annotation')!;
+    return found.hidden ?? found.text;
+  };
+  expect(label({ kind: 'diff', from: at('a'), to: at('f'), mode: 'both' })).toBe('+3pp (+25%)');
+  expect(label({ kind: 'delta', at: at('f'), vs: at('a') }, { format: '$0.0m' })).toBe('+3pp');
+  expect(label({ kind: 'delta', at: at('f'), vs: at('a'), format: '0.0' })).toBe('+3.0');
+  expect(label({ kind: 'delta', at: 'f', vs: 'a' })).toBe('+42');
+});
+
 // A target line on bar or dot must honour its category span as column does: a band only over the named row and behind the marks, line and gridlines, and the warnings column gives for the same target.
 it('draws a bar or dot target band on its row behind the marks, with the warnings of column', () => {
   const data = { categories: ['north', 'east', 'south'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Sales', values: [120, 99, 90] }] };
