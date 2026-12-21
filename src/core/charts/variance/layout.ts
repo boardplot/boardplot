@@ -110,7 +110,7 @@ import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
-import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { categoryInsetOf, insetRange, categoryGapsOf } from '../../grid/categoryInset';
 import { labelOn } from '../labelOn';
 import { semanticPalettePaint } from '../../palettePaint';
 
@@ -769,6 +769,7 @@ export function layoutVariance(
     return bandScale(cats.length, [x0, x0 + w], {
       paddingInner: 1 - fraction,
       paddingOuter: (1 - fraction) / 2 + 0.05,
+      gapAfter: categoryGapsOf(options),
     });
   };
   let band = bandFor(plotX0, plotW0);

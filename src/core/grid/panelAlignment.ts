@@ -14,6 +14,8 @@ import { valueFitOf, type ValueFit } from './valueFit';
  */
 export interface PanelAnchoring {
   categoryInset?: CategoryInset;
+  /** The gaps between the columns of a panel on the same category axis, in band steps. */
+  categoryGaps?: readonly number[];
   captionLeft?: number;
   headRoom?: number;
   /** Bar and dot panels: the value scale of their group (VALUE_FIT). */
@@ -105,6 +107,7 @@ export function alignCategoryPanels(
   theme: ReturnType<typeof resolveTheme>,
   insetOnly = false,
 ): number {
+  shareCategoryGaps(children);
   if (keepsOnePlot(children, theme)) return 0;
   // The group draws as before the inset existed, panel labels included.
   for (const child of children) {
@@ -114,6 +117,26 @@ export function alignCategoryPanels(
     if (reset) child.geometry = child.relayout(child.margin);
   }
   return insetOnly ? 0 : movePlotsToCentres(children, theme);
+}
+
+/** A gap between two columns (gapAfter, a new group, an axis break) opens at the same place on every panel with the same categories. */
+function shareCategoryGaps(children: GridPanelLayout[]): void {
+  const gapsOf = (child: GridPanelLayout) => {
+    const ticks = child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
+    const steps = ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos));
+    const step = minOf(steps);
+    return { ids: JSON.stringify(ticks.map((tick) => tick.at)), gaps: steps.map((own) => Math.round((own / step - 1) * 1e4) / 1e4) };
+  };
+  const columns = children.filter((child) => child.geometry.type === 'column').map(gapsOf).filter(({ gaps }) => gaps.some((gap) => gap > 0));
+  if (columns.length === 0) return;
+  for (const child of children) {
+    const own = gapsOf(child);
+    const same = columns.filter(({ ids }) => ids === own.ids);
+    const gaps = own.gaps.map((_, index) => maxOf(same.map((column) => column.gaps[index]!)));
+    if (!child.relayout || !child.anchored || same.length === 0 || gaps.every((gap, index) => gap === own.gaps[index])) continue;
+    child.anchored.categoryGaps = gaps;
+    child.geometry = child.relayout(child.margin);
+  }
 }
 
 /**

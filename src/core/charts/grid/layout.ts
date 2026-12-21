@@ -2,7 +2,7 @@ import { a11yDescription } from '../../a11yDescription';
 import { chartString as gridString } from '../../strings/layoutGrid';
 import { alignCategoryPanels, alignValueLengths, alignValuePanels, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
 import { VALUE_FIT, valueFitOf } from '../../grid/valueFit';
-import { CATEGORY_INSET, panelAnchoring } from '../../grid/categoryInset';
+import { categoryAnchorOptions, panelAnchoring } from '../../grid/categoryInset';
 import { chartString } from '../../strings/grid';
 import { authoredStrings } from '../../strings';
 import { isRecord } from '../../lint/shared';
@@ -1931,7 +1931,6 @@ function layoutAuthoredChild(
     const captionPanel = compactTiers ? { ...panel, title: panelOptions.title === false ? undefined : authoredTitle } : panel;
     const captionLeft = anchored.captionLeft;
     const captionHeight = () => measureCaptionBand(captionPanel, theme, measure, slot.w, compactTiers, captionLeft);
-    const inset = anchored.categoryInset;
     const marginTop = numeric(margin.top ?? authoredMargin.top, 20);
     const resolvedOptions = {
       ...definition.defaults,
@@ -1943,7 +1942,7 @@ function layoutAuthoredChild(
       ...(hasKpiFigure(panel.type) && kpiValueSize !== undefined ? { [KPI_VALUE_SIZE]: kpiValueSize } : {}),
       ...(panel.type === 'kpi' ? { [KPI_HOST_TEXT]: stringsIn([panel.title, panel.caption, parentOptions.title, parentOptions.subtitle, parentOptions.footnotes, parentOptions.source]) } : {}),
       ...(panel.type === 'variance' && isAuthoredVarianceStack(panels, parentOptions) ? { [VARIANCE_TIER]: panels.length } : {}),
-      ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
+      ...categoryAnchorOptions(anchored),
       ...(anchored.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
       ...(anchored.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
       ...panelAnnotations(panel),

@@ -4,7 +4,7 @@ import { structureCount } from '../structureCounts';
 import { VALUE_FIT, valueFitOf } from './valueFit';
 import { alignCategoryPanels, alignValueLengths, alignValuePanels, type PanelAnchoring } from './panelAlignment';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
-import { CATEGORY_INSET, panelAnchoring } from './categoryInset';
+import { categoryAnchorOptions, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
 /**
  * Grid — facets AND variance tiers, one primitive.
@@ -334,7 +334,6 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     const labels =
       compactTiers && panelIndex !== categoryOwner ? withoutCategoryLabels(panelOpts.labels) : panelOpts.labels;
     const suppressTitle = compactTiers && panelOpts.title !== false && (authoredTitle !== undefined || def.type === 'variance');
-    const inset = anchored?.categoryInset;
     const opts = {
       ...def.defaults,
       ...panelOpts,
@@ -344,7 +343,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       // The value is the panel count, so a tier knows whether it is the only one (isSingleVarianceTier).
       ...(varianceTiers && def.type === 'variance' ? { [VARIANCE_TIER]: data.panels.length } : {}),
       // The categories move inside the plot, so stacked panels keep one plot rectangle.
-      ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
+      ...categoryAnchorOptions(anchored),
       ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
       ...(anchored?.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
       ...(compactTiers

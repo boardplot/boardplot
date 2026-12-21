@@ -1073,3 +1073,20 @@ it.each([['stacked panels', {}], ['placed panels', { gutters: { rows: 16 } }]])(
     expect(Math.min(...shown.map((label) => label.rect.y))).toBeGreaterThan(heading.y + (heading.ty ?? 0));
   }
 });
+
+// A gap between two periods moved the columns, and the points above them stood up to 32 px off their column.
+it.each(['line', 'area', 'combo', 'variance'])('keeps a %s panel on the centres of columns with gaps', (kind) => {
+  const categories = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+  const values = [30, 42, 38, 45, 41];
+  const second = kind === 'line' || kind === 'area' ? { type: 'line', data: { categories, series: [{ id: 'r', values }] }, options: { variant: kind } }
+    : kind === 'combo' ? { type: 'combo', data: { categories, series: [{ id: 'o', values }, { id: 'r', kind: 'line', values }] } }
+      : { type: 'variance', data: { categories, series: [{ id: 'ac', values }, { id: 'pl', role: 'reference', values: [32, 40, 35, 47, 44] }] }, options: { variant: 'absolute', variance: { vs: 'pl' } } };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [
+    { id: 'columns', type: 'column', data: { categories: categories.map((category) => category.id === 'b' ? { ...category, gapAfter: true } : { ...category, group: category.id < 'd' ? 'H1' : 'H2' }), series: [{ id: 's', values }] } },
+    { id: 'other', ...second },
+  ] }, options: { sharedAxis: 'category', columns: 1, sharedScale: false, size: { width: 1100 } } } as never)) as Geometry;
+  const [columns, other] = geometry.axes.filter((axis) => axis.axis === 'x').map((axis) => axis.ticks.map((tick) => tick.pos)) as [number[], number[]];
+  expect(other).toHaveLength(5);
+  expect(columns[2]! - columns[1]!).toBeGreaterThan((columns[1]! - columns[0]!) * 1.4);
+  other.forEach((x, index) => expect(Math.abs(x - columns[index]!)).toBeLessThan(0.5));
+});

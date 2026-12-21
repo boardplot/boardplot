@@ -5,7 +5,7 @@ import { drawnVariant } from '../stackAdds';
  * plot keeps its edges: only the categories move in, so stacked panels keep
  * one axis line while their category centres line up.
  */
-export const CATEGORY_INSET = Symbol('categoryInset');
+const CATEGORY_INSET = Symbol('categoryInset');
 
 export interface CategoryInset {
   left: number;
@@ -16,6 +16,18 @@ export const NO_CATEGORY_INSET: CategoryInset = Object.freeze({ left: 0, right: 
 
 export const categoryInsetOf = (options: object | undefined): CategoryInset =>
   (options as { [CATEGORY_INSET]?: CategoryInset } | undefined)?.[CATEGORY_INSET] ?? NO_CATEGORY_INSET;
+
+/** Extra band steps after each category, which a grid passes to the panels that share the axis of a column panel. */
+const CATEGORY_GAPS = Symbol('categoryGaps');
+
+export const categoryGapsOf = (options: object | undefined): readonly number[] | undefined =>
+  (options as { [CATEGORY_GAPS]?: readonly number[] } | undefined)?.[CATEGORY_GAPS];
+
+/** The options a panel's relayout reads the settled inset and gaps from. */
+export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[] } | undefined): object => ({
+  ...(anchored?.categoryInset && (anchored.categoryInset.left > 0 || anchored.categoryInset.right > 0) ? { [CATEGORY_INSET]: { ...anchored.categoryInset } } : {}),
+  ...(anchored?.categoryGaps ? { [CATEGORY_GAPS]: anchored.categoryGaps } : {}),
+});
 
 /**
  * Whether a grid panel may take a category inset: a column (grouped or stacked), a plain line, a combo or a

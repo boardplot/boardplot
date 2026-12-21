@@ -67,7 +67,7 @@ const categorySchema = categorySchemaOf({
   date: categoryDateSchema.optional().describe("ISO 8601 category date, yyyy-mm-dd; strictly increasing dates permit date-axis promotion where supported."),
   fields: {
     total100: z.number().optional().describe("Authored quantity represented by 100%; otherwise percentage variants derive their basis from the category values."),
-    gapAfter: z.union([z.boolean(), z.number()]).optional().describe("Category spacing hint accepted by the data schema; this chart does not apply band-step gaps."),
+    gapAfter: z.union([z.boolean(), z.number()]).optional().describe("Category spacing hint accepted by the data schema; this chart applies no band-step gaps of its own. In a grid with a shared category axis its categories follow the gaps of a column panel."),
     breakAfter: z.boolean().optional().describe("Reserved category discontinuity hint; does not create an axis break in this chart."),
   },
   after: {

@@ -66,7 +66,7 @@ import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMar
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
 import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
 import { inLegendOrder } from '../../legendOrder';
 
 /** Clear air between the plot's right edge and the right-hand tick column. */
@@ -860,7 +860,7 @@ export function comboPlotArea(
     cats, width: endpointWidth, font: labelFont, measure, markerR: MARKER_R });
   const bandFraction = comboBandFraction(domain.options, cats.length);
   const bandFor = (x0: number, w: number) =>
-    bandScale(cats.length, [x0 + inside.first, x0 + w - inside.last], { paddingInner: 1 - bandFraction, paddingOuter: (1 - bandFraction) / 2 + 0.05 });
+    bandScale(cats.length, [x0 + inside.first, x0 + w - inside.last], { paddingInner: 1 - bandFraction, paddingOuter: (1 - bandFraction) / 2 + 0.05, gapAfter: categoryGapsOf(options) });
   const categoryNames = cats.map(category => category.label ?? category.id);
   // Staircase names run past the last column on the falling side; the band gives that room.
   if (stair) {
