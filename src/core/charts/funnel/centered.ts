@@ -1,3 +1,4 @@
+import { warnReferenceIgnored } from '../../dataGaps';
 import { a11yDescription } from '../../a11yDescription';
 import { structureCount } from '../../structureCounts';
 import { alignedLeft, authoredTrackWidth, columnOverrideWarnings, trackPlotFloor } from '../columnOverrides';
@@ -207,6 +208,7 @@ export function layoutCenteredFunnel(
     normalizeCategory(category as never, index),
   );
   const plotted = data.series.filter((series) => series.role !== 'reference');
+  warnReferenceIgnored(warnings, 'funnel', data.series);
   // Series that share a colour role take distinct steps of it.
   const rolePaints = colorRolePaints(plotted);
   if (plotted.length === 0) {

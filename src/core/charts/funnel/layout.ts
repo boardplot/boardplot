@@ -1,3 +1,4 @@
+import { warnReferenceIgnored } from '../../dataGaps';
 import { a11yDescription } from '../../a11yDescription';
 import { chartString } from '../../strings/funnel';
 import { chartPalette, chartTheme } from '../chartEnv';
@@ -178,6 +179,7 @@ export function layoutFunnel(
   }
   const stages = data.categories.map((c, i) => normalizeCategory(c as never, i));
   const plotted = data.series.filter((s) => s.role !== 'reference');
+  warnReferenceIgnored(warnings, 'funnel', data.series);
   // Series that share a colour role take distinct steps of it.
   const rolePaints = colorRolePaints(plotted);
   if (plotted.length === 0) {

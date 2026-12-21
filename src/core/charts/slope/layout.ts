@@ -1,3 +1,4 @@
+import { warnReferenceIgnored } from '../../dataGaps';
 import { a11yDescription } from '../../a11yDescription';
 import { chartString } from '../../strings/slope';
 import { breakUnsupported, chartTheme } from '../chartEnv';
@@ -257,6 +258,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     })
     .filter((s) => s.role !== 'reference') // reference series are NOT plotted
     .map(({ role: _role, ...rest }) => rest);
+  warnReferenceIgnored(warnings, 'slope', data.series);
   // End values share one raster: one decimal count, the engine scale
   // from 1e6 ("196B", not "196,000,000,000"), and a small value lifted off 0.
   const formats = seriesRasterFormatter(options.format, seriesNorm.flatMap((s) => [s.a, s.b].flatMap((end) => (end.isPct ? [] : [end.v]))),

@@ -33,7 +33,7 @@ const seriesSchema = z.strictObject({
   label: z.string().optional().describe("Displayed series name; defaults to the series id. The hover card names each value with it (\"North: 65.8\")."),
   values: z.array(z.union([detailCellSchema, z.strictObject({ categoryId: idSchema.describe("Category id identifying this value independently of array position."), value: detailCellSchema.describe("Cell assigned to the named category in this series.") })])).describe("Values in category order, or keyed entries pairing a categoryId with its value."),
   scenario: scenarioField(''),
-  role: z.enum(['data', 'reference']).optional().describe("Declares a plotted data series or a comparison reference series."),
+  role: z.enum(['data', 'reference']).optional().describe("Declares a plotted data series or a comparison reference series, which this chart does not draw (warning reference-ignored)."),
   colorRole: colorRoleField("Theme color role used for this series when no explicit fill takes precedence."),
   fill: z.string().optional().describe("Explicit CSS fill color for this series; remains authored across theme changes."),
   unit: z.string().optional().describe("Unit associated with the series values."),

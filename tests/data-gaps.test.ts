@@ -1094,3 +1094,12 @@ it('leaves the periods outside a spark line empty and keeps their records', () =
   const rings = (kind: string) => card(kind).scene.filter((node) => node.part === 'sparkGap' && node.t === 'circle').length;
   expect([rings('line'), rings('area'), rings('column')]).toEqual([1, 1, 4]);
 });
+
+// A funnel and a slope left a reference series out of the picture and said nothing.
+it('names the reference series that a funnel or a slope does not draw', () => {
+  const data = { categories: ['2024', '2025'], series: [{ id: 'now', values: [80, 60], negative: [10, 20] }, { id: 'before', role: 'reference', values: [70, 50], negative: [20, 30] }] };
+  for (const [type, variant] of [['funnel', 'rows'], ['funnel', 'centered'], ['slope', undefined], ['slope', 'diverging']] as const) {
+    const ignored = lay(type, data, variant ? { variant } : {}).warnings.filter((w) => w.code === 'reference-ignored');
+    expect(ignored.map((w) => w.message), `${type} ${variant}`).toEqual([expect.stringContaining('(before)')]);
+  }
+});

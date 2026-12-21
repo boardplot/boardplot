@@ -12,7 +12,7 @@ import { defaultMeasurer } from '../../text';
 import { formatShare, shareSetFormatter } from '../../format';
 import { defaultSetSpec, engineFormatterFromExample, exampleSpec, normalizedSeriesNumbers, formatNonzeroWithSpec, formatterFromExample, formatWithSpec, parseFormatExample, specUnitKind, type NumberFormatSpec } from '../../formatSpec';
 import { cleanFloat, cleanSum } from '../../geometry';
-import { isIncomplete } from '../../dataGaps';
+import { isIncomplete, warnReferenceIgnored } from '../../dataGaps';
 import { roundWholes } from '../../shareRounding';
 import {
   NormalizeError,
@@ -135,14 +135,7 @@ function mekkoSeriesRoles(options: MekkoOptions, seriesNorm: NormSer[], warnings
       });
     }
   }
-  const refSeries = seriesNorm.filter((s) => s.role === 'reference' && s !== widthSer);
-  if (refSeries.length > 0) {
-    warnings.push({
-      code: 'reference-ignored',
-      severity: 'info',
-      message: `mekko does not plot reference series (${refSeries.map((s) => s.id).join(', ')})`,
-    });
-  }
+  warnReferenceIgnored(warnings, 'mekko', seriesNorm.filter((s) => s !== widthSer));
   const series = seriesNorm.filter((s) => s.role !== 'reference' && s !== widthSer);
   if (series.length === 0) {
     throw new NormalizeError('empty-data', 'series', 'mekko requires at least one data-role series', undefined, undefined, ['data', 'series']);
