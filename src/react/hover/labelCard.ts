@@ -327,6 +327,11 @@ function fieldRow(field: InteractionRecord['fields'][number], locale?: string): 
   return { kind: 'field', label, value: shortUnit(value, field.value, locale), text: `${label} ${value}`, values: [safeValue(field.value, locale)] };
 }
 
+/** An annotation of a stack's total says so, unless it stands under the Total row (`underTotal`). */
+function annotationRow({ id, text, total }: InteractionRecord['annotations'][number], locale?: string, underTotal = false): LabelCardRow {
+  return { kind: 'annotation', text: total && !underTotal ? `${chartString({ locale: { language: locale } }, 'totalLabel')}: ${text}` : text, annotationId: id };
+}
+
 /** A scale word that opens a unit ("thousand per month"), and the scale it names. */
 const SCALE_WORD = /^(thousand|million|billion|trillion|tausend|millionen|milliarden|billionen)s?(?![\p{L}\p{N}])/iu;
 const SCALE_MAGNITUDE: Record<string, 'k' | 'm' | 'bn' | 't'> = {
@@ -534,7 +539,7 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
       const value = chartString(wording, 'rankValue', { v1: record.rank.value, v2: record.rank.of, v3: chartString(wording, record.rank.direction === 'desc' ? 'highestFirst' : 'lowestFirst') });
       rows.push({ kind: 'rank', label, value, text: `${label} ${value}` });
     }
-    for (const annotation of record.annotations) rows.push({ kind: 'annotation', text: annotation.text, annotationId: annotation.id });
+    for (const annotation of record.annotations) rows.push(annotationRow(annotation, locale));
   }
   return cardContent(rows);
 }
@@ -673,7 +678,8 @@ function groupRows(sorted: readonly InteractionRecord[], pointed: InteractionRec
   const whole = !total || members.length < 2 || (hundred && (hundredChart === true || total.unit === '%'));
   listed.forEach((record, index) => {
     const name = rowName(record);
-    const content = labelCardContent({ ...record, fields: record.fields.filter(field => field.key !== 'date' || headingNamesDate(record, field.value)) },
+    const content = labelCardContent({ ...record, fields: record.fields.filter(field => field.key !== 'date' || headingNamesDate(record, field.value)),
+      annotations: record.annotations.filter(annotation => !annotation.total) },
       locale, { hundredPercent: hundredChart, conversionName: options?.conversionName }, false).rows.slice(1);
     const at = content.findIndex(row => row.kind === 'value');
     if (at < 0) return;
@@ -688,6 +694,10 @@ function groupRows(sorted: readonly InteractionRecord[], pointed: InteractionRec
       // A stack with a missing part adds the known parts only, as the drawn total says.
       const text = `${stackFormat(total)}${members.length > parts.length ? ` ${localeStrings(locale).incomplete}` : ''}`;
       rows.push({ kind: 'total', label: `${label}:`, value: shortUnit(text, total, locale), text: `${label}: ${text}`, values: [safeValue(total, locale)] });
+    }
+    // An annotation of the stack's total stands once, after the last part.
+    for (const annotation of record.annotations) if (annotation.total && !listed.slice(index + 1).some(other => other.annotations.some(({ id }) => id === annotation.id))) {
+      rows.push(annotationRow(annotation, locale, stacked && !whole));
     }
   });
   return rows;

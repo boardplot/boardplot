@@ -767,6 +767,8 @@ export interface PlacedAnnotation {
    */
   labelNodeId?: Id;
   derivation?: AnnotationDerivation;
+  /** The marks its anchors read: a category anchor on side-by-side bars reads one series, on a stack the total (no `seriesId`). */
+  anchorOwners?: OwnerRef[];
   /** The mark whose own value the annotation prints (a callout's `${value}`, an `abs`): that value counts as labelled. */
   valueOwner?: OwnerRef;
   /** A value line's value as its label's format prints it: the line's own format, the series' or the chart's, with its unit. */

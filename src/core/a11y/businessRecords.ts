@@ -23,7 +23,7 @@ import type { BulletOptions, MekkoOptions } from '../types/options';
 import type { ChartData, WaterfallData, KpiData, BulletData, SparklineData } from '../types/data';
 import type { Geometry } from '../types/scene';
 import { cellValue, isPctCell, type OwnerRef } from '../types/cell';
-import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, textValue, type RecordContext } from './recordsShared';
+import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, textValue, withTotalAnnotations, type RecordContext } from './recordsShared';
 import type { InteractionRecord, InteractionValue } from './types';
 import { detailRecordFields } from './details';
 import { isPercentLevel } from './comparison';
@@ -403,14 +403,14 @@ function mekko(ctx: RecordContext): InteractionRecord[] {
     const columnLabel = category?.label ?? ctx.request.options.topN?.restLabel ?? ctx.request.options.strings?.others ?? 'Others';
     const seriesLabel = series?.label ?? segment.seriesId;
     // The cell's card names its column and its series.
-    return makeRecord(ctx, { categoryId: column.categoryId, seriesId: segment.seriesId }, value, {
+    return withTotalAnnotations(ctx, makeRecord(ctx, { categoryId: column.categoryId, seriesId: segment.seriesId }, value, {
       label: `${columnLabel} / ${seriesLabel}`, categoryLabel: columnLabel, seriesLabel,
       ...(!category ? { members } : {}), fields: category ? source.details(column.categoryId, segment.seriesId) : [],
       anchor: segment.rect, scenario: source.series.find(series => series.id === segment.seriesId)?.scenario,
       share: !category && [...pooled.values()].some(v => v === null)
         ? { numerator: value, denominator: unavailable('Incomplete composition'), percent: unavailable('Incomplete composition') }
         : mekkoShare(value, category ? category.total100 : pooledBasis, activeSeries.map(series => ({ value: category ? source.cell(column.categoryId, series.id) : numericValue(pooled.get(series.id)), isPct: Boolean(category && source.isPercent(column.categoryId, segment.seriesId)) })), mode, Boolean(category && source.isPercent(column.categoryId, segment.seriesId))),
-    });
+    }), activeSeries.length);
   }));
 }
 

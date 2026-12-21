@@ -701,6 +701,16 @@ describe('default card rows', () => {
       ['Total:', '$300'], ['Plan:', '$290', true]]);
   });
 
+  // A change with no room on a narrow chart stood under every series of the period, so a card stated a wrong change for all but one.
+  it('prints an undrawn change once, under the series or the stack total it measures', () => {
+    const spec = (variant: string) => ({ type: 'column', data: { categories: Array.from({ length: 14 }, (_, index) => `${2012 + index}`),
+      series: [20, 28, 36].map((from, row) => ({ id: `s${row}`, label: `S${row}`, values: Array.from({ length: 14 }, (_, index) => from + index * (row + 1)) })) },
+      options: { variant, unit: '€m', annotations: [{ kind: 'diff', from: '2024', to: '2025' }], size: { width: 380, height: 260 } } });
+    const names = (variant: string) => card(spec(variant), '2025').map(row => row[0]);
+    expect(names('grouped')).toEqual(['2025', 'S0:', '+3.1%', 'S1:', 'S2:']);
+    expect(names('stacked')).toEqual(['2025', 'S0:', 'S1:', 'S2:', 'Total:', '+3.8%']);
+  });
+
   // The place in the drawn order stood as a rank: the highest value of a series read "2 of 4", equal bars differed, and Others had a rank.
   it('ranks the bars of a sorted single series by value, and no bar of several series or of the rest', () => {
     const data = (...series: (number | null)[][]) => ({ categories: ['A', 'B', 'C', 'D', 'E'].slice(0, series[0]!.length),

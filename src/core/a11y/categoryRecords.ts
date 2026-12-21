@@ -14,7 +14,7 @@ import type { HeatmapOptions } from '../types/options';
 import { categoryMarks, type CellMark } from './categoryMarks';
 import { detailRecordFields } from './details';
 import { compareValues, unavailableValue } from './comparison';
-import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, statedValue, textValue, withoutResidue, type RecordContext } from './recordsShared';
+import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, statedValue, textValue, withoutResidue, withTotalAnnotations, type RecordContext } from './recordsShared';
 import type { InteractionRecord, InteractionValue } from './types';
 import { chartWording } from '../strings';
 import { pushAll } from '../arrays';
@@ -207,6 +207,10 @@ function categoryRecord(ctx: RecordContext, matrix: Matrix, mark: CellMark): Int
   const bump = ctx.request.type === 'line' ? (ctx.geometry.derived as unknown as LineDerived).bump : undefined;
   const rankIndex = matrix.displayedIndex.get(mark.categoryId) ?? -1;
   if (bump?.ranks[series.id]?.[rankIndex] != null) record.rank = { value: bump.ranks[series.id]![rankIndex]!, of: bump.participants[mark.categoryId]!, policy: 'competition', direction: bump.direction === 'higherIsBetter' ? 'desc' : 'asc' };
+  if (record.annotations.length) {
+    const parts = stackParts(ctx, matrix);
+    withTotalAnnotations(ctx, record, parts.includes(series) ? parts.length : 0);
+  }
   return record;
 }
 

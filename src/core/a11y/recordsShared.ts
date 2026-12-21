@@ -92,6 +92,27 @@ function matchesAnchor(owner: OwnerRef, anchor: AnchorRef | { annotationId: stri
   return ownerContains(owner, keys);
 }
 
+/** Whether the mark an anchor read (`end`) is this record's, or the whole this record is a part of. */
+function anchorReads(end: OwnerRef, owner: OwnerRef): boolean {
+  return (Object.keys(end) as (keyof OwnerRef)[]).every(key => owner[key] === undefined || end[key] === owner[key]);
+}
+
+/**
+ * The annotations of one part of a stack: one that read the stack's total is
+ * marked `total`, for the card to print it with the Total row and not under
+ * each part. With one part the total is that part's value, and a series
+ * outside the stack (`parts` 0) has no share in it.
+ */
+export function withTotalAnnotations(ctx: RecordContext, record: InteractionRecord, parts: number): InteractionRecord {
+  const { categoryId } = record.target.owner;
+  record.annotations = record.annotations.flatMap(annotation => {
+    const ofTotal = ctx.geometry.annotations.find(item => item.id === annotation.id)?.anchorOwners
+      ?.some(end => end.categoryId === categoryId && end.seriesId === undefined);
+    return !ofTotal || parts === 1 ? [annotation] : parts === 0 ? [] : [{ ...annotation, total: true as const }];
+  });
+  return record;
+}
+
 function annotationMatches(owner: OwnerRef, annotation: Annotation): boolean {
   if ('at' in annotation) return annotation.at !== undefined && matchesAnchor(owner, annotation.at);
   if ('from' in annotation && annotation.from && matchesAnchor(owner, annotation.from)) return true;
@@ -207,6 +228,8 @@ export function makeRecord(
     if (!annotationMatches(owner, annotation)) return [];
     const id = annotation.id ?? `${annotation.kind}-${index + 1}`;
     const placed = ctx.geometry.annotations.find(item => item.id === id);
+    // A bare category anchor names every mark of the category; the layout read one series of it, or the total.
+    if (placed?.anchorOwners?.length && !placed.anchorOwners.some(end => anchorReads(end, owner))) return [];
     const text = placed?.computedText ?? annotation.text ?? ('label' in annotation ? annotation.label || '' : '');
     return printsInFull(ctx, placed, text) ? [] : [{ id, text }];
   });
