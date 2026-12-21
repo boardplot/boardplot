@@ -644,7 +644,7 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
         // A value run under 320 px reads three figures, not five.
         ...(scaleEnd - plot.x < 320 ? { tickCount: 3 } : {}),
         ...(log ? horizontalLogTicks(axisLayout, occupied, engineSpec ?? observationSpec!, tickFont, va)
-          : { format: axisFmt, formatSpec: observationSpec }),
+          : { format: axisFmt, formatSpec: engineSpec ?? observationSpec }),
       },
       occupied,
     );

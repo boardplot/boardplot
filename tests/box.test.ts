@@ -571,6 +571,14 @@ describe('box readability', () => {
     expect(texts(lay({ groups }, { boxValues: 'all', target: 'slide', format: '1,000' }))).toContain('2,778,700,000');
   });
 
+  // An authored format without decimals printed the ticks 1 1 1 2 2 2.
+  it('prints each value-axis tick as its own value under an authored format', () => {
+    const geometry = lay({ groups: [{ id: 'a', observations: ONE_TO_TEN.map((value) => 1 + value / 10) }] }, { format: '0' });
+    const ticks = nodesOfPart(geometry, 'tick').flatMap((node) => (node.t === 'text' ? node.lines : []));
+    expect(ticks.length).toBeGreaterThan(3);
+    expect(new Set(ticks).size).toBe(ticks.length);
+  });
+
   it('a group too small for a box prints each observation', () => {
     const geometry = lay({ groups: [{ id: 'big', observations: ONE_TO_TEN }, { id: 'small', observations: [4, 9, 21] }] });
     expect(geometry.labels.filter((label) => label.id.startsWith('obs:small:') && !label.hidden).map((label) => label.text).sort()).toEqual(['21', '4', '9']); // Default number rule: before "21.0 · 4.0 · 9.0".
