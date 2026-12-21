@@ -3418,21 +3418,21 @@ function sparklineSummary(row: ResolvedRow, sourceColumns: readonly Id[], missin
 
 /** The four node kinds a sparkline emits, painted the way the SVG paints them. */
 function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
-  const common = { key: node.id, ...sceneAttributes(node) };
+  const common = sceneAttributes(node);
   switch (node.t) {
     case 'path':
-      return <path {...common} d={node.d}
+      return <path key={node.id} {...common} d={node.d}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)}
         stroke={node.stroke === undefined ? undefined : resolvePaint(node.stroke, theme)}
         strokeWidth={node.width} strokeLinecap="round" strokeLinejoin="round" />;
     case 'rect':
-      return <rect {...common} x={node.rect.x} y={node.rect.y} width={node.rect.w} height={node.rect.h}
+      return <rect key={node.id} {...common} x={node.rect.x} y={node.rect.y} width={node.rect.w} height={node.rect.h}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
     case 'circle':
-      return <circle {...common} cx={node.cx} cy={node.cy} r={node.r}
+      return <circle key={node.id} {...common} cx={node.cx} cy={node.cy} r={node.r}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
     case 'text':
-      return <text {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
+      return <text key={node.id} {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
         textAnchor={node.align === 'end' ? 'end' : node.align === 'middle' ? 'middle' : 'start'}
         fontFamily={node.font.family} fontSize={node.font.size} fontWeight={node.font.weight}
         fill={resolvePaint(node.ink, theme)}>{node.lines.join(' ')}</text>;

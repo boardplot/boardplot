@@ -1794,7 +1794,11 @@ describe('the sparkline cell', () => {
 
   beforeEach(() => {
     const selected = sparklineFixture();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     act(() => { root.render(<TableChart data={selected.data} {...selected.options} />); });
+    // Every table with a sparkline filled a development console with "key prop is being spread" errors.
+    expect(errors.mock.calls).toEqual([]);
+    errors.mockRestore();
   });
 
   it('draws the mini chart and keeps the sentence for a reader', () => {
