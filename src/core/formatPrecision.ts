@@ -287,6 +287,9 @@ export function authoredDecimals(value: number): number {
 }
 
 export function roundHalfUp(abs: number, decimals: number): string {
+  // Away from a half, the float product rounds as the exact decimal does, without the trip through text.
+  const scale = 10 ** decimals, product = abs * scale;
+  if (product < 2 ** 40 && Math.abs(product - Math.floor(product) - 0.5) > 1e-3) return (Math.round(product) / scale).toFixed(decimals);
   const text = String(abs);
   if (!/e/i.test(text)) {
     const shifted = Number(`${text}e${decimals}`);

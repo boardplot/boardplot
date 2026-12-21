@@ -1454,6 +1454,28 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
       }
       return probe.decimals;
     })));
+  // Every row of a group reads all figures of the group, so the rows with one entering spec share one answer.
+  const readGroups = new Map<string, { row: number; columns: Map<Id, number> }>();
+  const groupDecimals = (group: string, entering: NumberFormatSpec, max: number): { row: number; columns: Map<Id, number> } => {
+    const key = JSON.stringify([group, entering]);
+    let found = readGroups.get(key);
+    if (found === undefined) {
+      const raise = (decimals: number, column: readonly number[], bound: number): number => {
+        const probe = { ...entering, decimals };
+        for (const value of column) {
+          while (value !== 0 && probe.decimals < MAX_FORMAT_DECIMALS && Math.abs(roundedNumber(value, probe) - value) > bound) probe.decimals++;
+        }
+        return probe.decimals;
+      };
+      const columns = groupColumns.get(group)!;
+      let row = entering.decimals;
+      for (const column of columns.values()) row = raise(row, column, max * 0.01);
+      row = periodDecimals(group, { ...entering, decimals: row }, max * 0.01);
+      found = { row, columns: new Map([...columns].map(([colId, column]) => [colId, raise(row, column, largest(column) * 0.01)])) };
+      readGroups.set(key, found);
+    }
+    return found;
+  };
   // The figures of a group's number set, its period figures included: built once per group.
   const groupRuleInput = new Map<string, number[]>();
   const groupRuleValues = (group: string): number[] => {
@@ -1488,7 +1510,14 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
       // Resolve owns the row scale, including formats rewritten by width fitting.
       // Test the actual formatter: locked thousands ignore authored decimals.
       const rowScale = row.scale === 'money' || row.scale === 'perUnit';
-      if (rowScale || specUnitKind(spec) === 'number') {
+      // A row without an authored format prints one rule set of cells: the rows of one measure
+      // together (a dimension switch measure), else the row alone.
+      const ruleRow = (authoredRow?.format === undefined || authoredRow[AUTOMATIC_FORMAT] === true) && row.format === authoredRow?.format
+        && forcedMagnitude === undefined && options.format === undefined && !spec.magnitudeInAffix;
+      if (ruleRow) {
+        // The rule set below brings its own precision and magnitude; only the affixes of this spec print.
+        if (rowScale && !spec.exponent && !spec.ordinal) spec.prefix = spec.suffix = '';
+      } else if (rowScale || specUnitKind(spec) === 'number') {
         // A row also reads the figures of every period of its line, so a card prints the precision of the full table.
         // The period lists are read through readList; the joined figures are built only where a rarer step reads them all.
         const drawn = drawnValuesOf(row);
@@ -1555,25 +1584,9 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
           } else {
             // The group precision is the floor. A column of 1.46M cells then adds the decimals its own
             // largest figure asks for, which a Range total of 18.2M does not.
-            const columns = groupColumns.get(group)!;
-            for (const column of columns.values()) {
-              for (const value of column) {
-                while (value !== 0 && spec.decimals < MAX_FORMAT_DECIMALS
-                  && Math.abs(roundedNumber(value, spec) - value) > max * 0.01) spec.decimals++;
-              }
-            }
-            spec.decimals = periodDecimals(group, spec, max * 0.01);
-            const inRow = new Map<Id, NumberFormatSpec>();
-            for (const [colId, column] of columns) {
-              const cellSpec = { ...spec };
-              const bound = largest(column) * 0.01;
-              for (const value of column) {
-                while (value !== 0 && cellSpec.decimals < MAX_FORMAT_DECIMALS
-                  && Math.abs(roundedNumber(value, cellSpec) - value) > bound) cellSpec.decimals++;
-              }
-              inRow.set(colId, cellSpec);
-            }
-            groupCellSpecs.set(row.id, inRow);
+            const found = groupDecimals(group, spec, max);
+            spec.decimals = found.row;
+            groupCellSpecs.set(row.id, new Map([...found.columns].map(([colId, decimals]) => [colId, { ...spec, decimals }])));
           }
         }
         // Nonzero stays nonzero per cell: only a cell that would print 0 takes more digits ($4M, $6M, $0.002M).
@@ -1595,10 +1608,6 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
       // A measure group's row prints a small member as the shared bound, authored format or not.
       spec.automatic = automaticAs(group !== undefined || ((authoredRow?.format === undefined || authoredRow[AUTOMATIC_FORMAT] === true) && options.format === undefined && options.unit === undefined && forcedMagnitude === undefined));
       for (const cellSpec of groupCellSpecs.get(row.id)?.values() ?? []) cellSpec.automatic = spec.automatic;
-      // A row without an authored format prints one rule set of cells: the rows of one measure
-      // together (a dimension switch measure), else the row alone.
-      const ruleRow = (authoredRow?.format === undefined || authoredRow[AUTOMATIC_FORMAT] === true) && row.format === authoredRow?.format
-        && forcedMagnitude === undefined && options.format === undefined && !spec.magnitudeInAffix;
       if (ruleRow) {
         groupCellSpecs.delete(row.id);
         const percent = specUnitKind(spec) === 'percent';
