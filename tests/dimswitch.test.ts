@@ -70,6 +70,15 @@ it('gives a money measure one rule set across its columns', () => {
  // Default number rule: before "1.1M", "0.09M", "0.09M".
  expect(['range','p1','p2'].map(col=>row('b','amount',data).cells[col]!.displayed)).toEqual(['1.1M','90k','90k']);
 });
+// One missing revenue value moved the size bars of that week to Marketing spend, while the other columns kept them on Net revenue.
+it('draws the size bars of every column on one measure when a value is missing', () => {
+ const data=structuredClone(exampleData);
+ // Every member has both measures, so only the gap could decide between them.
+ for (const fact of data.facts) if (fact.memberId==='organic') Object.assign(fact.sums,{spend:900});
+ data.facts.find(fact=>fact.memberId==='organic' && fact.periodId==='w1')!.sums.rev=null;
+ const barred=(col:string)=>[...new Set(resolveDimSwitch(data).table.rows.filter(r=>r.cells[col]?.bar).map(r=>(JSON.parse(r.id) as string[])[2]))];
+ expect(['range','w1','w2'].map(barred)).toEqual([['revenue'],['revenue'],['revenue']]);
+});
 // A relative change of 1.4 against 1.6 printed "−12%": the float −12.499999999999996 rounded without the cleaning of float noise the rule uses.
 it('cleans a relative change of float noise before it rounds', () => {
  const lift=getFixtures('dimswitch').find(f=>f.id==='total-rate-lift')!;

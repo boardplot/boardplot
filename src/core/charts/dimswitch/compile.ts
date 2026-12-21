@@ -791,6 +791,8 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   const totalRows=new Set<TableRow>();
   // Size bars compare members of one measure; collected while the rows are built.
   const bars:{row:TableRow;measure:string;col:string;value:number}[]=[];
+  // The member rows of each measure that can carry a bar, with or without a value in a column.
+  const barRows=new Map<string,number>();
   // Relative change cells, so the relative changes of each measure print as one change set.
   const relativeChanges = new Map<string, { v: number; format?: string }[]>();
   const relativeChange = (measure: string, cell: TableCell) => {
@@ -992,7 +994,10 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     if (m.scale === 'money' || m.scale === 'count' || (m.format === undefined && m.unit === undefined)) Object.assign(row, { [MAGNITUDE_GROUP]: m.id });
     if (line && line.levels.length > 0) Object.assign(row, { [PERIOD_FIGURES]: [line.levels] });
     // A member's bar compares it with the other members in that column (the Total would always win).
-    if (sized && member!==totalId) for (const col of barColumns) {const value=values.get(col)?.raw; if (typeof value==='number') bars.push({row,measure:m.id,col,value});}
+    if (sized && member!==totalId) {
+      barRows.set(m.id,(barRows.get(m.id) ?? 0)+1);
+      for (const col of barColumns) {const value=values.get(col)?.raw; if (typeof value==='number') bars.push({row,measure:m.id,col,value});}
+    }
     if (m.divider && (kind==='measure' || kind==='split')) row.divider=true;
     rows.push(row);
     // No displayed period has a ref: the change line would be empty, so it is left out.
@@ -1125,18 +1130,17 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     };
     walk(undefined,undefined,0);
   }
-  // A bar column compares one measure, the one most of its bars belong to (the first authored on a tie). A bar is a member's
-  // share of its largest sibling, so a parent never dwarfs its own parts; siblings whose bars all reach 90 % of the track draw none.
+  // The bars of a table compare one measure, the one with the most member rows (the first authored on a tie), so a missing value
+  // or a period that a card leaves out never moves them. A bar is a member's share of its largest sibling, so a parent never
+  // dwarfs its own parts; siblings whose bars all reach 90 % of the track draw none.
   const measureOrder=new Map(data.measures.map((m,i)=>[m.id,i]));
   // Grouped once by column, in first-seen order: a filter per column grew with columns x cells.
   const byCol=<T extends {col:string}>(entries:T[]) => {const groups=new Map<string,T[]>();for (const entry of entries) {const group=groups.get(entry.col);if (group) group.push(entry); else groups.set(entry.col,[entry]);}return groups;};
+  const chosen=[...barRows].sort((a,b)=>b[1]-a[1] || measureOrder.get(a[0])!-measureOrder.get(b[0])!)[0]?.[0];
   let barDrawn=false;
-  for (const [col,inCol] of byCol(bars)) {
-    const counts=new Map<string,number>();
-    for (const bar of inCol) counts.set(bar.measure,(counts.get(bar.measure) ?? 0)+1);
-    const chosen=[...counts].sort((a,b)=>b[1]-a[1] || measureOrder.get(a[0])!-measureOrder.get(b[0])!)[0]![0];
+  for (const [col,inCol] of byCol(bars.filter(bar=>bar.measure===chosen))) {
     for (const parent of new Set(inCol.map(bar=>bar.row.parentId))) {
-      const siblings=inCol.filter(bar=>bar.measure===chosen && bar.row.parentId===parent), max=Math.max(0,maxOf(siblings.map(bar=>bar.value)));
+      const siblings=inCol.filter(bar=>bar.row.parentId===parent), max=Math.max(0,maxOf(siblings.map(bar=>bar.value)));
       if (max<=0 || siblings.every(bar=>bar.value/max>=0.9)) continue;
       barDrawn=true;
       if (options.bars!==false) for (const bar of siblings) bar.row.cells![col]=withBar(bar.row.cells![col]!,bar.value/max);
