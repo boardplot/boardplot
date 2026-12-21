@@ -3,6 +3,7 @@ import { drawnRequest } from '../core/drawnRequest';
 import type { InteractionRecord } from '../core/a11y/types';
 import type { Theme, ThemeRef } from '../core/types/theme';
 import type { ResolvedChartRequest } from '../core/request';
+import type { TableOptions } from '../core/types/table';
 import { defaultMeasurer } from '../core/text';
 import type { Geometry, LayoutResult, Paint, RefusedLayout, SceneNode } from '../core/types/scene';
 import type { OverlayInputs } from './hover/placement';
@@ -64,7 +65,12 @@ export function requestRenderKey(request: ResolvedChartRequest): string {
       (request.options.measure !== undefined && request.options.measure !== defaultMeasurer)) {
     throw new Error('Prepared charts do not support custom font metric functions.');
   }
-  const { measure: _measure, ...options } = request.options;
+  const { measure: _measure, ...options } = request.options as typeof request.options & Pick<TableOptions, 'stickyLabels' | 'foldOn'>;
+  // The table component takes these two off its props before it resolves: they pin and fold the drawn grid and change no resolved value.
+  if (request.type === 'table') {
+    delete options.stickyLabels;
+    delete options.foldOn;
+  }
   const json = canonicalJson({
     type: request.type, target: request.target, fixed: request.fixed, data: request.data, options, annotations: request.annotations,
     theme: request.theme, locale: request.locale, scope: request.scope, size: request.size,

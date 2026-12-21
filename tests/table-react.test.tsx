@@ -2210,6 +2210,18 @@ it('draws arrows, their key and sparklines from a prepared snapshot', async () =
   }
 });
 
+// A prepared table with sticky labels or a fold setting threw "does not match the resolved request" and emptied the page.
+it('draws a prepared table with sticky labels or a fold setting', async () => {
+  const { prepareChart } = await import('../src/react/prepare');
+  const data: TableData = { columns: [{ id: 'l', kind: 'rowLabel', label: 'Region' }, { id: 'v', kind: 'value', label: 'Orders' }],
+    rows: [{ id: 'n', label: 'North', children: [{ id: 'a', label: 'Harbour', cells: { v: 10 } }] }] };
+  for (const setting of [{ stickyLabels: true }, { stickyLabels: { columns: 1 } }, { foldOn: 'row' }] as TableOptions[]) {
+    const props = { data, ...setting, size: { width: 600 } };
+    const prepared = await prepareChart({ type: 'table', data, options: setting, size: { width: 600 } });
+    expect(renderToString(<TableChart {...props} prepared={prepared} />)).toBe(renderToString(<TableChart {...props} />));
+  }
+});
+
 // A capitalised head printed "Power,mW" as "POWER,MW" and "Memory (Mb)" as "MEMORY (MB)": milliwatts read as megawatts, megabits as megabytes.
 it('keeps a head unit as written, after a comma, in brackets or inside a word, on column and group heads, on both surfaces', async () => {
   const { render } = await import('../src/cli/render');
