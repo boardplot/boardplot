@@ -639,6 +639,21 @@ it('prints the latest value of a crowded focus window in a column panel', () => 
   expect(svg).toContain('data-id="label:a:value:W26"');
 });
 
+// A taller column beside the latest one took the only seat of its value, so the newest number went missing.
+it('lifts the latest column value over a taller neighbour column', () => {
+  const weeks = Array.from({ length: 40 }, (_, i) => ({ id: `W${i + 1}` }));
+  const stack = {
+    categories: weeks,
+    measures: [{ id: 'a', label: 'a', values: weeks.map((_, i) => i === 38 ? 1346 : 1083) }, { id: 'b', label: 'b', values: weeks.map(() => 40) }],
+    panels: [{ id: 'a', type: 'column', title: 'Panel a', unit: 'cases', measure: { sum: ['a'] }, readout: 'change' },
+      { id: 'rate', type: 'line', title: 'Rate', unit: '%', measure: { numerator: ['b'], denominator: 'a' }, readout: 'change' }],
+    windows: { base: { from: 'W1', to: 'W4', label: 'W1–W4' }, compare: { from: 'W37', to: 'W40', label: 'W37–W40' } },
+  };
+  const { svg } = render({ spec: { type: 'grid', data: stack, options: { stack: {}, size: { width: 900 } } }, return: ['svg'] }).body as { svg: string };
+  const value = Number(svg.match(/data-id="label:a:value:W40"[^>]*? y="([^"]+)"/)![1]);
+  expect(value).toBeLessThan(Number(svg.match(/data-id="a:bar:W39:0"[^>]*? y="([^"]+)"/)![1]));
+});
+
 // A light brand accent printed the headline of the emphasised panel at 1.5:1 on the page.
 it('prints the headline of an emphasised panel at the text contrast floor under a light accent', () => {
   const emphasised = { ...data, panels: [data.panels[0]!, { ...data.panels[1]!, emphasis: true }] };

@@ -660,16 +660,16 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const scene: SceneNode[] = [...frame.nodes];
   const requests: LabelRequest[] = [];
   const inks = new Map<string,Paint>();
-  const put = (id: string, text: string, f: FontSpec, rect: Rect, owner: OwnerRef, ink: Paint, role: TypographyRole = 'label', kind: LabelRequest['kind'] = 'point', lines = [text], claimId?: string, below?: number) => {
+  const put = (id: string, text: string, f: FontSpec, rect: Rect, owner: OwnerRef, ink: Paint, role: TypographyRole = 'label', kind: LabelRequest['kind'] = 'point', lines = [text], claimId?: string, second?: number) => {
     if (rect.w > 0 && rect.h > 0) {
-      // A line value may drop below its point where a segment crosses the slot above.
-      const candidates = [{slot:'fixed' as const,rect,penalty:0}, ...(below === undefined ? [] : [{slot:'fixed' as const,rect:{...rect,y:below},penalty:1}])];
+      // A line value may drop below its point where a segment crosses the slot above; a column value may move up.
+      const candidates = [{slot:'fixed' as const,rect,penalty:0}, ...(second === undefined ? [] : [{slot:'fixed' as const,rect:{...rect,y:second},penalty:1}])];
       requests.push({ id, kind, owner, text, lines, font:f, typeRole: role, priority: PRIORITY.total, pad:0, candidates, ...(claimId ? {claimIds: [claimId]} : {}) });
       inks.set(id,ink);
     }
   };
-  const centerText = (id:string, text:string, f:FontSpec, x:number, y:number, owner:OwnerRef, ink:Paint, role:TypographyRole='label', kind:LabelRequest['kind']='point', claimId?:string, below?:number) => {
-    const box=measure(text,f); put(id,text,f,{x:x-box.width/2,y,w:box.width,h:heightOf(f)},owner,ink,role,kind,[text],claimId,below);
+  const centerText = (id:string, text:string, f:FontSpec, x:number, y:number, owner:OwnerRef, ink:Paint, role:TypographyRole='label', kind:LabelRequest['kind']='point', claimId?:string, second?:number) => {
+    const box=measure(text,f); put(id,text,f,{x:x-box.width/2,y,w:box.width,h:heightOf(f)},owner,ink,role,kind,[text],claimId,second);
   };
   if (header) {
     const at = (text: string, f: FontSpec) => ({ w: measure(text, f).width, h: heightOf(f) });
@@ -880,14 +880,11 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
           || options.focus?.owner.categoryId === data.categories[ci]!.id || options.labelPlacements?.[valueId(ci)] !== undefined
           || ci === latest,
         valueId, options.labelDensity) : undefined;
-    const seatX=(x:number,text:string,number=text)=>{ const w=measure(text,valueFont).width;
-      // The mark of the last column hangs into the free room at its right, so the number keeps its seat beside a taller column.
-      if(!look) return x>plotX+plotW-step ? Math.min(x+(w-measure(number,valueFont).width)/2,Math.max(x,size.width-w/2)) : x;
-      return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
+    const seatX=(x:number,text:string)=>{ if(!look) return x; const w=measure(text,valueFont).width; return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
     // The latest column value moves clear of a taller neighbour under it, at most one line step, as on a column chart.
-    const liftedSeat=(ci:number,text:string,x:number)=>{
+    const liftedSeat=(ci:number,text:string)=>{
       const h=heightOf(valueFont),reach=(measure(text,valueFont).width+barWidth)/2+2,natural=py(p.values[ci]!)-labelGap-h;
-      const lifted=Math.min(...p.values.flatMap((v,j)=>j!==ci&&visible(j)&&Math.abs(categoryX(j)-x)<reach?[py(v!)-2.5-h]:[]));
+      const lifted=Math.min(...p.values.flatMap((v,j)=>j!==ci&&visible(j)&&Math.abs(j-ci)*step<reach?[py(v!)-2.5-h]:[]));
       return lifted<natural&&natural-lifted<=h+4?lifted:undefined;
     };
     // A latest value off the thinned rhythm sits one column from its neighbour's; that neighbour yields where they collide.
@@ -943,7 +940,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
         emit({t:'circle',id:`${p.panel.id}:point:${category.id}`,cx:x,cy:top,r:4.5,fill:provisional?{token:'background'}:color,...(provisional?{stroke:muted,strokeWidth:strokeToken(theme, 'mark')}:{}),owner:cellOwner,part:provisional?'provisionalPoint':'point'},ci);
         occupied.claim({x:x-4.5,y:top-4.5,w:9,h:9},'mark',cellOwner,'point');
       }
-      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText,val),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,look?undefined:p.panel.type==='line'?top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined:ci===latest?liftedSeat(ci,labelText,seatX(x,labelText,val)):undefined);
+      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,look?undefined:p.panel.type==='line'?top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined:ci===latest?liftedSeat(ci,labelText):undefined);
       if(look&&valued(ci))plated.add(`${p.panel.id}:value:${category.id}`);
       // A line point value ranks as on the line chart: the latest is its endpoint, the others interior, so 'minimal' keeps the latest.
       const valueRequest=requests.at(-1);
