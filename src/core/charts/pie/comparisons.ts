@@ -51,6 +51,17 @@ const polar = (cx: number, cy: number, radius: number, deg: number) => {
   const rad = (deg * Math.PI) / 180;
   return { x: cx + radius * Math.sin(rad), y: cy - radius * Math.cos(rad) };
 };
+/** How far out along `deg` a box is centred so that its nearest point stands `clear` from the ring's centre. */
+const clearDistance = (clear: number, deg: number, w: number, h: number): number => {
+  const rad = (deg * Math.PI) / 180;
+  const a = Math.abs(Math.sin(rad)), b = Math.abs(Math.cos(rad));
+  // Nearest at the box's level edge, at its upright edge, or at a corner.
+  const level = (clear + h / 2) / b, upright = (clear + w / 2) / a;
+  if (level * a <= w / 2) return level;
+  if (upright * b <= h / 2) return upright;
+  const mid = (a * w + b * h) / 2;
+  return mid + Math.sqrt(mid ** 2 - (w ** 2 + h ** 2) / 4 + clear ** 2);
+};
 const f = (n: number): string => String(Math.round(n * 100) / 100);
 
 /**
@@ -98,18 +109,17 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     const { input } = pass;
     const font = { family: input.theme.type.family, ...input.theme.type.label, weight: emphasisWeight(input.theme) };
     const size = input.measure(text, font);
-    // The label sits outside the arc at its middle, or a third of the way from either end.
-    const candidates: SlotCandidate[] = [0.5, 0.33, 0.67].map((t, index) => {
+    // The label sits outside the arc at its middle, or a third of the way from either end. Between the
+    // labels of narrow slices it takes a seat closer to the arc before it is left out.
+    const candidates: SlotCandidate[] = [true, false].flatMap((clear, round) => [0.5, 0.33, 0.67].map((t, index) => {
       const deg = at(t);
-      const p = polar(ring.cx, ring.cy, R + LABEL_GAP, deg);
       const rad = (deg * Math.PI) / 180;
-      const rect: Rect = {
-        x: p.x + (Math.sin(rad) - 1) * (size.width / 2),
-        y: p.y - (Math.cos(rad) + 1) * (size.height / 2),
-        w: size.width, h: size.height,
-      };
-      return { slot: `arc-${index}`, rect, penalty: index };
-    });
+      const near = polar(ring.cx, ring.cy, R + LABEL_GAP, deg);
+      const p = clear ? polar(ring.cx, ring.cy, clearDistance(R + LABEL_GAP, deg, size.width, size.height), deg)
+        : { x: near.x + Math.sin(rad) * (size.width / 2), y: near.y - Math.cos(rad) * (size.height / 2) };
+      const rect: Rect = { x: p.x - size.width / 2, y: p.y - size.height / 2, w: size.width, h: size.height };
+      return { slot: `arc-${index + 3 * round}`, rect, penalty: index + 3 * round };
+    }));
     pass.labelRequests.push({
       id: `annotation:${id}`, kind: 'annotation', role: computedTextRole(text, computed), owner: { annotationId: id },
       text, lines: [text], font, priority: pass.priority ?? PRIORITY.valueLine, candidates,

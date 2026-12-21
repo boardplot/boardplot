@@ -464,3 +464,14 @@ it('period arrows of a line chart stand above the plot at slide type', () => {
   const shade = geometry.scene.find((node) => node.part === 'band') as { rect: { y: number } };
   for (const arrow of arrows) expect(arrow.y1).toBeLessThan(shade.rect.y);
 });
+
+// The arc of a pie comparison ran through a long label such as "+150 (+60%)".
+it('keeps the label of a pie comparison clear of its arc', () => {
+  const geometry = layoutPie({
+    categories: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }], series: [{ id: 's', values: [400, 250, 150, 120] }],
+  }, { size: { width: 720 }, annotations: [{ kind: 'diff', id: 'x', from: { categoryId: 'b' }, to: { categoryId: 'a' }, mode: 'both' }] } as never);
+  const { rect } = geometry.labels.find((label) => label.id === 'annotation:x')!;
+  const arc = geometry.debug.occupied.filter((claim) => claim.part === 'arc').map((claim) => ({ x: claim.rect.x + 3, y: claim.rect.y + 3 }));
+  expect(arc).toHaveLength(9);
+  for (const point of arc) expect(point.x < rect.x || point.x > rect.x + rect.w || point.y < rect.y || point.y > rect.y + rect.h).toBe(true);
+});
