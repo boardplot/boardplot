@@ -654,7 +654,8 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     toleranceNeed: 0,
   };
   const bandSpans: { id: Id; rect: Rect }[] = [];
-  input.annotations.forEach((ann, n) => {
+  const order = armOrder(input);
+  const place = (ann: Annotation, n: number) => {
     const id = defaultAnnotationId(ann, n);
     anchorErrors.length = 0;
     const warningStart = warnings.length;
@@ -731,8 +732,43 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     if (anchorErrors.length) for (const warning of warnings.slice(warningStart)) {
       if (warning.code === 'bad-anchor') warning.message += `: ${[...new Set(anchorErrors)].join('; ')}`;
     }
-  });
+  };
+  for (const n of order) place(input.annotations[n]!, n);
+  if (order.some((n, i) => n !== i)) {
+    // The records and the findings keep the list order.
+    const listed = new Map(input.annotations.map((ann, n) => [defaultAnnotationId(ann, n), n]));
+    const at = (id: Id | undefined) => listed.get(id ?? '') ?? 0;
+    placed.sort((p, q) => at(p.id) - at(q.id));
+    warnings.sort((p, q) => at(p.owner?.annotationId) - at(q.owner?.annotationId));
+  }
   return finishAnnotatePass(input, run, nodes, placed, labelRequests, warnings);
+}
+
+/**
+ * The order in which the annotations take their room: the list order, but a bracket inside the span of
+ * another comes before it, so the longer one lies over the shorter. Brackets that follow each other
+ * keep the list order. Beside the rows of a bar chart (`innerFirst`) a difference and a callout take part too.
+ */
+function armOrder(input: AnnotatePassInput): number[] {
+  const order = input.annotations.map((_, n) => n);
+  if (input.valueAxis === 'horizontal' || input.comparisonLayout) return order;
+  const spans = new Map<number, number>();
+  input.annotations.forEach((ann, n) => {
+    if (ann.kind !== 'cagr' && !input.spanBracket?.(ann)) return;
+    const [from, to] = ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to]
+      : ann.kind === 'delta' ? [ann.vs, ann.at] : ann.kind === 'diff' ? [ann.from, ann.to] : [];
+    const [a, b] = [from, to].map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
+    if (a && b) spans.set(n, Math.abs(b.x - a.x));
+  });
+  const sorted = new Set<number>();
+  const take = (n: number): void => {
+    const [lo, hi] = spans.get(n)!;
+    for (const [m, [from, to]] of spans) if (!sorted.has(m) && from >= lo && to <= hi && to - from < hi - lo) take(m);
+    sorted.add(n);
+  };
+  for (const n of spans.keys()) take(n);
+  const slots = sorted.values();
+  return order.map((n) => (spans.has(n) ? slots.next().value! : n));
 }
 
 /** A mean scoped with `seriesId` is anchored to that series and prints in its format. */

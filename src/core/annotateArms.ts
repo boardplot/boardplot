@@ -286,8 +286,15 @@ function drawLiftedCagrArm(
   const rightAnchor = a.x <= b.x ? b : a;
   const spanX0 = leftAnchor.x;
   const spanX1 = rightAnchor.x;
-  const startY = laneTop(input.occupied, input.plot.y, spanX0, leftAnchor.y, leftAnchor.owner, input.laneCeiling);
-  const endY = laneTop(input.occupied, input.plot.y, spanX1, rightAnchor.y, rightAnchor.owner, input.laneCeiling);
+  const look = armLook(input.theme);
+  // The text of a shorter bracket under this one has no box yet: a leg stops above the seat it takes on its run.
+  const seats = pass.labelRequests.flatMap(({ candidates }) => candidates.filter(({ slot }) => slot === 'onArm').map(({ rect }) => rect));
+  const topAt = (x: number, anchor: AnchorResolution) => Math.min(
+    laneTop(input.occupied, input.plot.y, x, anchor.y, anchor.owner, input.laneCeiling),
+    ...seats.filter((r) => x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map((r) => r.y),
+  );
+  const startY = topAt(spanX0, leftAnchor);
+  const endY = topAt(spanX1, rightAnchor);
   const direction = a.x <= b.x ? 1 : -1;
   const fromY = direction === 1 ? startY : endY;
   const toY = direction === 1 ? endY : startY;
@@ -320,7 +327,6 @@ function drawLiftedCagrArm(
   // one series of several runs its legs to that series' points instead,
   // unless a leg would pass another series' point on the way.
   const stubs = a.lineAnchored && b.lineAnchored && (!a.series && !b.series || buriedA || buriedB);
-  const look = armLook(input.theme);
   if (!stubs) {
     // A leg keeps 16 px past the shaft's end in either look (the arm carries the length): the larger
     // head of the standard takes it from the shaft, so a bracket asks no more room than before.
