@@ -1491,6 +1491,17 @@ it('warns about a cell key that names no column and offers the nearest column id
   expect(found[0]!.suggest).toContain("'amount'");
 });
 
+// A sparkline over ids that name no column drew a dash in every row and said nothing.
+it('warns about sparkline source ids that name no column, with a patch for a typo', () => {
+  const found = (sourceColumns: string[]) => resolveTable({
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'jan', kind: 'value' }, { id: 'feb', kind: 'value' }, { id: 'trend', kind: 'encoding', encoding: { type: 'sparkline', sourceColumns } }],
+    rows: [{ id: 'a', label: 'North', cells: { jan: 3, feb: 5, t1: 1, t2: 2 } }],
+  }).warnings.filter((w) => w.code === 'sparkline-source-unknown');
+  expect(found(['jan', 'feb'])).toEqual([]);
+  expect(found(['t1', 't2'])).toEqual([expect.objectContaining({ owner: { colId: 'trend' }, message: expect.stringContaining("'t1', 't2'") })]);
+  expect(found(['Jan', 'Feb'])[0]!.fix).toEqual([{ op: 'replace', path: '/data/columns/3/encoding/sourceColumns', value: ['jan', 'feb'] }]);
+});
+
 // A table that filters its columns on purpose got one cell-column-unknown warning per row and key, so the response grew with the row count.
 it('warns once per cell key and stays quiet for keys that are not a typo of an empty column', () => {
   const data: TableData = {

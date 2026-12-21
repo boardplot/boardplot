@@ -689,6 +689,24 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   // One warning per key keeps the response small on a wide row set.
   const columnIds = data.columns.map((column) => column.id);
   const columnIdSet = new Set(columnIds);
+  // A sparkline reads its source columns, not the row's cells: an id that names no column leaves a gap in every row.
+  data.columns.forEach((column, index) => {
+    if (column.kind !== 'encoding') return;
+    const { sourceColumns } = column.encoding;
+    const unknown = sourceColumns.filter((id) => !columnIdSet.has(id));
+    if (unknown.length === 0) return;
+    const renamed = sourceColumns.map((id) => { const nearest = columnIdSet.has(id) ? undefined : closestKey(id, columnIds); return nearest?.near ? nearest.key : id; });
+    const typo = renamed.every((id) => columnIdSet.has(id)) && new Set(renamed).size === renamed.length;
+    warnings.push({
+      code: 'sparkline-source-unknown',
+      severity: 'warn',
+      message: `the sparkline of column '${column.id}' reads ${unknown.map((id) => `'${id}'`).join(', ')}, which ${unknown.length === 1 ? 'names no column, so that point is' : 'name no columns, so those points are'} missing in every row`,
+      owner: { colId: column.id },
+      field: ['data', 'columns', index, 'encoding', 'sourceColumns'],
+      ...(typo ? { suggest: `Name the columns ${renamed.map((id) => `'${id}'`).join(', ')}.`, fix: [{ op: 'replace' as const, path: `/data/columns/${index}/encoding/sourceColumns`, value: renamed }] }
+        : { suggest: "Declare each id in data.columns with kind 'value'. A columnToggle hides the columns and keeps the sparkline." }),
+    });
+  });
   // closestKey depends on the key alone, so each distinct key is measured once, not once per row.
   const nearColumn = new Map<string, string | undefined>();
   const unknownKeys = new Map<string, { row: TableData['rows'][number]; rowPath: (string | number)[]; near: string; rows: number }>();
