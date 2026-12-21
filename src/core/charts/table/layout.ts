@@ -65,7 +65,7 @@ import { lastObservedIndex, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
-import { cellDrawsTabular, cellHoldsNumber, emptyMessageRow, expansionRootsHidden, finalClosers, hasNoDataRows, groupSpans, heatColumn, isTotalRow, labelOnlyRow, noteLineIndex, printsFigures, rowGrounds, tableFootnotes, visibleColumns, visibleInlineRows, visibleRows } from './view';
+import { cellDrawsTabular, cellHoldsNumber, emptyMessageRow, expansionRootsHidden, finalClosers, hasNoDataRows, groupSpans, heatColumn, isTotalRow, labelOnlyRow, openParentIds, noteLineIndex, printsFigures, rowGrounds, tableFootnotes, visibleColumns, visibleInlineRows, visibleRows } from './view';
 import { fixedHeightCanvas, rowDrivenHeight, spareShare } from '../../rowCanvas';
 import { heightOmitted, rowSizing, VERIFY_ADVICE, WIDTH_PROBE, TABLE_WIDTH_TEST, SIZE_TOLERANCE, FIXED_SIZE_PROBE, FORCE_COMPACT, ACCEPTANCE_PROBE } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -389,7 +389,7 @@ function prepareTableView(data: TableData, options: TableOptions, table: Resolve
   const dataRows = visibleRows(table, undefined, expansionRootsHidden(table, options.expansion));
   // A table with no data row draws one row under its head that says so; the React grid draws the same row.
   const rows = hasNoDataRows(table) ? [...dataRows, emptyMessageRow(table, DEFAULT_EMPTY_MESSAGE)] : dataRows;
-  const expandedIds = new Set<Id>(rows.map((row) => row.parentId).filter((id): id is Id => id !== undefined));
+  const expandedIds = openParentIds(rows);
   // Column widths follow the full data set: every authored row before topN
   // folds it (collapsed rows included), plus the rows topN generates. Another
   // sort, topN or expansion then keeps every column in place, unless a

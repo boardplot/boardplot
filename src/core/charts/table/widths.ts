@@ -16,7 +16,7 @@ import type { RenderTarget } from '../../types/options';
 import type { PresentationInfo } from '../../types/sizing';
 import { fieldHeadText } from './headFace';
 import { columnHeaderAffix } from './resolve';
-import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, heatColumn, printsFigures, cellDrawsTabular } from './view';
+import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, openParentIds, heatColumn, printsFigures, cellDrawsTabular } from './view';
 import { operatorWidth, qualifierFont } from './statement';
 import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap } from './groupHeading';
 import {
@@ -290,7 +290,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     let text = rowIndent(0) + Math.max(0, ...columnHeaderText(col).split(/\s+/).map((word) => measure(word, faces.header).width));
     let unit = 0;
     // The drawn rows: a static frame holds what it prints, not the rows its folds hide. An open member prints no unit.
-    const open = new Set(rows.map((row) => row.parentId));
+    const open = openParentIds(rows);
     for (const row of rows) {
       const cell = row.cells[col.id];
       if (row.role === 'section' || row.inline === true || !cell?.displayed) continue;

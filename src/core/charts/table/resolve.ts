@@ -20,6 +20,8 @@ import {
   AUTOMATIC_FORMAT,
   type AutomaticFormatSource,
   LABEL_ONLY_ROW,
+  STAYING_ROW,
+  type StayingRowSource,
   MAGNITUDE_FIGURES,
   PERIOD_FIGURES,
   MAGNITUDE_GROUP,
@@ -295,6 +297,7 @@ interface FlatRow {
   spacer?: number;
   /** A parent the reader cannot fold. */
   foldable?: false;
+  stays?: true;
   /** A section heading's status chip. */
   badge?: TableData['rows'][number]['badge'];
   cells: Record<Id, TableCell>;
@@ -371,7 +374,7 @@ export function ownCompiledTable(data: TableData): void {
 const sharedPreparedData = new Map<string, PreparedTableData>();
 const MAX_SHARED_TOTAL_CHARS = 2 * 1024 * 1024;
 let sharedKeyChars = 0;
-const modelSymbols = new Map<symbol, number>([AUTOMATIC_FORMAT, MAGNITUDE_GROUP, MAGNITUDE_FIGURES, ZERO_LIFT, LABEL_ONLY_ROW, PERIOD_FIGURES, DIMSWITCH_TABLE].map((symbol, index) => [symbol, index]));
+const modelSymbols = new Map<symbol, number>([AUTOMATIC_FORMAT, MAGNITUDE_GROUP, MAGNITUDE_FIGURES, ZERO_LIFT, LABEL_ONLY_ROW, PERIOD_FIGURES, DIMSWITCH_TABLE, STAYING_ROW].map((symbol, index) => [symbol, index]));
 
 /** Exact plain-data content, including private format metadata. Unsupported objects get no retained cache. */
 function modelContentKey(value: unknown): string | undefined {
@@ -2213,6 +2216,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
         : row.unitAffix === undefined ? {} : { unitAffix: row.unitAffix }),
       ...(row.spacer === undefined ? {} : { spacer: row.spacer }),
       ...(hasChildren && row.foldable === false ? { foldable: false as const } : {}),
+      ...(row.stays === undefined ? {} : { stays: row.stays }),
       ...(row.badge === undefined ? {} : { badge: { text: row.badge.text, tone: row.badge.tone ?? 'neutral' } }),
       cells,
     };
@@ -2857,6 +2861,7 @@ function flattenRows(rows: TableData['rows']): FlatRow[] {
       ...(row.missing === undefined ? {} : { missing: row.missing }),
       ...(row.spacer === undefined || row.spacer <= 0 ? {} : { spacer: row.spacer }),
       ...(row.foldable === false ? { foldable: false as const } : {}),
+      ...((row as StayingRowSource)[STAYING_ROW] === true ? { stays: true as const } : {}),
       ...(row.badge === undefined ? {} : { badge: { ...row.badge, text: badgeText! } }),
       cells: row.cells ?? {},
       level,

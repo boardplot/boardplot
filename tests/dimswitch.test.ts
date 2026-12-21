@@ -182,6 +182,11 @@ describe('dimswitch compiler',()=>{
   expect([1,2,3].map(d=>rows('by-measure',d).length)).toEqual([4,10,18]);
   expect([1,2,3].map(d=>rows('by-member',d).length)).toEqual([7,15,23]); // no section row repeats the dimension label
  });
+ // The Total's splits came after the last member at the member indent, so they read as two more channels.
+ it('puts the splits of a KPI row before its members and keeps them when the row is folded',()=>{
+  expect(rows('by-measure',2,true).slice(0,4).map(row=>row.kind)).toEqual(['measure','split','split','detail']);
+  expect(rows('by-measure',1,true).slice(0,4).map(row=>row.kind)).toEqual(['measure','split','split','measure']);
+ });
  it('adds splits without changing the depth defaults',()=>{
   for(const variant of ['by-measure','by-member'] as const) for(const depth of [1,2,3]) {
    expect(compileDimSwitch(exampleData,{variant,depth,splits:true}).depthCollapsed).toEqual(compileDimSwitch(exampleData,{variant,depth}).depthCollapsed);
