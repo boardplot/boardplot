@@ -1840,6 +1840,9 @@ describe('the sparkline cell', () => {
     const paths = Array.from(cellOf('nps').querySelectorAll('path')).map((path) => path.getAttribute('d'));
     const drawn = expected.filter((node) => node.t === 'path').map((node) => (node as { d: string }).d);
     expect(paths).toEqual(drawn);
+    // The bridge over a missing period drew solid, and its marker without a ring.
+    expect(cellOf('nps').querySelectorAll('path[stroke-dasharray]')).toHaveLength(expected.filter((node) => node.t === 'path' && node.dash !== undefined).length);
+    expect(cellOf('nps').querySelectorAll('circle[stroke][stroke-width]')).toHaveLength(2);
   });
 
   /**
