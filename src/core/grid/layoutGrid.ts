@@ -1,7 +1,8 @@
 import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
-import { alignCategoryPanels, alignValuePanels, type PanelAnchoring } from './panelAlignment';
+import { VALUE_FIT, valueFitOf } from './valueFit';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, type PanelAnchoring } from './panelAlignment';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
 import { CATEGORY_INSET, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
@@ -345,6 +346,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       // The categories move inside the plot, so stacked panels keep one plot rectangle.
       ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
       ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
+      ...(anchored?.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
       ...(compactTiers
         ? { ...(suppressTitle ? { title: '' } : {}), ...(labels !== undefined ? { labels } : {}) }
         : {}),
@@ -469,7 +471,10 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     const resolved = (options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS];
     if (resolved) {
       for (const ids of Object.values(resolved)) {
-        const lost = alignValuePanels(panels.filter((_, i) => ids.includes(data.panels[i]!.id)), theme);
+        const members = panels.filter((_, i) => ids.includes(data.panels[i]!.id));
+        const across = members.filter((child) => valueFitOf(child.geometry));
+        alignValueLengths(across);
+        const lost = alignValuePanels(members.filter((child) => !across.includes(child)), theme);
         // Panels side by side gave up plot for a neighbour's heading: an automatic height settles again with that room.
         if (lost > 0 && share !== 'category') {
           slotDemandHeight.add(frameResult.frame);

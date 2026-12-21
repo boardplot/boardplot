@@ -1021,3 +1021,25 @@ it.each([
   const headings = geometry.scene.flatMap((node) => node.t === 'text' && node.part === 'panelTitle' ? [node.y + (node.ty ?? 0)] : []);
   if (options.columns === 3) expect(Math.max(...headings) - Math.min(...headings)).toBeLessThan(0.01);
 });
+
+// Each bar panel widened the shared domain for its own value labels and names, so one value had two bar lengths.
+it.each([
+  ['shared unit', 'bar', { unit: 'orders' }, {}],
+  ['authored group with a drawn axis', 'bar', {}, { scaleGroup: { y: 'g' }, valueAxis: { show: true } }],
+  ['placed panels', 'bar', { unit: 'orders', gutters: { columns: 20 } }, {}],
+  ['dots', 'dot', { unit: 'orders' }, {}],
+])('gives one value one length in every horizontal panel of a shared scale: %s', (_name, type, options, own) => {
+  const panel = (id: string, names: string[], values: number[]) => ({ id, type, title: id, options: own,
+    data: { categories: names.map((label, index) => ({ id: `c${index}`, label })), series: [{ id: 's', label: 'Orders', values }] } });
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    panel('p0', ['A', 'B'], [1250, 600]), panel('p1', ['Longer name', 'Second name'], [600, 90]), panel('p2', ['C', 'D'], [600, -40]),
+  ] }, options: { ...options, columns: 3, size: { width: 720 } } } as never)) as Geometry<{ panels: { plot: { w: number }; chart: { geometry: Geometry<object> } }[] }>;
+  const perUnit = geometry.marks.panels.map(({ chart }, index) => {
+    const marks = chart.geometry.marks as { rows: { bars?: { rect: { x: number; w: number } }[]; dots?: { cx: number }[] }[] };
+    const ends = marks.rows.map((row) => row.bars ? (index === 2 && row === marks.rows[1] ? row.bars[0]!.rect.x : row.bars[0]!.rect.x + row.bars[0]!.rect.w) : row.dots![0]!.cx);
+    return (ends[0]! - ends[1]!) / [650, 510, 640][index]!;
+  });
+  expect(perUnit[0]).toBeGreaterThan(0);
+  expect(perUnit[1]).toBeCloseTo(perUnit[0]!, 5);
+  expect(perUnit[2]).toBeCloseTo(perUnit[0]!, 5);
+});

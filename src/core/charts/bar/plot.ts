@@ -37,6 +37,7 @@ import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, I
 import { partialNamedOnValues, textFor } from './domain';
 import { labelOn } from '../labelOn';
 import type { BarRowFeatures } from './rows';
+import { valueFitOf } from '../../grid/valueFit';
 import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
@@ -416,11 +417,14 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const nameWidth = namesAbove ? 0 : catBandW;
   const nameGap = noNameColumn || namesAbove ? 0 : CAT_BAND_GAP;
   const leftRoom = (options as { [LEFT_ROOM]?: number })[LEFT_ROOM] ?? 0;
-  const plotW = plot0.w - nameWidth - nameGap - leftRoom - ((options as { [RIGHT_ROOM]?: number })[RIGHT_ROOM] ?? (domain.passAnns.some((a) => a.kind === 'cagr') ? (inset ? CAGR_INSET_ROOM : CAGR_ROOM) : 0));
+  const fit = valueFitOf(options);
+  const fitLeft = fit?.left ?? 0;
+  const trim = fitLeft + (fit?.right ?? 0);
+  const plotW = plot0.w - nameWidth - nameGap - leftRoom - trim - ((options as { [RIGHT_ROOM]?: number })[RIGHT_ROOM] ?? (domain.passAnns.some((a) => a.kind === 'cagr') ? (inset ? CAGR_INSET_ROOM : CAGR_ROOM) : 0));
   const rawBandPad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
   const bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, Math.floor(availH - 10))) : 0;
   const plot: Rect = {
-    x: plot0.x + nameWidth + nameGap + leftRoom,
+    x: plot0.x + nameWidth + nameGap + leftRoom + fitLeft,
     y: plot0.y + annPad + bandPad,
     w: Math.max(10, plotW),
     // Fixed rows never stretch; a shorter canvas (a grid panel) packs them.
@@ -457,6 +461,11 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const exactDomain = (outsideOnly && !options.valueAxis?.show) || callerExact;
   const fP = Math.min(0.35, (Math.max(maxPosW, negativeLabelsAcross ? maxNegW : 0) + LABEL_GAP + 8) / plot.w);
   const axisOf = (lo: number, hi: number) => {
+    // The panels of a shared scale span one domain, so their label rooms are one too.
+    if (fit?.domain) {
+      const said: LintWarning[] = [];
+      return { nice: fit.domain, stepped: applyTickStep(fit.domain, shownTickStep(options.valueAxis?.tickStep, options.valueAxis?.show === true, said), said, true), said };
+    }
     // An exact domain keeps no room left of the bars for labels that are not there.
     const fN = lo < 0 && !negativeLabelsAcross && !(callerExact && maxNegW === 0) ? Math.min(0.35, (maxNegW + LABEL_GAP + 8) / plot.w) : 0;
     const span = hi - lo || 1;
@@ -546,7 +555,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   // bar ends, so the domain stops at the longest value and the bars fill the
   // width up to the arm.
   let scale = x;
-  if (inset && !options.valueAxis?.show && !activeBreak && lo >= 0 && hi > 0 && domain.refSeries.length === 0 && bands.every((b) => b.hi <= hi)) {
+  if (inset && !fit?.domain && !options.valueAxis?.show && !activeBreak && lo >= 0 && hi > 0 && domain.refSeries.length === 0 && bands.every((b) => b.hi <= hi)) {
     const exact = linearScale([0, hi], [plot.x, plot.x + plot.w]);
     const thick = groupSlots[0]?.size ?? band.bandwidth;
     const valueFont: FontSpec = { ...(compact ? compactLabelFont : labelFont), weight: emphasisWeight(theme) };
@@ -567,7 +576,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     // Grouped value labels print in the emphasis weight, so a value inside a
     // bar end reads at a glance.
     pointFont: { ...(compact ? compactLabelFont : labelFont), ...(variant === 'grouped' && dataSeries.length > 1 ? { weight: emphasisWeight(theme) } : {}) }, compact, thinBars,
-    availH, minWidth: size.width - plotW + 10, capW, catLines, cutNotes, namesAbove, catBandW, categoryX, plot, axisTitle, activeBreak, stepTicks, x: scale, x0: scale(0), band, negativeLabelsAcross,
+    availH, minWidth: size.width - plotW - trim + 10, capW, catLines, cutNotes, namesAbove, catBandW, categoryX, plot, axisTitle, activeBreak, stepTicks, x: scale, x0: scale(0), band, negativeLabelsAcross,
     ...(groups ? { groupLabels: groups.labels } : {}),
     ...(categoryTitle ? { categoryTitle: categoryTitle.request(plot0.x, plot0.y, 'start', groups?.width) } : {}),
     ...(axisTitle ? { axisTitleAt: { x: titleEnd ?? plot.x + plot.w, y: plot.y + plot.h + 6 + (titleRow ? tickRowH + 2 : 0) } } : {}),

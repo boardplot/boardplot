@@ -5,6 +5,7 @@ import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
 import { maxOf, minOf } from '../arrays';
 import type { CategoryInset } from './categoryInset';
+import { valueFitOf, type ValueFit } from './valueFit';
 
 /**
  * Values the grid settles for a panel and its relayout reads: the category inset (only for a type that
@@ -15,6 +16,8 @@ export interface PanelAnchoring {
   categoryInset?: CategoryInset;
   captionLeft?: number;
   headRoom?: number;
+  /** Bar and dot panels: the value scale of their group (VALUE_FIT). */
+  valueFit?: ValueFit;
 }
 
 interface GridPanelLayout {
@@ -332,4 +335,35 @@ export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme
   }
   for (const [child, floors] of before) keepFloors(child.geometry, floors);
   return before.size > 0 ? tallest - minOf(members.map(heightOf)) : 0;
+}
+
+/**
+ * One length per value across the bar and dot panels of a scale group: equally wide plots that span one domain.
+ * Each panel fits its own domain around its value labels, so the group takes the union of what its panels drew.
+ */
+export function alignValueLengths(children: GridPanelLayout[]): void {
+  const members = children.filter(child => child.relayout !== undefined);
+  if (members.length < 2) return;
+  const fit = (child: GridPanelLayout, change: Partial<ValueFit>) => {
+    child.anchored ??= {};
+    child.anchored.valueFit = { left: 0, right: 0, ...child.anchored.valueFit, ...change };
+    child.geometry = child.relayout!(child.margin);
+  };
+  // Panels on top of each other start their bars at one line; panels side by side keep their names beside their bars.
+  const starts = new Map<number, number>();
+  for (const { slot, geometry: { plot } } of members) starts.set(slot.x, Math.max(starts.get(slot.x) ?? 0, plot.x));
+  const width = minOf(members.map(({ slot, geometry: { plot } }) => plot.x + plot.w - starts.get(slot.x)!));
+  for (const child of members) {
+    const { plot } = child.geometry;
+    const left = starts.get(child.slot.x)! - plot.x;
+    const right = plot.w - left - width;
+    if (left > 0.01 || right > 0.01) fit(child, { left: (child.anchored?.valueFit?.left ?? 0) + left, right: (child.anchored?.valueFit?.right ?? 0) + right });
+  }
+  const drawn = members.flatMap(child => valueFitOf(child.geometry)?.domain ?? []);
+  if (drawn.length === 0) return;
+  const domain: [number, number] = [minOf(drawn), maxOf(drawn)];
+  for (const child of members) {
+    const own = valueFitOf(child.geometry)?.domain;
+    if (own && (own[0] !== domain[0] || own[1] !== domain[1])) fit(child, { domain });
+  }
 }

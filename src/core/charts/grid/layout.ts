@@ -1,6 +1,7 @@
 import { a11yDescription } from '../../a11yDescription';
 import { chartString as gridString } from '../../strings/layoutGrid';
-import { alignCategoryPanels, alignValuePanels, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
+import { VALUE_FIT, valueFitOf } from '../../grid/valueFit';
 import { CATEGORY_INSET, panelAnchoring } from '../../grid/categoryInset';
 import { chartString } from '../../strings/grid';
 import { authoredStrings } from '../../strings';
@@ -973,8 +974,9 @@ function layoutLegacyGrid(
   // The resolver's membership, not the authored scaleGroup: a clamped or log panel left its group.
   // Stacked tiers keep their weights under the default share.
   const members = Object.fromEntries(Object.entries(groupResult.members)
-    .filter(([group]) => (group !== DEFAULT_Y_GROUP || (options.sharedAxis ?? 'category') !== 'category') && groupResult.domains[group])
-    .map(([group, ids]) => [group, ids.filter(id => panelValueAxis(preparedPanels.find(panel => panel.id === id)!) === 'y')]));
+    .filter(([group]) => groupResult.domains[group])
+    .map(([group, ids]) => [group, ids.filter(id => group !== DEFAULT_Y_GROUP || (options.sharedAxis ?? 'category') !== 'category'
+      || panelValueAxis(preparedPanels.find(panel => panel.id === id)!) === 'x')]));
   const composeOptions = { ...options, [SCALE_GROUP_MEMBERS]: members, ...(headedGaps ? { [FACET_GAPS]: headedGaps } : {}) };
   let geometry = composeGrid(
     { panels: preparedPanels } as never,
@@ -1679,7 +1681,13 @@ function layoutAuthoredGrid(
   };
   for (const [group, ids] of Object.entries(scaledPanels.members)) {
     if (!scaledPanels.domains[group]) continue;
-    const members = children.filter(child => ids.includes(child.panel.id) && panelValueAxis(child.panel) === 'y');
+    const all = children.filter(child => ids.includes(child.panel.id));
+    // The default share keeps the column widths the grid gives: only equally wide slots draw equally long bars.
+    const across = all.filter(child => valueFitOf(child.geometry));
+    for (const width of new Set(across.map(child => group === DEFAULT_Y_GROUP ? Math.round(child.slot.w) : 0))) {
+      alignValueLengths(across.filter(child => width === 0 || Math.round(child.slot.w) === width));
+    }
+    const members = all.filter(child => !across.includes(child));
     if (group !== DEFAULT_Y_GROUP) {
       alignValues(members);
     } else if (options.sharedAxis !== 'category') {
@@ -1908,6 +1916,7 @@ function layoutAuthoredChild(
       ...(panel.type === 'variance' && isAuthoredVarianceStack(panels, parentOptions) ? { [VARIANCE_TIER]: panels.length } : {}),
       ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
       ...(anchored.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
+      ...(anchored.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
       ...panelAnnotations(panel),
       ...(parentOptions.palette !== undefined && panelOptions.palette === undefined
         ? { palette: parentOptions.palette }

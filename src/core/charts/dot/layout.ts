@@ -53,6 +53,7 @@ import {
 } from '../../label/solver';
 import { NormalizeError, normalizeCategory, normalizeScenario, normalizeSeriesValues, resolveHighlight, resolveSize, resolveSubtitle } from '../../normalize/shared';
 import { resolveCellRange, type DataRange, type RangeMark } from '../../rangeRules';
+import { VALUE_FIT, valueFitOf, type ValueFit } from '../../grid/valueFit';
 import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, niceDomain } from '../../scale';
 import { horizontalLogAxis, horizontalLogTicks, logScale, logValueDomain, nonpositiveAnnotation, validateLogSeriesValues, validateLogValueLine } from '../logAxis';
 import { unitPrinted, frameTextOptions, normalizeLegendOption, solveFrame, fixedPlotChrome, type LegendItemInput, plotHeightAfter, authoredFootnoteCount, authoredNotes } from '../../frame';
@@ -637,12 +638,13 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   const rowHeight = rowHeaders ? measure('0', labelFont).height + headerH + air : Math.max(measure('0', labelFont).height, maxOf(catLines.map(label => label.h))) + air;
   frameResult.frame.plotMinHeight = Math.max(frameResult.frame.plotMinHeight ?? 0,
     size.height + (frameResult.deficit ?? 0) + cats.length * rowHeight - (plot0.h - annPad - axisH));
-  const catBandW = rowHeaders ? 0 : nameTrack ?? catColumnW;
+  const fit = valueFitOf(options);
+  const catBandW = (rowHeaders ? 0 : nameTrack ?? catColumnW) + (fit?.left ?? 0);
   const catGap = rowHeaders ? 0 : CAT_BAND_GAP;
   const valueBody: Rect = {
     x: plot0.x + catBandW + catGap,
     y: plot0.y + annPad,
-    w: Math.max(10, plot0.w - catBandW - catGap - gapReserve),
+    w: Math.max(10, plot0.w - catBandW - catGap - gapReserve - (fit?.right ?? 0)),
     h: availH,
   };
 
@@ -682,6 +684,8 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   if (log) {
     // With no readings or reference lines, use the same positive fallback as line.
     stepped = logValueDomain(Number.isFinite(lo) ? lo : 1, Number.isFinite(hi) ? hi : 10, va, warnings, tickStep);
+  } else if (fit?.domain) {
+    stepped = applyTickStep(fit.domain, tickStep, warnings, true);
   } else {
     // A linear dot axis ends at the data. Labels have their own pixel reserves.
     let [dLo, dHi] = lo === hi ? niceDomain(lo, hi, 5, { dataExtent: [lo, hi], maxWasteFraction: 0.15 }) : [lo, hi];
@@ -1430,7 +1434,8 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   const variantWord =
     variant === 'dumbbell' ? chartString(options, 'dumbbellName') : variant === 'lollipop' ? chartString(options, 'lollipopName') : chartString(options, 'clevelandName');
 
-  const geometry: Geometry<DotMarks, DotDerived> & { [CONTENT_PLOT_HEIGHT]?: ContentPlotHeight } = {
+  const geometry: Geometry<DotMarks, DotDerived> & { [CONTENT_PLOT_HEIGHT]?: ContentPlotHeight; [VALUE_FIT]: ValueFit } = {
+    [VALUE_FIT]: { left: 0, right: 0, domain: stepped.domain },
     type: 'dot',
     size,
     plot,
