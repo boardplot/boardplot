@@ -330,7 +330,8 @@ function annotateColumn(
       ...noTotal(totalsAdd(domain), domain.stacks[ci]!.hasValue && !domain.incompleteCats.has(c.id)),
       date: c.date,
       label: c.label ?? c.id,
-      owner: { categoryId: c.id },
+      // One series: its category names its column, so both ways to write the anchor draw alike.
+      owner: { categoryId: c.id, ...(dataSeries.length === 1 ? { seriesId: dataSeries[0]!.id } : {}) },
     };
   };
   // liftArm clamps arms to plot.y + labelHeight; extend the rect it sees

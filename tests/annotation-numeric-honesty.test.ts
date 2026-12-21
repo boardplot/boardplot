@@ -1140,6 +1140,15 @@ it('prints a change of a percent line on a combo in percentage points', () => {
   expect(label({ kind: 'delta', at: 'f', vs: 'a' })).toBe('+42');
 });
 
+// On a one-series chart a category alone ran the difference arrow through the bars between, and a delta led through its column's value.
+it('draws an anchor on the one series alike with and without its seriesId (bar, column, combo)', () => {
+  const values = [420, 310, 280, 190];
+  const draw = (type: string, at: (id: string) => unknown) => renderSvg(requireGeometry(layoutResolvedRequest(resolveChartRequest({ type,
+    data: { categories: ['a', 'b', 'c', 'd'].map((id) => ({ id })), series: [{ id: 's', label: 'Sales', values }, ...(type === 'combo' ? [{ id: 'm', label: 'Margin', kind: 'line', axis: 'secondary', unit: '%', values: [9, 8, 7, 8] }] : [])] },
+    options: { title: 'T', annotations: [{ kind: 'diff', from: at('a'), to: at('c') }, { kind: 'delta', at: at('b'), vs: at('a') }] } } as never) as never)) as never, resolveTheme());
+  for (const type of ['bar', 'column', 'combo']) expect(draw(type, (id) => id), type).toBe(draw(type, (categoryId) => ({ categoryId, seriesId: 's' })));
+});
+
 // A target line on bar or dot must honour its category span as column does: a band only over the named row and behind the marks, line and gridlines, and the warnings column gives for the same target.
 it('draws a bar or dot target band on its row behind the marks, with the warnings of column', () => {
   const data = { categories: ['north', 'east', 'south'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Sales', values: [120, 99, 90] }] };

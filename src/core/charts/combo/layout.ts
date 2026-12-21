@@ -180,7 +180,9 @@ function annotateCombo(
       if (!e) return null;
       const edge = norm.edge ?? 'end';
       const yy = edge === 'start' ? y(e.v0) : edge === 'end' ? y(e.v1) : y(Math.max(e.v0, e.v1));
-      return { x: band.center(ci), y: yy, value: e.v, ...(named ? { markValueText: markValueText(named, e.v) } : {}), date: c.date, label: c.label, owner, ...series };
+      return { x: band.center(ci), y: yy, value: e.v, ...(named ? { markValueText: markValueText(named, e.v) } : {}), date: c.date, label: c.label,
+        // One column series: its value prints as the category's total, so both ways to write the anchor draw alike.
+        owner: columns.length === 1 ? { categoryId: c.id } : owner, ...series };
     }
     // category level: column stack total
     if (columns.length === 0) return null;
