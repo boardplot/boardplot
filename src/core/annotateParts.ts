@@ -14,6 +14,7 @@ import { defaultAnnotationId, type Annotation } from './types/annotations';
 import type { Id } from './types/cell';
 import type { PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import { maxOf } from './arrays';
+import type { AnnotatePassResult } from './annotate';
 
 /** Bracket ticks hang this far down from the bracket's run. */
 export const BRACKET_TICK = 5;
@@ -77,6 +78,27 @@ export function keepsLabels(before: readonly PlacedLabel[], after: readonly Plac
   const key = (label: PlacedLabel) => `${label.id}\n${label.text}`;
   const drawn = new Set(after.filter((label) => label.hidden === undefined).map(key));
   return before.every((label) => label.hidden !== undefined || drawn.has(key(label)));
+}
+
+/** Internal geometry key: px of top headroom a growth bracket lacks whose label found no seat. */
+const BRACKET_ROOM = Symbol('bracketRoom');
+
+/** The room a pass reports for a bracket it lost, as fields for its geometry. */
+export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>): object {
+  return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
+}
+
+/** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it. */
+export function withBracketRoom<G extends object>(geometry: G, layout: (pad: number) => G): G {
+  const room = (g: G) => (g as { [BRACKET_ROOM]?: number })[BRACKET_ROOM] ?? 0;
+  let next = geometry;
+  for (let round = 0, pad = 0; round < 3 && room(next) > 0; round++) {
+    pad += Math.ceil(room(next)) + 2;
+    next = layout(pad);
+  }
+  const kept = room(next) > 0 ? geometry : next;
+  delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
+  return kept;
 }
 
 /**

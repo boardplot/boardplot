@@ -45,7 +45,7 @@ import { NO_STACK_MEAN, noTotal } from '../../stackAdds';
 import { emitForecastDividers, placeForecastHeaders } from '../line/forecast';
 import { haloOverRules, raiseOverRules } from '../band/labels';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
-import { BAND_PAD, hiddenValueLineReserve, keepsLabels, TOLERANCE_NEED, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, hiddenValueLineReserve, keepsLabels, lostBracketRoom, TOLERANCE_NEED, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { emptyAnnotatePass, emitEventLane, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -318,6 +318,7 @@ function assembleComboGeometry(input: {
     plot,
     ...(annotated.bandNeed > 0 ? { [BAND_PAD]: annotated.bandNeed } : {}),
     ...(annotated.toleranceNeed > 0 ? { [TOLERANCE_NEED]: annotated.toleranceNeed } : {}),
+    ...lostBracketRoom(annotated),
     scene: withSegmentSeams(nodes, env.theme),
     labels: lane ? [...allLabels, ...lane.labels] : allLabels,
     axes,
@@ -387,10 +388,12 @@ export function layoutCombo(
     const toleranceNeed = (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
     if (toleranceNeed) {
       const prior = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
-      const roomy = layoutComboPass(data, { ...current, [BAND_PAD]: prior + Math.ceil(toleranceNeed) } as ComboOptions, gutterOverride);
-      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) });
+      const padded = { ...current, [BAND_PAD]: prior + Math.ceil(toleranceNeed) } as ComboOptions, roomy = layoutComboPass(data, padded, gutterOverride);
+      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) { result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) }); current = padded; }
       else delete (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
     }
+    const seated = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+    result = withBracketRoom(result, (pad) => layoutComboPass(data, { ...current, [BAND_PAD]: seated + pad } as ComboOptions, gutterOverride));
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;
   });

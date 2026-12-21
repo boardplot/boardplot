@@ -1167,6 +1167,15 @@ it('ends a growth bracket over the value of a column that stands under a line', 
   expect(boxGap(arms(geometry, 'arrowHead')[0]!, value.rect)).toBeGreaterThan(2);
 });
 
+// A line card lost its growth bracket while the band over the line stood empty.
+it('gives a growth bracket on a narrow line the room it lacks', () => {
+  const months = Array.from({ length: 24 }, (_, i) => ({ id: `m${i}`, label: `M${i + 1}`, date: `${2024 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}-01` }));
+  const card = (width: number) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+    data: { categories: months, series: [{ id: 'a', label: 'Orders', values: months.map((_, i) => 100 + 12 * i) }] },
+    options: { title: 'T', size: { width }, annotations: [{ kind: 'cagr' }] } } as never) as never));
+  for (const width of [280, 340, 460]) expect(card(width).labels.find((label) => label.kind === 'annotation')!.hidden, String(width)).toBeUndefined();
+});
+
 // A target line on bar or dot must honour its category span as column does: a band only over the named row and behind the marks, line and gridlines, and the warnings column gives for the same target.
 it('draws a bar or dot target band on its row behind the marks, with the warnings of column', () => {
   const data = { categories: ['north', 'east', 'south'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Sales', values: [120, 99, 90] }] };
