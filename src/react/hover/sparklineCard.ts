@@ -10,6 +10,8 @@
 import { linePath } from '../../core/svgPath';
 import { joinSentences } from '../../core/strings';
 import { boxGap, type Rect } from '../../core/geometry';
+import { parseFormatExample } from '../../core/formatSpec';
+import { unscaledUnit } from '../../core/a11y/valueText';
 import { cutWithTitle, fitText, lineBox } from '../../core/label/fitText';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../core/text';
 import { strokeToken } from '../../core/theme';
@@ -72,10 +74,11 @@ function clampInto(frame: Rect, rect: Rect): Rect {
 /**
  * The value columns the hovered one belongs with: its column group, or, for
  * a column in no group, the visible columns in no group that print through
- * the same format. A series of one unit is the only series worth a line. A
- * group's members are the ones on screen; under `hoverSeries: 'all'` they
- * are every member in `columns[]` order, those a column toggle hides
- * included, read from the resolved table rather than from the screen.
+ * the same format. A series of one unit is the only series worth a line, so
+ * a percent change beside the months is no further month. A group's members
+ * are the ones on screen; under `hoverSeries: 'all'` they are every member in
+ * `columns[]` order, those a column toggle hides included, read from the
+ * resolved table rather than from the screen.
  */
 function seriesColumns(table: ResolvedTable, columns: readonly ResolvedColumn[], column: ResolvedColumn): ResolvedColumn[] {
   const numeric = (candidate: ResolvedColumn) => candidate.kind === 'value' || candidate.kind === 'computed';
@@ -83,13 +86,19 @@ function seriesColumns(table: ResolvedTable, columns: readonly ResolvedColumn[],
   if (group !== undefined) {
     const members = new Set(group.columnIds);
     const pool = group.hoverSeries === 'all' ? table.columns : columns;
-    return pool.filter((candidate) => members.has(candidate.id) && numeric(candidate));
+    return pool.filter((candidate) => members.has(candidate.id) && numeric(candidate) && columnUnit(candidate) === columnUnit(column));
   }
   // A column outside every group of a grouped table (a "FY YTD" block beside
   // the months) runs with the other ungrouped columns alone: the months and
   // a yearly total in one line are not a series.
   const grouped = new Set(table.columnGroups.flatMap((candidate) => candidate.columnIds));
   return columns.filter((candidate) => numeric(candidate) && candidate.format === column.format && !grouped.has(candidate.id));
+}
+
+/** The unit a column's cells print in, whatever its decimals and scale: "$1.2m" and "$950k" are both "$". */
+function columnUnit(column: ResolvedColumn): string {
+  const { prefix, suffix } = parseFormatExample(column.format ?? '1');
+  return unscaledUnit(`${prefix}${suffix}`.trim()) ?? '';
 }
 
 export function tableSparklineCard(input: TableSparklineCardInput): TableSparklineCard | undefined {
