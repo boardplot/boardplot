@@ -474,6 +474,19 @@ describe('mechanical lints', () => {
     expect(svg).toMatch(/<tspan font-weight="600">Share<\/tspan><tspan>.in %<\/tspan>/);
   });
 
+  // A unit set only on the series, or an axis title on a hidden axis, vanished from the drawing without a warning.
+  describe('a unit that prints nowhere warns with a patch that prints it', () => {
+    const drawn = (type: string, series: object, options: object) => render({ spec: {
+      type, data: { categories: ['Q1', 'Q2'], series: [{ id: 'a', label: 'Sales', values: [105, 98.7], ...series }] }, options: { title: 'Sales held up', ...options },
+    }, return: ['svg'] }).body as { svg: string; warnings: { code: string; fix?: { value: unknown }[] }[] };
+    it.each(['column', 'bar', 'line', 'dot'])('a unit set only on the series: %s', (type) => {
+      const unit = drawn(type, { unit: '$m' }, {});
+      expect(unit.warnings.find((warning) => warning.code === 'unit-not-shown')?.fix?.[0]?.value, type).toBe('$m');
+      expect(drawn(type, { unit: '$m' }, { unit: '$m' }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
+      expect(drawn(type, { unit: '$m' }, { unitShown: true }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
+    });
+  });
+
   it('a unit no text carries prints as the unit line, so unit-not-shown has nothing left to report', () => {
     const rendered = (options: Record<string, unknown>) => render({ spec: {
       type: 'column', data: { categories: ['2024', '2025'], series: [{ id: 'revenue', label: 'Revenue', values: [120, 135] }] },

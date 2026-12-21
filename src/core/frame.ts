@@ -802,12 +802,28 @@ function shiftLegendKeyY(node: SceneNode, dy: number): void {
  * and number separators are squeezed out of both, so "$120m" carries "$m"
  * and "Revenue, EUR m" carries "EUR m". A subtitle that drops the unit on
  * purpose (a ratio beside a "per" measure) and a host that prints it
- * (unitShown) count as shown.
+ * (unitShown) count as shown. Without options.unit, a unit that every data
+ * series declares is judged the same way.
  */
 export function unitNotShownLints(
   options: Record<string, unknown> | undefined,
   geo: { type?: string; scene: readonly SceneNode[]; warnings: readonly LintWarning[] },
+  data?: unknown,
 ): LintWarning[] {
+  if (options?.unit === undefined) {
+    const series = (data as { series?: { unit?: unknown; role?: string }[] } | undefined)?.series;
+    const units = new Set(Array.isArray(series) ? series.filter((entry) => entry?.role !== 'reference').map((entry) => entry?.unit) : []);
+    const [unit] = units;
+    if (units.size !== 1 || typeof unit !== 'string' || !unitMissing({ ...options, unit }, geo)) return [];
+    return [{
+      code: 'unit-not-shown',
+      severity: 'warn',
+      message: `data.series[].unit '${unit}' is printed nowhere on the chart: a series unit sets the scale and the digits, and only options.unit prints`,
+      suggest: `set options.unit to '${unit}', or unitShown: true when the host prints the unit beside the chart`,
+      field: ['data', 'series', 0, 'unit'],
+      fix: [{ op: 'replace', path: '/options/unit', value: unit }],
+    }];
+  }
   if (!unitMissing(options, geo)) return [];
   const unit = (options!.unit as string).trim();
   return [{

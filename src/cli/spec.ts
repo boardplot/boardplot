@@ -511,7 +511,7 @@ function normLints(type: string, options: Record<string, unknown>, geo: Geometry
     ...spaceDocLints(type, options, geo as never),
     ...typeDocLints(type, options, geo as never),
     ...lineIntegrityDocLints(type, options, geo as never),
-    ...unitNotShownLints(options, geo),
+    ...unitNotShownLints(options, geo, data),
     ...shareUnitLints(options, geo),
     ...unitInFormatLints(options),
     // A grid's own format reads no panel's records.
