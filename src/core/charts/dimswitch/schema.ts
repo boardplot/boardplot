@@ -2,7 +2,7 @@ import { valueBandsSchema } from '../../bands';
 import { baseOptionsSchema, formatExample, idRecord, refusedBaseOptions, retiredKey } from '../../schema/shared';
 import * as z from 'zod';
 import { columnOrderOption, columnOverridesOption, columnVisibilityOption, rowVisibilityOption } from '../../schema/generatedColumnOptions';
-import { figuresNeedHeat, tableOptionsObject } from '../table/schema';
+import { ENCODINGS_DOC, figuresNeedHeat, tableOptionsObject } from '../table/schema';
 import type { DimSwitchData, DimSwitchExpression, DimSwitchOptions, DimSwitchJudgeBase } from './types';
 import { checkDimSwitchData } from './dataChecks';
 const id = z.string().min(1).describe('Stable id or display label.');
@@ -42,7 +42,7 @@ export const dimswitchOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOp
  format:retiredKey("'format' has no effect on a dimswitch; set measures[].format",'each measure sets its own format.'),
  mountCollapsed:table.mountCollapsed,paintOffscreenRows:table.paintOffscreenRows,signs:table.signs,driverTones:table.driverTones,judgements:table.judgements,figures:table.figures,columnHeads:table.columnHeads,inlineVisibility:table.inlineVisibility,magnitude:table.magnitude,nulls:table.nulls,foldOn:table.foldOn,groupGround:table.groupGround,anchorWash:table.anchorWash,stickyLabels:table.stickyLabels,frameFill:table.frameFill,heightFill:table.heightFill,rowLabelLines:table.rowLabelLines,lastTrackFlex:table.lastTrackFlex,rowExtent:table.rowExtent,sortIndicator:table.sortIndicator,levelOffset:table.levelOffset,cellPadX:table.cellPadX,labelPadEnd:table.labelPadEnd,scrollSnap:table.scrollSnap,maxGrowth:table.maxGrowth,labelIndent:table.labelIndent,outlineMarks:table.outlineMarks,
  groupRule:retiredGroupHead('groupRule'),groupAlign:retiredGroupHead('groupAlign'),
- encodings:tableOptionsObject.shape.encodings.describe('Per-column opt-in visual encodings. A key is a column id: range, pp (the vs prior column), pl (the vs plan column, with a plan) or the id of a displayed period. Any other key draws nothing and warns dimswitch-encoding-column.'),
+ encodings:tableOptionsObject.shape.encodings.describe(ENCODINGS_DOC + ' A key is a column id: range, pp (the vs prior column), pl (the vs plan column, with a plan) or the id of a displayed period. Any other key draws nothing and warns dimswitch-encoding-column.'),
  columnVisibility:columnVisibility.describe(`${columnVisibility.description} The label column stays, so hiding every value column draws labels only and warns. The data still needs its range and prior periods, and order and show still read Range.`),
  columnOverrides:columnOverrides.describe(`${columnOverrides.description} width beats widths. The automatic card form sizes tracks by content and ignores width, except a smaller label width.`),
  columnOrder:columnOrder.describe(`${columnOrder.description} block is Range and its comparisons. The label stays first, and only the label and leading block columns pin.`),

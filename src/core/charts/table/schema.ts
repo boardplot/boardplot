@@ -73,6 +73,8 @@ const calcSchema: z.ZodType = z.lazy(() =>
 const FORMAT_DOC = /* @schemaText */
   "Number format example. Examples: '€1.2m', '1,234', '+1.2%', '1.2pp', '$1.2bn', '(1.0)'. " + MAGNITUDE_WORDS_DOC + " A table holds an authored magnitude: under '$1.2k', 2,496,000 prints as 2,496.0 thousand, not as $2.5M. Percent values are authored in POINTS: 6.2 with format '1.2%' renders '6.2%'. A difference of two percent levels uses 'pp', not '%'. A separator followed by exactly three digits after a nonzero integer part is a thousands mark: '1.000' groups thousands with a dot and prints decimals with a comma; write '0.000' for three decimals.";
 
+/** The encodings a column takes by name: the option reference lists only the fields of an object form. */
+export const ENCODINGS_DOC = /* @schemaText */ "Per-column opt-in visual encodings, keyed by column id. 'heat' tints the cell by its value, 'inCellBar' draws a magnitude bar behind the value, 'arrow' sets a direction glyph before it, 'polarityBadge' lays a badge in the figure's tone behind it. Only heat and arrow take an object, such as { type: 'heat', steps: 5 }.";
 /** A value or computed column's format, with where its unit prints. */
 const COLUMN_FORMAT_DOC = FORMAT_DOC + /* @schemaText */ " The format's unit, $M for '$1.2m', prints once beside subtitle.measure when every value column shares it; without a measure, or with mixed units, each value head carries it, as 'Q1 ($M)'. unitShown true drops it from the heads too.";
 
@@ -402,7 +404,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
       }).describe('Heat lane with an authored cap, alpha, totals rule, band ramp and scale.'),
     ]).describe('Visual encoding applied to this column.'),
   ).optional()
-    .describe('Per-column opt-in visual encodings.'),
+    .describe(ENCODINGS_DOC),
   totalPosition: z.enum(['top', 'bottom']).optional()
     .describe('Total-row position; variant supplies the default.'),
   density: z.enum(['compact', 'regular', 'relaxed', 'cohort', 'cohort-small']).optional().describe("Cell spacing. 'compact' keeps half of each row's regular air, rounded down (theme table.compactStep sets a fixed step instead), and 'relaxed' adds 2 px above and below; type, heads and cell air keep their size. Before a size refusal, the static table retries with compact spacing, tight margins and automatic height unless belowMinimum is 'refuse'. Where a fixed width or height still misses, cell air, column gaps and margins shrink to 2 px air and 4 px gaps, and row air to 1 px where the height misses; a 'table-tight-spacing' warning names the size for compact spacing. 'cohort' and 'cohort-small' are the fixed matrix grids of a cohort table: rows of 26 px (20 px) whatever the level, cells one (two) steps under the label, heads on the axis step, and value columns centred unless the column names its own alignment."),
