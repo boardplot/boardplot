@@ -7,6 +7,7 @@ import type { ChoroplethData, ChoroplethMarks } from '../charts/choropleth/types
 import type { GeoOverlay, GeoOverlayMark } from '../charts/choropleth/overlayTypes';
 import type { TilemapMarks } from '../charts/tilemap/types';
 import type { ScatterData } from '../types/data';
+import type { ScatterOptions } from '../types/options';
 import type { OwnerRef } from '../types/cell';
 import { normalizeCell, normalizeScenario } from '../normalize/shared';
 import { cellRecordValue, derivedPercent, makeRecord, numericValue, statedValue, textValue, type RecordContext } from './recordsShared';
@@ -35,13 +36,15 @@ function scatterRecords(ctx: RecordContext): InteractionRecord[] {
   const data = ctx.request.data as ScatterData;
   const marks = ctx.geometry.marks as unknown as ScatterMarks;
   const byId = new Map(marks.points.map(point => [point.id, point]));
-  const { unit, format } = ctx.request.options;
+  const { unit, format, axisTitles, sizeLegend } = ctx.request.options as ScatterOptions;
+  // The chart's own names for its measures; a bare key only where it gives none.
+  const sizeName = typeof sizeLegend === 'object' ? sizeLegend.label : undefined;
   return data.points.map(point => {
     const mark = byId.get(point.id);
     const x = cellRecordValue(normalizeCell(point.x, `points[${point.id}].x`), unit, format);
     const y = cellRecordValue(normalizeCell(point.y, `points[${point.id}].y`), unit, format);
-    const fields = [field('x', 'x', x), field('y', 'y', y)];
-    if (point.size !== undefined) fields.push(numberField('size', point.size));
+    const fields = [field('x', axisTitles?.x || 'x', x), field('y', axisTitles?.y || 'y', y)];
+    if (point.size !== undefined) fields.push(field('size', sizeName || 'size', numericValue(point.size)));
     if (point.group !== undefined) fields.push(field('group', chartString(ctx.request.options, 'group'), textValue(point.group)));
     return makeRecord(ctx, { pointId: point.id }, y, {
       label: point.label ?? point.id, fields,

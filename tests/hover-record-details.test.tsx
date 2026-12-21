@@ -693,6 +693,17 @@ it('titles the card of a price-volume-mix total as its bar', () => {
   expect(titles({}, { locale: { language: 'de' } })).toEqual(['Vorher', 'Aktuell']);
 });
 
+// A scatter card read "150, x: 1,200, y: 150, size: 80" beside titled axes: no measure had a name, and y stood twice.
+it('names the numbers of a scatter card by the axis titles and the size key, and prints y once', () => {
+  const rows = (options: object) => {
+    const { request, geometry } = build({ type: 'scatter', data: { points: [{ id: 'n', label: 'North', x: 1200, y: 150, size: 80 }, { id: 's', label: 'South', x: 900, y: 90, size: 40 }] },
+      options: { size: { width: 640, height: 400 }, ...options } });
+    return labelCardContent(interactionRecords({ request, geometry, scope: request.scope, claims: [] })[0]!).rows.map(row => row.text);
+  };
+  expect(rows({ axisTitles: { x: 'Spend', y: 'Orders' }, sizeLegend: { label: 'Stores' } })).toEqual(['North', 'Spend: 1,200', 'Orders: 150', 'Stores: 80']);
+  expect(rows({})).toEqual(['North', 'x: 1,200', 'y: 150', 'size: 80']);
+});
+
 describe('default card rows', () => {
   const card = (spec: object, category?: string, series?: string) => {
     const { request, geometry } = build(spec);

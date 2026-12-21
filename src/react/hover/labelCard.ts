@@ -454,6 +454,11 @@ function valueIsShare(record: InteractionRecord): boolean {
   return base.state === 'value' && base.raw === 100 && base.unit?.startsWith('%') === true && Math.abs(value.raw - share.percent.raw) < 1e-9;
 }
 
+/** The field that states the record's own value by name: a variance's Actual, a scatter point's y. */
+function valueField(record: InteractionRecord): InteractionRecord['fields'][number] | undefined {
+  return record.fields.find(field => field.key === 'current' || (field.key === 'y' && record.target.owner.pointId !== undefined));
+}
+
 /**
  * A record that names no series and no statistic whose number a field or a
  * comparison repeats (a variance's Actual, its change): the card prints the
@@ -461,7 +466,7 @@ function valueIsShare(record: InteractionRecord): boolean {
  */
 function repeatedHeadline(record: InteractionRecord): boolean {
   if (record.seriesLabel || record.valueLabel) return false;
-  const current = record.fields.find(field => field.key === 'current');
+  const current = valueField(record);
   if (!current) return false;
   return sameNumber(current.value, record.value)
     || record.comparisons.some(comparison => sameNumber(comparison.delta, record.value) || sameNumber(comparison.percent, record.value));
@@ -511,7 +516,7 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
       const name = field.key === 'reference' ? referenceName(record) : field.key === 'conversion' ? options?.conversionName : undefined;
       const row = fieldRow(name ? { ...field, label: name } : field, locale);
       // Without a headline, the current value is the pointed row.
-      rows.push(!headline && field.key === 'current' ? { ...row, kind: 'value', pointed: true } : row);
+      rows.push(!headline && field === valueField(record) ? { ...row, kind: 'value', pointed: true } : row);
     }
     const reference = referenceName(record);
     pushAll(rows, record.comparisons.flatMap(comparison => comparisonRow(comparison, locale, reference) ?? []));
