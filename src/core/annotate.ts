@@ -816,6 +816,17 @@ function valueless(s: AnnotationScope, kind: string, anchors: readonly (AnchorRe
   return true;
 }
 
+/** A printed percent change off a negative base is measured against its magnitude, and says so. */
+function warnNegativeBase(s: AnnotationScope, kind: 'diff' | 'delta', base: number): void {
+  if (base >= 0) return;
+  warn(
+    s,
+    'diff-negative-base',
+    `${kind} '${s.id}': percent change off a negative base (${base}) is measured against its magnitude, so the sign follows the direction of the change`,
+    `use mode:'absolute' if the reader needs the raw difference instead of a ratio to a negative reference`,
+  );
+}
+
 /**
  * An authored `text` may still be drawn — callers legitimately re-word a
  * label — but it must never pass itself off as the engine's own number.
@@ -1085,19 +1096,13 @@ function placeDiff(s: AnnotationScope, ann: Extract<Annotation, { kind: 'diff' }
       ],
       raw: pct,
     };
-    if (base.value < 0) {
-      warn(
-        s,
-        'diff-negative-base',
-        `diff '${id}': percent change off a negative base (${base.value}) is measured against its magnitude, so the sign follows the direction of the change`,
-        `use mode:'absolute' if the reader needs the raw difference instead of a ratio to a negative reference`,
-      );
-    }
+    warnNegativeBase(s, 'diff', base.value);
   } else {
     // 'both' adds the percent change from `from`, in the percent format, beside the value difference.
     if (mode === 'both' && a.value === 0) return warn(s, 'ref-zero', `diff '${id}': mode 'both' needs a nonzero 'from'`);
     const pct = mode === 'both' ? percentChange(b.value, a.value) : 0;
     pctText = mode === 'both' ? percentChangeText(s, 'diff', pct) : '';
+    if (mode === 'both') warnNegativeBase(s, 'diff', a.value);
     computed = s.run.fmtSigned(cleanDiff(b.value, a.value)) + (mode === 'both' ? ` (${pctText})` : '');
     derivation = {
       basis: 'derived',
@@ -1219,6 +1224,7 @@ function placeDelta(s: AnnotationScope, ann: Extract<Annotation, { kind: 'delta'
   const d = cleanDiff(atValue, vsValue);
   const mode = ann.mode ?? 'absolute';
   if (mode !== 'absolute' && vsValue === 0) return warn(s, 'ref-zero', `delta '${id}': mode '${mode}' needs a nonzero vs`);
+  if (mode !== 'absolute') warnNegativeBase(s, 'delta', vsValue);
   // The percent change reads from vs, over its magnitude, as diff's relative mode does.
   const pct = percentChange(atValue, vsValue);
   // An authored format shapes the one number printed; beside a value ('both') the percent keeps the percent format.

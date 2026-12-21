@@ -850,6 +850,18 @@ describe('relative diff must not invert its sign on a negative base', () => {
     expect(codes(geometry)).toContain('diff-negative-base');
   });
 
+  // Every mode that prints the percent says how it reads: 'both' and a delta printed "+250%" off −20 with no warning.
+  it.each([
+    { kind: 'diff', from: 'a', to: 'b', mode: 'both' },
+    { kind: 'delta', at: 'b', vs: 'a', mode: 'relative' },
+    { kind: 'delta', at: 'b', vs: -20, mode: 'both' },
+  ])('warns for $kind in mode $mode', (annotation) => {
+    const chart = (extra: object) => layoutColumn({ categories: [{ id: 'a' }, { id: 'b' }], series: [{ id: 's', label: 'S', values: [-20, 30] }] } as never,
+      { annotations: [{ ...annotation, ...extra }] } as never);
+    expect(codes(chart({}))).toContain('diff-negative-base');
+    expect(codes(chart({ mode: 'absolute' }))).not.toContain('diff-negative-base');
+  });
+
   it('still refuses a zero base', () => {
     const geometry = relDiff(0, 50);
     expect(annOf(geometry, 'diff')).toBeUndefined();
