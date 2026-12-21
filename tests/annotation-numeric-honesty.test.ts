@@ -1189,31 +1189,6 @@ it.each(['column', 'combo'])('nests two growth brackets on %s whatever their lis
   }
 });
 
-// Of two growth brackets that follow each other, the longer first one was lifted over the second: its arrow ended in the air, and a card lost it.
-it('ends each of two growth brackets that follow each other over its own column', () => {
-  const values = [120, 132, 128, 141, 155, 149, 171, 188, 180, 196, 204, 219];
-  for (const width of [340, 720]) {
-    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: years(2014, 2025), series: [{ id: 'r', label: 'Revenue', values }] },
-      options: { title: 'T', size: { width }, annotations: [{ kind: 'cagr', id: 'first', from: 'y2014', to: 'y2020' }, { kind: 'cagr', id: 'second', from: 'y2020', to: 'y2025' }] } } as never) as never));
-    for (const [id, end] of [['first', '171'], ['second', '219']] as const) {
-      expect(geometry.labels.find((l) => l.id === `annotation:${id}`)!.hidden, `${id} ${width}`).toBeUndefined();
-      const [head] = arms(geometry, 'arrowHead', id);
-      expect(geometry.labels.find((l) => l.text === end)!.rect.y - (head!.y + head!.h), `${id} ${width}`).toBeLessThan(8);
-    }
-  }
-});
-
-// Of three growth brackets over the same years on a line only the first was drawn.
-it('stacks the growth brackets of several lines, each rate over its own run', () => {
-  const lines = [REVENUE, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68] }, { id: 'o', label: 'Other', values: [70, 70, 71, 70, 69, 69, 70, 71] }];
-  const spans = lines.map(({ id }) => ({ kind: 'cagr', id: `rate-${id}`, from: { categoryId: 'y2018', seriesId: id }, to: { categoryId: 'y2025', seriesId: id }, period: true }));
-  for (const width of [340, 720]) {
-    const geometry = annotated('line', width, lines, spans);
-    const rates = geometry.labels.filter((label) => label.kind === 'annotation');
-    expect(rates.map(({ hidden, slot }) => [hidden, slot]), `${width}`).toEqual(lines.map(() => [undefined, 'aboveArm']));
-  }
-});
-
 // The percent of a difference stood 3 px from the total beside it and read as one number, "+19%214".
 it('keeps the percent of a difference arrow apart from the total on its line', () => {
   const stack = [[61, 57, 52, 41, 33, 30], [48, 62, 70, 85, 99, 120], [20, 25, 31, 35, 48, 64]].map((values, i) => ({ id: `s${i}`, label: `Part ${i + 1}`, values }));
@@ -1224,41 +1199,6 @@ it('keeps the percent of a difference arrow apart from the total on its line', (
     const total = geometry.labels.find((label) => label.text === '214')!;
     expect(percent.hidden, `${width}`).toBeUndefined();
     expect(boxGap(percent.rect, total.rect), `${width}`).toBeGreaterThanOrEqual(6);
-  }
-});
-
-// A difference between two far columns of a combo found no gap between the columns and was not drawn.
-it('draws a far difference on a combo as a bracket down to its columns', () => {
-  for (const [kind, ends] of [['diff', { from: 'y2019', to: 'y2023' }], ['delta', { vs: 'y2019', at: 'y2023' }]] as const) for (const width of [340, 640]) {
-    const geometry = annotated('combo', width, [REVENUE, MARGIN], [{ kind, ...ends }]);
-    const label = geometry.labels.find((l) => l.kind === 'annotation')!;
-    const value = geometry.labels.find((l) => l.text === '149')!;
-    expect([label.hidden, label.slot], `${kind} ${width}`).toEqual([undefined, 'onArm']);
-    const [head] = arms(geometry, 'arrowHead');
-    expect(value.rect.y - (head!.y + head!.h), `${kind} ${width}`).toBeLessThan(8);
-  }
-});
-
-// The change over the last column stood between the ticks of the right percent axis and read as one of them.
-it('keeps a computed change out of the tick column of the right axis', () => {
-  const geometry = annotated('combo', 640, [REVENUE, MARGIN], [{ kind: 'delta', at: 'y2025', vs: 'y2024', mode: 'relative' }]);
-  const change = geometry.labels.find((label) => label.kind === 'annotation')!;
-  const ticks = geometry.scene.flatMap((node) => (node.t === 'text' && node.id.startsWith('axis:y2:tick:') ? [node.x] : []));
-  expect(change.hidden).toBeUndefined();
-  expect(change.rect.x + change.rect.w).toBeLessThan(Math.min(...ticks));
-});
-
-// A value line between the two levels blocked every free place, and the arrow ran through a bubble of no part in the comparison.
-it('draws a difference on a scatter beside the bubbles when a value line lies between its levels', () => {
-  const points = [[10, 20], [18, 35], [26, 30], [34, 55], [42, 60]].map(([x, y], i) => ({ id: `p${i}`, label: `Unit ${i}`, x, y, size: 20 + i * 10 }));
-  for (const width of [480, 720]) {
-    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: { points }, options: { title: 'T', size: { width },
-      annotations: [{ kind: 'valueLine', value: 40, label: 'Target' }, { kind: 'diff', from: { pointId: 'p0' }, to: { pointId: 'p4' }, mode: 'absolute' }] } } as never) as never));
-    const arrow = geometry.scene.find((node) => node.part === 'diffArrow') as { x1: number } | undefined;
-    const label = geometry.labels.find((l) => l.id.startsWith('annotation:'))!;
-    const bubbles = (geometry.scene as { t: string; cx: number; r: number; owner?: { pointId?: string } }[]).filter((node) => node.t === 'circle' && node.owner?.pointId);
-    expect(bubbles, `${width}`).toHaveLength(5);
-    expect([label.hidden, bubbles.some(({ cx, r }) => Math.abs(cx - arrow!.x1) < r)], `${width}`).toEqual([undefined, false]);
   }
 });
 

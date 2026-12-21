@@ -752,13 +752,13 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
 function armOrder(input: AnnotatePassInput): number[] {
   const order = input.annotations.map((_, n) => n);
   if (input.valueAxis === 'horizontal' || input.comparisonLayout) return order;
-  const spans = new Map<number, number>();
+  const spans = new Map<number, [number, number]>();
   input.annotations.forEach((ann, n) => {
     if (ann.kind !== 'cagr' && !input.spanBracket?.(ann)) return;
     const [from, to] = ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to]
       : ann.kind === 'delta' ? [ann.vs, ann.at] : ann.kind === 'diff' ? [ann.from, ann.to] : [];
     const [a, b] = [from, to].map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
-    if (a && b) spans.set(n, Math.abs(b.x - a.x));
+    if (a && b) spans.set(n, [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
   });
   const sorted = new Set<number>();
   const take = (n: number): void => {

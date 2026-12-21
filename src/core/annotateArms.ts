@@ -6,7 +6,7 @@ import { emphasisWeight, strokeToken, dashToken } from './theme';
  */
 
 import type { Point, Rect } from './geometry';
-import { PRIORITY, type LabelRequest } from './label/solver';
+import { PRIORITY, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
 import { computedTextRole } from './textRole';
@@ -729,6 +729,7 @@ function drawVerticalLevelDiff(
     lines: [text],
     typeRole: 'label', font,
     priority: pass.priority ?? PRIORITY.valueLine,
+    // Closer to a value on its line than two values stand, the two read as one number: such a seat comes last.
     candidates: [
       { slot: 'right', rect: { x: x + 6, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, needsBacking: true },
       { slot: 'left', rect: { x: x - 6 - tsize.width, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1, needsBacking: true },
@@ -740,7 +741,8 @@ function drawVerticalLevelDiff(
         { slot: 'aboveRight', rect: { x, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 5 },
         ...(x - tsize.width < input.plot.x ? [] : [{ slot: 'aboveValue', rect: { x: x - tsize.width, y: Math.min(y0, y1) - tsize.height * 2 - 10, w: tsize.width, h: tsize.height }, penalty: 6 }]),
       ] : []),
-    ],
+    ].map((seat) => (input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
+      ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty),
   });
   placed.push({
     id: annId, kind: 'diff', computedText: computed,
