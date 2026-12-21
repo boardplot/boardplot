@@ -613,6 +613,18 @@ it('prints the segment share on a 100% stack of counts whose unit is a percent, 
   expect(card([44, 60], [56, 40], '%')).toEqual(['North', 'Yes: 44%']);
 });
 
+// A percent unit names the drawn shares, but 100 answers read "Responses: 100%".
+it('prints a count of answers without the percent unit of its share', () => {
+  const card = (spec: object) => {
+    const { request, geometry } = build(spec);
+    return labelCardContent(interactionRecords({ request, geometry, scope: request.scope, claims: [] })[0]!).rows.map(row => row.text);
+  };
+  const likert = (unit: string) => card({ type: 'likert', data: { scale: [{ id: 'no', label: 'No' }, { id: 'maybe', label: 'Maybe', role: 'neutral' }, { id: 'yes', label: 'Yes' }],
+    items: [{ id: 'q', label: 'Q', values: [100, 100, 300] }] }, options: { values: 'counts', unit, size: { width: 640, height: 360 } } });
+  expect(likert('%')).toContain('Responses: 100');
+  expect(likert('people')).toContain('Responses: 100 people');
+});
+
 // A sparkline card printed "Position: 4" under the label of the point, a row a reader could not place.
 it('prints no position row on a labelled sparkline point, keeps it without labels, and keeps one record per repeated label', () => {
   const cards = (data: object) => {

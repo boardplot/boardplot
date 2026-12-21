@@ -23,6 +23,7 @@ import type { BulletOptions, MekkoOptions } from '../types/options';
 import type { ChartData, WaterfallData, KpiData, BulletData, SparklineData } from '../types/data';
 import type { Geometry } from '../types/scene';
 import { cellValue, isPctCell, type OwnerRef } from '../types/cell';
+import { statedInPercent } from '../stackAdds';
 import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, textValue, withTotalAnnotations, type RecordContext } from './recordsShared';
 import type { InteractionRecord, InteractionValue } from './types';
 import { detailRecordFields } from './details';
@@ -576,6 +577,9 @@ function likert(ctx: RecordContext): InteractionRecord[] {
   const data = ctx.request.data as LikertData;
   const options = ctx.request.options as LikertOptions;
   const geo = geometry<LikertMarks, LikertDerived>(ctx);
+  // Under counts a percent unit names the drawn shares, so a count of answers takes none.
+  const { unit } = ctx.request.options;
+  const countUnit = unit !== undefined && statedInPercent('', unit) ? undefined : unit;
   const records = geo.marks.rows.flatMap(row => row.bars.map(bar => {
     const option = data.scale.find(option => [ `likert:${option.id}`, `likert:${option.id}:neg`, `likert:${option.id}:pos` ].includes(bar.seriesId))!;
     const item = data.items.find(item => item.id === row.id)!;
@@ -583,7 +587,7 @@ function likert(ctx: RecordContext): InteractionRecord[] {
     const entry = item.values[index];
     const raw = typeof entry === 'object' && entry !== null
       ? (item.values as { optionId: string; value: number | null }[]).find(value => value.optionId === option.id)?.value : entry;
-    const value = numericValue(raw, options.values === 'percent' ? '%' : ctx.request.options.unit);
+    const value = numericValue(raw, options.values === 'percent' ? '%' : countUnit);
     return makeRecord(ctx, { categoryId: row.id, seriesId: bar.seriesId }, value, {
       label: `${item.label ?? item.id} / ${option.label ?? option.id}`, anchor: bar.rect,
       // A count of answers says what it counts; a percent value is the response share itself.
