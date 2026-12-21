@@ -40,6 +40,7 @@ import { warnMissingValue } from '../../dataGaps';
 import type { PaintWarningRule } from '../../types/scene';
 import type { AnchorResolution } from '../../annotate';
 import { emptyAnnotatePass, percentLevels, runAnnotatePass } from '../../annotatePass';
+import { spliceAnnotationNodes } from '../../annotateFields';
 import { hiddenValueLineReserve, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { formatAutomaticPercent, PERCENTAGE_POINTS } from '../../format';
 import { defaultSetSpec, engineFormatterFromExample, engineNumberSpec, exampleSpec, formatterFromExample, formatWithSpec, joinedChangeSpec, parseFormatExample, percentChangeSpec, roundedNumber, signedFormatterFromExample, specUnitKind, type NumberFormatSpec } from '../../formatSpec';
@@ -1568,7 +1569,7 @@ export function layoutVariance(
 
   // ---- emit ----
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
-  pushAll(nodes, annResult.nodes);
+  spliceAnnotationNodes(nodes, annResult.nodes);
   pushAll(nodes, labelsToNodes(theme, allLabels, (l) =>
       l.kind === 'total' || (l.kind === 'point' && mode === 'relative')
         ? strongFont

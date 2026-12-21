@@ -28,6 +28,7 @@ import { structureCount } from '../../structureCounts';
 
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { emptyAnnotatePass, runAnnotatePass } from '../../annotatePass';
+import { spliceAnnotationNodes } from '../../annotateFields';
 import { type FrameResult, type LegendItemInput } from '../../frame';
 import { staticFrame, storyFrameFit } from '../../footer';
 import { ruleFormatter } from '../../numberSets';
@@ -189,11 +190,14 @@ function assembleScatterGeometry(input: {
   const emitted = scatterLabels(input.env.theme, input.area, solved, annotated, boldIds);
   const typeName = chartString(env.options, bubbleMode ? 'bubbleName' : 'scatterName');
 
+  const scene = [...frame.nodes, ...geometry.nodes];
+  spliceAnnotationNodes(scene, annotated.nodes);
+  pushAll(scene, emitted.nodes);
   return {
     type: 'scatter',
     size: env.size,
     plot: input.area.plot,
-    scene: [...frame.nodes, ...geometry.nodes, ...annotated.nodes, ...emitted.nodes],
+    scene,
     labels: emitted.labels,
     axes: geometry.axes,
     annotations: annotated.placed,

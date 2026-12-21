@@ -17,7 +17,7 @@ import { highlightPaintWarnings } from '../../paintWarnings';
 import type { PaintWarningRule } from '../../types/scene';
 import type { AnchorResolution, BracketSpanError } from '../../annotate';
 import { runAnnotatePass } from '../../annotatePass';
-import { categoryBandFromCenters } from '../../annotateFields';
+import { categoryBandFromCenters, spliceAnnotationNodes } from '../../annotateFields';
 import { BRACKET_GAP, BRACKET_TICK } from '../../annotateParts';
 import { formatWithSpec, levelFormatSpec, levelFormatterFromExample, percentChangeSpec, RULE_SET, seriesRasterFormatter, signedFormatterFromExample } from '../../formatSpec';
 import { boxGap, cleanFloat, rectsOverlap, type Rect } from '../../geometry';
@@ -2491,7 +2491,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     // against the page, because `inkInverse === background` in all six presets
     // and a halo alone is a no-op on the two dark ones (see markVisibility.ts).
     haloOverpaintedInsideLabels(nodes, allLabels, theme);
-    pushAll(nodes, annResult.nodes);
+    spliceAnnotationNodes(nodes, annResult.nodes);
     pushAll(
       nodes,
       labelsToNodes(theme, allLabels, (l) =>

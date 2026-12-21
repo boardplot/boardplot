@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import '../src/core/charts';
 import { getFixtures } from '../src/fixtures';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
+import type { SceneNode } from '../src/core/types/scene';
 
 function layout(type: string, id: string, options: Record<string, unknown>) {
   const fixture = getFixtures(type).find((f) => f.id === id)!;
@@ -107,6 +108,28 @@ it('takes the value-line label off with labels.valueLine false and keeps the lin
       expect(geometry.labels.filter((l) => l.kind === 'valueLine')).toEqual([]);
       expect(geometry.scene.some((n) => n.part === 'valueLine')).toBe(true);
     }
+  }
+});
+
+// The opaque tolerance band was painted on top on these types: it erased bars, points and lines without a warning.
+it('draws a target tolerance band behind the marks and its line on top', () => {
+  const series = [{ id: 'a', label: 'A', values: [20, 30] }, { id: 'b', label: 'B', values: [28, 22] }];
+  const cases = {
+    waterfall: { items: [{ id: 's', label: 'Start', type: 'total', value: 20 }, { id: 'p', label: 'Price', value: 10 }, { id: 'e', label: 'End', type: 'total' }] },
+    variance: { categories: ['X', 'Y'], series: [series[0], { ...series[1], role: 'reference', scenario: 'PY' }] },
+    mekko: { categories: ['X', 'Y'], series },
+    slope: { categories: ['X', 'Y'], series },
+    scatter: { points: [{ id: 'a', x: 1, y: 20 }, { id: 'b', x: 2, y: 30 }] },
+  };
+  for (const [type, data] of Object.entries(cases)) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [{ kind: 'valueLine', value: type === 'variance' ? 2 : 25, tolerance: type === 'variance' ? 1 : 3 }], options: type === 'variance' ? { variance: { of: 'a', vs: 'b' } } : {} } as never));
+    if (geometry.refused) throw new Error('refused');
+    const at = (test: (node: SceneNode) => boolean) => geometry.scene.flatMap((node, i) => test(node) ? [i] : []);
+    const marks = at((node) => node.t !== 'text' && (node.owner.categoryId ?? node.owner.seriesId ?? node.owner.pointId) !== undefined);
+    const [band] = at((node) => node.part === 'band'), [line] = at((node) => node.part === 'valueLine');
+    expect(marks.length, type).toBeGreaterThan(0);
+    expect(band, type).toBeLessThan(marks[0]!);
+    expect(line, type).toBeGreaterThan(marks[marks.length - 1]!);
   }
 });
 

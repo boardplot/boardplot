@@ -26,6 +26,7 @@ import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnCellRequest, columnHeadText, column
 import { stepDownFont } from '../../label/rowFit';
 import type { AnchorResolution } from '../../annotate';
 import { percentLevels, runAnnotatePass } from '../../annotatePass';
+import { spliceAnnotationNodes } from '../../annotateFields';
 import { spread1DResult, sweepHide, warnSpreadOverflow } from '../../collide';
 import { formatAuthoredPercent } from '../../format';
 import { formatterFromExample, formatWithSpec, percentChangeSpec, seriesRasterFormatter } from '../../formatSpec';
@@ -1044,7 +1045,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     ? legendInput.items.map((item) => item.id) : [];
   pushAll(warnings, unnamedSeriesWarnings(seriesNorm, allLabels, legendNames));
 
-  pushAll(nodes, annResult.nodes);
+  spliceAnnotationNodes(nodes, annResult.nodes);
   pushAll(
     nodes,
     labelsToNodes(theme, allLabels, (l) =>
