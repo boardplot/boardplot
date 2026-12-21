@@ -271,15 +271,17 @@ it('switches many comparison lines without motion and keeps the motion of a smal
   expect(still()).toBe(false);
 });
 
-// A narrower card slid the columns to their new widths, so the last ones were cut off for a moment.
-it('moves the column tracks only while a column opens or closes', () => {
+// A narrower card slid the columns to their new widths, so the last ones were cut off for a moment. After a column
+// closed, the last scroll report still held the width from before the slide.
+it('moves the column tracks only while a column opens or closes, and then reports the scroll state', () => {
   const data: TableData = {
     columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'a', kind: 'value', label: 'A' }, { id: 'b', kind: 'value', label: 'B' }],
     rows: [{ id: 'r', label: 'Row', cells: { a: 1, b: 2 } }],
     columnToggles: [{ id: 'more', label: 'More', columns: ['b'], defaultVisible: true }],
   };
+  const onScrollChange = vi.fn();
   const draw = (width: number, more: boolean) =>
-    act(() => root.render(<TableChart data={data} size={{ width }} columnVisibility={{ more }} />));
+    act(() => root.render(<TableChart data={data} size={{ width }} columnVisibility={{ more }} onScrollChange={onScrollChange} />));
   vi.useFakeTimers();
   // jsdom resolves no custom property, so the rule's duration is given here.
   const style = window.getComputedStyle.bind(window);
@@ -296,8 +298,10 @@ it('moves the column tracks only while a column opens or closes', () => {
     expect(moves()).toBe(false);
     draw(800, false);
     expect(moves()).toBe(true);
+    onScrollChange.mockClear();
     act(() => { vi.advanceTimersByTime(200); });
     expect(moves()).toBe(false);
+    expect(onScrollChange).toHaveBeenCalledTimes(1);
   } finally { spy.mockRestore(); vi.useRealTimers(); }
 });
 

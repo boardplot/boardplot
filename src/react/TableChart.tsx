@@ -1346,9 +1346,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const scrollListener = useRef(onScrollChange);
   scrollListener.current = onScrollChange;
   const scrollLabel = useRef('');
+  // The head calls it once the tracks of an opened or closed column have their final width.
+  const reportScroll = useRef<() => void>(undefined);
   useEffect(() => {
     if (scroller === null) return undefined;
-    const report = () => {
+    const report = reportScroll.current = () => {
       if (scroller.clientWidth > 0) setScrollWidth(before => (before ?? container.size.width) === scroller.clientWidth ? before : scroller.clientWidth);
       if (fillHeight && scroller.clientWidth > 0) {
         const gutter = scroller.offsetWidth - scroller.clientWidth;
@@ -1831,6 +1833,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       windowIds={windowIds}
       wideGroups={wideGroups}
       hidden={!headsShown}
+      onMoved={reportScroll}
     />
   );
   const deferLabelLines = manyLabelLines && measured !== undefined ? (row: ResolvedRow) => {
@@ -2180,6 +2183,8 @@ interface TableHeadProps {
   wideGroups: ReadonlySet<Id>;
   /** `columnHeads: false`. */
   hidden: boolean;
+  /** What runs once a column has opened or closed. */
+  onMoved: { readonly current: (() => void) | undefined };
 }
 
 /** A group header starts at its leftmost reachable member: `columnGroups[].columns` need not follow display order. */
@@ -2210,6 +2215,7 @@ const TableHead = memo(function TableHead({
   windowIds,
   wideGroups,
   hidden,
+  onMoved,
 }: TableHeadProps): ReactElement {
   // A sub-label is a second line under the label. Where one column
   // in the row has one, every other head cell reserves the same line, so the
@@ -2266,7 +2272,7 @@ const TableHead = memo(function TableHead({
       cells.forEach((cell) => cell.removeAttribute('data-bp-opening'));
     };
     if (!(ms > 0)) return done();
-    const timer = setTimeout(done, ms);
+    const timer = setTimeout(() => { done(); onMoved.current?.(); }, ms);
     return () => { clearTimeout(timer); done(); };
   }, [hiddenColumns]);
 
