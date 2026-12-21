@@ -70,6 +70,14 @@ it('gives a money measure one rule set across its columns', () => {
  // Default number rule: before "1.1M", "0.09M", "0.09M".
  expect(['range','p1','p2'].map(col=>row('b','amount',data).cells[col]!.displayed)).toEqual(['1.1M','90k','90k']);
 });
+// A sub-member filled the track beside a larger member of another parent, so the shorter bar was the larger value.
+it('draws the size bars of a column on one scale at every member level', () => {
+ const drawn=visibleRows(resolveDimSwitch(exampleData,{depth:3}).table).map(r=>r.cells.range!).filter(c=>c.bar);
+ expect(drawn.length).toBeGreaterThan(2);
+ const [first]=drawn, perUnit=first!.bar!/(first!.raw as number);
+ for (const cell of drawn) expect(cell.bar!/(cell.raw as number)).toBeCloseTo(perUnit,10);
+});
+
 // One missing revenue value moved the size bars of that week to Marketing spend, while the other columns kept them on Net revenue.
 it('draws the size bars of every column on one measure when a value is missing', () => {
  const data=structuredClone(exampleData);
