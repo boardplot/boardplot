@@ -13,6 +13,7 @@ import { NormalizeError, resolveSize } from '../../normalize/shared';
 import { generatedIdWarnings, type GeneratedIdKey } from '../../schema/generatedColumns';
 import type { JsonPatchOperation } from '../../diagnostics/jsonPatch';
 import { partialFootnotes, partialIds, runningPeriodIds, saysToDate } from '../../partialPeriod';
+import { footnoteMark } from '../../footnoteMark';
 import { disclosureNote, disclosuresShown } from '../../notes';
 import { heightOmitted } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -293,7 +294,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   if (partialFirst) addPartialNote();
   if (computed.maturing.length) stateNote('maturing', maturingFootnote);
   if (!partialFirst) addPartialNote();
-  const marker = (value: number | undefined) => value === undefined || notesOff ? '' : String(value).split('').map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]).join('');
+  const marker = (value: number | undefined) => value === undefined || notesOff ? '' : ` ${footnoteMark(value)}`;
   const visibleValue = (p: ComputedStackPanel, i: number) => p.values[i] !== null;
   const hasMaturingValues = computed.panels.some(p => p.states.some((state, i) => state === 'maturing' && visibleValue(p, i)));
   const hasMatureLine = (p: ComputedStackPanel) => p.panel.type === 'line' && p.states.some((state, i) =>
@@ -579,6 +580,13 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       const y = clear ? 0 : maxOf(categoryBoxes.map(other => other.y ? other.y : other.h));
       categoryBoxes[i] = { ...box, h: y + box.h, x, y };
     });
+  }
+  // The mark of the last name hangs into the free room at its right, so the name keeps its seat.
+  const last = data.categories.length - 1, lastName = data.categories[last]!.label ?? data.categories[last]!.id;
+  if (partialMark && categoryNames[last] === lastName + partialMark) {
+    const bare = measure(lastName, keyFont).width, w = measure(categoryNames[last]!, keyFont).width;
+    const x = categoryX(last) - bare / 2;
+    if (bare <= (thin ? 2 : 1) * step - 3 && x + w <= size.width) categoryBoxes[last] = { lines: [categoryNames[last]!], w, h: heightOf(keyFont), x };
   }
   let categoryHeight = periodAxis ? 0 : maxOf(categoryBoxes.map(b=>b.h));
   const periodBoxes = data.periods?.map(period => {
@@ -872,7 +880,16 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
           || options.focus?.owner.categoryId === data.categories[ci]!.id || options.labelPlacements?.[valueId(ci)] !== undefined
           || ci === latest,
         valueId, options.labelDensity) : undefined;
-    const seatX=(x:number,text:string)=>{ if(!look) return x; const w=measure(text,valueFont).width; return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
+    const seatX=(x:number,text:string,number=text)=>{ const w=measure(text,valueFont).width;
+      // The mark of the last column hangs into the free room at its right, so the number keeps its seat beside a taller column.
+      if(!look) return x>plotX+plotW-step ? Math.min(x+(w-measure(number,valueFont).width)/2,Math.max(x,size.width-w/2)) : x;
+      return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
+    // The latest column value moves clear of a taller neighbour under it, at most one line step, as on a column chart.
+    const liftedSeat=(ci:number,text:string,x:number)=>{
+      const h=heightOf(valueFont),reach=(measure(text,valueFont).width+barWidth)/2+2,natural=py(p.values[ci]!)-labelGap-h;
+      const lifted=Math.min(...p.values.flatMap((v,j)=>j!==ci&&visible(j)&&Math.abs(categoryX(j)-x)<reach?[py(v!)-2.5-h]:[]));
+      return lifted<natural&&natural-lifted<=h+4?lifted:undefined;
+    };
     // A latest value off the thinned rhythm sits one column from its neighbour's; that neighbour yields where they collide.
     if(!look&&!onValueRhythm(latest)) yielding.add(`${p.panel.id}:value:${data.categories[latest-1]?.id}`);
     data.categories.forEach((category,ci)=>{
@@ -926,7 +943,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
         emit({t:'circle',id:`${p.panel.id}:point:${category.id}`,cx:x,cy:top,r:4.5,fill:provisional?{token:'background'}:color,...(provisional?{stroke:muted,strokeWidth:strokeToken(theme, 'mark')}:{}),owner:cellOwner,part:provisional?'provisionalPoint':'point'},ci);
         occupied.claim({x:x-4.5,y:top-4.5,w:9,h:9},'mark',cellOwner,'point');
       }
-      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,!look&&p.panel.type==='line'&&top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined);
+      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText,val),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,look?undefined:p.panel.type==='line'?top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined:ci===latest?liftedSeat(ci,labelText,seatX(x,labelText,val)):undefined);
       if(look&&valued(ci))plated.add(`${p.panel.id}:value:${category.id}`);
       // A line point value ranks as on the line chart: the latest is its endpoint, the others interior, so 'minimal' keeps the latest.
       const valueRequest=requests.at(-1);

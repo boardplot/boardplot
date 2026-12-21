@@ -86,7 +86,7 @@ it('keeps sparse stack axis names and leaves blank labels empty, except for the 
   const running = ['Mar', 'Apr', ''];
   expect.soft(axis(draw(running, true)), 'running period without a footnote').toEqual(['Mar', 'Apr', 'to date']);
   const chart = draw(running, true, 'Last week still running.');
-  const markers = Array.from(chart.querySelectorAll('text'), label => label.textContent).join('').match(/¹/g)?.length ?? 0;
+  const markers = Array.from(chart.querySelectorAll('text'), label => label.textContent).join('\n').match(/^1\)$| 1\)$/gm)?.length ?? 0;
   expect.soft({ axis: axis(chart), markers }, 'running period with a footnote').toEqual({ axis: ['Mar', 'Apr'], markers: 0 });
   expect.soft(chart.documentElement.textContent).toContain('Last week still running.');
   const namedWeeks = Array.from({ length: 12 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`);
