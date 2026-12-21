@@ -482,6 +482,16 @@ it('reports a cut head only where a word of it is wider than the default track',
  expect(clipped('Vorjahresvergleichszeitraum')).toEqual([expect.stringContaining('the column head is cut at its default width')]);
 });
 
+// A wrapped KPI name put its "$" alone on a third line and pushed the change line away from its value.
+it('keeps the unit behind the last word of a wrapped name', () => {
+ const g=requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data:exampleData,options:{size:{width:560},widths:{label:112}}})));
+ const text=(id:string)=>g.scene.find((n):n is Extract<typeof n,{t:'text'}>=>n.t==='text'&&n.id===id)!;
+ const spend=dimswitchRowId('by-measure','total','spend'),name=text(tableCellNodeId('cell',spend,'label')),unit=text(`unit:${spend}`);
+ expect(name.lines).toEqual(['Marketing','spend']);
+ expect(unit.y).toBeLessThan(name.y+name.lines.length*name.font.size*1.2);
+ expect(unit.x).toBeGreaterThan(name.x);
+});
+
 // The tight-spacing advice named a size at which the same warning came back: the card there took one more period.
 it('advises a size at which compact spacing holds', () => {
   const fixture = getFixtures('dimswitch').find(entry => entry.id === 'statement-plain')!;

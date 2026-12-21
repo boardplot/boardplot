@@ -898,42 +898,39 @@ function prepareTableCandidate(
       // A wrapping text cell keeps the author's line breaks, also where the whole text would fit on one line.
       const authoredBreak = col.kind === 'text' && col.wrap === true && cell.displayed.includes('\n');
       if (textW <= room - affix && !authoredBreak) continue;
-      // The order before a cut: the unit moves to its own
-      // line under the name, then the name wraps to two lines; the row grows
+      // The order before a cut: the name wraps with its unit behind the last
+      // word, then the unit takes its own line under the name; the row grows
       // for both, so the lines under the label move down with it. A cut is the
       // last resort and keeps the full name as its title.
-      const ownLine = rowLabel && affix > 0;
-      const maxW = ownLine ? room : room - affix;
       // Lines under the label without a label of their own leave their slots free: the label's
       // extra lines sit in them and the row grows only for the rest.
       const slack = rowLabel && !visibleInlineRows(row, options.inlineVisibility).some((line) => line.label !== '') ? inlineBlock(row).extra : 0;
-      const affixHead = ownLine ? Math.ceil((theme.table?.qualifier === undefined ? inlineFont(row.step, false) : qualifierFont(font, theme)).size * 1.2) : 0;
-      const setHead = (own: number) => {
-        const head = Math.max(0, own - slack);
-        if (head > 0) labelHead.set(row.id, head);
-        if (head > 0) rowExtra.set(row.id, Math.max(rowExtra.get(row.id) ?? 0, head));
-      };
-      if (ownLine) {
-        affixBelow.add(row.id);
-        if (textW <= maxW) {
-          wrappedLines.set(tableCellKey(row.id, col.id), [cell.displayed]);
-          setHead(affixHead);
-          continue;
-        }
-      }
+      const limit = options.rowLabelLines ?? 2;
       // A row label takes `rowLabelLines` and breaks after _ - / . too, so a long campaign name wraps.
       const wrap = rowLabel
-        ? fitText(cell.displayed, font, Math.max(maxW, 20), options.rowLabelLines ?? 2, measure, { target: options.target, typeRole: 'label', breakAfter: true })
-        : fitText(cell.displayed, font, Math.max(maxW, 20), col.kind === 'text' && col.wrap ? Infinity : 2, measure, { target: options.target, typeRole: 'label' });
+        ? fitText(cell.displayed, font, Math.max(room, 20), limit, measure, { target: options.target, typeRole: 'label', breakAfter: true })
+        : fitText(cell.displayed, font, Math.max(room, 20), col.kind === 'text' && col.wrap ? Infinity : 2, measure, { target: options.target, typeRole: 'label' });
+      let unitHead = 0;
+      if (affix > 0) {
+        const end = wrap.lines[wrap.lines.length - 1]!, cut = end.lastIndexOf(' ');
+        const unitFits = (line: string) => wrap.title === undefined && measure(line, font).width <= room - affix;
+        // The last word goes down to its unit where one more line is free.
+        if (!unitFits(end) && cut > 0 && wrap.lines.length < limit && unitFits(end.slice(cut + 1))) {
+          wrap.lines = [...wrap.lines.slice(0, -1), end.slice(0, cut), end.slice(cut + 1)];
+        } else if (!unitFits(end)) {
+          affixBelow.add(row.id);
+          unitHead = Math.ceil((theme.table?.qualifier === undefined ? inlineFont(row.step, false) : qualifierFont(font, theme)).size * 1.2);
+        }
+      }
       const last = rowLabel && wrap.title !== undefined
-        ? distinctCut(cell.displayed, wrap.lines, labelTexts(col.id), font, Math.max(maxW, 20), measure, true) : undefined;
+        ? distinctCut(cell.displayed, wrap.lines, labelTexts(col.id), font, Math.max(room, 20), measure, true) : undefined;
       if (last !== undefined) wrap.lines = [...wrap.lines.slice(0, -1), last];
       wrappedLines.set(tableCellKey(row.id, col.id), wrap.lines);
       if (wrap.title !== undefined) cutTitles.set(tableCellKey(row.id, col.id), wrap.title);
       // Whole pixels: the grid stays on integer y and its rules stay crisp.
-      const grow = Math.ceil((wrap.lines.length - 1) * font.size * 1.2);
-      if (rowLabel) setHead(grow + affixHead);
-      else if (grow > 0) rowExtra.set(row.id, Math.max(rowExtra.get(row.id) ?? 0, grow));
+      const grow = Math.max(0, Math.ceil((wrap.lines.length - 1) * font.size * 1.2) + unitHead - slack);
+      if (grow > 0) rowExtra.set(row.id, Math.max(rowExtra.get(row.id) ?? 0, grow));
+      if (rowLabel && grow > 0) labelHead.set(row.id, grow);
     }
   }
   const plannedCellText = new Map<string, ReturnType<typeof cellText>>();
