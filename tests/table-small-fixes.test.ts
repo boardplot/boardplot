@@ -328,6 +328,23 @@ it('keeps a computed column in its own kind under a row format and honours a com
   expect(['ac', 'fc', 'rr'].map(col => scaled[0]!.cells[col]!.displayed)).toEqual(['$2.5m', '$2.6m', '$0.2m']);
 });
 
+// A calculated row's own money format printed its percent change as "$0.0m" and "$50.00", on the cell and in the reading.
+it('prints the percent change of a formatted calc row as a percent, and its sums in the row format', () => {
+  const data: TableData = {
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'ac', kind: 'value' }, { id: 'py', kind: 'value' },
+      { id: 'pct', kind: 'computed', format: '+1.2%', calc: { op: 'percentDelta', a: 'ac', b: 'py' } },
+      { id: 'run', kind: 'computed', format: '1,234', calc: { op: 'mul', a: { ref: 'ac' }, b: { lit: 2 } } }],
+    rows: [
+      { id: 'rev', format: '$1.2m', cells: { ac: 1200000, py: 1000000 } },
+      { id: 'cost', format: '$1.2m', cells: { ac: 700000, py: 720000 } },
+      { id: 'ebitda', relation: 'displayOnly', format: '$1.2m', calc: { op: 'sub', a: { ref: { row: 'rev' } }, b: { ref: { row: 'cost' } } } }],
+  };
+  const table = resolveTable(data, {}).table;
+  expect(['ac', 'pct', 'run'].map(col => table.rows[2]!.cells[col]!.displayed)).toEqual(['$0.5m', '+78.6%', '$1.0m']);
+  const read = preparedTableRecords(table, data, { chartId: 't' } as never, {}).find(record => record.target.owner.rowId === 'ebitda' && record.target.owner.colId === 'pct')!;
+  expect(interactionValueText(read.value)).toBe('78.57%');
+});
+
 // A large Range total made unequal weekly counts and money both print as 0.2B.
 it('keeps scaled weekly levels accurate beside a large range total', () => {
   const cells = { range: 5_705_293_076, w1: 188_633_562, w2: 195_633_562, zero: 0 };

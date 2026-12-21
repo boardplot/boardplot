@@ -79,7 +79,7 @@ import type {
 } from '../../types/table';
 import { previousColumnInGroup, readCalcInput, resolveCalcRef } from './calcRef';
 import { cleanDiff, cleanSum } from '../../geometry';
-import { calcFlipsWithInputs, calcIsLinear, calcPreservesScale, calcYieldsPoints, columnOwnsFormat } from '../../tableCalc';
+import { calcFlipsWithInputs, calcIsLinear, calcPreservesScale, calcRowFormatReaches, calcYieldsPoints, columnOwnsFormat } from '../../tableCalc';
 import {
   additiveRankKey,
   assertTableRankOptions,
@@ -1366,9 +1366,11 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   const toggledOff = (colId: Id): boolean => (data.columnToggles ?? []).some(toggle => toggle.columns.includes(colId) && (options.columnVisibility?.[toggle.id] ?? toggle.defaultVisible ?? false) === false);
   const rowCellsUncached = (row: FlatRow) => valueCols.filter(col => col.format === undefined && cellFormat(row.cells[col.id]) === undefined && !toggledOff(col.id)).flatMap(col => { const raw = rawState.get(row.id)?.get(col.id)?.raw; return typeof raw === 'number' ? [[col.id, raw] as const] : []; });
   const largest = (values: number[]) => values.reduce((n,v)=>Math.max(n,Math.abs(v)),0);
-  /** The figures a row prints through its own format: a calc or inline row in every column, a data row where the column names no format. */
+  /** A calc or inline row prints through its own format, over a column's, wherever calcRowFormatReaches says so. */
+  const overridesColumns = (row: FlatRow | undefined): boolean => row?.calc !== undefined || row?.inline === true;
+  /** The figures a row prints through its own format; a data row does where the column names no format. */
   const rowRuleValues = (row: FlatRow): number[] => [...valueCols, ...computedCols].flatMap((col) => {
-    if ((row.calc === undefined && row.inline !== true && columnOwnsFormat(col)) || cellFormat(row.cells[col.id]) !== undefined || toggledOff(col.id)) return [];
+    if ((overridesColumns(row) ? !calcRowFormatReaches(col) : columnOwnsFormat(col)) || cellFormat(row.cells[col.id]) !== undefined || toggledOff(col.id)) return [];
     const raw = rawState.get(row.id)?.get(col.id)?.raw;
     return typeof raw === 'number' && Number.isFinite(raw) ? [raw] : [];
   });
@@ -1598,7 +1600,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
         if (!changeLine && group === undefined && !exactRow) {
           const inRow = new Map<Id, NumberFormatSpec>();
           for (const col of [...valueCols, ...computedCols]) {
-            if ((row.calc === undefined && columnOwnsFormat(col)) || cellFormat(row.cells[col.id]) !== undefined || !rowScaleReaches(row.id, col.id)) continue;
+            if ((row.calc === undefined ? columnOwnsFormat(col) : !calcRowFormatReaches(col)) || cellFormat(row.cells[col.id]) !== undefined || !rowScaleReaches(row.id, col.id)) continue;
             const value = rawState.get(row.id)?.get(col.id)?.raw;
             if (typeof value === 'number' && value !== 0 && roundedNumber(value, spec) === 0) {
               inRow.set(col.id, { ...spec, decimals: nonzeroDecimals(value / MAGNITUDE_DIVISOR[spec.magnitude], spec.decimals) });
@@ -1731,6 +1733,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   // whatever its row prints in, and a row's '$1.2m' never turns it into "$0.0M".
   // A mul or div by a literal keeps its row's scale and currency.
   const ownFormatColumns = new Set<Id>([...valueCols, ...computedCols].filter(columnOwnsFormat).map(col => col.id));
+  const calcRowStops = new Set<Id>(computedCols.filter((col) => !calcRowFormatReaches(col)).map((col) => col.id));
   const rowFormattedColumns = new Set<Id>();
   for (const row of flat) {
     if (row.calc || !rowSpecs.has(row.id)) continue;
@@ -1782,9 +1785,10 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     return decimals > 1 ? `0${locale.decimal}${'1234'.slice(0, decimals)}` : `1${locale.decimal}2`;
   }
 
+  const rowOverridesColumn = (rowId: Id, colId: Id): boolean => overridesColumns(rowById.get(rowId)) && !calcRowStops.has(colId);
   /** Whether a cell prints through its row's format, which carries its own unit and precision. */
   const printsThroughRow = (row: FlatRow, colId: Id): boolean =>
-    rowSpecs.has(row.id) && (row.calc !== undefined || row.inline === true || (!ownFormatColumns.has(colId) && rowScaleReaches(row.id, colId)));
+    rowSpecs.has(row.id) && (rowOverridesColumn(row.id, colId) || (!ownFormatColumns.has(colId) && rowScaleReaches(row.id, colId)));
   /** Whether a cell prints through its column's spec: a row or cell format carries its own unit and precision. */
   const printsThroughColumn = (row: FlatRow, colId: Id): boolean => !printsThroughRow(row, colId) && !cellSpecs.get(row.id)?.has(colId);
   // Nonzero stays nonzero, as on a money row: a column of $42 and $71 under a forced thousand
@@ -1892,11 +1896,6 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   const rowFormatsFor = (colId: Id, rowId?: Id) => rowId !== undefined && keptRowFormats.specs.has(rowId) && !authoredColumns.has(colId)
     ? keptRowFormats : baseRowFormats;
 
-  const rowOverridesColumn = (rowId: Id): boolean => {
-    const row = rowById.get(rowId);
-    return row?.calc !== undefined || row?.inline === true;
-  };
-
   /** A row's or column's face without its default set: a cell's own authored decimals print through it. */
   const unruled = new Map<NumberFormatSpec, NumberFormatSpec>();
   const withoutRule = (spec: NumberFormatSpec): NumberFormatSpec => {
@@ -1915,7 +1914,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     if (cellSpec) return cellSpec;
     const formats = rowFormatsFor(colId, rowId);
     const rowSpec = rowId ? formats.specs.get(rowId) : undefined;
-    return rowSpec && (rowOverridesColumn(rowId!) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId))) ? formats.cells.get(rowId!)?.get(colId) ?? rowSpec : specs.get(colId)!;
+    return rowSpec && (rowOverridesColumn(rowId!, colId) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId))) ? formats.cells.get(rowId!)?.get(colId) ?? rowSpec : specs.get(colId)!;
   };
   // Final display specs belong to this model. Repeated cells share a compiled formatter without public mutation checks.
   const displayFormats = new Map<NumberFormatSpec, Map<string, (value: number) => string>>();
@@ -1937,11 +1936,11 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     const cellSpec = rowId ? cellSpecs.get(rowId)?.get(colId) : undefined;
     const formats = rowFormatsFor(colId, rowId);
     const rowSpec = rowId ? formats.specs.get(rowId) : undefined;
-    // A calc or inline row uses its own spec; other data rows only where
+    // A calc or inline row uses its own spec, except in a column that leaves its unit; other data rows only where
     // the column names no format of its own (an authored '+1.1%' YoY column
     // keeps its percent on a row that prints its months in $M; a chart-level
     // `options.format` yields to the row).
-    const rowPath = rowSpec !== undefined && (rowOverridesColumn(rowId!) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId)));
+    const rowPath = rowSpec !== undefined && (rowOverridesColumn(rowId!, colId) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId)));
     // A cell's own format prints whole: its unit is not the one the column
     // or the row hoists. One that names the same unit and changes only the
     // decimals prints as its row or column does, so a hoisted unit is not
@@ -1965,7 +1964,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   function commonRowFormat(row: FlatRow): ((value: number) => string) | undefined {
     const spec = rowSpecs.get(row.id);
     if (!row.id || !spec || cellSpecs.has(row.id) || groupCellSpecs.has(row.id) || keptRowFormats.specs.has(row.id)
-      || (!rowOverridesColumn(row.id) && (ownFormatColumns.size || (ownScaleExamples.has(row.id) && scaleChangingColumns.size)))) return undefined;
+      || (overridesColumns(row) ? calcRowStops.size > 0 : (ownFormatColumns.size || (ownScaleExamples.has(row.id) && scaleChangingColumns.size)))) return undefined;
     const print = displayFormat(spec, spec.decimals, spec.automatic, hoistedRowUnits.has(row.id));
     return groupOf(row) === undefined ? print : raw => raw === 0 ? '0' : print(raw);
   }

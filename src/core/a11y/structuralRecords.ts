@@ -5,7 +5,7 @@ import type { GridDerived } from '../charts/grid/layout';
 import type { MetricStackData } from '../charts/grid/metricStack';
 import { LABEL_ONLY_ROW, type LabelOnlyRowSource } from '../formatSpec';
 import { AUTHORED_EXAMPLES, UNIT_STAND_INS } from '../formatPrecision';
-import { calcPreservesScale, columnOwnsFormat } from '../tableCalc';
+import { calcPreservesScale, calcRowFormatReaches, columnOwnsFormat } from '../tableCalc';
 import { isPercentUnit, isUnitText } from '../numberSets';
 import type { BarTableData, BarTableDerived, BarTableMarks, BarTableOptions } from '../charts/bartable/types';
 import type { GanttMarks } from '../charts/gantt/layout';
@@ -37,10 +37,10 @@ import { withBlankCategoryLabelsOmitted } from '../blankLabels';
  * display precision instead of every binary digit ("7,433.77", not
  * "7,433.76623376623").
  */
-function tableValue(options: RecordContext['request']['options'], cell: ResolvedCell, column: ResolvedColumn, row: { format?: string; calc?: unknown; rollUp?: boolean } = {}, columnFormatAuthored = false): InteractionValue {
+function tableValue(options: RecordContext['request']['options'], cell: ResolvedCell, column: ResolvedColumn, row: { format?: string; calc?: unknown; rollUp?: boolean } = {}, columnWins = false): InteractionValue {
   const kind = cell.kind === 'date' ? 'date' :
     cell.kind === 'value' || cell.kind === 'computed' ? 'number' : 'text';
-  const rowFormat = row.calc !== undefined || !columnFormatAuthored ? row.format : undefined;
+  const rowFormat = columnWins ? undefined : row.format;
   const own = cell.format ?? rowFormat;
   const format = own ?? column.format;
   const unit = column.unitLabel && own === undefined ? column.unitLabel : undefined;
@@ -131,8 +131,9 @@ function tableRecordCells(table: TableDerived['table'], data: TableData, options
     // A parent's cell it does not author is the sum of its children: derived too.
     const spec = rowSpecs.get(row.id);
     const rollUp = row.hasChildren && spec?.cells?.[column.id] === undefined;
-    const value = tableValue(options, cell, column, { ...spec, rollUp }, authoredFormat.has(column.id));
     const sourceColumn = data.columns.find(item => item.id === column.id);
+    const columnWins = spec?.calc === undefined ? authoredFormat.has(column.id) : sourceColumn !== undefined && !calcRowFormatReaches(sourceColumn);
+    const value = tableValue(options, cell, column, { ...spec, rollUp }, columnWins);
     if (currency && !cell.format && !spec?.format && !authoredFormat.has(column.id) && typeof value.raw === 'number' && value.derived !== 'percent'
       && (sourceColumn?.kind === 'value' || (sourceColumn?.kind === 'computed' && calcPreservesScale(sourceColumn.calc)))) {
       // A default column prints the chart's currency in no cell; the record names it, with the scale the head hoists.
