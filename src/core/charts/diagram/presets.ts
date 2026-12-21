@@ -22,7 +22,7 @@ import {
   BOX_LABEL_INSET,
   type DiagramPalette,
 } from './primitives';
-import { automaticEdgeId, compareDiagramIds, diagramSceneId } from './ids';
+import { automaticEdgeId, diagramSceneId } from './ids';
 import { maxOf, minOf } from '../../arrays';
 
 export interface PresetLayout {
@@ -194,8 +194,9 @@ function graphTree(data: NormalizedDiagram): {
     edges.push(edge);
     outgoing.set(edge.source.nodeId, edges);
   }
-  for (const edges of outgoing.values()) edges.sort((a, b) =>
-    nodeOrder(nodes.get(a.target.nodeId)!, nodes.get(b.target.nodeId)!));
+  // Siblings keep the order of data.nodes, which is stable by order or position; data.edges is sorted by id.
+  const place = new Map(data.nodes.map((node, index) => [node.id, index]));
+  for (const edges of outgoing.values()) edges.sort((a, b) => place.get(a.target.nodeId)! - place.get(b.target.nodeId)!);
   const root = [...incoming].find(([, count]) => count === 0)![0];
   // Longest-path ranks in topological order keep every primary edge pointing
   // forward; a shared child sits one level below its deepest parent.
@@ -237,8 +238,8 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
     const rank = ranks.get(node.id) ?? 0;
     levels.set(rank, [...(levels.get(rank) ?? []), node]);
   }
-  const root = [...(levels.get(0) ?? [])].sort(nodeOrder)[0]!;
-  const branches = [...(levels.get(1) ?? [])].sort(nodeOrder);
+  const root = levels.get(0)![0]!;
+  const branches = levels.get(1) ?? [];
   const descendants = new Map<string, DiagramNode[]>();
   for (const branch of branches) {
     const ordered: DiagramNode[] = [];
@@ -365,7 +366,7 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   }
   result.readingOrder = [...levels.keys()]
     .sort((a, b) => a - b)
-    .flatMap((rank) => [...levels.get(rank)!].sort(nodeOrder).map((node) => node.id));
+    .flatMap((rank) => levels.get(rank)!.map((node) => node.id));
   placeAuthored(result, context);
   const ensureHierarchyPort = (
     nodeId: string,
@@ -526,7 +527,7 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     subtreeHeights.set(id, height);
     return height;
   };
-  const root = [...(columns.get(0) ?? [])].sort(nodeOrder)[0]!;
+  const root = columns.get(0)![0]!;
   let totalHeight = subtreeHeight(root.id);
   if (totalHeight > context.plot.h) {
     // Secondary text may use spare height, but cannot displace a primary label.
@@ -599,8 +600,7 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
       [...columns.get(rank)!]
         .sort(
           (a, b) =>
-            result.nodeRects.get(a.id)!.y - result.nodeRects.get(b.id)!.y ||
-            nodeOrder(a, b),
+            result.nodeRects.get(a.id)!.y - result.nodeRects.get(b.id)!.y,
         )
         .map((node) => node.id),
     );
@@ -638,7 +638,7 @@ function ensurePort(nodes: Map<string, DiagramNode>, nodeId: string, port: NonNu
 
 function layoutLinear(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
-  const steps = [...context.data.nodes].sort(nodeOrder);
+  const steps = context.data.nodes;
   const gap = context.u;
   const cellW = (context.plot.w - gap * (steps.length - 1)) / steps.length;
   const uniformW = Math.floor(cellW * 2) / 2;
@@ -714,7 +714,7 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
   const membersByLane = new Map(
     lanes.map((lane) => [
       lane.id,
-      context.data.nodes.filter((node) => node.laneId === lane.id).sort(nodeOrder),
+      context.data.nodes.filter((node) => node.laneId === lane.id),
     ]),
   );
   const cardRows = visualRows.map((rowLanes) => {
@@ -930,7 +930,7 @@ export function circularLabelBand(font: FontSpec, u: number): number {
 
 function layoutCircular(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
-  const steps = [...context.data.nodes].sort(nodeOrder);
+  const steps = context.data.nodes;
   const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges);
   const centre = { x: context.plot.x + context.plot.w / 2, y: context.plot.y + context.plot.h / 2 };
   steps.forEach((node, index) => {
@@ -981,11 +981,11 @@ export function strategyHouseBands(
   const columnW = width / Math.max(1, groups.length);
   const lines = (node: DiagramNode | undefined, w: number) => node
     ? wrapNameText(node.label, node.kind === 'initiative' || node.kind === 'enabler' ? font : headFont, Math.max(1, w - 4 * u), 3, measure).lines.length : 1;
-  const objectives = data.nodes.filter((node) => node.kind === 'objective').sort(nodeOrder);
-  const enablers = data.nodes.filter((node) => node.kind === 'enabler').sort(nodeOrder);
+  const objectives = data.nodes.filter((node) => node.kind === 'objective');
+  const enablers = data.nodes.filter((node) => node.kind === 'enabler');
   const foundation = data.nodes.find((node) => node.kind === 'foundation');
   const columns = groups.map((group) => data.nodes
-    .filter((node) => node.kind === 'initiative' && node.groupId === group.id).sort(nodeOrder));
+    .filter((node) => node.kind === 'initiative' && node.groupId === group.id));
   const rows = Math.max(1, maxOf(columns.map((cells) => cells.length)));
   // A node's label box is its rect less 1.25u above and below: every band
   // keeps its lines plus that inset and a hair of air (2.6u in all).
@@ -1010,8 +1010,8 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
   const vision = context.data.nodes.find((node) => node.kind === 'vision')!;
   const foundation = context.data.nodes.find((node) => node.kind === 'foundation')!;
-  const enablers = context.data.nodes.filter((node) => node.kind === 'enabler').sort(nodeOrder);
-  const objectives = context.data.nodes.filter((node) => node.kind === 'objective').sort(nodeOrder);
+  const enablers = context.data.nodes.filter((node) => node.kind === 'enabler');
+  const objectives = context.data.nodes.filter((node) => node.kind === 'objective');
   const groups = context.data.groups;
   // The house pins full-bleed bands to all four plot edges, and every band
   // rect is quantized to the 0.5 grid — but the frame's plot is NOT on that
@@ -1055,8 +1055,7 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
     const titleBox = qRect({ x: x + inset, y: bodyTop, w: columnW - 2 * inset, h: bands.header * k });
     if (objective) result.nodeRects.set(objective.id, titleBox);
     const initiatives = context.data.nodes
-      .filter((node) => node.kind === 'initiative' && node.groupId === group.id)
-      .sort(nodeOrder);
+      .filter((node) => node.kind === 'initiative' && node.groupId === group.id);
     let y = cellTop;
     initiatives.forEach((node, index) => {
       const h = (bands.cells[index] ?? bands.cells[bands.cells.length - 1]!) * k;
@@ -1097,7 +1096,6 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
     ...groups.flatMap((group) =>
       context.data.nodes
         .filter((node) => node.kind === 'initiative' && node.groupId === group.id)
-        .sort(nodeOrder)
         .map((node) => node.id),
     ),
     ...enablers.map((node) => node.id),
@@ -1159,7 +1157,7 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
   const trajectoryTop = context.plot.y + headerH + 6 * context.u;
   const trajectoryBottom = context.plot.y + context.plot.h - 7 * context.u;
   const milestones = lanes.flatMap((lane) =>
-    context.data.nodes.filter((node) => node.laneId === lane.id && node.kind === 'milestone').sort(nodeOrder),
+    context.data.nodes.filter((node) => node.laneId === lane.id && node.kind === 'milestone'),
   );
   const milestoneX = roadmapMilestoneX(context, laneW, milestones);
   let ordinal = 0;
@@ -1168,7 +1166,7 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
     const x = context.plot.x + laneIndex * laneW;
     const bounds = qRect({ x, y: context.plot.y, w: laneW, h: context.plot.h });
     const headerBox = qRect({ x, y: context.plot.y, w: laneW, h: headerH });
-    const members = context.data.nodes.filter((node) => node.laneId === lane.id).sort(nodeOrder);
+    const members = context.data.nodes.filter((node) => node.laneId === lane.id);
     const laneMilestones = members.filter((node) => node.kind === 'milestone');
     laneMilestones.forEach((node) => {
       const authored = node.position;
@@ -1272,7 +1270,6 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
   result.readingOrder = lanes.flatMap((lane) =>
     context.data.nodes
       .filter((node) => node.laneId === lane.id)
-      .sort(nodeOrder)
       .map((node) => node.id),
   );
   return result;
@@ -1392,9 +1389,4 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
       memberNodeIds: members.map((node) => node.id),
     };
   });
-}
-
-function nodeOrder(a: DiagramNode, b: DiagramNode): number {
-  if (a.order === undefined || b.order === undefined) return 0;
-  return a.order - b.order || compareDiagramIds(a.id, b.id);
 }

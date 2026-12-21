@@ -4,7 +4,7 @@ import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { Paint, SceneNode } from '../../types/scene';
 import { markRolePaint } from '../../theme';
 import type { NormalizedDiagram } from './model';
-import { byOrder, type OrgChartLayout } from './orgChart';
+import type { OrgChartLayout } from './orgChart';
 import { chevronPath, gapSpread, laneOwner, q, qRect, type DiagramPalette } from './primitives';
 import { diagramSceneId } from './ids';
 import { maxOf } from '../../arrays';
@@ -43,7 +43,7 @@ export function layoutJourneyCompact(
   fixedHeight = false,
 ): OrgChartLayout | undefined {
   const lanes = data.lanes;
-  const members = new Map(lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id).sort(byOrder)]));
+  const members = new Map(lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id)]));
   // Cards step one size down where the report target's 13 px floor leaves room.
   const card: FontSpec = { ...labelFont, size: labelFont.size > 13 ? labelFont.size - 1 : labelFont.size };
   const bold: FontSpec = { ...card, weight: headWeight };

@@ -147,6 +147,21 @@ describe('diagram step numbers', () => {
   });
 });
 
+describe('diagram sibling order', () => {
+  // Siblings without an order came out in the alphabetical order of their edge ids.
+  it('places children by their position in nodes in every tree layout', () => {
+    const spec = (variant: string, kind: string, extra: object) => ({ type: 'diagram', data: {
+      nodes: ['Root', 'Zeta', 'Alpha', 'Zeta one', 'Zeta two', 'Alpha one', 'Alpha two'].map((label) => ({ id: label, kind, shape: { kind: 'roundedRect' }, label, ...extra })),
+      edges: [['Root', 'Zeta', 'b'], ['Root', 'Alpha', 'a'], ['Zeta', 'Zeta one', 'd'], ['Zeta', 'Zeta two', 'c'], ['Alpha', 'Alpha one', 'f'], ['Alpha', 'Alpha two', 'e']]
+        .map(([source, target, id]) => ({ id, source: { nodeId: source }, target: { nodeId: target } })),
+    }, options: { variant, title: 'Order', size: { width: 720 } } });
+    for (const [variant, kind] of [['issue-tree', 'issue'], ['hierarchy', 'entity']] as const) for (const extra of [{}, { secondaryLabel: 'Detail' }]) {
+      const at = new Map((layoutResolvedRequest(resolveChartRequest(spec(variant, kind, extra) as never)) as any).marks.nodes.map((node: any) => [node.id, node.rect.x + node.rect.y]));
+      for (const [first, second] of [['Zeta', 'Alpha'], ['Zeta one', 'Zeta two'], ['Alpha one', 'Alpha two']]) expect(at.get(first) as number, `${variant} ${JSON.stringify(extra)} ${first}`).toBeLessThan(at.get(second) as number);
+    }
+  });
+});
+
 describe('diagram perimeter ports', () => {
   // The clockwise perimeter walk from top centre measured a full width before the top-right corner, pushing ports past the corner outside the node and skipping the left half of the top edge.
   it('places every perimeter fraction clockwise from top centre on the node boundary with its outward normal', () => {

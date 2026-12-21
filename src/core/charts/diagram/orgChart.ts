@@ -5,7 +5,6 @@ import type { OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
 import type { PresetLayout } from './presets';
-import { compareDiagramIds } from './ids';
 import { gapSpread, qRect } from './primitives';
 import { maxOf, minOf } from '../../arrays';
 
@@ -123,8 +122,11 @@ export function levelsOf(data: NormalizedDiagram): Map<string, number> | undefin
   return levels;
 }
 
-export const byOrder = (a: DiagramNode, b: DiagramNode): number =>
-  a.order === undefined || b.order === undefined ? 0 : a.order - b.order || compareDiagramIds(a.id, b.id);
+/** The reports of a node in the order of data.nodes, which is stable by order or position. */
+export function childrenOf(data: NormalizedDiagram, id: string): DiagramNode[] {
+  const targets = new Set(data.edges.filter((edge) => edge.source.nodeId === id).map((edge) => edge.target.nodeId));
+  return data.nodes.filter((node) => targets.has(node.id));
+}
 
 export function layoutOrgChart(
   data: NormalizedDiagram,
@@ -136,8 +138,7 @@ export function layoutOrgChart(
 ): OrgChartLayout | undefined {
   const levels = levelsOf(data)!;
   const root = data.nodes.find((node) => levels.get(node.id) === 0)!;
-  const kidsOf = (id: string) => data.edges.filter((edge) => edge.source.nodeId === id)
-    .map((edge) => data.nodes.find((node) => node.id === edge.target.nodeId)!).sort(byOrder);
+  const kidsOf = (id: string) => childrenOf(data, id);
   const branches = kidsOf(root.id);
   const leaves = new Map(branches.map((branch) => [branch.id, kidsOf(branch.id)]));
   // Leaves step one size down where the report target's 13 px floor leaves room.
@@ -299,7 +300,7 @@ export function layoutOrgChart(
     if (node.icon) icons.set(node.id, { x: x - u - icon, y: rect.y + (rect.h - icon) / 2, w: icon, h: icon });
     labelBoxes.set(node.id, { x, y: rect.y, w: Math.max(width, rect.x + rect.w - padRight - x), h: rect.h });
   }
-  const readingOrder = [0, 1, 2].flatMap((level) => data.nodes.filter((node) => levels.get(node.id) === level).sort(byOrder).map((node) => node.id));
+  const readingOrder = [0, 1, 2].flatMap((level) => data.nodes.filter((node) => levels.get(node.id) === level).map((node) => node.id));
   return {
     mode,
     routes,

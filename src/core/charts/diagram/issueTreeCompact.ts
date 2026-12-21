@@ -2,7 +2,7 @@ import type { Rect } from '../../geometry';
 import type { FontSpec, TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { NormalizedDiagram } from './model';
-import { byOrder, levelsOf, plainTree, snap, type FixedRoute, type OrgChartLayout } from './orgChart';
+import { childrenOf, levelsOf, plainTree, snap, type FixedRoute, type OrgChartLayout } from './orgChart';
 import { qRect } from './primitives';
 import { maxOf } from '../../arrays';
 
@@ -33,8 +33,7 @@ export function layoutIssueTreeCompact(
   const levels = levelsOf(data)!;
   const depth = maxOf(levels.values());
   const root = data.nodes.find((node) => levels.get(node.id) === 0)!;
-  const kidsOf = (id: string) => data.edges.filter((edge) => edge.source.nodeId === id)
-    .map((edge) => data.nodes.find((node) => node.id === edge.target.nodeId)!).sort(byOrder);
+  const kidsOf = (id: string) => childrenOf(data, id);
   const parentOf = new Map(data.edges.map((edge) => [edge.target.nodeId, edge.source.nodeId]));
   // The question and its branches are set in the heading weight on their dark fills.
   const bold: FontSpec = { ...labelFont, weight: headWeight };
@@ -202,7 +201,7 @@ export function layoutIssueTreeCompact(
     rings,
     preset: {
       nodeRects: rects,
-      readingOrder: Array.from({ length: depth + 1 }, (_, level) => byLevel(level).sort(byOrder).map((node) => node.id)).flat(),
+      readingOrder: Array.from({ length: depth + 1 }, (_, level) => byLevel(level).map((node) => node.id)).flat(),
       edges: [...data.edges],
       syntheticEdgeIds: [],
       groups: [],
