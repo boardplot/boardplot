@@ -685,7 +685,7 @@ const libraryPatches = new WeakSet<object>();
 
 /** Marks `patch` as built by the library when everything it carries over from `authored` is already checked. */
 export function libraryPatch<T extends object>(patch: T, authored: object): T {
-  if (Object.keys(authored).length === 0 || ownThemes.has(authored)) libraryPatches.add(patch);
+  if (Object.keys(authored).length === 0 || ownThemes.has(authored) || libraryPatches.has(authored)) libraryPatches.add(patch);
   return patch;
 }
 
