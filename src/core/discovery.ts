@@ -110,11 +110,15 @@ function optionalFields(kind: AnnotationKind, type: string): Record<string, stri
 
 const DRAWING_POINT_NOTE = 'A point is an anchor or { categoryId, value } with value in axis units. A value outside the plot, a chart with no value scale or an anchor that does not resolve warns bad-anchor and draws nothing; the axis does not grow.';
 
+/** Chart types that hand the shared annotation pass no mean: a value line there needs a number. */
+const NO_MEAN_TYPES = new Set(['bullet', 'pvm', 'slope', 'waterfall']);
+
 /** Anchor requirements come from Annotation and the shared annotation pass, whose schema permits extra fields. */
 function describeAnnotation(kind: AnnotationKind, type: string) {
   let anchors: AnnotationAnchor[] = [];
   let requiredFields: string[] = [];
   let notes: string[] = [];
+  const noMean = kind === 'valueLine' && NO_MEAN_TYPES.has(type);
   switch (kind) {
     case 'diff':
     case 'cagr':
@@ -154,6 +158,11 @@ function describeAnnotation(kind: AnnotationKind, type: string) {
       break;
     case 'valueLine':
       anchors = ['from', 'to'].map(field => ({ field, type: 'categoryId', required: false }));
+      if (noMean) {
+        requiredFields = ['value'];
+        notes = ['No anchor is required. value needs a number: this chart type computes no mean, and a line without a number warns no-mean and draws nothing. from and to clip the tolerance band and the attainment fill to a category span.'];
+        break;
+      }
       notes = ["No anchor is required. Value defaults to mean. Scoped means are line-only: seriesId and paired from/to compute a primary-axis mean and limit its stroke to those bands; other types refuse scope fields for a mean. Numeric values cannot use scope fields except as a category clip with tolerance or attainment. A secondary-axis annotation needs a numeric value and a combo series drawn on axis: 'secondary'. Optional tolerance shades a value-axis band; optional attainment fills between the line and resolved actuals."];
       break;
     case 'indicator100':
@@ -179,9 +188,9 @@ function describeAnnotation(kind: AnnotationKind, type: string) {
   if (['diff', 'cagr', 'delta', 'abs', 'note', 'callout'].includes(kind) && ['line', 'bar', 'column', 'combo'].includes(type)) {
     notes.push(`Drawn reference series accept anchors.${type === 'line' ? ' Bad anchors report the cause and valid ids.' : ''}`);
   }
-  return { kind, use: ANNOTATION_KIND_PURPOSES[kind], anchors,
+  return { kind, use: noMean ? ANNOTATION_KIND_PURPOSES[kind].replace(' or an engine-computed mean', '') : ANNOTATION_KIND_PURPOSES[kind], anchors,
     requiredFields: [...anchors.filter(anchor => anchor.required).map(anchor => anchor.field), ...requiredFields],
-    optional: optionalFields(kind, type), notes };
+    optional: { ...optionalFields(kind, type), ...(noMean ? { value: 'number. The line is drawn at this value.' } : {}) }, notes };
 }
 
 /** One field in full detail: every fact the schema declares, with its whole description. */

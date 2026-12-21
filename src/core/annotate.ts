@@ -1400,7 +1400,7 @@ function valueLineMean(
       : ann.value;
   if (v === undefined) {
     if (input.meanMissing !== undefined) warn(s, 'no-mean', `valueLine '${id}': ${input.meanMissing}`, SHARES_OF_ONE_WHOLE_FIX);
-    else warn(s, 'no-mean', `valueLine '${id}': no mean available`);
+    else warn(s, 'no-mean', `valueLine '${id}': this chart computes no mean, so no line is drawn`, "give the line a number, such as value: 40");
     return undefined;
   }
   return { v, scopedMean };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { measure } from '../src/cli/measure';
 import { render } from '../src/cli/render';
+import { describeType } from '../src/core/discovery';
 
 interface Warned { code: string; path?: string }
 
@@ -125,4 +126,20 @@ it('warns about a value-line axis or side it does not know and still draws the l
     ["valueLine axis 'x'", expect.stringContaining('quadrants.x')], ["valueLine side 'top'", expect.stringContaining("'left' or 'right'")],
   ]);
   expect(scatter({ axis: 'primary', side: 'left' }).codes).not.toContain('annotation-value-unknown');
+});
+
+// The reference offered the mean as the default value of a line on chart types that compute none: the line never drew, and the warning named no way out.
+it('says that a value line needs a number where the chart computes no mean', () => {
+  const data: Record<string, unknown> = {
+    bullet: { rows: [{ id: 'a', label: 'A', value: 40, target: 50 }, { id: 'b', label: 'B', value: 60, target: 50 }] },
+    slope: { categories: ['2024', '2025'], series: [{ id: 'a', label: 'A', values: [10, 20] }, { id: 'b', label: 'B', values: [30, 25] }] },
+    waterfall: { items: [{ id: 's', label: 'Start', value: 10, type: 'total' }, { id: 'd', label: 'More', value: 5 }] },
+  };
+  for (const [type, value] of Object.entries(data)) {
+    const line = describeType(type, 'full').annotations as unknown as { kind: string; required: string[]; use: string }[];
+    expect(line.find((entry) => entry.kind === 'valueLine'), type).toMatchObject({ required: ['value'], use: expect.not.stringContaining('mean') });
+    const { warnings, errors } = drawn({ type, data: value, annotations: [{ kind: 'valueLine' }] });
+    expect(errors, type).toEqual([]);
+    expect(warnings.find((warning) => warning.code === 'no-mean'), type).toMatchObject({ suggest: expect.stringContaining('value: 40') });
+  }
 });

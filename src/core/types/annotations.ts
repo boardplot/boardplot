@@ -91,7 +91,7 @@ export type Annotation<X extends string | number = Id> =
       text?: string;
       /** Numeric value and tolerance are fractions; multiply by 100 before layout. Independent of data.valueKind. */
       valueKind?: 'fraction';
-      value?: number | 'mean'; // default 'mean'; weighted mean on mekko
+      value?: number | 'mean'; // default 'mean'; weighted mean on mekko; bullet, pvm, slope and waterfall need a number
       /**
        * Which series the computed 'mean' is measured over (line charts;
        * default: the first drawn data series). Scoping fields are refused
