@@ -28,7 +28,7 @@ import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
 import { recordPartNeed } from './footer';
 import { wrapFootnote, type FrameBand, type FrameResult, type LegendItemInput } from './frame';
-import type { Rect, Size } from './geometry';
+import type { Point, Rect, Size } from './geometry';
 import { parseISODate } from './isoDate';
 import { parseTimeText } from './isoTime';
 import type { OccupiedClaim, OccupiedIndex } from './label/occupied';
@@ -716,7 +716,58 @@ export interface LaneSettleInput<F, A> {
   keyHeights?: () => Map<FrameBand, number> | undefined;
 }
 
-export function settleEventLane<F extends { frame: FrameResult }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
+/** The heights of a lane's parts from its top: the text rows, the period tracks, the centre line of the markers. */
+function laneRows(plan: LanePlan, top: number) {
+  const tracksTop = top + plan.rows * (plan.rowH + ROW_GAP);
+  return {
+    rowTop: (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP),
+    tracksTop,
+    stripY: tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + plan.fonts.ringR + 1,
+  };
+}
+
+/** The x of each keyed event's marker: side by side on their category's pole, ring clear of ring. */
+function markerXs(plan: LanePlan, axis: LaneAxis): Map<Id, number> {
+  const byCat = new Map<number, LaneEvent[]>();
+  for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
+  return new Map([...byCat].flatMap(([ci, list]) => list.map((ev, k) =>
+    [ev.id, axis.x(ci) + (k - (list.length - 1) / 2) * (2 * plan.fonts.ringR + MARKER_GAP)] as const)));
+}
+
+const SEAT = 'eventSeat';
+
+/**
+ * The lane draws last, and its texts and markers have one seat each. Holding the seats in the
+ * frame's claims makes a value or a band name find another one; `emitEventLane` gives them back.
+ */
+function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis: LaneAxis, measure: TextMeasurer): void {
+  const f = plan.fonts;
+  const { rowTop, tracksTop, markerY } = laneRows(plan, top);
+  const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
+  for (const { block, row, side } of plan.placed) {
+    for (const line of blockLines(block, axis.x(block.ev.ci), rowTop(row), side, f)) hold(block.ev, line.rect);
+  }
+  // The number's seat and the round of the ring, less the 2px the label solver adds: a value may stand close under a ring.
+  const r = f.ringR - 3.5;
+  plan.keyed.forEach((ev, i) => {
+    const [x, y] = [plan.strip.x.get(ev.id)!, markerY(i)];
+    const w = measure(String(i + 1), f.num).width;
+    hold(ev, { x: x - w / 2, y: y - r - 2, w, h: 2 * r + 2 });
+    hold(ev, { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, Array.from({ length: 16 }, (_, k) => ({ x: x + r * Math.sin(k * Math.PI / 8), y: y - r * Math.cos(k * Math.PI / 8) })));
+  });
+  for (const ev of plan.events) {
+    const track = plan.trackOf.get(ev.id);
+    if (track !== undefined) hold(ev, periodRect(plan, ev, axis, tracksTop, track));
+  }
+}
+
+/** A period bar with its end ticks. */
+function periodRect(plan: LanePlan, ev: LaneEvent, axis: LaneAxis, tracksTop: number, track: number): Rect {
+  const x = xAt(axis, ev.period!.from, plan.count);
+  return { x, y: tracksTop + track * TRACK, w: Math.max(1, xAt(axis, ev.period!.to, plan.count) - x), h: 6 };
+}
+
+export function settleEventLane<F extends { frame: FrameResult; claims: OccupiedIndex }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
   const s = { ...input, events: resolveEvents(input), count: input.categories.length, options: input.events };
   if (s.events.length === 0) {
     const framed = s.solve(undefined, s.warnings);
@@ -824,7 +875,9 @@ export function settleEventLane<F extends { frame: FrameResult }, A>(input: Lane
   // An automatic height grows to the canvas whose plot band holds the full key at its floor; the frame around the band keeps its height.
   if (fullBand !== undefined) recordPartNeed(framed.frame.frame, Math.ceil((s.size.height - fullBand) / (1 - KEY_BAND_FLOOR) - 1e-6));
   if (dateArea !== undefined) pushAll(s.warnings, dateAreaWarnings);
-  return { framed: shifted, area: dateArea ?? s.area(shifted, s.warnings), lane: { plan, top } };
+  const area = dateArea ?? s.area(shifted, s.warnings);
+  holdLaneSeats(shifted.claims, plan, top, s.axis(area), s.measure);
+  return { framed: shifted, area, lane: { plan, top } };
 }
 
 export interface EmittedLane {
@@ -857,9 +910,8 @@ export function emitEventLane(theme: Theme, input: {
   const { plan, top, axis, occupied } = input;
   const f = plan.fonts;
   const laneBottom = top + plan.height;
-  const rowTop = (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP);
-  const tracksTop = top + plan.rows * (plan.rowH + ROW_GAP);
-  const stripY = tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + f.ringR + 1;
+  const { rowTop, tracksTop, stripY } = laneRows(plan, top);
+  for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
   // The runs of a pole from y1: it stops 3px above the first mark or label under the lane. A series name
   // (a key row or an axis title over the plot) is no stop: the pole breaks around it, 3px clear, and runs on to the data.
   const poleRuns = (x: number, y1: number): [number, number][] => {
@@ -890,17 +942,12 @@ export function emitEventLane(theme: Theme, input: {
   const number = new Map(plan.keyed.map((ev, i) => [ev.id, i + 1] as const));
   const byCat = new Map<number, LaneEvent[]>();
   for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
-  const markerAt = new Map<Id, number>();
-  for (const [ci, list] of byCat) {
-    list.forEach((ev, k) => {
-      // Markers of one category stand apart by a clear gap, never ring on ring.
-      const cx = axis.x(ci) + (k - (list.length - 1) / 2) * (2 * f.ringR + MARKER_GAP);
-      markerAt.set(ev.id, cx);
-      const text = String(number.get(ev.id));
-      const w = input.solveCtx.measure(text, f.num).width;
-      fixed(`event:${ev.id}`, ev.id, `${text} — ${plainTitle(ev)}`, [text], f.num,
-        { x: cx - w / 2, y: stripY - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
-    });
+  const markerAt = markerXs(plan, axis);
+  for (const ev of [...byCat.values()].flat()) {
+    const text = String(number.get(ev.id));
+    const w = input.solveCtx.measure(text, f.num).width;
+    fixed(`event:${ev.id}`, ev.id, `${text} — ${plainTitle(ev)}`, [text], f.num,
+      { x: markerAt.get(ev.id)! - w / 2, y: stripY - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
   }
   // Inline blocks (line): beside the rule inside the plot, on a halo; one request per block.
   for (const block of plan.inline) {
@@ -1033,7 +1080,7 @@ export function emitEventLane(theme: Theme, input: {
     own(ev.id, { t: 'line', id: `ann:${ev.id}:period`, x1: x0, y1: y, x2: x1, y2: y, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
     own(ev.id, { t: 'line', id: `ann:${ev.id}:period:start`, x1: x0, y1: y - 3, x2: x0, y2: y + 3, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
     if (!ev.period!.open) own(ev.id, { t: 'line', id: `ann:${ev.id}:period:end`, x1: x1, y1: y - 3, x2: x1, y2: y + 3, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
-    occupied.claim({ x: x0, y: y - 3, w: Math.max(1, x1 - x0), h: 6 }, 'annotation', owner, 'eventPeriod');
+    occupied.claim(periodRect(plan, ev, axis, tracksTop, t), 'annotation', owner, 'eventPeriod');
   }
   const placed: PlacedAnnotation[] = [...plan.events].sort(byTime).map((ev) => {
     const n = number.get(ev.id);

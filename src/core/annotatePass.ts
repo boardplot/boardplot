@@ -26,6 +26,7 @@ import { DeferredCoreError, loadedDeferred, registerDeferredLoader, requireDefer
 import type { AnnotatePassInput, AnnotatePassResult } from './annotate';
 import type { EmittedLane, LaneSettleInput, SettledLane } from './eventLane';
 import type { FrameResult } from './frame';
+import type { OccupiedIndex } from './label/occupied';
 import { parseFormatExample, specUnitKind } from './formatSpec';
 
 registerDeferredLoader('annotate', () => import('./annotateEngine').then((module) => module.linkAnnotateEngine()));
@@ -103,7 +104,7 @@ export function annotateEngine(): AnnotateEngine {
  * and plot functions run as they would without this call. A chart with one
  * waits for the engine like any annotated chart.
  */
-export function settleEventLane<F extends { frame: FrameResult }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
+export function settleEventLane<F extends { frame: FrameResult; claims: OccupiedIndex }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
   if (!input.annotations.some((annotation) => annotation.kind === 'event')) {
     const framed = input.solve(undefined, input.warnings);
     return { framed, area: input.area(framed, input.warnings) };
