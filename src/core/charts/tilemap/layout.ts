@@ -470,6 +470,9 @@ function layoutTilemapPass(
     ? solveTileLabels(labelPlans, occupied, solveCtx)
     : { placed: [], decisions: [], warnings: [], fontByLabel: new Map<string, FontSpec>() };
   const labelNodes = labelsToNodes(theme, solved.placed, (label) => solved.fontByLabel.get(label.id)!, nodes);
+  // The plate of a code on hatch stays inside its tile, so the tile keeps its outline.
+  const tileRects = new Map(marks.regions.map((mark) => [mark.id, mark.rect]));
+  for (const node of labelNodes) if (node.t === 'rect' && node.part === 'labelPlate') node.rect = insideTile(node.rect, tileRects.get(node.owner.categoryId!)!);
   pushAll(nodes, centredTileLabels(labelNodes, solved.placed, theme));
   pushAll(warnings, solved.warnings);
   const valueless = options.regionValues
@@ -924,6 +927,14 @@ function drawSteppedKey(key: SteppedKey, frameResult: FrameResult, occupied: Occ
   occupied.claim(rect, 'legend', {});
   if (frameResult.legend) pushAll(frameResult.legend.items, items);
   else frameResult.legend = { rect, items };
+}
+
+/** A label plate cut to its tile, 1 px clear of the outline. */
+function insideTile(plate: Rect, tile: Rect): Rect {
+  const left = Math.max(0, tile.x + 1 - plate.x);
+  const top = Math.max(0, tile.y + 1 - plate.y);
+  return { x: plate.x + left, y: plate.y + top,
+    w: plate.w - left - Math.max(0, plate.x + plate.w - tile.x - tile.w + 1), h: plate.h - top - Math.max(0, plate.y + plate.h - tile.y - tile.h + 1) };
 }
 
 /** Whether every listed value fits its tile under its bold code, as tileLabelPlan measures it. */

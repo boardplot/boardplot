@@ -461,3 +461,21 @@ describe('a value that cannot be drawn', () => {
     }
   });
 });
+
+// The plate under a code on hatch covered the outline of its tile, so a marked tile without data lost its corner.
+test('keeps the plate of a code inside its hatched tile', () => {
+  // At 560 px the mark moves the code to the lower left; at 400 px the code nearly fills its tile.
+  const plates = [560, 400].flatMap((width) => {
+    const map = layoutTilemap({ pack: 'us-states', regions: [{ id: 'US-AK', value: null }, { id: 'US-NM', value: null }, { id: 'US-OR', value: 4 }],
+      overlays: [{ id: 'ak', label: 'AK 55%', at: { region: 'US-AK' }, glyph: { kind: 'harvey', value: 0.55 } }] }, { size: { width } });
+    return map.scene.flatMap((node) => (node.t === 'rect' && node.part === 'labelPlate'
+      ? [{ plate: node.rect, tile: map.marks.regions.find((region) => region.id === node.owner.categoryId)!.rect }] : []));
+  });
+  expect(plates.length).toBeGreaterThan(2);
+  for (const { plate, tile } of plates) {
+    expect(plate.x).toBeGreaterThan(tile.x);
+    expect(plate.y).toBeGreaterThan(tile.y);
+    expect(plate.x + plate.w).toBeLessThan(tile.x + tile.w);
+    expect(plate.y + plate.h).toBeLessThan(tile.y + tile.h);
+  }
+});
