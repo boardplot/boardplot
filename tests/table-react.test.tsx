@@ -2623,3 +2623,14 @@ it('draws rows of one level at one weight and one air, and by their children und
   const parent = gridElement().querySelector('[data-has-children][data-bp-step="1"]>[role="rowheader"]')!;
   expect(getComputedStyle(parent).fontWeight).toBe('600');
 });
+
+// A strong column printed its figures in the regular weight on every row without a row kind, so the option did nothing in React.
+it('prints the figures of a strong column in the emphasis weight and leaves a missing mark regular', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'plan', kind: 'value', label: 'Plan' }, { id: 'actual', kind: 'value', label: 'Actual', emphasis: 'strong' }],
+    rows: [{ id: 'a', label: 'Alpha', cells: { plan: 10, actual: 12 } }, { id: 'b', label: 'Beta', cells: { plan: 20, actual: null } }],
+  };
+  act(() => root.render(<TableChart data={data} />));
+  const weight = (rowId: string, columnId: string) => getComputedStyle(gridElement().querySelector(`[data-row-id="${rowId}"]>[data-col-id="${columnId}"]`)!).fontWeight;
+  expect([weight('a', 'plan'), weight('a', 'actual'), weight('b', 'actual')]).toEqual(['400', '600', '400']);
+});
