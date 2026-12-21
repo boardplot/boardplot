@@ -75,6 +75,21 @@ describe('architecture columns', () => {
   });
 });
 
+describe('architecture refusals', () => {
+  const node = (id: string, label: string, groupId: string, secondaryLabel?: string) => ({ id, kind: 'step', shape: { kind: 'rectangle' }, label, groupId, ...(secondaryLabel ? { secondaryLabel } : {}) });
+  const edge = (source: string, target: string, label?: string, flow?: string) => ({ id: `${source}-${target}`, source: { nodeId: source }, target: { nodeId: target }, ...(label ? { label } : {}), ...(flow ? { flow } : {}) });
+  const check = 'Consent and schema check';
+  // A label whose gutter two lines split was refused from 610 to 850 px, and a crowded column at 400 px, while narrower canvases drew.
+  it.each([
+    ['a split gutter', [580, 640, 720, 840], { groups: [{ id: 'g0', title: 'Sources' }], nodes: [node('a', 'CRM', 'g0', check), node('b', 'Reporting dashboards', 'g0'), node('c', 'Shop', 'g0'), node('d', 'Finance', 'g0', check)],
+      edges: [edge('a', 'b'), edge('c', 'd', 'Consented records only'), edge('a', 'd', 'Sync'), edge('d', 'a', 'Feedback', 'return')] }],
+    ['a crowded column', [380, 400, 420], { groups: [{ id: 'g0', title: 'Sources' }, { id: 'g1', title: 'Platform and storage' }], nodes: [node('a', 'Finance', 'g0', check), node('b', 'Reporting dashboards', 'g1', check), node('c', 'CRM', 'g0'), node('d', 'Ledger', 'g0')],
+      edges: [edge('a', 'b', 'Real-time event stream'), edge('c', 'd', 'Nightly batch load'), edge('a', 'c', 'Real-time event stream'), edge('b', 'd', 'Sync'), edge('d', 'a', 'Feedback', 'return')] }],
+  ] as const)('draws %s at every width above the first that draws', (_, widths, data) => {
+    for (const width of widths) expect((render({ spec: { type: 'diagram', data, options: { variant: 'architecture', title: 'Four systems', target: 'print', size: { width } } }, format: 'svg' } as never).body as any).ok, `${width} px`).toBe(true);
+  });
+});
+
 describe('diagram inset heading and columns', () => {
   const fixture = getFixtures('diagram').find((entry) => entry.id === 'inset-no-heading')!;
   const body = (inset: object) => render({ spec: { type: 'diagram', data: { ...(fixture.data as object), inset: { title: 'Service levels', rows: [{ label: 'Failed loads', value: '3' }], ...inset } }, options: fixture.options } as never, format: 'svg' } as never).body as any;

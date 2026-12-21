@@ -52,6 +52,8 @@ const INSET_BESIDE_WIDTH = 800;
 const INSET_MAX_SHARE = 0.3;
 /** One pass learns the tracks, one fits them, one moves a label without a seat to the outer corridors, one fits that. */
 const ROUTE_PASSES = 4;
+/** The shares of the plot width a layout is tried at. */
+const PLAN_WIDTHS = [1, 0.94, 0.88, 0.82, 0.76];
 
 interface Env {
   data: NormalizedDiagram;
@@ -250,7 +252,9 @@ function planArchitecture(
   let last: Plan | undefined;
   const routedLines = new Map<string, RoutedLines>();
   // A return label sits closer to its own line than to any other, unless no layout allows that.
-  for (const ownReturnLabels of env.data.edges.some((edge) => edge.flow === 'return' && edge.label) ? [true, false] : [false]) {
+  // A width with no clean layout takes the plan of a narrower one, so a wider canvas never loses the drawing.
+  for (const share of PLAN_WIDTHS) for (const ownReturnLabels of env.data.edges.some((edge) => edge.flow === 'return' && edge.label) ? [true, false] : [false]) {
+    env.plot = { ...env.plot, w: q(plot.w * share) };
     let arrangementIndex = 0;
     for (const arrangement of arrangements(env)) {
       const index = arrangementIndex++;
@@ -258,17 +262,19 @@ function planArchitecture(
       const gaps = new Map<string, number>();
       const wants = new Map<string, number>();
       const outward = new Set<string>();
-      let clean: typeof last;
+      let clean: Plan | undefined;
       for (let pass = 0; pass < ROUTE_PASSES; pass++) {
         // A wanted width gives way before the arrangement does.
         const requested = new Map([...gaps, ...[...wants].filter(([key, need]) => need > (gaps.get(key) ?? 0))]);
         const wanted = place(arrangement, requested, env);
         const geometry = wanted ?? place(arrangement, gaps, env);
         if (!geometry) break;
-        const routeKey = JSON.stringify([index, [...(wanted ? requested : gaps)], [...outward]]);
+        const routeKey = JSON.stringify([share, index, [...(wanted ? requested : gaps)], [...outward]]);
         const routed = routeEdges(geometry, env, outward, routedLines, routeKey);
-        last = { geometry, routed, arrangement };
-        if (routed.problems.length === 0) clean = last;
+        const plan = { geometry, routed, arrangement };
+        // A refusal names what the full width lacks.
+        if (share === 1) last = plan;
+        if (routed.problems.length === 0) clean = plan;
         let grew = false;
         for (const id of routed.unseated) {
           // An edge inside one zone keeps its path, and its gutter grows instead.
@@ -290,6 +296,7 @@ function planArchitecture(
       if (clean) return finish(clean);
     }
   }
+  env.plot = { ...plot, h: Infinity };
   if (!last) {
     const fallback = fallbackArrangement(env);
     const geometry = place(fallback, new Map(), { ...env, plot: { ...plot, w: Math.max(plot.w, 40 * u) } }, true)!;
@@ -1956,9 +1963,11 @@ function placeLabels(
     // Tracks across a short horizontal edge split its column gutter into smaller label seats.
     if (gap.axis === 'v' && longest[0].y === longest[1].y) {
       const tracks: number[] = [];
+      // A gutter that is already as wide as the label asks for is split by a line that only ends beside the label too.
+      const past = gap.rect.w + 1 >= wide ? -off - block.height : off;
       for (const line of polylines) forSegments(line, (a, b) => {
         if (a.x === b.x && a.x > gap.rect.x && a.x < gap.rect.x + gap.rect.w
-          && Math.min(a.y, b.y) < longest[0].y - off && Math.max(a.y, b.y) > longest[0].y + off) tracks.push(a.x);
+          && Math.min(a.y, b.y) < longest[0].y - past && Math.max(a.y, b.y) > longest[0].y + past) tracks.push(a.x);
       });
       if (tracks.length > 0) wide = Math.max(wide, 2 * (block.width + 2 * off) + Math.max(...tracks) - Math.min(...tracks));
     }
