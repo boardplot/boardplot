@@ -201,6 +201,12 @@ export function layoutButterfly(
   const sB = findSeries(opts.b, 'b');
   const aLabel = sA.label ?? sA.id;
   const bLabel = sB.label ?? sB.id;
+  const extra = data.series.filter((s) => s !== sA && s !== sB);
+  if (extra.length) warnings.push({
+    code: 'butterfly-extra-series', severity: 'info',
+    message: `butterfly draws the series '${sA.id}' and '${sB.id}' that options.a and options.b name, not ${extra.map((s) => `'${s.id}'`).join(', ')}`,
+    field: ['data', 'series', data.series.indexOf(extra[0]!)],
+  });
   // One scale carries one unit, and a difference across two
   // units means nothing. Both are refused with the path and the fix.
   const conflict = unitConflict([sA, sB], opts.unit);

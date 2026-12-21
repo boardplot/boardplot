@@ -177,3 +177,11 @@ it('keeps dated rows in sheet order under a growth annotation and warns when sor
   expect(rowIds(plain)).toEqual(['Y3', 'Y1', 'Y2']);
   expect(plain.warnings.map((w) => w.code)).not.toContain('butterfly-sort-ignored');
 });
+
+// A third series disappeared without a word.
+it('names a series that neither side draws', () => {
+  const g = layoutButterfly({ categories: [{ id: 'north' }, { id: 'south' }], series: [
+    { id: 'a', values: [20, 24] }, { id: 'b', values: [12, 14] }, { id: 'market', values: [30, 30] },
+  ] }, { a: 'a', b: 'b' });
+  expect(g.warnings.filter((w) => w.code === 'butterfly-extra-series')).toMatchObject([{ severity: 'info', message: expect.stringContaining("'market'"), field: ['data', 'series', 2] }]);
+});
