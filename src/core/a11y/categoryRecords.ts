@@ -168,7 +168,7 @@ function cellFacts(ctx: RecordContext, cell: RangeCell | undefined, category: Ca
   if (category?.date) fields.push({ key: 'date', label: chartString(ctx.request.options, 'date'), value: textValue(category.date, 'date') });
   if (cell && typeof cell === 'object' && 'range' in cell && cell.range) {
     for (const key of ['low', 'high', 'mid'] as const) if (cell.range[key] !== undefined) {
-      fields.push({ key, label: key, value: numericValue(cell.range[key], unit) });
+      fields.push({ key, label: chartString(ctx.request.options, key === 'mid' ? 'midName' : key), value: numericValue(cell.range[key], unit) });
     }
   }
   const footnote = cell ? cellMeta(cell)?.footnote ?? category?.footnote : category?.footnote;

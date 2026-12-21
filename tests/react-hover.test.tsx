@@ -121,7 +121,7 @@ describe('hover card and highlight on a column fixture', () => {
     expect(drawn('interaction-card')).toBe(true);
     expect(card()).toContain('Q3F | Revenue:');
     expect(card()).toContain('$96m');
-    expect(card()).toContain('low: | $89m');
+    expect(card()).toContain('Low: | $89m');
     expect(drawn('interaction-outline')).toBe(true);
     pointer(host.querySelector('[data-bp-hover]')!, 'pointerout');
     // The card closes 100 ms after the pointer leaves, fades out and unmounts 500 ms later.

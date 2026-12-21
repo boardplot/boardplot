@@ -682,6 +682,14 @@ it('names the number on every card by its series, panel or sparkline name, with 
   expect(texts(margin[0]!)).toEqual(['Q1', 'Margin: 12.5%']);
 });
 
+// A German card read "low" and "high" beside a key that says "Spanne, niedrig bis hoch".
+it('names the ends of a range in the chart language', () => {
+  const { request, geometry } = build({ type: 'column', data: { categories: ['Q1'], series: [{ id: 'r', label: 'Umsatz', values: [{ number: 96, range: { low: 89, high: 104, mid: 96 } }] }] },
+    options: { locale: { language: 'de' }, size: { width: 640, height: 360 } } });
+  const [record] = interactionRecords({ request, geometry, scope: request.scope, claims: [] });
+  expect(record!.fields.map(field => field.label)).toEqual(['Niedrig', 'Hoch', 'Mittelwert']);
+});
+
 // The card of a price-volume-mix total was headed "prior" or "current" beside an axis that names the period.
 it('titles the card of a price-volume-mix total as its bar', () => {
   const titles = (data: object, options: object = {}) => {
