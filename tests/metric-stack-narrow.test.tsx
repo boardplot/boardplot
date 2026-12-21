@@ -608,3 +608,15 @@ it('moves the focus look to the hovered category in React and keeps every plot i
   host.remove();
   vi.restoreAllMocks();
 });
+
+// One category with more finished than started cases refused the whole chart, though only a step chain needs parts of a whole.
+it('prints a rate above 100% as computed and refuses it only in a step chain', () => {
+  const over = { ...data, measures: [data.measures[0]!, { ...data.measures[1]!, values: [160, 170, 121, 936, 140, 160] }] };
+  const { svg } = render({ spec: { type: 'grid', data: over, options: { stack: {}, size: { width: 720 } } }, return: ['svg'] }).body as { svg: string };
+  expect(svg).toMatch(/data-id="label:rate:value:apr"[^>]*>(?:<[^>]*>)*104</);
+  const { windows: _, ...chain } = { ...over, panels: [
+    { ...data.panels[1]!, readout: { base: 'started' } },
+    { id: 'again', type: 'line', title: 'Again', unit: '%', measure: { numerator: ['started'], denominator: 'finished' }, readout: { base: 'started' } },
+  ] };
+  expect(render({ spec: { type: 'grid', data: chain, options: { stack: {} } } }).body).toMatchObject({ ok: false });
+});
