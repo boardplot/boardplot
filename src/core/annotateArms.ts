@@ -186,9 +186,9 @@ function laneRight(occupied: OccupiedIndex, plotRight: number, y: number, anchor
  * point below another line. The lane's top is then that other mark, so a leg
  * from there would read as the growth of the total or of the other series.
  */
-function buried(occupied: OccupiedIndex, anchor: AnchorResolution): boolean {
+function buried(occupied: OccupiedIndex, anchor: AnchorResolution, kind: 'cagr' | 'diff' | 'delta' = 'cagr'): boolean {
   const own = anchor.series?.id;
-  return own !== undefined && occupied.snapshot().some(({ kind, owner, rect }) =>
+  return (own !== undefined || anchor.underLines === true && kind !== 'cagr') && occupied.snapshot().some(({ kind, owner, rect }) =>
     kind === 'mark' && owner.seriesId !== undefined && owner.seriesId !== own &&
     anchor.x >= rect.x && anchor.x <= rect.x + rect.w && rect.y < anchor.y - 1);
 }
@@ -277,8 +277,8 @@ function drawLiftedCagrArm(
   const { font, tsize } = measureArmLabel(input, text);
   // An anchor inside a stack or under another line gets a leg down to itself;
   // in a stack the leg steps beside the labels above it, the start leftward, the arrow rightward.
-  const buriedA = buried(input.occupied, a);
-  const buriedB = buried(input.occupied, b);
+  const buriedA = buried(input.occupied, a, kind);
+  const buriedB = buried(input.occupied, b, kind);
   const outward = a.x <= b.x ? 1 : -1;
   if (buriedA) a = { ...a, x: besideLabels(input, a, -outward) };
   if (buriedB) b = { ...b, x: besideLabels(input, b, outward) };
@@ -366,10 +366,10 @@ function drawLiftedCagrArm(
     claimArrowHead(input.occupied, annId, b.x, armY, look, direction === 1 ? 0 : Math.PI);
   } else {
     // A buried anchor's leg runs down to the segment edge, or to the point; a value printed right over it
-    // (a column's, under a line) keeps the gap it has on a column that nothing stands over.
+    // (a column's, under a line) keeps the gap it has on a column that nothing stands over. A leader is no value.
     const reach = (anchor: AnchorResolution, valueGap: number) => {
       const value = anchor.lineAnchored ? undefined : input.occupied.hitsWhich({ x: anchor.x - look.half, y: anchor.y - 8, w: look.half * 2, h: 7 }, 0)
-        .find(({ kind, rect }) => kind === 'label' && rect.y + rect.h <= anchor.y);
+        .find(({ kind, rect }) => kind === 'label' && rect.w > look.half && rect.y + rect.h <= anchor.y);
       return value ? value.rect.y - valueGap : anchor.y - (anchor.lineAnchored ? 6 : 4);
     };
     const legStartY = buriedA ? reach(a, ARM_START_GAP) : fromY - ARM_START_GAP;

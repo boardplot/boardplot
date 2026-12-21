@@ -16,6 +16,11 @@ import type { PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import { maxOf } from './arrays';
 import type { AnnotatePassResult } from './annotate';
 
+/** Room each side of a bracket's leg: half its arrowhead and 2 px of air. */
+export const LEG_ROOM = 6;
+/** Room a bracket's arrowhead takes over the value it points at: the gaps on both sides of that value, and the head. */
+export const HEAD_ROOM = 16;
+
 /** Bracket ticks hang this far down from the bracket's run. */
 export const BRACKET_TICK = 5;
 /** Air between a bracket's ticks and the bars and values it stands over. */
@@ -99,6 +104,23 @@ export function withBracketRoom<G extends object>(geometry: G, layout: (pad: num
   const kept = room(next) > 0 ? geometry : next;
   delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
   return kept;
+}
+
+/**
+ * A `diff` or `delta` between the totals of two columns that are not neighbours: a total difference. It draws as the growth bracket over the columns, as a `cagr` does, with the
+ * difference for its label. `placement: 'label'` keeps the arrow between the columns.
+ */
+export function bracketsOverColumns(annotation: Annotation, domain: { cats: readonly { id: Id }[]; dataSeries: readonly { id: Id }[] }): boolean {
+  if ((annotation.kind !== 'diff' && annotation.kind !== 'delta') || annotation.placement === 'label') return false;
+  const [from, to] = annotation.kind === 'diff' ? [annotation.from, annotation.to] : [annotation.vs, annotation.at];
+  // A column's total: the category itself, or the one series a single-series chart stacks.
+  const index = (ref: unknown) => {
+    const id = typeof ref === 'string' ? ref
+      : ref !== null && typeof ref === 'object' && 'categoryId' in ref && ((ref as { seriesId?: Id }).seriesId === undefined || (domain.dataSeries.length === 1 && (ref as { seriesId?: Id }).seriesId === domain.dataSeries[0]!.id)) ? (ref as { categoryId: Id }).categoryId : undefined;
+    return id === undefined ? -1 : domain.cats.findIndex((cat) => cat.id === id);
+  };
+  const [i, j] = [index(from), index(to)];
+  return i >= 0 && j >= 0 && Math.abs(i - j) > 1;
 }
 
 /**

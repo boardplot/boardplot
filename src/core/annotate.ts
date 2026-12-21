@@ -62,7 +62,7 @@ import type {
   ShownTexts,
 } from './types/scene';
 import type { Theme } from './types/theme';
-import { BRACKET_TICK, indicator100LabelRect, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms } from './annotateParts';
+import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms } from './annotateParts';
 import { SHARES_OF_ONE_WHOLE_FIX } from './stackAdds';
 import { maxOf, pushAll } from './arrays';
 
@@ -105,6 +105,8 @@ export interface AnchorResolution {
   format?: string;
   /** The value is a percent level: a difference of two such anchors is in percentage points. */
   percentLevel?: boolean;
+  /** A column total that lines may run over (combo): a difference draws its legs down to the column, not to the line. */
+  underLines?: boolean;
   /** The value as the anchored mark's own value label prints it (unit, scale, precision); an `abs` without a format prints it. */
   markValueText?: string;
   /**
@@ -239,7 +241,7 @@ export interface AnnotatePassInput {
    */
   cagrLabelOnArm?: boolean;
   /**
-   * Column and waterfall: a diff or delta between two totals that are not neighbours draws as the
+   * Column, combo and waterfall: a diff or delta between two totals that are not neighbours draws as the
    * growth bracket over the marks between, with the difference on its run.
    */
   spanBracket?: (annotation: Annotation) => boolean;
@@ -733,7 +735,13 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
       if (warning.code === 'bad-anchor') warning.message += `: ${[...new Set(anchorErrors)].join('; ')}`;
     }
   };
-  for (const n of order) place(input.annotations[n]!, n);
+  // A chart that seats its values together with its value lines: a difference over the columns waits for them, so its legs end over the values.
+  const overValues = (n: number) => input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true;
+  for (const n of order) if (!overValues(n)) place(input.annotations[n]!, n);
+  // The other labels keep off the two columns that such a difference runs down to.
+  const legs = order.filter(overValues).flatMap((n) => spanEnds(input, input.annotations[n]!));
+  const seated = order.some(overValues) ? solveRequests(input, run, labelRequests.splice(0), input.labelRequests, legs) : undefined;
+  if (seated) for (const n of order) if (overValues(n)) place(input.annotations[n]!, n);
   if (order.some((n, i) => n !== i)) {
     // The records and the findings keep the list order.
     const listed = new Map(input.annotations.map((ann, n) => [defaultAnnotationId(ann, n), n]));
@@ -741,7 +749,11 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     placed.sort((p, q) => at(p.id) - at(q.id));
     warnings.sort((p, q) => at(p.owner?.annotationId) - at(q.owner?.annotationId));
   }
-  return finishAnnotatePass(input, run, nodes, placed, labelRequests, warnings);
+  const last = solveRequests(input, run, labelRequests, seated ? undefined : input.labelRequests);
+  return finishAnnotatePass(input, run, nodes, placed, seated ? {
+    solved: { placed: [...seated.solved.placed, ...last.solved.placed], decisions: [...seated.solved.decisions, ...last.solved.decisions], warnings: [...seated.solved.warnings, ...last.solved.warnings] },
+    bandNeed: seated.bandNeed,
+  } : last, warnings);
 }
 
 /**
@@ -2376,8 +2388,42 @@ function planCalloutGlyph(
   };
 }
 
+/** The x of the two columns a difference compares. */
+function spanEnds(input: AnnotatePassInput, ann: Annotation): number[] {
+  const ends = ann.kind === 'diff' ? [ann.from, ann.to] : ann.kind === 'delta' ? [ann.at, ann.vs] : [];
+  return ends.flatMap((ref) => (typeof ref === 'number' ? [] : input.resolve(ref)?.x ?? []));
+}
+
+/** Solve the labels of the annotations placed so far, together with the chart's own labels where it hands them over. */
+function solveRequests(input: AnnotatePassInput, run: AnnotateRun, labelRequests: LabelRequest[], chart: readonly LabelRequest[] = [], legs: readonly number[] = []): ReturnType<typeof settleEraBands> {
+  // Authored annotations outrank optional labels: the density gate passes
+  // them, unless the author set a priority, which the gate honours.
+  const ranked = new Set(input.annotations.flatMap((annotation, index) => annotation.priority === undefined ? [] : [defaultAnnotationId(annotation, index)]));
+  for (const request of labelRequests) if (!ranked.has(request.owner.annotationId ?? '')) request.keepWhenDense ??= true;
+  // A bare number in the tick column of a value axis reads as a tick: such a seat comes last, unless
+  // the chart's values are solved here too, as the seat inside the plot would cost one of them.
+  // Beside its own arrow the number may reach in up to its middle.
+  const { tickColumns = [] } = input.occupied;
+  const readsAsTick = ({ rect, leaderFrom }: SlotCandidate) => tickColumns.some((column) =>
+    rectsOverlap(column, leaderFrom ? rect : { x: rect.x + rect.w / 2, y: rect.y, w: 0, h: rect.h }));
+  if (chart.length === 0) for (const request of labelRequests) {
+    if (request.role !== 'value' || !request.candidates.some(readsAsTick)) continue;
+    request.candidates = request.candidates.map((seat) => (readsAsTick(seat) ? { ...seat, penalty: seat.penalty + 100 } : seat))
+      .sort((p, q) => p.penalty - q.penalty);
+  }
+  // A pin keeps its seat.
+  if (legs.length > 0) for (const request of labelRequests) if (!input.solveCtx.pins[request.id]) {
+    request.candidates = request.candidates.filter(({ rect }) => !legs.some((x) => x > rect.x - LEG_ROOM && x < rect.x + rect.w + LEG_ROOM));
+  }
+  const requests = [...labelRequests, ...chart];
+  // Emit the font used to measure each annotation, including axis-sized band labels.
+  // Only a pass that receives the chart's target emits the measured font; most chart types pass none.
+  if (input.target) for (const request of requests) request.fontStep ??= request.font;
+  return settleEraBands(input, run, requests);
+}
+
 /**
- * Solve the pass's labels, then what depends on where they landed: the
+ * What depends on where the pass's labels landed: the
  * comparison links, the callout glyph chips, the orphaned indicator100 ticks
  * and the authored receipts.
  */
@@ -2386,18 +2432,9 @@ function finishAnnotatePass(
   run: AnnotateRun,
   nodes: SceneNode[],
   placed: PlacedAnnotation[],
-  labelRequests: LabelRequest[],
+  { solved, bandNeed }: ReturnType<typeof settleEraBands>,
   warnings: LintWarning[],
 ): AnnotatePassResult {
-  // Authored annotations outrank optional labels: the density gate passes
-  // them, unless the author set a priority, which the gate honours.
-  const ranked = new Set(input.annotations.flatMap((annotation, index) => annotation.priority === undefined ? [] : [defaultAnnotationId(annotation, index)]));
-  for (const request of labelRequests) if (!ranked.has(request.owner.annotationId ?? '')) request.keepWhenDense ??= true;
-  const requests = [...labelRequests, ...(input.labelRequests ?? [])];
-  // Emit the font used to measure each annotation, including axis-sized band labels.
-  // Only a pass that receives the chart's target emits the measured font; most chart types pass none.
-  if (input.target) for (const request of requests) request.fontStep ??= request.font;
-  const { solved, bandNeed } = settleEraBands(input, run, requests);
   suppressRepeatedPointValues(input, solved);
   if (input.comparisonLayout) pushAll(nodes, input.comparisonLayout.emit(solved.placed));
   input.gapBracket?.engine.finish(run.gapBrackets, solved.placed);

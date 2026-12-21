@@ -1,7 +1,7 @@
 import { bandedCategoryStyle, categoryHeightLimit, withCategoryTitle } from '../../label/categoryRow';
 import { chartString } from '../../strings/combo';
 import { planLineStyle } from '../../planLineStyle';
-import { BAND_PAD, namedLineText, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, bracketsOverColumns, namedLineText, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { defaultSetSpec, formatterFromExample, formatWithSpec, percentChangeSpec, RULE_SET, sameUnit, statisticFormatter } from '../../formatSpec';
 import { resolveSubtitle } from '../../normalize/shared';
 /**
@@ -759,7 +759,7 @@ export function comboPlotArea(
   });
   pushAll(warnings, axisTitles.warnings);
   // A growth bracket seats its label on its run: 16 px over the plot, not 30 (column's CAGR_ON_ARM_ROOM).
-  const hasCagr = (domain.options.annotations ?? []).some((a) => a.kind === 'cagr');
+  const hasCagr = (domain.options.annotations ?? []).some((a) => a.kind === 'cagr' || columns.length > 0 && bracketsOverColumns(a, { cats, dataSeries: columns }));
   // A row for the "FC" that names where per-cell forecasts start, as line has.
   const forecast = comboForecastBoundaries(domain);
   const forecastRow = forecast.length > 0 ? measure(options.strings!.forecastHeader!, secondaryFont(theme)).height + 8 : 0;

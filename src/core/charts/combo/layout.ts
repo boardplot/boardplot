@@ -45,7 +45,7 @@ import { NO_STACK_MEAN, noTotal } from '../../stackAdds';
 import { emitForecastDividers, placeForecastHeaders } from '../line/forecast';
 import { haloOverRules, raiseOverRules } from '../band/labels';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
-import { BAND_PAD, hiddenValueLineReserve, keepsLabels, lostBracketRoom, TOLERANCE_NEED, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
+import { BAND_PAD, bracketsOverColumns, HEAD_ROOM, hiddenValueLineReserve, keepsLabels, LEG_ROOM, lostBracketRoom, TOLERANCE_NEED, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { emptyAnnotatePass, emitEventLane, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -187,7 +187,7 @@ function annotateCombo(
     // category level: column stack total
     if (columns.length === 0) return null;
     const topPlotted = domain.posTop[ci]! > 0 ? domain.posTop[ci]! : domain.negBot[ci]!;
-    return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, percentLevel: percentLevels(columns), ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
+    return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, percentLevel: percentLevels(columns), underLines: true, ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
   };
   // extend the rect liftArm sees upward into the reserved headroom
   const lift = area.topPad - area.axisTitles.height - 8;
@@ -200,6 +200,8 @@ function annotateCombo(
     target: domain.options.target,
     // The growth bracket seats its label on its run.
     cagrLabelOnArm: true,
+    // A difference over columns in between runs over them, as on column.
+    spanBracket: (annotation) => bracketsOverColumns(annotation, { cats, dataSeries: columns }),
     // Events belong to the event lane.
     annotations: withoutEvents(domain.options.annotations ?? []),
     resolve: resolveAnchor,
@@ -645,6 +647,18 @@ function layoutComboFramePass(
   emitForecastDividers(env.theme, area.forecast, centre, divided, geometry.nodes, 'band');
   if (anomalyMarks) seatFlaggedValues(requests, domain.anomaly!.seriesId, anomalyMarks, geometry.segments.map((segment) => segment.rect));
   const solveCtx = trialContext ?? comboLabelContext(options, env, domain, area, geometry);
+  // The arrow of a difference ends over the total of its column: a line value keeps out of that place.
+  const heads = (domain.options.annotations ?? []).flatMap((ann) => {
+    const end = (ann.kind === 'diff' || ann.kind === 'delta') && bracketsOverColumns(ann, { cats: domain.cats, dataSeries: domain.columns }) ? ann.kind === 'diff' ? ann.to : ann.at : undefined;
+    return typeof end === 'string' ? end : end !== undefined && 'categoryId' in end ? end.categoryId : [];
+  });
+  if (heads.length > 0) for (const request of requests) {
+    if (request.kind !== 'point' || solveCtx.pins[request.id] || !heads.includes(request.owner.categoryId!)) continue;
+    const ci = domain.cats.findIndex(({ id }) => id === request.owner.categoryId);
+    const room = area.gtH + HEAD_ROOM;
+    const head = { x: area.band.center(ci) - LEG_ROOM, y: area.y(domain.posTop[ci]!) - room, w: LEG_ROOM * 2, h: room };
+    request.candidates = request.candidates.filter(({ rect }) => !rectsOverlap(rect, head));
+  }
   // Reference lines and endpoints take their seats before column values.
   const joint = (domain.options.annotations ?? []).some(annotation => annotation.kind === 'valueLine');
   const annotatedFirst = joint ? annotateCombo(env, domain, area, geometry, occupied, solveCtx, requests) : undefined;
