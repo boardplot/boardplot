@@ -34,7 +34,7 @@ import { aspectDocLints, type HeightVerifier } from '../core/lint/aspect';
 import { spaceDocLints } from '../core/lint/space';
 import { typeDocLints } from '../core/lint/type';
 import { lineIntegrityDocLints } from '../core/lint/lineIntegrity';
-import { shareUnitLints, unitInFormatLints, unitNotShownLints } from '../core/frame';
+import { axisTitleLints, shareUnitLints, unitInFormatLints, unitNotShownLints } from '../core/frame';
 import { drawsZeroNumber, unscaledFormatLint, type FormatLintContext, type FormatPatchCheck } from '../core/formatSpec';
 import { chartRecords } from '../core/reading';
 import type { InteractionRecord } from '../core/a11y/types';
@@ -512,6 +512,7 @@ function normLints(type: string, options: Record<string, unknown>, geo: Geometry
     ...typeDocLints(type, options, geo as never),
     ...lineIntegrityDocLints(type, options, geo as never),
     ...unitNotShownLints(options, geo, data),
+    ...axisTitleLints(type, options, geo),
     ...shareUnitLints(options, geo),
     ...unitInFormatLints(options),
     // A grid's own format reads no panel's records.

@@ -485,6 +485,16 @@ describe('mechanical lints', () => {
       expect(drawn(type, { unit: '$m' }, { unit: '$m' }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
       expect(drawn(type, { unit: '$m' }, { unitShown: true }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
     });
+
+    it.each(['column', 'bar'])('a value-axis title on a hidden axis: %s', (type) => {
+      const titled = { axisTitles: { primary: 'Revenue, €m' } };
+      const hidden = drawn(type, {}, titled);
+      expect(hidden.svg, type).not.toContain('Revenue, €m');
+      expect(hidden.warnings.find((warning) => warning.code === 'option-ignored')?.fix?.[0]?.value, type).toEqual({ show: true });
+      const shown = drawn(type, {}, { ...titled, valueAxis: { show: true } });
+      expect(shown.svg, type).toContain('Revenue, €m');
+      expect(shown.warnings.map((warning) => warning.code), type).not.toContain('option-ignored');
+    });
   });
 
   it('a unit no text carries prints as the unit line, so unit-not-shown has nothing left to report', () => {

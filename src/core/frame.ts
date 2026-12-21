@@ -836,6 +836,34 @@ export function unitNotShownLints(
 }
 
 /**
+ * `option-ignored` for an authored value-axis title on a chart that draws no
+ * value axis: the title often carries the unit, and it was dropped without a word.
+ * A title whose text prints anyway, or that `labels` turns off, does not warn.
+ */
+export function axisTitleLints(
+  type: string,
+  options: Record<string, unknown> | undefined,
+  geo: { scene: readonly SceneNode[]; warnings: readonly LintWarning[] },
+): LintWarning[] {
+  const title = (options?.axisTitles as { primary?: unknown } | undefined)?.primary;
+  const labels = options?.labels as BaseOptions['labels'];
+  if (typeof title !== 'string' || !title.trim() || labels === false || labels?.axisTitle === false) return [];
+  if (geo.warnings.some((w) => w.severity === 'error' || (w.code === 'option-ignored' && w.field?.[1] === 'axisTitles'))) return [];
+  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+  if (geo.scene.some((node) => node.t === 'text' && flat(node.title ?? node.lines.join(' ')).includes(flat(plainText(title))))) return [];
+  // A bump line has no value axis to show, and a bullet draws one only on a shared scale.
+  const shows = (options!.valueAxis as { show?: boolean } | undefined)?.show !== true && type !== 'line' && type !== 'bullet';
+  return [{
+    code: 'option-ignored',
+    severity: 'warn',
+    message: `options.axisTitles.primary '${title}' is not drawn: the chart draws no value axis for it to stand on`,
+    suggest: `${shows ? 'set options.valueAxis.show to true to draw the axis with its title, or ' : ''}name the measure and its unit in the subtitle`,
+    field: ['options', 'axisTitles', 'primary'],
+    ...(shows ? { fix: [{ op: 'replace' as const, path: '/options/valueAxis/show', value: true }] } : {}),
+  }];
+}
+
+/**
  * `unit-in-format`: an options.unit beside an options.format that
  * already prints it. A line end label read "$2,456 USD" for unit 'USD' and
  * format '$1,234'. The format carries the unit when it prints the same unit
