@@ -255,6 +255,23 @@ describe('dimswitch compiler',()=>{
   const drawn=counted.scene.filter(n=>n.t==='text'&&counted.frame.footnoteNodeIds?.includes(n.id)).map(n=>n.t==='text'?n.lines.join(' '):'').join(' ');
   expect(one.text).toBe('W1 not shown at this width.');expect(one.short).toMatch(/^1 item/);expect(drawn).toContain(one.short);
  });
+ // A narrow static table left out its oldest periods with a note in the list, and no warning told the author or an agent.
+ it('warns with the names of the periods a narrow table leaves out and a width that shows them',()=>{
+  // Thirteen periods need a frame wide enough for larger text.
+  for(const [count,width] of [[4,300],[13,320]] as const){
+   const periods=Array.from({length:count},(_,i)=>({id:`p${i+1}`,label:`Period ${i+1}`}));
+   const data:DimSwitchData={dimension:{label:'Segment',total:{id:'total',label:'Total'},members:[],headline:['orders']},measures:[{id:'orders',label:'Orders',scale:'count',value:{field:'orders'}}],
+    periods:[{id:'range',label:'Range',kind:'range'},{id:'prior',label:'Prior',kind:'prior'},...periods],
+    facts:['range','prior',...periods.map(p=>p.id)].map(periodId=>({memberId:'total',periodId,sums:{orders:1200},ref:{orders:1080}}))};
+   const at=(width:number)=>{const geometry=requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data,options:{size:{width}}})));
+    const shown=new Set((geometry.derived as unknown as DimSwitchDerived).table.columns.map(c=>c.id));
+    return {hidden:periods.filter(p=>!shown.has(p.id)).map(p=>p.label),warning:geometry.warnings.find(w=>w.code==='dimswitch-periods-omitted')};};
+   const narrow=at(width);
+   expect(narrow.hidden.length).toBeGreaterThan(0);
+   expect(narrow.warning).toMatchObject({severity:'info',message:expect.stringContaining(`${narrow.hidden.length} of ${count}: ${narrow.hidden.join(', ')}.`)});
+   expect(at(Number(/(\d+) px/.exec(narrow.warning!.suggest!)![1]))).toEqual({hidden:[],warning:undefined});
+  }
+ });
  // A supported underscore locale must keep the omitted-period footer in German at a fixed card height.
  it('uses German list words for de_DE in a fixed-height card',()=>{
   const periods=Array.from({length:23},(_,i)=>({id:`w${i+1}`,label:`W${i+1}`}));
