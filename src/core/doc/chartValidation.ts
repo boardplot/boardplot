@@ -177,6 +177,23 @@ function parseChartInput(doc: BoardplotDoc, chart: DocChart, envelope: DocumentE
       return null;
     }
   }
+  // The reverse: data in the form of a mode whose option is not set needs that option, not the other form's errors.
+  if (!dataResult.success && !selectedMode && isRecord(chart.data)) {
+    const mode = Object.entries(def.dataSchemaByOption ?? {}).find(([, modeSchema]) => {
+      const required = schemaNodeAtPath(modeSchema, [])[0]?.required ?? [];
+      return required.length > 0 && required.every(key => Object.hasOwn(chart.data as object, key));
+    });
+    if (mode) {
+      const [option, modeSchema] = mode;
+      envelope.errors.push(completeChartDiagnostic(doc, chart, {
+        code: 'invalid-options',
+        message: `data with ${schemaNodeAtPath(modeSchema, [])[0]!.required!.join(', ')} needs options.${option}`,
+        suggest: `Set options.${option}: {}.`,
+        fix: [{ op: 'add' as const, path: `/options/${option}`, value: {} }],
+      }, ['options', option]));
+      return null;
+    }
+  }
   if (!dataResult.success && (!selectedSchema || optResult.success)) {
     for (const i of flattenIssues(dataResult.error.issues).flatMap(splitUnknownKeys)) {
       const source = i.code === 'unrecognized_keys' ? chartSchemaSource(doc, chart, 'data', i.path, chart.data) : undefined;
@@ -868,6 +885,7 @@ function unknownKeyText(
   if (all.includes(key)) {
     const rule = selected
       ? `This union branch takes ${Object.keys(selected.properties!).join(', ')}; '${key}' belongs to another branch.`
+      : branches.length < 2 ? `'${key}' does not belong with the other fields here; known keys: ${all.filter(name => name !== key).join(', ')}.`
       : `Choose either ${branches.map(branch => `{${Object.keys(branch.properties!).join(', ')}}`).join(' or ')}; do not combine branch fields.`;
     return { message: rule, suggest: (dataType && dataKeyAlternative(dataType, path)) ?? rule };
   }
