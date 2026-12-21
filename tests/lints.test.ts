@@ -451,7 +451,7 @@ describe('mechanical lints', () => {
     ).toBe(false);
   });
 
-  it('unlabeled-units counts a unit named by a size-key label or an axis title', () => {
+  it('unlabeled-units counts a unit named by a size-key label, an axis title or an axis format', () => {
     const points = [{ id: 'a', x: 3, y: 12, size: 4000 }, { id: 'b', x: 7, y: 8, size: 1500 }];
     const bubbles = (options: Record<string, unknown>) =>
       hasCode('unlabeled-units', { charts: [chart({ type: 'scatter', data: { points }, options: { title: 'Alpha leads on size', ...options } })] });
@@ -459,6 +459,7 @@ describe('mechanical lints', () => {
     expect(bubbles({ sizeLegend: { label: 'Revenue' } })).toBe(true);
     expect(bubbles({ sizeLegend: { label: 'Revenue, €m' } })).toBe(false);
     expect(bubbles({ axisTitles: { y: 'Margin, %' } })).toBe(false);
+    expect(bubbles({ axisFormat: { x: '0.0%' } })).toBe(false);
     const data = { categories: [{ id: 'fy26' }], series: [{ id: 'sales', values: [1000] }] };
     expect(hasCode('unlabeled-units', { charts: [chart({ data, options: { title: 'Sales expand', axisTitles: { primary: 'Sales, units' } } })] })).toBe(false);
   });
