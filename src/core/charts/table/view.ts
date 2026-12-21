@@ -430,13 +430,15 @@ export function sortRows(table: ResolvedTable, sort?: TableSort | null, locale?:
  * The lines one row prints inside its own cells, in authored order: the ones
  * whose `inlineGroup` the host has not switched off. An absent group is
  * visible, so a table with no Changes control draws every authored line.
- * Section rows and totals carry none (the ladder gives them no room).
+ * Section rows and totals carry none (the ladder gives them no room), and a
+ * member row in `expanded` prints only its name.
  */
 export function visibleInlineRows(
   row: ResolvedRow,
   visibility?: Readonly<Record<Id, boolean>>,
+  expanded?: ReadonlySet<Id>,
 ): ResolvedRow[] {
-  if (row.role !== 'data' || row.inlineRows === undefined) return [];
+  if (row.role !== 'data' || row.inlineRows === undefined || (expanded !== undefined && labelOnlyRow(row, expanded))) return [];
   return row.inlineRows.filter((line) => visibility?.[line.inlineGroup ?? line.id] !== false);
 }
 
@@ -546,7 +548,7 @@ export function cellPrinted(
   // Each shown line, and the columns where a note of its parent takes its slot.
   const lines = new Map<Id, Set<Id>>();
   for (const row of table.rows) if (rows.has(row.id)) {
-    const shown = visibleInlineRows(row, options.inlineVisibility);
+    const shown = visibleInlineRows(row, options.inlineVisibility, expanded);
     for (const line of shown) lines.set(line.id, new Set());
     for (const column of noteLines) if (row.cells[column.id]?.note !== undefined) lines.get(shown[noteLineIndex(shown, column.id)]?.id ?? '')?.add(column.id);
   }

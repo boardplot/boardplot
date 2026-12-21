@@ -665,7 +665,7 @@ function prepareTableCandidate(
   } {
     const cached = inlineBlocks.get(row);
     if (cached !== undefined) return cached;
-    const lines = visibleInlineRows(row, options.inlineVisibility);
+    const lines = visibleInlineRows(row, options.inlineVisibility, expandedIds);
     const box = ladder.inlineBox(Math.max(ladder.inlineSize(), lines.length ? changeLineFont(theme, ladder, row.step).size : 0));
     const note = labelNoteOf(row);
     const base = note === undefined ? 0 : 1;
@@ -695,7 +695,7 @@ function prepareTableCandidate(
   const inlineFont = (level: number, signed: boolean): FontSpec => ladderInlineFont(theme, ladder, level, signed);
   /** The room a row's unit affix takes on its label's line. */
   function affixRoom(row: ResolvedRow, font: FontSpec): number {
-    if (row.unitAffix === undefined) return 0;
+    if (row.unitAffix === undefined || labelOnlyRow(row, expandedIds)) return 0;
     return theme.table?.qualifier === undefined ? measure(` ${row.unitAffix}`, inlineFont(row.step, false)).width
       : measure(row.unitAffix, qualifierFont(font, theme)).width + (theme.table.qualifier.gap ?? 4);
   }
@@ -904,7 +904,7 @@ function prepareTableCandidate(
       // last resort and keeps the full name as its title.
       // Lines under the label without a label of their own leave their slots free: the label's
       // extra lines sit in them and the row grows only for the rest.
-      const slack = rowLabel && !visibleInlineRows(row, options.inlineVisibility).some((line) => line.label !== '') ? inlineBlock(row).extra : 0;
+      const slack = rowLabel && !inlineBlock(row).lines.some((line) => line.label !== '') ? inlineBlock(row).extra : 0;
       const limit = options.rowLabelLines ?? 2;
       // A row label takes `rowLabelLines` and breaks after _ - / . too, so a long campaign name wraps.
       const wrap = rowLabel

@@ -302,7 +302,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
         unit = Math.max(unit, indent + measure(row.unitAffix, unitFont).width);
       }
       // Only the lines the cell prints: a hidden line (the effect line by default) shows in the hover, not here.
-      for (const line of visibleInlineRows(row, options.inlineVisibility)) {
+      for (const line of visibleInlineRows(row, options.inlineVisibility, open)) {
         if (line.label) text = Math.max(text, indent + inlineLabelIndent(theme) + measure(line.label, changeLineFont(theme, ladder, row.step, true)).width);
       }
     }
