@@ -3,7 +3,7 @@ import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
 import { alignCategoryPanels, alignValuePanels, type PanelAnchoring } from './panelAlignment';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
-import { CATEGORY_INSET, panelAnchoring, type CategoryInset } from './categoryInset';
+import { CATEGORY_INSET, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
 /**
  * Grid — facets AND variance tiers, one primitive.
@@ -14,7 +14,7 @@ import { chartString } from '../strings/layoutGrid';
  * stays paint-ready; renderers still add nothing.
  */
 
-import { LEFT_OUT_OF_NOTE, panelNoteTexts, type FrameInput } from '../frame';
+import { HEAD_ROOM, LEFT_OUT_OF_NOTE, panelNoteTexts, MIN_PLOT_H, slotDemandHeight, type FrameInput } from '../frame';
 import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from './gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierChromeFloor, varianceTierWeights } from './varianceTiers';
 import { boundsOf, sameRect, type Rect } from '../geometry';
@@ -22,6 +22,7 @@ import { createOccupiedIndex } from '../label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest } from '../label/solver';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
 import { mergeLocale } from '../normalize/optionShapes';
+import { plotForFloor } from '../sizing';
 import { captionSizedPanelLayouts, getChart } from '../registry';
 import { panelNoteData } from '../panelNoteData';
 import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, recordedPanelOptions, smallestKpiValueSize } from './childLayout';
@@ -196,7 +197,7 @@ type GridChild = {
   sameGridKey?: boolean;
   tierCaption?: string;
   tierDetail?: string;
-  /** The category inset the alignment settled; both relayouts below read the same holder. */
+  /** The category inset and head room the alignment settled; both relayouts below read the same holder. */
   anchored?: PanelAnchoring;
 };
 
@@ -314,7 +315,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     panelIndex: number,
     slot: Rect,
     marginLR?: { left?: number; right?: number; bottom?: number },
-    inset?: CategoryInset,
+    anchored?: PanelAnchoring,
     keyTrial?: 'check' | GridChild,
   ): GridChild => {
     const def = getChart(panel.type);
@@ -332,6 +333,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     const labels =
       compactTiers && panelIndex !== categoryOwner ? withoutCategoryLabels(panelOpts.labels) : panelOpts.labels;
     const suppressTitle = compactTiers && panelOpts.title !== false && (authoredTitle !== undefined || def.type === 'variance');
+    const inset = anchored?.categoryInset;
     const opts = {
       ...def.defaults,
       ...panelOpts,
@@ -342,6 +344,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       ...(varianceTiers && def.type === 'variance' ? { [VARIANCE_TIER]: data.panels.length } : {}),
       // The categories move inside the plot, so stacked panels keep one plot rectangle.
       ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
+      ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
       ...(compactTiers
         ? { ...(suppressTitle ? { title: '' } : {}), ...(labels !== undefined ? { labels } : {}) }
         : {}),
@@ -455,16 +458,24 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       margin: (child.recordOptions as { margin?: { left?: number; right?: number; bottom?: number } }).margin ?? {},
       anchored,
       relayout: (margin: { left?: number; right?: number; bottom?: number }) => {
-        Object.assign(child, layoutPanel(data.panels[i]!, i, slots[i]!, margin, anchored.categoryInset));
+        Object.assign(child, layoutPanel(data.panels[i]!, i, slots[i]!, margin, anchored));
         return child.geo;
       },
     };
   });
+  let lostPlot = 0;
   const alignSharedValues = (children: GridChild[]) => {
     const panels = alignedPanels(children);
     const resolved = (options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS];
     if (resolved) {
-      for (const ids of Object.values(resolved)) alignValuePanels(panels.filter((_, i) => ids.includes(data.panels[i]!.id)), theme);
+      for (const ids of Object.values(resolved)) {
+        const lost = alignValuePanels(panels.filter((_, i) => ids.includes(data.panels[i]!.id)), theme);
+        // Panels side by side gave up plot for a neighbour's heading: an automatic height settles again with that room.
+        if (lost > 0 && share !== 'category') {
+          slotDemandHeight.add(frameResult.frame);
+          lostPlot = Math.max(lostPlot, lost);
+        }
+      }
       return children;
     }
     const groups = new Set(data.panels.map(panel => (panel.options as { scaleGroup?: { y?: string } })?.scaleGroup?.y));
@@ -475,6 +486,24 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   };
   // A custom measurer can return a new width on a second call.
   const reusePanels = isCachedTextMeasurer(measure);
+  // Facet rows on one scale: a row with a taller heading or name band takes that height from the canvas, not from
+  // its plots, so every row keeps one plot height and no row ends in a blank band.
+  const fitRows = (children: GridChild[]): GridChild[] => {
+    const ids = Object.values((options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS] ?? {});
+    if (rows < 2 || ids.length !== 1 || ids[0]!.length !== n) return children;
+    const chrome = Array.from({ length: rows }, (_, row) => {
+      const plots = children.slice(row * columns, (row + 1) * columns).map((child) => ({ plot: plotForFloor(child.geo), h: child.geo.size.height }));
+      return maxOf(plots.map(({ plot }) => plot.y)) + maxOf(plots.map(({ plot, h }) => h - plot.y - plot.h));
+    });
+    const plot = (area.h - rowGap * (rows - 1) - chrome.reduce((sum, height) => sum + height, 0)) / rows;
+    if (maxOf(chrome) - minOf(chrome) <= 0.5 || plot < MIN_PLOT_H) return children;
+    let y = area.y;
+    chrome.forEach((height, row) => {
+      for (const slot of slots.slice(row * columns, (row + 1) * columns)) Object.assign(slot, { y, h: plot + height });
+      y += plot + height + rowGap;
+    });
+    return data.panels.map((panel, i) => layoutPanel(panel, i, slots[i]!));
+  };
   const drawChildren = (): GridChild[] => {
     if (share === 'category' && n > 1) {
       let pass1 = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!, baseMargins[i], undefined, 'check'));
@@ -514,7 +543,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       children = children.map((child, i) => reusePanels && child.def.type !== 'line'
         ? child : layoutPanel(data.panels[i]!, i, slots[i]!));
     }
-    return alignSharedValues(children);
+    return alignSharedValues(fitRows(children));
   };
 
   const balance = (children: GridChild[]): GridChild[] => {
@@ -795,8 +824,8 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   } else tierAir = 0;
   const required = requirements();
   // The heading air is asked for, not required: an open height makes room for it, a short canvas does without.
-  const sizing = required.naturalHeight < required.minHeight + airTotal()
-    ? { ...required, naturalHeight: required.minHeight + airTotal() } : required;
+  const natural = Math.max(required.naturalHeight + Math.ceil(lostPlot * rows), required.minHeight + airTotal());
+  const sizing = natural === required.naturalHeight ? required : { ...required, naturalHeight: natural };
   const { tierLabels, localContent } = tierContents;
   const panelY = slots.map((slot) => slot.y);
   if (packedTiers) {

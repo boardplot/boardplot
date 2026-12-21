@@ -49,7 +49,7 @@ import { panelNoteData } from '../../panelNoteData';
 import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, panelInput, recordedPanelOptions, smallestKpiValueSize, takeRefusedPanel } from '../../grid/childLayout';
 import { rebaseRefusal, rebaseWarning, sameField, type Rebase } from '../../normalize/innerRefusal';
 import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../../typeFloors';
-import { LEFT_OUT_OF_NOTE, panelNoteTexts, stringsIn } from '../../frame';
+import { HEAD_ROOM, LEFT_OUT_OF_NOTE, panelNoteTexts, stringsIn } from '../../frame';
 import { allQuiet, AUTO_PANEL_HEIGHT, chartNotes, copyNote, footerParts, type ChartNote } from '../../notes';
 import { copyFrame, footerPlans, LIVE_NOTE_SHOW, PANEL_NOTES, staticFrame } from '../../footer';
 import { autoPlotPx, CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, CARD_MIN_WIDTH, chartSizing, DIGIT_SEAT, heightOmitted, type DigitSeated, LAYOUT_CALL, NARROW_FORM, NARROW_SHARE_WIDTH, stackedColumnPlotPx } from '../../sizing';
@@ -940,9 +940,14 @@ function layoutLegacyGrid(
       const { title: _title, ...options } = authoredPanel.options!;
       panel = { ...authoredPanel, title: childTitle, options };
     }
-    const captionHeight = compactTiers ? 0 : measureCaptionBand(panel, theme, measure, slotWidth);
     const panelOptions = panel.options ?? {};
-    const margin = isRecord(panelOptions.margin) ? panelOptions.margin : {};
+    // Facets: the grid's canvas margin and gutter are the panel's side margins; a
+    // facet adds none of its own, so its plot spans the panel.
+    // A compact panel on a narrow card spends no width on side margins either.
+    const margin: Record<string, unknown> = { ...(facets ? { left: 0, right: 0, bottom: 0 } : compactPanelMode(panel, canvasWidth, options).mode ? { left: 0, right: 0 } : {}),
+      ...(isRecord(panelOptions.margin) ? panelOptions.margin : {}) };
+    // Measured at the margins the panel is drawn with, so a heading that fits one line reserves one.
+    const captionHeight = compactTiers ? 0 : measureCaptionBand({ ...panel, options: { ...panelOptions, margin } }, theme, measure, slotWidth);
     const { title: panelTitle, ...panelWithoutTitle } = panel;
     const axis = isRecord(panelOptions.valueAxis) ? panelOptions.valueAxis : {};
     const firstRow = index < columns;
@@ -960,17 +965,16 @@ function layoutLegacyGrid(
         ...(compactTiers && panelOptions.title === undefined && panelTitle ? { title: panelTitle } : {}),
         ...(options.palette !== undefined && panelOptions.palette === undefined ? { palette: options.palette } : {}),
         ...compactPanelMode(panel, canvasWidth, options),
-        // Facets: the grid's canvas margin and gutter are the panel's side margins; a
-        // facet adds none of its own, so its plot spans the panel.
-        // A compact panel on a narrow card spends no width on side margins either.
-        margin: { ...(facets ? { left: 0, right: 0, bottom: 0 } : compactPanelMode(panel, canvasWidth, options).mode ? { left: 0, right: 0 } : {}), ...margin, top: numeric(margin.top, firstRow && rowCaptionHeight > 0 ? ROW_CAPTION_TOP : headTop) + captionHeight + (firstRow ? rowCaptionHeight : 0) - pull },
+        margin: { ...margin, top: numeric(margin.top, firstRow && rowCaptionHeight > 0 ? ROW_CAPTION_TOP : headTop) + captionHeight + (firstRow ? rowCaptionHeight : 0) - pull },
       },
     };
   });
 
   // The resolver's membership, not the authored scaleGroup: a clamped or log panel left its group.
+  // Stacked tiers keep their weights under the default share.
   const members = Object.fromEntries(Object.entries(groupResult.members)
-    .filter(([group]) => group !== DEFAULT_Y_GROUP && groupResult.domains[group]));
+    .filter(([group]) => (group !== DEFAULT_Y_GROUP || (options.sharedAxis ?? 'category') !== 'category') && groupResult.domains[group])
+    .map(([group, ids]) => [group, ids.filter(id => panelValueAxis(preparedPanels.find(panel => panel.id === id)!) === 'y')]));
   const composeOptions = { ...options, [SCALE_GROUP_MEMBERS]: members, ...(headedGaps ? { [FACET_GAPS]: headedGaps } : {}) };
   let geometry = composeGrid(
     { panels: preparedPanels } as never,
@@ -1659,17 +1663,31 @@ function layoutAuthoredGrid(
   }
   if (baselineScope) children = alignBaselines(children, baselineScope, sharedAnchors, warnings);
   // The resolver's membership, not the authored scaleGroup: a clamped or log panel left its group.
-  const keepBaselines = baselineScope ? {
-    top: (child: AuthoredChild) => child.margin.top ?? numeric(isRecord(child.panel.options?.margin) ? child.panel.options.margin.top : undefined, 20),
-    above: (child: AuthoredChild) => {
-      const baseline = baselineY(child.geometry);
-      const { y, h } = child.geometry.plot;
-      return baseline === null || !(h > 0) ? 1 : Math.min(1, Math.max(0, (baseline - y) / h));
-    },
+  const aboveBaseline = baselineScope ? (child: AuthoredChild) => {
+    const baseline = baselineY(child.geometry);
+    const { y, h } = child.geometry.plot;
+    return baseline === null || !(h > 0) ? 1 : Math.min(1, Math.max(0, (baseline - y) / h));
   } : undefined;
+  // The canvas height that gives back the plot equally tall slots gave up for their tallest heading and name band.
+  let lostHeight = 0;
+  const alignValues = (members: AuthoredChild[]) => {
+    const lost = alignValuePanels(members, theme, aboveBaseline);
+    const slots = members.map(child => child.slot.h);
+    if (lost > 0 && options.sharedAxis !== 'category' && maxOf(slots) - minOf(slots) <= 1) {
+      lostHeight = Math.max(lostHeight, lost * rowBands.reduce((sum, band) => sum + band.size, 0) / minOf(slots));
+    }
+  };
   for (const [group, ids] of Object.entries(scaledPanels.members)) {
-    if (group === DEFAULT_Y_GROUP || !scaledPanels.domains[group]) continue;
-    alignValuePanels(children.filter(child => ids.includes(child.panel.id)), theme, keepBaselines);
+    if (!scaledPanels.domains[group]) continue;
+    const members = children.filter(child => ids.includes(child.panel.id) && panelValueAxis(child.panel) === 'y');
+    if (group !== DEFAULT_Y_GROUP) {
+      alignValues(members);
+    } else if (options.sharedAxis !== 'category') {
+      // The default share keeps the row heights the grid gives: only equally tall slots draw equally tall plots.
+      for (const height of new Set(members.map(child => Math.round(child.slot.h)))) {
+        alignValues(members.filter(child => Math.round(child.slot.h) === height));
+      }
+    }
   }
   // Alignment can narrow a panel or change its available height. Fit the
   // common figure size only after every pass that changes those constraints.
@@ -1773,10 +1791,11 @@ function layoutAuthoredGrid(
 
   if (packedTiers) slotDemandHeight.add(frameResult.frame);
   const compactNotes = children.flatMap((child) => child.geometry.a11y.compactNotes ?? []);
+  const needed = gridSizing(size, area, children.map(child => ({ geometry: child.geometry, ...child.placement })), sizedRows, columnWeights, rowGaps, columnGaps, automaticRows, sizingRows, askedRows, typeStepsFirst);
   return {
     type: 'grid',
     size,
-    sizing: withReadoutPlotHeight(gridSizing(size, area, children.map(child => ({ geometry: child.geometry, ...child.placement })), sizedRows, columnWeights, rowGaps, columnGaps, automaticRows, sizingRows, askedRows, typeStepsFirst),
+    sizing: withReadoutPlotHeight(lostHeight > 0 ? { ...needed, naturalHeight: Math.ceil(needed.naturalHeight + lostHeight) } : needed,
       size, automaticRows ? children : []),
     plot: area,
     scene,
@@ -1888,6 +1907,7 @@ function layoutAuthoredChild(
       ...(panel.type === 'kpi' ? { [KPI_HOST_TEXT]: stringsIn([panel.title, panel.caption, parentOptions.title, parentOptions.subtitle, parentOptions.footnotes, parentOptions.source]) } : {}),
       ...(panel.type === 'variance' && isAuthoredVarianceStack(panels, parentOptions) ? { [VARIANCE_TIER]: panels.length } : {}),
       ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
+      ...(anchored.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
       ...panelAnnotations(panel),
       ...(parentOptions.palette !== undefined && panelOptions.palette === undefined
         ? { palette: parentOptions.palette }

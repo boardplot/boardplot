@@ -990,3 +990,23 @@ it('puts a panel heading at least twice as far from the tier above as from its o
   expect(below).toBeGreaterThan(0);
   expect(above).toBeGreaterThanOrEqual(2 * below);
 });
+
+// A panel under a wrapped heading or over wrapped names drew a shorter plot than its neighbours on the same scale,
+// so equal values had unequal columns.
+it.each([
+  ['facets', { columns: 3, unit: '$m' }],
+  ['facets in two rows', { columns: 2, unit: '$m' }],
+  ['placed panels', { columns: 3, unit: '$m', gutters: { columns: 20 } }],
+  ['panels on anchored baselines', { columns: 3, unit: '$m', anchors: { baselines: 'row' } }],
+])('draws equal values equally tall on a shared scale under unequal headings: %s', (_name, options) => {
+  const panel = (id: string, title: string, last: string) => ({ id, type: 'column', title, data: {
+    categories: [{ id: 'a', label: '2024' }, { id: 'b', label: last }], series: [{ id: 's', label: 'Sales', values: [30, 46] }] } });
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    panel('p0', 'Nordics', '2025'), panel('p1', 'Central and Eastern Europe with the Baltic states', '2025'), panel('p2', 'Iberia', 'Fiscal year ending in June 2025'),
+  ] }, options: { ...options, size: { width: 480 } } } as never)) as Geometry<{ panels: { plot: { h: number }; chart: { geometry: Geometry<{ bars: { rect: { h: number } }[] }> } }[] }>;
+  const heights = geometry.marks.panels.map(({ chart }) => chart.geometry.marks.bars.map((bar) => bar.rect.h));
+  expect(heights[0]![1]).toBeGreaterThan(20);
+  for (const own of heights) own.forEach((height, index) => expect(height).toBeCloseTo(heights[0]![index]!, 1));
+  const headings = geometry.scene.flatMap((node) => node.t === 'text' && node.part === 'panelTitle' ? [node.y + (node.ty ?? 0)] : []);
+  if (options.columns === 3) expect(Math.max(...headings) - Math.min(...headings)).toBeLessThan(0.01);
+});

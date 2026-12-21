@@ -1,5 +1,5 @@
 import { MIN_PLOT_H } from '../frame';
-import { PLOT_FLOOR_RECT } from '../sizing';
+import { plotForFloor } from '../sizing';
 import { canvasMargin, resolveTheme } from '../theme';
 import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
@@ -8,11 +8,13 @@ import type { CategoryInset } from './categoryInset';
 
 /**
  * Values the grid settles for a panel and its relayout reads: the category inset (only for a type that
- * reads it) and the left edge of its panel label. A panel without this holder moves its plot instead.
+ * reads it), the left edge of its panel label and the room between its heading and its plot (HEAD_ROOM).
+ * A panel without a category inset moves its plot instead.
  */
 export interface PanelAnchoring {
   categoryInset?: CategoryInset;
   captionLeft?: number;
+  headRoom?: number;
 }
 
 interface GridPanelLayout {
@@ -253,12 +255,6 @@ function movePlotsToCentres(children: GridPanelLayout[], theme: ReturnType<typeo
   })));
 }
 
-/** Under a baseline anchor: each panel's top margin, and the share of its plot above its baseline. */
-export interface BaselineKeep<C extends GridPanelLayout> {
-  top: (child: C) => number;
-  above: (child: C) => number;
-}
-
 /** The height floors a panel reports: the grid sums them into its own floor. */
 type PanelFloors = { minHeight?: number; measuredMinHeight?: number; frameMinHeight?: number; plotMinHeight?: number };
 
@@ -284,33 +280,56 @@ function keepFloors(geometry: Geometry, floors: PanelFloors): void {
 }
 
 /**
- * Map one shared domain through equally tall data rectangles, keeping each panel's frame. Under a baseline
- * anchor a plot shrinks around its baseline, so the anchored baselines stay where they are.
+ * Map one shared domain through equally tall data rectangles, keeping each panel's frame. Panels side by side
+ * start their plots at one height: a panel under a shorter heading takes the difference as room below its
+ * heading. `above` gives the share of a plot over its baseline under a baseline anchor: the plot then shrinks
+ * around its baseline, so the anchored baselines stay where they are. Returns the plot height the tallest
+ * member gave up, which an automatic grid height adds again.
  */
-export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme: ReturnType<typeof resolveTheme>, keep?: BaselineKeep<C>): void {
+export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme: ReturnType<typeof resolveTheme>, above?: (child: C) => number): number {
   const members = children.filter(child => child.relayout !== undefined);
-  if (members.length < 2) return;
+  if (members.length < 2) return 0;
   const before = new Map<C, PanelFloors>();
-  const heightOf = (child: GridPanelLayout) =>
-    ((child.geometry as Geometry & { [PLOT_FLOOR_RECT]?: Rect })[PLOT_FLOOR_RECT] ?? child.geometry.plot).h;
+  const rectOf = (child: GridPanelLayout) => plotForFloor(child.geometry);
+  const heightOf = (child: GridPanelLayout) => rectOf(child).h;
+  const tallest = maxOf(members.map(heightOf));
+  const addHeadRoom = (child: C, room: number) => {
+    child.anchored ??= {};
+    child.anchored.headRoom = (child.anchored.headRoom ?? 0) + room;
+  };
+  const relayout = (child: C) => {
+    if (!before.has(child)) before.set(child, floorsOf(child.geometry));
+    child.geometry = child.relayout!(child.margin);
+  };
+  if (!above) {
+    const tops = new Map<number, number>();
+    for (const child of members) tops.set(child.slot.y, Math.max(tops.get(child.slot.y) ?? 0, rectOf(child).y));
+    for (const child of members) {
+      const room = tops.get(child.slot.y)! - rectOf(child).y;
+      if (room <= 0.01) continue;
+      addHeadRoom(child, room);
+      relayout(child);
+    }
+  }
   for (let pass = 0; pass < 3; pass++) {
     const height = minOf(members.map(heightOf));
     const off = members.filter(child => heightOf(child) - height > 0.01);
     if (off.length === 0) break;
     for (const child of off) {
       const cut = heightOf(child) - height;
-      const above = keep ? keep.above(child) : 0;
+      const top = above ? above(child) : 0;
+      if (top > 0) addHeadRoom(child, cut * top);
       const bottom = child.margin.bottom ?? canvasMargin(theme, child.slot.w).bottom;
-      child.margin = { ...child.margin, bottom: bottom + cut * (1 - above), ...(keep ? { top: keep.top(child) + cut * above } : {}) };
+      child.margin = { ...child.margin, bottom: bottom + cut * (1 - top) };
       // The column frame and its plot both clamp at ten pixels. With no room beyond
       // that floor, every remaining pass will take the same cut from this panel.
-      if (!keep && off.length === 1 && child.columnPlotFloor && MIN_PLOT_H - height > 0.01 && child.margin.top !== undefined
+      if (!above && off.length === 1 && child.columnPlotFloor && MIN_PLOT_H - height > 0.01 && child.margin.top !== undefined
         && child.slot.h - child.margin.bottom! - child.margin.top <= MIN_PLOT_H) {
         for (; pass < 2; pass++) child.margin.bottom! += MIN_PLOT_H - height;
       }
-      if (!before.has(child)) before.set(child, floorsOf(child.geometry));
-      child.geometry = child.relayout!(child.margin);
+      relayout(child);
     }
   }
   for (const [child, floors] of before) keepFloors(child.geometry, floors);
+  return before.size > 0 ? tallest - minOf(members.map(heightOf)) : 0;
 }
