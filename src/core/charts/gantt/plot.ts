@@ -346,7 +346,7 @@ export function ganttFrame(
   for (let i = 0; i < n; i++) rowY.push(stacked ? rowY[i]! + rowHs[i]! + (domain.rows[i]!.shared && !sharedLine ? 0 : nameLineH) : uneven ? rowY[i]! + rowHs[i]! : rowsTop + (i + 1) * rowH);
   const band: GanttBand = {
     headerRowH, headerH, markerLabelH, markerStrip, headerTop, rowsTop, bodyH, rowH, rowHs, rowsBottom: stacked || uneven ? rowY[n]! : rowsTop + rowH * n,
-    rowY, stacked, nameLineH, sharedLine, colHeaderH, stackedLineW: stackedLineW ?? 0, naturalRowsH: n * lanePitch + extra + named * nameLineH,
+    rowY, stacked, nameLineH, sharedLine, colHeaderH, stackedLineW: stackedLineW ?? 0, lanePitch, naturalRowsH: n * lanePitch + extra + named * nameLineH,
     ...(names ? { names } : {}),
   };
   return { frame, claims, band };

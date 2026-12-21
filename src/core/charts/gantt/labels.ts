@@ -106,18 +106,22 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
   const rowMilestoneItems = ctx.domain.rows.find((row) => row.id === it.rowId)!.items.filter((item) => item.kind === 'milestone');
   const rowMilestones = rowMilestoneItems.map((item) => ({ x: ctx.body.x(item.startDay + 0.5), halfWidth: milestoneHalf }));
   if (ctx.flagRows.has(it.rowId)) {
-    // A flag's leader runs on its own side of the row, so a name seats clear of the leaders on its side
-    // and of every diamond whose flag has no seat. A seat pushed off its bar by a leader is dropped.
-    const flagSeats = planRowFlags(ctx.domain, ctx.body, row).seats;
+    // A flag's leader runs on its own side of the row, so a name seats clear of the leaders and the lowest
+    // flags on its side and of every diamond whose flag has no seat. A seat pushed off its bar is dropped.
+    const flagSeats = planRowFlags(ctx.env, ctx.domain, ctx.body, row).seats;
     const timeline = { ...rect, x: ctx.body.bodyX, w: ctx.body.timelineRight - ctx.body.bodyX };
-    offCentre = offCentre.flatMap(candidate => {
+    // Where a diamond without a flag seat takes the last room on a side, the name may still stand over or under it, after every free seat.
+    offCentre = [false, true].flatMap(last => offCentre.flatMap(candidate => {
       const above = candidate.slot === 'aboveBar';
-      const free = spanFreeRuns(timeline, rowMilestoneItems.filter(item => (flagSeats.get(item.id)?.above ?? above) === above)
-        .map(item => ({ x: ctx.body.x(item.startDay + 0.5), halfWidth: milestoneHalf })));
-      return free.filter(run => run.end - run.start >= tsize.width).map(run => ({
-        ...candidate, rect: { ...candidate.rect, x: Math.max(run.start, Math.min(run.end - tsize.width, candidate.rect.x)) },
+      return spanFreeRuns(timeline, rowMilestoneItems.flatMap(item => {
+        const flag = flagSeats.get(item.id);
+        if (flag ? flag.above !== above : last) return [];
+        return [flag?.level === 0 ? { x: flag.x + flag.w / 2, halfWidth: flag.w / 2 + 2 } : { x: ctx.body.x(item.startDay + 0.5), halfWidth: milestoneHalf }];
+      })).filter(run => run.end - run.start >= tsize.width).map(run => ({
+        // The flag plan keeps the seat under the bar for the name.
+        ...candidate, penalty: (above ? 6 : 5) + (last ? 0.5 : 0), rect: { ...candidate.rect, x: Math.max(run.start, Math.min(run.end - tsize.width, candidate.rect.x)) },
       }));
-    }).filter(candidate => candidate.rect.x < rect.x + rect.w && candidate.rect.x + candidate.rect.w > rect.x);
+    })).filter(candidate => candidate.rect.x < rect.x + rect.w && candidate.rect.x + candidate.rect.w > rect.x);
   }
   // A clustered milestone is labelled in the shared lane on the right, its
   // leader running from the diamond along the row: no bar label sits on
@@ -127,7 +131,7 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
     .map((item) => ctx.body.x(item.startDay + 0.5) - milestoneHalf)));
   const clearOfLeader = (candidates: SlotCandidate[]): SlotCandidate[] => {
     // An off-centre seat lies above or below the run, so it stays.
-    const clear = candidates.filter((candidate) => candidate.rect.x + candidate.rect.w <= leaderFrom - 2 || offCentre.includes(candidate));
+    const clear = candidates.filter((candidate) => candidate.rect.x + candidate.rect.w <= leaderFrom - 2 || candidate.slot.endsWith('Bar'));
     return clear.length > 0 ? clear : candidates;
   };
   const straight = ctx.spanClearance && it.kind === 'chevron'
@@ -149,10 +153,11 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
   // The solver permits a name inside its own mark. A diamond or a chevron
   // tip is not a text surface, including the tip of that same mark.
   const blockers = ctx.spanClearance ? ganttSpanBlockers(row) : [];
-  const clearOfMarks = (candidate: SlotCandidate) => (!ctx.spanClearance || !ganttSpanBlockers(row, { id: it.id, rect: candidate.rect })
+  // A name with a seat over or under its bar never takes the place of the row's name or cells.
+  const clearOfMarks = (candidate: SlotCandidate) => (!offCentre.length || !ctx.flagRows.has(it.rowId) || candidate.rect.x >= ctx.body.bodyX) && (!ctx.spanClearance || !ganttSpanBlockers(row, { id: it.id, rect: candidate.rect })
     .some(blocker => rectsOverlap(candidate.rect, blocker, 2)))
     && (!ctx.spanClearance || rectContains(rect, candidate.rect) || !ctx.spanClearance.some(name =>
-      candidate.rect.y < name.y + name.h && candidate.rect.y + candidate.rect.h > name.y && rectsOverlap(candidate.rect, name, 12)));
+      candidate.rect.y < name.y + name.h && candidate.rect.y + candidate.rect.h > name.y && rectsOverlap(candidate.rect, name, ctx.flagRows.has(it.rowId) && candidate.slot.endsWith('Bar') ? 2 : 12)));
   // A backed name on a bar at the timeline start stays in the timeline: it does not cross
   // into the row names (a cut column is dropped, so the names sit next to the timeline).
   const backedX = Math.max(ctx.body.bodyX, inside.rect.x);
@@ -177,9 +182,13 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
     .map((rect, index): SlotCandidate => ({ ...backed, slot: `backedPast:${index + 1}`, rect, penalty: 4.5 + index * 0.1 }));
   const duration = it.endDay - it.startDay;
   // The repair pass seats a name that spills over its bar beside it, on either side, even where an event or today rule runs through that seat: the rule breaks around the text.
+  const overRules = (seat: SlotCandidate): SlotCandidate => (ctx.crossRules ? { ...seat, overRules: true } : seat);
+  // In a row grown for flags a name over or under its bar reads better than one across its bar's end.
+  const offBar = offCentre.map(overRules);
+  const late = ctx.flagRows.has(it.rowId) ? [offBar, past] : [past, offBar];
   const seats = clearOfLeader((fits
-    ? [inside, ...insideShape, ...slideCandidates, insideStart, insideEnd, right, left, ...past, ...offCentre]
-    : [...[right, left].map(seat => (ctx.crossRules ? { ...seat, overRules: true } : seat)), backed, ...past, ...offCentre]).filter(clearOfMarks));
+    ? [inside, ...insideShape, ...slideCandidates, insideStart, insideEnd, right, left, ...late.flat()]
+    : [...[right, left].map(overRules), backed, ...late.flat()]).filter(clearOfMarks));
   ctx.requests.push({
     id: `item:${it.rowId}:${it.id}`,
     kind: 'item', typeRole: 'label',
@@ -260,8 +269,10 @@ function milestoneLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
   // the row, 3 px clear, before the lane. The slide reaches one label width
   // plus the gaps, as on the dot chart.
   const reach = 2 * tsize.width + 8;
+  // Past a bar of its own row the name reads as that bar's: such a seat comes after the lane.
+  const bars = row.items.filter((item) => item.it.kind === 'bar' || item.it.kind === 'chevron').map((item) => item.rect);
   const past = (slot: string, from: Rect, lo: number, hi: number): SlotCandidate[] =>
-    seatsPastBlockers(from, 'x', lo, hi, ctx.obstacles, 3).map((rect) => ({ slot, rect, penalty: 3.5 }));
+    seatsPastBlockers(from, 'x', lo, hi, ctx.obstacles, 3).map((rect) => ({ slot, rect, penalty: runsAlongBar(place.rect, rect, bars) ? 4.5 : 3.5 }));
   // A shared milestone is labelled beside its diamond, inside its row and the timeline.
   const lo = body.bodyX;
   const hi = body.bodyX + body.bodyW;
@@ -308,7 +319,7 @@ function milestoneLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
   const laneCenterY = body.clusteredLabelY.get(it.id);
   const flags: SlotCandidate[] = [];
   if (number === undefined && ctx.flagRows.has(row.row.id)) {
-    const { seats, flagHalf, lineH } = planRowFlags(ctx.domain, body, row);
+    const { seats, flagHalf, lineH } = planRowFlags(ctx.env, ctx.domain, body, row);
     const seat = seats.get(it.id);
     const rect = seat && { x: seat.x, y: seat.above ? cy - flagHalf - 4 - tsize.height - seat.level * lineH : cy + flagHalf + 4 + seat.level * lineH, w: tsize.width, h: tsize.height };
     if (seat && rect && rectContains({ ...rowBox, w: body.timelineRight - lo }, rect)) flags.push({
@@ -323,7 +334,7 @@ function milestoneLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
       if (side !== undefined && leaders.some(([, other]) => other.above === side
         && other.cx >= candidate.rect.x - FLAG_GAP && other.cx <= candidate.rect.x + candidate.rect.w + FLAG_GAP)) standardCandidates.splice(i, 1);
     }
-    // A fixed-height row may have no flag space; a shifted seat still names its diamond with a leader.
+    // A seat away from the diamond names it with a leader; a seat beside it is too near for one.
     for (const candidate of standardCandidates) {
       candidate.leaderFrom = candidate.rect.y + candidate.rect.h < cy
         ? { x: cx, y: cy - rr }
@@ -358,49 +369,83 @@ function milestoneLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
 /** Clearance between flags on one level, and between a leader and another flag's text. */
 const FLAG_GAP = 4;
 
+/** Whether the way from a diamond to its label beside it runs along a bar for more than a label height. */
+export function runsAlongBar(mark: Rect, label: Rect, bars: readonly Rect[]): boolean {
+  const [from, to] = label.x > mark.x ? [mark.x + mark.w, label.x] : [label.x + label.w, mark.x];
+  return bars.some((bar) => Math.min(to, bar.x + bar.w) - Math.max(from, bar.x) > label.h);
+}
+
+interface FlagSeat { above: boolean; level: number; x: number; w: number; cx: number }
+
 /**
  * Stacked flags of a crowded row, right to left: each flag takes the first
  * level, above then below, where its text stays clear of the flags on that
- * level and its vertical leader passes no flag text on a lower level. Level 0,
- * next to the bar, stays free for the bar's name. A flag with no clear level
- * gets no seat. Pitch and label placement read the same plan.
+ * level and its vertical leader passes no flag text on a lower level. A bar
+ * name with no room between the diamonds takes level 0 under its bar first.
+ * A flag hangs to the right of its diamond, or to the left when an event or
+ * today rule runs through the right side, and else ends at that rule; the only
+ * flag of a row is centred.
+ * A flag with no clear level gets no seat; the plan that seats more flags
+ * wins. Pitch and label placement read the same plan.
  */
-export function planRowFlags(domain: GanttDomain, body: GanttBody, row: { items: ReadonlyArray<{ it: NormItem; cx: number; rect: { h: number } }> }): {
-  seats: Map<string, { above: boolean; level: number; x: number; cx: number }>; flagHalf: number; lineH: number; textH: number;
+export function planRowFlags(env: GanttEnv, domain: GanttDomain, body: GanttBody, row: { items: ReadonlyArray<{ it: NormItem; cx: number; rect: { h: number } }> }): {
+  seats: Map<string, FlagSeat>; flagHalf: number; lineH: number; textH: number;
 } {
-  const right = body.timelineRight;
-  const flags = row.items.filter((item) => domain.milestones.byId.has(item.it.id)).map((item) => {
-    const size = domain.milestones.byId.get(item.it.id)!.size;
-    return { id: item.it.id, cx: item.cx, w: size.width, h: size.height, x: Math.min(item.cx, right - size.width) };
+  const { bodyX: left, timelineRight: right } = body;
+  const milestones = row.items.filter((item) => domain.milestones.byId.has(item.it.id));
+  const flags = milestones.flatMap((item) => {
+    const { width: w, height: h } = domain.milestones.byId.get(item.it.id)!.size;
+    const besideRules = body.ruleClaims.flatMap((rule) => [rule.x - rule.halfWidth - 2 - w, rule.x + rule.halfWidth + 2]).filter((at) => at - FLAG_GAP <= item.cx && item.cx <= at + w + FLAG_GAP);
+    const x = [...(milestones.length === 1 ? [item.cx - w / 2] : []), item.cx, item.cx - w, ...besideRules].map((at) => Math.max(left, Math.min(at, right - w)))
+      .find((at) => body.ruleClaims.every((rule) => rule.x + rule.halfWidth + 2 <= at || rule.x - rule.halfWidth - 2 >= at + w));
+    return x === undefined ? [] : [{ id: item.it.id, cx: item.cx, w, h, x }];
   }).sort((a, b) => b.x - a.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const placed: { above: boolean; level: number; x0: number; x1: number; cx: number }[] = [];
-  const seats = new Map<string, { above: boolean; level: number; x: number; cx: number }>();
-  for (const flag of flags) {
+  let seats = new Map<string, FlagSeat>();
+  const seat = (flag: { id: string; cx: number; w: number; x: number }, sides: boolean[], levels: number, from = 0): void => {
     const x0 = flag.x, x1 = flag.x + flag.w;
-    const clear = (above: boolean, level: number) => placed.every((other) => other.above !== above
-      || (other.level === level ? x1 + FLAG_GAP <= other.x0 || other.x1 + FLAG_GAP <= x0
-        : other.level < level ? flag.cx < other.x0 - FLAG_GAP || flag.cx > other.x1 + FLAG_GAP
-          : other.cx < x0 - FLAG_GAP || other.cx > x1 + FLAG_GAP));
-    seat: for (let level = 1; level <= flags.length; level++) {
-      for (const above of [true, false]) {
-        if (!clear(above, level)) continue;
-        placed.push({ above, level, x0, x1, cx: flag.cx });
-        seats.set(flag.id, { above, level, x: x0, cx: flag.cx });
-        break seat;
-      }
+    for (let level = from; level < levels; level++) for (const above of sides) {
+      if (![...seats.values()].every((other) => other.above !== above
+        || (other.level === level ? x1 + FLAG_GAP <= other.x || other.x + other.w + FLAG_GAP <= x0
+          : other.level < level ? flag.cx < other.x - FLAG_GAP || flag.cx > other.x + other.w + FLAG_GAP
+            : other.cx < x0 - FLAG_GAP || other.cx > x1 + FLAG_GAP))) continue;
+      seats.set(flag.id, { above, level, x: x0, w: flag.w, cx: flag.cx });
+      return;
     }
+  };
+  // A bar name that fits neither between the diamonds on its bar nor beside it.
+  const { ruleClaims } = body;
+  const blockers = [...ruleClaims.map((rule) => ({ x: rule.x, halfWidth: rule.halfWidth })), ...milestones.map((item) => ({ x: item.cx, halfWidth: 8 }))];
+  const bars = row.items.filter(({ it }) => it.kind === 'bar' || it.kind === 'chevron').map(({ it }) => ({ it, x: body.x(it.startDay), end: body.x(it.endDay) }));
+  const names = bars.flatMap(({ it, x, end }) => {
+    const w = env.measure(ganttItemLabel(it, env).text, env.fonts.label).width;
+    const others = bars.filter((bar) => bar.it !== it).map((bar) => ({ x: (bar.x + bar.end) / 2, halfWidth: (bar.end - bar.x) / 2 }));
+    const beside = (at: number) => at >= left && at + w <= right && spanFreeRuns({ x: at, y: 0, w, h: 0 }, [...blockers, ...others]).some((run) => run.start === at && run.end === at + w);
+    return w && spanFreeRuns({ x, y: 0, w: end - x, h: 0 }, blockers.slice(ruleClaims.length)).every((run) => run.end - run.start < w + 6) && !beside(end + 5) && !beside(x - 5 - w)
+      ? [{ id: it.id, cx: -Infinity, w, x: Math.max(left, Math.min(x + 3, right - w)) }] : [];
+  });
+  // A name under the bar can block a flag's leader. Then level 0 stays free, and the names slide between the leaders.
+  let best = seats;
+  let most = -1;
+  for (const from of [0, 1]) {
+    if (most === flags.length) break;
+    seats = new Map();
+    if (!from) for (const name of names) seat(name, [false, true], 1);
+    for (const flag of flags) seat(flag, [true, false], flags.length + 1, from);
+    const seated = flags.filter((flag) => seats.has(flag.id)).length;
+    // On a tie the seats next to a bar stay free for its name.
+    if (seated > most || (seated === most && bars.length)) [best, most] = [seats, seated];
   }
-  // A shade fills the whole row and grows with it: flags clear the bars and diamonds only.
-  const flagHalf = Math.max(0, maxOf(row.items.filter((item) => item.it.kind !== 'bracket' && item.it.kind !== 'shade').map((item) => item.rect.h / 2)));
+  // A shade fills the whole row and grows with it: flags clear the bars, the diamonds and a name beside them.
   const textH = Math.max(0, maxOf(flags.map((flag) => flag.h)));
-  return { seats, flagHalf, lineH: textH + 4, textH };
+  const flagHalf = Math.max(textH / 2, maxOf(row.items.filter((item) => item.it.kind !== 'bracket' && item.it.kind !== 'shade').map((item) => item.rect.h / 2)));
+  return { seats: best, flagHalf, lineH: textH + 4, textH };
 }
 
 /** The lane height that holds the given flag seats of a row, or 0 for none; 4 px keep the outer flags clear of the row's edge and its neighbours' labels. */
 export function flagRowPitch(plan: ReturnType<typeof planRowFlags>, ids: Iterable<string> = plan.seats.keys()): number {
-  let level = 0;
-  for (const id of ids) level = Math.max(level, plan.seats.get(id)?.level ?? 0);
-  return level ? 2 * (plan.flagHalf + 4 + plan.textH + level * plan.lineH + 4) : 0;
+  let level = -1;
+  for (const id of ids) level = Math.max(level, plan.seats.get(id)?.level ?? -1);
+  return level >= 0 ? 2 * (plan.flagHalf + 4 + plan.textH + level * plan.lineH + 4) : 0;
 }
 
 /** A bracket label, in its own row: under the arm, centred, then beside its end, then under its start. */

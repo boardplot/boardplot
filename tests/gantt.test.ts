@@ -244,6 +244,106 @@ it('gantt keeps the bar name clear of diamonds and the arrow tip', () => {
   }
 });
 
+// A milestone on a bar must not take the bar's name or stand at the bar's end like the end date of the bar.
+it('gantt names a bar and the milestone on it', () => {
+  const plan = { type: 'gantt', data: { rows: [
+    { id: 'collect', label: 'Collect', items: [
+      { id: 'collect-bar', kind: 'bar', start: '2026-01-12', end: '2026-02-13', label: 'Interviews and data' },
+      { id: 'collect-end', kind: 'milestone', start: '2026-02-13', label: 'Fact base' }] },
+    { id: 'visit', label: 'Visit', items: [
+      { id: 'visit-bar', kind: 'bar', start: '2026-03-02', end: '2026-09-25', label: 'Store visits' },
+      { id: 'visit-gate', kind: 'milestone', start: '2026-05-20', label: 'Interim readout' }] },
+    { id: 'decide', label: 'Decide', items: [
+      { id: 'decide-gate', kind: 'milestone', start: '2026-10-05', label: 'Pilot go' },
+      { id: 'decide-bar', kind: 'bar', start: '2026-10-05', end: '2026-12-18', label: 'Pilot' }] },
+  ] }, options: { title: 'Plan', today: '2026-04-20', size: { width: 720 } } };
+  const geometry = layoutResolvedRequest(resolveChartRequest(plan));
+  if (geometry.refused) throw new Error('gantt refused');
+  expect(geometry.warnings.filter(warning => warning.code === 'label-hidden')).toEqual([]);
+  for (const mark of (geometry.marks.rows as GanttMarks['rows']).flatMap(row => row.itemNodes).filter(mark => mark.kind === 'milestone')) {
+    const { rect } = geometry.labels.find(label => label.owner.segmentId === mark.id)!;
+    expect(rect.x < mark.rect.x + mark.rect.w + 8 && rect.x + rect.w > mark.rect.x - 8, mark.id).toBe(true);
+  }
+});
+
+// One row that keeps its first layout must not cost the names of the other rows.
+it('gantt names the bars and milestones of a narrow plan in taller rows', () => {
+  const plan = { type: 'gantt', data: { rows: [
+    { id: 'build', label: 'Contracting', items: [
+      { id: 'build-bar', kind: 'bar', start: '2026-01-15', end: '2026-04-19', label: 'Data migration' },
+      { id: 'build-1', kind: 'milestone', start: '2026-02-25', label: 'Interim readout' },
+      { id: 'build-2', kind: 'milestone', start: '2026-04-19', label: 'Go-live' }] },
+    { id: 'pilot', label: 'Pilot in two regions', items: [
+      { id: 'pilot-bar', kind: 'bar', start: '2026-03-23', end: '2026-07-11', label: 'Testing' },
+      { id: 'pilot-1', kind: 'milestone', start: '2026-03-30', label: 'Steering committee' },
+      { id: 'pilot-2', kind: 'milestone', start: '2026-07-11', label: 'Budget approved' },
+      { id: 'pilot-3', kind: 'milestone', start: '2026-06-10', label: 'Interim readout' }] },
+    { id: 'care', label: 'Hypercare', items: [
+      { id: 'care-bar', kind: 'bar', start: '2026-06-08', end: '2026-09-05', label: 'Change management' },
+      { id: 'care-1', kind: 'milestone', start: '2026-06-08', label: 'Go-live' },
+      { id: 'care-2', kind: 'milestone', start: '2026-06-08', label: 'Handover' },
+      { id: 'care-3', kind: 'milestone', start: '2026-06-11', label: 'Hotline open' }] },
+  ] }, options: { title: 'Plan', size: { width: 480 } } };
+  // The first flags of a crowded row must not take the last seat of the bar name.
+  const crowded = { type: 'gantt', data: { rows: [
+    { id: 'vendor', label: 'Build', items: [
+      { id: 'vendor-bar', kind: 'chevron', start: '2026-02-27', end: '2026-05-27', label: 'Vendor selection' },
+      { id: 'vendor-1', kind: 'milestone', start: '2026-05-27', label: 'Interim readout' }] },
+    { id: 'roll', label: 'Pilot in two regions', items: [
+      { id: 'roll-bar', kind: 'chevron', start: '2026-07-05', end: '2026-09-13', label: 'Roll-out' },
+      { id: 'roll-1', kind: 'milestone', start: '2026-09-13', label: 'Contract signed' },
+      { id: 'roll-2', kind: 'milestone', start: '2026-09-11', label: 'Handover' },
+      { id: 'roll-3', kind: 'milestone', start: '2026-09-08', label: 'Sign-off' }] },
+  ] }, options: { title: 'Plan', size: { width: 340 } } };
+  for (const spec of [plan, crowded]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest(spec));
+    if (geometry.refused) throw new Error('gantt refused');
+    expect(geometry.labels.filter(label => label.hidden).map(label => label.text)).toEqual([]);
+  }
+});
+
+// A slide with free room must print every milestone name, and a name with no room must be reported.
+it('gantt prints or reports each milestone name on a fixed height', () => {
+  const input = (height: number) => ({ return: ['reading'], spec: { type: 'gantt', data: { rows: [
+    { id: 'build', label: 'Build', items: [
+      { id: 'build-bar', kind: 'bar', start: '2026-02-02', end: '2026-04-30', label: 'Build' },
+      { id: 'm1', kind: 'milestone', start: '2026-02-10', label: 'Design freeze' },
+      { id: 'm2', kind: 'milestone', start: '2026-02-18', label: 'First prototype' },
+      { id: 'm3', kind: 'milestone', start: '2026-02-26', label: 'Test start' },
+      { id: 'm4', kind: 'milestone', start: '2026-03-06', label: 'Sign-off' }] },
+    { id: 'roll', label: 'Roll-out', items: [{ id: 'roll-bar', kind: 'bar', start: '2026-05-01', end: '2026-06-30', label: 'Roll-out' }] },
+  ] }, options: { title: 'Build signs off in early March', target: 'slide' as const, size: { width: 960, height } } } });
+  for (const height of [540, 240]) {
+    const { spec } = input(height);
+    const geometry = layoutResolvedRequest(resolveChartRequest(spec));
+    if (geometry.refused) throw new Error('gantt refused');
+    const printed = geometry.labels.filter(label => !label.hidden).map(label => label.owner.segmentId);
+    const missing = ['m1', 'm2', 'm3', 'm4'].filter(id => !printed.includes(id));
+    expect(missing.length > 0, `${height}`).toBe(height === 240);
+    const { reading } = render(input(height)).body as { reading: { omissions: { labelId: string }[] } };
+    expect(reading.omissions.map(omission => omission.labelId.split(':').pop()!).filter(id => id.startsWith('m')).sort()).toEqual(missing);
+  }
+});
+
+// A taller row for three milestone names was dropped because another row then lost its bar name, so the chart lost all three names.
+it.each([
+  ['a form without the label column keeps every name', 659, { locale: { language: 'de-DE' }, calendar: { span: 'data' } }, ['m40', 'm41', 'm42', 'b20'], [
+    { id: 'r1', label: 'Vertrag und Einkauf', items: [['b10', 'bar', 'Prüfung', '2027-08-31', '2027-12-01'], ['b11', 'bracket', 'Vorbereitung', '2027-12-11', '2027-12-24']] },
+    { id: 'r2', label: 'Umzug', cols: ['Team A', { text: 'offen', tone: 'warn' }, '120 T€'], items: [['b20', 'bar', 'Integration', '2027-05-18', '2027-05-28'], ['b21', 'bracket', 'Bau', '2027-05-30', '2027-08-17'], ['m20', 'milestone', 'Abnahme', '2027-10-14']] },
+    { id: 'r4', label: 'Vertrag und Einkauf', cols: ['IT', { text: 'läuft', tone: 'good' }, '120 T€'], items: [['b40', 'bar', 'Prüfung', '2027-06-22', '2027-10-01'], ['b41', 'bar', 'Design', '2027-10-06', '2027-12-20'],
+      ['m40', 'milestone', 'Abnahme', '2027-07-14'], ['m41', 'milestone', 'Abnahme', '2027-09-21'], ['m42', 'milestone', 'M1', '2027-08-17']] },
+    { id: 'r5', label: 'Rollout Region Nord', indent: 1, items: [['b50', 'chevron', 'Integration', '2027-08-06', '2027-11-21']] }]],
+  ['one lost date saves four others', 470, { labels: { item: ['absolute'] }, calendar: { span: 'data', weeks: 'startDay' } }, ['b51', 'b52', 'm50', 'b61'], [
+    { id: 'r1', label: 'Training of the teams', items: [['b10', 'bar', 'Preparation', '2025-08-22', '2025-08-25'], ['b11', 'shade', 'Build', '2025-08-30', '2025-10-18']] },
+    { id: 'r3', label: 'Test', items: [['b30', 'rule', 'Integration', '2025-07-31', '2025-08-02']] },
+    { id: 'r5', label: 'Contracts and buying', items: [['b50', 'bar', 'Build', '2025-08-29', '2025-09-25'], ['b51', 'bar', 'Integration', '2025-09-26', '2025-10-23'], ['b52', 'bar', 'Pilot phase', '2025-10-28', '2025-11-03'], ['m50', 'milestone', 'Release', '2025-10-09']] },
+    { id: 'r6', label: 'Training of the teams', items: [['b61', 'rule', 'Review', '2025-10-17', '2025-10-22']] }]],
+] as const)('gantt gives a crowded row its height where %s', (_, width, options, names, rows) => {
+  const data = { rows: rows.map(row => ({ ...row, items: row.items.map(([id, kind, label, start, end]) => ({ id, kind, label, start, ...(end ? { end } : {}) })) })) };
+  const { svg } = render({ spec: { type: 'gantt', data, options: { ...options, target: 'report', size: { width } } }, return: ['svg'] } as never).body as { svg: string };
+  expect(names.filter(id => !new RegExp(`data-id="label:item:[^"]*:${id}"`).test(svg))).toEqual([]);
+});
+
 // Crowded milestones must keep their full labels at their diamonds, without a hidden key or a leader through another label.
 it('gantt keeps crowded milestone labels beside their own diamonds', () => {
   const fixture = getFixtures('gantt').find(f => f.id === 'milestone-lane-tall-rows')!;
