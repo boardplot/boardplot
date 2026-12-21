@@ -62,8 +62,8 @@ it('draws a dated category with a blank axis label', () => {
   });
 });
 
-// Prevents blank category labels from hiding named ticks or printing their own axis text.
-it('keeps sparse stack axis names and leaves blank labels empty', () => {
+// Prevents blank category labels from hiding named ticks or printing their own axis text, and a hatched running period from standing without a word.
+it('keeps sparse stack axis names and leaves blank labels empty, except for the words of a running period', () => {
   const draw = (names: string[], running = false, footnote?: string, width = 320) => {
     const stackData = {
       ...data,
@@ -84,14 +84,18 @@ it('keeps sparse stack axis names and leaves blank labels empty', () => {
   const weeks = ['Jan', '', '', '', 'Feb', '', '', '', 'Mar', '', '', ''];
   expect.soft(axis(draw(weeks)), 'three names on a narrow axis').toEqual(['Jan', 'Feb', 'Mar']);
   const running = ['Mar', 'Apr', ''];
-  expect.soft(axis(draw(running, true)), 'running period without a footnote').toEqual(['Mar', 'Apr']);
+  expect.soft(axis(draw(running, true)), 'running period without a footnote').toEqual(['Mar', 'Apr', 'to date']);
   const chart = draw(running, true, 'Last week still running.');
   const markers = Array.from(chart.querySelectorAll('text'), label => label.textContent).join('').match(/¹/g)?.length ?? 0;
   expect.soft({ axis: axis(chart), markers }, 'running period with a footnote').toEqual({ axis: ['Mar', 'Apr'], markers: 0 });
   expect.soft(chart.documentElement.textContent).toContain('Last week still running.');
   const namedWeeks = Array.from({ length: 12 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`);
   expect.soft(axis(draw([...namedWeeks, ''], true, undefined, 420)).sort(), 'named weeks before an unnamed running period')
-    .toEqual(namedWeeks);
+    .toEqual([...namedWeeks, 'to date']);
+  // The words took the room of the name beside them and cut it to "Ja…".
+  const months = ['September', '', '', '', 'October', '', '', '', 'January', ''];
+  expect.soft(axis(draw(months, true, undefined, 340)).sort(), 'a name right before an unnamed running period')
+    .toEqual(['January', 'October', 'September', 'to date']);
 });
 
 // Prevents the ticks of blank weeks from crossing printed week names.

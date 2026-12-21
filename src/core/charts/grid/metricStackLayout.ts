@@ -542,14 +542,15 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const partialMark = marker(stateNotes.partial);
   const categoryName = (c: (typeof data.categories)[number]) => {
     const label = c.label ?? c.id;
-    if (label === '' || !c.partial) return label;
-    if (partialMark && partialNoteIds.has(c.id)) return partialOnValues ? label : label + partialMark;
-    return running.has(c.id) && runningWording && !saysToDate(label, runningWording) ? `${label} ${toDate}` : label;
+    if (!c.partial) return label;
+    if (partialMark && partialNoteIds.has(c.id)) return partialOnValues || label === '' ? label : label + partialMark;
+    // An empty label hides the name; the words that explain the hatched mark still print.
+    return running.has(c.id) && runningWording && !saysToDate(label, runningWording) ? `${label} ${toDate}`.trimStart() : label;
   };
   const categoryNames = periodAxis ? [] : data.categories.map(categoryName);
   const categoryX = (i: number) => plotX + (i + 0.5) * step;
   const sparseAxis = !periodAxis && data.categories.some(c => c.label === '');
-  const categoryBoxes = categoryNames.map(name => sparseAxis || name === '' ? NO_BOX : textBox(name, keyFont, (thin ? 2 : 1) * step - 3));
+  const categoryBoxes: (typeof NO_BOX & { x?: number; y?: number })[] = categoryNames.map(name => sparseAxis || name === '' ? NO_BOX : textBox(name, keyFont, (thin ? 2 : 1) * step - 3));
   if (sparseAxis) {
     const hasName = (i: number) => {
       const category = data.categories[i];
@@ -557,7 +558,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     };
     // Adjacent names thin on the usual rhythm. Isolated names keep their ticks.
     const printing = categoryNames.flatMap((name, i) => {
-      if (name === '') return [];
+      if (name === '' || !hasName(i)) return [];
       if (!onValueRhythm(i) && (hasName(i - 1) || hasName(i + 1))) return [];
       return [i];
     });
@@ -567,8 +568,17 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       const width = Math.min(distance * step - 3, 2 * x, 2 * (size.width - x));
       categoryBoxes[i] = textBox(categoryNames[i]!, keyFont, width);
     });
+    // The words of an unnamed running period stand under their column: beside the names with an em of room, else a line lower.
+    categoryNames.forEach((name, i) => {
+      if (name === '' || hasName(i)) return;
+      const box = textBox(name, keyFont, size.width);
+      const x = Math.min(categoryX(i) - box.w / 2, size.width - 2 - box.w);
+      const clear = categoryBoxes.every((other, j) => !other.w || Math.abs((other.x ?? categoryX(j) - other.w / 2) + other.w / 2 - x - box.w / 2) >= (other.w + box.w) / 2 + keyFont.size);
+      const y = clear ? 0 : maxOf(categoryBoxes.map(other => other.y ? other.y : other.h));
+      categoryBoxes[i] = { ...box, h: y + box.h, x, y };
+    });
   }
-  const categoryHeight = periodAxis ? 0 : maxOf(categoryBoxes.map(b=>b.h));
+  let categoryHeight = periodAxis ? 0 : maxOf(categoryBoxes.map(b=>b.h));
   const periodBoxes = data.periods?.map(period => {
     const indexes = stackRange(data, period);
     // On the period axis every label is muted and plain, set 5 px after its tick.
@@ -576,7 +586,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     const f = { ...keyFont, weight: bold ? 700 : keyFont.weight };
     return { ...textBox(period.label, f, indexes.length * step - (periodAxis ? 7 : 4)), indexes, bold, font: f };
   });
-  const axisHeight = periodAxis ? PERIOD_TICK_TOP + maxOf(periodBoxes!.map(b=>b.h)) + (compactReadout ? 4 : 10)
+  let axisHeight = periodAxis ? PERIOD_TICK_TOP + maxOf(periodBoxes!.map(b=>b.h)) + (compactReadout ? 4 : 10)
     : (compactReadout ? 8 : 12) + categoryHeight + (periodBoxes ? 10 + maxOf(periodBoxes.map(b=>b.h)) : 0) + (compactReadout ? 4 : 10);
   const bandFirstIndex = data.states?.maturing ? data.panels.findIndex(p=>data.states!.maturing!.panels.includes(p.id)) : -1;
   const firstOverhang = computed.maturing.length ? gap : 0;
@@ -596,6 +606,13 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const hasHeader = header !== undefined || readLogic !== undefined;
   const headerRoom = hasHeader ? headerHeight + 12 + (compactReadout ? 4 : 30) : 0;
   const topRoom = headerRoom + (bandFirstIndex === 0 ? firstOverhang : 0);
+  // On a fixed height too short for a line of to-date words under the names, the chart draws without that line.
+  const wordLine = Math.max(0, ...categoryBoxes.map(b => b.y ? b.h - b.y : 0));
+  if (!automatic && wordLine > 0 && frame.plot.h < topRoom + headRoom + (stack.heights || options.rows ? heights : minimumHeights).reduce((a, b) => a + b, 0) + gap * (heights.length - 1) + axisHeight - 0.01) {
+    categoryBoxes.forEach((b, i) => { if (b.y) categoryBoxes[i] = NO_BOX; });
+    categoryHeight -= wordLine;
+    axisHeight -= wordLine;
+  }
   const neededPlotHeight = topRoom + headRoom + heights.reduce((a,b)=>a+b,0) + gap*(heights.length-1) + axisHeight;
   const overhead = size.height-frame.plot.h;
   const naturalHeight = Math.ceil(overhead+neededPlotHeight);
@@ -931,7 +948,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       scene.push({t:'line',id:`stack:category:tick:${category.id}`,x1:x,x2:x,y1:axisY+2,y2:axisY+7,stroke:muted,width:strokeToken(theme, 'rule'),owner:{categoryId:category.id},part:'categoryTick'});
       return;
     }
-    put(`stack:category:${category.id}`,categoryNames[i]!,keyFont,{x:x-box.w/2,y:axisY,w:box.w,h:box.h},{categoryId:category.id},{token:'ink'},'secondary','category',box.lines);
+    put(`stack:category:${category.id}`,categoryNames[i]!,keyFont,{x:box.x??x-box.w/2,y:axisY+(box.y??0),w:box.w,h:box.h-(box.y??0)},{categoryId:category.id},{token:'ink'},'secondary','category',box.lines);
   });
   // The period axis: each period's label at its first category, after a short tick from the last baseline, with no rule.
   const lastBaseline=plots.at(-1)!.y+plots.at(-1)!.h;
