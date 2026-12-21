@@ -249,9 +249,10 @@ function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnin
     warnings.push({
       code: 'vs-not-reference',
       severity: 'warn',
-      message: `variance.vs '${spec.vs}' should have role: 'reference'`,
+      message: `variance.vs '${spec.vs}' has no role: 'reference'${(spec.of ?? 'total') === 'total' ? ', so its values also count in the total that is compared with it' : ''}`,
       owner: { seriesId: spec.vs },
       suggest: "set role: 'reference' on the comparison series",
+      fix: [{ op: 'add', path: `/data/series/${seriesNorm.indexOf(refSeries)}/role`, value: 'reference' }],
     });
   }
   const of = spec.of ?? 'total';
