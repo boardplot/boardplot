@@ -34,7 +34,7 @@ import type { LintWarning } from '../../types/scene';
 import { groupedOffsets } from '../band/groups';
 import { knownPartsNote, knownPartsSharesNote, netLineName } from '../band/stacks';
 import { breakAxisScale, referenceMarkerKey, stepFitsAxisBreak } from '../band/ticks';
-import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, INSIDE_MIN_H } from '../band/labels';
+import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, INSIDE_MIN_H, segmentTooShort } from '../band/labels';
 import { partialNamedOnValues, textFor } from './domain';
 import { labelOn } from '../labelOn';
 import type { BarRowFeatures } from './rows';
@@ -469,7 +469,14 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   // A 100 % bar with no axis and nothing printed past its end runs exactly to
   // 100 %, so the bars fill the plot.
   const fullBars = variant === 'stacked100' && maxPosW === 0 && lo >= 0 && !options.valueAxis?.show &&
-    domain.localAnns.length === 0 && domain.passAnns.length === 0 &&
+    // The 100% mark ends with the bars, unless its text is set past them or a share too wide for its part prints there.
+    domain.localAnns.every((ann) => ann.kind === 'indicator100' && ann.side !== 'right') && domain.passAnns.length === 0 &&
+    !(domain.localAnns.length > 0 && labelOn(options, 'segment') && cats.some((cat, ci) => dataSeries.some((s, si) => {
+      const cell = s.cells[ci]!;
+      const share = domain.shares[ci]?.[si] ?? 0;
+      const text = share > 0 ? textFor(domain, cell.v!, cell, share, s, cat.id) : null;
+      return text && segmentTooShort('smart', plot.w * share / 100, measure(text, labelFont).width, undefined);
+    }))) &&
     // An authored label on a zero part prints in the share row past the bar's end.
     !dataSeries.some((s) => s.cells.some((cell) => cell.v === 0 && typeof cell.meta?.label === 'string'));
   const callerExact = (options as { [EXACT_DOMAIN]?: boolean })[EXACT_DOMAIN] === true && !options.valueAxis?.show;
