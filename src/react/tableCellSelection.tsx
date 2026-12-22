@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from 'react';
 import { useIsomorphicLayoutEffect as useLayoutEffect } from './useIsomorphicLayoutEffect';
+import { useLatest } from './useLatest';
+import { observeSize } from './observeSize';
 import { formatNumber } from '../core/format';
 import { roundHalfUp } from '../core/formatPrecision';
 import { formatWithSpec, parseFormatExample } from '../core/formatSpec';
@@ -319,8 +321,7 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, selecti
     return { active: range.active, anchor: range.anchor, focus: range.focus, rowIds: selectedRows.map((row) => row.id), columnIds: selectedColumns.map((column) => column.id), heads, summary, print };
   }, [span, range, rows, columns, parents, printer, headed]);
 
-  const changed = useRef(onChange);
-  changed.current = onChange;
+  const changed = useLatest(onChange);
   const reported = useRef<TableCellSelection | null>(null);
   useEffect(() => {
     if (selection === reported.current) return;
@@ -411,12 +412,11 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, selecti
     grid.setAttribute('data-bp-cell-selected', '');
     // A pinned cell moves in the grid while the table scrolls sideways.
     const scroller = grid.closest('.bp-scroll') ?? grid.querySelector('.bp-scroll');
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(grid);
+    const unobserve = observeSize(grid, measure);
     scroller?.addEventListener('scroll', measure, { passive: true });
     return () => {
       grid.removeAttribute('data-bp-cell-selected');
-      observer?.disconnect();
+      unobserve();
       scroller?.removeEventListener('scroll', measure);
     };
   }, [gridRef, selected, measure]);

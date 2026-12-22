@@ -4,7 +4,7 @@ import { safeHref } from './safeHref';
 import type { EngineNoteMeta } from '../core/notes';
 import type { OptionsInput } from '../core/types/optionInput';
 import { maxOf } from '../core/arrays';
-import { hasPolarityBadge, isFigureCell, polarityBadgeInk } from '../core/charts/table/chips';
+import { hasPolarityBadge, isFigureCell, isFigureColumn, polarityBadgeInk } from '../core/charts/table/chips';
 import { chartString } from '../core/strings/table';
 import { belowTableViewportFloor, columnHeadText } from '../core/charts/table/widths';
 import { tableScrollRung } from '../core/charts/table/need';
@@ -62,6 +62,7 @@ import {
   hasNoDataRows,
   emptyMessageRow,
   finalClosers,
+  isTotalRow,
   rowGrounds,
   sortRows,
   sortableColumnIds,
@@ -97,7 +98,7 @@ import { thinSparkColumns, type SparklineDomain } from '../core/charts/sparkline
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
 import { distinctCut } from '../core/label/fitText';
-import type { LintWarning, Paint, RefusedLayout, SceneNode } from '../core/types/scene';
+import type { LintWarning, RefusedLayout, SceneNode } from '../core/types/scene';
 import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, TEXT_ASCENT, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
 import type { Id } from '../core/types/cell';
 import type {
@@ -113,6 +114,8 @@ import { stickySettings } from '../core/charts/table/sticky';
 // Both table renderers share subtitles, source lines and note disclosure.
 import { ENGINE_NOTE_KINDS, insetTint, tableFrame, tableGroundTextStyle, tablePresentation, tableRenderTheme, tableStylesheet, type TableGridExtras } from './tablePresentation';
 import { useStableValue } from './useStableValue';
+import { useLatest } from './useLatest';
+import { observeSize } from './observeSize';
 import { useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { useDisplayWarnings } from './useDisplayWarnings';
 import { usePrepared } from './usePrepared';
@@ -369,12 +372,8 @@ interface StyleEntry {
 /** Per document or shadow root: a style in `document.head` does not reach into a shadow tree. */
 const styleRegistry = new WeakMap<Node, Map<string, StyleEntry>>();
 
-function encodeStructuralIds(ids: readonly Id[]): string {
-  return `${ids.length}:${ids.map((id) => `${id.length}:${id}`).join('')}`;
-}
-
-/** The uncompiled request whose floor the HTML table must report. Internal to DimSwitch. */
 /**
+ * The uncompiled request whose floor the HTML table must report. Internal to DimSwitch.
  * Values travel here, not as props: React 18 copies props with for…in, which drops symbol keys
  * (the compiled options' engine notes). `printed` hears which notes the footer printed.
  */
@@ -795,10 +794,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    * frame of the wrong table first.
    */
   const structureKey = useMemo(
-    () => resolved === undefined ? '' :
-      encodeStructuralIds(resolved.table.rows.map((row) => row.id).sort()) +
-      encodeStructuralIds(resolved.table.columns.map((column) => column.id)) +
-      encodeStructuralIds(resolved.table.columnToggles.map((toggle) => toggle.id)),
+    () => resolved && JSON.stringify([resolved.table.rows.map((row) => row.id).sort(), resolved.table.columns.map((column) => column.id), resolved.table.columnToggles.map((toggle) => toggle.id)]),
     [resolved?.table],
   );
   // A new `options.expansion` (a depth control) is the newer instruction: the
@@ -852,8 +848,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     () => (sortedTable !== undefined && isEmpty ? { ...sortedTable, rows: [...sortedTable.rows, emptyMessageRow(sortedTable, emptyText)] } : sortedTable),
     [sortedTable, isEmpty, emptyText],
   );
-  const emptyListener = useRef(onEmpty);
-  emptyListener.current = onEmpty;
+  const emptyListener = useLatest(onEmpty);
   const emptyNotified = useRef(false);
   useEffect(() => {
     if (!isEmpty) { emptyNotified.current = false; return; }
@@ -905,10 +900,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const groundsOnly = new Set<Id>(
       printsFigures(tableOptions?.figures, columns) ? [] : columns.filter(heatColumn).map((column) => column.id),
     );
-    // Whether the SVG draws a divider anywhere, which sets the ink of the
-    // right end: it draws none for a group a spacer stands off, where the
-    // gap is the separation.
-    let divided = false;
     // The right edge of a banded block: the column after it opens with
     // the divider, or the block's last column closes on one where it is the
     // last drawn column and the rows reach on past it to the frame.
@@ -916,17 +907,14 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     // Ungrouped columns whose group-row cell carries that divider, as a
     // banded group's own divider runs through its heading.
     const groupRowStart = new Set<Id>();
-    if (!table) return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, divided };
+    if (!table) return { banded, groupStart, groupEnd, groupRowStart, groundsOnly };
     const drawn = new Set(columns.map((column) => column.id));
     table.columnGroups.forEach((group, index) => {
       const visible = group.columnIds.filter((columnId) => drawn.has(columnId));
       if (visible.length === 0) return;
       if (group.band === true) for (const columnId of visible) banded.add(columnId);
       // A spacer before the group is the separation, so its first column takes no hairline, as in the SVG.
-      if (index > 0 && columns[0]?.id !== visible[0] && (group.spacer ?? 0) <= 0) {
-        groupStart.add(visible[0]!);
-        divided = true;
-      }
+      if (index > 0 && columns[0]?.id !== visible[0] && (group.spacer ?? 0) <= 0) groupStart.add(visible[0]!);
     });
     // A band authored on the columns themselves: the run reads as
     // one block and its first column takes the hairline, so a block inside a
@@ -934,41 +922,31 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     columns.forEach((column, index) => {
       if (column.band !== true) return;
       banded.add(column.id);
-      if (index > 0 && columns[index - 1]?.band !== true) {
-        groupStart.add(column.id);
-        divided = true;
-      }
+      if (index > 0 && columns[index - 1]?.band !== true) groupStart.add(column.id);
     });
-    const blocks: { lastIndex: number; group: boolean }[] = [];
-    for (const group of table.columnGroups) {
-      if (group.band !== true) continue;
-      const lastIndex = columns.reduce((last, column, index) => (group.columnIds.includes(column.id) ? index : last), -1);
-      if (lastIndex >= 0) blocks.push({ lastIndex, group: true });
-    }
-    columns.forEach((column, index) => {
-      if (column.band === true && columns[index + 1]?.band !== true) blocks.push({ lastIndex: index, group: false });
-    });
-    for (const { lastIndex, group } of blocks) {
+    const closeBlock = (lastIndex: number, group: boolean) => {
       const next = columns[lastIndex + 1];
       if (next === undefined) {
-        if (tableOptions?.rowExtent === 'frame') {
-          groupEnd.add(columns[lastIndex]!.id);
-          divided = true;
-        }
-        continue;
+        if (tableOptions?.rowExtent === 'frame') groupEnd.add(columns[lastIndex]!.id);
+        return;
       }
       // A spacer before the next group is the separation, as on the left.
       const nextGroup = table.columnGroups.find((candidate) => candidate.columnIds.includes(next.id));
-      if (nextGroup && (nextGroup.spacer ?? 0) > 0 && nextGroup.columnIds.find((id) => columns.some((column) => column.id === id)) === next.id) continue;
+      if (nextGroup && (nextGroup.spacer ?? 0) > 0 && nextGroup.columnIds.find((id) => drawn.has(id)) === next.id) return;
       groupStart.add(next.id);
       if (group && next.groupId === undefined) groupRowStart.add(next.id);
-      divided = true;
+    };
+    for (const group of table.columnGroups) {
+      const lastIndex = group.band === true ? Math.max(...columns.map((column, index) => group.columnIds.includes(column.id) ? index : -1)) : -1;
+      if (lastIndex >= 0) closeBlock(lastIndex, true);
     }
+    columns.forEach((column, index) => {
+      if (column.band === true && columns[index + 1]?.band !== true) closeBlock(index, false);
+    });
     // The columns that pin to the right end: the unbroken run of `pin: 'end'` columns that closes the drawn columns.
     let endPins: Map<Id, number> | undefined;
     for (let index = columns.length - 1; index >= 0 && columns[index]!.pin === 'end'; index--) (endPins ??= new Map()).set(columns[index]!.id, columns.length - 1 - index);
-    return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, divided,
-      ...(tableOptions?.labelPadEnd === undefined ? {} : { labelPadEnd: tableOptions.labelPadEnd }), ...(endPins === undefined ? {} : { endPins }) };
+    return { banded, groupStart, groupEnd, groupRowStart, groundsOnly, labelPadEnd: tableOptions?.labelPadEnd, endPins };
   }, [table, columns, tableOptions?.figures, tableOptions?.rowExtent, tableOptions?.labelPadEnd]);
   const density = tableOptions?.density ?? 'regular';
   /**
@@ -1008,7 +986,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // Plain rows keep all text and cell roles for find and screen readers; only offscreen cell decoration waits.
   // shortcut: complex rows keep full rendering until shared layout exposes their exact row heights.
   const rowWindowed = useMemo(() => freshMount && tableOptions?.paintOffscreenRows !== true && typeof IntersectionObserver !== 'undefined' && !windowed && !sticky.sections && rowLabelLead === undefined
-    && rows.length > 500 && allColumns.every(column => (column.kind === 'rowLabel' || column.kind === 'value' || column.kind === 'computed') && !column.wrap
+    && rows.length > 500 && allColumns.every(column => (column.kind === 'rowLabel' || isFigureColumn(column)) && !column.wrap
       // A capped label track can wrap a label to more lines (rowLabelLines), and rows of one height are what the pages assume.
       && !(column.kind === 'rowLabel' && tableOptions?.rowLabelLines !== 1 && (column.width !== undefined || column.maxWidth !== undefined || column.maxTextWidth !== undefined))
       && (column.cellEncoding === undefined || column.cellEncoding.type === 'inCellBar'))
@@ -1036,9 +1014,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     };
     measure();
     // A hidden tab can become visible without a React render.
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
-    observer?.observe(sample);
-    return () => observer?.disconnect();
+    return observeSize(sample, measure);
   }, [containRowPages, grid.tableRef, rows]);
   // By content: the head animates the tracks when this set changes, and new data alone must not.
   const hiddenColumns = useStableValue(useMemo(() => {
@@ -1118,9 +1094,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const hasSpacers = (measured?.spacerBefore.size ?? 0) > 0;
   const labelsWrap = measured?.labelsWrap ?? false;
   // A dimswitch's disclosures ride on the props in ENGINE_NOTES; the request normalisation keeps string keys only.
-  const engineNotes = ((compiledRequest?.options ?? options) as { [ENGINE_NOTES]?: string[] })[ENGINE_NOTES];
+  const engineNotes = (widthOptions as { [ENGINE_NOTES]?: string[] })[ENGINE_NOTES];
   // The footnotes walk every cell: once per table and fold state, not on each scroll render.
-  const engineKinds = ((compiledRequest?.options ?? options) as { [ENGINE_NOTE_KINDS]?: ReadonlyMap<string, EngineNoteMeta> })[ENGINE_NOTE_KINDS];
+  const engineKinds = (widthOptions as { [ENGINE_NOTE_KINDS]?: ReadonlyMap<string, EngineNoteMeta> })[ENGINE_NOTE_KINDS];
   // The footer lines wrap at the grid's width less the canvas padding and the cell air on both sides.
   const footWidth = request === undefined ? 0
     : request.size.width - (tableOptions?.margin?.left ?? 0) - (tableOptions?.margin?.right ?? 0) - 2 * padX;
@@ -1350,8 +1326,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const printFit = useMemo((): CSSProperties | undefined => printing && printBox !== undefined && printBox > 0 && gridWidth > printBox + 0.5
     ? { zoom: printBox / gridWidth, width: gridWidth, '--bp-cols-print': 'var(--bp-cols)' } as CSSProperties : undefined, [printing, printBox, gridWidth]);
   const [scrolled, setScrolled] = useState(false);
-  const scrollListener = useRef(onScrollChange);
-  scrollListener.current = onScrollChange;
+  const scrollListener = useLatest(onScrollChange);
   const scrollLabel = useRef('');
   // The head calls it once the tracks of an opened or closed column have their final width.
   const reportScroll = useRef<() => void>(undefined);
@@ -1380,12 +1355,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     // width: the dialog grows, or a vertical scrollbar appears and takes
     // `clientWidth` with it. It reports on its own resize then; otherwise
     // the container width and the tracks are what move it.
-    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(report) : undefined;
-    resize?.observe(scroller);
+    const unobserve = observeSize(scroller, report);
     return () => {
       scroller.removeEventListener('scroll', report);
       headBox?.removeEventListener('scroll', follow);
-      resize?.disconnect();
+      unobserve();
     };
   }, [scroller, headBox, gridWidth, snapRoom, container.size?.width, fillHeight, rows, theme, drawnDensity]);
   // Where the pins stop fitting, a browser keeps the column it had snapped to and scrolls the row labels out of view.
@@ -1425,12 +1399,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const schedule = () => { if (frame === 0) frame = typeof requestAnimationFrame === 'undefined' ? (update(), 0) : requestAnimationFrame(update); };
     update();
     scroller.addEventListener('scroll', schedule, { passive: true });
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
-    resize?.observe(scroller);
+    const unobserve = observeSize(scroller, schedule);
     return () => {
       if (frame !== 0 && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(frame);
       scroller.removeEventListener('scroll', schedule);
-      resize?.disconnect();
+      unobserve();
     };
   }, [windowed, scroller, viewRange]);
   const liteSlots = useMemo(() => new Map(trackSpans.map((span) => [span.id, { start: span.start, width: span.end - span.start }])), [trackSpans]);
@@ -1501,9 +1474,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     if (!element || !head) return undefined;
     const apply = () => element.style.setProperty('--bp-head-h', `${stickyHeadMode === false || !headsShown ? 0 : head.offsetHeight}px`);
     apply();
-    const watch = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(apply);
-    watch?.observe(head);
-    return () => watch?.disconnect();
+    return observeSize(head, apply);
   }, [stickySections, stickyHeadMode, headsShown, tableReady, gridWidth]);
   // Page mode cannot pin a section row with CSS: the rows sit in the box that scrolls sideways, and an overflow
   // ancestor captures `position: sticky`. So one floating copy of the heading (`aria-hidden`, no ids, no pointer
@@ -1539,13 +1510,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     // Capture: any ancestor that scrolls moves the heading under the head too.
     document.addEventListener('scroll', schedule, { capture: true, passive: true });
     window.addEventListener('resize', schedule);
-    const watch = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
-    watch?.observe(element);
+    const unobserve = observeSize(element, schedule);
     return () => {
       if (frame !== 0) cancelAnimationFrame(frame);
       document.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
-      watch?.disconnect();
+      unobserve();
     };
   }, [pageHead, stickySections, headBox, scroller, floatClip, floatInner, floatId, tableReady, gridWidth]);
   // A handle follows each measurement, even when equal track values can keep the grid markup.
@@ -1579,8 +1549,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    */
   const contentWidth = tracks.length === 0 ? undefined
     : Math.ceil(marginLeft - frameStart + gridWidth + Math.max(0, marginRight));
-  const contentListener = useRef(onContentWidth);
-  contentListener.current = onContentWidth;
+  const contentListener = useLatest(onContentWidth);
   useEffect(() => {
     if (contentWidth !== undefined) contentListener.current?.(contentWidth);
   }, [contentWidth]);
@@ -1620,8 +1589,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
 
   // The host's handler behind a stable function, so a new arrow function on
   // every host render does not redraw every row.
-  const rowSelectListener = useRef(onRowSelect);
-  rowSelectListener.current = onRowSelect;
+  const rowSelectListener = useLatest(onRowSelect);
   const hasRowSelect = onRowSelect !== undefined;
   const selectRow = useMemo(
     () => (hasRowSelect
@@ -1656,49 +1624,48 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     }
     return maxima;
   }, [table, rows, columns, measured?.fonts.body, width.measure]);
+  // Where only the shipped widths measure the text, the browser can draw it wider.
+  const drawnMeasure = useMemo((): TextMeasurer => width.browser ? width.measure : (text, font) => {
+    const drawn = width.measure(text, font);
+    return { ...drawn, width: drawn.width + browserSlack(font, drawn.width) };
+  }, [width]);
   // The widest number of each bar column, so every bar of a column starts and scales alike, as the SVG reserves it.
   const barRooms = useMemo(() => {
     const bars = measured && theme ? columns.filter((column) => column.cellEncoding?.type === 'inCellBar') : [];
     return bars.length === 0 ? noColumnScale : new Map(bars.map((column) => [column.id, Math.ceil(Math.max(0, ...rows.map((row) => {
       const cell = row.cells[column.id];
       if (cell === undefined) return 0;
-      const font = figureFont(measured!.cellFont(cell), cellDrawsTabular(theme!, column.kind, cell.displayed));
-      const drawn = width.measure(cell.displayed, font).width;
-      return width.browser ? drawn : drawn + browserSlack(font, drawn);
+      return drawnMeasure(cell.displayed, figureFont(measured!.cellFont(cell), cellDrawsTabular(theme!, column.kind, cell.displayed))).width;
     })))]));
-  }, [measured, theme, columns, rows, width]);
+  }, [measured, theme, columns, rows, drawnMeasure]);
   // CSS cuts a long name at its end. Where the start left over also starts another name, the row prints the SVG's cut, which keeps the end.
   const labelCuts = useMemo((): ReadonlyMap<Id, string> => {
     const cuts = new Map<Id, string>();
     const column = columns.find((candidate) => candidate.kind === 'rowLabel');
     if (measured === undefined || column === undefined) return noColumnScale;
-    const measure: TextMeasurer = width.browser ? width.measure : (text, font) => {
-      const drawn = width.measure(text, font);
-      return { ...drawn, width: drawn.width + browserSlack(font, drawn.width) };
-    };
     const named = rows.filter((row) => row.role !== 'section' && row.cells[column.id] !== undefined);
     const names = named.map((row) => row.cells[column.id]!.displayed);
     // One character stands for the lead mark, which takes its width from the first line.
     const lead = '\ufffc';
     const measureLead: TextMeasurer = (text, font) => {
-      if (!text.startsWith(lead)) return measure(text, font);
-      const drawn = measure(text.slice(1), font);
+      if (!text.startsWith(lead)) return drawnMeasure(text, font);
+      const drawn = drawnMeasure(text.slice(1), font);
       return { ...drawn, width: drawn.width + rowLabelLead!.width };
     };
     for (const row of named) {
       const cell = row.cells[column.id]!;
       const font = measured.cellFont(cell);
       const room = Math.floor((measured.widths.get(column.id) ?? 0) - padX - cellPadEnd(tableOptions ?? {}, padX, column) - measured.rowIndent(measured.indentStep(cell)));
-      if (room < 20 || measure(cell.displayed, font).width + (rowLabelLead?.width ?? 0) <= room) continue;
+      if (room < 20 || drawnMeasure(cell.displayed, font).width + (rowLabelLead?.width ?? 0) <= room) continue;
       const mark = rowLabelLead !== undefined && leadBox(rowLabelLead, row) !== undefined ? lead : '';
-      const drawn = mark === '' ? measure : measureLead;
+      const drawn = mark === '' ? drawnMeasure : measureLead;
       const lines = wrapText(mark + cell.displayed, font, room, tableOptions?.rowLabelLines ?? 2, drawn, true).lines;
       const last = distinctCut(mark + cell.displayed, lines, names.map((name) => mark + name), font, room, drawn, true);
       const cut = last === undefined ? undefined : [...lines.slice(0, -1), last].join('\n');
       if (cut?.startsWith(mark)) cuts.set(row.id, cut.slice(mark.length));
     }
     return cuts.size > 0 ? cuts : noColumnScale;
-  }, [measured, columns, rows, width, padX, tableOptions, rowLabelLead]);
+  }, [measured, columns, rows, drawnMeasure, padX, tableOptions, rowLabelLead]);
   // The sparkline cell draws the same mini chart the SVG does: one
   // domain per column over the drawn rows, and the box is the column's own
   // track, so the two surfaces put the same point in the same place.
@@ -1807,10 +1774,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const frame = frameMemo!;
   // The small print's own weight: a **bold** run in a note or the source steps up from it.
   const footWeight = theme.type.footnote.weight ?? 400;
+  const noteList = (notes: typeof frame.footnotes, textOf: (note: typeof notes[number]) => string) =>
+    <ul className="bp-footnotes">{notes.map((note) => <li key={note.n}>{inlineBold(textOf(note), theme, footWeight)}</li>)}</ul>;
   // The footnotes and the source line keep the cell's own air on both sides,
   // so at canvas margin 0 their text never meets the card's edge.
   const figureStyle = {
-    ...(frame.padding === undefined ? {} : { padding: frame.padding }),
+    padding: frame.padding,
     '--bp-note-indent': `${padX}px`,
   } as CSSProperties;
   const withInteraction = (content: ReactElement) => flags
@@ -1848,19 +1817,19 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     'aria-colcount': columns.length,
     'data-bp-table-theme': themeScope,
     'data-bp-variant': tableOptions.variant ?? 'hierarchy',
-    'data-bp-tree': isTree ? '' : undefined,
-    'data-bp-operators': operatorSlot > 0 ? '' : undefined,
-    'data-bp-reach': frameStart > 0 ? '' : undefined,
-    'data-bp-readonly': isTree && readOnlyTree ? '' : undefined,
-    'data-bp-sticky': sticky.on ? '' : undefined,
+    'data-bp-tree': flag(isTree),
+    'data-bp-operators': flag(operatorSlot > 0),
+    'data-bp-reach': flag(frameStart > 0),
+    'data-bp-readonly': flag(isTree && readOnlyTree),
+    'data-bp-sticky': flag(sticky.on),
     // Only the object form writes these: a `true` or a number draws the 0.27 markup.
     'data-bp-sticky-head': stickyObject && sticky.on ? (sticky.head === false ? 'off' : sticky.head) : undefined,
-    'data-bp-sticky-sections': stickyObject && sticky.sections ? '' : undefined,
-    'data-bp-scrolled': scrolled ? '' : undefined,
-    'data-bp-pad-end': padEndOn ? '' : undefined,
-    'data-bp-pin-end': endPinVars === undefined ? undefined : '',
-    'data-bp-divider': dividerOn && sticky.on ? '' : undefined,
-    'data-bp-snap': snapOn ? '' : undefined,
+    'data-bp-sticky-sections': flag(stickyObject && sticky.sections),
+    'data-bp-scrolled': flag(scrolled),
+    'data-bp-pad-end': flag(padEndOn),
+    'data-bp-pin-end': flag(endPinVars !== undefined),
+    'data-bp-divider': flag(dividerOn && sticky.on),
+    'data-bp-snap': flag(snapOn),
     'data-bp-group-rule': (tableOptions.groupRule ?? 'span') === 'span' ? 'span' : undefined,
     'data-bp-group-align': tableOptions.groupAlign === 'left' || tableOptions.groupAlign === 'right' ? tableOptions.groupAlign : undefined,
     'data-bp-mark-style': theme?.table?.mark ?? (tableOptions.variant === 'steering' ? 'boxed' : 'bare'),
@@ -1914,6 +1883,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     const room = (measured.widths.get(column.id) ?? 0) - 2 * padX - measured.rowIndent(measured.indentStep(cell));
     return wrapText(cell.displayed, measured.cellFont(cell), Math.max(1, room), tableOptions.rowLabelLines, width.measure, true).lines.length - 1;
   } : undefined;
+  // An empty scale is one constant, so new data without bars, heat or sparklines redraws no row.
+  const kept = <T,>(scale: ReadonlyMap<Id, T> | undefined) => reuseGrid && !scale?.size ? noColumnScale : scale!;
   const rowShared: SharedRowProps = {
     reuseGrid,
     palette: tableOptions.palette,
@@ -1931,12 +1902,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     labelCuts,
     anchorWash: tableOptions.anchorWash === true,
     strong,
-    barMaxima: reuseGrid && !barMaxima?.size ? noColumnScale : barMaxima!,
+    barMaxima: kept(barMaxima),
     barRooms,
     grounds,
     groundMode: tableOptions.groupGround ?? theme.table?.groupGround ?? 'expanded',
-    heatLanes: reuseGrid && !heatLanes.size ? noColumnScale : heatLanes,
-    sparkDomains: reuseGrid && !sparkDomains.size ? noColumnScale : sparkDomains,
+    heatLanes: kept(heatLanes),
+    sparkDomains: kept(sparkDomains),
     sparkWidths,
     theme,
     measure: request?.fontMetrics ?? defaultMeasurer,
@@ -2019,12 +1990,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       )}
       {cells.status}
       {frame.footnotes.length > 0 ? (
-        <ul className="bp-footnotes">
-          {/* A disclosure or method note prints its short form, as ChartFooter prints it. */}
-          {frame.footnotes.map((note) => (
-            <li key={note.n}>{inlineBold(note.kind === 'method' || note.kind === 'disclosure' ? note.short ?? note.text : note.text, theme, footWeight)}</li>
-          ))}
-        </ul>
+        // A disclosure or method note prints its short form, as ChartFooter prints it.
+        noteList(frame.footnotes, (note) => note.kind === 'method' || note.kind === 'disclosure' ? note.short ?? note.text : note.text)
       ) : null}
       {frame.pointer ? (
         // The author's notes the placement keeps out of the frame (footer rule), behind a native disclosure.
@@ -2033,9 +2000,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
         <>
           <details className="bp-notes">
             <summary>{frame.pointer}</summary>
-            <ul className="bp-footnotes">{frame.listed.map((note) => <li key={note.n}>{inlineBold(note.text, theme, footWeight)}</li>)}</ul>
+            {noteList(frame.listed, (note) => note.text)}
           </details>
-          <div className="bp-notes-print"><ul className="bp-footnotes">{frame.listed.map((note) => <li key={note.n}>{inlineBold(note.text, theme, footWeight)}</li>)}</ul></div>
+          <div className="bp-notes-print">{noteList(frame.listed, (note) => note.text)}</div>
         </>
       ) : null}
       {frame.source ? <p className="bp-source">{inlineBold(frame.source, theme, footWeight)}</p> : null}
@@ -2098,6 +2065,9 @@ function TableCaption({ frame, keyEntries, arrowEntries, theme }: {
   </figcaption>;
 }
 
+/** A pinned column's offset, and whether it is the last one. */
+type ColumnPin = { left: number; last: boolean };
+
 interface GroupMarks {
   banded: ReadonlySet<Id>;
   groupStart: ReadonlySet<Id>;
@@ -2107,8 +2077,6 @@ interface GroupMarks {
   groupRowStart: ReadonlySet<Id>;
   /** Heat lanes under `figures: false`: grounds alone in a 22 px track. */
   groundsOnly: ReadonlySet<Id>;
-  /** The SVG draws a group or band divider, so the right end takes its ink. */
-  divided: boolean;
   /** `labelPadEnd`: the row-label column's own end air. */
   labelPadEnd?: number;
   /** The room right of the figures in which the word of an incomplete total hangs, per column. */
@@ -2117,21 +2085,41 @@ interface GroupMarks {
   endPins?: ReadonlyMap<Id, number>;
 }
 
-/** What `padEnd`, `pin: 'end'` and `band: 'fill'` put on a column's head and body cells; undefined on every other column. */
-function columnExtras(column: ResolvedColumn, groupMarks: GroupMarks): { pinEnd: '' | undefined; fill: '' | undefined; style: CSSProperties | undefined } | undefined {
+/** A markup flag: the empty attribute, or none. */
+const flag = (on: boolean | undefined): '' | undefined => on ? '' : undefined;
+
+/** The style, or none where every value of it is undefined. */
+function styleOf(style: Record<string, string | number | undefined>): CSSProperties | undefined {
+  return Object.values(style).some((value) => value !== undefined) ? style as CSSProperties : undefined;
+}
+
+/** The end air, the hanging room and the right-end offset of a column with `padEnd`, an incomplete total or `pin: 'end'`. */
+function columnAir(column: ResolvedColumn, groupMarks: GroupMarks): Record<string, string | undefined> {
   const padEnd = column.padEnd ?? (column.kind === 'rowLabel' ? groupMarks.labelPadEnd : undefined);
   const rank = groupMarks.endPins?.get(column.id), hang = groupMarks.hangs?.get(column.id);
-  if (padEnd === undefined && hang === undefined && rank === undefined && column.band !== 'fill') return undefined;
   return {
-    pinEnd: rank === undefined ? undefined : '',
-    fill: column.band === 'fill' ? '' : undefined,
-    style: padEnd === undefined && hang === undefined && rank === undefined ? undefined : {
-      ...(padEnd === undefined ? {} : { '--bp-cell-pad-end': `${padEnd}px` }),
-      ...(hang === undefined ? {} : { paddingInlineEnd: `calc(${padEnd === undefined ? 'var(--bp-cell-pad-end)' : `${padEnd}px`} + ${hang}px)` }),
-      ...(rank === undefined ? {} : { '--bp-pin-right': `var(--bp-pin-right-${rank},0px)` }),
-    } as CSSProperties,
+    '--bp-cell-pad-end': padEnd === undefined ? undefined : `${padEnd}px`,
+    paddingInlineEnd: hang === undefined ? undefined : `calc(${padEnd === undefined ? 'var(--bp-cell-pad-end)' : `${padEnd}px`} + ${hang}px)`,
+    '--bp-pin-right': rank === undefined ? undefined : `var(--bp-pin-right-${rank},0px)`,
   };
 }
+
+/** The attributes a head cell and its body cells share: the bands and dividers of the column. */
+const columnMarks = (column: ResolvedColumn, groupMarks: GroupMarks) => ({
+  'data-bp-band': flag(groupMarks.banded.has(column.id)),
+  'data-bp-group-start': flag(groupMarks.groupStart.has(column.id)),
+  'data-bp-group-end': flag(groupMarks.groupEnd.has(column.id)),
+  'data-bp-grounds-only': flag(groupMarks.groundsOnly.has(column.id)),
+  'data-emphasis': column.emphasis,
+});
+
+/** The pin and block attributes a head cell and its body cells share. */
+const pinMarks = (column: ResolvedColumn, groupMarks: GroupMarks, pin: ColumnPin | undefined) => ({
+  'data-bp-pin': flag(pin !== undefined),
+  'data-bp-pin-last': flag(pin?.last),
+  'data-bp-pin-end': flag(groupMarks.endPins?.has(column.id)),
+  'data-bp-band-fill': flag(column.band === 'fill'),
+});
 
 /** One top-level row and everything under it; the tree the grid renders. */
 interface TableRowNode {
@@ -2199,28 +2187,22 @@ function sectionScopes(nodes: readonly TableRowNode[]): (TableRowNode | SectionS
 
 /** A number opens descending, a name or a date ascending. */
 function firstSortDirection(column: ResolvedColumn): TableSort['direction'] {
-  return column.kind === 'value' || column.kind === 'computed' ? 'desc' : 'asc';
+  return isFigureColumn(column) ? 'desc' : 'asc';
 }
 
 /**
- * The chevron of a sortable header: the 8 px outline stroke the tree toggle
- * draws, pointing the way the column is sorted — or, on a column nobody has
- * sorted yet, the way the next click will sort it.
+ * The 8 px outline marks: the chevron of a sortable header, pointing the way the column is sorted or the way the next
+ * click will sort it, and the fold mark, minus open and plus closed. The fold mark does not rotate and is no triangle,
+ * so the row does not shift when it changes.
  */
-function SortChevron({ direction }: { direction: TableSort['direction'] }): ReactElement {
+function OutlineGlyph({ d, hidden, join }: { d: string; hidden?: 'true'; join?: 'round' }): ReactElement {
   return (
-    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" focusable="false">
-      <path
-        d={direction === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'}
-        stroke="currentColor"
-        strokeWidth="var(--bp-stroke-mark)"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
+    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden={hidden} focusable="false">
+      <path d={d} stroke="currentColor" strokeWidth="var(--bp-stroke-mark)" strokeLinecap="round" strokeLinejoin={join} fill="none" />
     </svg>
   );
 }
+const foldPath = (collapsed: boolean): string => collapsed ? 'M1 4h6M4 1v6' : 'M1 4h6';
 
 /**
  * The next state of a sortable header. A number opens descending,
@@ -2247,7 +2229,7 @@ interface TableHeadProps {
   sortableIds: ReadonlySet<Id>;
   sort: TableSort | null;
   onToggleSort: (column: ResolvedColumn) => void;
-  pinned: ReadonlyMap<Id, { left: number; last: boolean }>;
+  pinned: ReadonlyMap<Id, ColumnPin>;
   trackColumn: ReadonlyMap<Id, number> | undefined;
   /** The first end-pinned column, where the room of `scrollSnap: 'columns'` sits before it. */
   roomBefore: Id | undefined;
@@ -2267,12 +2249,8 @@ interface TableHeadProps {
 
 /** A group header starts at its leftmost reachable member: `columnGroups[].columns` need not follow display order. */
 function groupColIndex(ids: readonly Id[], indices: ReadonlyMap<Id, number>): number | undefined {
-  let first: number | undefined;
-  for (const id of ids) {
-    const index = indices.get(id);
-    if (index !== undefined && (first === undefined || index < first)) first = index;
-  }
-  return first;
+  const drawn = ids.flatMap((id) => indices.get(id) ?? []);
+  return drawn.length === 0 ? undefined : Math.min(...drawn);
 }
 
 const TableHead = memo(function TableHead({
@@ -2364,9 +2342,9 @@ const TableHead = memo(function TableHead({
       if (windowIds !== undefined && !windowIds.has(column.id)) continue;
       groupCells.push(
         <div key={`ungrouped:${column.id}`} role="columnheader" aria-hidden="true"
-          data-bp-hidden={hiddenColumns.has(column.id) ? '' : undefined}
-          data-bp-group-start={groupMarks.groupRowStart.has(column.id) ? '' : undefined}
-          data-bp-pin={pinned.has(column.id) ? '' : undefined}
+          data-bp-hidden={flag(hiddenColumns.has(column.id))}
+          data-bp-group-start={flag(groupMarks.groupRowStart.has(column.id))}
+          data-bp-pin={flag(pinned.has(column.id))}
           style={headCellStyle(pinned.get(column.id), trackColumn?.get(column.id))} />,
       );
       continue;
@@ -2398,11 +2376,11 @@ const TableHead = memo(function TableHead({
         data-colspan-visible={
           toggles.length > 0 ? collapsedSpanById.get(group.id) : undefined
         }
-        data-bp-hidden={span.span === 0 ? '' : undefined}
-        data-bp-band={group.band === true ? '' : undefined}
-        data-bp-group-wide={wideGroups.has(group.id) ? '' : undefined}
-        data-bp-group-start={groupMarks.groupStart.has(column.id) ? '' : undefined}
-        data-bp-group-end={group.columnIds.some((id) => groupMarks.groupEnd.has(id)) ? '' : undefined}
+        data-bp-hidden={flag(span.span === 0)}
+        data-bp-band={flag(group.band === true)}
+        data-bp-group-wide={flag(wideGroups.has(group.id))}
+        data-bp-group-start={flag(groupMarks.groupStart.has(column.id))}
+        data-bp-group-end={flag(group.columnIds.some((id) => groupMarks.groupEnd.has(id)))}
         // A group that draws no heading keeps its span and its divider, and
         // its label names the columns for a reader who cannot see them.
         aria-label={group.heading === false ? group.label : undefined}
@@ -2414,22 +2392,21 @@ const TableHead = memo(function TableHead({
     );
   }
 
+  const headed = table.columnGroups.some((group) => group.heading !== false);
   return (
     <div ref={headRef} role="rowgroup" data-bp-rowgroup="head" style={hidden ? HIDDEN_HEAD : undefined}>
-      {table.columnGroups.some((group) => group.heading !== false)
-        ? <div className="bp-groups" role="row" aria-rowindex={1}>{groupCells}</div>
-        : null}
-      <div className="bp-columns" role="row" aria-rowindex={table.columnGroups.some(group => group.heading !== false) ? 2 : 1}>
+      {headed ? <div className="bp-groups" role="row" aria-rowindex={1}>{groupCells}</div> : null}
+      <div className="bp-columns" role="row" aria-rowindex={headed ? 2 : 1}>
         {columns.map((column) => {
+          const text = headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {});
           if (windowIds !== undefined && !windowIds.has(column.id)) {
             return hiddenColumns.has(column.id) ? null : (
-              <div key={column.id} role="columnheader" aria-colindex={columnIndices.get(column.id)} data-bp-lite="" style={liteStyle(trackColumn?.get(column.id))}>{headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {})}</div>
+              <div key={column.id} role="columnheader" aria-colindex={columnIndices.get(column.id)} data-bp-lite="" style={{ gridColumn: trackColumn?.get(column.id), overflow: 'hidden', whiteSpace: 'nowrap' }}>{text}</div>
             );
           }
           const sortable = sortableIds.has(column.id);
           const active = sortable && sort?.column === column.id ? sort.direction : undefined;
-          const text = headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {});
-          const extras = columnExtras(column, groupMarks);
+          const pin = pinned.get(column.id);
           // `table.head.rowLabel`: the row-label head in its own face, on the sub-label line where the theme asks for it.
           const ownHead = column.kind === 'rowLabel' ? theme?.table?.head?.rowLabel : undefined;
           const labelHead = ownHead === undefined ? undefined : ownHead.line === 'last' && hasSubLabels && column.subLabel === undefined ? 'last' : '';
@@ -2441,22 +2418,15 @@ const TableHead = memo(function TableHead({
               data-col-id={column.id}
               data-bp-column={column.id}
               data-bp-detail={column.toggleGroup}
-              data-bp-hidden={hiddenColumns.has(column.id) ? '' : undefined}
+              data-bp-hidden={flag(hiddenColumns.has(column.id))}
               aria-hidden={hiddenColumns.has(column.id) ? 'true' : undefined}
               aria-sort={
                 !sortable ? undefined : active === 'asc' ? 'ascending' : active === 'desc' ? 'descending' : 'none'
               }
-              data-bp-band={groupMarks.banded.has(column.id) ? '' : undefined}
-              data-bp-group-start={groupMarks.groupStart.has(column.id) ? '' : undefined}
-              data-bp-group-end={groupMarks.groupEnd.has(column.id) ? '' : undefined}
-              data-bp-grounds-only={groupMarks.groundsOnly.has(column.id) ? '' : undefined}
-              data-emphasis={column.emphasis}
-              data-bp-pin={pinned.has(column.id) ? '' : undefined}
-              data-bp-pin-last={pinned.get(column.id)?.last === true ? '' : undefined}
-              data-bp-pin-end={extras?.pinEnd}
-              data-bp-band-fill={extras?.fill}
+              {...columnMarks(column, groupMarks)}
+              {...pinMarks(column, groupMarks, pin)}
               data-bp-label-head={labelHead}
-              style={extras?.style === undefined ? headCellStyle(pinned.get(column.id), trackColumn?.get(column.id)) : { ...headCellStyle(pinned.get(column.id), trackColumn?.get(column.id)), ...extras.style }}
+              style={headCellStyle(pin, trackColumn?.get(column.id), columnAir(column, groupMarks))}
               className={alignmentClass({ align: column.headAlign ?? column.align })}
             >
               {sortable ? (
@@ -2468,7 +2438,7 @@ const TableHead = memo(function TableHead({
                   onClick={() => onToggleSort(column)}
                 >
                   <span className="bp-head-label">{text}</span>
-                  <SortChevron direction={active ?? firstSortDirection(column)} />
+                  <OutlineGlyph d={(active ?? firstSortDirection(column)) === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'} hidden="true" join="round" />
                 </button>
               ) : (
                 <span className="bp-head-label">{text}</span>
@@ -2485,15 +2455,8 @@ const TableHead = memo(function TableHead({
 });
 
 /** The pin offset and the explicit track a head cell carries, or nothing. */
-function headCellStyle(
-  pin: { left: number; last: boolean } | undefined,
-  gridColumn: number | undefined,
-): CSSProperties | undefined {
-  if (pin === undefined && gridColumn === undefined) return undefined;
-  return {
-    ...(pin === undefined ? {} : { '--bp-pin-left': `${pin.left}px` }),
-    ...(gridColumn === undefined ? {} : { gridColumn }),
-  } as CSSProperties;
+function headCellStyle(pin: ColumnPin | undefined, gridColumn: number | undefined, air?: ReturnType<typeof columnAir>): CSSProperties | undefined {
+  return styleOf({ '--bp-pin-left': pin && `${pin.left}px`, gridColumn, ...air });
 }
 
 /** A column whose band or divider runs through the section rows, with its grid line. */
@@ -2555,7 +2518,7 @@ interface SharedRowProps {
   fillers: readonly (CSSProperties | undefined)[] | undefined;
   focus: TableGridFocus | undefined;
   /** The pinned core columns and their offsets; empty where nothing pins. */
-  pinned: ReadonlyMap<Id, { left: number; last: boolean }>;
+  pinned: ReadonlyMap<Id, ColumnPin>;
   /** 1-based track of each column, on a grid with spacer tracks only. */
   trackColumn: ReadonlyMap<Id, number> | undefined;
   /** Each drawn column's left edge from the grid's start, and the columns that open a group. */
@@ -2568,7 +2531,6 @@ interface SharedRowProps {
   figures: boolean;
   /** What folds a parent row (`options.foldOn`); undefined: the toggle for a selectable row, the row otherwise. */
   foldOn: 'row' | 'toggle' | undefined;
-  /** The columns a windowed table builds; undefined builds every column. */
 }
 
 /**
@@ -2594,7 +2556,7 @@ const TableRowGroup = memo(function TableRowGroup({ node, hidden, ...shared }: S
   const deferred = !shared.mountCollapsed && !shared.paintOffscreenRows && node.children.length + node.staying.length === 0;
   return (
     <div className="bp-rowwrap" data-bp-row-wrap={node.row.id}
-      data-bp-defer-row={deferred ? '' : undefined}
+      data-bp-defer-row={flag(deferred)}
       style={deferred ? { '--bp-defer-lines': visibleInlineRows(node.row, shared.inlineVisibility).length, ...(shared.deferLabelLines === undefined ? {} : { '--bp-defer-label-lines': shared.deferLabelLines(node.row) }) } as CSSProperties : undefined}>
       {gridRow(node.row, collapsed, hidden, shared)}
       {node.staying.map((child) => <TableRowGroup key={child.row.id} node={child} hidden={hidden} {...shared} />)}
@@ -2630,8 +2592,7 @@ function TableChildren({ rowId, collapsed, onClosed, children }: {
 }): ReactElement {
   const element = useRef<HTMLDivElement>(null);
   const previous = useRef(collapsed);
-  const closedRef = useRef(onClosed);
-  closedRef.current = onClosed;
+  const closedRef = useLatest(onClosed);
   useLayoutEffect(() => {
     const node = element.current;
     if (node === null || previous.current === collapsed) return;
@@ -2734,35 +2695,35 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
   // An empty band before the row; the first drawn row takes none.
   const style = {
     '--bp-level': row.indentStep ?? row.step,
-    ...(row.spacer === undefined ? {} : { '--bp-row-spacer': `${row.spacer}px` }),
+    '--bp-row-spacer': row.spacer === undefined ? undefined : `${row.spacer}px`,
   } as CSSProperties;
   return (
     <div
       role="row"
-      className={row.role === 'total' && row.kind !== 'result' && row.kind !== 'driver' ? 'bp-total' : undefined}
+      className={isTotalRow(row) ? 'bp-total' : undefined}
       aria-rowindex={hidden || floating ? undefined : rowIndex}
       aria-level={isTree && !floating ? row.level + 1 : undefined}
       aria-expanded={isTree && foldable && !floating ? !collapsed : undefined}
       data-row-id={floating ? undefined : row.id}
       data-bp-row={floating ? undefined : row.id}
-      data-bp-floating={floating ? '' : undefined}
+      data-bp-floating={flag(floating)}
       data-parent-id={row.parentId}
       data-has-children={row.hasChildren ? 'true' : undefined}
-      data-bp-strong-row={strong !== 'parents' && strongRow(strong, row) ? '' : undefined}
+      data-bp-strong-row={flag(strong !== 'parents' && strongRow(strong, row))}
       data-bp-kind={row.kind}
-      data-bp-driver-tone={row.driverTone ? '' : undefined}
-      data-bp-final={final ? '' : undefined}
-      data-bp-divider={row.divider ? '' : undefined}
-      data-bp-member-open={row.kind === 'member' && row.hasChildren && !collapsed ? '' : undefined}
-      data-bp-ground={row.kind === 'member' ? (row.hasChildren && !collapsed && groundMode !== 'none' ? 'band' : undefined) : row.kind === 'measure' || row.kind === 'detail' || row.kind === 'split' || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver' ? undefined : row.role === 'total' ? 'emphasis' : (groundMode === 'always' || (groundMode === 'expanded' && row.hasChildren && !collapsed)) && grounds.has(row.id) ? 'band' : undefined}
-      data-anchor={anchorWash && row.step === 0 && row.hasChildren ? '' : undefined}
+      data-bp-driver-tone={flag(row.driverTone)}
+      data-bp-final={flag(final)}
+      data-bp-divider={flag(row.divider)}
+      data-bp-member-open={flag(row.kind === 'member' && row.hasChildren && !collapsed)}
+      data-bp-ground={row.kind === 'member' ? (row.hasChildren && !collapsed && groundMode !== 'none' ? 'band' : undefined) : row.kind !== undefined && row.kind !== 'section' ? undefined : row.role === 'total' ? 'emphasis' : (groundMode === 'always' || (groundMode === 'expanded' && row.hasChildren && !collapsed)) && grounds.has(row.id) ? 'band' : undefined}
+      data-anchor={flag(anchorWash && row.step === 0 && row.hasChildren)}
       data-level={row.level}
       data-bp-step={step}
       data-role={row.role}
       data-relation={row.relation}
       data-highlight-tone={row.highlightTone}
-      data-bp-spacer={row.spacer === undefined ? undefined : ''}
-      data-bp-selectable={selects ? '' : undefined}
+      data-bp-spacer={flag(row.spacer !== undefined)}
+      data-bp-selectable={flag(selects)}
       style={style}
       onClick={foldsOnRow || selects ? handleRowClick : undefined}
       onKeyDown={selects ? handleRowKey : undefined}
@@ -2828,7 +2789,7 @@ const TableRowCells = memo(function TableRowCells({
         return <i key={id} style={pin === undefined ? { gridColumn: track } : { gridColumn: '1 / -1', position: 'sticky', zIndex: 1, insetInlineStart: `${columnEdges.left.get(id)!}px`, width: `${width}px` }} />;
       })}
       {rules.map(({ id, track }) => <b key={id} style={{ gridColumn: track }} />)}
-      {endPins.map(({ id, track, width }) => <i key={id} data-bp-pin-end="" data-bp-band={groupMarks.banded.has(id) ? '' : undefined} data-bp-group-start={groupMarks.groupStart.has(id) ? '' : undefined}
+      {endPins.map(({ id, track, width }) => <i key={id} data-bp-pin-end="" data-bp-band={flag(groupMarks.banded.has(id))} data-bp-group-start={flag(groupMarks.groupStart.has(id))}
         style={{ gridColumn: `1 / ${track + 1}`, width: `${width}px`, '--bp-pin-right': `var(--bp-pin-right-${groupMarks.endPins!.get(id)},0px)` } as CSSProperties} />)}
     </span>;
   };
@@ -2842,9 +2803,9 @@ const TableRowCells = memo(function TableRowCells({
           aria-colspan={columnIndices.size}
           {...sectionCell}
           {...(toggles ? expandableCellProps(row, collapsed, onToggleRow, foldsOnRow && !selects) : {})}
-          data-bp-section-pin={sectionPin === undefined || pinnedSpan > 0 ? undefined : ''}
-          data-bp-pin={pinnedSpan > 0 ? '' : undefined}
-          data-bp-pin-last={pinnedSpan > 0 ? '' : undefined}
+          data-bp-section-pin={flag(sectionPin !== undefined && pinnedSpan <= 0)}
+          data-bp-pin={flag(pinnedSpan > 0)}
+          data-bp-pin-last={flag(pinnedSpan > 0)}
           style={{ ...(sectionCell?.style as CSSProperties | undefined),
             ...(sectionPin === undefined ? {} : { '--bp-pin-left': `${sectionPin.left}px` }),
             ...(pinnedSpan > 0 ? { '--bp-section-spill': `${columnEdges.end - restStart}px` } : {}),
@@ -2922,8 +2883,7 @@ const TableRowCells = memo(function TableRowCells({
               title={cellTitle(undefined, cell)}
               {...cellAttributes(cell, column, focus, groupMarks, hiddenColumns, hidden,
                 heatStyle(cell, column, heatLanes.get(column.id), theme, measure, figures),
-                { ...(pinned.get(column.id) === undefined ? {} : { pin: pinned.get(column.id)! }),
-                  ...(trackColumn?.get(column.id) === undefined ? {} : { gridColumn: trackColumn.get(column.id)! }) })}
+                { pin: pinned.get(column.id), gridColumn: trackColumn?.get(column.id) })}
               {...(toggles ? expandableCellProps(row, collapsed, onToggleRow, foldsOnRow && !selects) : {})}
             >
               <CellContent
@@ -2935,12 +2895,6 @@ const TableRowCells = memo(function TableRowCells({
                 cut={labelCuts.get(row.id)}
                 before={labelLead === undefined ? undefined : leadBox(labelLead, row)}
                 barMaximum={barMaxima.get(column.id)}
-                spark={{
-                  domain: sparkDomains.get(column.id),
-                  width: sparkWidths.get(column.id),
-                  theme,
-                  measure,
-                }}
                 after={<CollapsedHint row={row} collapsed={collapsed} count={childCount} levelNouns={levelNouns} />}
               />
               {inlineLines({ row, column, visibility: inlineVisibility })}
@@ -2999,16 +2953,8 @@ const LiteRun = memo(function LiteRun({ row, columns, columnIndices, from, to, t
 });
 /** A cell's value and the inline lines shown under it, as one line of text. */
 function liteText(row: ResolvedRow, column: ResolvedColumn, inlineVisibility: Record<Id, boolean>): string {
-  const lines = row.role === 'data' ? row.inlineRows ?? [] : [];
-  let text = row.cells[column.id]?.displayed ?? '';
-  for (const line of lines) {
-    if (inlineVisibility[line.inlineGroup ?? line.id] === false) continue;
-    const part = line.cells[column.id]?.displayed ?? '';
-    if (part !== '') text = text === '' ? part : `${text} ${part}`;
-  }
-  return text;
+  return [row, ...visibleInlineRows(row, inlineVisibility)].flatMap((line) => line.cells[column.id]?.displayed || []).join(' ');
 }
-const liteStyle = (gridColumn: number | undefined): CSSProperties => ({ ...(gridColumn === undefined ? {} : { gridColumn }), overflow: 'hidden', whiteSpace: 'nowrap' });
 
 /** One value cell of a grid row; memoised, so its props are the stable values the row hands down. */
 const GridValueCell = memo(function GridValueCell({ palette, row, column, colIndex, focus, groupMarks, hiddenColumns, hidden, heatLane, theme, measure, figures, pin, gridColumn, labelNote, barMaximum, barRoom, sparkDomain, sparkWidth, inlineVisibility }: {
@@ -3041,7 +2987,7 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
       title={cellTitle(inlineTitle(row, column.id), cell)}
       {...cellAttributes(cell, column, focus, groupMarks, hiddenColumns, hidden,
         theme === undefined ? undefined : heatStyle(cell, column, heatLane, theme, measure, figures),
-        { ...(pin === undefined ? {} : { pin }), ...(gridColumn === undefined ? {} : { gridColumn }) })}
+        { pin, gridColumn })}
     >
       {column.kind !== 'encoding' && column.cellEncoding === undefined && cell.kind !== 'status'
         && cell.note === undefined && cell.href === undefined
@@ -3118,10 +3064,10 @@ function inlineLines({ row, column, visibility, noteLine }: {
             data-bp-inline={takesNote ? undefined : group}
             data-bp-line={takesNote ? undefined : line.id}
             data-bp-kind={line.kind}
-            data-bp-driver-tone={line.driverTone ? '' : undefined}
-            data-bp-signed={signed && !takesNote ? '' : undefined}
+            data-bp-driver-tone={flag(line.driverTone)}
+            data-bp-signed={flag(signed && !takesNote)}
             data-tone={toned ? cell!.tone : undefined}
-            data-bp-strong={toned && cell!.strong ? '' : undefined}
+            data-bp-strong={flag(toned && cell!.strong)}
             data-state={!takesNote && column.kind !== 'rowLabel' && cell !== undefined && cell.state !== 'value' ? cell.state : undefined}
           >
             {takesNote ? noteLine : text}
@@ -3155,7 +3101,7 @@ function inlineTitle(row: ResolvedRow, columnId: Id): string | undefined {
 
 /** Where a cell sits: its pinned offset and, on a spaced grid, its track. */
 interface CellPlacement {
-  pin?: { left: number; last: boolean };
+  pin?: ColumnPin;
   gridColumn?: number;
 }
 
@@ -3166,41 +3112,32 @@ function cellAttributes(
   groupMarks: GroupMarks,
   hiddenColumns: ReadonlySet<Id>,
   rowHidden: boolean,
-  heat?: { tint?: CSSProperties; color?: string; fontWeight?: number },
-  placement: CellPlacement = {},
+  heat?: Record<string, string | number | undefined>,
+  { pin, gridColumn }: CellPlacement = {},
 ): Record<string, string | number | CSSProperties | undefined> {
-  const classes: string[] = [];
-  const alignment = alignmentClass(column);
-  if (alignment !== undefined) classes.push(alignment);
   // Figures follow the cell, not its alignment: a readout an author
   // right-aligns is still prose, and a numeric column an author left-aligns
   // still keeps its digit grid.
-  if (numericCell(cell)) classes.push('bp-figures');
-  if (cell.deEmphasized) classes.push('bp-muted');
+  const classes = [alignmentClass(column), numericCell(cell) && 'bp-figures', cell.deEmphasized && 'bp-muted'].filter(Boolean).join(' ');
   const key = `${encodeURIComponent(cell.rowId)}:${encodeURIComponent(column.id)}`;
-  const hidden = hiddenColumns.has(column.id) || rowHidden;
-  const extras = columnExtras(column, groupMarks);
+  const hidden = hiddenColumns.has(column.id);
   return {
     'data-col-id': column.id,
     'data-bp-row': cell.rowId,
     'data-bp-column': column.id,
     ...(column.kind === 'rowLabel' ? { 'data-bp-label': key } : { 'data-bp-mark': key }),
     'data-bp-detail': column.toggleGroup,
-    'data-bp-wrap': column.wrap === true ? '' : undefined,
-    'data-bp-hidden': hiddenColumns.has(column.id) ? '' : undefined,
-    'aria-hidden': hiddenColumns.has(column.id) ? 'true' : undefined,
-    'data-bp-band': groupMarks.banded.has(column.id) ? '' : undefined,
-    'data-bp-group-start': groupMarks.groupStart.has(column.id) ? '' : undefined,
-    'data-bp-group-end': groupMarks.groupEnd.has(column.id) ? '' : undefined,
-    'data-bp-grounds-only': groupMarks.groundsOnly.has(column.id) ? '' : undefined,
-    'data-emphasis': column.emphasis,
+    'data-bp-wrap': flag(column.wrap === true),
+    'data-bp-hidden': flag(hidden),
+    'aria-hidden': hidden ? 'true' : undefined,
+    ...columnMarks(column, groupMarks),
     'data-state': cell.state,
-    'data-bp-figure': isFigureCell(cell, column) ? '' : undefined,
-    tabIndex: !hidden && focus?.rowId === cell.rowId && focus.colId === column.id ? 0 : -1,
+    'data-bp-figure': flag(isFigureCell(cell, column)),
+    tabIndex: !hidden && !rowHidden && focus?.rowId === cell.rowId && focus.colId === column.id ? 0 : -1,
     'data-tone': cell.tone === 'neutral' ? undefined : cell.tone,
-    'data-bp-strong': cell.strong ? '' : undefined,
-    'data-bp-bar': cell.bar === undefined || cell.state !== 'value' ? undefined : '',
-    'data-bp-zero': cell.zero ? '' : undefined,
+    'data-bp-strong': flag(cell.strong),
+    'data-bp-bar': flag(cell.bar !== undefined && cell.state === 'value'),
+    'data-bp-zero': flag(cell.zero),
     'data-encoding':
       column.kind === 'encoding'
         ? (column.encoding?.type ?? 'sparkline')
@@ -3209,90 +3146,56 @@ function cellAttributes(
           : column.cellEncoding?.type === 'heat' && heat !== undefined
             ? 'heat'
             : undefined,
-    'data-bp-pin': placement.pin === undefined ? undefined : '',
-    'data-bp-pin-last': placement.pin?.last === true ? '' : undefined,
-    'data-bp-pin-end': extras?.pinEnd,
-    'data-bp-band-fill': extras?.fill,
+    ...pinMarks(column, groupMarks, pin),
     // The heat lane is paint, and the cell's own background is where it
     // belongs: a rule in the stylesheet could not know the value.
-    style: heat === undefined && placement.pin === undefined && placement.gridColumn === undefined && cell.bar === undefined && extras?.style === undefined
-      ? undefined
-      : {
-        ...extras?.style,
-        ...(cell.bar === undefined ? {} : { '--bp-bar': String(cell.bar) }),
-        ...(heat === undefined ? {} : {
-          ...heat.tint,
-          ...(heat.color === undefined ? {} : { color: heat.color }),
-          ...(heat.fontWeight === undefined ? {} : { fontWeight: heat.fontWeight }),
-        }),
-        ...(placement.pin === undefined ? {} : { '--bp-pin-left': `${placement.pin.left}px` }),
-        ...(placement.gridColumn === undefined ? {} : { gridColumn: placement.gridColumn }),
-      } as CSSProperties,
-    className: classes.length > 0 ? classes.join(' ') : undefined,
+    style: styleOf({ ...columnAir(column, groupMarks), '--bp-bar': cell.bar === undefined ? undefined : String(cell.bar), ...heat, '--bp-pin-left': pin && `${pin.left}px`,
+      ...(gridColumn === undefined ? {} : { gridColumn }) }),
+    className: classes || undefined,
   };
 }
 
-
-/** The ground and ink one heat cell takes, as CSS colours. */
+/** The ground, ink and weight one heat cell takes, as a CSS style; undefined where the cell keeps its own. */
 function heatStyle(
   cell: ResolvedCell,
   column: ResolvedColumn,
   lane: HeatRange | undefined,
   theme: Theme,
   measure: TextMeasurer,
-  figures = true,
-): { tint?: CSSProperties; color?: string; fontWeight?: number } | undefined {
-  // Heat-only: a cell whose ground was painted says its number through the
-  // ground. One without a ground, a core column or a closing row, keeps it.
-
+  figures: boolean,
+): Record<string, string | number | undefined> | undefined {
   const encoding = column.cellEncoding;
   if (encoding?.type !== 'heat' || lane === undefined) return undefined;
   const { fill, ink, weight } = heatPaint({ cell, theme, measure }, lane, encoding);
   // A band may whisper without a ground: the skipped column of a cohort
   // grid keeps its figure and takes no tint.
-  const plain: Paint = { token: 'ink' };
+  const plain = JSON.stringify(ink) === '{"token":"ink"}';
   // A cell with `heat: false` has no ground and its own ink.
-  if (fill === undefined && weight === undefined && figures && JSON.stringify(ink) === JSON.stringify(plain)) return undefined;
+  if (fill === undefined && weight === undefined && figures && plain) return undefined;
   return {
     // No ground where the band has none: an unshaded cell must not paint
     // over the row's own band.
-    ...(fill === undefined ? {} : { tint: { ...insetTint(resolvePaint(fill, theme)), ...tableGroundTextStyle(theme, fill) } }),
-    ...(!figures && cell.role !== 'total'
-      ? { color: 'transparent' }
-      : JSON.stringify(ink) === JSON.stringify(plain) ? {} : { color: resolvePaint(ink, theme) }),
-    ...(weight === undefined ? {} : { fontWeight: weight }),
+    ...(fill === undefined ? {} : { ...insetTint(resolvePaint(fill, theme)), ...tableGroundTextStyle(theme, fill) }),
+    // Heat-only: a painted ground says the number. A closing row keeps its figure.
+    color: !figures && cell.role !== 'total' ? 'transparent' : plain ? undefined : resolvePaint(ink, theme),
+    fontWeight: weight,
   };
-}
-
-/** The border a column group after the first opens with (`[data-bp-group-start]`). */
-
-/**
- * The face the grid draws a column-group heading in: the SVG's own
- * (`tableFonts(...).group`), the group step of the table's density at the axis role weight
- * and tracked 0.12 of that step, or the dense face where a head does not fit
- * at that step. The width pass measures this face, and the grid
- * writes its size and tracking into `--bp-group-head-size` and
- * `--bp-group-head-tracking`, so the cell draws what was measured.
- * Without it the head row's rule outranks the heading's and draws it at the
- * header size and weight.
- */
-function groupHeadingFace(fonts: TableFonts): FontSpec {
-  const group = fonts.group;
-  return { ...group, letterSpacing: Math.round((group.letterSpacing ?? 0) * 1000) / 1000 };
 }
 
 /**
  * The head faces the tracks were measured with, so the drawn text fits them:
  * the header's size and tracking, 0.5 px or 0.2 px on the dense face as the
- * SVG draws it, and the group heading's.
+ * SVG draws it, and the group heading's (`tableFonts(...).group`). Without
+ * these the head row's rule outranks the heading's and draws it at the
+ * header size and weight.
  */
-function headVars(fonts: TableFonts): Record<string, string> {
-  const face = groupHeadingFace(fonts);
+function headVars({ header, group }: TableFonts): Record<string, string> {
+  const tracking = (font: FontSpec) => `${Math.round((font.letterSpacing ?? 0) * 1000) / 1000}px`;
   return {
-    '--bp-header-size': `${fonts.header.size}px`,
-    '--bp-header-tracking': `${Math.round((fonts.header.letterSpacing ?? 0) * 1000) / 1000}px`,
-    '--bp-group-head-size': `${face.size}px`,
-    '--bp-group-head-tracking': `${face.letterSpacing}px`,
+    '--bp-header-size': `${header.size}px`,
+    '--bp-header-tracking': tracking(header),
+    '--bp-group-head-size': `${group.size}px`,
+    '--bp-group-head-tracking': tracking(group),
   };
 }
 
@@ -3338,11 +3241,7 @@ function expandableCellProps(row: ResolvedRow, collapsed: boolean, onToggleRow: 
   };
 }
 
-/**
- * The outline mark: minus open, plus closed, 8 px in the gutter. No
- * rotation and no triangle — the glyph says what it does at a glance and the
- * row does not shift when it changes.
- */
+/** The fold button of a parent row, 8 px in the gutter. */
 function TreeToggle({ row, collapsed, hidden, onToggleRow }: TreeToggleProps): ReactElement {
   return (
     <button
@@ -3357,15 +3256,7 @@ function TreeToggle({ row, collapsed, hidden, onToggleRow }: TreeToggleProps): R
         onToggleRow(row.id);
       }}
     >
-      <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" focusable="false">
-        <path
-          d={collapsed ? 'M1 4h6M4 1v6' : 'M1 4h6'}
-          stroke="currentColor"
-          strokeWidth="var(--bp-stroke-mark)"
-          strokeLinecap="round"
-          fill="none"
-        />
-      </svg>
+      <OutlineGlyph d={foldPath(collapsed)} hidden="true" />
     </button>
   );
 }
@@ -3391,9 +3282,7 @@ function leadBox(lead: TableRowLabelLead, row: ResolvedRow): ReactNode {
 function OutlineMark({ collapsed }: { collapsed: boolean }): ReactElement {
   return (
     <span className="bp-tree-mark" data-bp-outline-mark={collapsed ? 'closed' : 'open'} aria-hidden="true">
-      <svg width="8" height="8" viewBox="0 0 8 8" focusable="false">
-        <path d={collapsed ? 'M1 4h6M4 1v6' : 'M1 4h6'} stroke="currentColor" strokeWidth="var(--bp-stroke-mark)" strokeLinecap="round" fill="none" />
-      </svg>
+      <OutlineGlyph d={foldPath(collapsed)} />
     </span>
   );
 }
@@ -3449,7 +3338,6 @@ interface CellContentProps {
   mark?: ReactNode;
 }
 
-/** The height the sparkline cell draws in; the row grows to it. */
 /**
  * The drawing's height. The cell takes no air of its own and the drawing
  * spans the whole track, as the SVG draws it over its whole cell box: the
@@ -3579,23 +3467,14 @@ function CellContent({
     main = <SparklineCell column={column} row={row} spark={spark} />;
   } else if (hasPolarityBadge(cell, column) && spark !== undefined && row !== undefined) {
     main = <span className="bp-chip bp-polarity-badge" style={{ color: resolvePaint(polarityBadgeInk(spark.theme, cell, column, row, spark.palette), spark.theme) }}>{cell.displayed}</span>;
-  } else if (cell.kind === 'status' && cell.state === 'value' && column.statusMark === 'square') {
-    main = (
-      <span className="bp-status-mark" data-status={typeof cell.raw === 'string' ? cell.raw : cell.displayed}
-        style={barMaximum > 0 ? { width: `${barMaximum.toFixed(3)}em` } : undefined}>
+  } else if (cell.kind === 'status' && cell.state === 'value') {
+    const status = typeof cell.raw === 'string' ? cell.raw : cell.displayed;
+    main = column.statusMark === 'square' ? (
+      <span className="bp-status-mark" data-status={status} style={barMaximum > 0 ? { width: `${barMaximum.toFixed(3)}em` } : undefined}>
         <span className="bp-status-square" aria-hidden="true" />
         <span className="bp-status-text">{cell.displayed}</span>
       </span>
-    );
-  } else if (cell.kind === 'status' && cell.state === 'value') {
-    main = (
-      <span
-        className="bp-chip"
-        data-status={typeof cell.raw === 'string' ? cell.raw : cell.displayed}
-      >
-        {cell.displayed}
-      </span>
-    );
+    ) : <span className="bp-chip" data-status={status}>{cell.displayed}</span>;
   } else if (
     column.cellEncoding?.type === 'inCellBar' &&
     cell.state === 'value' &&

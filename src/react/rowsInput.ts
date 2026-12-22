@@ -17,6 +17,7 @@ import type { RefusalFinding } from '../core/schema/refusals';
 import type { LintWarning } from '../core/types/scene';
 import { loadedModule, loadFailure, loadRowsModule, rowsKey, subscribe, type MappedRows, type PreparedRows, type RowsRefusal } from './rowsStore';
 import { freezeValue, useStableValue } from './useStableValue';
+import { useLatest } from './useLatest';
 
 export type { RowsColumns, RowsReading } from '../rows';
 export type { MappedRows, PreparedRows, RowsRefusal } from './rowsStore';
@@ -87,8 +88,7 @@ export function useRowsInput<D>(spec: { type?: unknown; data?: unknown } | null 
     return result.spec ? { ...result, spec: freezeValue(result.spec) } : result;
   }, [active, module, bridged, stableSpec, stableRows, stableColumns]);
   // After commit, once per distinct reading, as onNotes reports the notes; a remount reports it again.
-  const listener = useRef(onRowsReading);
-  listener.current = onRowsReading;
+  const listener = useLatest(onRowsReading);
   const reported = useRef<string | undefined>(undefined);
   const reading = mapped?.reading;
   useEffect(() => {

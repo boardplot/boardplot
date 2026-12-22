@@ -34,6 +34,8 @@ import { rebindable } from './linkedBinding';
 import { useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { usePrinting } from './printLayout';
 import { useStableValue } from './useStableValue';
+import { useLatest } from './useLatest';
+import { observeSize } from './observeSize';
 import { SIZE_TOLERANCE } from '../core/sizing';
 import { containerFit, containerHostlessHeight } from './containerLayout';
 import { isFullGeometry, type PreparedChart } from './prepared';
@@ -344,15 +346,13 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       : isFullGeometry(geometry) ? refusalFindings(chartRefusals(geometry.warnings)) : geometry.refusals ?? [];
 
     // The callbacks sit in refs: an inline one is new on every render and must not fire its effect again.
-    const geometryListener = useRef(onGeometry);
-    geometryListener.current = onGeometry;
+    const geometryListener = useLatest(onGeometry);
     useEffect(() => {
       if (geometry && !geometry.refused && isFullGeometry(geometry) && refusals.length === 0) geometryListener.current?.(geometry);
     }, [geometry, refusals.length]);
     // The scroll box reports its state as TableChart's scroller does, so a host can fade the cut edge.
     const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-    const scrollListener = useRef(onScrollChange);
-    scrollListener.current = onScrollChange;
+    const scrollListener = useLatest(onScrollChange);
     const scrollReported = useRef(false);
     const scrollLabel = useRef('');
     scrollLabel.current = typeof (options as { title?: unknown }).title === 'string' && (options as { title: string }).title ? (options as { title: string }).title : `${type} chart`;
@@ -379,11 +379,10 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       };
       report();
       live.addEventListener('scroll', report, { passive: true });
-      const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(report) : undefined;
-      resize?.observe(live);
+      const unobserve = observeSize(live, report);
       return () => {
         live.removeEventListener('scroll', report);
-        resize?.disconnect();
+        unobserve();
       };
       // A wider drawing in the same box changes the scroll width without a resize of the box.
     }, [live, cohortWindow ? geometry : scrolls ? resolved.geometry?.size.width : undefined, scrollLabel.current]);
@@ -395,8 +394,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     const footless = useMemo(() => (footer ? withoutSvgFooter(footer, asDrawn) : undefined), [footer, asDrawn]);
     // A list that empties after an update is reported too, once, as [].
     const notesSent = useRef(false);
-    const notesListener = useRef(onNotes);
-    notesListener.current = onNotes;
+    const notesListener = useLatest(onNotes);
     useEffect(() => {
       if (!footer && !notesSent.current) return;
       notesSent.current = footer !== undefined;
