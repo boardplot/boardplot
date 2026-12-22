@@ -18,11 +18,12 @@ export function losesLabel(before: readonly PlacedLabel[], after: readonly Place
   return printed(before).some((label) => !kept.has(label.id));
 }
 
-/** The layout with the seats of `triesSeat`, or the one without them where they cost a label its seat. */
+/** The layout with the seats of `triesSeat`, or the one without them where they cost a label its seat.
+ * A 'redundant' value counts too: the seats can shrink the plot until a segment is too thin for it. */
 export function layoutSeats<O extends ChartOptions, T extends { labels: PlacedLabel[] }>(options: O, layout: (options: O) => T): T {
   const trial = { used: false };
   const result = layout({ ...options, [SEAT_TRIAL]: trial });
-  if (!trial.used || !result.labels.some(({ hidden, printedIn }) => hidden !== undefined && hidden !== 'redundant' && printedIn === undefined)) return result;
+  if (!trial.used || !result.labels.some(({ hidden, printedIn }) => hidden !== undefined && printedIn === undefined)) return result;
   const plain = layout(options);
   return losesLabel(plain.labels, result.labels) ? plain : result;
 }
