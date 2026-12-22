@@ -6,7 +6,7 @@ import { getFixtures } from '../src/fixtures';
 import { canDraw, layoutResolvedRequest, renderSvg, resolveChartRequest } from '../src/index';
 import { render } from '../src/cli/render';
 import { contrastRatio } from '../src/core/color';
-import { resolveTheme } from '../src/core/theme';
+import { paintColor, resolveTheme } from '../src/core/theme';
 import { measureText } from '../src/core/text';
 
 /** Lay out a catalog fixture through the request path the CLI and React use. */
@@ -990,6 +990,18 @@ describe('chart layout edge cases', () => {
     const at = (text: string) => points.find((label: any) => label.text === text);
     expect(at('123').rect.y).toBeGreaterThanOrEqual(at('103').rect.y + at('103').rect.h);
     expect(at('103').leader).toBeDefined();
+  });
+
+  // Half of a range lies inside its own bar, where the whisker had the colour of the bar: 16 to 21 around 18 read as "plus 3" only.
+  it.each(['column', 'bar'])('draws the half of a range inside its bar in a colour that reads there (%s)', (type) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['A', 'B'], series: [{ id: 'a', label: 'Index', values: [{ number: 18, range: { low: 16, high: 21 } }, { number: 14, range: { low: 12, high: 17 } }] }] },
+      options: { title: 'Index', size: { width: 480 } } } as never)) as any;
+    for (const name of ['bridge', 'bridge-dark'] as const) {
+      const theme = resolveTheme(name);
+      const fill = paintColor(theme, geometry.scene.find((node: any) => node.t === 'rect' && node.owner?.categoryId === 'A').fill);
+      const low = geometry.scene.find((node: any) => node.id === 'range:a:A:low');
+      expect(contrastRatio(paintColor(theme, low.stroke), fill)).toBeGreaterThan(4.5);
+    }
   });
 
   // The cut of an axis break ran through the only seat of the largest segment, so the chart left out its largest value.

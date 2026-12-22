@@ -1098,7 +1098,8 @@ function spanOverlap(a: readonly [number, number][], b: readonly [number, number
  * measured from the line's start, so the dash pattern runs on unbroken
  * across the fill edges (an importer that drops stroke-dashoffset
  * still draws the same dashes). Only straight lines split; a line that crosses no
- * fill keeps its node.
+ * fill keeps its node. A range whisker is data, and splits too: its lower half
+ * lies inside its own bar.
  */
 /**
  * Lines over fills that keep their paint: gridlines are furniture, a bar
@@ -1107,6 +1108,10 @@ function spanOverlap(a: readonly [number, number][], b: readonly [number, number
  * page-colour casing (band/ticks.ts).
  */
 const KEEP_INK_OVER_FILLS = new Set(['grid', 'gridline', 'barBreak', 'bandEdge', 'referenceTick', 'referenceLine']);
+
+/** The rail and caps of a range, whose part over its own bar has no other ground to read on. */
+const splitsOverFills = (node: SceneNode): node is Extract<SceneNode, { t: 'line' | 'path' }> =>
+  (node.t === 'line' && (node.part === 'rangeRail' || node.part === 'rangeCap')) || behindText(node);
 
 function linesOverFills(scene: SceneNode[], own: (node: SceneNode) => boolean): SceneNode[] {
   if (!scene.some(crossableFill)) return scene;
@@ -1124,7 +1129,7 @@ function linesOverFills(scene: SceneNode[], own: (node: SceneNode) => boolean): 
       if (under) out[out.length - 1] = { ...node, fill: { token: 'ink', theme: { kind: 'line-on-fill', base: node.fill, fill: under } } };
       return;
     }
-    if (fills.length === 0 || !own(node) || !behindText(node) || KEEP_INK_OVER_FILLS.has(node.part) || node.stroke === undefined || ('token' in node.stroke && node.stroke.theme?.kind === 'line-on-fill')) return;
+    if (fills.length === 0 || !own(node) || !splitsOverFills(node) || KEEP_INK_OVER_FILLS.has(node.part) || node.stroke === undefined || ('token' in node.stroke && node.stroke.theme?.kind === 'line-on-fill')) return;
     const segments = straightSegments(node);
     if (!segments || segments.length === 0) return;
     const [ox, oy, ex, ey] = segments[0]!;
