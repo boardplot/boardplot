@@ -313,8 +313,8 @@ function gridAroundLabels(nodes: readonly SceneNode[], placed: SolveResult['plac
 // reference does not inherit compact spacing or minimal label density.
 const fullCardOptions = new WeakMap<GanttData, GanttOptions>();
 
-/** Rows that retry with stacked milestone flags; the lane height each needs, whether unused flag height is already trimmed, and whether the rows keep their height. */
-interface FlagPass { rows: ReadonlySet<string>; pitch?: ReadonlyMap<string, number>; trimmed?: boolean; flat?: boolean; comparison?: boolean }
+/** Rows that retry with stacked milestone flags; the lane height each needs, whether unused flag height is already trimmed, whether the rows keep their height, and whether the milestone lane stays or goes. */
+interface FlagPass { rows: ReadonlySet<string>; pitch?: ReadonlyMap<string, number>; trimmed?: boolean; flat?: boolean; lane?: boolean | 'off' }
 
 interface GanttPreparation {
   frameMeasurements?: GanttFrameMeasurements;
@@ -405,7 +405,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     return layoutGanttPass(data, { ...options, [BADGE_LEVELS]: badgeLevelCount } as GanttOptions, prepared, keyed, autoHeight, flags);
   }
   // Plan the flag levels on the drawn timeline, then lay the chart out with those row heights.
-  if (flags.rows.size && !flags.pitch) {
+  if (planning) {
     // Preserve the drawing's callback order when the caller measures text.
     const rows = env.measure === defaultMeasurer
       ? domain.rows.filter(row => flags.rows.has(row.id)).map(row => ({ row, items: flagRowItems(env, band, body, row) }))
@@ -481,9 +481,8 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     };
     if (flags.lane === 'off' || wideHidden < hidden || (wideHidden === hidden && (!laneUsed || flagsFit()))) return wide;
   }
-  // A milestone name without a clear seat goes into the key as well.
+  // The chosen layout is drawn once more to list the milestone names without a clear seat with the key entries.
   const unseated = !notesOff ? [] : solved.placed.flatMap(({ owner: { segmentId: id }, hidden }) => (hidden === 'collision' && id && !keyed.has(id) && domain.milestones.byId.has(id) ? [id] : []));
-  if (unseated.length) return layoutGanttPass(data, options, prepared, new Set([...keyed, ...unseated]), autoHeight, { ...flags, lane: true });
   pushAll(warnings, solved.warnings);
   pushAll(warnings, ganttColumnWarnings(env, domain.rows, band.stacked, body.authoredWidths));
   // Content sizing needs the same card-height rule as fill sizing. Compare

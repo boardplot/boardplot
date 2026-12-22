@@ -284,9 +284,22 @@ it('gantt names the bars and milestones of a narrow plan in taller rows', () => 
       { id: 'care-2', kind: 'milestone', start: '2026-06-08', label: 'Handover' },
       { id: 'care-3', kind: 'milestone', start: '2026-06-11', label: 'Hotline open' }] },
   ] }, options: { title: 'Plan', size: { width: 480 } } };
-  const geometry = layoutResolvedRequest(resolveChartRequest(plan));
-  if (geometry.refused) throw new Error('gantt refused');
-  expect(geometry.labels.filter(label => label.hidden).map(label => label.text)).toEqual([]);
+  // The first flags of a crowded row must not take the last seat of the bar name.
+  const crowded = { type: 'gantt', data: { rows: [
+    { id: 'vendor', label: 'Build', items: [
+      { id: 'vendor-bar', kind: 'chevron', start: '2026-02-27', end: '2026-05-27', label: 'Vendor selection' },
+      { id: 'vendor-1', kind: 'milestone', start: '2026-05-27', label: 'Interim readout' }] },
+    { id: 'roll', label: 'Pilot in two regions', items: [
+      { id: 'roll-bar', kind: 'chevron', start: '2026-07-05', end: '2026-09-13', label: 'Roll-out' },
+      { id: 'roll-1', kind: 'milestone', start: '2026-09-13', label: 'Contract signed' },
+      { id: 'roll-2', kind: 'milestone', start: '2026-09-11', label: 'Handover' },
+      { id: 'roll-3', kind: 'milestone', start: '2026-09-08', label: 'Sign-off' }] },
+  ] }, options: { title: 'Plan', size: { width: 340 } } };
+  for (const spec of [plan, crowded]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest(spec));
+    if (geometry.refused) throw new Error('gantt refused');
+    expect(geometry.labels.filter(label => label.hidden).map(label => label.text)).toEqual([]);
+  }
 });
 
 // A slide with free room must print every milestone name, and a name with no room must be reported and listed.
@@ -318,6 +331,25 @@ it('gantt prints or reports each milestone name on a fixed height', () => {
   const hidden = crowded.labels.filter(label => label.hidden && label.kind === 'item');
   expect(hidden.length).toBeGreaterThan(0);
   expect(hidden.filter(label => !crowded.frame!.noteList!.some(note => note.text.startsWith(label.text))).map(label => label.text)).toEqual([]);
+});
+
+// A taller row for three milestone names was dropped because another row then lost its bar name, so the chart lost all three names.
+it.each([
+  ['a form without the label column keeps every name', 659, { locale: { language: 'de-DE' }, calendar: { span: 'data' } }, ['m40', 'm41', 'm42', 'b20'], [
+    { id: 'r1', label: 'Vertrag und Einkauf', items: [['b10', 'bar', 'Prüfung', '2027-08-31', '2027-12-01'], ['b11', 'bracket', 'Vorbereitung', '2027-12-11', '2027-12-24']] },
+    { id: 'r2', label: 'Umzug', cols: ['Team A', { text: 'offen', tone: 'warn' }, '120 T€'], items: [['b20', 'bar', 'Integration', '2027-05-18', '2027-05-28'], ['b21', 'bracket', 'Bau', '2027-05-30', '2027-08-17'], ['m20', 'milestone', 'Abnahme', '2027-10-14']] },
+    { id: 'r4', label: 'Vertrag und Einkauf', cols: ['IT', { text: 'läuft', tone: 'good' }, '120 T€'], items: [['b40', 'bar', 'Prüfung', '2027-06-22', '2027-10-01'], ['b41', 'bar', 'Design', '2027-10-06', '2027-12-20'],
+      ['m40', 'milestone', 'Abnahme', '2027-07-14'], ['m41', 'milestone', 'Abnahme', '2027-09-21'], ['m42', 'milestone', 'M1', '2027-08-17']] },
+    { id: 'r5', label: 'Rollout Region Nord', indent: 1, items: [['b50', 'chevron', 'Integration', '2027-08-06', '2027-11-21']] }]],
+  ['one lost date saves four others', 470, { labels: { item: ['absolute'] }, calendar: { span: 'data', weeks: 'startDay' } }, ['b51', 'b52', 'm50', 'b61'], [
+    { id: 'r1', label: 'Training of the teams', items: [['b10', 'bar', 'Preparation', '2025-08-22', '2025-08-25'], ['b11', 'shade', 'Build', '2025-08-30', '2025-10-18']] },
+    { id: 'r3', label: 'Test', items: [['b30', 'rule', 'Integration', '2025-07-31', '2025-08-02']] },
+    { id: 'r5', label: 'Contracts and buying', items: [['b50', 'bar', 'Build', '2025-08-29', '2025-09-25'], ['b51', 'bar', 'Integration', '2025-09-26', '2025-10-23'], ['b52', 'bar', 'Pilot phase', '2025-10-28', '2025-11-03'], ['m50', 'milestone', 'Release', '2025-10-09']] },
+    { id: 'r6', label: 'Training of the teams', items: [['b61', 'rule', 'Review', '2025-10-17', '2025-10-22']] }]],
+] as const)('gantt gives a crowded row its height where %s', (_, width, options, names, rows) => {
+  const data = { rows: rows.map(row => ({ ...row, items: row.items.map(([id, kind, label, start, end]) => ({ id, kind, label, start, ...(end ? { end } : {}) })) })) };
+  const { svg } = render({ spec: { type: 'gantt', data, options: { ...options, target: 'report', size: { width } } }, return: ['svg'] } as never).body as { svg: string };
+  expect(names.filter(id => !new RegExp(`data-id="label:item:[^"]*:${id}"`).test(svg))).toEqual([]);
 });
 
 // Crowded milestones must keep their full labels at their diamonds, without a hidden key or a leader through another label.
@@ -602,6 +634,24 @@ it('gantt seats phone bar names beside their bars and still names some weeks', (
     options: { ...fixture.options, target: 'dashboard', size: { width: 340 } }, annotations: fixture.annotations }));
   if (small.refused) throw new Error('gantt refused');
   expect(small.labels.find(label => label.text === 'QA cycles')?.slot).toBe('outsideLeft');
+});
+
+// A bar name whose seat left of the timeline is taken must still print inside its bar.
+it('gantt keeps a bar name between its diamonds and an event line', () => {
+  const plan = { type: 'gantt', data: { rows: [{ id: 'build', label: 'Build', items: [
+    { id: 'bar', kind: 'bar', start: '2026-02-02', end: '2026-04-30', label: 'Build' },
+    ...['2026-02-10', '2026-02-18', '2026-02-26', '2026-03-06', '2026-04-28'].map((start, i) => ({ id: `m${i}`, kind: 'milestone', start, label: `Milestone ${i}` }))] },
+  { id: 'test', label: 'Test', items: [
+    { id: 'test-bar', kind: 'bar', start: '2026-04-01', end: '2026-06-12', label: 'Integration test' },
+    ...['2026-04-20', '2026-05-04', '2026-06-12'].map((start, i) => ({ id: `t${i}`, kind: 'milestone', start, label: `Checkpoint ${i}` }))] },
+  { id: 'launch', label: 'Launch', items: [
+    { id: 'launch-bar', kind: 'chevron', start: '2026-06-15', end: '2026-07-31', label: 'Launch' },
+    { id: 'go', kind: 'milestone', start: '2026-06-15', label: 'Go decision' }] }] },
+  annotations: [{ id: 'board', kind: 'event', at: '2026-03-16', label: 'Board' }, { id: 'council', kind: 'event', at: '2026-05-18', label: 'Supervisory board' }] satisfies Annotation[],
+  options: { title: 'Plan', today: '2026-04-15', size: { width: 600 } } };
+  const geometry = layoutResolvedRequest(resolveChartRequest(plan));
+  if (geometry.refused) throw new Error('gantt refused');
+  expect(geometry.labels.find(label => label.id === 'item:build:bar')!.hidden).toBeUndefined();
 });
 
 // On a 480 px plan "Prepare" stood behind its row name and read as a part of it, and the week row skipped W17 between W15 and W19.
