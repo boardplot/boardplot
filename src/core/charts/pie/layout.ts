@@ -540,7 +540,8 @@ function layoutPiePass(data: ChartData, options: PiePassOptions): PieLayout {
     const fit = fitText(name, labelFont, COLUMN_NAME_SHARE * plotEstimate, 2, measure, { wider: COLUMN_NAME_WIDEST * plotEstimate });
     return narrowName === undefined ? fit : fitText(name, labelFont, Math.min(narrowName, fit.w + 1), 3, measure);
   };
-  const preLines = (slice: Slice): string[] => labelLines(outsideContent!, false, columnName(slice.cat.label ?? slice.cat.id).lines, sliceText(slice), shareText(slice), ser.label ?? sid);
+  // An empty name keeps its line.
+  const preLines = (slice: Slice): string[] => labelLines(outsideContent!, false, columnName(slice.cat.label ?? slice.cat.id).lines.join('\n').split('\n'), sliceText(slice), shareText(slice), ser.label ?? sid);
   // Each label column's height and widest line, from the slices' angles
   // (they do not depend on the radius); index 0 is the right side.
   const measureColumns = () => {
