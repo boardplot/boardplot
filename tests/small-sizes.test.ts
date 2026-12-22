@@ -1631,6 +1631,16 @@ describe('bubble matrix key height', () => {
   });
 });
 
+// The narrow columns of a bubble or Harvey matrix held its rows closer than two wrapped names need, so the second name was dropped.
+it.each([['bubble', 350], ['harvey', 420]] as const)('draws every row name of a %s matrix with many narrow columns', (variant, width) => {
+  const names = ['Conversion rate per visit', 'Average order value per customer', 'Returning customers per month', 'Time to the first answer'];
+  const data = { categories: Array.from({ length: 12 }, (_, ci) => ({ id: `c${ci}`, label: `M${ci}` })),
+    series: names.map((label, ri) => ({ id: `s${ri}`, label, values: Array.from({ length: 12 }, (_, ci) => (ci + ri) % 5), ...(variant === 'bubble' ? { sizes: Array.from({ length: 12 }, (_, ci) => 1 + ci % 3) } : {}) })) };
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { variant, ...(variant === 'bubble' ? { bubble: { track: true } } : {}), size: { width } } }));
+  if (result.refused) throw new Error(result.warnings[0]!.message);
+  expect(result.labels.filter(label => label.kind === 'series' && !label.hidden).map(label => label.id)).toEqual(names.map((_, ri) => `series:s${ri}`));
+});
+
 // Prevents a slide or print canvas a few percent under the class-size floor from being refused where the same chart
 // draws with a slightly smaller type that stays at the reader floor.
 describe('type steps toward the reader floor before a size refusal', () => {

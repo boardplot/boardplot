@@ -1025,7 +1025,9 @@ export function layoutHeatmap(
   const fillH = Math.max(1, (gridH - (rows.length - 1) * CELL_GAP) / rows.length);
   // A bubble row stands at most 1.5 times the column pitch: the circle is
   // never wider than a column, so a taller row would only add air.
-  const cellH = glyph === 'harvey' ? capPitch(fillH, 1, 2 * 0.68 * cellW) : bubble ? capPitch(fillH, 1, 1.5 * cellW) : fillH;
+  // Narrow columns hold the rows close, but never closer than two neighbouring names need.
+  const nameH = maxOf(rowLines.map((label) => label.h + 4));
+  const cellH = glyph === 'harvey' ? capPitch(fillH, 1, Math.max(2 * 0.68 * cellW, nameH)) : bubble ? capPitch(fillH, 1, Math.max(1.5 * cellW, nameH)) : fillH;
   const rowStep = cellH + CELL_GAP;
   const rowCenter = (ri: number) => gridY + ri * rowStep + cellH / 2;
   const plot: Rect = { x: gridX, y: gridY, w: gridW, h: gridH };
