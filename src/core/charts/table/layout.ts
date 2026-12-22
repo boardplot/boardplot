@@ -2043,8 +2043,10 @@ function prepareTableCandidate(
     // the grid's flex line aligns them: the chip follows the text's own end, never the
     // anchor of a right or centred text. The unit affix between them is part of the group.
     const sectionLabel = isSection && col.kind === 'rowLabel';
+    /** The widest drawn line of a heading; the unit follows the last one. */
+    const headingW = () => Math.max(...lines.map((line, index) => measure(line, font).width / WIDTH_SAFETY + (index === lines.length - 1 ? lineAffix : 0)));
     if (sectionLabel && align !== 'start') {
-      const groupW = measure(lines[lines.length - 1] ?? text, font).width / WIDTH_SAFETY + lineAffix + badgeReserve;
+      const groupW = headingW() + badgeReserve;
       const start = contentX + indent;
       tx = align === 'end' ? contentX + contentW - groupW : start + (contentX + contentW - start - groupW) / 2;
     }
@@ -2263,11 +2265,9 @@ function prepareTableCandidate(
       // The chip sits on the drawn end of the heading. The measurer adds WIDTH_SAFETY so a text never
       // overflows its box; here that margin would be extra air growing with the heading, 1.6 px after
       // a cut 18-letter one against 0.4 px after "COST", so it comes off.
-      const chipX = Math.round(tx + measure(lines[lines.length - 1] ?? text, font).width / WIDTH_SAFETY + lineAffix + BADGE_GAP);
-      // An 11 px heading line is shorter than an 18 px chip. On a wrapped heading the chip
-      // keeps clear of the line above it, or its fill runs into that line's text box.
-      const clearAbove = lines.length > 1 ? Math.ceil(textTop + (lines.length - 2) * font.size * 1.2 + font.size) : -Infinity;
-      const chipY = Math.max(clearAbove, Math.round(textTop + (lines.length - 1) * font.size * 1.2 + (font.size * 1.2 - chipH) / 2));
+      const chipX = Math.round(tx + headingW() + BADGE_GAP);
+      // Beside a wrapped heading the chip is centred on the lines, clear of each of them, as the grid seats it.
+      const chipY = Math.round(textTop + (lines.length * font.size * 1.2 - chipH) / 2);
       nodes.push({
         t: 'rect', id: `sectionbadge:${rowId}`, rect: { x: chipX, y: chipY, w: badgeW, h: chipH }, fill: chip.fill,
         radius: language.squareChips ? 0 : surface.chipRadius, owner, part: 'tableSectionBadge',
@@ -2287,7 +2287,7 @@ function prepareTableCandidate(
       const count = childCount.get(rowId) ?? 0;
       if (noun !== undefined && count > 0) {
         const word = count === 1 ? noun.one : noun.other;
-        const hintX = tx + measure(lines[lines.length - 1] ?? text, font).width + lineAffix + badgeReserve + HINT_GAP;
+        const hintX = tx + (badge !== undefined && lines.length > 1 ? headingW() : measure(lines[lines.length - 1] ?? text, font).width + lineAffix) + badgeReserve + HINT_GAP;
         // the label track pays for the hint at its natural width. A frame that squeezes the
         // track cuts the hint to the room the label cell has left, keeping the count ("· 2…"), and
         // leaves it out where not even that fits, so it never runs on into the next column.
