@@ -1090,26 +1090,45 @@ const SEAT_PAD = 2;
  */
 interface SeatRows { lifted?: number; stagger: number }
 
+/** The boxes, in x order, that can come within `gap` of a box's x span: dense groups hold thousands of columns. */
+function nearInX<T extends { x: number; w: number }>(boxes: readonly T[], gap: number): (box: { x: number; w: number }) => T[] {
+  const sorted = [...boxes].sort((a, b) => a.x - b.x);
+  // One pixel more than the caller's own span test, so that rounding here never decides it.
+  const reach = gap + 1, widest = maxOf(boxes.map(({ w }) => w));
+  const from = (x: number): number => {
+    let low = 0, high = sorted.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (sorted[mid]!.x < x) low = mid + 1; else high = mid;
+    }
+    return low;
+  };
+  return ({ x, w }) => sorted.slice(from(x - widest - reach), from(x + w + reach));
+}
+
 function valueSeatRows(naturals: readonly ({ rect: Rect; negative: boolean } | undefined)[], bars: readonly Rect[]): (SeatRows | undefined)[] {
   const spans = (a: Rect, b: Rect, gap = SEAT_PAD) => b.x < a.x + a.w + gap && a.x < b.x + b.w + gap;
   const step = (rect: Rect) => rect.h + 4;
+  const barsNear = nearInX(bars, SEAT_PAD);
   const first = naturals.map((seat) => {
     if (!seat) return undefined;
     const { rect, negative } = seat;
     // Other columns under the label's span that reach past its near edge.
+    const across = barsNear(rect);
     const edge = negative
-      ? Math.max(rect.y, maxOf(bars.filter((bar) => spans(rect, bar) && bar.y + bar.h + SEAT_PAD > rect.y && bar.y < rect.y).map((bar) => bar.y + bar.h + SEAT_PAD + 0.5)))
-      : Math.min(rect.y + rect.h, minOf(bars.filter((bar) => spans(rect, bar) && bar.y - SEAT_PAD < rect.y + rect.h && bar.y + bar.h > rect.y + rect.h).map((bar) => bar.y - SEAT_PAD - 0.5))) - rect.h;
+      ? Math.max(rect.y, maxOf(across.filter((bar) => spans(rect, bar) && bar.y + bar.h + SEAT_PAD > rect.y && bar.y < rect.y).map((bar) => bar.y + bar.h + SEAT_PAD + 0.5)))
+      : Math.min(rect.y + rect.h, minOf(across.filter((bar) => spans(rect, bar) && bar.y - SEAT_PAD < rect.y + rect.h && bar.y + bar.h > rect.y + rect.h).map((bar) => bar.y - SEAT_PAD - 0.5))) - rect.h;
     const lift = Math.abs(edge - rect.y);
     return { ...rect, y: edge, lifted: lift > 1e-6 && lift <= step(rect) ? edge : undefined };
   });
+  const seatsNear = nearInX(first.flatMap((seat, j) => (seat ? [{ ...seat, j }] : [])), SERIES_VALUE_GAP);
   return naturals.map((seat, i) => {
     const row1 = first[i];
     if (!seat || !row1) return undefined;
     let stagger = seat.negative ? row1.y + step(row1) : row1.y - step(row1);
-    for (const [j, other] of first.entries()) {
+    for (const other of seatsNear(row1)) {
       // The stagger never takes the row a neighbour's first seat needs, whatever order the solver seats them in.
-      if (j === i || !other || naturals[j]!.negative !== seat.negative || !spans(row1, other, SERIES_VALUE_GAP)) continue;
+      if (other.j === i || naturals[other.j]!.negative !== seat.negative || !spans(row1, other, SERIES_VALUE_GAP)) continue;
       stagger = seat.negative ? Math.max(stagger, other.y + other.h + SEAT_PAD + 0.5) : Math.min(stagger, other.y - SEAT_PAD - 0.5 - row1.h);
     }
     return { ...(row1.lifted === undefined ? {} : { lifted: row1.lifted }), stagger };
