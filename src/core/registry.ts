@@ -305,7 +305,7 @@ const dropsLabel = (than: LayoutResult<object, object>, of: Geometry<object, obj
 };
 
 /** Types whose layout paints every good/bad pair from theme.color.colorblind under colorblindSafe. */
-const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['bar', 'dimswitch', 'heatmap', 'kpi', 'status', 'table', 'variance']);
+const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['dimswitch', 'heatmap', 'kpi', 'status', 'table']);
 
 /**
  * The engine-free index beside the chart registry. `BoardplotChart` fills it

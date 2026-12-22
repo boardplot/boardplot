@@ -675,6 +675,9 @@ it('swaps the good/bad paints of a bullet delta and of the panels of a grid unde
     { id: 'cost', label: 'Cost', value: { number: 120 }, target: { number: 100 }, direction: 'lowerIsBetter' },
   ] } });
   expect(unswapped(bullet)).toBe(0);
+  // Bar and variance swapped only their sign colours, so a series coloured good or bad stayed green or red.
+  const roles = { categories: ['A', 'B'], series: [{ id: 'on', label: 'On time', colorRole: 'good', values: [62, 48] }, { id: 'late', label: 'Late', colorRole: 'bad', values: [18, 30] }] };
+  expect(unswapped(drawn({ type: 'bar', data: roles }))).toBe(0);
   const column = getFixtures('column').find(fixture => JSON.stringify(drawnPlain(fixture)).includes('"token":"good'));
   if (!column) throw new Error('no column fixture paints a good/bad pair');
   const grid = drawn({ type: 'grid', data: { panels: [{ id: 'p', type: 'column', data: column.data, options: column.options }] } });
