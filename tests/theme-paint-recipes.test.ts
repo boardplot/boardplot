@@ -608,6 +608,21 @@ it('keeps every part of a focus stack apart from the page and from the other par
   }
 });
 
+// The two palest parts of a to-date column washed out to one pale ground, so the reader could not tell them apart.
+it('keeps the hatched parts of a to-date column as far apart as their keys', () => {
+  const theme = resolveTheme('bridge');
+  const layout = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: {
+    categories: [{ id: 'nov', label: 'Nov' }, { id: 'dec', label: 'Dec', partial: true }],
+    series: [58, 29, 12, 8].map((value, i) => ({ id: `s${i}`, label: `Part ${i + 1}`, values: [value, value / 2] })),
+  }, options: { variant: 'stacked', size: { width: 480, height: 420 } }, theme: 'bridge' }));
+  if (layout.refused) throw new Error('refused');
+  const parts = layout.scene.flatMap((node) => node.t === 'rect' && node.hatchGround ? [{ key: paintColor(theme, node.fill), ground: paintColor(theme, node.hatchGround) }] : []);
+  expect(parts).toHaveLength(4);
+  for (const [i, a] of parts.entries()) for (const b of parts.slice(i + 1)) {
+    expect(palettePerceptualDistance(a.ground, b.ground), `${a.ground} ${b.ground}`).toBeGreaterThan(Math.min(6, palettePerceptualDistance(a.key, b.key)) - 0.6);
+  }
+});
+
 // A type that draws a colour whose recipe its own core does not link throws, but only in an app that imports that one chart.
 // A grid links every recipe: its panels can be of any type.
 it('each chart core links the recipes of the colours it draws', async () => {

@@ -1384,16 +1384,42 @@ function groundedHatchColors(
   // paler one then stays a swatch apart from the stripes already drawn.
   const page = theme.color.background;
   const order = [...peers].sort((a, b) => contrastRatio(b.color, page) - contrastRatio(a.color, page));
-  const drawn: { key: string; stripe: string }[] = [];
+  const drawn: { key: string; stripe: string; ground: string }[] = [];
   let own = soloGroundedHatch(theme, fill, authored, undefined, grounding);
   for (const peer of order) {
-    const solved = soloGroundedHatch(theme, peer.color, peer.authored, (stripe) =>
-      drawn.every((other) => !swatchApart(peer.color, other.key) || swatchApart(stripe, other.stripe)), grounding);
-    drawn.push({ key: peer.color, stripe: solved.stripe });
+    const allowed = (stripe: string) => drawn.every((other) => !swatchApart(peer.color, other.key) || swatchApart(stripe, other.stripe));
+    const solved = groundApart(theme, peer, soloGroundedHatch(theme, peer.color, peer.authored, allowed, grounding), drawn, allowed);
+    drawn.push({ key: peer.color, ...solved });
     if (peer.color === fill && peer.authored === authored) own = solved;
   }
   cache.set(key, own);
   return own;
+}
+
+/** How far apart two hatch grounds stay, or as far as their keys are: what separates two like keys is all on the ground. */
+const HATCH_GROUND_APART = 6;
+
+/**
+ * Two like keys (a blue and a grey blue) wash out to one pale ground. The later one then keeps more of its key, up to
+ * HATCH_GROUND_SHARE, and its stripes deepen until they read on it. Where no such step holds, the hatch stays as solved.
+ */
+function groundApart(
+  theme: Theme, peer: { color: string; authored: boolean }, solved: { stripe: string; ground: string },
+  drawn: readonly { key: string; ground: string }[], allowed: (stripe: string) => boolean,
+): { stripe: string; ground: string } {
+  const apart = (ground: string) => drawn.every((other) => palettePerceptualDistance(ground, other.ground, 'normal')
+    >= Math.min(HATCH_GROUND_APART, palettePerceptualDistance(peer.color, other.key, 'normal')) - 0.5);
+  if (peer.authored || theme.pattern.hatchColor === 'ink' || apart(solved.ground)) return solved;
+  const markInk = paintTokenColor(theme, 'markInk');
+  for (let step = 1; step <= HATCH_GROUND_SHARE * 50; step++) {
+    const ground = mixColors(peer.color, theme.color.background, step / 50);
+    if (!apart(ground) || contrastRatio(ground, theme.color.background) < contrastRatio(solved.ground, theme.color.background)) continue;
+    for (let deepen = 0; deepen <= 100; deepen++) {
+      const stripe = mixColors(markInk, solved.stripe, deepen / 100);
+      if (contrastRatio(stripe, ground) >= MARK_CONTRAST_FLOOR + 0.12) return allowed(stripe) ? { stripe, ground } : solved;
+    }
+  }
+  return solved;
 }
 
 function hatchPeers(theme: Theme, peers: readonly Paint[] | undefined): { color: string; authored: boolean }[] | undefined {
