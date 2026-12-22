@@ -843,9 +843,11 @@ export function layoutHeatmap(
   // A levelled bubble matrix with a top-level cell keeps a compact pitch from its row names;
   // the pitch ignores value labels and number format. Without a top-level cell every value may
   // print, so a row stays as tall as the column is wide, up to the largest circle.
-  const bubbleLo = Math.max(28, labelFont.size * 1.2 + 8, maxOf(rowLines.map((label) => label.h + 4)));
+  const bubbleLine = Math.max(28, labelFont.size * 1.2 + 8);
+  const bubbleLo = Math.max(bubbleLine, maxOf(rowLines.map((label) => label.h + 4)));
+  // A turned matrix has more rows, so it takes a lower pitch: a two-digit percent keeps 3 px of its largest circle on each side.
   const bubbleNaturalH = topLevelHeld
-    ? turned ? bubbleLo : Math.max(bubbleLo, Math.min(cellW, 1.5 * bubbleLo))
+    ? Math.max(bubbleLo, Math.min(cellW, turned ? 1.22 * bubbleLine : 1.5 * bubbleLo))
     : Math.max(Math.min(cellW, BUBBLE_MAX), bubbleLo);
 
   // ---- column headers: the shared category cascade ----
