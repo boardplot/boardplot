@@ -6,7 +6,7 @@ import { emphasisWeight, strokeToken, dashToken } from './theme';
  */
 
 import { rectsOverlap, type Point, type Rect } from './geometry';
-import { PRIORITY, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
+import { PRIORITY, seatsOf, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
 import { tightForm } from './annotateParts';
@@ -240,7 +240,20 @@ function legRuns(occupied: OccupiedIndex, x: number, top: number, bottom: number
   return runs;
 }
 
-function pushCagrPlacement(
+/** The stroke of a comparison's arm or arrow. */
+const inkStroke = (annId: Id, look: ArrowLook, part: string) => ({ stroke: { token: 'ink' as const }, width: look.stroke, owner: { annotationId: annId }, part });
+
+/** Draws the head at `tip` of a shaft that is drawn already. */
+function pushHead({ nodes, nid }: ArmDrawPass, annId: Id, look: ArrowLook, tip: Point, angle: number): Id {
+  const id = nid('arrowHead');
+  nodes.push({ t: 'path', id, d: look.head(tip, angle), fill: { token: 'ink' }, owner: { annotationId: annId }, part: 'arrowHead' });
+  return id;
+}
+
+const changeTone = (value: string) => ({ tone: /^[−-]/.test(value) ? 'bad' as const : 'neutral' as const });
+
+/** The label a comparison asks for and its record. */
+function pushComparison(
   pass: ArmDrawPass,
   annId: Id,
   text: string,
@@ -250,6 +263,8 @@ function pushCagrPlacement(
   nodeIds: Id[],
   derivation?: AnnotationDerivation,
   kind: 'cagr' | 'diff' | 'delta' = 'cagr',
+  record: Pick<PlacedAnnotation, 'tone'> | undefined = undefined,
+  request: Partial<LabelRequest> | undefined = undefined,
 ): void {
   pass.labelRequests.push({
     id: `annotation:${annId}`,
@@ -261,11 +276,13 @@ function pushCagrPlacement(
     typeRole: 'label', font,
     priority: pass.priority ?? PRIORITY.valueLine,
     candidates,
+    ...request,
   });
   pass.placed.push({
     id: annId,
     kind,
     computedText: computed,
+    ...record,
     nodeIds,
     labelId: `annotation:${annId}`,
     ...(derivation ? { derivation } : {}),
@@ -282,7 +299,7 @@ function drawLiftedCagrArm(
   derivation?: AnnotationDerivation,
   kind: 'cagr' | 'diff' | 'delta' = 'cagr',
 ): void {
-  const { input, nodes, nid } = pass;
+  const { input, nodes } = pass;
   const { font, tsize } = measureArmLabel(input, text);
   const tight = tightForm(input.annotations);
   // In its tightest form a growth rate of the columns ends over the line: a leg down to them takes the seat of a change of the line.
@@ -325,9 +342,9 @@ function drawLiftedCagrArm(
   const endGap = compact ? ARM_END_GAP_ON_ARM : ARM_END_GAP;
   const endpointCeiling = Math.min(startY, endY) - ARM_CLEARANCE - 8;
   const labelX = (spanX0 + spanX1) / 2 - tsize.width / 2;
-  const labelAt = (y: number): Rect => onArm
-    ? { x: labelX, y: y - tsize.height / 2, w: tsize.width, h: tsize.height }
-    : { x: labelX, y: y - 4 - tsize.height, w: tsize.width, h: tsize.height };
+  const onRun = (y: number): Rect => ({ x: labelX, y: y - tsize.height / 2, w: tsize.width, h: tsize.height });
+  const overRun = (y: number): Rect => ({ ...onRun(y), y: y - 4 - tsize.height });
+  const labelAt = onArm ? onRun : overRun;
   const armFloor = compact
     ? Math.max(input.plot.y + (onArm ? tsize.height / 2 : tsize.height + 4) + 2, armTop)
     : input.plot.y + tsize.height + 6;
@@ -339,9 +356,10 @@ function drawLiftedCagrArm(
   const stubs = a.lineAnchored && b.lineAnchored && (!a.series && !b.series || buriedA || buriedB);
   // The rate over an earlier bracket has no box yet either: this bracket keeps off that seat, also with the arrowhead and the stub of a run over a line.
   const seats = earlier.flatMap(({ candidates }) => candidates.slice(0, 1).filter(({ slot }) => slot === 'aboveArm').map(({ rect }) => rect));
+  const runAt = (y: number): Rect => ({ x: spanX0, y: y - 3, w: spanX1 - spanX0, h: 6 });
   for (let i = 0; i < MAX_LIFTS; i++) {
-    const armRect: Rect = { x: spanX0, y: armY - 3, w: spanX1 - spanX0, h: 6 };
-    const labelRect: Rect = labelAt(armY);
+    const armRect = runAt(armY);
+    const labelRect = labelAt(armY);
     const blocked = input.occupied.hits(armRect, 2) || input.occupied.hits(labelRect, 2)
       || seats.some((seat) => rectsOverlap(seat, armRect, stubs ? 4 : 2) || rectsOverlap(seat, labelRect, 2)
         || stubs && rectsOverlap(seat, { x: a.x - 3, y: armY - 3, w: 6, h: STUB + 6 }, 2));
@@ -359,33 +377,18 @@ function drawLiftedCagrArm(
     const legFloor = Math.min(fromY - ARM_START_GAP, toY - endGap - look.shaftEnd) - MIN_LEG;
     if (armY > legFloor) {
       const candidate = Math.max(legFloor, armFloor);
-      const candidateArm: Rect = { x: spanX0, y: candidate - 3, w: spanX1 - spanX0, h: 6 };
-      const candidateLabel: Rect = labelAt(candidate);
-      if (
-        candidate < armY &&
-        candidate <= endpointCeiling &&
-        !input.occupied.hits(candidateArm, 2) &&
-        !input.occupied.hits(candidateLabel, 2)
-      ) {
-        armY = candidate;
-      }
+      if (candidate < armY && candidate <= endpointCeiling && !input.occupied.hits(runAt(candidate), 2) && !input.occupied.hits(labelAt(candidate), 2)) armY = candidate;
       // A difference's run lifted above its floor cannot take a seat over it: its legs need the floor to clear them.
       if (armY > legFloor) pass.addLegDeficit((kind === 'cagr' ? armY : Math.max(armY, armFloor)) - legFloor);
     }
   }
 
-  const pathId = nid('arm');
-  const headId = nid('arrowHead');
+  const pathId = pass.nid('arm');
+  let headId: Id;
   if (stubs) {
     const armEnd = b.x - direction * look.shaftEnd;
-    nodes.push({
-      t: 'path', id: pathId, d: `M${a.x} ${armY + STUB}L${a.x} ${armY}L${armEnd} ${armY}`,
-      stroke: { token: 'ink' }, width: look.stroke, owner: { annotationId: annId }, part: 'arm',
-    });
-    nodes.push({
-      t: 'path', id: headId, d: look.head({ x: b.x, y: armY }, direction === 1 ? 0 : Math.PI),
-      fill: { token: 'ink' }, owner: { annotationId: annId }, part: 'arrowHead',
-    });
+    nodes.push({ t: 'path', id: pathId, d: `M${a.x} ${armY + STUB}L${a.x} ${armY}L${armEnd} ${armY}`, ...inkStroke(annId, look, 'arm') });
+    headId = pushHead(pass, annId, look, { x: b.x, y: armY }, direction === 1 ? 0 : Math.PI);
     claimSegment(input.occupied, annId, a.x, armY + STUB, a.x, armY, 'leg');
     claimSegment(input.occupied, annId, a.x, armY, armEnd, armY, 'arm');
     claimArrowHead(input.occupied, annId, b.x, armY, look, direction === 1 ? 0 : Math.PI);
@@ -406,16 +409,8 @@ function drawLiftedCagrArm(
       .map(([top, bottom]) => `M${a.x} ${bottom}L${a.x} ${top}`).join('');
     const down = legRuns(input.occupied, b.x, armY, legEndY, b)
       .map(([top, bottom], index) => `${index === 0 ? '' : `M${b.x} ${top}`}L${b.x} ${bottom}`).join('');
-    nodes.push({
-      t: 'path', id: pathId,
-      d: `${up}L${b.x} ${armY}${down}`,
-      stroke: { token: 'ink' }, width: look.stroke, owner: { annotationId: annId }, part: 'arm',
-    });
-    nodes.push({
-      t: 'path', id: headId,
-      d: look.head({ x: b.x, y: tipY }, Math.PI / 2),
-      fill: { token: 'ink' }, owner: { annotationId: annId }, part: 'arrowHead',
-    });
+    nodes.push({ t: 'path', id: pathId, d: `${up}L${b.x} ${armY}${down}`, ...inkStroke(annId, look, 'arm') });
+    headId = pushHead(pass, annId, look, { x: b.x, y: tipY }, Math.PI / 2);
     claimSegment(input.occupied, annId, a.x, legStartY, a.x, armY, 'leg');
     if (onArm) {
       // The run is claimed either side of the label's seat; the label takes the seat, the run breaks there.
@@ -432,12 +427,12 @@ function drawLiftedCagrArm(
     } else claimArrowHead(input.occupied, annId, b.x, tipY, look, Math.PI / 2);
   }
 
-  pushCagrPlacement(pass, annId, text, computed, font, [
-    ...(onArm && !stubs ? [{ slot: 'onArm', rect: labelAt(armY), penalty: 0 }] : []),
-    { slot: 'aboveArm', rect: { x: labelX, y: armY - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: onArm ? 1 : 0 },
+  pushComparison(pass, annId, text, computed, font, [
+    ...(onArm && !stubs ? [{ slot: 'onArm', rect: onRun(armY), penalty: 0 }] : []),
+    { slot: 'aboveArm', rect: overRun(armY), penalty: onArm ? 1 : 0 },
     // Under a run as short as the label, the label would stand on both legs.
-    ...(compact && !onArm && !stubs ? [{ slot: 'onArm', rect: { x: labelX, y: armY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1 }]
-      : [{ slot: 'belowArm', rect: { x: labelX, y: armY + 4, w: tsize.width, h: tsize.height }, penalty: onArm ? 2 : 1 }]),
+    ...(compact && !onArm && !stubs ? [{ slot: 'onArm', rect: onRun(armY), penalty: 1 }]
+      : [{ slot: 'belowArm', rect: { ...onRun(armY), y: armY + 4 }, penalty: onArm ? 2 : 1 }]),
   ], [pathId, headId], derivation, kind);
 }
 
@@ -517,25 +512,19 @@ function drawStraightCagrArrow(
   // The oval sits on the middle of the line and hides what lies under it, the head included.
   const look = arrowLook(input.theme, { size: STRAIGHT_ARROW_HEAD });
   if (Math.hypot(q.x - p.x, q.y - p.y) / 2 < rx + (look.standard ? look.depth + look.minShaft / 2 : STRAIGHT_ARROW_HEAD)) return giveWay('the span is too short for the oval');
-  const width = look.stroke;
   const angle = Math.atan2(q.y - p.y, q.x - p.x);
-  const shaftEnd = look.shaftEnd;
   const centre = middle(p, q);
   const owner = { annotationId: annId };
   const lineId = nid('arm');
-  const headId = nid('arrowHead');
+  nodes.push({ t: 'line', id: lineId, x1: p.x, y1: p.y, x2: q.x - Math.cos(angle) * look.shaftEnd, y2: q.y - Math.sin(angle) * look.shaftEnd, ...inkStroke(annId, look, 'arm') });
+  const headId = pushHead(pass, annId, look, q, angle);
   const ovalId = nid('oval');
-  nodes.push({
-    t: 'line', id: lineId, x1: p.x, y1: p.y, x2: q.x - Math.cos(angle) * shaftEnd, y2: q.y - Math.sin(angle) * shaftEnd,
-    stroke: { token: 'ink' }, width, owner, part: 'arm',
-  });
-  nodes.push({ t: 'path', id: headId, d: look.head(q, angle), fill: { token: 'ink' }, owner, part: 'arrowHead' });
-  nodes.push({ t: 'path', id: ovalId, d: ovalPath(centre, rx, ry), fill: { token: 'background' }, stroke: { token: 'ink' }, width, owner, part: 'oval' });
+  nodes.push({ t: 'path', id: ovalId, d: ovalPath(centre, rx, ry), fill: { token: 'background' }, ...inkStroke(annId, look, 'oval') });
   claimSlantedLine(input.occupied, annId, p, q);
   claimArrowHead(input.occupied, annId, q.x, q.y, look, angle);
   input.occupied.claim(ovalRect(centre), 'annotation', owner, 'oval');
-  pushCagrPlacement(pass, annId, text, computed, font, [
-    { slot: 'onArm', rect: { x: centre.x - tsize.width / 2, y: centre.y - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, overRules: true },
+  pushComparison(pass, annId, text, computed, font, [
+    { ...seatsOf(tsize)('onArm', centre.x - tsize.width / 2, centre.y - tsize.height / 2, 0), overRules: true },
   ], [lineId, headId, ovalId], derivation);
   return true;
 }
@@ -564,35 +553,15 @@ function pushInsetCagrPlacement(
   const lineH = font.size * (font.lineHeight ?? 1.2);
   const w = Math.max(...lines.map((line, i) => input.measure(line, parts && i === 0 ? regular : font).width));
   const h = lines.length === 1 ? input.measure(text, font).height : lines.length * lineH;
-  pass.labelRequests.push({
-    id: `annotation:${annId}`,
-    kind: 'annotation',
-    role: computedTextRole(text, computed),
-    owner: { annotationId: annId },
-    text,
-    lines,
-    typeRole: 'label', font,
-    priority: pass.priority ?? PRIORITY.valueLine,
-    align: 'end',
-    ...(parts ? { headLines: 1, headWeight: regular.weight, headInk: { token: 'inkMuted' as const } } : {}),
-    candidates: [
-      { slot: 'leftArm', rect: { x: armX - INSET_GAP - w, y: midY - h / 2, w, h }, penalty: 0 },
-      // Type steps: inside the arm the label may slide up or down to the gap between two rows.
-      ...(span ? [0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1].flatMap((k, i) => {
-        const y = midY - h / 2 + k * h;
-        return y >= span[0] && y + h <= span[1] ? [{ slot: `leftArm:${i}`, rect: { x: armX - INSET_GAP - w, y, w, h }, penalty: 0.1 + i * 0.1 }] : [];
-      }) : []),
-      { slot: 'rightArm', rect: { x: armX + 4, y: midY - h / 2, w, h }, penalty: 1 },
-    ],
-  });
-  pass.placed.push({
-    id: annId,
-    kind: 'cagr',
-    computedText: computed,
-    nodeIds,
-    labelId: `annotation:${annId}`,
-    ...(derivation ? { derivation } : {}),
-  });
+  pushComparison(pass, annId, text, computed, font, [
+    { slot: 'leftArm', rect: { x: armX - INSET_GAP - w, y: midY - h / 2, w, h }, penalty: 0 },
+    // Type steps: inside the arm the label may slide up or down to the gap between two rows.
+    ...(span ? [0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1].flatMap((k, i) => {
+      const y = midY - h / 2 + k * h;
+      return y >= span[0] && y + h <= span[1] ? [{ slot: `leftArm:${i}`, rect: { x: armX - INSET_GAP - w, y, w, h }, penalty: 0.1 + i * 0.1 }] : [];
+    }) : []),
+    { slot: 'rightArm', rect: { x: armX + 4, y: midY - h / 2, w, h }, penalty: 1 },
+  ], nodeIds, derivation, 'cagr', undefined, { lines, align: 'end', ...(parts ? { headLines: 1, headWeight: regular.weight, headInk: { token: 'inkMuted' } } : {}) });
 }
 
 function drawShiftedCagrArm(
@@ -605,7 +574,7 @@ function drawShiftedCagrArm(
   derivation?: AnnotationDerivation,
   parts?: ComparisonParts,
 ): void {
-  const { input, nodes, nid } = pass;
+  const { input, nodes } = pass;
   const inset = input.barInset !== undefined;
   const { font, tsize } = measureArmLabel(input, text);
   const startGap = inset ? INSET_GAP : ARM_START_GAP;
@@ -619,6 +588,9 @@ function drawShiftedCagrArm(
   const spanY0 = topAnchor.y;
   const spanY1 = botAnchor.y;
   const plotRight = input.plot.x + input.plot.w;
+  const midY = (spanY0 + spanY1) / 2;
+  const armAt = (x: number): Rect => ({ x: x - 3, y: spanY0, w: 6, h: Math.max(spanY1 - spanY0, 1) });
+  const labelAt = (x: number): Rect => ({ x, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height });
   const startX = laneRight(input.occupied, plotRight, spanY0, topAnchor.x, topAnchor.owner);
   const endX = laneRight(input.occupied, plotRight, spanY1, botAnchor.x, botAnchor.owner);
   const fromX = a.y <= b.y ? startX : endX;
@@ -630,30 +602,22 @@ function drawShiftedCagrArm(
   const seats = !input.innerFirst ? [] : pass.labelRequests.flatMap(({ owner, candidates }) =>
     candidates.find(({ rect }) => input.occupied.hitsWhich(rect, 2).every((claim) => claim.owner.annotationId === owner.annotationId))?.rect ?? []);
   for (let i = 0; i < MAX_LIFTS; i++) {
-    const armRect: Rect = { x: armX - 3, y: spanY0, w: 6, h: Math.max(spanY1 - spanY0, 1) };
-    const labelRect: Rect = {
-      x: armX + 4,
-      y: (spanY0 + spanY1) / 2 - tsize.height / 2,
-      w: tsize.width,
-      h: tsize.height,
-    };
+    const armRect = armAt(armX);
     const legsReachClearEndpoints = armX >= endpointFloor;
-    if (legsReachClearEndpoints && !input.occupied.hits(armRect, 2) && !seats.some((seat) => rectsOverlap(seat, armRect, 2)) && (inset || !input.occupied.hits(labelRect, 2))) break;
+    if (legsReachClearEndpoints && !input.occupied.hits(armRect, 2) && !seats.some((seat) => rectsOverlap(seat, armRect, 2)) && (inset || !input.occupied.hits(labelAt(armX + 4), 2))) break;
     armX += ARM_STEP;
   }
   const look = armLook(input.theme);
   const legFloor = Math.max(fromX + startGap, toX + endGap + look.shaftEnd) + (inset ? INSET_MIN_LEG : MIN_LEG);
   if (armX < legFloor) {
     // The arm moves out to the minimum shaft; its label takes whichever side
-    // of it is free (pushCagrPlacement offers both).
+    // of it is free (pushComparison offers both).
     const candidate = Math.min(legFloor, plotRight - 3);
-    const candidateArm: Rect = { x: candidate - 3, y: spanY0, w: 6, h: Math.max(spanY1 - spanY0, 1) };
-    const labelAt = (x: number): Rect => ({ x, y: (spanY0 + spanY1) / 2 - tsize.height / 2, w: tsize.width, h: tsize.height });
     const labelFree = (rect: Rect) => rect.x >= input.plot.x && rect.x + rect.w <= plotRight && !input.occupied.hits(rect, 2);
     if (
       candidate > armX &&
       candidate >= endpointFloor &&
-      !input.occupied.hits(candidateArm, 2) &&
+      !input.occupied.hits(armAt(candidate), 2) &&
       (labelFree(labelAt(candidate + 4)) || labelFree(labelAt(candidate - 4 - tsize.width)))
     ) {
       armX = candidate;
@@ -661,37 +625,24 @@ function drawShiftedCagrArm(
     if (armX < legFloor) pass.addLegDeficit(legFloor - armX);
   }
 
-  const pathId = nid('arm');
-  const headId = nid('arrowHead');
+  const pathId = pass.nid('arm');
   const legEndX = toX + endGap + look.shaftEnd;
-  const d = `M${fromX + startGap} ${a.y}L${armX} ${a.y}L${armX} ${b.y}L${legEndX} ${b.y}`;
-  nodes.push({
-    t: 'path', id: pathId, d, stroke: { token: 'ink' }, width: look.stroke,
-    owner: { annotationId: annId }, part: 'arm',
-  });
-  nodes.push({
-    t: 'path',
-    id: headId,
-    d: look.head({ x: toX + endGap, y: b.y }, Math.PI),
-    fill: { token: 'ink' },
-    owner: { annotationId: annId },
-    part: 'arrowHead',
-  });
+  nodes.push({ t: 'path', id: pathId, d: `M${fromX + startGap} ${a.y}L${armX} ${a.y}L${armX} ${b.y}L${legEndX} ${b.y}`, ...inkStroke(annId, look, 'arm') });
+  const headId = pushHead(pass, annId, look, { x: toX + endGap, y: b.y }, Math.PI);
   claimSegment(input.occupied, annId, fromX + startGap, a.y, armX, a.y, 'leg');
   claimSegment(input.occupied, annId, armX, a.y, armX, b.y, 'arm');
   claimSegment(input.occupied, annId, armX, b.y, legEndX, b.y, 'leg');
   claimArrowHead(input.occupied, annId, toX + endGap, b.y, look, Math.PI);
 
-  const midY = (spanY0 + spanY1) / 2;
   if (inset) {
     pushInsetCagrPlacement(pass, annId, text, computed, font, armX, midY, parts, [pathId, headId], derivation, [spanY0, spanY1]);
     return;
   }
   // An arm beyond the canvas gets no label on its left, so the bracket goes whole.
   const canvas = input.solveCtx.canvas ?? input.plot;
-  pushCagrPlacement(pass, annId, text, computed, font, [
-    { slot: 'rightArm', rect: { x: armX + 4, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0 },
-    ...(armX + look.stroke > canvas.x + canvas.w ? [] : [{ slot: 'leftArm', rect: { x: armX - 4 - tsize.width, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1 }]),
+  pushComparison(pass, annId, text, computed, font, [
+    { slot: 'rightArm', rect: labelAt(armX + 4), penalty: 0 },
+    ...(armX + look.stroke > canvas.x + canvas.w ? [] : [{ slot: 'leftArm', rect: labelAt(armX - 4 - tsize.width), penalty: 1 }]),
   ], [pathId, headId], derivation);
 }
 
@@ -704,7 +655,7 @@ function drawVerticalLevelDiff(
   computed: string,
   derivation?: AnnotationDerivation,
 ): void {
-  const { input, nodes, labelRequests, placed, nid } = pass;
+  const { input, nodes, nid } = pass;
   const y0 = a.y;
   const y1 = b.y;
   const gap = Math.max(14, input.plot.w * 0.05);
@@ -739,18 +690,9 @@ function drawVerticalLevelDiff(
   const shaftEndY = headTipY - (y1 > y0 ? 1 : -1) * look.shaftEnd;
   nodes.push({
     t: 'line', id: lineId, x1: x, y1: y0 + (look.standard && a.lineAnchored && Math.abs(x - a.x) < 0.5 ? (y1 > y0 ? 1 : -1) * ((a.markerRadius ?? LEVEL_POINT_R) + look.tipGap) : 0), x2: x, y2: shaftEndY,
-    stroke: { token: 'ink' }, width: look.stroke, owner: { annotationId: annId }, part: 'diffArrow',
+    ...inkStroke(annId, look, 'diffArrow'),
   });
-  const headId = nid('arrowHead');
-  const angle = y1 > y0 ? Math.PI / 2 : -Math.PI / 2;
-  nodes.push({
-    t: 'path',
-    id: headId,
-    d: look.head({ x, y: headTipY }, angle),
-    fill: { token: 'ink' },
-    owner: { annotationId: annId },
-    part: 'arrowHead',
-  });
+  const headId = pushHead(pass, annId, look, { x, y: headTipY }, y1 > y0 ? Math.PI / 2 : -Math.PI / 2);
   input.occupied.claim(
     { x: x - 2, y: Math.min(y0, y1), w: 4, h: Math.abs(y1 - y0) },
     'annotation',
@@ -761,44 +703,31 @@ function drawVerticalLevelDiff(
   const midY = (y0 + y1) / 2;
   // A value line at the arrow's middle takes both seats there: the label then stands on that line.
   const line = !roomy || input.labelRequests ? undefined : input.occupied.hitsWhich({ x: x - 3, y: midY - tsize.height / 2, w: 6, h: tsize.height }, 2).find(({ part }) => part === 'referenceLine');
-  const seats = (w: number) => [
-    { slot: 'right', rect: { x: x + 6, y: midY - tsize.height / 2, w, h: tsize.height }, penalty: 0, needsBacking: true },
-    { slot: 'left', rect: { x: x - 6 - w, y: midY - tsize.height / 2, w, h: tsize.height }, penalty: 1, needsBacking: true },
-    { slot: 'above', rect: { x: x - w / 2, y: Math.min(y0, y1) - tsize.height - 4, w, h: tsize.height }, penalty: 2 },
-    { slot: 'aboveLeft', rect: { x: x - 6 - w, y: Math.min(y0, y1) - tsize.height - 4, w, h: tsize.height }, penalty: 3 },
-    { slot: 'belowRight', rect: { x: x + 6, y: Math.max(y0, y1) + 4, w, h: tsize.height }, penalty: 4 },
+  const [top, bottom] = [Math.min(y0, y1), Math.max(y0, y1)];
+  const middle = midY - tsize.height / 2, above = top - tsize.height - 4;
+  const seat = seatsOf(tsize);
+  const seats = (width: number, at = seatsOf({ ...tsize, width })) => [
+    { ...at('right', x + 6, middle, 0), needsBacking: true },
+    { ...at('left', x - 6 - width, middle, 1), needsBacking: true },
+    at('above', x - width / 2, above, 2),
+    at('aboveLeft', x - 6 - width, above, 3),
+    at('belowRight', x + 6, bottom + 4, 4),
   ];
   // A change in points without room for its unit prints the number alone.
   const short = pass.spareUnit === undefined ? text : text.replace(computed, computed.replace(pass.spareUnit, ''));
-  labelRequests.push({
-    id: `annotation:${annId}`,
-    kind: 'annotation',
-    role: computedTextRole(text, computed),
-    owner: { annotationId: annId },
-    text,
-    lines: [text],
-    typeRole: 'label', font,
-    priority: pass.priority ?? PRIORITY.valueLine,
-    // Closer to a value on its line than two values stand, the two read as one number: such a seat comes last.
-    candidates: [
-      ...seats(tsize.width),
-      // Between two line points: right over the arrow, one row higher, over the value the upper point prints, or under the lower point.
-      ...(roomy && a.lineAnchored && b.lineAnchored ? [
-        { slot: 'below', rect: { x: Math.min(x + 6, input.plot.x + input.plot.w - tsize.width), y: Math.max(y0, y1) + 6, w: tsize.width, h: tsize.height }, penalty: 7 },
-        { slot: 'aboveRight', rect: { x, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 5 },
-        ...(x - tsize.width < input.plot.x ? [] : [{ slot: 'aboveValue', rect: { x: x - tsize.width, y: Math.min(y0, y1) - tsize.height * 2 - 10, w: tsize.width, h: tsize.height }, penalty: 6 }]),
-      ] : []),
-      ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ slot: i === 0 ? 'rightOverLine' : 'leftOverLine', rect: { x: left, y: line.rect.y - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: 8 + i, needsBacking: true })) : []),
-    ].map((seat) => (roomy && input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
-      ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty)
-      .concat(short === text ? [] : seats(input.measure(short, font).width).map((seat) => ({ ...seat, lines: [short], penalty: seat.penalty + 20 }))),
-  });
-  placed.push({
-    id: annId, kind: 'diff', computedText: computed,
-    tone: computed.startsWith('−') || computed.startsWith('-') ? 'bad' : 'neutral',
-    nodeIds: [lineId, headId], labelId: `annotation:${annId}`,
-    ...(derivation ? { derivation } : {}),
-  });
+  // Closer to a value on its line than two values stand, the two read as one number: such a seat comes last.
+  pushComparison(pass, annId, text, computed, font, [
+    ...seats(tsize.width),
+    // Between two line points: right over the arrow, one row higher, over the value the upper point prints, or under the lower point.
+    ...(roomy && a.lineAnchored && b.lineAnchored ? [
+      seat('below', Math.min(x + 6, input.plot.x + input.plot.w - tsize.width), bottom + 6, 7),
+      seat('aboveRight', x, above, 5),
+      ...(x - tsize.width < input.plot.x ? [] : [seat('aboveValue', x - tsize.width, top - tsize.height * 2 - 10, 6)]),
+    ] : []),
+    ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ ...seat(i === 0 ? 'rightOverLine' : 'leftOverLine', left, line.rect.y - 4 - tsize.height, 8 + i), needsBacking: true })) : []),
+  ].map((seat) => (roomy && input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
+    ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty)
+    .concat(short === text ? [] : seats(input.measure(short, font).width).map((seat) => ({ ...seat, lines: [short], penalty: seat.penalty + 20 }))), [lineId, headId], derivation, 'diff', changeTone(computed));
 }
 
 /**
@@ -863,7 +792,7 @@ export function drawHorizontalLevelDiff(
   computed: string,
   derivation?: AnnotationDerivation,
 ): void {
-  const { input, nodes, labelRequests, placed, nid } = pass;
+  const { input, nodes, nid } = pass;
   const x0 = a.x;
   const x1 = b.x;
   const gap = Math.max(14, input.plot.h * 0.05);
@@ -890,18 +819,9 @@ export function drawHorizontalLevelDiff(
   const shaftEndX = headTipX - (x1 > x0 ? 1 : -1) * look.shaftEnd;
   nodes.push({
     t: 'line', id: lineId, x1: x0 + (look.standard && a.lineAnchored && Math.abs(y - a.y) < 0.5 ? (x1 > x0 ? 1 : -1) * ((a.markerRadius ?? LEVEL_POINT_R) + look.tipGap) : 0), y1: y, x2: shaftEndX, y2: y,
-    stroke: { token: 'ink' }, width: look.stroke, owner: { annotationId: annId }, part: 'diffArrow',
+    ...inkStroke(annId, look, 'diffArrow'),
   });
-  const headId = nid('arrowHead');
-  const angle = x1 > x0 ? 0 : Math.PI;
-  nodes.push({
-    t: 'path',
-    id: headId,
-    d: look.head({ x: headTipX, y }, angle),
-    fill: { token: 'ink' },
-    owner: { annotationId: annId },
-    part: 'arrowHead',
-  });
+  const headId = pushHead(pass, annId, look, { x: headTipX, y }, x1 > x0 ? 0 : Math.PI);
   input.occupied.claim(
     { x: Math.min(x0, x1), y: y - 2, w: Math.abs(x1 - x0), h: 4 },
     'annotation',
@@ -910,29 +830,14 @@ export function drawHorizontalLevelDiff(
 
   const { font, tsize } = measureArmLabel(input, text);
   const midX = (x0 + x1) / 2;
-  labelRequests.push({
-    id: `annotation:${annId}`,
-    kind: 'annotation',
-    role: computedTextRole(text, computed),
-    owner: { annotationId: annId },
-    text,
-    lines: [text],
-    typeRole: 'label', font,
-    priority: pass.priority ?? PRIORITY.valueLine,
-    candidates: [
-      { slot: 'above', rect: { x: midX - tsize.width / 2, y: y - tsize.height - 6, w: tsize.width, h: tsize.height }, penalty: 0, needsBacking: true },
-      { slot: 'below', rect: { x: midX - tsize.width / 2, y: y + 6, w: tsize.width, h: tsize.height }, penalty: 1, needsBacking: true },
-      { slot: 'right', rect: { x: Math.max(x0, x1) + 6, y: y - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 2 },
-      // Past the values that both rows print beside their bars, before a bracket stands there.
-      ...(!input.innerFirst ? [] : [{ slot: 'rightArm', rect: { x: Math.max(...[a, b].map((end) => laneRight(input.occupied, input.plot.x + input.plot.w, end.y, end.x, end.owner))) + 6, y: y - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 3 }]),
-    ],
-  });
-  placed.push({
-    id: annId, kind: 'diff', computedText: computed,
-    tone: computed.startsWith('−') || computed.startsWith('-') ? 'bad' : 'neutral',
-    nodeIds: [lineId, headId], labelId: `annotation:${annId}`,
-    ...(derivation ? { derivation } : {}),
-  });
+  const seat = seatsOf(tsize);
+  pushComparison(pass, annId, text, computed, font, [
+    { ...seat('above', midX - tsize.width / 2, y - tsize.height - 6, 0), needsBacking: true },
+    { ...seat('below', midX - tsize.width / 2, y + 6, 1), needsBacking: true },
+    seat('right', Math.max(x0, x1) + 6, y - tsize.height / 2, 2),
+    // Past the values that both rows print beside their bars, before a bracket stands there.
+    ...(!input.innerFirst ? [] : [seat('rightArm', Math.max(...[a, b].map((end) => laneRight(input.occupied, input.plot.x + input.plot.w, end.y, end.x, end.owner))) + 6, y - tsize.height / 2, 3)]),
+  ], [lineId, headId], derivation, 'diff', changeTone(computed));
 }
 
 /** The bar a bar anchor stands on: its own series' mark in its category. */
@@ -962,7 +867,7 @@ function drawInsetBarGap(
   parts: ComparisonParts | undefined,
   derivation?: AnnotationDerivation,
 ): boolean {
-  const { input, nodes, labelRequests, placed, nid } = pass;
+  const { input, nodes, nid } = pass;
   if (a.value < 0 || b.value < 0 || Math.abs(a.x - b.x) < 1) return false;
   const [short, long] = a.x < b.x ? [a, b] : [b, a];
   const longBar = anchorBar(input.occupied, long);
@@ -1004,14 +909,10 @@ function drawInsetBarGap(
   const direction = Math.sign(tipX - tailX);
   nodes.push({
     t: 'line', id: lineId, x1: tailX, y1: y, x2: tipX - direction * look.shaftEnd, y2: y,
-    stroke: { token: 'ink' }, width: look.stroke, owner: { annotationId: annId }, part: 'diffArrow',
+    ...inkStroke(annId, look, 'diffArrow'),
   });
-  const headId = nid('arrowHead');
   const angle = direction > 0 ? 0 : Math.PI;
-  nodes.push({
-    t: 'path', id: headId, d: look.head({ x: tipX, y }, angle),
-    fill: { token: 'ink' }, owner: { annotationId: annId }, part: 'arrowHead',
-  });
+  const headId = pushHead(pass, annId, look, { x: tipX, y }, angle);
   const [left, right] = [Math.min(tipX, tailX), Math.max(tipX, tailX)];
   const midX = (left + right) / 2;
   const seat: Rect = { x: midX - w / 2, y: y - h / 2, w, h };
@@ -1019,28 +920,11 @@ function drawInsetBarGap(
   input.occupied.claim({ x: left, y: y - 2, w: Math.max(seat.x - 2 - left, 0), h: 4 }, 'annotation', { annotationId: annId });
   input.occupied.claim({ x: seat.x + seat.w + 2, y: y - 2, w: Math.max(right - seat.x - seat.w - 2, 0), h: 4 }, 'annotation', { annotationId: annId });
   claimArrowHead(input.occupied, annId, tipX, y, look, angle);
-  labelRequests.push({
-    id: `annotation:${annId}`,
-    kind: 'annotation',
-    role: computedTextRole(text, computed),
-    owner: { annotationId: annId },
-    text,
-    lines: [text],
-    runs,
-    typeRole: 'label', font: regular,
-    priority: pass.priority ?? PRIORITY.valueLine,
-    candidates: [
-      { slot: 'onArrow', rect: seat, penalty: 0, needsBacking: true, contrast: 'box' },
-      { slot: 'above', rect: { ...seat, y: y - h - 6 }, penalty: 1, needsBacking: true },
-      { slot: 'below', rect: { ...seat, y: y + 6 }, penalty: 2, needsBacking: true },
-    ],
-  });
-  placed.push({
-    id: annId, kind: 'diff', computedText: computed,
-    tone: (parts?.value ?? computed).startsWith('−') || (parts?.value ?? computed).startsWith('-') ? 'bad' : 'neutral',
-    nodeIds: [lineId, headId], labelId: `annotation:${annId}`,
-    ...(derivation ? { derivation } : {}),
-  });
+  pushComparison(pass, annId, text, computed, regular, [
+    { slot: 'onArrow', rect: seat, penalty: 0, needsBacking: true, contrast: 'box' },
+    { slot: 'above', rect: { ...seat, y: y - h - 6 }, penalty: 1, needsBacking: true },
+    { slot: 'below', rect: { ...seat, y: y + 6 }, penalty: 2, needsBacking: true },
+  ], [lineId, headId], derivation, 'diff', changeTone(parts?.value ?? computed), { runs });
   return true;
 }
 

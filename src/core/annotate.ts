@@ -1,6 +1,5 @@
 import { localeStrings } from './strings';
 import { chartString } from './strings/annotate';
-import type { StringsSpec } from './types/options';
 import { emphasisWeight, strokeToken, dashToken } from './theme';
 /**
  * Annotation pass (pipeline stage 6): annotations are
@@ -27,7 +26,7 @@ export { yearSpan } from './periodYears';
 import { cleanDiff, cleanFloat, inflate, rectContains, rectsOverlap, unionRect, type Point, type Rect } from './geometry';
 import { compileIcon, type IconName } from './icons';
 import type { OccupiedIndex } from './label/occupied';
-import { leaderFor, leaderHeightOf, leaderTerminus, PRIORITY, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from './label/solver';
+import { leaderFor, leaderHeightOf, leaderTerminus, PRIORITY, seatsOf, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from './label/solver';
 import { leaderPath } from './svgPath';
 import { arrowLook } from './annotationArrow';
 import { anchorValueBox, arrowSeats, calloutArrowLook, calloutArrowReach, finishCalloutHeads, leaderCrossesLabel, leadersOffAnchorValues, valueEdgeToward, type CalloutHeadPlan } from './annotateCallout';
@@ -36,7 +35,7 @@ import { drawCagrArm, drawDiffArm, drawSpanBracket, trimAnnotationGuides, type A
 import { boxCorners, boxWraps, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeatPastValue, textSeats, type DrawingCuts } from './annotateDrawing';
 import type { ComparisonLayout } from './annotateLinks';
 import type { GapBracketFrame, GapBracketPlan } from './annotateGapBracket';
-import { wrapText, type FontSpec, type TextMeasurer } from './text';
+import { wrapText, type FontSpec } from './text';
 import { defaultAnnotationId, type AnchorRef, type Annotation, type DrawingEnd, type DrawingPoint } from './types/annotations';
 import type { Id, OwnerRef } from './types/cell';
 import {
@@ -184,7 +183,7 @@ export interface AnchorResolution {
 
 export interface BracketSpanError { code: string; error: string }
 
-export interface AnnotatePassInput {
+export interface AnnotatePassInput extends Omit<TargetScaleInput, 'resolve' | 'solveCtx'> {
   target?: RenderTarget;
   annotations: Annotation[];
   resolve(ref: AnchorRef): AnchorResolution | null;
@@ -217,8 +216,6 @@ export interface AnnotatePassInput {
     | BracketSpanError;
   /** The exact years between two readings of a time axis (zoneYearSpan); a CAGR uses them instead of dates or labels. */
   elapsedYears?: (from: AnchorResolution, to: AnchorResolution) => number | undefined;
-  occupied: OccupiedIndex;
-  plot: Rect;
   /** Heatmap callout rows and the measured side budget, inside the frame margins. */
   gridCallouts?: { rows: ReadonlyMap<Id, Rect>; widths?: ReadonlyMap<Id, number>; bounds: Rect; grid: Rect; sideLimit: number };
   /** Wide combo value-line labels use a row above the plot. */
@@ -247,22 +244,14 @@ export interface AnnotatePassInput {
    * growth bracket over the marks between, with the difference on its run.
    */
   spanBracket?: (annotation: Annotation) => boolean;
-  theme: Theme;
   /**
    * The weight the text of an arrow callout and the body under a headline prints
    * in, for a chart whose `theme` is the emphasis-weight theme (`emphasisLabelTheme`):
    * those two print plain while every other callout prints bold. Absent, `theme.type.label.weight`.
    */
   plainLabelWeight?: number;
-  measure: TextMeasurer;
-  format?: string; // chart-level format-by-example
   /** Derived differences may have another unit, such as percentage points. */
   differenceFormat?: string;
-  /** The chart's language (options.locale.language) for numbers printed without a format. */
-  locale?: string;
-  strings?: StringsSpec;
-  /** Value lines whose tolerance band the chart's key names with its bounds: such a band prints no bounds of its own. */
-  toleranceKeyed?: ReadonlySet<Id>;
   /**
    * The anchored values are percent levels (authored { pct } cells, no
    * format): values print with '%' and their differences in percentage points.
@@ -277,12 +266,6 @@ export interface AnnotatePassInput {
   sharesFormat?: boolean;
   /** The value-line scale is percent; other annotations may use source amounts. */
   valueLinePercentLevels?: boolean;
-  /**
-   * The chart's default level set (a spec with its rule set), where the chart has one: without
-   * a format an annotated value prints as a member or a late value of it.
-   * Without it each number is a set of its own.
-   */
-  levelSpec?: NumberFormatSpec;
   /** The generated average marker and how its drawn label prints the number; the marker's record (the hover value) prints it alike. */
   averageMarker?: { id: Id; fmt: (v: number) => string };
   /** The value-line axis keeps its percent or percentage-point unit under an authored format. */
@@ -312,12 +295,6 @@ export interface AnnotatePassInput {
    * mark prints "vs <row>" and sits between the two marks on its own row.
    */
   deltaAcrossRows?: boolean;
-  /** Value axis mapping for valueLine. */
-  yScale?: (v: number) => number;
-  /** Horizontal value axis (bar, bullet). Used when yScale is absent. */
-  xScale?: (v: number) => number;
-  /** Category ids in display order, for attainment cells. */
-  categoryIds?: Id[];
   /**
    * Second value scale for `valueLine.axis: 'secondary'`
    * (combo passes its y2). Absent everywhere else, which makes the option a
@@ -334,12 +311,6 @@ export interface AnnotatePassInput {
    * fewer of them ("Jan 25–Dec 26", viewportMeanSpan), which its label names.
    */
   meanSpan?(scope: { from?: Id; to?: Id }): string | undefined;
-  /** Category outer edges for inclusive background bands. */
-  resolveCategoryBand?: (categoryId: Id) => CategoryBand | null;
-  /** The width of the drawn columns or the thickness of the drawn bars (TargetScaleInput). */
-  columnSize?: TargetScaleInput['columnSize'];
-  /** The share of the plot a tolerance band may take as headroom (TargetScaleInput). */
-  toleranceHeadroom?: number;
   /** Category bands that only drawings read: a box given by category wraps the band (charts with no resolveCategoryBand). */
   drawingCategoryBand?: (categoryId: Id) => CategoryBand | null;
   /**
@@ -348,10 +319,6 @@ export interface AnnotatePassInput {
    * keep the anchors they had.
    */
   valueLineCategories?: Pick<TargetScaleInput, 'categoryIds' | 'resolveCategoryBand' | 'bandPlot'>;
-  /** On a continuous axis: the slot of one drawn period, for a band from and to the same x. */
-  resolvePeriodSlot?: (categoryId: Id) => CategoryBand | null;
-  /** Visible plot area when `plot` includes annotation headroom. */
-  bandPlot?: Rect;
   /**
    * The chart reserved vertical headroom for annotations (waterfall's
    * annPad): CAGR arms may lift toward their minimum-leg floor inside it,
@@ -397,8 +364,6 @@ export interface AnnotatePassInput {
   gapBracket?: GapBracketFrame;
   /** Fixed y-coordinate ceiling above which era band labels cannot sit unless BAND_PAD increases. */
   bandCeiling?: number;
-  /** Fixed header/ceiling rects that do not shift down when BAND_PAD increases. */
-  ceilingRects?: readonly Rect[];
 }
 
 export interface AnnotatePassResult {
@@ -688,8 +653,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
       ? (secondaryLine ? input.secondaryPercentLevels : input.valueLinePercentLevels) ?? percent : percent;
     const referenceUnit = ann.kind === 'valueLine' ? input.valueLineUnit : undefined;
     // On a chart that mixes units, two percent anchors differ in percentage points whatever the chart's unit.
-    const points = ann.kind === 'diff' ? [ann.from, ann.to].every((ref) => input.resolve(ref)?.percentLevel)
-      : ann.kind === 'delta' && [ann.at, ann.vs].every((ref) => typeof ref === 'number' || input.resolve(ref)?.percentLevel);
+    const points = (ann.kind === 'diff' || ann.kind === 'delta') && anchorRefs(ann).every((ref) => typeof ref === 'number' || input.resolve(ref!)?.percentLevel);
     const baseRun = points ? { ...run, fmtSigned: plain(PERCENTAGE_POINTS, true), printsZero: plainZero(PERCENTAGE_POINTS) }
       : referenceUnit
       ? { ...run, fmt: referenceFormat
@@ -750,7 +714,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
   const overValues = (n: number) => !tightForm(input.annotations) && input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true;
   for (const n of order) if (!overValues(n)) place(input.annotations[n]!, n);
   // The other labels keep off the two columns that such a difference runs down to.
-  const legs = order.filter(overValues).flatMap((n) => spanEnds(input, input.annotations[n]!));
+  const legs = order.filter(overValues).flatMap((n) => anchorRefs(input.annotations[n]!)).flatMap((ref) => (typeof ref === 'object' || typeof ref === 'string' ? input.resolve(ref)?.x ?? [] : []));
   const seated = order.some(overValues) ? solveRequests(input, run, labelRequests.splice(0), input.labelRequests, legs) : undefined;
   if (seated) for (const n of order) if (overValues(n)) place(input.annotations[n]!, n);
   if (order.some((n, i) => n !== i)) {
@@ -780,9 +744,7 @@ function armOrder(input: AnnotatePassInput): number[] {
   const spans = new Map<number, [number, number]>();
   input.annotations.forEach((ann, n) => {
     if (ann.kind !== 'cagr' && !input.spanBracket?.(ann) && !(rows && (ann.kind === 'diff' || ann.kind === 'callout'))) return;
-    const [from, to] = ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to]
-      : ann.kind === 'delta' ? [ann.vs, ann.at] : ann.kind === 'diff' ? [ann.from, ann.to] : ann.kind === 'callout' ? [ann.at, ann.at] : [];
-    const [a, b] = [from, to].map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
+    const [a, b = a] = (ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to] : anchorRefs(ann)).map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
     if (a && b) spans.set(n, rows ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
   });
   const sorted = new Set<number>();
@@ -1548,8 +1510,7 @@ function rightLineSeats(
   const { plot } = input;
   const above = y - size.height - LINE_LABEL_GAP;
   const below = y + LINE_LABEL_GAP;
-  const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate =>
-    ({ slot, rect: { x, y: top, w: size.width, h: size.height }, penalty });
+  const seat = seatsOf(size);
   const end = plot.x + plot.w - size.width;
   const start = plot.x + 4;
   const along = alongLine(start, end);
@@ -1652,53 +1613,36 @@ function valueLineLabel(
   const rightTicks = input.occupied.snapshot().filter(claim => claim.kind === 'axis' && claim.rect.w > 0 && claim.rect.h > 0 && claim.rect.x >= plotRight - 0.5);
   const rightSeat = Math.max(plotRight, maxOf(rightTicks.map(claim => claim.rect.x + claim.rect.w))) + 4;
   const x = marginInTickColumn || marginTooNarrow ? input.plot.x + 4 : marginX;
-  const marginSeat = (penalty: number): SlotCandidate[] => [{ slot: 'lineEndMargin', rect: { x: marginX, y: y - size.height / 2, w: size.width, h: size.height }, penalty }];
+  const seat = seatsOf(size);
+  const marginSeat = (penalty: number): SlotCandidate[] => [seat('lineEndMargin', marginX, y - size.height / 2, penalty)];
   const candidates =
     axis === 'x'
       ? [
-          {
-            slot: 'aboveLine',
-            rect: {
-              x: y - size.width / 2,
-              y: input.plot.y - size.height - 6,
-              w: size.width,
-              h: size.height,
-            },
-            penalty: 0,
-          },
-          {
-            slot: 'aboveLineLeft',
-            rect: {
-              x: y - size.width - 4,
-              y: input.plot.y - size.height - 6,
-              w: size.width,
-              h: size.height,
-            },
-            penalty: 1,
-          },
+          seat('aboveLine', y - size.width / 2, input.plot.y - size.height - 6, 0),
+          seat('aboveLineLeft', y - size.width - 4, input.plot.y - size.height - 6, 1),
         ]
       : side === 'right'
         // A name without its number stands just left of the value it shares, so the two read as one: "Normal load 53%".
         // It sits that close on purpose, so it goes ahead of the seats that keep air from other labels.
-        ? [...(endValue ? [{ slot: 'beforeEndValue', rect: { x: endValue.x - 4 - size.width, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: -1 }] : []),
+        ? [...(endValue ? [seat('beforeEndValue', endValue.x - 4 - size.width, y - size.height - LINE_LABEL_GAP, -1)] : []),
           ...rightLineSeats(input, labelText, font, size, y, rightSeat)]
         : [
           // Inside the plot the centred slot would sit on the label's own
           // dashed line (the solver ignores the annotation's own claims), so
           // a relocated left label takes the slots above and below the line.
           ...(x === marginX
-            ? [{ slot: 'lineEnd', rect: { x, y: y - size.height / 2, w: size.width, h: size.height }, penalty: 0 }]
+            ? [seat('lineEnd', x, y - size.height / 2, 0)]
             : []),
-          { slot: 'lineEndShifted', rect: { x, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 1 },
-          { slot: 'lineEndLow', rect: { x, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 2 },
+          seat('lineEndShifted', x, y - size.height - LINE_LABEL_GAP, 1),
+          seat('lineEndLow', x, y + LINE_LABEL_GAP, 2),
           ...(x !== marginX && !marginTooNarrow ? marginSeat(3) : []),
           // A left label whose start is taken by the data steps to the line's right end, above or below it.
-          { slot: 'insideEnd', rect: { x: input.plot.x + input.plot.w - size.width, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 4 },
-          { slot: 'insideEndLow', rect: { x: input.plot.x + input.plot.w - size.width, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 5 },
+          seat('insideEnd', input.plot.x + input.plot.w - size.width, y - size.height - LINE_LABEL_GAP, 4),
+          seat('insideEndLow', input.plot.x + input.plot.w - size.width, y + LINE_LABEL_GAP, 5),
           // Both ends taken: even steps along the line from left to right, as a right label has them.
           ...alongLine(input.plot.x + 4, input.plot.x + input.plot.w - size.width, true).flatMap((at, i) => [
-            { slot: `insideAlong${i + 1}`, rect: { x: at, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 6 },
-            { slot: `insideAlong${i + 1}Low`, rect: { x: at, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 6 },
+            seat(`insideAlong${i + 1}`, at, y - size.height - LINE_LABEL_GAP, 6),
+            seat(`insideAlong${i + 1}Low`, at, y + LINE_LABEL_GAP, 6),
           ]),
           // Clamped onto the edge of the picture: only where every seat in the plot is taken.
           ...(marginTooNarrow ? marginSeat(7) : []),
@@ -1987,6 +1931,7 @@ function calloutLabel(
   valueOwner?: OwnerRef,
 ): void {
   const { input, id: annId } = s;
+  const isNote = kind === 'callout' || kind === 'note';
   const at = calloutAttachment(anchor, kind, glyph);
   const head = kind === 'callout' ? (ann as { headline?: string; arrow?: boolean }) : {};
   const base = { family: input.theme.type.family, ...input.theme.type.label };
@@ -2010,11 +1955,11 @@ function calloutLabel(
   // The seats ring the anchor point, or the box of a mark that prints its own
   // value, so the note never sits on that text. A leader starts at the box
   // edge nearest the note.
-  const markBox = kind === 'callout' || kind === 'note' ? at.printed?.box ?? at.markBox : undefined;
+  const markBox = isNote ? at.printed?.box ?? at.markBox : undefined;
   const box = markBox ?? { x: at.x, y: at.y, w: 0, h: 0 };
   const [left, top, right, bottom] = [box.x, box.y, box.x + box.w, box.y + box.h];
   // Beside a mark's box the note sits level with the mark's centre.
-  const sideY = (kind === 'callout' || kind === 'note') && !at.printed && at.markBox ? top + box.h / 2 : at.y;
+  const sideY = isNote && !at.printed && at.markBox ? top + box.h / 2 : at.y;
   const round = markBox !== undefined && !at.printed;
   const edgeToward = (r: Rect) => {
     // A bubble leads from its rim, toward the side of the note the
@@ -2067,7 +2012,7 @@ function calloutLabel(
     const stub = at.printed !== undefined && box.w > 0 && !leaderFor({ slot, rect: labelRect, penalty, leaderFrom: valueEdgeToward(box, labelRect), leaderVertical: true });
     return { slot, rect: labelRect, penalty, ...(leader && !stub ? { leaderFrom: edgeToward(labelRect) } : {}) };
   };
-  const stackMembers = (kind === 'callout' || kind === 'note' || kind === 'delta') ? input.annotations.filter((other) =>
+  const stackMembers = (isNote || kind === 'delta') ? input.annotations.filter((other) =>
     ['callout', 'note', 'delta'].includes(other.kind) && 'at' in other && other.at !== undefined && samePoint(other.at as AnchorRef)) : [];
   const sharing = stackMembers.length;
   // An arrow callout keeps the distance its arrow needs, and an empty one the leader that shows where it points.
@@ -2095,7 +2040,7 @@ function calloutLabel(
     for (let k = 0; k < sharing; k++) stackSeats.push(mk(`aboveStack${k}`, at.x - w / 2, base - h - k * (h + 4), 0.1 * (1 + Math.abs(k - place))));
   }
   // A row's own labels and marks, level with the anchor.
-  const rowClaims = input.calloutRowPitch !== undefined && (kind === 'callout' || kind === 'note')
+  const rowClaims = input.calloutRowPitch !== undefined && isNote
     ? input.occupied.hitsWhich({ x: input.plot.x, y: sideY - 2, w: input.plot.w, h: 4 }) : [];
   // The seat right of a negative bar starts past the bar's zero end: at the anchor, its left end, the text would lie on the bar.
   const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap
@@ -2157,7 +2102,7 @@ function calloutLabel(
   ].sort((a, b) => a.penalty - b.penalty);
   // Beside a row's bar the text wraps to the room left there, before any seat
   // away from the row. The one-line seats stay first when they fit.
-  const reach = (kind === 'callout' || kind === 'note') && !glyph && head.arrow !== true && head.headline === undefined
+  const reach = isNote && !glyph && head.arrow !== true && head.headline === undefined
     ? input.calloutRowPitch : undefined;
   if (reach !== undefined) {
     // The row's own labels (a bar's value or total) stand beside the anchor, so the text starts past them.
@@ -2184,7 +2129,7 @@ function calloutLabel(
   // A cell of a grid (a heatmap row): the note's seat is on the cell's own
   // row, beside the grid, first of all. Any other seat leaves the row, so it
   // leads back to the cell and never reads as the neighbour row's note.
-  const gridRow = kind === 'callout' || kind === 'note' ? at.row : undefined;
+  const gridRow = isNote ? at.row : undefined;
   const onRow = (rect: Rect) => gridRow !== undefined && rect.y + rect.h / 2 >= gridRow.y && rect.y + rect.h / 2 <= gridRow.y + gridRow.h;
   if (gridRow?.end !== undefined) {
     all = [
@@ -2217,11 +2162,11 @@ function calloutLabel(
     const leader = chip ? calloutGlyphLeader(chip.chipCenter, chip.anchor, glyph!.radius) : leaderFor(candidate);
     return leader && !(input.calloutColumnStack && !leader.curved) && leaderCrossesLabel(leader.d, input.occupied, at.owner);
   };
-  const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h, (spot) => (kind !== 'callout' && kind !== 'note') || crosses(freeSeat(spot)) === false);
+  const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h, (spot) => !isNote || crosses(freeSeat(spot)) === false);
   if (free) all.push(freeSeat(free));
   // A text wider than the room around its point wraps to 2 to 4 lines at a measured width,
   // after every one-line seat and the free spot, so a callout that drew before draws the same.
-  if ((kind === 'callout' || kind === 'note') && !glyph && head.arrow !== true && head.headline === undefined && !input.gridCallouts) {
+  if (isNote && !glyph && head.arrow !== true && head.headline === undefined && !input.gridCallouts) {
     const wrappedSeats: SlotCandidate[] = [];
     // The value printed over the point (the number on its column): the wrapped seats ring it too, and their
     // leaders start at its edge, so no line crosses the number. A row chart keeps its seats on the row instead.
@@ -2274,7 +2219,7 @@ function calloutLabel(
     all.push(...wrappedSeats.sort((a, b) => a.penalty - b.penalty));
   }
   // No line crosses text: a seat whose leader runs through a label comes after every seat whose leader is clear.
-  if (kind === 'callout' || kind === 'note') {
+  if (isNote) {
     const crossing = new Set(all.filter(crosses));
     all = [...all.filter((candidate) => !crossing.has(candidate)), ...crossing];
   }
@@ -2284,7 +2229,7 @@ function calloutLabel(
     const onRow = ({ slot, rect }: SlotCandidate) => Math.abs(rect.y + rect.h / 2 - at.y) <= reach / 2 && !(input.calloutLeavesRow && slot.startsWith('freeSpot'));
     all = [...all.filter(onRow), ...(input.calloutLeavesRow ? all.filter((candidate) => !onRow(candidate)) : [])];
   }
-  if (anchor.calloutOver && (kind === 'callout' || kind === 'note') && !glyph && head.arrow !== true) {
+  if (anchor.calloutOver && isNote && !glyph && head.arrow !== true) {
     const over = mk('over', Math.min(Math.max(anchor.calloutOver.x - w / 2, input.plot.x), input.plot.x + input.plot.w - w), anchor.calloutOver.y - h - gap / 2, 0);
     all = prefer === 'above' ? [over, ...all] : [...all, over];
   }
@@ -2320,7 +2265,7 @@ function calloutLabel(
     all = [...arrowSeats(arrow.anchor, w, h, lineH, prefer, calloutArrowReach(look, arrow.edge), look.standard, valueBox), ...all];
   }
   if (arrow || head.headline !== undefined) s.run.calloutHeads.set(`annotation:${annId}`, { font, headline: head.headline !== undefined, headlineLines, headlineWeight: emphasisWeight(input.theme), ...(arrow ? { arrow } : {}) });
-  if (input.gridCallouts && (kind === 'callout' || kind === 'note')) {
+  if (input.gridCallouts && isNote) {
     const { rows, bounds, grid, sideLimit } = input.gridCallouts;
     const row = rows.get(annId);
     if (row) {
@@ -2345,15 +2290,15 @@ function calloutLabel(
     owner,
     text,
     lines,
-    typeRole: kind === 'note' || kind === 'callout' ? 'footnote' : 'label', font,
+    typeRole: isNote ? 'footnote' : 'label', font,
     // Authored priority reaches the solver: ann.priority is honoured, so
     // labelDensity:'minimal' keeps these labels at priority 1000 (the
     // AnnotationBase contract). Without one, the default band applies.
     priority: ann.priority ?? PRIORITY.extreme,
-    maxLeaderLength: (kind === 'callout' || kind === 'note') && input.calloutLeaderWidths !== undefined
+    maxLeaderLength: isNote && input.calloutLeaderWidths !== undefined
       ? input.calloutLeaderWidths * w : undefined,
     candidates: all, role: calloutRole(kind, text, computed),
-    ...((kind === 'callout' || kind === 'note') && input.calloutLeaderClear ? (input.calloutLeaderClear === 'preferred' ? { leaderAvoidsLabels: true, ownValue: at.owner } : { leaderClear: true }) : {}),
+    ...(isNote && input.calloutLeaderClear ? (input.calloutLeaderClear === 'preferred' ? { leaderAvoidsLabels: true, ownValue: at.owner } : { leaderClear: true }) : {}),
     // On a grid, a seat nearer another row's cell than its own is
     // ambiguous, and takes a leader from its cell if nothing else is free.
     ...(gridRow?.end !== undefined ? { anchor: box } : {}),
@@ -2424,10 +2369,10 @@ function planCalloutGlyph(
   };
 }
 
-/** The x of the two columns a difference compares. */
-function spanEnds(input: AnnotatePassInput, ann: Annotation): number[] {
-  const ends = ann.kind === 'diff' ? [ann.from, ann.to] : ann.kind === 'delta' ? [ann.at, ann.vs] : [];
-  return ends.flatMap((ref) => (typeof ref === 'number' ? [] : input.resolve(ref)?.x ?? []));
+/** The data a comparison or a note reads, in the order it names it; a level that a `delta` compares with is a number. */
+function anchorRefs(ann: Annotation): (AnchorRef | number | undefined)[] {
+  return ann.kind === 'diff' || ann.kind === 'cagr' ? [ann.from, ann.to] : ann.kind === 'delta' ? [ann.at, ann.vs]
+    : ann.kind === 'abs' || ann.kind === 'callout' || ann.kind === 'note' ? [ann.at] : [];
 }
 
 /** Solve the labels of the annotations placed so far, together with the chart's own labels where it hands them over. */
@@ -2541,8 +2486,8 @@ function finishAnnotatePass(
   if (run.drawings) cutDrawingsAroundText(nodes, placed, input.occupied, warnings, run.drawings);
   pruneOrphanAnnotationArms(nodes, placed, solved.placed);
   input.annotations.forEach((annotation, index) => {
-    const refs = annotation.kind === 'diff' || annotation.kind === 'cagr' ? [annotation.from, annotation.to]
-      : annotation.kind === 'delta' || annotation.kind === 'abs' || annotation.kind === 'callout' || annotation.kind === 'note' ? [annotation.at] : [];
+    // The other column of a delta is what it compares with, not what it marks.
+    const refs = anchorRefs(annotation).slice(0, annotation.kind === 'delta' ? 1 : 2) as (AnchorRef | undefined)[];
     const record = refs.length ? placed.find((entry) => entry.id === defaultAnnotationId(annotation, index)) : undefined;
     if (record) record.anchorOwners = refs.flatMap((ref) => (ref === undefined ? undefined : input.resolve(ref)?.owner) ?? []);
   });

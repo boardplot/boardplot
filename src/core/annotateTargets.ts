@@ -5,7 +5,7 @@
  */
 import { defaultSetSpec, formatWithSpec, type NumberFormatSpec } from './formatSpec';
 import { rectContains, rectsOverlap, type Rect } from './geometry';
-import { PRIORITY, type LabelRequest, type SlotCandidate } from './label/solver';
+import { PRIORITY, seatsOf, type LabelRequest, type SlotCandidate } from './label/solver';
 import type { OccupiedIndex } from './label/occupied';
 import { arrowLook } from './annotationArrow';
 import { chartString } from './strings/a11y-valueLineRecords';
@@ -44,7 +44,9 @@ function clipRect(rect: Rect, plot: Rect): Rect | null {
 
 export interface TargetScaleInput {
   yScale?: (v: number) => number;
+  /** Horizontal value axis (bar, bullet), read when yScale is absent. */
   xScale?: (v: number) => number;
+  /** Visible plot area when `plot` includes annotation headroom. */
   bandPlot?: Rect;
   plot: Rect;
   /**
@@ -57,6 +59,7 @@ export interface TargetScaleInput {
   resolveCategoryBand?: (categoryId: Id) => CategoryBand | null;
   /** On a continuous axis, where a band edge is an exact x: the slot of one drawn period, null at an x no period is drawn at. */
   resolvePeriodSlot?: (categoryId: Id) => CategoryBand | null;
+  /** Category ids in display order, for attainment cells. */
   categoryIds?: Id[];
   /** How wide a column (or how thick a bar) of the series is drawn, or of any series without one: an attainment fill takes it instead of the slot. Undefined on a stack: the fill shows beside it, so the segments keep their colours. */
   columnSize?: (seriesId?: Id) => number | undefined;
@@ -64,11 +67,11 @@ export interface TargetScaleInput {
   occupied: OccupiedIndex;
   theme: Theme;
   measure: TextMeasurer;
-  /** The chart's language for the attainment percent. */
+  /** The chart's language (options.locale.language), for numbers printed without a format. */
   locale?: string;
-  /** The chart's number format, for the bounds a band prints. */
+  /** The chart's number format. */
   format?: string;
-  /** The chart's default level set, for the bounds a band prints without a format. */
+  /** The chart's default level set, where it has one: without a format a value prints as a member of it, else each number is a set of its own. */
   levelSpec?: NumberFormatSpec;
   /** Caller wording, so a band's range words match its hover card. */
   strings?: StringsSpec;
@@ -208,6 +211,17 @@ interface TargetPassCtx {
   addToleranceNeed?: (pixels: number) => void;
 }
 
+function requestLabel(ctx: TargetPassCtx, id: Id, text: string, font: LabelRequest['font'], candidates: SlotCandidate[], rest: Pick<LabelRequest, 'typeRole' | 'priority' | 'role' | 'noteText'>): void {
+  ctx.labelRequests.push({ id, kind: 'annotation', owner: { annotationId: ctx.id }, text, lines: [text], font, candidates, ...rest });
+}
+
+/** The name of a period band, as a label and as the plan that finds it more seats (buildExtendedEraBandCandidates). */
+function nameBand(ctx: TargetPassCtx, text: string, font: EraBandPlan['font'], band: Pick<EraBandPlan, 'rect' | 'bandPlot' | 'style' | 'bracketY' | 'baseCandidates'>, priority: number = PRIORITY.valueLine): void {
+  const labelId = `annotation:${ctx.id}`;
+  requestLabel(ctx, labelId, text, font, band.baseCandidates, { noteText: text, typeRole: 'axis', priority, role: 'note' });
+  ctx.eraBands?.push({ annotationId: ctx.id, labelId, text, noteText: text, font, priority, ...band });
+}
+
 function overlapBand(ctx: TargetPassCtx, rect: Rect, periodShade = false): void {
   for (const prior of ctx.bandSpans) {
     const overlap =
@@ -238,66 +252,20 @@ function corridorLabel(
   if (text) {
     const font = { family: ctx.input.theme.type.family, ...ctx.input.theme.type.axis };
     const size = ctx.input.measure(text, font);
-    const mapper = valueMapper(ctx.input);
-    const alongY = mapper?.axis === 'y';
-    const candidates =
-      size.width + 8 <= rect.w && size.height + 8 <= rect.h
-        ? [
-            {
-              slot: 'topLeftInside',
-              rect: { x: rect.x + 4, y: rect.y + 4, w: size.width, h: size.height },
-              penalty: 0,
-            },
-          ]
-        : alongY
-          ? [
-              {
-                slot: 'endOutside',
-                rect: {
-                  x: rect.x + rect.w + 4,
-                  y: rect.y + (rect.h - size.height) / 2,
-                  w: size.width,
-                  h: size.height,
-                },
-                penalty: 0,
-              },
-            ]
-          : [
-              {
-                slot: 'above',
-                rect: {
-                  x: rect.x + (rect.w - size.width) / 2,
-                  y: rect.y - size.height - 4,
-                  w: size.width,
-                  h: size.height,
-                },
-                penalty: 0,
-              },
-            ];
-    candidates.push({
-      slot: 'above',
-      rect: { x: rect.x + (rect.w - size.width) / 2, y: rect.y - size.height - 4, w: size.width, h: size.height },
-      penalty: 1,
-    }, {
-      slot: 'bottomInside',
-      rect: { x: rect.x + 4, y: rect.y + rect.h - size.height - 4, w: size.width, h: size.height },
-      penalty: 2,
-    });
+    const seat = seatsOf(size);
+    const alongY = valueMapper(ctx.input)?.axis === 'y';
+    const middle = rect.x + (rect.w - size.width) / 2, above = rect.y - size.height - 4;
+    const candidates = [
+      size.width + 8 <= rect.w && size.height + 8 <= rect.h ? seat('topLeftInside', rect.x + 4, rect.y + 4, 0)
+        : alongY ? seat('endOutside', rect.x + rect.w + 4, rect.y + (rect.h - size.height) / 2, 0) : seat('above', middle, above, 0),
+      seat('above', middle, above, 1),
+      seat('bottomInside', rect.x + 4, rect.y + rect.h - size.height - 4, 2),
+    ];
     // On rows the bounds print over the two edges: where the name does not fit between them, it leaves them
     // the row and stands at the band's foot.
     const widths = [bounds.low, bounds.high].map((value) => ctx.input.measure(boundText(ctx, value), font).width);
     if (!alongY && size.width + (widths[0]! + widths[1]!) / 2 + 8 > rect.w) candidates.unshift(candidates.pop()!);
-    ctx.labelRequests.push({
-      id: labelId!,
-      kind: 'annotation',
-      owner: { annotationId: ctx.id },
-      text,
-      lines: [text],
-      typeRole: 'axis', font,
-      priority: ann.priority ?? PRIORITY.valueLine,
-      candidates,
-      role: 'note',
-    });
+    requestLabel(ctx, labelId!, text, font, candidates, { typeRole: 'axis', priority: ann.priority ?? PRIORITY.valueLine, role: 'note' });
   }
   ctx.placed.push({ id: ctx.id, kind: 'band', computedText: text, nodeIds, labelId });
 }
@@ -327,21 +295,20 @@ function boundLabels(ctx: TargetPassCtx, rect: Rect, bounds: { low: number; high
   const pairBeside = mapper.axis === 'y' && rect.h < 2 * height + 8
     && beside.every((seat) => ctx.input.solveCtx?.canvas !== undefined && rectContains(ctx.input.solveCtx.canvas, seat, 0) && !ctx.input.occupied.hits(seat, 2));
   for (const [index, { end, text, size, edge }] of parts.entries()) {
+    const seat = seatsOf(size);
+    const inRow = edge < rect.y + rect.h / 2 ? edge + 3 : edge - 3 - size.height;
     const candidates: SlotCandidate[] = mapper.axis === 'x'
       ? [
-          { slot: 'overEdge', rect: { x: edge - size.width / 2, y: rect.y - size.height - 4, w: size.width, h: size.height }, penalty: 0 },
-          { slot: 'insideEdge', rect: { x: edge < rect.x + rect.w / 2 ? edge + 3 : edge - 3 - size.width, y: rect.y + 4, w: size.width, h: size.height }, penalty: 1 },
+          seat('overEdge', edge - size.width / 2, rect.y - size.height - 4, 0),
+          seat('insideEdge', edge < rect.x + rect.w / 2 ? edge + 3 : edge - 3 - size.width, rect.y + 4, 1),
         ]
       : [
-          { slot: 'insideEdgeRight', rect: { x: rect.x + rect.w - 4 - size.width, y: edge < rect.y + rect.h / 2 ? edge + 3 : edge - 3 - size.height, w: size.width, h: size.height }, penalty: 0 },
-          { slot: 'besideEdge', rect: { x: rect.x + rect.w + 4, y: edge - size.height / 2, w: size.width, h: size.height }, penalty: 1 },
-          { slot: 'insideEdgeLeft', rect: { x: rect.x + 4, y: edge < rect.y + rect.h / 2 ? edge + 3 : edge - 3 - size.height, w: size.width, h: size.height }, penalty: 2 },
+          seat('insideEdgeRight', rect.x + rect.w - 4 - size.width, inRow, 0),
+          seat('besideEdge', rect.x + rect.w + 4, edge - size.height / 2, 1),
+          seat('insideEdgeLeft', rect.x + 4, inRow, 2),
         ];
     if (pairBeside) candidates.unshift({ slot: 'besideEdge', rect: beside[index]!, penalty: 0 });
-    ctx.labelRequests.push({
-      id: `annotation:${ctx.id}:${end}`, kind: 'annotation', owner: { annotationId: ctx.id },
-      text, lines: [text], typeRole: 'label', font, priority, candidates, role: 'value',
-    });
+    requestLabel(ctx, `annotation:${ctx.id}:${end}`, text, font, candidates, { typeRole: 'label', priority, role: 'value' });
   }
 }
 
@@ -594,31 +561,13 @@ function placeAttainmentBand(
     const size = ctx.input.measure(text, font);
     const last = ctx.nodes[ctx.nodes.length - 1];
     const anchor = last && last.t === 'rect' ? last.rect : plot;
-    ctx.labelRequests.push({
-      id: labelId,
-      kind: 'annotation',
-      owner: { annotationId: ctx.id },
-      text,
-      lines: [text],
-      typeRole: 'label', font,
-      priority: ann.priority ?? PRIORITY.valueLine,
+    const seat = seatsOf(size);
+    requestLabel(ctx, labelId, text, font, [
+      // On rows the number stands in the last row itself, not over the row above it.
+      ...(mapper.axis === 'x' ? [seat('beside', anchor.x + anchor.w + 4, anchor.y + (anchor.h - size.height) / 2, 0)] : []),
+      mapper.axis === 'y' ? seat('end', anchor.x + anchor.w + 4, anchor.y - size.height / 2, 0) : seat('end', anchor.x + (anchor.w - size.width) / 2, anchor.y - size.height - 4, 0),
       // An authored label is prose; the fallback prints the attainment percent.
-      role: ann.label ? 'note' : 'value',
-      candidates: [
-        // On rows the number stands in the last row itself, not over the row above it.
-        ...(mapper.axis === 'x' ? [{ slot: 'beside', rect: { x: anchor.x + anchor.w + 4, y: anchor.y + (anchor.h - size.height) / 2, w: size.width, h: size.height }, penalty: 0 }] : []),
-        {
-          slot: 'end',
-          rect: {
-            x: mapper.axis === 'y' ? anchor.x + anchor.w + 4 : anchor.x + (anchor.w - size.width) / 2,
-            y: mapper.axis === 'y' ? anchor.y - size.height / 2 : anchor.y - size.height - 4,
-            w: size.width,
-            h: size.height,
-          },
-          penalty: 0,
-        },
-      ],
-    });
+    ], { typeRole: 'label', priority: ann.priority ?? PRIORITY.valueLine, role: ann.label ? 'note' : 'value' });
   }
   const derivation: AnnotationDerivation = {
     basis: 'derived',
@@ -868,59 +817,21 @@ function placeEraShade(
   if (ann.label) {
     const font = { family: ctx.input.theme.type.family, ...ctx.input.theme.type.axis };
     const size = ctx.input.measure(text, font);
-    // A name that fits inside the band with clearance reads centred over it;
-    // the start of the band is the seat when the centre is taken.
-    const candidates =
-      size.width + 8 <= rect.w && size.height + 8 <= rect.h
-        ? [
-            {
-              slot: 'topCenterInside',
-              rect: { x: rect.x + (rect.w - size.width) / 2, y: rect.y + 4, w: size.width, h: size.height },
-              penalty: 0,
-            },
-            { slot: 'topLeftInside', rect: { x: rect.x + 4, y: rect.y + 4, w: size.width, h: size.height }, penalty: 1 },
-          ]
-        : [];
-    // Where value labels take the band's top (columns under it), the name
-    // reads centred over the band instead of hiding: a shade nothing names
-    // leaves the reader to guess what it marks.
-    if (size.width <= rect.w) {
-      candidates.push({
-        slot: 'aboveBand',
-        rect: { x: rect.x + (rect.w - size.width) / 2, y: rect.y - size.height - 4, w: size.width, h: size.height },
-        penalty: 2,
-      });
-    }
-    // A name wider than its band may run past it, aligned to the band's end or start, so a short
-    // span at the plot edge still says what it marks.
-    candidates.push(
-      { slot: 'aboveBandEnd', rect: { x: rect.x + rect.w - size.width, y: rect.y - size.height - 4, w: size.width, h: size.height }, penalty: 3 },
-      { slot: 'aboveBandStart', rect: { x: rect.x, y: rect.y - size.height - 4, w: size.width, h: size.height }, penalty: 4 },
-    );
-    ctx.labelRequests.push({
-      id: labelId!,
-      kind: 'annotation',
-      owner: { annotationId: ctx.id },
-      text,
-      lines: [text],
-      noteText: ann.label,
-      typeRole: 'axis', font,
-      priority: ann.priority ?? PRIORITY.valueLine,
-      candidates,
-      role: 'note',
-    });
-    ctx.eraBands?.push({
-      annotationId: ctx.id,
-      labelId: labelId!,
-      text,
-      noteText: ann.label,
-      font,
-      priority: ann.priority ?? PRIORITY.valueLine,
-      rect,
-      bandPlot: ctx.input.bandPlot ?? ctx.input.plot,
-      style: 'shade',
-      baseCandidates: candidates,
-    });
+    const seat = seatsOf(size);
+    const middle = rect.x + (rect.w - size.width) / 2, above = rect.y - size.height - 4;
+    nameBand(ctx, ann.label, font, { rect, bandPlot: ctx.input.bandPlot ?? ctx.input.plot, style: 'shade', baseCandidates: [
+      // A name that fits inside the band with clearance reads centred over it;
+      // the start of the band is the seat when the centre is taken.
+      ...(size.width + 8 <= rect.w && size.height + 8 <= rect.h ? [seat('topCenterInside', middle, rect.y + 4, 0), seat('topLeftInside', rect.x + 4, rect.y + 4, 1)] : []),
+      // Where value labels take the band's top (columns under it), the name
+      // reads centred over the band instead of hiding: a shade nothing names
+      // leaves the reader to guess what it marks.
+      ...(size.width <= rect.w ? [seat('aboveBand', middle, above, 2)] : []),
+      // A name wider than its band may run past it, aligned to the band's end or start, so a short
+      // span at the plot edge still says what it marks.
+      seat('aboveBandEnd', rect.x + rect.w - size.width, above, 3),
+      seat('aboveBandStart', rect.x, above, 4),
+    ] }, ann.priority);
   }
   ctx.placed.push({ id: ctx.id, kind: 'band', computedText: text, nodeIds: [bandId], labelId });
 }
@@ -998,38 +909,7 @@ function placeEraBracket(
     ctx.input.occupied.claim({ x: x - 1.5, y: bandPlot.y, w: 3, h: bandPlot.h }, 'annotation', { annotationId: ctx.id }, 'bandDivider');
   });
   if (ann.label) {
-    const candidates: SlotCandidate[] = [
-      {
-        slot: 'aboveBracket',
-        rect: { x: rect.x + (rect.w - size.width) / 2, y: bracketY - size.height - 3, w: size.width, h: size.height },
-        penalty: 0,
-      },
-    ];
-    ctx.labelRequests.push({
-      id: labelId!,
-      kind: 'annotation',
-      owner: { annotationId: ctx.id },
-      text,
-      lines: [text],
-      noteText: ann.label,
-      typeRole: 'axis', font,
-      priority: ann.priority ?? PRIORITY.valueLine,
-      role: 'note',
-      candidates,
-    });
-    ctx.eraBands?.push({
-      annotationId: ctx.id,
-      labelId: labelId!,
-      text,
-      noteText: ann.label,
-      font,
-      priority: ann.priority ?? PRIORITY.valueLine,
-      rect,
-      bandPlot,
-      style: 'bracket',
-      bracketY,
-      baseCandidates: candidates,
-    });
+    nameBand(ctx, ann.label, font, { rect, bandPlot, style: 'bracket', bracketY, baseCandidates: [seatsOf(size)('aboveBracket', rect.x + (rect.w - size.width) / 2, bracketY - size.height - 3, 0)] }, ann.priority);
   }
   ctx.placed.push({ id: ctx.id, kind: 'band', computedText: text, nodeIds: bracketIds, labelId });
 }
@@ -1077,32 +957,24 @@ export function buildExtendedEraBandCandidates(
   const stepsBetween = (start: number, end: number): number[] =>
     end > start ? [start + (end - start) / 3, start + 2 * (end - start) / 3] : [];
 
-  const abovePositions = (w: number, centerSlot: string, endSlot: string, startSlot: string): { slot: string; x: number; pen: number }[] => {
-    const list: { slot: string; x: number; pen: number }[] = [
-      { slot: centerSlot, x: rect.x + (rect.w - w) / 2, pen: 0 },
-      { slot: endSlot, x: rect.x + rect.w - w, pen: 0.1 },
-      { slot: startSlot, x: rect.x, pen: 0.22 },
+  const abovePositions = (w: number, slot: string): { slot: string; x: number; pen: number }[] => {
+    const list = [
+      { slot, x: rect.x + (rect.w - w) / 2, pen: 0 },
+      { slot: `${slot}End`, x: rect.x + rect.w - w, pen: 0.1 },
+      { slot: `${slot}Start`, x: rect.x, pen: 0.22 },
     ];
     const lo = w + 8 <= rect.w ? rect.x + 4 : rect.x + Math.min(0, rect.w - w);
     const hi = w + 8 <= rect.w ? rect.x + rect.w - w - 4 : rect.x;
-    for (const x of stepsBetween(lo, hi)) list.push({ slot: centerSlot, x, pen: 0.35 });
+    for (const x of stepsBetween(lo, hi)) list.push({ slot, x, pen: 0.35 });
     return list;
   };
 
-  const addLiftedAbove = (
-    w: number,
-    h: number,
-    baseY: number,
-    basePen: number,
-    centerSlot: string,
-    endSlot: string,
-    startSlot: string,
-    lines?: [string, string],
-  ): void => {
-    const horiz = abovePositions(w, centerSlot, endSlot, startSlot);
-    for (const { slot, x, pen } of horiz) {
-      push({ slot, rect: { x, y: baseY, w, h }, penalty: basePen + pen, ...(lines ? { lines } : {}) });
-    }
+  const addLiftedAbove = (label: { width: number; height: number; lines?: string[] }, base: number, air: number, basePen: number, slot: 'aboveBand' | 'aboveBracket'): void => {
+    const { width: w, height: h } = label;
+    const seat = seatsOf(label);
+    const baseY = base - h - air;
+    const horiz = abovePositions(w, slot);
+    for (const { slot, x, pen } of horiz) push(seat(slot, x, baseY, basePen + pen));
     const maxLift = size.height * 3 + 16;
     for (const { slot, x, pen } of horiz) {
       let curY = baseY;
@@ -1115,67 +987,50 @@ export function buildExtendedEraBandCandidates(
         const nextY = minTop - h - 2.5;
         if (nextY >= curY - 0.5 || baseY - nextY > maxLift) break;
         curY = nextY;
-        push({ slot, rect: { x, y: curY, w, h }, penalty: basePen + 3 + step + pen, ...(lines ? { lines } : {}) });
+        push(seat(slot, x, curY, basePen + 3 + step + pen));
       }
-      for (const [stepIdx, dy] of [
-        [0, 9],
-        [1, size.height + 3],
-        [2, 2 * (size.height + 3)],
-      ] as const) {
+      for (const [stepIdx, dy] of [9, size.height + 3, 2 * (size.height + 3)].entries()) {
         const nextY = baseY - dy;
-        if (baseY - nextY <= maxLift) {
-          push({ slot, rect: { x, y: nextY, w, h }, penalty: basePen + 4 + stepIdx + pen, ...(lines ? { lines } : {}) });
-        }
+        if (baseY - nextY <= maxLift) push(seat(slot, x, nextY, basePen + 4 + stepIdx + pen));
       }
     }
   };
+  // The name on one line, then wrapped into two.
+  const lift = (base: number, air: number, basePen: number, slot: 'aboveBand' | 'aboveBracket'): void => {
+    addLiftedAbove(size, base, air, basePen, slot);
+    if (wrapped) addLiftedAbove(wrapped, base, air, basePen + 2, slot);
+  };
 
   if (style === 'shade') {
+    const top = rect.y + 4;
     if (size.height + 8 <= rect.h) {
+      const seat = seatsOf(size);
       if (size.width + 8 <= rect.w) {
-        push({ slot: 'topRightInside', rect: { x: rect.x + rect.w - size.width - 4, y: rect.y + 4, w: size.width, h: size.height }, penalty: 5 });
-        for (const x of stepsBetween(rect.x + 4, rect.x + rect.w - size.width - 4)) {
-          push({ slot: 'topCenterInside', rect: { x, y: rect.y + 4, w: size.width, h: size.height }, penalty: 5.2 });
-        }
+        push(seat('topRightInside', rect.x + rect.w - size.width - 4, top, 5));
+        for (const x of stepsBetween(rect.x + 4, rect.x + rect.w - size.width - 4)) push(seat('topCenterInside', x, top, 5.2));
         if (isHorizontalBar) {
-          push({ slot: 'bottomLeftInside', rect: { x: rect.x + 4, y: rect.y + rect.h - size.height - 4, w: size.width, h: size.height }, penalty: 5.5 });
-          push({ slot: 'bottomRightInside', rect: { x: rect.x + rect.w - size.width - 4, y: rect.y + rect.h - size.height - 4, w: size.width, h: size.height }, penalty: 5.6 });
+          const bottom = rect.y + rect.h - size.height - 4;
+          push(seat('bottomLeftInside', rect.x + 4, bottom, 5.5));
+          push(seat('bottomRightInside', rect.x + rect.w - size.width - 4, bottom, 5.6));
         }
-      } else if (size.width <= rect.w) {
-        push({ slot: 'topCenterInside', rect: { x: rect.x + (rect.w - size.width) / 2, y: rect.y + 4, w: size.width, h: size.height }, penalty: 5 });
-      }
+      } else if (size.width <= rect.w) push(seat('topCenterInside', rect.x + (rect.w - size.width) / 2, top, 5));
     }
     if (wrapped && wrapped.height + 8 <= rect.h) {
+      const seat = seatsOf(wrapped);
+      const middle = rect.x + (rect.w - wrapped.width) / 2;
       if (wrapped.width + 8 <= rect.w) {
-        push({ slot: 'topCenterInside', rect: { x: rect.x + (rect.w - wrapped.width) / 2, y: rect.y + 4, w: wrapped.width, h: wrapped.height }, penalty: 6, lines: wrapped.lines });
-        push({ slot: 'topLeftInside', rect: { x: rect.x + 4, y: rect.y + 4, w: wrapped.width, h: wrapped.height }, penalty: 6.1, lines: wrapped.lines });
-        push({ slot: 'topRightInside', rect: { x: rect.x + rect.w - wrapped.width - 4, y: rect.y + 4, w: wrapped.width, h: wrapped.height }, penalty: 6.2, lines: wrapped.lines });
-        for (const x of stepsBetween(rect.x + 4, rect.x + rect.w - wrapped.width - 4)) {
-          push({ slot: 'topCenterInside', rect: { x, y: rect.y + 4, w: wrapped.width, h: wrapped.height }, penalty: 6.3, lines: wrapped.lines });
-        }
-      } else if (wrapped.width <= rect.w) {
-        push({ slot: 'topCenterInside', rect: { x: rect.x + (rect.w - wrapped.width) / 2, y: rect.y + 4, w: wrapped.width, h: wrapped.height }, penalty: 6.1, lines: wrapped.lines });
-      }
+        const end = rect.x + rect.w - wrapped.width - 4;
+        push(seat('topCenterInside', middle, top, 6));
+        push(seat('topLeftInside', rect.x + 4, top, 6.1));
+        push(seat('topRightInside', end, top, 6.2));
+        for (const x of stepsBetween(rect.x + 4, end)) push(seat('topCenterInside', x, top, 6.3));
+      } else if (wrapped.width <= rect.w) push(seat('topCenterInside', middle, top, 6.1));
     }
-    addLiftedAbove(size.width, size.height, rect.y - size.height - 4, 7, 'aboveBand', 'aboveBandEnd', 'aboveBandStart');
-    if (wrapped) {
-      addLiftedAbove(wrapped.width, wrapped.height, rect.y - wrapped.height - 4, 9, 'aboveBand', 'aboveBandEnd', 'aboveBandStart', wrapped.lines);
-    }
+    lift(rect.y, 4, 7, 'aboveBand');
   } else {
     const bracketY = plan.bracketY ?? (bandPlot.y - 7);
-    if (bracketY <= bandPlot.y || !forHeadroomEstimate) {
-      addLiftedAbove(size.width, size.height, bracketY - size.height - 3, 5, 'aboveBracket', 'aboveBracketEnd', 'aboveBracketStart');
-      if (wrapped) {
-        addLiftedAbove(wrapped.width, wrapped.height, bracketY - wrapped.height - 3, 7, 'aboveBracket', 'aboveBracketEnd', 'aboveBracketStart', wrapped.lines);
-      }
-    }
-    if (forHeadroomEstimate && bracketY > bandPlot.y) {
-      const aboveBracketY = bandPlot.y - 7;
-      addLiftedAbove(size.width, size.height, aboveBracketY - size.height - 3, 9, 'aboveBracket', 'aboveBracketEnd', 'aboveBracketStart');
-      if (wrapped) {
-        addLiftedAbove(wrapped.width, wrapped.height, aboveBracketY - wrapped.height - 3, 11, 'aboveBracket', 'aboveBracketEnd', 'aboveBracketStart', wrapped.lines);
-      }
-    }
+    if (bracketY <= bandPlot.y || !forHeadroomEstimate) lift(bracketY, 3, 5, 'aboveBracket');
+    if (forHeadroomEstimate && bracketY > bandPlot.y) lift(bandPlot.y - 7, 3, 9, 'aboveBracket');
   }
   return out;
 }

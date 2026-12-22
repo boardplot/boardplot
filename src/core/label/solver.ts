@@ -201,6 +201,10 @@ export interface SlotCandidate {
   onFill?: { seriesId: Id; fill: string; paint: Paint; pattern?: import('../types/scene').HatchPattern };
 }
 
+/** The seats of a label of this measured size, by slot, left edge, top and penalty; `lines` is its text where it wraps. */
+export const seatsOf = ({ width: w, height: h, lines }: { width: number; height: number; lines?: string[] }) => (slot: string, x: number, y: number, penalty: number): SlotCandidate =>
+  ({ slot, rect: { x, y, w, h }, penalty, ...(lines ? { lines } : {}) });
+
 export interface RowPeak {
   plot: Rect;
   /** Only these ordinary values in the columns immediately beside the peak may yield. */
