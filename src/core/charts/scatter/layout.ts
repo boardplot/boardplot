@@ -696,8 +696,14 @@ function scatterInputs(data: ScatterData, options: ScatterStrategyOptions) {
   }
   const paints = scatterPaints(env, domain.groups, domain.pts, domain.bubbleMode ? undefined : scatterDotRadius(env, domain));
   const frameWidths: ScatterFrameMeasurements | undefined = isCachedTextMeasurer(env.measure) ? { keys: [] } : undefined;
-  return { env, domain, paints, warnings, frameWidths };
+  return { env, domain, paints, warnings, frameWidths, ...retryStore() };
 }
+
+/** What the retries of one size share: the label seats and paints by plot, and the finished layouts with the size key in its row. */
+const retryStore = () => ({
+  seats: new Map<string, Pick<ScatterMarkGeometry, 'seatMemo' | 'paintMemo'>>(),
+  keyRows: new Map<string, { geometry: Geometry<ScatterMarks, ScatterDerived>; left: number; dotLeft: number }>(),
+});
 
 /** Automatic height trials share data, formatting and the width-dependent header. */
 function scatterHeightInputs(data: ScatterData, options: ScatterStrategyOptions & TargetSizeOptions) {
@@ -714,7 +720,7 @@ function scatterHeightInputs(data: ScatterData, options: ScatterStrategyOptions 
   const plans = requestMemo(data, key, () => [] as { settings: typeof settings; inputs: ReturnType<typeof scatterInputs> }[]);
   const previous = plans.find(plan => sameContent(plan.settings, settings))?.inputs;
   if (previous) return {
-    ...previous, env: { ...previous.env, options, size },
+    ...previous, ...retryStore(), env: { ...previous.env, options, size },
     // Ring radii and key rows depend on the smaller plot dimension.
     frameWidths: { keys: [], header: previous.frameWidths?.header },
   };
@@ -729,6 +735,16 @@ export function layoutScatter(...args: Parameters<typeof layoutScatterRun>): Ret
     seatProbe.left = SEAT_PROBE_BUDGET;
     seatProbe.dotLeft = DOT_SEAT_PROBES;
     sizeKeyForm.taller = false;
+    args[7] ??= scatterHeightInputs(args[0], args[1] ?? {});
+  }
+  // The key row holds no nested rings, so both forms of the key share its layout.
+  const keyRows = args[3] ? args[7]?.keyRows : undefined;
+  const rowKey = JSON.stringify([args[2], args[4], [...args[5] ?? []], args[6], seatProbe.left, seatProbe.dotLeft]);
+  const known = sizeKeyForm.tight ? keyRows?.get(rowKey) : undefined;
+  if (known) {
+    seatProbe.left = known.left;
+    seatProbe.dotLeft = known.dotLeft;
+    return known.geometry;
   }
   seatProbe.depth++;
   let geometry: ReturnType<typeof layoutScatterRun>;
@@ -737,9 +753,11 @@ export function layoutScatter(...args: Parameters<typeof layoutScatterRun>): Ret
   } finally {
     seatProbe.depth--;
   }
+  keyRows?.set(rowKey, { geometry, left: seatProbe.left, dotLeft: seatProbe.dotLeft });
   if (!outer || !sizeKeyForm.taller || sizeKeyForm.tight) return geometry;
   // The taller size key took room: where that costs any text, the chart keeps the tight key.
   sizeKeyForm.tight = true;
+  if (!isCachedTextMeasurer(args[7]!.env.measure)) args[7] = undefined;
   try {
     const tight = layoutScatter(...args);
     const left = printedTexts(geometry);
@@ -807,6 +825,12 @@ function layoutScatterRun(
   }
   commitClaims(occupied, claims);
   const geometry = layoutScatterMarks(env, domain, area!, paints, warnings);
+  if (retryInputs) {
+    const plot = JSON.stringify([area!.plot, area!.inner]);
+    const shared = inputs.seats.get(plot);
+    if (shared) Object.assign(geometry, shared);
+    else inputs.seats.set(plot, { seatMemo: geometry.seatMemo = new Map(), paintMemo: geometry.paintMemo = new Map() });
+  }
   if (geometry.densePoints) {
     warnings.push({
       code: 'scatter-dense-paths',
