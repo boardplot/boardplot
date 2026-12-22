@@ -587,3 +587,20 @@ it('draws no leader for two end names in their own colours a few pixels off thei
     expect(name.leader, id).toBeUndefined();
   }
 });
+
+// The first value of an area below zero printed in the fill's own ink on the fill, and the last value printed nowhere.
+it('prints the end values of an area below zero in an ink that reads on its fill', () => {
+  for (const [values, id] of [[[-20, -12, 3, 9, 20], 'y1'], [[20, 9, 3, -12, -20], 'y5'], [[-5, -9, -12, -9, -5], 'y5']] as const) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+      data: { categories: ['y1', 'y2', 'y3', 'y4', 'y5'], series: [{ id: 'net', values: [...values] }] },
+      options: { variant: 'area', unit: '$m', size: { width: 720 } } } as never))) as Geometry;
+    const label = geometry.labels.find(item => item.id === `point:net:${id}`)!;
+    expect(label.hidden, `${values}`).toBeUndefined();
+    const theme = resolveTheme(undefined);
+    const area = geometry.scene.find(node => node.id === 'mark:area:net') as { fill: Paint };
+    const text = geometry.scene.find(node => node.id === `label:point:net:${id}`) as { ink: Paint };
+    expect(contrastRatio(paintColor(theme, text.ink), paintColor(theme, area.fill)), `${values}`).toBeGreaterThan(4.5);
+    expect(label.rect.x, `${values}`).toBeGreaterThan(geometry.plot.x);
+    expect(label.rect.x + label.rect.w, `${values}`).toBeLessThan(geometry.plot.x + geometry.plot.w);
+  }
+});

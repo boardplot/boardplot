@@ -1145,6 +1145,26 @@ export function lineToDateIds(env: LineEnv, domain: LineDomain, text: Pick<LineT
   return ids;
 }
 
+/**
+ * The end seats of an area value below zero: under its edge past the plot's side, as the
+ * seats over a positive edge, else wholly inside the fill, 5 px off the fill's side.
+ */
+function underFillSeats(input: { zeroY?: number; plot: Rect; ownQueries: readonly PolylineQueries[]; xOf: (categoryIndex: number) => number }, candidate: PointLabelCandidate, firstDrawn: number, w: number, h: number): { slot: string; rect: Rect; penalty: number }[] {
+  const px = input.xOf(candidate.ci);
+  const { plot } = input;
+  const first = candidate.ci === firstDrawn;
+  const x = first ? px + 5 : px - 5 - w;
+  // The lowest seat the edge leaves free, a step of 4 px at a time up to the zero line.
+  const inside: number[] = [];
+  for (let y = candidate.py - h - 4; y >= input.zeroY! + 2; y -= 4) inside.push(y);
+  return [
+    ...(first ? [5, 9] : []).map((gap, i) => ({ slot: i ? 'belowEdgeLow' : 'belowEdge', rect: { x: Math.max(px - w / 2, plot.x - 6), y: candidate.py + gap, w, h }, penalty: 0.7 + i / 10 }))
+      .filter(({ rect }) => rect.y + h <= plot.y + plot.h),
+    ...inside.map((y) => ({ rect: { x, y, w, h } })).filter(({ rect }) => !input.ownQueries.some((stroke) => stroke.hits(rect, 2))).slice(0, 1)
+      .map(({ rect }) => ({ slot: 'insideFill', rect, penalty: 0.9 })),
+  ];
+}
+
 function pushPointRequests(input: {
   /** The existing seat preferred by the shape of one plain line. */
   shapeSide?: ReadonlyMap<number, string>;
@@ -1189,6 +1209,8 @@ function pushPointRequests(input: {
   topBand?: boolean;
   /** The baseline y of the lead fill of an area that also draws lines: its values keep off that fill, where the lines' values would not tell them apart. */
   fillTo?: number;
+  /** The zero line of an area: a point under it has its fill over it. */
+  zeroY?: number;
   /** A selected end value reads with its series name, including a shared name. */
   namedEnd?: boolean;
   /** A Rest series of a stack: its values are hidden and named in the note line. */
@@ -1295,7 +1317,9 @@ function pushPointRequests(input: {
       // the other lines would flip from point to point and leave the top
       // rank no seat at all.
       const away = input.bump ? 'above' : sideAwayFrom({ x: input.xOf(candidate.ci), y: candidate.py }, input.others);
-      const order = away === 'below' ? ['below', 'above', 'belowShifted', 'aboveShifted']
+      // The fill of an area below zero lies over its edge, so its end values read under it.
+      const fillOver = input.zeroY !== undefined && candidate.py > input.zeroY && (candidate.ci === firstDrawn || candidate.ci === lastDrawn);
+      const order = away === 'below' || fillOver ? ['below', 'above', 'belowShifted', 'aboveShifted']
         : away === 'above' ? ['above', 'below', 'aboveShifted', 'belowShifted']
           : ['above', 'aboveShifted', 'below', 'belowShifted'];
       const px = input.xOf(candidate.ci);
@@ -1325,6 +1349,7 @@ function pushPointRequests(input: {
         ...(candidate.ci === firstDrawn && (input.highlighted || input.shapeSide?.get(candidate.ci) === 'left') ? [
           { slot: 'left', rect: { x: px - w - 7, y: candidate.py - labelH / 2, w, h: labelH }, penalty: 4 },
         ] : []),
+        ...(fillOver ? underFillSeats(input, candidate, firstDrawn, w, labelH) : []),
         // Use the plot's 8 px axis gutter, with 2 px left clear, when clamping
         // a first endpoint inward would put it on the rising stroke.
         ...(candidate.ci === firstDrawn && !input.bump ? [
@@ -1689,7 +1714,7 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
-    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
+    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), ...(input.variant === 'area' ? { zeroY: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
     // The last actual's value is an extra the default adds where a seat is free;
     // with none it gives way quietly, as no default promised it.
     // An authored cell label is the author's, not the default's: it keeps its note.
