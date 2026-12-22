@@ -78,7 +78,6 @@ interface TilemapPass {
   fixedHeight?: boolean;
   /** The automatic height stopped on a repeated height; the frame is not pinned. */
   stopped?: boolean;
-  /** The tiles print codes alone; a note names the value leads and counts the rest above DEFAULT_NOTE_LIMIT. */
   /** The tile size under the stepped key, while a pinned canvas tries the swatch key instead. */
   steppedTile?: number;
   /** The swatch key left smaller tiles than the stepped key: keep the stepped key. */
@@ -101,10 +100,11 @@ export function layoutTilemap(
     && (size.width !== constraints.sizePx.width || (automaticFrame !== undefined && size.height !== automaticFrame.height)))
     || (constraints === undefined && options.size !== undefined);
   if (fixedHeight && constraints) constraints.fixed.height = true;
-  let pass: TilemapPass = { options, fixedHeight };
+  const inputs = tilemapInputs(data, options);
+  let pass: TilemapPass = { options: inputs.options, fixedHeight };
   const sideKey = isCachedTextMeasurer(options.measure ?? defaultMeasurer) ? {} : undefined;
   for (let attempt = 0; ; attempt++) {
-    const result = layoutTilemapPass(data, pass, attempt === MAX_LAYOUT_PASSES, sideKey);
+    const result = layoutTilemapPass(data, inputs, pass, attempt === MAX_LAYOUT_PASSES, sideKey);
     if ('type' in result) return result;
     pass = result;
   }
@@ -131,12 +131,8 @@ function unknownRegionSuggest(id: string, pack: TilePack, idIndex: GeoRegionIdIn
   return nearest === undefined ? undefined : chartString(options, 'regionIdSuggestion', { v1: nearest });
 }
 
-/** Height and note passes must not grow the call stack. */
-function layoutTilemapPass(
-  data: TilemapData,
-  { options, heights = new Map(), fixedHeight = false, stopped = false, steppedTile, keepStepped }: TilemapPass,
-  exhausted: boolean, sideKey: { tooNarrowAt?: { width: number; height: number } } | undefined,
-): LayoutResult<TilemapMarks, TilemapDerived> | TilemapPass {
+/** What every pass reads and none changes: the data, the theme and the scale with its key entries. */
+function tilemapInputs(data: TilemapData, options: TilemapOptions) {
   // What the schema refuses, refused here for the React entry.
   const warnings: LintWarning[] = geoOptionRefusals(options, 'tilemap');
 
@@ -160,7 +156,6 @@ function layoutTilemapPass(
     options.palette,
     warnings,
   );
-  const size = resolveSize(options.size);
   const measure = options.measure ?? defaultMeasurer;
   const numericValues = [...valuesById.values()].filter((value): value is number => value !== null);
   const fmt = options.format
@@ -192,6 +187,18 @@ function layoutTilemapPass(
     id: 'not-in-data', label: chartString(options, 'notInData'), paint: landPaint,
   });
   warnings.push(...geoScaleHints(numericValues, options, fmt));
+  return { options, warnings, pack, idIndex, valuesById, statesById, leftOut, theme, measure, fmt, scale, landPaint };
+}
+
+/** Height and note passes must not grow the call stack. */
+function layoutTilemapPass(
+  data: TilemapData, inputs: ReturnType<typeof tilemapInputs>,
+  { options, heights = new Map(), fixedHeight = false, stopped = false, steppedTile, keepStepped }: TilemapPass,
+  exhausted: boolean, sideKey: { tooNarrowAt?: { width: number; height: number } } | undefined,
+): LayoutResult<TilemapMarks, TilemapDerived> | TilemapPass {
+  const { warnings: inputWarnings, pack, idIndex, valuesById, statesById, leftOut, theme, measure, fmt, scale, landPaint } = inputs;
+  const warnings = [...inputWarnings];
+  const size = resolveSize(options.size);
   let legendOptions = legendRequired(options.legend, warnings, 'tilemap', theme);
   // Nothing named the key's place: on a pinned canvas it may stand beside the tiles (see below).
   const keyUnnamed = (options.legend === undefined || options.legend === 'auto') && theme.legend?.required === undefined;
@@ -416,7 +423,8 @@ function layoutTilemapPass(
   const printValues = options.regionValues
     ?? (labelEnabled && valuesFit(pack.regions, valuesById, tileSize, labelTheme, measure, fmt));
   // Codes print bold where every code fits bold, so one map has one weight.
-  const boldCodes = codesFit(pack.regions, tileSize - 2 * codeInset, { ...geoLabelFont(labelTheme), weight: emphasisWeight(labelTheme) }, measure);
+  const regular = geoLabelFont(labelTheme), bold = { ...regular, weight: emphasisWeight(labelTheme) };
+  const codeFont = codesFit(pack.regions, tileSize - 2 * codeInset, bold, measure) ? bold : regular;
   // Under an authored format a tile states the text its value line would print, for a value no tile prints.
   const valueDisplay = (text: string) => (options.format !== undefined ? { value: text, shows: { value: text } } : { value: text });
   for (const region of pack.regions) {
@@ -460,7 +468,7 @@ function layoutTilemapPass(
     });
     if (labelEnabled) {
       labelPlans.push(
-        tileLabelPlan(region, rect, labelBackground, labelTheme, measure, printValues && value !== null ? fmt(value) : undefined, boldCodes, codeInset),
+        tileLabelPlan(region, rect, paintColor(theme, labelBackground), labelBackground, regular, codeFont, measure, printValues && value !== null ? fmt(value) : undefined, codeInset),
       );
     }
   }
@@ -781,11 +789,12 @@ function appendTileSolve(
 function tileLabelPlan(
   region: TileRegionRecord,
   tile: Rect,
+  insideFill: string,
   insidePaint: Paint,
-  theme: Theme,
+  /** The font of a value, and that of a code. */
+  regular: FontSpec, codeFont: FontSpec,
   measure: typeof defaultMeasurer,
   value: string | undefined,
-  bold: boolean,
   /** The least room between the text and the tile's edge. */
   inset: number,
 ): TileLabelPlan {
@@ -803,23 +812,20 @@ function tileLabelPlan(
    * "never lose a label".
    */
   const TILE_TIER = 2;
-  const tierFont = geoLabelFont(theme);
   const text =
-    measure(region.shortName, tierFont).width <= measure(region.id, tierFont).width
+    measure(region.shortName, regular).width <= measure(region.id, regular).width
       ? region.shortName
       : region.id;
   // With regionValues the value sits under the code; a tile too small
   // for both keeps its code, and the layout reports the dropped value.
   // A bold code carries the value regular under it.
   const forms = [
-    ...(value === undefined ? [] : [{ lines: [text, value], tier: TILE_TIER, slot: 'tileCodeValue', bold }]),
-    { lines: [text], tier: TILE_TIER, slot: 'tileCode', bold },
+    ...(value === undefined ? [] : [{ lines: [text, value], slot: 'tileCodeValue' }]),
+    { lines: [text], slot: 'tileCode' },
   ];
-  const variants = forms.flatMap(({ lines, tier, slot, bold: strong }) => {
-    const regular = geoLabelFont(theme);
-    const font = strong ? { ...regular, weight: emphasisWeight(theme) } : regular;
-    const width = Math.max(...lines.map((line, i) => measure(line, i === 0 ? font : regular).width));
-    const h = lines.length * font.size * (font.lineHeight ?? 1.2);
+  const variants = forms.flatMap(({ lines, slot }) => {
+    const width = Math.max(...lines.map((line, i) => measure(line, i === 0 ? codeFont : regular).width));
+    const h = lines.length * codeFont.size * (codeFont.lineHeight ?? 1.2);
     if (width > tile.w - 2 * inset || h > tile.h - 2) return [];
     const rect = {
       x: tile.x + (tile.w - width) / 2,
@@ -828,7 +834,7 @@ function tileLabelPlan(
       h,
     };
     return [{
-      font,
+      font: codeFont,
       request: {
         id: `category:${region.id}`,
         kind: 'category' as const, typeRole: 'label' as const,
@@ -837,29 +843,28 @@ function tileLabelPlan(
         // The value line prints the tile's value.
         ...(lines.length > 1 && value !== undefined ? { shows: { value } } : {}),
         lines,
-        font,
+        font: codeFont,
         priority: PRIORITY.interior,
         candidates: [
-          { slot, rect, penalty: tier, insideFill: paintColor(theme, insidePaint), insidePaint },
+          { slot, rect, penalty: TILE_TIER, insideFill, insidePaint },
           // A glyph owns the upper-right slot. Try the lower-left within this tile.
-          { slot: `${slot}:lowerLeft`, rect: { ...rect, x: tile.x + Math.min(2, tile.w - inset - width), y: tile.y + tile.h - h - 1 }, penalty: tier + 1, insideFill: paintColor(theme, insidePaint), insidePaint },
+          { slot: `${slot}:lowerLeft`, rect: { ...rect, x: tile.x + Math.min(2, tile.w - inset - width), y: tile.y + tile.h - h - 1 }, penalty: TILE_TIER + 1, insideFill, insidePaint },
         ],
       },
     }];
   });
   if (variants.length === 0) {
-    const font = geoLabelFont(theme);
     // Emit the CHOSEN form, not region.id — otherwise a tile whose code did not
     // fit would reintroduce a second vocabulary through the back door.
     variants.push({
-      font,
+      font: regular,
       request: {
         id: `category:${region.id}`,
         kind: 'category', typeRole: 'label',
         owner: { categoryId: region.id },
         text,
         lines: [text],
-        font,
+        font: regular,
         priority: PRIORITY.interior,
         candidates: [],
       },
