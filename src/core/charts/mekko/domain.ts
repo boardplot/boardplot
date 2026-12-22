@@ -4,7 +4,7 @@
  * domain out. Nothing here knows a pixel.
  */
 
-import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/stacks';
+import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/shares';
 import { mekkoAmount, mekkoStackingMode, poolMekkoCell, restDetailsWarning, restLabel, restSum, topNCut } from '../topN';
 import { cellFields, normalizeCategorySeries } from '../categorySeries';
 import { breakUnsupported, chartPalette, chartTheme } from '../chartEnv';

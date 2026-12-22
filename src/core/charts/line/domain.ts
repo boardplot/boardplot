@@ -5,7 +5,7 @@
  * Nothing here knows a pixel.
  */
 
-import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/stacks';
+import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/shares';
 import { cellFields, hasActualCategoryValue, normalizeCategorySeries } from '../categorySeries';
 import { breakUnsupported, chartPalette, chartTheme } from '../chartEnv';
 import { defaultMeasurer } from '../../text';
