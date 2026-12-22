@@ -579,6 +579,15 @@ describe('chart layout edge cases', () => {
     expect(keyFill([red, red, red, undefined])).toBeUndefined();
   });
 
+  // A series with values only in the running month had a hatched key beside the hatched key of that month.
+  it.each(['column', 'bar'])('keys a series of the running period alone without that period\'s hatch (%s)', (type) => {
+    const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: [{ id: 'jan' }, { id: 'feb' }, { id: 'mar', partial: true }], series: [
+      { id: 'core', label: 'Core', values: [40, 45, 20] }, { id: 'new', label: 'New line', values: [null, null, 12] },
+    ] }, options: { variant: 'stacked', legend: 'top' } } as never)) as any;
+    const key = layout.legend.items.find((item: any) => item.id === 'new');
+    expect(layout.scene.find((node: any) => node.id === key.swatchNodeId).pattern).toBeUndefined();
+  });
+
   // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
   it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
     const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];

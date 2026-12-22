@@ -91,7 +91,8 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
         // A series a reader hid keeps its entry, as a hollow box.
         if (dataSeries[s.lastVisibleIndex ?? place] !== s) return hiddenKey(s.id, s.label, place);
         const own: ReturnType<BarLegendPaints['scenario']> = uniformScenario.size > 0 ? { paint: paints.identity(s) } : paints.scenario(s, '', null);
-        const looks = s.cells.flatMap((cell, ci) => (cell.v === null ? [] : [paints.cell(s, cats[ci]!, cell.meta, cell.v)]));
+        // A running period has its own key, so its hatch is left out.
+        const looks = s.cells.flatMap((cell, ci) => (cell.v === null ? [] : [paints.cell(s, { ...cats[ci]!, partial: undefined }, cell.meta, cell.v)]));
         return { id: s.id, label: s.label, paint: own.paint, pattern: own.pattern, ...keyLook(looks, (paint) => paints.css(paint), own.paint) };
       });
   /**

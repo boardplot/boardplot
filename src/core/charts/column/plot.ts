@@ -88,12 +88,12 @@ export const CATEGORY_NOTES = Symbol('categoryNotes');
  */
 export const CAGR_PAD = Symbol('cagrPad');
 
-/** The look a series' key takes from its drawn columns (band/keyLook.ts), with the ground of its hatch. */
+/** The look a series' key takes from its drawn columns (band/keyLook.ts), with the ground of its hatch. A running period has its own key, so its hatch is left out. */
 function cellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number, own: Paint): Pick<LegendItemInput, 'pattern' | 'hatchGround'> & { paint?: Paint } {
   const look = keyLook(domain.cats.flatMap((c, ci) => {
     const v = domain.plottedOf(s, ci);
     const val = s.vals[ci]!;
-    return v === null || (domain.variant !== 'grouped' && v === 0) ? [] : [{ paint: paints.cell(s, val, c, i), pattern: paints.pattern(s, val, c) }];
+    return v === null || (domain.variant !== 'grouped' && v === 0) ? [] : [{ paint: paints.cell(s, val, c, i), pattern: paints.pattern(s, val, { ...c, partial: undefined }) }];
   }), paints.css, own);
   const hatchGround = look.paint && segmentHatchGround(domain.variant === 'grouped' ? 'bar' : 'segment', look.pattern, look.paint);
   return { ...look, ...(hatchGround ? { hatchGround } : {}) };
