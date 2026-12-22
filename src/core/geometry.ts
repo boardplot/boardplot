@@ -323,17 +323,9 @@ export function strokeBoxPad(
 /**
  * Where a ROW label starts, given the lane it sits in and how it is aligned.
  *
- * `labelsToNodes` anchors every label text node at `align: 'start'`, so row-label
- * alignment is expressed entirely through this x. Left puts every label on ONE
- * left edge; right puts each label BLOCK against the plot, which keeps a
- * short label next to its bar.
- *
- * Left is the default because right reads as broken:
- * a multi-line label is positioned by its longest line while every line is still
- * start-anchored, so the block's left edge is ragged AND its short lines leave a
- * ragged right edge (tornado, likert). Left gives
- * one clean edge instead of two ragged ones. Making 'right' clean per LINE needs
- * end-anchoring in the shared label emitter, which is a separate change.
+ * Left puts every label on one left edge. Right puts each label block against
+ * the plot, which keeps a short label next to its bar; pass the same alignment to
+ * `fittedLabel`, so each line of a wrapped name ends at that edge too.
  */
 export function rowLabelX(
   laneX: number,

@@ -1170,12 +1170,13 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
     // ---- category label (left band, right-aligned toward the rows) ----
     if (labelOn('category')) {
       const cl = catLines[ci]!;
+      const nameAlign = labelOverride?.align ?? options.rowLabels?.align ?? 'right';
       labelRequests.push({
         id: `category:${cat.id}`,
         kind: 'category',
         owner: { categoryId: cat.id },
         text: cat.label,
-        ...fittedLabel(cl, tickFont),
+        ...fittedLabel(cl, tickFont, rowHeaders ? 'left' : nameAlign),
         typeRole: 'axis', font: tickFont,
         priority: PRIORITY.endpoint + bonus(cat.id),
         candidates: [
@@ -1184,7 +1185,7 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
             // A header clears the value labels beside its pair, solver padding included.
             rect: rowHeaders ? { x: plot0.x, y: cy - Math.max(r, measure('0', labelFont).height / 2) - 3 - cl.h, w: cl.w, h: cl.h } : {
               // Names sit right-aligned against the axis by default.
-              x: rowLabelX(plot0.x, catBandW, cl.w, labelOverride?.align ?? options.rowLabels?.align ?? 'right'),
+              x: rowLabelX(plot0.x, catBandW, cl.w, nameAlign),
               y: cy - cl.h / 2,
               w: cl.w,
               h: cl.h,

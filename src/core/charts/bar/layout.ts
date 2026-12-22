@@ -814,7 +814,7 @@ function layoutRows(
         kind: 'category',
         owner: { categoryId: cat.id },
         text: cat.label ?? cat.id,
-        ...fittedLabel(category, tickFont),
+        ...fittedLabel(category, tickFont, options.rowLabels?.align),
         ...(tornadoHead(cat, category)
           ? { headLines: 1, headWeight: emphasisWeight(theme), bodyInk: { token: 'inkMuted' as const } } : {}),
         typeRole: 'axis', font: tickFont,

@@ -1117,7 +1117,7 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
         kind: 'category',
         owner,
         text: row.label,
-        ...fittedLabel(label, tickFont),
+        ...fittedLabel(label, tickFont, options.rowLabels?.align),
         font: tickFont,
         // The n line under the name touches the name's line box by design.
         ...(nUnder ? { pad: 0 } : {}),
