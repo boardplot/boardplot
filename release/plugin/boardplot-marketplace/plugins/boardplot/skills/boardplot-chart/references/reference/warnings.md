@@ -752,7 +752,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `rebase-ignored` | warn |  | line |
 | `rebase-unknown-category` | warn |  | line |
 | `rebased` | info |  | line |
-| `ref-nonpositive` | warn |  | column, kpi, variance |
+| `ref-nonpositive` | warn |  | column, kpi, slope, variance |
 | `ref-zero` | warn |  | core/annotate.ts |
 | `reference-band-composition-domain` | error | yes | line |
 | `reference-band-overlap` | warn |  | line |

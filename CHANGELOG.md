@@ -27,10 +27,22 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Line and area
 
+- Line: on a chart with several series, the label of a computed average names the series that it reads, such as "Average North 14". Where the longer label has no room, it prints "Average 14". To print the old text, set `label: 'Average ${value}'` on the `valueLine`.
+- Line: a series with `role: 'reference'` draws its `lineStyle` `'solid'` or `'dotted'`, on the line and in the key. Without `lineStyle` it stays dashed. To keep the dashes on a series that sets another style, set `lineStyle: 'dashed'`.
 - Line: a time axis whose `xAxis.format` prints the year draws no year row under it. An axis with a tick label of your own keeps the row. There is no option to bring back the row beside a year format.
+- Area: a highlight on a stacked area is the only colour. The other layers take the grey ramp of stacked columns. `highlightMode: 'fade'`, a series `fill` and a `colorRole` keep their colours. To bring back the colour of a layer, set `fill` on that series.
+- Line: with `valueLabels: 'all'` or `'extremes'`, a crowded line leaves out only the values that have no room. The highest and the lowest value get room inside the plot. A value never takes the place of a callout, an average label or a series name. Before, the line could print every second value, or only its first and last value.
+- Line: the label of a target marker (`targets`) also prints where the places next to its ring are taken. It moves inside the plot, or stands one line off the ring on a short leader. The automatic height does not change.
+- Line: the end names stay at their lines when a first or last value sits just over the axis line or at the top of the plot. That value gets room inside the plot. Before, one such value moved every end name to a key.
+- Line: with `gapFill`, the end names stay at their lines when a value under the lower line has free room beside the fill. Before, the names could move to a key.
+- Line: an end name that `labelPlacements` pins `besideEnd` stays there when its line stops early. The last value moves to the left of its point. Before, the value had no room and a key replaced every end name.
+- Line: with `seriesLabels: 'inline'`, a series name prefers a place that its own line does not run through. Where the name stands on the line, the line breaks around it. The name does not move where that would cost another label its place.
+- Line: `latestPoint` never rings a forecast or plan point. It rings the last actual point, as on a combo chart.
 - Line: the arrows of a `band` with `style: "bracket"` stand above the plot at slide type sizes. Before, they could run through lines and points.
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
+- Area: the first and last value of an area below zero print under its edge, or inside the fill in a text colour that contrasts with it. Before, they could be unreadable or missing.
+- Area: other lines stand apart from a filled first series, also when their colour is close to the fill.
 
 ### Waterfall and bridges
 
@@ -259,6 +271,11 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Box with `options.format`: each axis tick prints as its own value. Before, a format without decimals could print the ticks as 1, 1, 1, 2, 2, 2.
 - Box with `boxValues: 'all'`: a quartile or whisker end without room is left out on its own row only. Before, it disappeared from every row. A value that ran past the edge of the chart moves back inside where that place is free.
+
+### Slope
+
+- Slope: a percent change from a start at zero or below prints `n.m.` and warns `ref-nonpositive` with the series. This covers the column of `change: 'relative'` and the percent part of an end label. Before, a loss that became a profit printed a growth rate, and a start at zero left the cell empty. There is no option to bring back the old figures.
+- Slope: a `cagr` annotation reads the years from the period labels, such as 2020 and 2025, and draws. A growth bracket that cannot draw keeps no empty row over the chart.
 
 ### Sparkline
 
