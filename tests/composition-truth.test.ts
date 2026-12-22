@@ -561,6 +561,13 @@ describe('bartable part values', () => {
 });
 
 describe('bartable Total row', () => {
+  // On a narrow table the rule under the Total broke into dashes around the figures above it.
+  it('closes a narrow table with one unbroken rule', () => {
+    const spec = getFixtures('bartable').find((fixture) => fixture.id === 'columns-reordered')!;
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'bartable', data: spec.data, options: { ...spec.options, size: { width: 340 } } } as never)));
+    expect(geometry.scene.filter((node) => node.part === 'tableTotalRule').map((node) => node.t)).toEqual(['line', 'line']);
+  });
+
   // An explicit rounding policy must disclose when there is no share calculation that can use it.
   it('warns when rounding nearest has no share calculation', () => {
     const bartable = getChart('bartable')!;

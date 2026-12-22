@@ -96,6 +96,7 @@ const PART_PAD = 3;
 const PART_AIR = 4;
 const HEAD_GAP = 6;
 const TOTAL_GAP = 6;
+const TOTAL_AIR = 4;
 const RANGE_KEY = '__range';
 const RESIDUAL_KEY = '__residual';
 const RANGE_FILL: Paint = { token: 'neutralLight' };
@@ -969,9 +970,14 @@ export function layoutBarTable(
     : panels.some((panel) => panel.totalText !== undefined) || numberColumns.some((column) => column.totalText !== undefined) || !!growth?.texts[rows.length]);
   // Interleaved Total: its name line, then under cascade a dark bar per summed panel; else the totals print on the name line.
   const totalBars = panels.map((_entry, p) => p).filter((p) => cascade && panels[p]!.totalText !== undefined);
-  const compactTotalH = interleaved ? totalLineH + totalBars.length * barLineH : totalLineH + barLineH;
-  const compactBlockH = (p: number) => headH + headGap + rowsSpan + (showTotal ? TOTAL_GAP : 0) + (totalIn(p) ? compactTotalH : 0);
-  const compactRowsH = interleaved ? compactBlockH(0) : panels.reduce((sum, _entry, p) => sum + compactBlockH(p), 0) + (panels.length - 1) * BLOCK_GAP;
+  const compactTotalFloor = interleaved ? totalLineH + totalBars.length * barLineH : totalLineH + barLineH;
+  const compactBlockH = (p: number, totalH: number) => headH + headGap + rowsSpan + (showTotal ? TOTAL_GAP : 0) + (totalIn(p) ? totalH : 0);
+  const compactRowsAt = (totalH: number) => interleaved ? compactBlockH(0, totalH) : panels.reduce((sum, _entry, p) => sum + compactBlockH(p, totalH), 0) + (panels.length - 1) * BLOCK_GAP;
+  // The air keeps the closing rule out of the last figure's clearance, which would cut it. A pinned height without room for it still draws.
+  const compactTotalRoom = compactTotalFloor + (interleaved ? TOTAL_AIR : 0);
+  const compactNaturalH = compactRowsAt(compactTotalRoom);
+  const compactTotalH = fixedHeightCanvas(options) && plot.h < compactNaturalH - 0.5 ? compactTotalFloor : compactTotalRoom;
+  const compactRowsH = compactRowsAt(compactTotalH);
   // A pinned canvas with height to spare gives it to the rows, up to a quarter over the natural pitch,
   // and the bar thickens with them (14 px in a 28 px row, 20 px in a 35 px row). A theme row is fixed.
   const spareRowH = options.heightFill !== 'none' && fixedHeightCanvas(options) && !compact && !house ? Math.floor(Math.min(naturalRowH * MAX_ROW_GROWTH, (plot.h - blockH) / rowCount)) : 0;
@@ -987,7 +993,7 @@ export function layoutBarTable(
   const totalTop = rowsBottom + TOTAL_GAP;
   const tableH = compact ? compactRowsH : blockH + rowCount * rowH;
   const chromeH = size.height - plot.h;
-  const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH, rowsH: compact ? compactRowsH : blockH + rowCount * naturalRowH });
+  const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH, rowsH: compact ? compactNaturalH : blockH + rowCount * naturalRowH });
   if (grow !== undefined) return layoutBarTable(authored, { ...options, size: { width: size.width, height: grow } });
 
   const scene: SceneNode[] = [...frame.nodes];
@@ -1027,7 +1033,7 @@ export function layoutBarTable(
    * name line, that line's height, and the top of its bar line. Outside the
    * compact form every panel shares one row band.
    */
-  const blockTop = (p: number) => tableTop + (compact ? panels.slice(0, p).reduce((sum, _entry, q) => sum + compactBlockH(q) + BLOCK_GAP, 0) : 0);
+  const blockTop = (p: number) => tableTop + (compact ? panels.slice(0, p).reduce((sum, _entry, q) => sum + compactBlockH(q, compactTotalH) + BLOCK_GAP, 0) : 0);
   const rowsTopOf = (p: number) => blockTop(p) + headH + headGap;
   // Total first: the rows start below the Total, and everything else keeps its place in the block.
   const totalLead = (p: number) => (options.totalPosition === 'top' && totalIn(p) ? (compact ? compactTotalH : rowH) + TOTAL_GAP : 0);
@@ -1445,7 +1451,7 @@ export function layoutBarTable(
   return {
     type: 'bartable',
     size,
-    sizing: rowSizing('bartable', size, { chromeH, minimumRowsH: compact ? compactRowsH : minimumBlockH + rowCount * floorRowH, naturalRowsH: compact ? compactRowsH : blockH + rowCount * naturalRowH, minWidth, ...(sizeHint ? { hint: sizeHint } : {}) }),
+    sizing: rowSizing('bartable', size, { chromeH, minimumRowsH: compact ? compactRowsAt(compactTotalFloor) : minimumBlockH + rowCount * floorRowH, naturalRowsH: compact ? compactNaturalH : blockH + rowCount * naturalRowH, minWidth, ...(sizeHint ? { hint: sizeHint } : {}) }),
     plot: { x: plot.x, y: tableTop, w: plot.w, h: tableH },
     scene: withSegmentSeams(scene, theme),
     labels: solved.placed,
