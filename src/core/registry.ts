@@ -841,6 +841,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       if (!geo.refused) card[CARD_HEIGHT_MEMO].first = { width: geo.size.width, height: geo.size.height - laneRoomOf(geo.frame) };
       if (authored && ONE_FORM in authored && !geo.refused) return geo;
       const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean, alike?: O): boolean => {
+        // Most forms of a refused chart are refused too, and a probe says so without the search for the size to name.
+        if (geo.refused && drawForm({ ...form, ...card, [FIXED_SIZE_PROBE]: true } as unknown as O).refused) return false;
         let next = alike && !marginRoom().taken ? drawForm({ ...alike, ...card } as unknown as O) : undefined;
         if (!next || alike && marginRoom().taken) next = drawForm({ ...form, ...card } as unknown as O);
         if (next.refused || isRefused(next) || !wins(next)) return false;
