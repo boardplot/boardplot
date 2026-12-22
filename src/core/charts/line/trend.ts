@@ -1,5 +1,5 @@
 import { ruleFormatter } from '../../numberSets';
-import { trendRateTexts } from '../scatter/trend';
+import { trendRateTexts } from '../trendRates';
 import { RULE_SET } from '../../formatSpec';
 import { parseISODate } from '../../isoDate';
 import { dayUnit } from '../../calendarLabels';
