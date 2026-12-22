@@ -138,6 +138,8 @@ export interface AnchorResolution {
   lineStart?: boolean;
   /** Optional attachment on the same mark, clear of its value label. Used only by callouts and notes. */
   calloutPoint?: Point;
+  /** The top middle of an inner part of a row (a Likert segment): a callout first stands over it, without a leader through its neighbours. */
+  calloutOver?: Point;
   /**
    * The text the anchored mark already prints, and the mark's box: a heatmap
    * cell with its value inside it. A callout or note whose `${value}` would
@@ -355,6 +357,8 @@ export interface AnnotatePassInput {
    * as the next row's. With no such seat it goes to the notes list.
    */
   calloutRowPitch?: number;
+  /** With `calloutRowPitch`: seats off the row come after every seat on it, instead of leaving. */
+  calloutLeavesRow?: boolean;
   /**
    * Columns: a callout, note or delta whose seat above its column is blocked by a reference tick, or
    * taken by another note on the same column, stacks straight above it.
@@ -364,8 +368,9 @@ export interface AnnotatePassInput {
    * A callout's leader is claimed, and a seat whose leader crosses a label
    * set before it is passed over. Scatter solves its callouts before the
    * point names, on an open plot, so crowded callouts go to the note.
+   * 'preferred' still draws a callout whose every free seat crosses a label.
    */
-  calloutLeaderClear?: boolean;
+  calloutLeaderClear?: boolean | 'preferred';
   /**
    * Categories the author marked `partial: true`. A CAGR with a
    * partial endpoint is suppressed; a diff or delta on one draws with a
@@ -2090,7 +2095,7 @@ function calloutLabel(
     const wrappedSeats: SlotCandidate[] = [];
     // The value printed over the point (the number on its column): the wrapped seats ring it too, and their
     // leaders start at its edge, so no line crosses the number. A row chart keeps its seats on the row instead.
-    const value = reach === undefined ? anchorValueBox(input.occupied, box, at.owner, lineH * 2) : undefined;
+    const value = reach === undefined || input.calloutLeavesRow ? anchorValueBox(input.occupied, box, at.owner, lineH * 2) : undefined;
     const [wLeft, wTop, wRight, wBottom] = value
       ? [Math.min(left, value.x), Math.min(top, value.y), Math.max(right, value.x + value.w), Math.max(bottom, value.y + value.h)]
       : [left, top, right, bottom];
@@ -2109,13 +2114,13 @@ function calloutLabel(
       const seat = (slot: string, x: number, y: number, penalty: number, leader = false) => {
         const rect = { x, y, w: ww, h: hh };
         const from = value ? valueEdgeToward(value, rect) : edgeToward(rect);
-        const candidate = { slot, rect, penalty: extra + penalty, lines: wrapped, ...(leader ? { leaderFrom: from, leaderLineHeight: lineH } : {}) };
+        const candidate = { slot, rect, penalty: extra + penalty, lines: wrapped, ...(leader ? { leaderFrom: from, leaderLineHeight: lineH, ...(slot === 'freeSpotWrap' ? { leaderVertical: true } : {}) } : {}) };
         const drawn = leader ? leaderFor(candidate) : undefined;
         // No line crosses text: a seat whose leader runs through a label on the page is no seat.
-        if (drawn && leaderCrossesLabel(drawn.d, input.occupied)) return;
+        if (drawn && input.calloutLeaderClear !== 'preferred' && leaderCrossesLabel(drawn.d, input.occupied)) return;
         // A diagonal seat without a drawn leader can read as a neighbour's callout: it comes after every seat with one,
         // and still draws when nothing else fits.
-        if (leader && /^(above|below)/.test(slot) && !drawn) candidate.penalty += 1000;
+        if (leader && /^(above|below|free)/.test(slot) && !drawn) candidate.penalty += 1000;
         wrappedSeats.push(candidate);
       };
       seat('aboveWrap', cx, wTop - hh - gap, prefer === 'above' ? -1 : 0);
@@ -2133,12 +2138,20 @@ function calloutLabel(
       seat('aboveRightWrap', Math.min(wRight + gap * 2, input.plot.x + input.plot.w - ww), wTop - hh - gap, 3.2, true);
       seat('belowLeftWrap', Math.max(input.plot.x, wLeft - ww - gap * 2), wBottom + gap, 3.3, true);
       seat('belowRightWrap', Math.min(wRight + gap * 2, input.plot.x + input.plot.w - ww), wBottom + gap, 3.4, true);
+      const spot = input.calloutLeavesRow ? findFreeSpot(input.occupied, input.plot, at, ww, hh) : null;
+      if (spot) seat('freeSpotWrap', spot.x, spot.y, 50, true);
     }
     all.push(...wrappedSeats.sort((a, b) => a.penalty - b.penalty));
   }
   // On a row chart a seat whose middle lies nearer another row than its own reads as the text of that row.
   if (reach !== undefined) {
-    all = all.filter(({ rect }) => Math.abs(rect.y + rect.h / 2 - at.y) <= reach / 2);
+    // Where the text may leave the row, a free spot on it counts as off it: it can lie past the other side's bars.
+    const onRow = ({ slot, rect }: SlotCandidate) => Math.abs(rect.y + rect.h / 2 - at.y) <= reach / 2 && !(input.calloutLeavesRow && slot.startsWith('freeSpot'));
+    all = [...all.filter(onRow), ...(input.calloutLeavesRow ? all.filter((candidate) => !onRow(candidate)) : [])];
+  }
+  if (anchor.calloutOver && (kind === 'callout' || kind === 'note') && !glyph && head.arrow !== true) {
+    const over = mk('over', Math.min(Math.max(anchor.calloutOver.x - w / 2, input.plot.x), input.plot.x + input.plot.w - w), anchor.calloutOver.y - h - gap / 2, 0);
+    all = prefer === 'above' ? [over, ...all] : [...all, over];
   }
   // A note on a mark inside the plot (a scatter bubble) stays between the
   // plot's top and bottom, off the axis rows.
@@ -2205,7 +2218,7 @@ function calloutLabel(
     maxLeaderLength: (kind === 'callout' || kind === 'note') && input.calloutLeaderWidths !== undefined
       ? input.calloutLeaderWidths * w : undefined,
     candidates: all, role: calloutRole(kind, text, computed),
-    ...((kind === 'callout' || kind === 'note') && input.calloutLeaderClear ? { leaderClear: true } : {}),
+    ...((kind === 'callout' || kind === 'note') && input.calloutLeaderClear ? (input.calloutLeaderClear === 'preferred' ? { leaderAvoidsLabels: true, ownValue: at.owner } : { leaderClear: true }) : {}),
     // On a grid, a seat nearer another row's cell than its own is
     // ambiguous, and takes a leader from its cell if nothing else is free.
     ...(gridRow?.end !== undefined ? { anchor: box } : {}),

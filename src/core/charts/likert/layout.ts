@@ -867,13 +867,18 @@ export function layoutLikert(
   let tracks: LikertTracks | undefined;
   let geo!: ReturnType<typeof layoutBarRows>;
   // The columns and the stacked statements stand inside the content edges, or 16 px (the frame's gap) clear of a key beside the plot.
-  const contentRight = () => {
-    const key = geo.legend?.rect;
-    return key && key.x > geo.plot.x + geo.plot.w ? key.x - 16 : canvas.width - margin.right;
-  };
-  const statementLeft = () => {
-    const key = geo.legend?.rect;
-    return key && key.x + key.w < geo.plot.x ? key.x + key.w + 16 : margin.left;
+  const contentRight = ({ legend, plot }: Furnished = geo) =>
+    legend && legend.rect.x > plot.x + plot.w ? legend.rect.x - 16 : canvas.width - margin.right;
+  const statementLeft = ({ legend, plot }: Furnished = geo) =>
+    legend && legend.rect.x + legend.rect.w < plot.x ? legend.rect.x + legend.rect.w + 16 : margin.left;
+  const columnsAndStatements = (on: Furnished) => {
+    const statementTop = stacked ? stackStatements(on, theme, ordered.map((item) => item.id), statements, statementFont, statementLineH, statementLeft(on), measure) : undefined;
+    const sharedText = sharedBase === undefined ? undefined : chartString(opts, 'baseShared', { v1: baseFmt(sharedBase) });
+    // Comparison brackets stand right of the bars, so the nets stay left of them.
+    if (summary === 'net') netColumn(on, theme, measure, opts, comparing ? -Infinity : tracks?.rights.net ?? contentRight(on) - baseReserve, statementTop, sharedText, tracks?.widths.net);
+    // One shared base without a net column still prints once, in a head at the content edge.
+    else if (sharedText !== undefined) baseColumn(on, theme, measure, contentRight(on), statementTop, [], sharedText);
+    if (baseReserve > 0) baseColumn(on, theme, measure, tracks?.rights.base ?? contentRight(on), statementTop, baseTexts, baseHeadText, { width: baseW, ...(baseOverride?.align ? { align: baseOverride.align } : {}), ...(baseOverride?.headAlign ?? baseOverride?.align ? { headAlign: baseOverride?.headAlign ?? baseOverride?.align } : {}) });
   };
   const headH = summary === 'net' || baseWanted ? measure(chartString(opts, 'netPp'), statementFont).height + 4 : 0;
   interface Rows { bandFraction?: number; bandPad?: number }
@@ -942,7 +947,7 @@ export function layoutLikert(
     };
     return hostedLayout(opts, barOptions, () => run(inner as BarOptions));
   };
-  const annotationPass = likertAnnotationPass(data, shares, net, opts.format, brackets);
+  const annotationPass = likertAnnotationPass(data, shares, net, opts.format, brackets, columnsAndStatements);
   annotationPass.skipWhenEmpty = !opts.annotations?.length;
   if (!ownTracks && !comparing && !fixedRows && annotationPass.skipWhenEmpty && isCachedTextMeasurer(measure)) {
     annotationPass.footnoteRows = surveyFootnoteRows();
@@ -1091,13 +1096,7 @@ export function layoutLikert(
   const keptShown = ((geo.marks as LikertMarks).shown ?? []).filter((mark) => !optionIndex.has(mark.owner.seriesId ?? ''));
   if (keptShown.length + shownHalves.length > 0) (geo.marks as LikertMarks).shown = [...keptShown, ...shownHalves];
   const reboundPaintWarningRules = restoreLikertPaints(geo, ramp, scale, seriesIdOf, paintWarningRules, theme);
-  const statementTop = stacked ? stackStatements(geo, theme, statements, statementFont, statementLineH, statementLeft(), measure) : undefined;
-  // Comparison brackets stand right of the bars, so the nets stay left of them.
-  if (summary === 'net') netColumn(geo, theme, measure, opts, comparing ? -Infinity : tracks?.rights.net ?? contentRight() - baseReserve, statementTop,
-    sharedBase === undefined ? undefined : chartString(opts, 'baseShared', { v1: baseFmt(sharedBase) }), tracks?.widths.net);
-  // One shared base without a net column still prints once, in a head at the content edge.
-  if (sharedBase !== undefined && summary !== 'net') baseColumn(geo, theme, measure, contentRight(), statementTop, [], chartString(opts, 'baseShared', { v1: baseFmt(sharedBase) }));
-  if (baseReserve > 0) baseColumn(geo, theme, measure, tracks?.rights.base ?? contentRight(), statementTop, baseTexts, baseHeadText, { width: baseW, ...(baseOverride?.align ? { align: baseOverride.align } : {}), ...(baseOverride?.headAlign ?? baseOverride?.align ? { headAlign: baseOverride?.headAlign ?? baseOverride?.align } : {}) });
+  columnsAndStatements(geo);
   // Stacked rows are measured here: bar measured bars without names. A row
   // holds its statement, the gap, a bar that holds a share, and air.
   const chromeH = geo.size.height - geo.plot.h - (rows.bandPad ?? 0);
@@ -1160,13 +1159,16 @@ export function layoutLikert(
 
 }
 
+/** What the net column, the base column and the stacked statements read of a layout, and where they add their labels. */
+export type Furnished = Pick<Geometry<BarMarks, BarDerived>, 'labels' | 'scene' | 'marks' | 'plot' | 'legend'>;
+
 /**
  * The nets print as one right-aligned column under the head
  * "Net, pp", so a signed figure is not read as a change over time. The bar
  * layout sets each net at its bar's end; the column takes the rightmost of
  * those edges, which lies right of every bar.
  */
-function netColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: TextMeasurer, options: LikertOptions, contentRight: number, statementTop?: number, sharedBase?: string, trackW?: number): void {
+function netColumn(geo: Furnished, theme: Theme, measure: TextMeasurer, options: LikertOptions, contentRight: number, statementTop?: number, sharedBase?: string, trackW?: number): void {
   const nets = geo.labels.filter((label) => label.kind === 'grandTotal' && !label.hidden);
   if (nets.length === 0) return;
   // The column stands at the content edge, apart from the bars.
@@ -1199,7 +1201,7 @@ function netColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: T
  * The base of each statement as a right-aligned grey column at `right`, under
  * a head in the net head's style. With no cells it is the head alone ("n = 900").
  */
-function baseColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: TextMeasurer, right: number, statementTop: number | undefined, cells: { id: Id; text: string }[], headText: string, track: { width: number; align?: ColumnAlign; headAlign?: ColumnAlign } = { width: 0 }): void {
+function baseColumn(geo: Furnished, theme: Theme, measure: TextMeasurer, right: number, statementTop: number | undefined, cells: { id: Id; text: string }[], headText: string, track: { width: number; align?: ColumnAlign; headAlign?: ColumnAlign } = { width: 0 }): void {
   const font = { family: theme.type.family, ...theme.type.label };
   const top = statementTop ?? minOf(geo.marks.rows.flatMap((row) => row.bars.map((bar) => bar.rect.y)));
   const size = measure(headText, font);
@@ -1227,15 +1229,15 @@ function baseColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: 
  * statement. Returns the top of the first statement.
  */
 function stackStatements(
-  geo: Geometry<BarMarks, BarDerived>,
+  geo: Furnished,
   theme: Theme,
+  order: Id[],
   statements: string[][],
   font: FontSpec,
   lineH: number,
   left: number,
   measure: TextMeasurer,
 ): number {
-  const order = geo.derived.order;
   const labels: PlacedLabel[] = [];
   let firstTop = Infinity;
   const ticks: string[] = [];

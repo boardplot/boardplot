@@ -46,7 +46,7 @@ export function valueLabelGap(width: number, fontSize: number, narrow = typeClas
 }
 /** Column and stack totals: one row of values that keeps SERIES_VALUE_GAP between neighbours (type steps). */
 const TOTAL_KINDS: ReadonlySet<string> = new Set(['total', 'grandTotal']);
-const TOTAL_PART = 'totalValue';
+export const TOTAL_PART = 'totalValue';
 /** The part of an area fill's claims: a value of another series may sit wholly on that fill (SlotCandidate.onFill). */
 export const AREA_FILL_PART = 'areaFill';
 
@@ -343,6 +343,8 @@ export interface LabelRequest {
    * leader.
    */
   leaderAvoidsLabels?: boolean;
+  /** With `leaderAvoidsLabels`: the mark whose own value the leader may meet, since the annotation pass then starts the leader at that value's edge. */
+  ownValue?: OwnerRef;
   /** With `leaderClear`: a seat whose leader crosses an axis tick label is passed over too, such as a rank number. */
   leaderClearsAxis?: boolean;
 }
@@ -1069,7 +1071,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     const crossesLabel = (leader: PlacedLabel['leader']): boolean => {
       if ((!req.leaderClear && !req.leaderAvoidsLabels) || !leader) return false;
       const pieces = splitLeader(leader.d, req.leaderAvoidsLabels ? 64 : 8);
-      const obstacle = (claim: OccupiedClaim) => claim.kind === 'label' || (req.leaderClearsAxis === true && claim.kind === 'axis');
+      const obstacle = (claim: OccupiedClaim) => (claim.kind === 'label' && !(req.ownValue && sameOwner(claim.owner, req.ownValue))) || (req.leaderClearsAxis === true && claim.kind === 'axis');
       if (req.owner.pointId !== undefined && pieces.length > 1) {
         // A bubble leader often crosses empty space. Query its whole run once, then
         // check the same drawn pieces against the few label rectangles it can reach.

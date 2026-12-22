@@ -76,3 +76,17 @@ it('likert keeps its columns and stacked statements clear of a key beside the pl
     expect(over.map((label) => label.text), `${legend} ${width}`).toEqual([]);
   }
 });
+
+// Callouts were placed before the net column and the stacked statements, so their text printed over a net value, its head or a statement.
+// An inner answer's callout must still draw: its line through the other shares once dropped it.
+it('likert seats a callout clear of the net column and the stacked statements', () => {
+  const scale = ['--', '-', '0', '+', '++'].map((label, i) => ({ id: `o${i}`, label, ...(i === 2 ? { role: 'neutral' as const } : {}) }));
+  const data = { scale, items: [['Goals', 5, 10, 20, 40, 25], ['Pay is fair', 30, 25, 20, 15, 10], ['Tools work', 10, 20, 20, 30, 20]].map(([label, ...values], i) => ({ id: `q${i}`, label: String(label), values: values as number[] })) };
+  for (const [seriesId, categoryId, width, height] of [['o4', 'q0', 1200, 500], ['o1', 'q2', 480, undefined], ['o2', 'q1', 960, undefined]] as const) {
+    const { labels } = layoutLikert(data, { values: 'counts', size: { width, ...(height ? { height } : {}) }, annotations: [{ id: 'x', kind: 'callout', at: { categoryId, seriesId }, text: 'New laptops' }] } as never);
+    const note = labels.find((label) => label.id === 'annotation:x')!;
+    expect(note.hidden, seriesId).toBeUndefined();
+    const over = labels.filter(({ hidden, rect }) => !hidden && rect !== note.rect && rect.x < note.rect.x + note.rect.w && rect.x + rect.w > note.rect.x && rect.y < note.rect.y + note.rect.h && rect.y + rect.h > note.rect.y);
+    expect(over.map((label) => label.text), seriesId).toEqual([]);
+  }
+});
