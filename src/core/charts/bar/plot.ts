@@ -41,6 +41,7 @@ import { valueFitOf } from '../../grid/valueFit';
 import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
+import { keyLook } from '../band/keyLook';
 import { referenceLabelText, SHARE_ROW_SWATCH } from './labels';
 import { textScaleOf } from '../../typeFloors';
 import { disclosureNote, disclosuresShown } from '../../notes';
@@ -89,18 +90,9 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
     : domain.keySeries.map((s, place) => {
         // A series a reader hid keeps its entry, as a hollow box.
         if (dataSeries[s.lastVisibleIndex ?? place] !== s) return hiddenKey(s.id, s.label, place);
-        // A series whose every drawn bar looks the same is keyed in that look, hatch included.
+        const own: ReturnType<BarLegendPaints['scenario']> = uniformScenario.size > 0 ? { paint: paints.identity(s) } : paints.scenario(s, '', null);
         const looks = s.cells.flatMap((cell, ci) => (cell.v === null ? [] : [paints.cell(s, cats[ci]!, cell.meta, cell.v)]));
-        const first = looks[0];
-        if (first && looks.every((look) => look.pattern === first.pattern && look.outline === first.outline &&
-          paints.css(look.paint, look.pattern) === paints.css(first.paint, first.pattern))) {
-          return { id: s.id, label: s.label, paint: first.paint, pattern: first.pattern };
-        }
-        if (uniformScenario.size > 0) {
-          return { id: s.id, label: s.label, paint: paints.identity(s) };
-        }
-        const { paint, pattern } = paints.scenario(s, '', null);
-        return { id: s.id, label: s.label, paint, pattern };
+        return { id: s.id, label: s.label, paint: own.paint, pattern: own.pattern, ...keyLook(looks, (paint) => paints.css(paint), own.paint) };
       });
   /**
    * Every pattern the CELLS will paint. The series keys above call

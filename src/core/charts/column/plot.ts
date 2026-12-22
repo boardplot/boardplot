@@ -54,6 +54,7 @@ import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY
 import { kindContent as contentOf, kindSetting } from '../labelOn';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
+import { keyLook } from '../band/keyLook';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve } from './anomaly';
 import { segmentHatchGround } from './marks';
 import { referenceMarkerKey } from '../band/ticks';
@@ -87,21 +88,15 @@ export const CATEGORY_NOTES = Symbol('categoryNotes');
  */
 export const CAGR_PAD = Symbol('cagrPad');
 
-/** The paint and pattern every drawn column of a series shares, or nothing when they differ. */
-function uniformCellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number): Pick<LegendItemInput, 'paint' | 'pattern'> | object {
-  let first: { paint: Paint; pattern: ReturnType<typeof paints.pattern> } | undefined;
-  for (const [ci, c] of domain.cats.entries()) {
+/** The look a series' key takes from its drawn columns (band/keyLook.ts), with the ground of its hatch. */
+function cellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number, own: Paint): Pick<LegendItemInput, 'pattern' | 'hatchGround'> & { paint?: Paint } {
+  const look = keyLook(domain.cats.flatMap((c, ci) => {
     const v = domain.plottedOf(s, ci);
-    if (v === null || (domain.variant !== 'grouped' && v === 0)) continue;
     const val = s.vals[ci]!;
-    const paint = paints.cell(s, val, c, i);
-    const pattern = paints.pattern(s, val, c);
-    if (!first) first = { paint, pattern };
-    else if (pattern !== first.pattern || (paint !== first.paint && paints.css(paint) !== paints.css(first.paint))) return {};
-  }
-  if (!first) return {};
-  const hatchGround = segmentHatchGround(domain.variant === 'grouped' ? 'bar' : 'segment', first.pattern, first.paint);
-  return { paint: first.paint, pattern: first.pattern, ...(hatchGround ? { hatchGround } : {}) };
+    return v === null || (domain.variant !== 'grouped' && v === 0) ? [] : [{ paint: paints.cell(s, val, c, i), pattern: paints.pattern(s, val, c) }];
+  }), paints.css, own);
+  const hatchGround = look.paint && segmentHatchGround(domain.variant === 'grouped' ? 'bar' : 'segment', look.pattern, look.paint);
+  return { ...look, ...(hatchGround ? { hatchGround } : {}) };
 }
 
 /**
@@ -134,13 +129,14 @@ function columnLegendItems(domain: ColumnDomain, paints: ColumnLegendPaints): Le
         const i = s.lastVisibleIndex ?? place;
         const label = edgePrinted.has(s.id) ? s.label : domain.seriesCagr.get(s.id)?.text ?? s.label;
         // A series a reader hid keeps its entry, as a hollow box.
-        return dataSeries[i] !== s ? hiddenKey(s.id, label, place) : {
+        if (dataSeries[i] !== s) return hiddenKey(s.id, label, place);
+        const paint = legendUsesSeriesIdentity ? paints.identity(s) : paints.base(s, i);
+        return {
           id: s.id,
           label,
-          paint: legendUsesSeriesIdentity ? paints.identity(s) : paints.base(s, i),
+          paint,
           pattern: legendUsesSeriesIdentity ? undefined : seriesPattern(s),
-          // A series whose every drawn column looks the same is keyed in that look, hatch included.
-          ...uniformCellLook(domain, paints, s, i),
+          ...cellLook(domain, paints, s, i, paint),
         };
       });
   // Series the edge names do not repeat in the key.

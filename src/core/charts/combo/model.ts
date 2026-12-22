@@ -146,6 +146,8 @@ export interface ComboPaints {
   edge: (fill: Paint, pattern?: 'hatch45' | 'outline') => Pick<import('../../seriesIdentity').SeriesIdentity, 'stroke' | 'width' | 'separation'>;
   css(p: Paint): string;
   column(s: NormSer, colIdx: number): Paint;
+  /** The fill that keys a column series (band/keyLook.ts). */
+  key(s: NormSer, colIdx: number): Paint;
   cell(s: NormSer, val: NormVal, cat: Category, colIdx: number): Paint;
   /** A partial category hatches too, but it is no scenario key. */
   pattern(s: NormSer, val: NormVal, cat: Category): 'hatch45' | 'outline' | undefined;

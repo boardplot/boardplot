@@ -562,6 +562,23 @@ describe('chart layout edge cases', () => {
     expect(texts(480, 320, weeks, week(29))).toEqual(['W30 146']);
   });
 
+  // The key showed the series colour although each drawn column had its own fill, so no mark matched the key.
+  it.each(['column', 'bar', 'combo'])('keys a series in the fill most of its marks wear when none wears the series colour (%s)', (type) => {
+    const [grey, red] = ['#8a8f98', '#c0392b'];
+    const keyFill = (fills: (string | undefined)[]) => {
+      const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['a', 'b', 'c', 'd'], series: [
+        { id: 'net', label: 'Net', values: fills.map((fill, i) => ({ number: i + 2, ...(fill ? { fill } : {}) })) },
+        { id: 'other', label: 'Other', values: [3, 5, 4, 6], ...(type === 'combo' ? { kind: 'line' } : {}) },
+      ] }, options: { legend: 'top' } } as never)) as any;
+      const { swatchNodeId } = layout.legend.items.find((item: any) => item.id === 'net');
+      return layout.scene.find((node: any) => node.id === swatchNodeId).fill.css;
+    };
+    expect(keyFill([red, red, red, red])).toBe(red);
+    expect(keyFill([red, grey, grey, red])).toBe(red);
+    expect(keyFill([red, grey, grey, grey])).toBe(grey);
+    expect(keyFill([red, red, red, undefined])).toBeUndefined();
+  });
+
   // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
   it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
     const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];
