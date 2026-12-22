@@ -280,7 +280,8 @@ export function interactionValueText(value: InteractionValue, locale?: string): 
     if (!value.format) return value.raw;
     return formatDate(parsed, datePatternFromExample(value.format, locale), locale);
   }
-  if (typeof value.raw !== 'number') return String(value.raw);
+  // A key the author gave a label (a status) reads as that label.
+  if (typeof value.raw !== 'number') return (value.kind === 'text' && value.displayed) || String(value.raw);
   const derived = derivedPercentText(value, locale);
   if (derived !== undefined) return derived;
   const text = sourceNumberText(value.raw, locale, value.derived === 'number');

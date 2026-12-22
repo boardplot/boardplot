@@ -185,9 +185,9 @@ function statusRecords(ctx: RecordContext): InteractionRecord[] {
     const col = data.columns.find(item => item.id === mark.col);
     const colName = options.columnOverrides?.[mark.col]?.label ?? col?.label ?? mark.col;
     return makeRecord(ctx, { seriesId: mark.row, categoryId: mark.col },
-      textValue(mark.sourceState ?? (mark.missing ? null : mark.state)), {
+      { ...textValue(mark.sourceState ?? (mark.missing ? null : mark.state)), ...(state && { displayed: state.label }) }, {
         label: `${row?.label ?? mark.row} / ${colName}`,
-        fields: state ? [{ key: 'stateLabel', label: chartString(ctx.request.options, 'state'), value: textValue(state.label) }] : [],
+        fields: state ? [{ key: 'stateLabel', label: chartString(ctx.request.options, 'state'), value: textValue(state.label), card: false }] : [],
         nodeIds: [mark.nodeId], anchor: mark.rect,
       });
   });

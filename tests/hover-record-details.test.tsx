@@ -816,6 +816,16 @@ describe('default card rows', () => {
     expect(new Set(hoverModel(request, geometry).records.map(record => record.seriesLabel))).toEqual(new Set(['Nord', 'Nord (Negativ)', 'Süd', 'Süd (Negativ)']));
   });
 
+  // The card led with the state's id in the spec, "g" or even "green" on a blue cell, and then named the state.
+  it('reads a status cell once, as the label of its state, and keeps the id for the host', () => {
+    const { request, geometry } = build({ type: 'status', data: { columns: [{ id: 'd', label: 'Design' }, { id: 'p', label: 'Pilot' }],
+      rows: [{ id: 'r', label: 'Pricing' }], cells: [{ row: 'r', col: 'd', state: 'g' }] }, options: { states: [{ id: 'g', label: 'On track', tone: 'good' }, { id: 'a', label: 'At risk', tone: 'warn' }] } });
+    const records = hoverModel(request, geometry).records;
+    expect(records.map(record => labelCardContent(record).accessibleText)).toEqual(['Pricing / Design. On track', 'Pricing / Pilot. –']);
+    expect(records[0]!.value.raw).toBe('g');
+    expect(accessibleDataTable(records).rows[0]!.cells[0]!.text).toBe('On track');
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },

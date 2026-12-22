@@ -506,7 +506,7 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
     // a bare id the author gave no label (and that is not the date) keeps it.
     for (const field of record.fields) {
       if (field.key === 'date' && (options?.title !== undefined || headingNamesDate(record, field.value))) continue;
-      if (field.value.state === 'unavailable' || (field.key === 'stageTotal' && sameNumber(field.value, record.value))) continue;
+      if (field.card === false || field.value.state === 'unavailable' || (field.key === 'stageTotal' && sameNumber(field.value, record.value))) continue;
       // Aggregate cards show the mark's statistics. Individual observations stay
       // in the typed record for data tables and custom host content.
       // A field prints the text the chart draws for it (its shown text), else

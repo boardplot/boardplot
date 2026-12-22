@@ -73,8 +73,8 @@ export interface InteractionRecord {
   /** The value's name where it is one statistic of several, such as a box's 'Median'. */
   valueLabel?: string;
   scenario?: Scenario;
-  /** Additional typed facts such as x/y, interval endpoints or sample size. */
-  fields: { key: string; label: string; value: InteractionValue }[];
+  /** Additional typed facts such as x/y, interval endpoints or sample size. `card: false`: the hover card leaves it out, as another row or the heading says it. */
+  fields: { key: string; label: string; value: InteractionValue; card?: false }[];
   comparisons: InteractionComparison[];
   share?: { numerator: InteractionValue; denominator: InteractionValue; percent: InteractionValue };
   rank?: { value: number; of: number; policy: 'competition' | 'display-order'; direction: 'asc' | 'desc' };
