@@ -500,9 +500,6 @@ function assembleColumnGeometry(
   const bandLabelIds = new Set(
     annotated.placed.filter((ann) => ann.kind === 'band').map((ann) => ann.labelId),
   );
-  if (allLabels.some((label) => !label.hidden && label.leader)) {
-    for (const label of allLabels) if (label.kind === 'grandTotal' || label.kind === 'total') label.halo = true;
-  }
   // A highlighted mark's value and name print in the emphasis weight and the full ink.
   for (const label of allLabels) {
     if ((label.kind === 'point' || label.kind === 'category') && label.owner.annotationId === undefined
@@ -1395,6 +1392,10 @@ function layoutColumnPass(
   const digitWarnings = seatDigits(digits, solved, occupied, solveCtx, warnings, (id) => !inPanel && !pointedAt.has(id),
     [...scene.nodes, ...annotated.nodes, ...(lane?.nodes ?? [])]);
   const placed: PlacedLabel[] = [...solved.placed, ...annotated.labels];
+  // Totals keep their outline also where every leader is cut away below.
+  if (placed.some((label) => !label.hidden && label.leader)) {
+    for (const label of placed) if (label.kind === 'grandTotal' || label.kind === 'total') label.halo = true;
+  }
   clearStraightLeaders(placed, scene.bars, theme);
   const labels = lane ? [...placed, ...lane.labels] : placed;
   const categoryNotes = !area.showCatRow || (options as { [CATEGORY_NOTES]?: string[] })[CATEGORY_NOTES] ? [] : area.catPlan().cutNotes;
