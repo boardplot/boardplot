@@ -193,6 +193,32 @@ describe('diagram sibling order', () => {
   });
 });
 
+describe('diagram cycle arrows', () => {
+  // Rings of six and more steps lost the direction of the cycle: the discs left no room for the arrowheads.
+  it.each([[6, 300], [6, 420], [7, 640], [8, 400], [10, 480], [10, 900], [12, 1200]])('draws the arrowhead of all %i steps at %i px', (count, width) => {
+    const names = ['Sense', 'Plan', 'Execute', 'Learn', 'Adapt', 'Fund', 'Scale', 'Report', 'Check', 'Renew', 'Staff', 'Close'];
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram',
+      data: { nodes: names.slice(0, count).map((name, order) => ({ id: name, kind: 'step', shape: { kind: 'circle' }, label: `${name}\nDo the work`, order })) },
+      options: { variant: 'circular-process', title: 'Cycle', target: 'dashboard', size: { width } } } as never)) as any;
+    expect(geometry.warnings.filter((warning: any) => warning.code === 'diagram-arrowhead-unplaced')).toEqual([]);
+    expect(geometry.labels.filter((label: any) => label.hidden)).toEqual([]);
+    // Every name stays outside the ring, on the far side of its disc.
+    const centre = geometry.marks.nodes.reduce((sum: any, { rect }: any) => ({ x: sum.x + (rect.x + rect.w / 2) / count, y: sum.y + (rect.y + rect.h / 2) / count }), { x: 0, y: 0 });
+    const away = (rect: any) => Math.hypot(rect.x + rect.w / 2 - centre.x, rect.y + rect.h / 2 - centre.y);
+    for (const node of geometry.marks.nodes) expect(away(geometry.labels.find((label: any) => label.id === `node-label:${node.id}`).rect), node.id).toBeGreaterThan(away(node.rect));
+  });
+
+  // The room for the arrows can cost a long name its seat on a narrow card. The ring closes up before it is refused.
+  it('keeps every name of 12 steps at 400 px', () => {
+    const names = ['Sense\nRead market signals', 'Plan\nSet the response', 'Execute\nRun the system', 'Learn\nLock in gains', 'Adapt\nChange the plan', 'Fund\nMove the money',
+      'Scale\nRoll out widely', 'Report\nTell the board', 'Check\nCheck the results', 'Renew\nStart again', 'Staff\nHire the team', 'Close\nClose the books'];
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram',
+      data: { nodes: names.map((label, order) => ({ id: `s${order}`, kind: 'step', shape: { kind: 'circle' }, label, order })) },
+      options: { variant: 'circular-process', title: 'Cycle', size: { width: 400 } } } as never)) as any;
+    expect(geometry.warnings.filter((warning: any) => warning.severity === 'error')).toEqual([]);
+  });
+});
+
 describe('diagram perimeter ports', () => {
   // The clockwise perimeter walk from top centre measured a full width before the top-right corner, pushing ports past the corner outside the node and skipping the left half of the top edge.
   it('places every perimeter fraction clockwise from top centre on the node boundary with its outward normal', () => {

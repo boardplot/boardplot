@@ -56,6 +56,8 @@ interface PresetContext {
   titleFont: FontSpec;
   /** The font of a structural heading (strategy house roof, pillar heads, foundation). */
   headFont?: FontSpec;
+  /** The closest ring a cycle can take; see `circularRing`. */
+  tightRing?: boolean;
   /** Body sizes when `sizes` holds body-and-caption envelopes (reserved presets). */
   bodySizes?: Map<string, Size>;
 }
@@ -890,14 +892,16 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
  * its label: sized by the label, large empty circles would fill the plot and
  * push the labels into the ring, away from their nodes. A cycle's steps are
  * peers, so the ring has ONE diameter. Node and ring grow with the plot width
- * (node 40 px and ring radius 56 px at 320, 88 and 136 at 960), but never less than an icon needs or neighbours need to stay 2u
- * apart. The radius leaves a side label room beside the side nodes and, in
- * a host-set height, a name-and-detail band above and below the ring.
+ * (node 40 px and ring radius 56 px at 320, 88 and 136 at 960), but never less than an icon needs or the arrow between two
+ * neighbours needs. The radius leaves a side label room beside the side nodes and, in
+ * a host-set height, a name-and-detail band above and below the ring. A tight
+ * ring keeps 2u between neighbours, for names that find no seat around the other.
  */
 export function circularRing(
   steps: readonly DiagramNode[], plot: { w: number; h: number }, u: number,
   text: { font: FontSpec; measure: TextMeasurer },
   edges: readonly DiagramEdge[] = [],
+  tight = false,
 ): { diameter: number; radius: number } {
   const cap = Math.min(plot.w, plot.h) / 3.5;
   const lineHeight = text.font.size * (text.font.lineHeight ?? 1.2);
@@ -907,20 +911,26 @@ export function circularRing(
     const secondary = step.secondaryLabel ? Math.min(cap, text.measure(step.secondaryLabel, text.font).width + 4 * u) : 0;
     return Math.max(icon, secondary, step.size?.width ?? 0, step.size?.height ?? 0, step.minSize?.width ?? 0, step.minSize?.height ?? 0);
   };
-  // The ring is limited by height: a disc past this size leaves less than 0.6 of a diameter between neighbours.
   const s = Math.sin(Math.PI / Math.max(2, steps.length));
-  const spaced = (plot.h - 2 * circularLabelBand(text.font, u)) * s / (1.6 + s);
-  const diameter = Math.max(8 * u, Math.min(16 + 0.08 * plot.w, 0.6 * plot.h, spaced), maxOf(steps.map(own)));
+  const band = 2 * circularLabelBand(text.font, u);
+  const needed = maxOf(steps.map(own));
+  // The ring is limited by height: a disc past this size leaves less than 0.6 of a diameter between neighbours.
+  const spaced = (plot.h - band) * s / (1.6 + s);
+  const preferred = Math.max(8 * u, Math.min(16 + 0.08 * plot.w, 0.6 * plot.h, spaced));
   const captionHeight = Math.max(0, maxOf(steps.map(step => step.caption
-    ? wrapText(step.caption, text.font, Math.max(diameter, 16 * u), 2, text.measure).lines.length * lineHeight + 2 * u : 0)));
-  const minRadius = steps.length > 2 ? (diameter + captionHeight + 2 * u) / (2 * Math.sin(Math.PI / steps.length)) : diameter + captionHeight;
-  const labelWidth = Math.min(18 * u, plot.w / 5);
-  const maxRadius = Math.min((plot.h - 2 * circularLabelBand(text.font, u) - diameter) / 2, (plot.w - diameter) / 2 - labelWidth - 2 * u);
-  // Labelled arrows need a wider gap than the unlabelled cycle's 2u node clearance.
+    ? wrapText(step.caption, text.font, Math.max(preferred, needed, 16 * u), 2, text.measure).lines.length * lineHeight + 2 * u : 0)));
+  // The span of the ring where each side name keeps this share of the width.
+  const across = (share: number) => Math.min(plot.h - band, plot.w - 2 * Math.min(18 * u, plot.w * share) - 4 * u);
+  // An arrow needs this gap for its head and a stretch of line. Where the ring cannot grow, the discs give way first.
+  const gap = (tight ? 2 : 4) * u;
+  const diameter = Math.max(needed, tight || steps.length < 3 ? preferred : Math.min(preferred, Math.max(4 * u, (across(1 / 4) * s - captionHeight - gap) / (1 + s))));
+  const ringRadius = (between: number) => (diameter + captionHeight + between) / (2 * s);
+  // An icon holds its disc's size: the ring then takes part of the room beside it, never the plot edge.
+  const minRadius = steps.length > 2 ? Math.max(ringRadius(2 * u), Math.min(ringRadius(gap), (Math.min(plot.h - band, plot.w - 20 * u) - diameter) / 2)) : diameter + captionHeight;
+  // Labelled arrows need a wider gap than unlabelled ones.
   const edgeWidth = maxOf(edges.map(edge => edge.label ? text.measure(edge.label, text.font).width : 0));
-  const edgeGap = edgeWidth > 0 ? Math.max(2 * lineHeight, Math.min(24 * u, edgeWidth)) + 4 * u : 0;
-  const labelledRadius = edgeGap > 0 ? (diameter + captionHeight + edgeGap) / (2 * s) : 0;
-  return { diameter, radius: Math.max(minRadius, Math.min(Math.max(20 + 0.128 * plot.w, labelledRadius), maxRadius)) };
+  const labelledRadius = edgeWidth > 0 ? ringRadius(Math.max(2 * lineHeight, Math.min(24 * u, edgeWidth)) + 4 * u) : 0;
+  return { diameter, radius: Math.max(minRadius, Math.min(Math.max(20 + 0.128 * plot.w, labelledRadius), (across(1 / 5) - diameter) / 2)) };
 }
 
 /** The band above and below a ring: a step's name and one detail line, and the 2u gap to its node. */
@@ -931,7 +941,7 @@ export function circularLabelBand(font: FontSpec, u: number): number {
 function layoutCircular(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
   const steps = context.data.nodes;
-  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges);
+  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges, context.tightRing);
   const centre = { x: context.plot.x + context.plot.w / 2, y: context.plot.y + context.plot.h / 2 };
   steps.forEach((node, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2) / steps.length;

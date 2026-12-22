@@ -158,6 +158,8 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         edge,
         sourceCandidates[0]!,
         targetCandidates[0]!,
+        sourceNode,
+        targetNode,
         sourceRect,
         targetRect,
         input.plot,
@@ -791,6 +793,8 @@ function circularRoute(
   edge: DiagramEdge,
   source: PortCandidate,
   target: PortCandidate,
+  sourceNode: DiagramNode,
+  targetNode: DiagramNode,
   sourceRect: Rect,
   targetRect: Rect,
   plot: Rect,
@@ -814,16 +818,16 @@ function circularRoute(
     x: centre.x + Math.cos(mid) * baseRadius,
     y: centre.y + Math.sin(mid) * baseRadius,
   });
-  let start = pointOnRectToward(sourceRect, control);
-  let end = pointOnRectToward(targetRect, control);
+  let start = edgePoint(sourceNode, sourceRect, control);
+  let end = edgePoint(targetNode, targetRect, control);
   for (let step = 0; step <= 8; step++) {
     const radius = baseRadius + step * 2 * clearance;
     const candidateControl = qPoint({
       x: centre.x + Math.cos(mid) * radius,
       y: centre.y + Math.sin(mid) * radius,
     });
-    const candidateStart = pointOnRectToward(sourceRect, candidateControl);
-    const candidateEnd = pointOnRectToward(targetRect, candidateControl);
+    const candidateStart = edgePoint(sourceNode, sourceRect, candidateControl);
+    const candidateEnd = edgePoint(targetNode, targetRect, candidateControl);
     const points = sampleQuadratic([candidateStart, candidateControl, candidateEnd]);
     const clear =
       points.every((point) => pointInPlot(point, plot)) &&
@@ -1274,6 +1278,14 @@ function segmentsCrossInterior(a: Point, b: Point, c: Point, d: Point): boolean 
   const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denominator;
   const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denominator;
   return t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6;
+}
+
+/** Where a ring arrow meets a step: on the circle itself, or on the box of another shape. */
+function edgePoint(node: DiagramNode, rect: Rect, toward: Point): Point {
+  if (node.shape.kind !== 'circle') return pointOnRectToward(rect, toward);
+  const centre = rectCenter(rect);
+  const scale = rect.w / 2 / Math.max(1e-9, Math.hypot(toward.x - centre.x, toward.y - centre.y));
+  return qPoint({ x: centre.x + (toward.x - centre.x) * scale, y: centre.y + (toward.y - centre.y) * scale });
 }
 
 function pointOnRectToward(rect: Rect, target: Point): Point {

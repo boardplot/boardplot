@@ -97,7 +97,18 @@ export function layoutDiagram(
     message: `the aligned inset columns need more height than this chart has, so ${id}.align was ignored`, suggest: `Give the chart more height, or remove ${id}.align.` }))] };
 }
 
+/** Marks the second try of a cycle, with its steps as close as they can stand. */
+const TIGHT_RING = Symbol('tightRing');
+
 function layoutPlanned(rawData: DiagramData, rawOptions: DiagramOptions | undefined, measureMinimum: boolean): Geometry<DiagramMarks, DiagramDerived> {
+  if (rawOptions?.variant === 'circular-process') {
+    // A name comes before the arrowheads: a ring with no seat for one closes up.
+    const fails = (geometry: DiagramFit) => geometry.warnings.some((warning) => warning.severity === 'error');
+    const open = layoutDiagramPass(rawData, rawOptions, measureMinimum);
+    if (!fails(open)) return open;
+    const tight = layoutDiagramPass(rawData, { ...rawOptions, [TIGHT_RING]: true } as DiagramOptions, false);
+    return fails(tight) ? open : tight;
+  }
   if (rawOptions?.variant !== 'architecture' || ARCHITECTURE_PLANS in rawOptions) return layoutDiagramPass(rawData, rawOptions, measureMinimum);
   // The outer size search calls this layout again at the same width. Routes and
   // label seats ignore height. The frame and the height check still run each time.
@@ -246,7 +257,8 @@ function layoutDiagramPass(
       return [node.id, pill && !externalLabels ? { width: Math.max(size.width, pill.width + 2 * u), height: size.height + pill.height } : size];
     }),
   );
-  const presetContext = { data, options, plot, sizes: nodeSizes, lineHeight, u,
+  const tightRing = TIGHT_RING in rawOptions;
+  const presetContext = { data, options, plot, tightRing, sizes: nodeSizes, lineHeight, u,
     palette: diagramPalette, measure, font: labelFont, titleFont: axisFont, headFont };
   // A canvas height the host gave (a size with a height) is a limit; an open height grows to the content instead.
   const fixedHeight = (rawOptions as TargetSizeOptions)[TARGET_SIZE]?.fixed.height
@@ -653,8 +665,8 @@ function layoutDiagramPass(
     nodeRects: preset.nodeRects,
     edges: preset.edges,
     plot,
-    // The smaller arrowhead of a dense flow exhibit.
-    clearance: options.variant === 'architecture' ? 0.7 * u : u,
+    // The smaller arrowhead of a dense flow exhibit, or of a ring whose discs stand close.
+    clearance: options.variant === 'architecture' || options.variant === 'circular-process' && ringGap(data.nodes.map((node) => preset.nodeRects.get(node.id)!)) < 7 * u ? 0.7 * u : u,
     labelSizes: edgeLabelSizes,
     reserved: reservedForRouting,
     palette: diagramPalette,
@@ -739,7 +751,7 @@ function layoutDiagramPass(
     ...(org?.extent ?? []),
   ];
   // A compact layout's height is its content's.
-  const sizing = org ? contentSizing('diagram', size, plot, contentRects) : naturalDiagramSizing(options, data, nodeSizes, labelFont, measure, u, contentSizing('diagram', size, plot, contentRects), size, plot, headFont);
+  const sizing = org ? contentSizing('diagram', size, plot, contentRects) : naturalDiagramSizing(options, data, nodeSizes, labelFont, measure, u, contentSizing('diagram', size, plot, contentRects), size, plot, headFont, tightRing);
   // A layout that reads at its card width keeps the type's 320 floor; one that does not keeps 480.
   // Card and group text counts when cut; any label the narrow layout hid (not as redundant) or
   // cut on an edge is lost text too, so the card keeps 480 rather than drop it without a note.
@@ -952,7 +964,8 @@ function addNodeLabels(
       lines: block.lines,
       ...(block.title !== undefined ? { title: block.title } : {}),
       font,
-      priority: PRIORITY.valueLine,
+      // The top and bottom step of a ring have one seat outside it, so they choose before their neighbours.
+      priority: PRIORITY.valueLine + (ring && Math.abs(resolved.rect.x + resolved.rect.w / 2 - plot.x - plot.w / 2) < 1 ? 1 : 0),
       ...(ring === 'left' ? { align: 'end' as const } : ring === 'above' || ring === 'below' || !external && !start && !seat && block.lines.length > 1 ?{ align: 'middle' as const } : { align: 'start' as const }),
       candidates,
     };
@@ -1546,7 +1559,7 @@ function addNodeCaption(
 function naturalDiagramSizing(
   options: DiagramOptions, data: Pick<NormalizedDiagram, 'nodes' | 'groups' | 'edges'>, sizes: ReadonlyMap<string, { width: number; height: number }>,
   font: FontSpec, measure: typeof defaultMeasurer, u: number, measured: ReturnType<typeof contentSizing>, size: { height: number }, plot: Rect,
-  headFont: FontSpec = font,
+  headFont: FontSpec = font, tightRing = false,
 ) {
   const nodes = data.nodes;
   const authored = nodes.length > 0 && nodes.every(node => node.position !== undefined);
@@ -1564,7 +1577,7 @@ function naturalDiagramSizing(
   else if (authored) plotHeight = authoredPlotHeight(nodes, sizes, plot.w, u);
   else if (options.variant === 'circular-process') {
     // The ring with a name-and-detail band above and below it.
-    const { diameter, radius } = circularRing(nodes, { w: plot.w, h: Infinity }, u, { font, measure }, data.edges);
+    const { diameter, radius } = circularRing(nodes, { w: plot.w, h: Infinity }, u, { font, measure }, data.edges, tightRing);
     plotHeight = 2 * radius + diameter + 2 * circularLabelBand(font, u);
   }
   else if (options.variant === 'roadmap') {
@@ -1604,4 +1617,9 @@ function authoredPlotHeight(
     }
   }
   return height;
+}
+
+/** The free stretch between two neighbours on a ring. */
+function ringGap([a, b]: readonly Rect[]): number {
+  return a && b ? Math.hypot(b.x - a.x, b.y - a.y) - a.w : Infinity;
 }
