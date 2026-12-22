@@ -162,6 +162,17 @@ describe('tagged union issues', () => {
     });
     expect(flattenIssues(result.error!.issues).map((issue) => issue.path.join('.'))).toEqual(['columns.2.calc.of']);
   });
+  // A task row with spans was told to become a cadence row, and a grid of six panels to drop one, as if it were a metric stack.
+  it('reports the branch the author wrote when it misses a field and has an extra key', () => {
+    const paths = (type: string, data: unknown) => flattenIssues((getChartSchemas(type)!.dataSchema as z.ZodType).safeParse(data).error!.issues)
+      .map((issue) => `${issue.path.join('.')} ${issue.code}`);
+    expect(paths('gantt', { rows: [{ id: 'a', label: 'A', spans: [] }] })).toEqual(['rows.0.items invalid_type', 'rows.0 unrecognized_keys']);
+    const panels = Array.from({ length: 6 }, (_, index) => ({ id: `p${index}`, type: 'line', series: [] }));
+    const grid = paths('grid', { categories: ['Jan'], panels });
+    expect(grid).toContain('panels.0.data invalid_type');
+    expect(grid).toContain(' unrecognized_keys');
+    expect(grid.join()).not.toMatch(/too_big|categories/);
+  });
   // A coloured rule would enter the colour key as a status the chart never draws.
   it('refuses a colour on a gantt rule item', () => {
     const result = ganttDataSchema.safeParse({ rows: [{ id: 'a', label: 'A',

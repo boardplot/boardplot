@@ -560,6 +560,7 @@ function concreteSuggestion(
     || typed.code === 'invalid_union' && typed.path.at(-1) === 'theme') {
     return "A full theme object goes in the spec-root 'theme' field. 'options.theme' takes a preset name, or { preset, overrides }.";
   }
+  if (typed.code === 'invalid_type' && typed.expected === 'nonoptional') return 'Add this required field.';
   if (typed.code === 'invalid_type' && typeof typed.expected === 'string') {
     return `Send ${article(typed.expected)} ${typed.expected} here.`;
   }
@@ -868,7 +869,7 @@ function unknownKeyText(
     const rule = selected
       ? `This union branch takes ${Object.keys(selected.properties!).join(', ')}; '${key}' belongs to another branch.`
       : `Choose either ${branches.map(branch => `{${Object.keys(branch.properties!).join(', ')}}`).join(' or ')}; do not combine branch fields.`;
-    return { message: rule, suggest: rule };
+    return { message: rule, suggest: (dataType && dataKeyAlternative(dataType, path)) ?? rule };
   }
   // A union branch chosen by its tag ({ kind: 'computed' }) takes only its own keys.
   // options.strings takes every key of the built-in word tables: the near miss reads them all, and the message does not list them.
@@ -1073,6 +1074,7 @@ function schemaIssueMessage(
   const child = isRecord(panel) && typeof panel.type === 'string' ? getChartSchemas(panel.type) : undefined;
   if (child) return schemaIssueMessage(issue, panel.data, path.slice(3), child.dataSchema);
   const typed = issue as z.core.$ZodIssue & { expected?: unknown; values?: unknown[] };
+  if (typed.code === 'invalid_type' && typed.expected === 'nonoptional') return 'this field is required';
   // A schema that words its own refusal of a value keeps that wording.
   if (typed.code === 'invalid_value' && Array.isArray(typed.values) && typed.values.length > 0 && typed.message.startsWith('Invalid option')) {
     const field = [...path].reverse().find((segment): segment is string => typeof segment === 'string') ?? 'the value';

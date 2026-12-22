@@ -149,6 +149,7 @@ const MOVED_KEYS: ReadonlyMap<string, string> = new Map([['labels.growth', 'dual
  */
 const DATA_KEY_ALTERNATIVES: ReadonlyMap<string, string> = new Map([
   ['grid categories.footnote', "Remove 'footnote'; put the note in options.footnotes, or mark a running period with partial: true and word it in data.states.partial.footnote."],
+  ['grid categories', "Put 'categories' in the data of each panel, or in template.data beside repeat; only a metric stack with data.measures takes it here."],
   ['kpi comparisons', "Rename 'comparisons' to 'compare'; each entry takes vs, the number to compare with, and label."],
 ]);
 
