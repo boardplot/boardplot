@@ -816,7 +816,7 @@ function layoutColumnSettled(
   // Kept where no other label loses its seat for it; for a value that had no seat, only where more values print.
   if (pass.tickReserve > 0 && !(TICK_LABEL_RESERVE in options)) {
     const before = pass;
-    const hidden = (ticks: boolean) => pass.geometry.labels.filter((label) => (label.kind === 'tick') === ticks && label.hidden !== undefined).length;
+    const hidden = (ticks: boolean) => pass.geometry.labels.filter((label) => (label.kind === 'tick') === ticks && label.hidden !== undefined && label.printedIn === undefined).length;
     const [others, ticks] = [hidden(false), hidden(true)];
     const reserved = run({ ...options, [TICK_LABEL_RESERVE]: pass.tickReserve } as AnomalyColumnOptions);
     // The columns move closer together for that room: a value pushed past the left margin lost its seat too.

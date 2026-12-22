@@ -78,6 +78,14 @@ it.each([
   expect(categories.filter(({ label }) => body.svg.includes(`>${label.replace('<', '&lt;')}<`)).length).toBeGreaterThanOrEqual(4);
 });
 
+// A highlighted bin that is not the highest one lost its name when the row thinned: a blue bar with a bare number.
+it('a highlighted bin the row leaves out says its name with its value', () => {
+  const categories = Array.from({ length: 16 }, (_, i) => ({ id: `b${i}`, label: `${100 + 10 * i}-${110 + 10 * i}` }));
+  const spec = { type: 'column', data: { categories, series: [{ id: 'a', label: 'Orders', values: [3, 6, 11, 19, 30, 44, 58, 66, 63, 52, 39, 27, 17, 10, 5, 2] }] }, options: { highlight: ['b11'] } };
+  const body = render({ spec, format: 'svg', target: 'dashboard', width: '334px', height: '320px' }).body as any;
+  expect(body.svg.replace(/<\/?tspan[^>]*>/g, ' ')).toMatch(/> *210-220 +27 *</);
+});
+
 // Codes joined by a hyphen look like ranges; read as bins, a narrow card would leave most of them without a name.
 it('a row of codes whose numbers do not rise keeps every name', () => {
   const codes = ['737-800', '747-400', '757-200', '767-300', '777-200', '787-900', '717-200', '727-100', '707-320', '737-700', '747-800', '757-300', '767-400', '777-300', '787-800', '737-900'];

@@ -965,7 +965,7 @@ interface NamedColumn { place: BarPlace; nameId: string; valueId: string }
  * Where the category row thins its names, the most extreme column
  * still says which period it is and what it holds, beside its end ("P36
  * -241"), so the outlier the reader's eye goes to is named. On a stack that
- * column is the one with the largest total.
+ * column is the one with the largest total. A highlighted column says its name too.
  */
 function namedColumns(domain: ColumnDomain, area: ColumnArea, scene: Pick<ColumnMarkGeometry, 'bars'>, requests: LabelRequest[]): NamedColumn[] {
   // A date row thins its ticks by rhythm, and the period reads off it. Every 100% stack is equally high.
@@ -974,14 +974,19 @@ function namedColumns(domain: ColumnDomain, area: ColumnArea, scene: Pick<Column
   const grouped = domain.variant === 'grouped';
   const places = grouped ? scene.bars : stackPlaces(domain, area, scene.bars);
   const extreme = places.reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
-  if (!extreme || keep[extreme.ci]) return [];
-  const { c, s, v } = extreme;
+  if (!extreme) return [];
+  const named = grouped && domain.dataSeries.length === 1
+    ? places.filter((place) => place !== extreme && !keep[place.ci] && domain.highlights.has(place.c.id))
+      .map((place) => ({ place, nameId: `highlightName:${place.c.id}`, valueId: `point:${place.s.id}:${place.c.id}` })) : [];
+  const { c, s, ci, v } = extreme;
+  if (keep[ci]) return named;
   const name = c.label ?? c.id;
   const nameId = grouped ? `extreme:${s.id}:${c.id}` : `extreme:${c.id}`;
   const label = endLabel(domain, area, extreme, nameId, [!grouped || contentOf(domain.options, 'point', ['absolute']) ? name : `${name} ${domain.valueSpec.forSeries(s)(v)}`]);
-  // The seat over a stack is its total's.
-  requests.push(grouped ? label : { ...label, owner: { categoryId: c.id }, candidates: domain.gtContent ? label.candidates.slice(1) : label.candidates });
-  return [{ place: extreme, nameId, valueId: grouped ? `point:${s.id}:${c.id}` : `grandTotal:${c.id}` }];
+  // The seat over a stack is its total's, and the room right of the last one belongs to its reference and part values.
+  requests.push(grouped ? label : { ...label, owner: { categoryId: c.id }, candidates: label.candidates.filter(({ slot }) =>
+    slot === 'atEnd' ? !domain.gtContent : slot === 'atEndLeft' || ci < domain.cats.length - 1) });
+  return [{ place: extreme, nameId, valueId: grouped ? `point:${s.id}:${c.id}` : `grandTotal:${c.id}` }, ...named];
 }
 
 /** Each stack as one place: its total, and its box from the baseline to the end on the total's side. */
@@ -1045,10 +1050,12 @@ export function seatNamedColumns(
     const seat = (lines: string[], sides: boolean) => {
       const label = endLabel(domain, area, place, nameId, lines);
       const [over, ...beside] = label.candidates;
-      // Over its column: centred, else flush with the column's right or left edge.
+      // Over its column: centred, else flush with the column's right or left edge, else clear of a taller neighbour.
       const flush = [rect.x + rect.w - over!.rect.w, rect.x].map((x, i) => ({ ...over!, slot: i ? 'atEndFromLeft' : 'atEndFromRight', rect: { ...over!.rect, x }, penalty: 0.25 * (i + 1) }));
+      const line = over!.rect.h / lines.length;
+      const raised = [line / 2, line].map((lift, i) => ({ ...over!, slot: 'atEndRaised', rect: { ...over!.rect, y: over!.rect.y + (place.v < 0 ? lift : -lift) }, penalty: 0.75 + i / 10 }));
       return solveLabels([{ ...label, owner: request.owner, ...(request.shows ? { shows: request.shows } : {}),
-        candidates: (sides ? beside : [over!, ...flush]).filter((seat) => seat.rect.x >= x && seat.rect.x + seat.rect.w <= x + w) }], occupied, ctx);
+        candidates: (sides ? beside : [over!, ...flush, ...raised]).filter((seat) => seat.rect.x >= x && seat.rect.x + seat.rect.w <= x + w) }], occupied, ctx);
     };
     const pairs = request.text.includes(name) ? [[request.text]]
       : [[`${name} ${request.text}`], place.v < 0 ? [request.text, name] : [name, request.text]];

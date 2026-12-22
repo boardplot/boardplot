@@ -318,7 +318,7 @@ const LAST_KINDS: ReadonlySet<PlacedLabel['kind']> = new Set(['tick', 'grandTota
 /** How far the last category's drawn reference values, totals and ranges pass `end`, the frame margin; negative where they end before it. */
 export const lastTickOverflow = (labels: readonly PlacedLabel[], lastId: Id | undefined, end: number): number =>
   Math.ceil(maxOf(labels.flatMap((label) =>
-    LAST_KINDS.has(label.kind) && label.hidden === undefined && label.owner.categoryId === lastId ? [label.rect.x + label.rect.w - end] : [])));
+    LAST_KINDS.has(label.kind) && (label.hidden === undefined || label.printedIn !== undefined) && label.owner.categoryId === lastId ? [label.rect.x + label.rect.w - end] : [])));
 
 /** Most a plan tick behind its column reaches past each side. */
 export const PLAN_TICK_REACH = 4;

@@ -543,6 +543,12 @@ describe('chart layout edge cases', () => {
     const labels = (layoutResolvedRequest(resolveChartRequest(spec as never)) as any).labels.filter((label: any) => !label.hidden);
     expect(labels.filter((label: any) => label.id.startsWith('extreme:')).map((label: any) => label.text)).toEqual(['W12']);
     expect(labels.find((label: any) => label.id === 'grandTotal:W12').text).toBe('433');
+    // The largest stack last: its name stood where the latest plan value prints, and that value went missing.
+    const last = { type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [
+      { id: 'a', label: 'A', values: [50, 82, 69, 62, 52, 52, 62, 79, 76, 90, 89, 79, 61, 66, 95, 94] }, { id: 'b', label: 'B', values: [58, 84, 83, 74, 55, 49, 50, 75, 89, 96, 94, 76, 64, 76, 81, 95] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [111, 166, 149, 133, 101, 96, 113, 147, 170, 190, 185, 152, 131, 144, 182, 180] },
+    ] }, options: { variant: 'stacked', size: { width: 340 } } };
+    expect((layoutResolvedRequest(resolveChartRequest(last as never)) as any).labels.find((label: any) => label.id === 'tick:pl:W16').hidden).toBeUndefined();
   });
 
   // The highest column printed its name and hid its number, although lower columns printed theirs.
