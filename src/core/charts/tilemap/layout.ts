@@ -39,7 +39,7 @@ import type {
   TilemapMarks,
   TilemapOptions,
 } from './types';
-import { buildGeoScale, decimalsOf, geoLabelFont, quietLandPaint, ingestGeoRegions, type ScaleModel, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoScaleHints, KEY_BESIDE_GAIN } from '../geoScale';
+import { buildGeoScale, decimalsOf, geoLabelFont, quietLandPaint, ingestGeoRegions, type ScaleModel, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoScaleHints, shareDarkInk, KEY_BESIDE_GAIN } from '../geoScale';
 import { compareText } from '../../text';
 import { geoOverlayDiameter, geoOverlayLegend, renderGeoOverlays, reserveGeoOverlayGlyphs } from '../choropleth/overlays';
 import type { GeoOverlay, GeoOverlaySize } from '../choropleth/overlayTypes';
@@ -480,6 +480,7 @@ function layoutTilemapPass(
   const solved = labelEnabled
     ? solveTileLabels(labelPlans, occupied, solveCtx)
     : { placed: [], decisions: [], warnings: [], fontByLabel: new Map<string, FontSpec>() };
+  shareDarkInk(solved.placed);
   const labelNodes = labelsToNodes(theme, solved.placed, (label) => solved.fontByLabel.get(label.id)!, nodes);
   // The plate of a code on hatch stays inside its tile, so the tile keeps its outline.
   const tileRects = new Map(marks.regions.map((mark) => [mark.id, mark.rect]));

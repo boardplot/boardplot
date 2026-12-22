@@ -15,7 +15,7 @@ import type { LegendItemInput } from '../frame';
 import { NAMED_COLUMN_STATES, NAMED_STATE_PATTERN, type NamedColumnState } from '../schema/namedColumns';
 import { colorblindPaint } from '../theme';
 import type { Direction } from '../types/cell';
-import type { LintWarning, Paint } from '../types/scene';
+import type { LintWarning, Paint, PlacedLabel } from '../types/scene';
 import type { Theme } from '../types/theme';
 import { exampleSpec, formatWithSpec, MAGNITUDE_DIVISOR, parseFormatExample, roundedNumber } from '../formatSpec';
 import { autoDecimals, MAX_FORMAT_DECIMALS } from '../formatPrecision';
@@ -96,6 +96,15 @@ export function geoScaleHints(values: readonly number[], options: GeoScaleOption
     });
   }
   return hints;
+}
+
+/** The printed labels on a map's fills share one dark ink, as the values of a matrix do. */
+export function shareDarkInk(labels: readonly PlacedLabel[]): void {
+  const onFill = labels.flatMap((label) =>
+    !label.hidden && !label.halo && 'token' in label.ink && label.ink.theme?.kind === 'contrast-ink' ? [{ label, ink: label.ink, theme: label.ink.theme }] : []);
+  // One entry per distinct fill keeps the shared list short.
+  const matrix = [...new Map(onFill.map(({ theme }) => [JSON.stringify(theme.fill), theme.fill])).values()];
+  if (matrix.length > 1) for (const { label, ink, theme } of onFill) label.ink = { ...ink, theme: { ...theme, matrix } };
 }
 
 /** On a diverging key's list, the two end entries say which is better. */
