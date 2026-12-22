@@ -475,3 +475,16 @@ it('keeps the label of a pie comparison clear of its arc', () => {
   expect(arc).toHaveLength(9);
   for (const point of arc) expect(point.x < rect.x || point.x > rect.x + rect.w || point.y < rect.y || point.y > rect.y + rect.h).toBe(true);
 });
+
+// A last period far under the others made the automatic height grow with 1 / its value, up to thousands of px.
+it('keeps the automatic height of a stack with a growth rate when the last total is tiny', () => {
+  const height = (last: number) => {
+    const spec = { type: 'column', data: { categories: ['19', '20', '21', '22', '23', '24'].map((year) => ({ id: `y${year}`, label: `FY${year}`, date: `20${year}-12-31` })),
+      series: [{ id: 'a', label: 'Software', values: [920, 1100, 1300, 1510, 1780, last] }, { id: 'b', label: 'Hardware', values: [510, 480, 440, 410, 380, last / 2] }] },
+      options: { variant: 'stacked', unit: '$k', source: 'Invented data', size: { width: 720 },
+        title: 'Revenue compounds at 11% per year until 2023 as software extends its lead over hardware' }, annotations: [{ kind: 'cagr' }] };
+    const { svg } = render({ spec: spec as never, return: ['svg'] }).body as { svg: string };
+    return Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(svg)![1]);
+  };
+  expect(height(8)).toBeLessThan(height(1800) + 40);
+});
