@@ -27,6 +27,7 @@ import { applyAxisBounds, applyTickStep, invalidLinearBreakReason, niceDomain, t
 import { stepFitsAxisBreak } from '../band/ticks';
 import { defaultMeasurer, isCachedTextMeasurer } from '../../text';
 import { sameContent, CARD_HEIGHT_MEMO, PLOT_SHARE } from '../../sizing';
+import { TARGET_SIZE } from '../../target';
 import { canvasMargin, headingWeight, layoutStepKey, panelTypeClass, resolveTheme, themeForWidth, OWN_EDGE_AIR } from '../../theme';
 import { measureValueAxisWidth } from '../../axis';
 import { percentLevels } from '../../annotatePass';
@@ -898,7 +899,7 @@ function columnAnnotationList(
 
 /** What the engine adds to a chart's options for seats, room and height alone: none of it changes the domain. */
 const PLACEMENT_MARKS: readonly symbol[] = [SEAT_TRIAL, STAIRCASE, BAND_PAD, CAGR_PAD, CATEGORY_NOTES, POINTED_NOTES, TICK_LABEL_RESERVE, TALLER_FIRST,
-  EDGE_IN_MARGIN, RULE_TEXT_ONLY, PARTIAL_NAMES, PLOT_SHARE, CARD_HEIGHT_MEMO, LEGEND_HEIGHT, OWN_EDGE_AIR];
+  EDGE_IN_MARGIN, RULE_TEXT_ONLY, PARTIAL_NAMES, PLOT_SHARE, CARD_HEIGHT_MEMO, LEGEND_HEIGHT, OWN_EDGE_AIR, TARGET_SIZE];
 
 /** The layouts of one request share the series, format and value domain. Each owns its size, options and mutable axis-break decision. */
 export function resolveColumnDomain(data: ChartData, options: AnomalyColumnOptions, warnings: LintWarning[]): ColumnDomain {
