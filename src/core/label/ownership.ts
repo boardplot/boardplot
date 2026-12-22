@@ -154,8 +154,12 @@ export interface PointOwnership {
   pointsIn(x0: number, x1: number): readonly OwnedPoint[];
 }
 
-/** Builds the lookups once per solve. */
+const lookups = new WeakMap<PointOwnershipInput, PointOwnership>();
+
+/** The lookups of one plot, built once for all passes that solve its labels. */
 export function pointOwnership(input: PointOwnershipInput): PointOwnership {
+  const known = lookups.get(input);
+  if (known) return known;
   const byKey = new Map(input.points.map((p) => [`${p.seriesId}\u0000${p.categoryId}`, p]));
   const xs = [...input.categoryX].sort((a, b) => a[1] - b[1]);
   const bands = new Map<Id, readonly [number, number]>();
@@ -177,12 +181,14 @@ export function pointOwnership(input: PointOwnershipInput): PointOwnership {
     for (let i = firstAtOrRight(x0); i < byX.length && byX[i]!.x <= x1; i++) out.push(byX[i]!);
     return out;
   };
-  return {
+  const built: PointOwnership = {
     pointsIn,
     pointOf: (seriesId, categoryId) => seriesId === undefined || categoryId === undefined ? undefined : byKey.get(`${seriesId}\u0000${categoryId}`),
     points: input.points,
     bands,
   };
+  lookups.set(input, built);
+  return built;
 }
 
 /** A point at the same place as the label's own (two lines through one value) is no rival. */
