@@ -114,11 +114,9 @@ export const fixtures: Fixture<ChartData, ComboOptions>[] = [
   },
   {
     // The margin is a share, the column is money, so the
-    // line runs on its own scale with no tick column. Its labelled ends and
-    // the secondary title name it; under the dual-axis anatomy the scale is
-    // chosen so the line runs above the columns.
+    // line runs on its own scale, above the columns.
     id: 'margin-line-own-scale',
-    title: 'Revenue columns with the EBITDA margin % line on its own scale, no right ticks',
+    title: 'Revenue columns with the EBITDA margin % line on its own scale',
     kind: 'example',
     data: {
       categories: [
@@ -139,7 +137,6 @@ export const fixtures: Fixture<ChartData, ComboOptions>[] = [
       ],
     },
     options: {
-      secondaryAxis: { show: false },
       axisTitles: { primary: 'Revenue, $m', secondary: 'EBITDA margin, %' },
       valueAxis: { show: true },
       // Every quarter's margin prints, not only the two ends.
@@ -169,7 +166,6 @@ export const fixtures: Fixture<ChartData, ComboOptions>[] = [
       ],
     },
     options: {
-      secondaryAxis: { show: false },
       axisTitles: { primary: 'Orders, k', secondary: 'Conversion, %' },
       valueAxis: { show: true },
       valueLabels: 'extremes',
@@ -919,6 +915,7 @@ fixtures.push({
 const revenueUnits = fixtures.find((fixture) => fixture.id === 'revenue-units-secondary')!;
 const stepAfter = fixtures.find((fixture) => fixture.id === 'option-step-after')!;
 const anomalyLine = fixtures.find((fixture) => fixture.id === 'option-anomaly-line')!;
+const marginLine = fixtures.find((fixture) => fixture.id === 'margin-line-own-scale')!;
 const comboEvents = fixtures.find((fixture) => fixture.id === 'weekly-events-lane')!;
 fixtures.push(
   {
@@ -927,6 +924,13 @@ fixtures.push(
     title: 'A secondary axis pinned to 0 to 60 with one-decimal ticks',
     tags: ['coverage'],
     options: { ...revenueUnitsTickOptions, secondaryAxis: { domain: [0, 60], format: '1.0' } },
+  },
+  {
+    ...marginLine,
+    id: 'secondary-axis-hidden',
+    title: 'Both value axes hidden, with a value at every column and every point',
+    tags: ['coverage'],
+    options: { ...marginLine.options, axisTitles: undefined, subtitle: { measure: 'Revenue, $m, and EBITDA margin, %', period: 'FY25 by quarter' }, valueAxis: { show: false }, secondaryAxis: { show: false } },
   },
   {
     ...stepAfter,

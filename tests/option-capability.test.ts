@@ -595,7 +595,7 @@ describe('published option behaviour census', () => {
     'choropleth.smallValues': { fixture: 'overlay-measure-heading', value: 'p-value', data: d => { d.regions[0].value = 0.0004; return d; } },
     'cohort.smallValues': { fixture: 'retention-24x24-resurrection', value: 'p-value' },
     'column.smallValues': { value: 'p-value' },
-    'combo.smallValues': { fixture: 'margin-line-own-scale', value: 'p-value' },
+    'combo.smallValues': { fixture: 'secondary-axis-hidden', value: 'p-value' },
     'dimswitch.smallValues': { data: d => { d.facts[2].sums.orders = 0.0004; return d; } },
     'dot.smallValues': { fixture: 'negatives-with-axis', value: 'p-value' },
     'funnel.smallValues': { fixture: 'zero-stage', value: 'p-value' },
