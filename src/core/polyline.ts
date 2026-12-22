@@ -31,13 +31,13 @@ function prepareRun(ring: readonly Point[], step: number) {
 
 function preparedDistance(outlines: ReturnType<typeof prepareRun>[], nearbyVertex?: (rect: Rect) => Point) {
   const safeOutlines = outlines.every(outline => outline.chunks !== null);
-  return (rect: Rect, ownDistance?: number): number => {
+  return (rect: Rect, ownDistance?: number, slack = 0): number => {
     const right = rect.x + rect.w, bottom = rect.y + rect.h;
     const rectScale = Math.max(1, Math.abs(rect.x), Math.abs(rect.y), Math.abs(rect.w), Math.abs(rect.h), Math.abs(right), Math.abs(bottom));
     const safeRect = rectScale <= MAX_COORDINATE && rect.w >= 0 && rect.h >= 0;
-    // A rival region needs only the existing tolerance comparison. Unsafe runs need every ring.
+    // A rival region needs only the comparison with `slack`. Unsafe runs need every ring.
     const thresholdOnly = ownDistance !== undefined && safeOutlines && safeRect;
-    const limit = thresholdOnly ? Math.max(0.02, ownDistance + 0.02) : Infinity;
+    const limit = thresholdOnly ? Math.max(slack, ownDistance + slack) : Infinity;
     // Any vertex bounds the true minimum, even when the stroke doubles back.
     let best = nearbyVertex && safeOutlines && safeRect ? pointRectDistance(nearbyVertex(rect), rect) : Infinity;
     for (const { ring, chunks } of outlines) {
@@ -54,7 +54,7 @@ function preparedDistance(outlines: ReturnType<typeof prepareRun>[], nearbyVerte
         const bound = Math.min(best, limit);
         if (dx - error > bound || dy - error > bound || Math.hypot(dx, dy) - error > bound) continue;
         best = Math.min(best, rectLineDistance(rect, chunk.points));
-        if (thresholdOnly && (best <= 0.02 || ownDistance >= best - 0.02)) return best;
+        if (thresholdOnly && (best <= slack || ownDistance >= best - slack)) return best;
         if (best === 0) break;
       }
     }
@@ -91,8 +91,8 @@ export function prepareOutlineDistance(rings: readonly (readonly Point[])[]) {
   const outlines = rings.map(ring => prepareRun(ring, 4));
   const distance = preparedDistance(outlines);
   const bounded = outlines.every(outline => outline.chunks !== null);
-  return (rect: Rect, ownDistance?: number, vertexDistance?: number): number => {
-    if (vertexDistance === undefined || ownDistance !== undefined || !bounded) return distance(rect, ownDistance);
+  return (rect: Rect, slack: number, ownDistance?: number, vertexDistance?: number): number => {
+    if (vertexDistance === undefined || ownDistance !== undefined || !bounded) return distance(rect, ownDistance, slack);
     const right = rect.x + rect.w, bottom = rect.y + rect.h;
     const scale = Math.max(1, Math.abs(rect.x), Math.abs(rect.y), Math.abs(rect.w), Math.abs(rect.h), Math.abs(right), Math.abs(bottom));
     if (!(scale <= MAX_COORDINATE && rect.w >= 0 && rect.h >= 0)) return distance(rect);

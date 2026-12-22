@@ -1,10 +1,23 @@
 import { boxGap, rectLineDistance, type Point, type Rect } from '../../geometry';
 import { prepareOutlineDistance } from '../../polyline';
-import { geoPolygonExtrema } from '../../geo/decode';
+import { geoPolygonExtrema, projectionOf } from '../../geo/decode';
 import type { FittedGeoRegion, GeoPoint } from '../../geo/types';
 
 type Guard = (id: string, rect: Rect, from?: GeoPoint, to?: GeoPoint) => boolean;
+/** A label must be nearer to its own region than to another one by this much. */
+const NEAREST_SLACK = 0.02;
 const fittedGuards = new WeakMap<FittedGeoRegion['polygons'], { regions: readonly FittedGeoRegion[]; guard: Guard }>();
+
+/** Outlines in pack units, prepared once: the frames of a map only scale and move them. */
+const outlines = new WeakMap<GeoPoint[][][], ReturnType<typeof prepareOutlineDistance>>();
+function outlineDistance(polygons: GeoPoint[][][], rect: Rect, ownDistance?: number, vertexDistance?: number): number {
+  const { source, scale, offsetX, offsetY } = projectionOf(polygons);
+  let distance = outlines.get(source);
+  if (!distance) outlines.set(source, distance = prepareOutlineDistance(source.flatMap(polygon => polygon.map(ring => ring.map(([x, y]) => ({ x, y }))))));
+  const inPack = (px: number | undefined) => px === undefined ? undefined : px / scale;
+  return scale * distance({ x: (rect.x - offsetX) / scale, y: (rect.y - offsetY) / scale, w: rect.w / scale, h: rect.h / scale },
+    NEAREST_SLACK / scale, inPack(ownDistance), inPack(vertexDistance));
+}
 
 /** Only the fixed outlines and visible marker positions affect these geometric answers. */
 export function outsideLabelGuard(regions: readonly FittedGeoRegion[]): Guard {
@@ -34,7 +47,6 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
     const polygons = region.polygons;
     const { bounds: [minX, minY, maxX, maxY], samples } = geoPolygonExtrema(polygons);
     let rings: GeoPoint[][] | undefined;
-    let outlineDistance: ReturnType<typeof prepareOutlineDistance> | undefined;
     const marker = region.marker ?? { x: region.anchor.x, y: region.anchor.y, radius: 2.5 };
     const x = samples.length ? minX : marker.x - marker.radius;
     const y = samples.length ? minY : marker.y - marker.radius;
@@ -45,10 +57,6 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
     boundsScale = Math.max(boundsScale, Math.abs(x), Math.abs(y), Math.abs(right), Math.abs(bottom), Math.abs(bounds.w), Math.abs(bounds.h));
     return { id: region.id, polygons, samples,
       get rings() { return rings ??= polygons.flat(); },
-      get outlineDistance() {
-        // Most regions are eliminated by their bounds before an exact distance is needed.
-        return outlineDistance ??= prepareOutlineDistance(this.rings.map(ring => ring.map(([x, y]) => ({ x, y }))));
-      },
       marker, bounds, right, bottom, maxY, queries: new Map<number, Query>() };
   });
   type Shape = (typeof shapes)[number];
@@ -65,7 +73,7 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
   const distance = (shape: Shape, rect: Rect, ownDistance?: number, vertexDistance?: number) => {
     if (!shape.polygons.length) return Math.max(0, rectLineDistance(rect, [shape.marker]) - shape.marker.radius);
     if (contains(shape, { x: rect.x, y: rect.y })) return 0;
-    return shape.outlineDistance(rect, ownDistance, vertexDistance);
+    return outlineDistance(shape.polygons, rect, ownDistance, vertexDistance);
   };
   // Every sample is an actual outline vertex, so its point-to-box distance is an upper bound
   // for the full outline distance. The exact distance is needed only when a rival is that near.
@@ -114,7 +122,7 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
       && Object.is(cached.fromX, fromX) && Object.is(cached.fromY, fromY) && Object.is(cached.toX, toX) && Object.is(cached.toY, toY)) return cached.fits;
     let ownDistance: number | undefined;
     const vertexDistance = upperDistance(own, rect);
-    let limit = vertexDistance + 0.02;
+    let limit = vertexDistance + NEAREST_SLACK;
     const right = rect.x + rect.w, bottom = rect.y + rect.h;
     const routeBox = from && to ? { x: Math.min(from[0], to[0]), y: Math.min(from[1], to[1]),
       w: Math.abs(to[0] - from[0]), h: Math.abs(to[1] - from[1]) } : undefined;
@@ -142,10 +150,10 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
         const gap = Math.hypot(gapX, gapY);
         if (gap <= limit) {
           ownDistance ??= distance(own, rect, undefined, vertexDistance);
-          limit = ownDistance + 0.02;
+          limit = ownDistance + NEAREST_SLACK;
           if (gap <= limit) {
             const otherDistance = distance(shape, rect, ownDistance);
-            if (otherDistance <= 0.02 || ownDistance >= otherDistance - 0.02) { fits = false; break; }
+            if (otherDistance <= NEAREST_SLACK || ownDistance >= otherDistance - NEAREST_SLACK) { fits = false; break; }
           }
         }
       }

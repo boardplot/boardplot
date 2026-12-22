@@ -15,7 +15,7 @@ import { boxGap, rectContains, rectHitsConvexPolygon, rectsOverlap, round2, type
 // The geo modules by name, not the '../../geo' barrel: the barrel re-exports
 // './packs', whose import registers every pack, and a choropleth must not
 // register the pack it draws.
-import { decodeGeoPack, fitGeoPack, geoPolygonExtrema, projectedRegionKey } from '../../geo/decode';
+import { decodeGeoPack, fitGeoPack, geoPolygonExtrema, projectionOf } from '../../geo/decode';
 import { fitGeoLonLat } from '../../geo/project';
 import { geoRegionIdIndex, nearestRegionId, resolveGeoRegionId, type GeoRegionIdIndex } from '../../geo/resolveRegionId';
 import type { FittedGeoBoundary, FittedGeoRegion, GeoPack, GeoPoint } from '../../geo/types';
@@ -2702,7 +2702,7 @@ const regionHatches = new WeakMap<GeoPoint[][][], HatchSegment[]>();
 const regionAreas = new WeakMap<object, number>();
 
 function polygonsPath(polygons: GeoPoint[][][]): string {
-  const key = projectedRegionKey(polygons);
+  const key = projectionOf(polygons).key;
   let d = regionPaths.get(key);
   if (d === undefined) regionPaths.set(key, d = polygonsPathOf(polygons));
   return d;
@@ -2905,7 +2905,7 @@ function claimPolygonFill(
   occupied: OccupiedIndex,
   regionId: string,
 ): void {
-  const key = projectedRegionKey(polygons);
+  const key = projectionOf(polygons).key;
   let strips = regionStrips.get(key);
   if (!strips) regionStrips.set(key, strips = polygonFillStrips(polygons));
   const owner = { categoryId: regionId };
@@ -3204,7 +3204,7 @@ function valueRanks(valuesById: ReadonlyMap<string, number | null>): Map<string,
 }
 
 function polygonsArea(polygons: GeoPoint[][][]): number {
-  const key = projectedRegionKey(polygons);
+  const key = projectionOf(polygons).key;
   const known = regionAreas.get(key);
   if (known !== undefined) return known;
   const area = polygons.reduce((total, polygon) => total + polygon.reduce((sum, ring, index) => {

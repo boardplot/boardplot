@@ -171,10 +171,11 @@ interface OutlineCache {
   capacity: number;
 }
 
-// Within a layout, paths and fill strips can outlive evicted arrays of projected vertices.
-const projectedKeys = new WeakMap<GeoPoint[][][], object>();
-export function projectedRegionKey(polygons: GeoPoint[][][]): object {
-  return projectedKeys.get(polygons) ?? polygons;
+interface Projection { key: object; source: GeoPoint[][][]; scale: number; offsetX: number; offsetY: number }
+const projections = new WeakMap<GeoPoint[][][], Projection>();
+/** The pack polygons a projected region comes from. Within a layout, its paths and fill strips outlive evicted arrays of vertices under `key`. */
+export function projectionOf(polygons: GeoPoint[][][]): Projection {
+  return projections.get(polygons) ?? { key: polygons, source: polygons, scale: 1, offsetX: 0, offsetY: 0 };
 }
 
 /** Label probes revisit earlier frames. Keep a bounded set of points and keys for this layout only. */
@@ -215,7 +216,7 @@ function projectOutlines(decoded: DecodedGeoPack, scale: number, offsetX: number
   }
   const regions = decoded.regions.map((region, index) => {
     const projected = region.polygons.map(polygon => polygon.map(ring => ring.map(fitPoint)));
-    projectedKeys.set(projected, keys[index]!);
+    projections.set(projected, { key: keys[index]!, source: region.polygons, scale, offsetX, offsetY });
     if (scale > 0 && Number.isFinite(scale) && Number.isFinite(offsetX) && Number.isFinite(offsetY)) {
       // A positive affine fit preserves the order of coordinates. Use the same multiply and add
       // as fitPoint so the bounds match a scan of the screen coordinates, including rounding.
