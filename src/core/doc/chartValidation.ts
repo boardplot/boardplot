@@ -848,6 +848,11 @@ function unknownKeyText(
   const path = issue.path as (string | number)[];
   const key = String(path.at(-1));
   if (optionsSchema && path.length === 1 && expectedObjectKeys(optionsSchema, []).includes(key)) {
+    // The move is advice only when the option takes the value: a list under kpi data.comparisons is no options.comparisons.
+    if (!valueFitsKey(optionsSchema, [], key, valueAtPath(authored, path))) return {
+      message: `'${key}' is no data key, and options.${key} does not take this value; data takes ${expectedObjectKeys(schema, []).join(', ')}`,
+      suggest: (dataType && dataKeyAlternative(dataType, path)) ?? `Remove '${key}' from data, or set options.${key} to a value that it takes.`,
+    };
     return {
       message: `'${key}' is a chart option, not data — move it to options.${key}`,
       suggest: `Move '${key}' to options.${key}.`,

@@ -317,6 +317,10 @@ describe('unknown option keys are refused on every type', () => {
       const base = getFixtures(type)[0]!;
       expect(cliErrors({ type, data: base.data, options: { ...base.options, variant } }).errors[0]!.suggest).toContain(setting);
     }
+    // The list was sent to options.comparisons, which takes only chip or text and refused it next.
+    const kpi = (value: unknown) => cliErrors({ type: 'kpi', data: { label: 'Revenue', value: 4.2, comparisons: value } }).errors[0]!.suggest;
+    expect(kpi([{ label: 'vs plan', value: 4.5 }])).toContain("to 'compare'");
+    expect(kpi('text')).toBe("Move 'comparisons' to options.comparisons.");
     const stack = getFixtures('grid').find(entry => entry.id === 'metric-stack-volume')!;
     const categories = structuredClone((stack.data as { categories: Record<string, unknown>[] }).categories);
     categories[0]!.footnote = 'Partial month';

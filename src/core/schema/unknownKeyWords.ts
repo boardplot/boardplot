@@ -149,6 +149,7 @@ const MOVED_KEYS: ReadonlyMap<string, string> = new Map([['labels.growth', 'dual
  */
 const DATA_KEY_ALTERNATIVES: ReadonlyMap<string, string> = new Map([
   ['grid categories.footnote', "Remove 'footnote'; put the note in options.footnotes, or mark a running period with partial: true and word it in data.states.partial.footnote."],
+  ['kpi comparisons', "Rename 'comparisons' to 'compare'; each entry takes vs, the number to compare with, and label."],
 ]);
 
 /** The suggest that names where this type takes an unknown data key, if the list names one. */
