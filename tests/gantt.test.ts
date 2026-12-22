@@ -352,6 +352,14 @@ it.each([
   expect(names.filter(id => !new RegExp(`data-id="label:item:[^"]*:${id}"`).test(svg))).toEqual([]);
 });
 
+// A wider timeline won over the column of milestone names on a count taken before the bar names had their last seats, and printed three names less.
+it('gantt keeps the column of milestone names where the wider timeline prints fewer names', () => {
+  const fixture = getFixtures('gantt').find(f => f.id === 'status-gantt')!;
+  const data = JSON.parse(JSON.stringify(fixture.data).replace(/"label":"([^"]+)"/g, '"label":"$1 and its much longer descriptive name"'));
+  const { svg } = render({ spec: { type: 'gantt', data, options: { ...fixture.options, size: { width: 960 } }, annotations: fixture.annotations }, return: ['svg'] } as never).body as { svg: string };
+  expect(['readout', 'workshop-bar', 'decision-gate'].filter(id => !new RegExp(`data-id="label:item:[^"]*:${id}"`).test(svg))).toEqual([]);
+});
+
 // Crowded milestones must keep their full labels at their diamonds, without a hidden key or a leader through another label.
 it('gantt keeps crowded milestone labels beside their own diamonds', () => {
   const fixture = getFixtures('gantt').find(f => f.id === 'milestone-lane-tall-rows')!;

@@ -721,6 +721,8 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
       rows = next;
     }
   }
+  // The timeline that took the lane's room was chosen before the bar names had their last seats: the lane can print more names.
+  if (!laned) { const retry = attempt({ rows: new Set(), lane: true }); if (retry) return retry; }
   // Without taller rows a label away from its diamond can still get a leader.
   const led = openHeight && !cost ? undefined : attempt({ rows: flagRows, pitch: new Map(), flat: true });
   if (most && !(led && left <= most.left)) return most.take();
