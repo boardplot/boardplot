@@ -146,7 +146,6 @@ function labelNodes(env: GanttEnv, domain: GanttDomain, labels: PlacedLabel[]) {
 
 const spills = (label: PlacedLabel, bar: Rect): boolean => label.slot === 'insideBacked' && !rectContains(bar, label.rect);
 
-/** Phase 5: the scene in paint order, the sizing record, the axis ticks and the accessible description. */
 /** The draws in the stacked form: layoutAuthoredColumns reads which form the spec without its settings takes. */
 const stackedForms = new WeakSet<Geometry<GanttMarks, GanttDerived>>();
 // Internal trials compare labels, widths and warnings. Only the selected trial exports a scene.
@@ -156,6 +155,7 @@ const rowHeights = new WeakMap<Geometry<GanttMarks, GanttDerived>, (height: numb
 // The draw that lists the hidden milestone names of a layout in its notes.
 const unlistedNames = new WeakMap<Geometry<GanttMarks, GanttDerived>, () => Geometry<GanttMarks, GanttDerived>>();
 
+/** Phase 5: the scene in paint order, the sizing record, the axis ticks and the accessible description. */
 function assembleGanttGeometry(input: {
   env: GanttEnv;
   domain: GanttDomain;
@@ -486,9 +486,8 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   pushAll(warnings, ganttColumnWarnings(env, domain.rows, band.stacked, body.authoredWidths));
   // Content sizing needs the same card-height rule as fill sizing. Compare
   // with the registered wider form, including its key and composed notes.
-  const openHeight = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
   let cardHeight: number | undefined;
-  if (openHeight && size.width < 480 && panelTypeClass(options) === undefined
+  if (heightOpen && size.width < 480 && panelTypeClass(options) === undefined
     && !(options as { [ACCEPTANCE_PROBE]?: boolean })[ACCEPTANCE_PROBE]) {
     const host = (options as { [FORCE_COMPACT]?: boolean })[FORCE_COMPACT] ? fullCardOptions.get(data) ?? options : options;
     const internal = host as GanttOptions & InternalFootnoteOptions;
