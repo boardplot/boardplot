@@ -403,10 +403,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       if (frame && Object.hasOwn(frame, key)) current[key] = (frame as O & Record<PropertyKey, unknown>)[key];
       else delete current[key];
     }
-    options = { ...current,
-      size: resolved.fixed.height ? resolved.sizePx : { width: resolved.sizePx.width },
-      [TARGET_SIZE]: resolved,
-    } as unknown as O;
+    current.size = resolved.fixed.height ? resolved.sizePx : { width: resolved.sizePx.width };
+    current[TARGET_SIZE] = resolved;
+    options = current as unknown as O;
     const anns = options?.annotations;
     const dropped = anns?.filter((a) => !supported.has(a.kind)) ?? [];
     const layoutOptions = dropped.length === 0 ? options : { ...(options as O), annotations: anns!.filter((a) => supported.has(a.kind)) };

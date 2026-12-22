@@ -4,7 +4,7 @@ import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared
 import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
 import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
-import { localeStrings, singleStops } from './strings';
+import { LOCALE_STRINGS, localeStrings, singleStops } from './strings';
 import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout } from './types/scene';
 import type { ChartSizing, ResolvedSizing } from './types/sizing';
 import type { BaseOptions, RenderTarget } from './types/options';
@@ -902,16 +902,16 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
       // Registry and legend passes change labels, warnings and scene nodes.
       // Give them their own result, while the fixed evaluator keeps its frame.
       const fitted = fitOrRepair(definition, data, options, at);
-      const owned = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY] && isPlanned(fitted);
+      const materialize = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY];
       // Only a table plan needs the deep copy: another chart's plan shares its payloads as its finished layout does.
       const retained = memoKeys === undefined || (options as { [RETAIN_TABLE_RESULT]?: boolean })[RETAIN_TABLE_RESULT] === true;
-      const selected = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY]
-        ? materializeLayout(fitted, retained) : fitted;
+      const own = materialize && !retained && isPlanned(fitted);
+      const selected = materialize ? materializeLayout(fitted, retained) : fitted;
       // A retained plan needs only the writable registry fields here. The public request makes the complete copy.
-      const copy = owned && !retained ? selected : copyLayout(selected);
-      if (owned && !retained && !copy.refused) copy.a11y.desc = singleStops(copy.a11y.desc);
+      const copy = own ? selected : copyLayout(selected);
+      if (own && !copy.refused) copy.a11y.desc = singleStops(copy.a11y.desc);
       origins.set(copy, origins.get(fitted) ?? fitted);
-      if (!copy.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY]) sourceFollowsContent(copy, options);
+      if (materialize && !copy.refused) sourceFollowsContent(copy, options);
       return withPlotFloorWarning(copy, options, definition.title);
     } finally {
       if (!borrowed) { memo.active = false; memo.heights.clear(); memo.references = undefined; }
@@ -1192,8 +1192,8 @@ function grownForNotes<D, O extends ChartOptions, M extends object, DV extends o
   }
   const width = first.size.width;
   // The grown height is the chart's natural height, as grownForFurniture records it: `measure` then names the height that draws.
-  const at = (height: number, size = { width, height }) => {
-    const layout = fitOnce(definition, data, { ...options, size } as O, compact, atSize);
+  const at = (height: number) => {
+    const layout = fitOnce(definition, data, { ...options, size: { width, height } } as O, compact, atSize);
     if (!layout.refused && layout.sizing && widthOnly(options?.size)) {
       layout.sizing = { ...layout.sizing, naturalHeight: Math.max(layout.sizing.naturalHeight, layout.size.height) };
     }
@@ -1225,6 +1225,16 @@ function grownForNotes<D, O extends ChartOptions, M extends object, DV extends o
     const actual = tight || fixed.mode === 'compact' ? compactOptions(definition.type, fixed, tight ? requestFloor(declared) : undefined, width) : fixed;
     if (definition.notesAtTallerHeight(data, clean, actual, first.labels.filter(notedForSize))) return first;
   }
+  const noted = (layout: LayoutResult<M, DV>) => layout.refused ? Infinity : layout.labels.filter(notedForSize).length;
+  const refine = (best: LayoutResult<M, DV>, low: number, high: number, goal: number) => {
+    while (high - low > 1) {
+      const mid = Math.floor((low + high) / 2);
+      const probe = at(mid);
+      if (noted(probe) > goal || short(probe)) low = mid;
+      else { best = probe; high = mid; }
+    }
+    return best;
+  };
   let below = first.size.height;
   let top: LayoutResult<M, DV> | undefined;
   for (const height of steps) {
@@ -1234,38 +1244,15 @@ function grownForNotes<D, O extends ChartOptions, M extends object, DV extends o
     // Below the wide class the chart takes the smallest whole-px height
     // between the last step that still owes a note and this one, not the ladder step itself.
     if (classStepWidth(width) >= WIDE_CANVAS_MIN_WIDTH) return next;
-    let best = next;
-    let low = below;
-    let high = height;
-    while (high - low > 1) {
-      const mid = Math.floor((low + high) / 2);
-      const probe = at(mid);
-      if (probe.refused || owes(probe) || short(probe)) low = mid;
-      else { best = probe; high = mid; }
-    }
-    return best;
+    return refine(next, below, height, 0);
   }
   // A note that never empties (values no height can seat) still should
   // not take a value a little more height would seat. Below the wide class the chart takes the
   // smallest height that notes no more labels than the tallest height tried, when that notes fewer.
   // (A goal of one fewer than the first layout depends on how short the first was: a smaller key
   // there noted one more and stopped the search at a height that still noted a label the top seats.)
-  const noted = (layout: LayoutResult<M, DV>) => layout.refused ? Infinity : layout.labels.filter(notedForSize).length;
   if (classStepWidth(width) >= WIDE_CANVAS_MIN_WIDTH || top === undefined || noted(top) >= noted(first) || short(top)) return first;
-  const goal = noted(top);
-  let best = top;
-  let low = first.size.height;
-  let high = top.size.height;
-  // The exact lowest height (a rare path: only a note no height empties): the count can fall at
-  // one exact height, which a 2 px stop would miss by a pixel.
-  while (high - low > 1) {
-    const mid = Math.floor((low + high) / 2);
-    const size = { width, height: mid };
-    const probe = at(mid, size);
-    if (noted(probe) > goal || short(probe)) low = mid;
-    else { best = probe; high = mid; }
-  }
-  return best;
+  return refine(top, first.size.height, top.size.height, noted(top));
 }
 
 /** The share of the canvas height outside the frame's plot band, with the axis-label row counted in. */
@@ -2018,9 +2005,7 @@ function sourceLimitState(options: ChartOptions): string {
   const { pinned, countable, live } = staticFrame;
   return `${pinned}:${countable}:${live}:${layoutStepKey()}:${currentSmallValues()}:${formatScopeKey(options)}`;
 }
-const memoObjectIds = new WeakMap<object, number>();
-// Symbol ids live for one request: a caller's fresh symbols are not kept after it.
-let memoSymbolIds = new Map<symbol, number>();
+const memoIds = new Map<object | symbol, number>();
 let memoNextId = 0;
 
 /** Run one top-level layout call with a fresh full-layout memo; nested calls share it. */
@@ -2030,18 +2015,14 @@ export function withLayoutMemo<T>(run: () => T): T {
   try { return withPlanInputs(() => withEngineNotes(() => withWrappedTexts(run))); } finally {
     layoutMemo = undefined;
     singleLineRefusals = undefined;
-    memoSymbolIds = new Map();
+    memoIds.clear();
   }
 }
 
 function memoId(value: object | symbol): number {
-  if (typeof value === 'symbol') {
-    let id = memoSymbolIds.get(value);
-    if (id === undefined) memoSymbolIds.set(value, id = ++memoNextId);
-    return id;
-  }
-  let id = memoObjectIds.get(value);
-  if (id === undefined) memoObjectIds.set(value, id = ++memoNextId);
+  if (!layoutMemo) return ++memoNextId;
+  let id = memoIds.get(value);
+  if (id === undefined) memoIds.set(value, id = ++memoNextId);
   return id;
 }
 
@@ -2057,14 +2038,8 @@ function memoKey(value: unknown, depth = 0, parts?: Map<PropertyKey, MemoKeyPart
   // Every value and every name counts against the budget: a long numeric array must not bypass it.
   if (--memoKeyBudget < 0) throw MEMO_KEY_TOO_LONG;
   switch (typeof value) {
-    case 'string':
-      if ((memoKeyBudget -= value.length) < 0) throw MEMO_KEY_TOO_LONG;
-      return JSON.stringify(value);
-    case 'number': {
-      const text = Object.is(value, -0) ? '-0' : String(value);
-      if ((memoKeyBudget -= text.length) < 0) throw MEMO_KEY_TOO_LONG;
-      return text;
-    }
+    case 'string': return memoText(JSON.stringify(value), value.length);
+    case 'number': return memoText(Object.is(value, -0) ? '-0' : String(value));
     case 'boolean': return value ? 't' : 'f';
     case 'undefined': return 'u';
     case 'bigint': return `${value}n`;
@@ -2076,13 +2051,12 @@ function memoKey(value: unknown, depth = 0, parts?: Map<PropertyKey, MemoKeyPart
   if (value === memoKeyData) return 'D';
   if ((memoKeyBudget -= 8) < 0) throw MEMO_KEY_TOO_LONG;
   const object = value as object;
+  if (depth > 24 || Object.isFrozen(object)) return `#${memoId(object)}`;
   if (Array.isArray(object)) {
-    if (depth > 24 || Object.isFrozen(object)) return `#${memoId(object)}`;
     let out = '[';
     for (let i = 0; i < object.length; i++) out += (i ? ',' : '') + (i in object ? memoKey(object[i], depth + 1) : 'h');
     return Object.keys(object).length === object.length ? `${out}]` : `#${memoId(object)}`;
   }
-  if (depth > 24 || Object.isFrozen(object)) return `#${memoId(object)}`;
   if (object instanceof Set) {
     let out = 'S[';
     for (const item of object) out += `${memoKey(item, depth + 1)},`;
@@ -2102,21 +2076,19 @@ function memoKey(value: unknown, depth = 0, parts?: Map<PropertyKey, MemoKeyPart
     const own = Reflect.ownKeys(object).filter(key => (object as Record<PropertyKey, unknown>)[key] !== undefined);
     const ordered = own.map(key => [memoName(key), key] as const)
       .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-    if (!parts) {
-      for (const [name, key] of ordered) out += `${name}:${memoKey((object as Record<PropertyKey, unknown>)[key], 1)},`;
-      return `${out}}`;
-    }
     for (const [name, key] of ordered) {
       const value = (object as Record<PropertyKey, unknown>)[key];
-      const held = parts.get(key);
+      // A prepared locale table is an engine-owned copy, unchanged across the height search.
+      const cache = parts ?? (key === 'strings' && LOCALE_STRINGS in object && value && typeof value === 'object'
+        ? requestMemo<Map<PropertyKey, MemoKeyPart>>(value, 'memo:strings', () => new Map()) : undefined);
+      const held = cache?.get(key);
       let text: string;
       if (held && Object.is(held.value, value)) {
-        if ((memoKeyBudget -= held.cost) < 0) throw MEMO_KEY_TOO_LONG;
-        text = held.text;
+        text = memoText(held.text, held.cost);
       } else {
         const before = memoKeyBudget;
         text = memoKey(value, 1);
-        parts.set(key, { value, text, cost: before - memoKeyBudget });
+        cache?.set(key, { value, text, cost: before - memoKeyBudget });
       }
       out += `${name}:${text},`;
     }
@@ -2131,9 +2103,12 @@ function memoKey(value: unknown, depth = 0, parts?: Map<PropertyKey, MemoKeyPart
 
 /** A property name in a memo key, counted against the key budget. */
 function memoName(key: string | symbol): string {
-  const name = typeof key === 'symbol' ? `s${memoId(key)}` : JSON.stringify(key);
-  if ((memoKeyBudget -= name.length) < 0) throw MEMO_KEY_TOO_LONG;
-  return name;
+  return memoText(typeof key === 'symbol' ? `s${memoId(key)}` : JSON.stringify(key));
+}
+
+function memoText(text: string, cost = text.length): string {
+  if ((memoKeyBudget -= cost) < 0) throw MEMO_KEY_TOO_LONG;
+  return text;
 }
 
 /**
