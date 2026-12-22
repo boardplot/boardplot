@@ -854,6 +854,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `slope-missing-endpoint` | warn |  | slope |
 | `slope-too-many-points` | warn |  | slope |
 | `sort-segments-ignored` | info |  | butterfly |
+| `spark-columns-thin` | warn | yes | sparkline |
 | `spark-scale-mismatch` | error |  | kpi |
 | `sparkline-label-count` | warn |  | sparkline |
 | `sparkline-source-unknown` | warn | yes | table |

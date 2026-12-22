@@ -90,6 +90,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table and DimSwitch: on a row with change lines, a wrapped row name starts level with its value. Before, it started higher than the value. There is no option to bring back the old position.
 - React: a column with `emphasis: 'strong'` prints its cells bold, as in the SVG. The row names of the benchmark variant are bold too. To keep the weight of the row, in the SVG too, set `theme: { overrides: { table: { weights: { blockFigure: 'row' } } } }`.
 - React: the in-cell bars of a column start at one place and share one longer scale, as in the SVG. There is no option to bring back the old bars.
+- Table: stepped heat draws a value outside the range of its column in the nearest band. Before, a folded tree row or a painted total could stop the chart with "invalid SVG paint tint 'NaN'".
+- React: with `scrollSnap: 'columns'`, a table too narrow to pin its row labels opens at the row labels, also after a resize. Before, it opened at the first value column.
+- Table: the head row holds a large `table.head.rowLabel.size` in full. A note column under a large or heavy `table.inline` takes the width its text needs where the table has it. Before, the head could draw over the title, and notes could run into the column before them. On a fixed height that is too short, a larger row-label head takes the size of the other heads.
+- React: with `stickyLabels`, the heading of a foldable section keeps its place when the table scrolls sideways. Before, it moved 24 px to the left and its fold mark left the frame.
 - Table: a calculated row prints a percent change and a share as percents, and keeps the own format of a column. Value, sum and delta columns still print in the format of the row. Before, a result row in `$1.2m` printed its change column as `$0.0m`.
 - Table: the `arrow` encoding draws on supplied value columns and on columns without a polarity. Without a polarity the arrow takes the text colour. Before, such a column drew no arrow.
 - Table: the coloured edge of a highlighted row keeps clear of the row name in a tight table. Before, it touched the first letter.
@@ -301,6 +305,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Docs
 
 - Docs: the options reference and `describe` name the four table encodings: `heat`, `inCellBar`, `arrow` and `polarityBadge`, for a table and for a DimSwitch.
+- Docs: the React reference now says that a wrapper of a table with cell selection needs `overflow: clip` to cut its content. `overflow: hidden` and a sideways scroll box stop the summary line from staying at the bottom edge.
 
 ## 0.70.2
 
