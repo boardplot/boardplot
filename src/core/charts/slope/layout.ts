@@ -47,7 +47,6 @@ import { disclosureNote } from '../../notes';
 import { DEFAULT_TARGET, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { defaultMeasurer, isCachedTextMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
-  labelsOffKeepsNames,
   seriesPaint,
   canvasMargin,
   colorRolePaints,
@@ -64,7 +63,7 @@ import {
 import type { AnchorRef } from '../../types/annotations';
 import { cellMeta, cellValue, isPctCell, type Id } from '../../types/cell';
 import type { Category, ChartData } from '../../types/data';
-import type { LabelContent, LabelKind, LegendOptions, RenderTarget, SlopeOptions } from '../../types/options';
+import type { LegendOptions, RenderTarget, SlopeOptions } from '../../types/options';
 import type {
   AxisGeometry,
   Geometry,
@@ -87,6 +86,8 @@ import { layoutDivergingSlope, type DivergingGroup, type DivergingPanelMark } fr
 import { textScaleOf } from '../../typeFloors';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { inLegendOrder } from '../../legendOrder';
+import { kindContent, labelOn } from '../labelOn';
 
 export interface SlopeMarks {
   series: {
@@ -334,23 +335,12 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const steepestUp = byChange(1);
   const steepestDown = byChange(-1);
 
-  // ---- label-kind gates + text composition ----
-  const kindSetting = (kind: LabelKind): boolean | LabelContent => {
-    const l = options.labels;
-    if (l === false) return kind === 'category' && labelsOffKeepsNames(options);
-    const v = l?.[kind];
-    return v === undefined ? true : v;
-  };
-  const contentOf = (kind: LabelKind, dflt: LabelContent): LabelContent | null => {
-    const s = kindSetting(kind);
-    if (s === false) return null;
-    return Array.isArray(s) ? s : dflt;
-  };
+  // ---- text composition ----
   // Default end-label composition: '<series label> <value>' on the left rail,
   // '<value> <series label>' on the right rail (mirrored content order).
   // Parts keep the series NAME tagged so over-wide composites can truncate
   // the name alone — values always survive intact.
-  const endContent = contentOf('series', ['series', 'absolute']);
+  const endContent = kindContent(options, 'series', ['series', 'absolute']);
   const composeEndParts = (
     s: NormSer,
     end: EndVal,
@@ -471,13 +461,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
       key: 'line', width: lineWidth(s), marker: { shape: 'circle' },
       ...(s.scenario === 'FC' ? { dash: dashToken(theme, 'reference') } : {}),
     }));
-    if (legendOpts.order) {
-      const oi = (id: Id) => {
-        const k = legendOpts.order!.indexOf(id);
-        return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-      };
-      items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-    }
+    items = inLegendOrder(items, legendOpts.order);
     legendInput = { options: legendOpts, items };
   }
   const frameResult = solveFrame(
@@ -942,7 +926,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
 
   // ---- category labels above the rails (bold-ish) ----
   let catLabelsShown = false;
-  if (kindSetting('category') !== false) {
+  if (labelOn(options, 'category')) {
     catLabelsShown = true;
     railCats.forEach((c, k) => {
       const rx = railXs[k]!;

@@ -33,6 +33,7 @@ import { drawnValueLines } from './valueLines';
 import { bandedAxes, ZONE_BAND_GAP } from './zones';
 import { atHardMinimum, HARD_COMPACT_PLOT, plotFloorRows, sameContent } from '../../sizing';
 import { maxOf } from '../../arrays';
+import { inLegendOrder } from '../../legendOrder';
 
 /**
  * Point radius when no size channel is active: a dense cloud keeps the small
@@ -299,13 +300,7 @@ export function solveScatterFrame(
       paint: paints.group(g.id),
       ...groupKeyShape(domain, g.id),
     })), ...pointKeyItems(domain, paints)] : [];
-    if (legendOpts.order) {
-      const oi = (id: Id) => {
-        const k = legendOpts.order!.indexOf(id);
-        return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-      };
-      items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-    }
+    items = inLegendOrder(items, legendOpts.order);
     legendInput = { options: legendOpts, items: [...items, ...keyItems] };
   }
   const claims = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });

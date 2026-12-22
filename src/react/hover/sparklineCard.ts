@@ -22,7 +22,7 @@ import type { Theme } from '../../core/types/theme';
 import type { Id } from '../../core/types/cell';
 import type { ResolvedColumn, ResolvedTable } from '../../core/types/table';
 import type { InteractionRecord } from '../../core/a11y/types';
-import { CARD_SPACE, activeCoverCost, cardCoverCost, cardFont, cardSurface, cardValueLines, selectCardSlot, tableCardSlots,
+import { CARD_SPACE, activeCoverCost, cardCoverCost, cardFont, cardSurface, cardValueLines, clampInto, selectCardSlot, tableCardSlots,
   type LabelCardGeometry, type LabelCardInput } from './labelCard';
 import { maxOf, minOf } from '../../core/arrays';
 
@@ -61,14 +61,6 @@ interface TableSparklineCardInput {
 interface TableSparklineCard {
   geometry: LabelCardGeometry;
   rect: Rect;
-}
-
-function clampInto(frame: Rect, rect: Rect): Rect {
-  return {
-    ...rect,
-    x: Math.max(frame.x, Math.min(rect.x, frame.x + frame.w - rect.w)),
-    y: Math.max(frame.y, Math.min(rect.y, frame.y + frame.h - rect.h)),
-  };
 }
 
 /**

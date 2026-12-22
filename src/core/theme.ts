@@ -19,7 +19,7 @@ import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
 import { themeForDensity } from './themeDensity';
 import { pieRamp, quietestTintCap, roleSteps } from './pieRamp';
-import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_CVD_FLOOR, PALETTE_NORMAL_FLOOR, PALETTE_TRITAN_FLOOR, palettePerceptualDistance, swatchApart } from './themeRules';
+import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './themeRules';
 import { registerDeferredLoader, requireDeferred } from './deferred';
 import boardroomFamilyJson from './themeFamilies/boardroom.json';
 import bridgeFamilyJson from './themeFamilies/bridge.json';
@@ -1453,7 +1453,7 @@ function groundedHatchColors(
   let own = soloGroundedHatch(theme, fill, authored, undefined, grounding);
   for (const peer of order) {
     const solved = soloGroundedHatch(theme, peer.color, peer.authored, (stripe) =>
-      drawn.every((other) => !swatchesApart(peer.color, other.key) || swatchesApart(stripe, other.stripe)), grounding);
+      drawn.every((other) => !swatchApart(peer.color, other.key) || swatchApart(stripe, other.stripe)), grounding);
     drawn.push({ key: peer.color, stripe: solved.stripe });
     if (peer.color === fill && peer.authored === authored) own = solved;
   }
@@ -1484,13 +1484,6 @@ const GROUNDED_HATCH_DEFAULT = 60;
 const GROUNDED_STRONG_TARGET = 4.5;
 
 const GROUNDED_HATCHES = new WeakMap<Theme, Map<string, { stripe: string; ground: string }>>();
-
-/** Two colours a reader tells apart as swatches: the palette floors (12 normal, 6 protan/deutan, 4 tritan). */
-function swatchesApart(a: string, b: string): boolean {
-  return palettePerceptualDistance(a, b, 'normal') >= PALETTE_NORMAL_FLOOR &&
-    Math.min(palettePerceptualDistance(a, b, 'protan'), palettePerceptualDistance(a, b, 'deutan')) >= PALETTE_CVD_FLOOR &&
-    palettePerceptualDistance(a, b, 'tritan') >= PALETTE_TRITAN_FLOOR;
-}
 
 /**
  * One grounded hatch. `allowed` stops the stripes deepening onto a
@@ -1801,7 +1794,7 @@ export function rampSlots(
   own: readonly (Paint | undefined)[],
   palette?: string,
   repeats?: { labels: readonly string[]; warnings: LintWarning[] },
-  /** A stack's segments touch: a plain series also skips a step that is not apart from an authored colour (swatchesApart), while one is. */
+  /** A stack's segments touch: a plain series also skips a step that is not apart from an authored colour (swatchApart), while one is. */
   stacked = false,
 ): number[] {
   const ramp = theme.color.palettes?.[palette ?? ''];
@@ -1813,7 +1806,7 @@ export function rampSlots(
   const taken = new Set(own.flatMap((paint) => (paint ? [key(paintColor(theme, paint))] : [])));
   const length = (ramp && ramp.length > 0 ? ramp : theme.color.series).length;
   const authored = stacked ? own.flatMap((paint) => (paint ? [paintColor(theme, paint)] : [])) : [];
-  const near = (slot: number) => authored.some((css) => !swatchesApart(css, seriesColor(theme, slot, ramp)));
+  const near = (slot: number) => authored.some((css) => !swatchApart(css, seriesColor(theme, slot, ramp)));
   let next = 0;
   const repeated: number[] = [];
   const slots = own.map((paint, index) => {
@@ -1942,12 +1935,12 @@ function scenarioSeriesColor(
       }
       return base;
     })();
-    if (!apart || swatchesApart(washed, base)) return washed;
+    if (!apart || swatchApart(washed, base)) return washed;
     // A prior year beside its actual must not print as the actual. When the page floor
     // leaves no wash apart from it (an actual near the floor), it steps toward the ink.
     for (let amount = 0.01; amount < 1; amount = Number((amount + 0.01).toFixed(2))) {
       const step = tint(base, amount, theme.color.ink);
-      if (swatchesApart(step, base)) return step;
+      if (swatchApart(step, base)) return step;
     }
     return theme.color.ink;
   }

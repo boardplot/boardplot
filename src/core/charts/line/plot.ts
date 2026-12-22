@@ -62,6 +62,7 @@ import { footerType } from '../../footer';
 import { DEFAULT_TARGET, targetFloorsPx } from '../../target';
 import { disclosureNote, disclosuresShown } from '../../notes';
 import { omittedKey } from '../../seriesIdentity';
+import { inLegendOrder } from '../../legendOrder';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryInsetOf, insetRange, NO_CATEGORY_INSET } from '../../grid/categoryInset';
 
@@ -368,13 +369,7 @@ function lineLegend(theme: Theme, domain: LineDomain, paints: LinePaints, _text:
       return { ...item, label: `${item.label}${ci < domain.cats.length - 1 && !content.includes('category') ? ` (${category})` : ''}${printed ? ` ${printed}` : ''}` };
     }).sort((a, b) => (domain.endpoints[b.id]?.value ?? -Infinity) - (domain.endpoints[a.id]?.value ?? -Infinity));
   }
-  if (legendOpts.order && !boundedKey) {
-    const oi = (id: Id) => {
-      const k = legendOpts.order!.indexOf(id);
-      return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-    };
-    items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-  }
+  if (!boundedKey) items = inLegendOrder(items, legendOpts.order);
   // Default end names replace repeated keys. An authored legend keeps every requested entry.
   if (options.legend === undefined && !domain.bumpDerived && labelModes.series === 'end' && !boundedKey) {
     const named = new Set(reserves.endpoint.endLabels.filter(label => !label.shared).map(label => label.s.id));

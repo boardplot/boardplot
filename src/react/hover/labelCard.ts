@@ -1094,7 +1094,7 @@ function intersect(a: Rect, b: Rect): Rect | undefined {
 }
 
 /** Keep a box inside the frame; a box wider or taller than the frame starts at its edge. */
-function clampInto(frame: Rect, rect: Rect): Rect {
+export function clampInto(frame: Rect, rect: Rect): Rect {
   return {
     ...rect,
     x: Math.max(frame.x, Math.min(rect.x, frame.x + frame.w - rect.w)),

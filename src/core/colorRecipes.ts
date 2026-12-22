@@ -59,7 +59,7 @@ export function lineBandAuthoredWarnings(theme: Theme, base: Paint, seriesId: st
     suggest: 'choose a darker colour or a lighter band',
   }];
 }
-const contextPaintAtShare = (inkShare: number): Paint =>
+export const contextPaintAtShare = (inkShare: number): Paint =>
   inkShare === 0
     ? { token: 'neutralLight' }
     : mixedPaint({ token: 'neutralLight' }, { token: 'markInk' }, 1 - inkShare, 'neutralLight');

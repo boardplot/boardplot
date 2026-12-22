@@ -1,5 +1,5 @@
 import { a11yDescription } from '../../a11yDescription';
-import { valueLineLabelsOn } from '../labelOn';
+import { kindSetting, valueLineLabelsOn } from '../labelOn';
 import { inlineCategoryGroups } from '../../label/categoryGroups';
 import { refuseLabelPosition } from '../band/labelPosition';
 import { pickedValues, withValueLabelDefaults } from '../band/valueSelection';
@@ -58,7 +58,7 @@ import { bandValueLabelUniformity, compactValueLabelFont, INSIDE_MIN_W, groupedV
 import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
-import { edgeNameFont, KEY_EDGE_SERIES, kindSetting, resolveColumnDomain, toDateOnValues } from './domain';
+import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } from './domain';
 import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatExtremeValue, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';

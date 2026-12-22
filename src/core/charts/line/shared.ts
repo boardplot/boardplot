@@ -5,8 +5,7 @@
 
 import { cubicPoint, drawnStroke, fmtPathNumber as fmtN, monotonePath, type CurveSegment } from '../../curve';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
-import type { Point, Rect } from '../../geometry';
-import { polylineYAt } from '../../label/areaGround';
+import { polylineYAt, type Point, type Rect } from '../../geometry';
 import { linePath } from '../../svgPath';
 import { HATCH_STRENGTH_DEFAULT, hatchGapFactor, mixedPaint, strokeToken } from '../../theme';
 import type { Id } from '../../types/cell';
