@@ -1,5 +1,5 @@
 import type { Theme } from '../../types/theme';
-import { strokeToken } from '../../theme';
+import { seriesTextPaint, strokeToken } from '../../theme';
 import type { Rect } from '../../geometry';
 import { PRIORITY, type LabelRequest } from '../../label/solver';
 import { type FontSpec, type TextMeasurer } from '../../text';
@@ -130,7 +130,7 @@ export function planComboAxisTitles<T extends AxisSeries>(input: AxisTitleInput<
       }],
     });
     // A swatch keeps the colour and sets the words in the muted ink.
-    result.paints.set(id, swatch || (input.swatchOf && !unique) ? { token: 'inkMuted' } : unique ? input.paintOf(unique) : { token: 'ink' });
+    result.paints.set(id, swatch || (input.swatchOf && !unique) ? { token: 'inkMuted' } : unique ? seriesTextPaint(input.paintOf(unique)) : { token: 'ink' });
   }
   return result;
 }
