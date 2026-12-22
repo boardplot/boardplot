@@ -7,20 +7,24 @@
  * the shared legend policy, so the other React entries do not carry it.
  */
 
-import type { FrameInput, LegendItemInput } from '../frame';
+import { frameTextOptions, normalizeLegendOption, solveFrame, type FrameInput, type FrameResult, type LegendItemInput } from '../frame';
 import { keysNeedNames, legendIsCovered, normalizedName } from '../legendPolicy';
-import { NormalizeError, resolveSize } from '../normalize/shared';
+import { createOccupiedIndex, type OccupiedIndex } from '../label/occupied';
+import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
 import { EARLIER_PARTIAL_LEGEND_ID } from '../partialPeriod';
 import { getChart } from '../registry';
+import { isMetricStackData } from '../charts/grid/metricStack';
 import { collectSeriesIdentities, identityAppearance, needsSeriesKey } from '../seriesIdentity';
-import { prepareFitLayout, type FitLayout } from '../sizing';
+import { CARD_CLASS_WIDTH, prepareFitLayout, type FitLayout } from '../sizing';
 import { authoredStrings } from '../strings';
 import { mergeLocale } from '../normalize/optionShapes';
-import { panelTypeClass, resolveTheme, typeWidthClass } from '../theme';
-import type { TextMeasurer } from '../text';
+import { canvasMargin, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass } from '../theme';
+import { defaultMeasurer, type TextMeasurer } from '../text';
+import { gridShare } from './varianceTiers';
 import type { ChartCore, ChartOptions } from '../registry';
 import type { GridOptions, LegendOptions, LocaleSpec } from '../types/options';
 import type { Geometry, LayoutResult, LintWarning } from '../types/scene';
+import type { Theme } from '../types/theme';
 
 /** Internal grid option: the series ids the grid's key row lists. Authored JSON cannot set it. */
 const GRID_KEY_ONLY = Symbol('gridKeyOnly');
@@ -122,6 +126,32 @@ export function gridLegendInput(collected: ReturnType<typeof collectGridLegendIt
   return { options: legendOptions, items: keyed };
 }
 
+/** The grid's own frame around its panels: titles, notes and the key row. */
+export function solveGridFrame(options: LegendGridOptions, legend: FrameInput['legend'], theme: Theme, measure: TextMeasurer, occupied: OccupiedIndex): FrameResult {
+  const size = resolveSize(options.size);
+  return solveFrame({
+    size,
+    margin: { ...canvasMargin(theme, size.width), ...options.margin },
+    ...frameTextOptions(options),
+    legend,
+    theme,
+    measure,
+  }, occupied);
+}
+
+type KeyRow = Pick<Geometry, 'legend' | 'scene'>;
+
+/** The key row a grid with a set legend would draw, from its frame alone: no panel is laid out. */
+function gridKeyRow(panels: LegendPanel[], options: LegendGridOptions): KeyRow {
+  options = { ...resolveCanvasOptions(options), sharedAxis: gridShare(panels, options.sharedAxis) };
+  const { width: w, height: h } = resolveSize(options.size);
+  const measure = options.measure ?? defaultMeasurer;
+  const theme = themeForWidth(resolveTheme(options.theme), panelTypeClass(options) ?? typeWidthClass(w));
+  const legend = gridLegendInput(collectGridLegendItems(panels, options, measure), normalizeLegendOption(options.legend as LegendOptions), options, []);
+  const frame = solveGridFrame(options, legend, theme, measure, createOccupiedIndex({ x: 0, y: 0, w, h }));
+  return { legend: frame.legend, scene: frame.nodes };
+}
+
 /** A grid legend panel already names the keys the grid legend would. */
 function hasLegendPanel(data: unknown): boolean {
   const panels = (data as { panels?: { type?: unknown }[] } | undefined)?.panels;
@@ -134,8 +164,22 @@ function panelNeedsKey(data: unknown): boolean {
   return Array.isArray(panels) && panels.some((panel) => typeof panel.type === 'string' && needsSeriesKey(getChart(panel.type)?.type ?? panel.type, panel.data, panel.options));
 }
 
+/** The key items that no drawn label, panel title or panel key row names. */
+function uncoveredKeys(baseline: Geometry<object, object>, candidate: KeyRow, data: unknown, options: ChartOptions): NonNullable<Geometry['legend']>['items'] {
+  if (!keysNeedNames(baseline, candidate) || legendIsCovered(baseline, candidate, data, options)) return [];
+  return candidate.legend!.items.filter((item) => {
+    if (legendIsCovered(baseline, { ...candidate, legend: { ...candidate.legend!, items: [item] } }, data, options)) return false;
+    // A line panel whose end names moved into its own key row names its series there.
+    // Its label adds the latest value ("Web 32%"), so the name is matched as whole words.
+    const name = keyName(candidate, item.labelId);
+    const fullName = new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
+    return !name || !baseline.scene.some((node) => node.t === 'text' && node.part === 'legendLabel' && node.id.includes('/') &&
+      node.owner.seriesId === item.id && fullName.test(normalizedName(node.lines.join(' '))));
+  });
+}
+
 /** The key row text of one candidate key item, as the reader reads it. */
-function keyName(candidate: Geometry<object, object>, labelId: string): string {
+function keyName(candidate: Pick<Geometry, 'scene'>, labelId: string): string {
   const label = candidate.scene.find((node) => node.id === labelId);
   return label?.t === 'text' ? normalizedName(label.lines.join(' ')) : '';
 }
@@ -157,6 +201,11 @@ export function gridRequiredKey<D, O extends ChartOptions, M extends object, DV 
   // the layout it has, without the key.
   let tried: LayoutResult<M, DV>;
   try {
+    // Most grids name every series in their panels. Their key row shows that before a second layout of all panels.
+    // A narrower card takes its height from the wider cards that this second layout measures, so it keeps it.
+    const { panels } = (this.prepare?.(data, options) ?? data) as { panels?: LegendPanel[] };
+    if (baseline.size.width >= CARD_CLASS_WIDTH && panels && !isMetricStackData(data)
+      && uncoveredKeys(baseline, gridKeyRow(panels, { ...candidateOptions, size: baseline.size } as LegendGridOptions), data, options).length === 0) return baseline;
     tried = fitKeyed(candidateOptions);
   } catch (error) {
     if (!(error instanceof NormalizeError)) throw error;
@@ -164,17 +213,8 @@ export function gridRequiredKey<D, O extends ChartOptions, M extends object, DV 
   }
   if (tried.refused) return baseline;
   const candidate = tried;
-  if (!keysNeedNames(baseline, candidate) || legendIsCovered(baseline, candidate, data, options)) return baseline;
   const items = candidate.legend?.items ?? [];
-  const uncovered = items.filter((item) => {
-    if (legendIsCovered(baseline, { ...candidate, legend: { ...candidate.legend!, items: [item] } }, data, options)) return false;
-    // A line panel whose end names moved into its own key row names its series there.
-    // Its label adds the latest value ("Web 32%"), so the name is matched as whole words.
-    const name = keyName(candidate, item.labelId);
-    const fullName = new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'u');
-    return !name || !baseline.scene.some((node) => node.t === 'text' && node.part === 'legendLabel' && node.id.includes('/') &&
-      node.owner.seriesId === item.id && fullName.test(normalizedName(node.lines.join(' '))));
-  });
+  const uncovered = uncoveredKeys(baseline, candidate, data, options);
   if (uncovered.length === 0) return baseline;
   let keyed: Geometry<M, DV> = candidate;
   if (uncovered.length < items.length) {

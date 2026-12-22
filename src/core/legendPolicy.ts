@@ -149,7 +149,7 @@ export function legendIsCovered(baseline: Geometry<object, object>, candidate: P
  * One data series is carried by the title; two or more colours, a reference
  * marker or a scenario key need their names.
  */
-export function keysNeedNames(baseline: Geometry<object, object>, candidate: Geometry<object, object>): boolean {
+export function keysNeedNames(baseline: Geometry<object, object>, candidate: Pick<Geometry, 'legend'>): boolean {
   const items = candidate.legend?.items ?? [];
   return items.length > 1 || (items.length === 1 && !baseline.scene.some((node) => node.owner.seriesId === items[0]!.id));
 }

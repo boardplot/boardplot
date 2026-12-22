@@ -1,5 +1,6 @@
 import type { Rect } from '../geometry';
 import { maxOf } from '../arrays';
+import type { GridOptions } from '../types/options';
 
 export const VARIANCE_TIER = Symbol('varianceTier');
 /** Bottom margin and value rows a taller variance panel must keep when its plot exceeds the clamp. */
@@ -17,6 +18,11 @@ export function varianceTierWeights(panels: readonly TierPanel[]): number[] | un
   // Two or more tiers keep a quarter each: at 3:1:1 the column lost the room its values print in.
   return panels.map((panel) => panel.type !== 'column' ? 1
     : (panel.options as { variant?: string } | undefined)?.variant === 'stacked' && panels.length === 2 ? 3 : 4);
+}
+
+/** Only variance tiers imply a shared category stack. Facets keep array order. */
+export function gridShare(panels: { type?: string; options?: object }[], share?: GridOptions['sharedAxis']): 'category' | 'none' {
+  return share ?? (varianceTierWeights(panels) ? 'category' : 'none');
 }
 
 /** The tier is the only one over its column (the grid has two panels): grid.tiers. */
