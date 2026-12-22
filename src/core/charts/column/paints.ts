@@ -8,7 +8,7 @@ import type { StringsSpec } from '../../types/options';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
 import { ranksCategories } from '../../normalize/shared';
-import { colorRolePaints, drawsStackRamp, effectiveFill, markRolePaint, markRoleToken, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, stackApartPaint, stackRampPaint, recedingSeriesId, seriesPaint as themeSeriesPaint } from '../../theme';
+import { colorRolePaints, drawsStackRamp, effectiveFill, highlightRoles, markRolePaint, markRoleToken, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, stackApartPaint, stackRampPaint, stepsAccent, recedingSeriesId, seriesPaint as themeSeriesPaint } from '../../theme';
 import { signColorOverrides, signPaint } from '../band/sign';
 import { partialPattern } from '../../partialPeriod';
 import type { Category } from '../../types/data';
@@ -77,9 +77,9 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
   const scenarioPartner = stackLike
     ? scenarioPartners(dataSeries, (x) => x.scenario, ownPaint, true)
     : scenarioPartners(authored, roleOf, ownPaint, false);
-  const roles = colorRolePaints(authored);
+  const roles = colorRolePaints(highlightRoles(authored, highlights));
   const ownPaints = authored.map((s): Paint | undefined =>
-    s.fill ? { css: s.fill } : s.colorRole ? roles.get(s.id)! : highlights.has(s.id) ? { token: 'focus' } : undefined);
+    s.fill ? { css: s.fill } : roles.get(s.id));
   // A paired scenario series of grouped columns takes no ramp step of its own. One with its own
   // paint keeps it, so it stays in the deal and the plain series step past its colour.
   const dealt = stackLike ? authored : authored.filter((s) => ownPaint(s) || !scenarioPartner.has(s.id));
@@ -96,8 +96,8 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
   // A stack on another ramp draws no step of the series ramp, so none repeats.
   const offSeries = options.seriesRamp || rampIds.length > 0 || (stackPlain.length > 1 && drawsStackRamp(theme));
   const authoredSlots = rampSlots(theme, dealt.map((s) => ownPaints[authored.indexOf(s)]), palette, offSeries ? undefined : { labels: dealt.map((s) => s.label), warnings });
-  // A plain series of a stack beside authored colours keeps apart from them in the active theme.
-  const stackOwn = stackLike && ownPaints.some(Boolean) ? ownPaints : undefined;
+  // A plain series of a stack beside authored colours, or beside two accent steps, keeps apart from them in the active theme.
+  const stackOwn = (stackLike && ownPaints.some(Boolean)) || stepsAccent(authored, highlights) ? ownPaints : undefined;
   // A Rest series (colorRole 'others') beside the ordered ramp is the quietest part (othersShade).
   const quietRest = !!options.seriesRamp && (options.othersShade ?? DEFAULT_OTHERS_SHADE) === 'quietest' &&
     authored.some((s) => s.colorRole === 'others' && !s.fill);
@@ -110,7 +110,7 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
     if (s.fill) return { css: s.fill };
     if (s.colorRole) return roles.get(s.id) ?? markRolePaint(s.colorRole, true);
     // A highlighted series is drawn in focus (cellPaint), so its legend key is too.
-    if (highlights.has(s.id)) return markRolePaint('focus', true);
+    if (highlights.has(s.id)) return roles.get(s.id) ?? markRolePaint('focus', true);
     // Series whose order is the encoding take the ordered ramp, in authored order.
     if (options.seriesRamp) return orderedRampPaint(authored.length - 1 - authored.indexOf(s), authored.length, quietRest);
     if (s.id === receding) return mutedMarkPaint();
@@ -121,7 +121,7 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
     const slot = slotOf.get(s.id) ?? dataSeries.indexOf(s);
     if (dataSeries.length === 1) return themeSeriesPaint(slot, palette, scenario, true);
     if (stackPlain.length > 1 && stackPlain.includes(s)) return stackRampPaint(stackPlain.indexOf(s), stackPlain.length, slot);
-    if (stackOwn && authored.includes(s)) return stackApartPaint(stackOwn, authored.indexOf(s), slot, palette);
+    if (stackOwn && authored.includes(s) && (stackLike || !scenario)) return stackApartPaint(stackOwn, authored.indexOf(s), slot, palette);
     if (stackLike) return themeSeriesPaint(slot, palette);
     return scenarioSlotPaint(slot, palette, scenario);
   };
@@ -149,7 +149,7 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
     // With several series a highlighted category keeps each
     // series' fill, so every column matches its key; the columns take a
     // focus outline instead (marks.ts).
-    if (highlights.has(s.id) || (highlights.has(cat.id) && dataSeries.length === 1)) return s.fill ? { css: s.fill } : s.colorRole ? roles.get(s.id) ?? markRolePaint(s.colorRole, true) : markRolePaint('focus', true);
+    if (highlights.has(s.id) || (highlights.has(cat.id) && dataSeries.length === 1)) return s.fill ? { css: s.fill } : roles.get(s.id) ?? markRolePaint(s.colorRole ?? 'focus', true);
     // Sign colour outranks every identity/scenario fill but loses to the three
     // authored overrides above (see signColorOverrides).
     if (signColor) return signPaint(s, val.v, options.colorblindSafe);

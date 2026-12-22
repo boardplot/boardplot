@@ -14,7 +14,7 @@ import { formatWithSpec, isExactExample, seriesRasterFormatter } from '../../for
 import { NormalizeError } from '../../normalize/shared';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
-import { colorRolePaints, dashToken, strokeToken, markRoleToken, mixedPaint, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, recedingSeriesId, secondaryFont, seriesPaint as themeSeriesPaint } from '../../theme';
+import { colorRolePaints, dashToken, highlightRoles, markRoleToken, mixedPaint, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, recedingSeriesId, secondaryFont, seriesPaint as themeSeriesPaint, stackApartPaint, stepsAccent, strokeToken } from '../../theme';
 import { bumpStoryPaints } from '../../paints/story';
 import { contextPaintAtShare } from '../../paints/line';
 import type { Id, Scenario } from '../../types/cell';
@@ -452,7 +452,9 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
   if (quietRest) pushAll(warnings, othersShadeUnavailableWarnings(theme, { token: 'markInk' }));
   const ordered = (s: NormSer): boolean =>
     emphasis === 'ordered' && !s.colorRole && !(grey && highlights.has(s.id));
-  const focusPaint = (s: NormSer): Paint => s.fill ? { css: s.fill } : { token: 'focus' };
+  // Two or more highlighted bands of a stack take the steps of the accent, as series that share a colour role do.
+  const focusSteps = isArea && isStacked ? colorRolePaints(highlightRoles(dataSeries, highlights)) : undefined;
+  const focusPaint = (s: NormSer): Paint => s.fill ? { css: s.fill } : (!s.colorRole && focusSteps?.get(s.id)) || { token: 'focus' };
   const series = (s: NormSer, dataIdx: number): Paint => {
     let paint: Paint;
     const scenarioInk = scenarioStyleOf(s)?.ink;
@@ -476,13 +478,14 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
     if (themedArea(s)) return forecast ? { token: 'focus' } : { token: 'focus', tint: areaTint };
     if (s.fill) return { css: s.fill };
     if (ordered(s)) return orderedRampPaint(dataIdx, dataSeries.length, quietRest);
-    if (grey && highlights.has(s.id)) return { token: 'focus' };
+    if (grey && highlights.has(s.id)) return focusPaint(s);
     if (s.colorRole) return roleFills.get(s.id)!;
     const scenarioInk = scenarioStyleOf(s)?.ink;
     if (scenarioInk) return { token: scenarioInk };
     if (s.id === stackGrey) return mutedMarkPaint();
     if (stackGreys.includes(s.id)) return neutralRampPaint(stackGreys.indexOf(s.id), stackGreys.length);
     if (dataSeries.length === 1) return themeSeriesPaint(dataIdx, palette, s.scenario);
+    if (focusSteps && stepsAccent(dataSeries, highlights)) return stackApartPaint(dataSeries.map((x) => x.fill ? { css: x.fill } : focusSteps.get(x.id)), dataIdx, slots[dataIdx] ?? dataIdx, palette);
     return themeSeriesPaint(slots[dataIdx] ?? dataIdx, palette);
   };
   const areaFill = (s: NormSer, dataIdx: number, forecast = false): Paint => faded(areaFillOwn(s, dataIdx, forecast), s);

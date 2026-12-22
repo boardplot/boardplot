@@ -2606,6 +2606,14 @@ export function colorRolePaints(series: readonly { id: string; colorRole?: strin
   return paints;
 }
 
+/** The series with each highlighted one, where it has no colour of its own, in the role 'highlight': two or more then take its steps (colorRolePaints). */
+export const highlightRoles = <S extends { id: string; colorRole?: string; fill?: string }>(series: readonly S[], highlights: ReadonlySet<string>): S[] =>
+  series.map((s) => s.fill || s.colorRole || !highlights.has(s.id) ? s : { ...s, colorRole: 'highlight' });
+
+/** Whether two or more series take steps of the accent: a plain series beside them then keeps apart from each step (stackApartPaint). */
+export const stepsAccent = (series: readonly { id: string; colorRole?: string; fill?: string }[], highlights: ReadonlySet<string>): boolean =>
+  series.filter((s) => !s.fill && !s.colorRole && highlights.has(s.id)).length > 1;
+
 /** A mark's colour role as its paint token: the neutral paints a mark through `neutralMark`. */
 export function markRoleToken(role: string): PaintToken {
   return (role === 'neutral' ? 'neutralMark' : role === 'others' ? 'othersMark' : role) as PaintToken;

@@ -40,6 +40,9 @@ import {
   effectiveFill,
   labelsOffKeepsNames,
   colorRolePaints,
+  highlightRoles,
+  stackApartPaint,
+  stepsAccent,
   markRoleToken,
   mutedMarkPaint,
   paintColor,
@@ -227,6 +230,8 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
   // steps of one ladder: the fill colour for columns alone, the stroke colour once a line shares it.
   const lineIds = new Set(domain.lines.map((s) => s.id));
   const roles = colorRolePaints([...columns, ...domain.lines], (id) => !lineIds.has(id));
+  // Two or more highlighted column series take steps of the accent, and a plain one keeps apart from them.
+  const accents = stepsAccent(columns, highlights) ? colorRolePaints(highlightRoles(columns, highlights)) : undefined;
   const column = (s: NormSer, colIdx: number): Paint => {
     if (s.fill) return { css: s.fill };
     if (s.colorRole) return roles.get(s.id)!;
@@ -234,6 +239,7 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
     const themed = tinted(s, s.scenario);
     if (themed) return themed;
     if (columns.length === 1) return themeSeriesPaint(colIdx, palette, s.scenario);
+    if (accents) return stackApartPaint(columns.map((x) => x.fill ? { css: x.fill } : accents.get(x.id) ?? roles.get(x.id)), colIdx, colIdx, palette);
     return themeSeriesPaint(colIdx, palette);
   };
   // A derived highlight (pareto's vital few, HIGHLIGHT_KEY) is no authored
@@ -241,7 +247,7 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
   const derived = (domain.options as { [HIGHLIGHT_KEY]?: HighlightKey })[HIGHLIGHT_KEY] !== undefined;
   const cell: ComboPaints['cell'] = (s, val, cat, colIdx) => {
     if (val.fill) return { css: val.fill };
-    if (highlights.has(cat.id) || highlights.has(s.id)) return derived ? themeSeriesPaint(0, palette) : { token: 'focus' };
+    if (highlights.has(cat.id) || highlights.has(s.id)) return derived ? themeSeriesPaint(0, palette) : (highlights.has(s.id) && accents?.get(s.id)) || { token: 'focus' };
     if (derived && !val.scenario && !s.fill && !s.colorRole) return { token: 'rest' };
     if (val.scenario) {
       const themed = tinted(s, val.scenario);
