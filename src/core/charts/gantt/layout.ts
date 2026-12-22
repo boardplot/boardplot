@@ -402,6 +402,8 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     return layoutGanttPass(data, { ...options, [BADGE_LEVELS]: badgeLevelCount } as GanttOptions, prepared, keyed, autoHeight, flags);
   }
   // Plan the flag levels on the drawn timeline, then lay the chart out with those row heights.
+  // A flag row on a fixed height grows only into free height: rows that fill it draw the same at every flag height.
+  const canGrow = heightOpen || band.naturalRowsH <= band.bodyH;
   if (planning) {
     // Preserve the drawing's callback order when the caller measures text.
     const rows = env.measure === defaultMeasurer
@@ -410,7 +412,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     const pitch = new Map(rows
       .map(place => [place.row.id, flagRowPitch(planRowFlags(env, domain, body, place))] as const).filter(([, pitch]) => pitch > band.lanePitch));
     flags = { rows: flags.rows, pitch, lane: flags.lane };
-    if (pitch.size) return layoutGanttPass(data, options, prepared, keyed, autoHeight, flags);
+    if (pitch.size && canGrow) return layoutGanttPass(data, options, prepared, keyed, autoHeight, flags);
     // With no row to grow this pass is the draw.
     if (grow !== undefined) return grown();
   }
@@ -450,7 +452,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   if (nextKey.size > keyed.size) return layoutGanttPass(data, options, prepared, nextKey, autoHeight, flags);
   // A flag the solver could not seat gives its height back. A squeezed probe
   // canvas seats fewer flags than the natural height, so it trims nothing.
-  if (flags.pitch && !flags.trimmed && (!heightOpen || domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5))) {
+  if (canGrow && flags.pitch && !flags.trimmed && (!heightOpen || domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5))) {
     const used = new Map<string, number>();
     for (const place of geometry.rows) {
       if (!flags.pitch.has(place.row.id)) continue;
