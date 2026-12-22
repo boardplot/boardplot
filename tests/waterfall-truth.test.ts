@@ -959,3 +959,13 @@ it('takes the word before a net step value from the string table', () => {
   expect(stepValue({ locale: 'de' })).toBe('netto −8');
   expect(stepValue({ strings: { net: 'Saldo' } })).toBe('Saldo −8');
 });
+
+// The parts −15 and +40 of a step were left off the picture and no warning named them.
+it('names the segment values that are too short to print', () => {
+  const { segments, options } = { segments: [{ id: 'eu', label: 'Europe', value: -15 }, { id: 'us', label: 'US', value: 40 }], options: { size: { width: 720, height: 404 } } };
+  const draw = (items: object[]) => layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items }, options } as never)).warnings
+    .filter((warning) => warning.code === 'sliver-labels-hidden').map((warning) => warning.message);
+  const messages = draw([{ id: 'open', type: 'total', value: 900 }, { id: 'step', label: 'Price', segments }, { id: 'close', type: 'total' }]);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toContain('Europe in Price');
+});

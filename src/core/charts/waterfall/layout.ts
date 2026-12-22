@@ -93,7 +93,7 @@ import type {
   ShownTexts,
 } from '../../types/scene';
 import { stackSegmentCandidates } from '../../label/slots';
-import { breakParts, digitSeat, digitSeatEdge, segmentTooShort } from '../band/labels';
+import { breakParts, digitSeat, digitSeatEdge, segmentTooShort, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { fitText, lineBox } from '../../label/fitText';
 import { fitColumn, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
@@ -702,6 +702,7 @@ function layoutHorizontalWaterfall(
     : { family: theme.type.family, ...theme.type.label,
       // A highlighted step's value is bold at the label size, as the totals are (the vertical bridge's strongFont).
       ...(label.kind === 'total' || (label.id.startsWith('sum:') && highlights.has(label.owner.categoryId ?? '')) ? { weight: emphasisWeight(theme) } : { size: Math.min(theme.type.label.size, secondaryType(theme).size) }) };
+  const slivers = new Set<string>();
   const labelRequests: LabelRequest[] = source.labels.map((label) => {
     const name = label.kind === 'category' ? names.get(label.id)! : undefined;
     const textSize = measure(label.text, fontForLabel(label));
@@ -759,6 +760,8 @@ function layoutHorizontalWaterfall(
       : { needsBacking: true };
     const cut = segment && scene.find((node) => node.t === 'line' && node.part === 'barBreak' && node.owner.categoryId === categoryId && node.y1 < rowCenter && rowCenter < node.y2);
     const parts = cut?.t === 'line' ? breakParts('horizontal', segment!.rect, { width: transformed.w, height: transformed.h }, (cut.x1 + cut.x2) / 2, [segment!.rect], false) ?? [] : [];
+    if (segment && stackedRow && siblings.length > 0 && label.hidden !== 'redundant'
+      && segmentTooShort(options.labelDensity ?? 'smart', box!.w, transformed.w, options.labelPlacements?.[label.id], 8)) slivers.add(label.id);
     const mixedTotal = segment !== undefined && !stackedRow && /total$/.test(data.items.find((item) => item.id === categoryId)?.type ?? '');
     const upper = mixedTotal && siblings.every((other) => other.rect.y >= box!.y - 0.5);
     const columnDigits = mixedTotal && transformed.h > box!.h ? digitSeat(box!, label.text, textSize, measure.capHeight?.(fontForLabel(label)), fontForLabel(label).size, 2) : undefined;
@@ -792,7 +795,7 @@ function layoutHorizontalWaterfall(
       priority: label.priority,
       ...(authoredPin ? { pinnedSlot: mapSlot(authoredPin) } : {}),
       candidates,
-      ...(label.hidden === 'redundant' && label.kind !== 'category' ? { redundant: true } : {}),
+      ...((label.hidden === 'redundant' || slivers.has(label.id)) && label.kind !== 'category' ? { redundant: true } : {}),
       ...(label.swatch ? { swatch: label.swatch } : {}),
       ...(label.claimIds ? { claimIds: label.claimIds } : {}),
     };
@@ -845,6 +848,10 @@ function layoutHorizontalWaterfall(
     ...(bandsCapped ? [{ code: 'generated-column-width-capped', severity: 'warn' as const, field: ['options', 'columnOverrides'],
       message: `the authored bands leave the bars under ${HORIZONTAL_BAR_FLOOR} px of the ${Math.round(plot.w)} px plot, so they were reduced`, suggest: 'Use smaller widths, or give the chart more width.' }] : []),
   ];
+  const segmentNames = new Map(data.items.flatMap((item) => (item.segments ?? []).map((seg) => [seg.id, seg.label ?? seg.id] as const)));
+  const sliverWarning: LintWarning[] = [];
+  warnSliverLabels(sliverWarning, labels.filter((label) => slivers.has(label.id)).map((label) => `${segmentNames.get(label.owner.segmentId!)} in ${data.items.find((item) => item.id === label.owner.categoryId)?.label}`),
+    'widen the chart, or shorten the values with a coarser format');
   const annotationWarning: LintWarning[] =
     authoredAnnotations.length === 0
       ? []
@@ -909,6 +916,7 @@ function layoutHorizontalWaterfall(
     warnings: [
       ...source.warnings.filter((warning) => warning.code !== 'label-hidden'),
       ...solved.warnings,
+      ...sliverWarning,
       ...annotationWarning,
       ...bandWarnings,
     ],
@@ -1862,6 +1870,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   // The texts of values without a label request of their own owner (WaterfallMarks.shown).
   const undrawnShown: ShownMark[] = [];
   const wouldBeTexts = new Map<Id, string>();
+  const sliverNames: string[] = [];
 
   // baseline (thin solid, always)
   const baselineId = 'axis:baseline';
@@ -2069,11 +2078,13 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         }] : [];
         // The sliver gate drops a value only when no inside seat above holds it: a segment
         // shorter than the line box plus the stack room still holds its digits.
-        const sliver = !(fits || glyphFits || inkFits || breakDropped || (mixed && isTotal))
+        // A segment of a turned bridge has its length only after the turn, which gates it.
+        const sliver = (categoryRow || mixed) && !(fits || glyphFits || inkFits || breakDropped || (mixed && isTotal))
           && segmentTooShort(options.labelDensity ?? 'smart', sh, tsize.height, options.labelPlacements?.[`segment:${it.id}:${seg.id}`], STACK_ROOM);
         // An unbroken bridge keeps its small segment values on the chart. A leader
         // ties an outside value to the segment even when a total stands beside it.
         const wholeAxisSliver = categoryRow && !activeBreak && !mixed && !fits;
+        if (sliver && seg.valueLabel !== false && drawSegments.length > 1) sliverNames.push(`${segmentCatalog.get(seg.id)?.label ?? seg.id} in ${it.label}`);
         // Values off: no request at all, so no hidden label owes a place in the note.
         if (!valuesOff) labelRequests.push({
           id: `segment:${it.id}:${seg.id}`,
@@ -2578,6 +2589,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   // Band selection reads label visibility, seats and warnings. Only the chosen
   // pass needs its scene, accessibility text and occupied rectangles.
   const finish = (): Geometry<WaterfallMarks, WaterfallDerived> => {
+    // Reported here, so that no pass is chosen for its count of warnings.
+    if (!valuesOff) warnSliverLabels(warnings, sliverNames, categoryRow && !activeBreak ? undefined : 'widen or heighten the chart, or shorten the values with a coarser format');
     // On a mixed-sign segment stack the up and down segments share a top edge
     // and the later one paints over the earlier: the `−33` label's ink was
     // decided against sky (8.45:1) and lands on navy (2.40:1 standard, below AA
