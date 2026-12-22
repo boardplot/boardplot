@@ -24,14 +24,14 @@ import { AUTOMATIC_FORMAT, asEngineNumbers, type AutomaticFormatSource, defaultS
 import { tickFormatter } from '../../axis';
 import { cleanFloat, round2, type Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
-import { createOccupiedIndex } from '../../label/occupied';
+import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { categoryLineAlign, planCategoryRow, rotatedClaimRect } from '../../label/categoryRow';
 import { MONTH_START } from '../../label/tickRow';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
 import { requestClaims, withUnprintedClaims, type ClaimedRequest } from '../../claims/ids';
 import type { TickBandDerived } from '../../label/tickRow';
 import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighlight, resolveSize, resolveSubtitle } from '../../normalize/shared';
-import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, textCarriesUnit, plotHeightAfter, authoredFootnoteCount, type KeyRequiredType, type LegendItemInput } from '../../frame';
+import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, textCarriesUnit, plotHeightAfter, authoredFootnoteCount, type FrameResult, type KeyRequiredType, type LegendItemInput } from '../../frame';
 import { defaultMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import { sequentialShare } from '../../colorRecipes';
 import { niceBelow, niceStep } from '../../scale';
@@ -202,6 +202,8 @@ export function layoutHeatmap(
   triedLeadCallout = false,
   forceRows: readonly Id[] = [],
   compactKey = false,
+  /** The solved frame and its claims, handed over by a pass that drew nothing in it. */
+  framed?: { frameResult: FrameResult; occupied: OccupiedIndex },
 ): Geometry<HeatmapMarks, HeatmapDerived> {
   const warnings: LintWarning[] = [];
   const theme = resolveSemanticPaletteTheme(
@@ -554,7 +556,7 @@ export function layoutHeatmap(
   const keyBottom = normalizeLegendOption(options.legend)?.position === 'bottom';
 
   // ---- frame (title/subtitle/source measured FIRST; plot shrinks) ----
-  const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+  const occupied = framed?.occupied ?? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   if (harveyWide && options.margin?.bottom === undefined) margin.bottom += HARVEY_BOTTOM_GAP;
   // Harvey quarters are a convention the reader brings and the subtitle names
@@ -605,7 +607,7 @@ export function layoutHeatmap(
       items: scaleKey,
     };
   }
-  const frameResult = solveFrame(
+  const frameResult = framed?.frameResult ?? solveFrame(
     {
       size,
       margin,
@@ -1056,6 +1058,45 @@ export function layoutHeatmap(
     if (grow !== undefined) return layoutHeatmap(data, { ...options, size: { width: size.width, height: grow } }, bracketGutter, triedLeadCallout, forceRows, compactKey);
   }
 
+  // One value font for the matrix. It steps down a pixel at a time, to
+  // the target's label floor, until every row fits.
+  const valueFloor = readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options));
+  const knownMeasure = measure === defaultMeasurer || hasCompleteTableWidths(measure);
+  const rowValues = (font: FontSpec) => {
+    // A failed trial font is discarded. The floor and the winning font keep the full grid for drawing.
+    const stopAtMiss = knownMeasure && font.size > valueFloor;
+    const fitted = [];
+    for (const r of rows) {
+      // A Harvey ball replaces the number; its missing cell keeps the dash of the value matrix.
+      const values = labelOn('point') && !bubble
+        ? measureRowLabels(r.cells, (v, pct, meta) => glyph === 'harvey' ? null : textFor(v, pct, meta, r), font, measure, colWidth, cellH, 4, stopAtMiss) : [];
+      fitted.push(values);
+      if (stopAtMiss && values.at(-1)?.fits === false) break;
+    }
+    return fitted;
+  };
+  let valueFont = labelFont;
+  let fitted = rowValues(valueFont);
+  while (valueFont.size > valueFloor && !fitted.every((values) => values.every((value) => value === null || value.fits))) {
+    valueFont = { ...valueFont, size: Math.max(valueFloor, valueFont.size - 1) };
+    fitted = rowValues(valueFont);
+  }
+  // All or none: one cell without room takes the numbers off every cell (a blank constant column apart).
+  const printValues = fitted.every((values) => values.every((value, ci) => value === null || value.fits || constantCol[ci]));
+  const minimumRowsH = rows.length * Math.max(minRowH, maxOf(plainLines.map((label) => label.h))) + (rows.length - 1) * CELL_GAP;
+  // An open height grows to hold the notes instead.
+  const pinned = fixedHeightCanvas(options);
+  if (notes.length > 0 && pinned && (gridH < minimumRowsH || (!shortNotes && holdsValues && !printValues))) {
+    const shorter = shorterNotes();
+    if (shorter) return shorter;
+  }
+  // Where the cells have no room for their values, the value matrix prints the story value,
+  // its highlighted row's extreme, as a callout under the grid.
+  if (valueStyle && !triedLeadCallout) {
+    const lead = leadCallout();
+    if (lead) return layoutHeatmap(data, { ...options, annotations: [...(options.annotations ?? []), lead] }, bracketGutter, true, forceRows, compactKey, { frameResult, occupied });
+  }
+
   // ---- assemble scene ----
   // Cells and keys keep the same signed fill roles at every width.
   const nodes: SceneNode[] = [...frameResult.nodes];
@@ -1148,25 +1189,6 @@ export function layoutHeatmap(
   // gives every column room for its numbers, so a host that draws the matrix
   // at its natural width (fit 'content') shows them instead of bare colour.
   let valueCellW = 0;
-  /** The cells whose value has no room to print, in drawing order. */
-  const hiddenCells: { r: NormRow; c: NormCol; v: number }[] = [];
-  // One value font for the matrix. It steps down a pixel at a time, to
-  // the target's label floor, until every row fits.
-  const valueFloor = readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options));
-  const knownMeasure = measure === defaultMeasurer || hasCompleteTableWidths(measure);
-  const rowValues = (font: FontSpec) => {
-    // A failed trial font is discarded. The floor and the winning font keep the full grid for drawing.
-    const stopAtMiss = knownMeasure && font.size > valueFloor;
-    const fitted = [];
-    for (const r of rows) {
-      // A Harvey ball replaces the number; its missing cell keeps the dash of the value matrix.
-      const values = labelOn('point') && !bubble
-        ? measureRowLabels(r.cells, (v, pct, meta) => glyph === 'harvey' ? null : textFor(v, pct, meta, r), font, measure, colWidth, cellH, 4, stopAtMiss) : [];
-      fitted.push(values);
-      if (stopAtMiss && values.at(-1)?.fits === false) break;
-    }
-    return fitted;
-  };
   const bubbleValuesFit = () => !bubbleStyle || !cellLabelsOn || rows.every((r) => r.cells.every((cell) => {
     if (cell.v === null || (topOnly && cell.size !== levels!.length)) return true;
     const radius = radiusOf(cell.size);
@@ -1180,32 +1202,8 @@ export function layoutHeatmap(
     valueLabelFont = { ...valueLabelFont, size: Math.max(valueFloor, valueLabelFont.size - 1) };
   }
   const showBubbleValues = bubbleValuesFit();
-  let valueFont = labelFont;
-  let fitted = rowValues(valueFont);
-  while (valueFont.size > valueFloor && !fitted.every((values) => values.every((value) => value === null || value.fits))) {
-    valueFont = { ...valueFont, size: Math.max(valueFloor, valueFont.size - 1) };
-    fitted = rowValues(valueFont);
-  }
   // The fills under the printed values: their dark values share one ink (the contrast-ink recipe's `matrix`).
   const matrixPaints: Paint[] = [];
-  // All or none: one cell without room takes the numbers off every cell (a blank constant column apart).
-  const printValues = fitted.every((values) => values.every((value, ci) => value === null || value.fits || constantCol[ci]));
-  const minimumRowsH = rows.length * Math.max(minRowH, maxOf(plainLines.map((label) => label.h))) + (rows.length - 1) * CELL_GAP;
-  // An open height grows to hold the notes instead.
-  const pinned = fixedHeightCanvas(options);
-  if (notes.length > 0 && pinned && (gridH < minimumRowsH || (!shortNotes && holdsValues && !printValues))) {
-    const shorter = shorterNotes();
-    if (shorter) return shorter;
-  }
-  // The value matrix suppresses every cell number when one misses. Its disclosure restarts layout,
-  // so the discarded frame needs only those values in row order, before it builds any cells.
-  if (knownMeasure && valueStyle && cellLabelsOn && !printValues && !triedLeadCallout) {
-    for (const r of rows) {
-      r.cells.forEach((cell, ci) => { if (cell.v !== null) hiddenCells.push({ r, c: cols[ci]!, v: cell.v }); });
-    }
-    const lead = hiddenCells.length ? leadCallout() : undefined;
-    if (lead) return withLeadCallout(lead);
-  }
   const withheld: ClaimedRequest[] = [];
   rows.forEach((r, ri) => {
     const values = fitted[ri]!;
@@ -1358,7 +1356,7 @@ export function layoutHeatmap(
         });
       } else {
         // A value without room, or turned off, prints nowhere: a host states its claim as unprinted.
-        if (cellLabelsOn && cell.v !== null && value) omitValue(r, c, cell.v, value.text, owner);
+        if (cellLabelsOn && cell.v !== null && value) omitValue(r, c, value.text, owner);
         else withheld.push({ id: `point:${cellKey(r, c)}`, kind: 'point', owner });
         wouldShow();
       }
@@ -1397,13 +1395,6 @@ export function layoutHeatmap(
       const x = round2(colCenter(ci));
       nodes.push({ t: 'line', id: `tierTick:${cols[ci]!.id}`, x1: x, y1: round2(headTop + headerH - HEADER_GAP - tierLift[ci]! + 1), x2: x, y2: round2(gridY - 2), stroke: { token: 'leader', tint: 0.5 }, width: strokeToken(theme, 'hair'), owner: colOwner(cols[ci]!), part: 'gridline' });
     }
-  }
-
-  // Where the cells have no room for their values, the value matrix prints the story value,
-  // its highlighted row's extreme, as a callout under the grid.
-  if (hiddenCells.length > 0 && valueStyle && !triedLeadCallout) {
-    const lead = leadCallout();
-    if (lead) return withLeadCallout(lead);
   }
 
   // ---- row labels (left band, right-aligned toward the grid) ----
@@ -1773,8 +1764,8 @@ export function layoutHeatmap(
       if (cell.v !== null && (best === undefined || Math.abs(cell.v) > Math.abs(best.v))) best = { ci, v: cell.v };
     });
     if (!best) return undefined;
-    const col = cols[best.ci]!;
-    if (!hiddenCells.some((h) => h.r === row && h.c === col)) return undefined;
+    const col = cols[best.ci]!, value = fitted[rows.indexOf(row)]![best.ci];
+    if (value ? value.fits && printValues : printValues || !knownMeasure) return undefined;
     const authored = annotations.some((a) => 'at' in a && typeof a.at === 'object' && a.at !== null && 'seriesId' in a.at && a.at.seriesId === row.id && 'categoryId' in a.at && a.at.categoryId === col.id);
     if (authored) return undefined;
     const known = row.cells.flatMap((cell) => (cell.v === null ? [] : [cell.v]));
@@ -1783,10 +1774,6 @@ export function layoutHeatmap(
       kind: 'callout', id: `lead:${row.id}:${col.id}`, at: { seriesId: row.id, categoryId: col.id },
       headline: '${value}', text: chartString(options, low ? 'heatmapLeadLow' : 'heatmapLeadHigh', { v1: col.label }), preferSide: 'below',
     } as Annotation;
-  }
-
-  function withLeadCallout(lead: Annotation): Geometry<HeatmapMarks, HeatmapDerived> {
-    return layoutHeatmap(data, { ...options, annotations: [...(options.annotations ?? []), lead] }, bracketGutter, true, forceRows, compactKey);
   }
 
   /**
@@ -1939,7 +1926,7 @@ export function layoutHeatmap(
     const { size: tsize, inside, beside } = measureBubbleValue(text, radius);
     const besideX = cx + radius + 2;
     if (!showBubbleValues || (!inside && !beside)) {
-      omitValue(r, c, cell.v, text, owner);
+      omitValue(r, c, text, owner);
       return false;
     }
     const insideFill = low ? paintColor(theme, { token: 'background' }) : css;
@@ -1963,8 +1950,7 @@ export function layoutHeatmap(
   }
 
   /** A value without room is a label the reading lists and one label-hidden warning counts. A host key reports its own. */
-  function omitValue(r: NormRow, c: NormCol, v: number, text: string, owner: OwnerRef): void {
-    hiddenCells.push({ r, c, v });
+  function omitValue(r: NormRow, c: NormCol, text: string, owner: OwnerRef): void {
     const request = { id: `point:${cellKey(r, c)}`, kind: 'point' as const, owner, text, lines: [text], font: labelFont, priority: PRIORITY.interior };
     if (options.heatKey) withheld.push(request);
     else labelRequests.push({ ...request, redundant: true, suppressedAs: 'density', candidates: [] });
