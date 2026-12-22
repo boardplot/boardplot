@@ -65,6 +65,7 @@ import { DeferredShownMarks } from '../../shownMarks';
 import { rowLabelBand } from '../../label/rowLabels';
 import { type FittedText } from '../../label/fitText';
 import { fittedLabel, gutterBudget, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
+import { requestMemo } from '../../layoutPlan';
 import { capPitch, HARD_MINIMUM, heightOmitted, matrixWidths, NARROW_FORM, rowSizing, sideKeyOff } from '../../sizing';
 import { arrowHeadPath, harveyWedgePath } from '../../svgPath';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
@@ -194,55 +195,10 @@ export type HeatmapLayoutOptions = HeatmapOptions & {
   [SHORT_NOTES]?: 1 | 2;
 };
 
-export function layoutHeatmap(
-  data: HeatmapData,
-  options: HeatmapLayoutOptions = {},
-  /** The right gutter the comparison brackets asked for on a first pass. */
-  bracketGutter?: number,
-  triedLeadCallout = false,
-  forceRows: readonly Id[] = [],
-  compactKey = false,
-  /** The solved frame and its claims, handed over by a pass that drew nothing in it. */
-  framed: { frameResult?: FrameResult; occupied?: OccupiedIndex } = {},
-): Geometry<HeatmapMarks, HeatmapDerived> {
+/** The rows and columns in drawing order with their means, the same at every size. */
+function matrixRows(data: HeatmapData, options: HeatmapLayoutOptions) {
   const warnings: LintWarning[] = [];
-  const theme = resolveSemanticPaletteTheme(
-    chartTheme(options),
-    options.palette,
-    warnings,
-  );
-  const size = resolveSize(options.size);
-  const measure = options.measure ?? defaultMeasurer;
-  const scale = options.scale ?? 'continuous';
-  const glyph = options.variant ?? 'value';
-  const highlights = new Set(resolveHighlight(options.highlight));
-  // labels: false takes the cell values off; the row and column names stay.
-  const labelOn = (kind: LabelKind): boolean => chartLabelOn(options, kind, ['series', 'category']);
-  // In-cell value labels DEFAULT ON — except in harvey mode (glyph replaces number).
-  const cellLabelsOn = glyph !== 'harvey' && labelOn('point');
-  const bubble = glyph === 'bubble';
-  // The value matrix on its own (no host key such as the cohort's, no grid
-  // panel) takes its own style: a short gradient key, 1.5 px gaps, an
-  // ink frame and a bold name on the highlighted row, a caret value row.
-  const valueStyle = glyph === 'value' && options.heatKey === undefined && panelTypeClass(options) === undefined;
-  const CELL_GAP = valueStyle ? VALUE_CELL_GAP : BASE_CELL_GAP;
-  // The bubble matrix on its own under a render target takes its own
-  // style: radii 2 : 3 : 4 for three levels, values in the largest circles
-  // only, a dot key and a size key left-aligned, rules above and below the
-  // matrix, row names at the plot edge, and a turned matrix (categories as
-  // rows) where the column names cannot stand flat.
-  const bubbleStyle = bubble && options.heatKey === undefined && panelTypeClass(options) === undefined;
-  // The Harvey matrix on its own under a render target takes its own
-  // style: borderless cells between two rules, a taller row,
-  // row names at the plot edge, and, where the column names cannot stand flat,
-  // a single-row matrix becomes a vertical list (ball, then name).
-  const harveyStyle = glyph === 'harvey' && options.heatKey === undefined && panelTypeClass(options) === undefined;
-  const turned = (bubbleStyle || harveyStyle) && options[TURNED] === true;
-  /** The vertical list form of a turned Harvey row: one ball and its name per line. */
-  const harveyList = harveyStyle && turned;
-  const harveyWide = harveyStyle && !harveyList && classStepWidth(size.width) >= 720;
-
-  // ---- normalize ----
+  const glyph = options.variant ?? 'value', bubble = glyph === 'bubble';
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
     throw new NormalizeError('empty-data', 'categories', 'heatmap requires at least one category (column)', undefined, undefined, ['data', 'categories']);
   }
@@ -306,7 +262,6 @@ export function layoutHeatmap(
   if (options.minBase !== undefined && !data.series.some((s) => s.bases !== undefined)) {
     warnings.push({ code: 'min-base-without-bases', severity: 'warn', message: 'minBase marks low-base cells, but no series supplies bases', suggest: 'add series bases or drop minBase', field: ['options', 'minBase'] });
   }
-  const lowBase = (cell: NormRow['cells'][number]): boolean => options.minBase !== undefined && cell.base !== null && cell.base < options.minBase;
 
   // ---- sort (live properties): categories = columns by column mean,
   //      segments = rows by row mean; deterministic tie-break by sheet index ----
@@ -350,6 +305,66 @@ export function layoutHeatmap(
   for (const r of rows) for (const c of r.cells) if (c.v !== null) allValues.push(c.v);
   const vMax = allValues.length > 0 ? maxOf(allValues) : 0;
   const vMin = allValues.length > 0 ? minOf(allValues) : 0;
+  const rowMeans: Record<Id, number | null> = emptyIdRecord();
+  for (const r of rows) rowMeans[r.id] = rowMeanOf(r);
+  const colMeans: Record<Id, number | null> = emptyIdRecord();
+  cols.forEach((c, ci) => (colMeans[c.id] = colMeanAt(ci)));
+  return { warnings, rawCats, overrides, nameTrack, levels, hasSizes, cols, rows, allValues, vMax, vMin, rowMeans, colMeans };
+}
+
+export function layoutHeatmap(
+  data: HeatmapData,
+  options: HeatmapLayoutOptions = {},
+  /** The right gutter the comparison brackets asked for on a first pass. */
+  bracketGutter?: number,
+  triedLeadCallout = false,
+  forceRows: readonly Id[] = [],
+  compactKey = false,
+  /** The solved frame and its claims, handed over by a pass that drew nothing in it. */
+  framed: { frameResult?: FrameResult; occupied?: OccupiedIndex } = {},
+): Geometry<HeatmapMarks, HeatmapDerived> {
+  const warnings: LintWarning[] = [];
+  const theme = resolveSemanticPaletteTheme(
+    chartTheme(options),
+    options.palette,
+    warnings,
+  );
+  const size = resolveSize(options.size);
+  const measure = options.measure ?? defaultMeasurer;
+  const scale = options.scale ?? 'continuous';
+  const glyph = options.variant ?? 'value';
+  const highlights = new Set(resolveHighlight(options.highlight));
+  // labels: false takes the cell values off; the row and column names stay.
+  const labelOn = (kind: LabelKind): boolean => chartLabelOn(options, kind, ['series', 'category']);
+  // In-cell value labels DEFAULT ON — except in harvey mode (glyph replaces number).
+  const cellLabelsOn = glyph !== 'harvey' && labelOn('point');
+  const bubble = glyph === 'bubble';
+  // The value matrix on its own (no host key such as the cohort's, no grid
+  // panel) takes its own style: a short gradient key, 1.5 px gaps, an
+  // ink frame and a bold name on the highlighted row, a caret value row.
+  const valueStyle = glyph === 'value' && options.heatKey === undefined && panelTypeClass(options) === undefined;
+  const CELL_GAP = valueStyle ? VALUE_CELL_GAP : BASE_CELL_GAP;
+  // The bubble matrix on its own under a render target takes its own
+  // style: radii 2 : 3 : 4 for three levels, values in the largest circles
+  // only, a dot key and a size key left-aligned, rules above and below the
+  // matrix, row names at the plot edge, and a turned matrix (categories as
+  // rows) where the column names cannot stand flat.
+  const bubbleStyle = bubble && options.heatKey === undefined && panelTypeClass(options) === undefined;
+  // The Harvey matrix on its own under a render target takes its own
+  // style: borderless cells between two rules, a taller row,
+  // row names at the plot edge, and, where the column names cannot stand flat,
+  // a single-row matrix becomes a vertical list (ball, then name).
+  const harveyStyle = glyph === 'harvey' && options.heatKey === undefined && panelTypeClass(options) === undefined;
+  const turned = (bubbleStyle || harveyStyle) && options[TURNED] === true;
+  /** The vertical list form of a turned Harvey row: one ball and its name per line. */
+  const harveyList = harveyStyle && turned;
+  const harveyWide = harveyStyle && !harveyList && classStepWidth(size.width) >= 720;
+
+  const inputs = requestMemo(data, `heatmap:rows:${JSON.stringify([glyph, options.columnOverrides, options.sort, options.bubble?.levels, options.minBase])}`, () => matrixRows(data, options));
+  const { rawCats, overrides, nameTrack, levels, hasSizes, allValues, vMax, vMin, rowMeans, colMeans } = inputs;
+  let { cols, rows } = inputs;
+  pushAll(warnings, inputs.warnings);
+  const lowBase = (cell: NormRow['cells'][number]): boolean => options.minBase !== undefined && cell.base !== null && cell.base < options.minBase;
   const posMax = Math.max(0, vMax);
   const negMin = Math.min(0, vMin);
   // one scale both ways from zero, so +27 and −27 paint one strength:
@@ -370,10 +385,6 @@ export function layoutHeatmap(
   const formats = seriesRasterFormatter(options.format, allValues, options.locale?.language, options.unit);
   const cap = scale === 'continuous' ? pctMatrix ? options.cap?.pct : options.cap?.abs : undefined;
   const valenceSpan = cap ?? Math.max(posMax, -negMin);
-  const rowMeans: Record<Id, number | null> = emptyIdRecord();
-  for (const r of rows) rowMeans[r.id] = rowMeanOf(r);
-  const colMeans: Record<Id, number | null> = emptyIdRecord();
-  cols.forEach((c, ci) => (colMeans[c.id] = colMeanAt(ci)));
   // A series unit that no other text prints stands once, in the name of its row (or column, on a turned matrix).
   const measureText = resolveSubtitle(options.subtitle)?.measure ?? '';
   const withUnit = new Map(options.unit || options.unitShown || options[SHORT_NOTES] || glyph === 'harvey' ? [] : rows.flatMap((r) => {
