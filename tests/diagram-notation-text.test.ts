@@ -163,6 +163,22 @@ describe('diagram hierarchy group titles', () => {
   });
 });
 
+describe('diagram hierarchy group frames', () => {
+  // Five framed branches at 600 px drew frames over each other and behind the next branch, with one title cut by a frame line.
+  it('keeps the frames of neighbouring branches apart and on one top line', () => {
+    const shape = { kind: 'roundedRect' };
+    const branches = [1, 2, 3, 4, 5].flatMap((n) => [{ id: `b${n}`, kind: 'entity', shape, label: `Regional unit ${n}`, groupId: `g${n}` }, { id: `t${n}`, kind: 'entity', shape, label: `Team ${n}`, groupId: `g${n}` }]);
+    const data = { nodes: [{ id: 'root', kind: 'entity', shape, label: 'Chief executive' }, ...branches], groups: [1, 2, 3, 4, 5].map((n) => ({ id: `g${n}`, title: `Group ${n}` })),
+      edges: [1, 2, 3, 4, 5].flatMap((n) => [{ id: `e${n}`, source: { nodeId: 'root' }, target: { nodeId: `b${n}` } }, { id: `f${n}`, source: { nodeId: `b${n}` }, target: { nodeId: `t${n}` } }]) };
+    for (const width of [600, 720, 800]) {
+      const { marks } = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data, options: { variant: 'hierarchy', title: 'Units', size: { width } } } as never)) as any;
+      const frames = marks.groups.map((group: any) => group.bounds);
+      for (let i = 1; i < frames.length; i++) expect(frames[i].x - frames[i - 1].x - frames[i - 1].w, `frames ${i} at ${width}`).toBeGreaterThan(2);
+      expect(new Set(frames.map((frame: any) => frame.y)).size, `top line at ${width}`).toBe(1);
+    }
+  });
+});
+
 describe('diagram step numbers', () => {
   // The number took the step's own fill on a white disc: 1.20:1 for a muted step, 2.00:1 for a warning.
   it('reads at the text floor on its disc for every role, on a light and a dark page', () => {

@@ -1354,7 +1354,7 @@ function sampleCubic(from: Point, c1: Point, c2: Point, to: Point): Point[] {
   });
 }
 
-function groupsFromMembers(context: PresetContext, result: PresetLayout): PresetLayout['groups'] {
+function groupsFromMembers(context: PresetContext, result: PresetLayout, wide: ReadonlyMap<string, boolean> = new Map()): PresetLayout['groups'] {
   const centre = (rect: Rect) => rect.x + rect.w / 2;
   // Each member a tree edge enters from the top, with its parent's centre.
   const parents = new Map(result.edges.flatMap((edge) => (edge.target.portId === 'auto:tree-top'
@@ -1362,21 +1362,47 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
   const font = context.titleFont;
   const line = font.size * (font.lineHeight ?? 1.2);
   const width = (text: string) => context.measure(text, font).width;
+  // The line of an indented list stands left of its cards, and belongs inside their frame.
+  const spines = new Map(result.edges.flatMap((edge) => (edge.target.portId === 'auto:hierarchy-in'
+    ? [[edge.target.nodeId, { from: edge.source.nodeId, x: context.plot.x + edge.waypoints![0]!.x * context.plot.w }] as const] : [])));
   const groups = context.data.groups.map((group) => {
     const members = context.data.nodes.filter((node) => node.groupId === group.id);
     const rects = members.map((node) => result.nodeRects.get(node.id)!);
     const pad = group.padding ?? 3 * context.u;
-    return { group, members, rects, memberBounds: boundsOf(rects), pad };
+    const memberBounds = boundsOf(rects);
+    const spine = minOf(members.map((node, at) => (members.some((other) => other.id === spines.get(node.id)?.from) ? spines.get(node.id)!.x : rects[at]!.x)));
+    return { group, members, rects, memberBounds, pad, spine };
   });
   // The frames as they stand, so a widened frame stops short of its neighbours.
-  const frames = groups.map(({ memberBounds: b, pad }) => ({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }));
-  return groups.map(({ group, members, rects, memberBounds, pad }, index) => {
+  const frames = groups.map(({ group, memberBounds: b, pad, spine }) => {
+    let [left, right] = [pad, pad];
+    // The engine's own side padding in an org chart gives way to the frame or card beside it, with a unit of air.
+    if (group.padding === undefined && context.options.variant === 'hierarchy' && !wide.get(group.id)) {
+      const [top, bottom] = [b.y - pad, b.y + b.h + pad];
+      const beside = [
+        ...groups.filter((other) => other.group !== group && other.memberBounds.y - other.pad < bottom && other.memberBounds.y + other.memberBounds.h + other.pad > top).map((other) => {
+          const [own, share] = other.group.padding === undefined && !wide.get(other.group.id) ? [0, 2] : [other.pad, 1];
+          return { x: other.spine - own, right: other.memberBounds.x + other.memberBounds.w + own, share };
+        }),
+        ...context.data.nodes.filter((node) => !node.groupId).map((node) => ({ rect: result.nodeRects.get(node.id)!, spine: spines.get(node.id)?.x }))
+          .filter(({ rect }) => rect.y < bottom && rect.y + rect.h > top).map(({ rect, spine: x = rect.x }) => ({ x, right: rect.x + rect.w, share: 1 })),
+      ];
+      const cover = b.x - spine;
+      left = minOf([pad, ...beside.filter((other) => other.right <= spine).map((other) => cover + Math.max(0, (spine - other.right - context.u) / other.share))]);
+      right = minOf([pad, ...beside.filter((other) => other.x >= b.x + b.w).map((other) => Math.max(0, (other.x - b.x - b.w - context.u) / other.share))]);
+      // Both sides alike, and never through the spine.
+      [left, right] = [Math.min(left, Math.max(right, cover > 0 ? cover + context.u : 0)), Math.min(left, right)];
+    }
+    return { x: b.x - left, y: b.y - pad, w: b.w + left + right, h: b.h + 2 * pad };
+  });
+  const untitled: string[] = [];
+  const placed = groups.map(({ group, members, rects, memberBounds, pad }, index) => {
     // The title row holds a line of the title font with a quarter unit above
     // and below, so a theme with large titles for its unit keeps them.
     // authored group padding cannot make the title row shorter than its report font.
     let header = Math.max(group.padding ?? pad, line + context.u / 2);
-    let left = memberBounds.x - pad;
-    let right = memberBounds.x + memberBounds.w + pad;
+    let left = frames[index]!.x;
+    let right = left + frames[index]!.w;
     let title = { x: memberBounds.x, w: memberBounds.w };
     // A tree edge into a member on the top row crosses the title row at the
     // member's centre. The title takes the widest stretch of the row
@@ -1428,7 +1454,10 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
         const words = group.title.split(' ');
         const split = words.slice(1).map((_, at) => Math.max(width(words.slice(0, at + 1).join(' ')), width(words.slice(at + 1).join(' '))));
         if (split.length > 0 && place(Math.min(...split) + 2 * context.u, true)) header = Math.max(header, 2 * line + context.u / 2);
-        else title = stretches.reduce((best, stretch) => (stretch.w > best.w ? stretch : best));
+        else {
+          title = stretches.reduce((best, stretch) => (stretch.w > best.w ? stretch : best));
+          if (wide.get(group.id) || !wide.has(group.id) && right - left < memberBounds.w + 2 * pad) untitled.push(group.id);
+        }
       }
     } else if (width(group.title) + BOX_LABEL_INSET > title.w) {
       // No tree edge crosses the title row: a title wider than its members
@@ -1449,4 +1478,13 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
       memberNodeIds: members.map((node) => node.id),
     };
   });
+  // A title that only fits with the full padding keeps it, also where the frame then meets its neighbour. One that fits in neither gives it back.
+  if (untitled.length > 0) return groupsFromMembers(context, result, new Map([...wide, ...untitled.map((id) => [id, !wide.has(id)] as const)]));
+  // Frames side by side over one row of cards start at one height, also when only some titles take two lines.
+  if (context.options.variant === 'hierarchy') placed.forEach((frame, index) => {
+    const top = minOf(placed.filter((_, at) => groups[at]!.memberBounds.y === groups[index]!.memberBounds.y).map(({ titleBox }) => titleBox.y));
+    const rise = frame.titleBox.y - top;
+    frame.bounds.y -= rise; frame.bounds.h += rise; frame.titleBox.h += rise; frame.titleBox.y = top;
+  });
+  return placed;
 }
