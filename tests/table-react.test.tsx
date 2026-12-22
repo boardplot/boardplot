@@ -1123,6 +1123,25 @@ describe('TableChart presentation mode', () => {
   });
 
   // A text cell cut to its column's width gave the reader no way to read the rest.
+  // The ground of a banded column stopped at every section row, so the column read as separate blocks.
+  it('runs a column band through the section rows, pinned label or not', () => {
+    const banded: TableData = {
+      columns: [{ id: 'kpi', kind: 'rowLabel', label: 'KPI' }, { id: 'week', kind: 'value', label: 'Week 1' }, { id: 'ytd', kind: 'value', label: 'YTD', band: true }],
+      rows: [{ id: 'sales', label: 'Sales', role: 'section', children: [{ id: 'orders', label: 'Orders', cells: { week: 90, ytd: 900 } }] }],
+    };
+    const bands = () => Array.from(container.querySelectorAll<HTMLElement>('[data-row-id="sales"] .bp-section-marks > i'), (band) => band.style.gridColumn);
+    act(() => root.render(<TableChart data={banded} size={{ width: 480 }} />));
+    expect(bands()).toEqual(['3']);
+    act(() => root.render(<TableChart data={banded} size={{ width: 480 }} stickyLabels />));
+    expect(bands()).toEqual(['3']);
+    expect(container.querySelector('[data-bp-section-rest] .bp-section-marks > i')).not.toBeNull();
+    // A pinned end column was shaded in the section rows only: the pinned cells painted the page over their band.
+    const pinnedEnd = { ...banded, columns: banded.columns.map((column) => column.id === 'ytd' ? { ...column, pin: 'end' } : column) } as TableData;
+    act(() => root.render(<TableChart data={pinnedEnd} size={{ width: 480 }} />));
+    const ground = (selector: string) => getComputedStyle(container.querySelector(selector)!).background;
+    expect(ground('[data-row-id="orders"] [data-col-id="ytd"]')).toBe(ground('[data-row-id="sales"] .bp-section-marks > [data-bp-band]'));
+  });
+
   it('keeps the full text of a text cell and a status cell in a title', () => {
     const data: TableData = { columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'subject', kind: 'text', width: 110 }, { id: 'state', kind: 'status', width: 60 }, { id: 'long', kind: 'text', wrap: true }],
       rows: [{ id: 'a', label: 'North', cells: { subject: 'Your quarterly plan offer ends tonight', state: 'off-track', long: 'A comment that wraps' } }] };

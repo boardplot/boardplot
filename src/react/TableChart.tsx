@@ -1269,8 +1269,15 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       x += trackWidth(column.id);
     }
     // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
-    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && trackWidth(`bp-spacer:${id}`) <= 0) };
-  }, [trackWidth, allColumns, hiddenColumns, groupMarks, roomBefore, snapRoom]);
+    const drawn = (id: Id): SectionMark => {
+      const at = gridTracks.findIndex((track) => track.id === id);
+      return { id, track: at + (roomTrack !== undefined && at >= roomTrack ? 2 : 1), width: trackWidth(id) };
+    };
+    const endPins = endPinVars === undefined ? undefined : groupMarks.endPins;
+    return { left, end: x, bands: [...groupMarks.banded].filter((id) => left.has(id) && !endPins?.has(id)).map(drawn),
+      endPins: [...endPins?.keys() ?? []].filter((id) => left.has(id)).map(drawn),
+      groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && !endPins?.has(id) && trackWidth(`bp-spacer:${id}`) <= 0).map(drawn) };
+  }, [trackWidth, allColumns, hiddenColumns, groupMarks, roomBefore, snapRoom, gridTracks, roomTrack, endPinVars]);
   const gridStyle = useMemo(() => ({
     ...(manyLabelLines ? { '--bp-label-lines': tableOptions?.rowLabelLines } : {}),
     // Under 'frame' the empty track is at least the right margin wide.
@@ -2469,6 +2476,9 @@ function headCellStyle(
   } as CSSProperties;
 }
 
+/** A column whose band or divider runs through the section rows, with its grid line. */
+interface SectionMark { id: Id; track: number; width: number }
+
 interface SharedRowProps {
   reuseGrid: boolean;
   palette?: string;
@@ -2529,7 +2539,7 @@ interface SharedRowProps {
   /** 1-based track of each column, on a grid with spacer tracks only. */
   trackColumn: ReadonlyMap<Id, number> | undefined;
   /** Each drawn column's left edge from the grid's start, and the columns that open a group. */
-  columnEdges: { left: ReadonlyMap<Id, number>; end: number; groupStart: readonly Id[] };
+  columnEdges: { left: ReadonlyMap<Id, number>; end: number; bands: readonly SectionMark[]; endPins: readonly SectionMark[]; groupStart: readonly SectionMark[] };
   /** Each column's start and width in the track list, for the runs outside the column window. */
   liteSlots?: ReadonlyMap<Id, { start: number; width: number }>;
   /** The drawn columns by index, and the runs outside the window, while the columns are windowed. */
@@ -2783,14 +2793,25 @@ const TableRowCells = memo(function TableRowCells({
   // empty width (`--bp-section-spill`): it reads against the table, as on the SVG.
   const pinnedSpan = row.role === 'section' && theme.table?.blockRule === 'rule' && trackColumn === undefined && pinned.size > 0
     ? columns.findIndex((column) => !pinned.has(column.id)) : -1;
-  // The dividers a section heading's cells draw, at their offsets inside each
-  // cell. A pinned heading cell draws the pinned group starts, the rest of
-  // its row the others; a heading across the grid draws the ones that
-  // scroll with it, and a pinned one only where nothing pins.
+  // The column bands and the dividers a section heading's cells draw, on the row's own tracks. A pinned heading cell
+  // draws those of the pinned columns, the rest of its row the others. A heading across the grid draws them all: the
+  // stylesheet covers them where they scroll under the pinned label, and a pinned band stays at its place.
   const restStart = pinnedSpan > 0 ? columnEdges.left.get(columns[pinnedSpan]!.id) ?? 0 : 0;
-  const sectionRules = (inPinned: boolean, start: number) => row.role !== 'section' ? null
-    : columnEdges.groupStart.filter((id) => (pinnedSpan > 0 ? pinned.has(id) === inPinned : !pinned.has(id)))
-      .map((id) => <span key={id} aria-hidden="true" className="bp-section-rule" style={{ insetInlineStart: `${columnEdges.left.get(id)! - start}px` }} />);
+  const sectionMarks = (inPinned: boolean, start: number) => {
+    const bands = columnEdges.bands.filter(({ id }) => pinnedSpan <= 0 || pinned.has(id) === inPinned);
+    const rules = columnEdges.groupStart.filter(({ id }) => pinned.has(id) === (pinnedSpan > 0 && inPinned));
+    // A column pinned to the right end covers what scrolls under it, as its data cells do.
+    const endPins = pinnedSpan > 0 && inPinned ? [] : columnEdges.endPins;
+    return bands.length + rules.length + endPins.length === 0 ? null : <span aria-hidden="true" className="bp-section-marks" style={{ insetInlineStart: `${-start}px` }}>
+      {bands.map(({ id, track, width }) => {
+        const pin = pinnedSpan > 0 ? undefined : pinned.get(id);
+        return <i key={id} style={pin === undefined ? { gridColumn: track } : { gridColumn: '1 / -1', position: 'sticky', zIndex: 1, insetInlineStart: `${columnEdges.left.get(id)!}px`, width: `${width}px` }} />;
+      })}
+      {rules.map(({ id, track }) => <b key={id} style={{ gridColumn: track }} />)}
+      {endPins.map(({ id, track, width }) => <i key={id} data-bp-pin-end="" data-bp-band={groupMarks.banded.has(id) ? '' : undefined} data-bp-group-start={groupMarks.groupStart.has(id) ? '' : undefined}
+        style={{ gridColumn: `1 / ${track + 1}`, width: `${width}px`, '--bp-pin-right': `var(--bp-pin-right-${groupMarks.endPins!.get(id)},0px)` } as CSSProperties} />)}
+    </span>;
+  };
 
   return (
     <>
@@ -2809,7 +2830,7 @@ const TableRowCells = memo(function TableRowCells({
             ...(pinnedSpan > 0 ? { '--bp-section-spill': `${columnEdges.end - restStart}px` } : {}),
             gridColumn: pinnedSpan > 0 ? `1 / ${pinnedSpan + 1}` : '1 / -1' } as CSSProperties}
         >
-          {sectionRules(true, 0)}
+          {sectionMarks(true, 0)}
           {row.badge === undefined ? (
             <CellContent
               cell={row.cells[rowLabel.id]!}
@@ -2834,7 +2855,7 @@ const TableRowCells = memo(function TableRowCells({
           )}
         </div>
       ) : null}
-      {pinnedSpan > 0 ? <div aria-hidden="true" data-bp-section-rest="" style={{ gridColumn: `${pinnedSpan + 1} / -1` }}>{sectionRules(false, restStart)}</div> : null}
+      {pinnedSpan > 0 ? <div aria-hidden="true" data-bp-section-rest="" style={{ gridColumn: `${pinnedSpan + 1} / -1` }}>{sectionMarks(false, restStart)}</div> : null}
       {row.role === 'section' ? null : (
         (columnPlan ?? columns.map((_, index) => index)).map((entry) => {
           // A run of columns outside the window draws as one light box.
