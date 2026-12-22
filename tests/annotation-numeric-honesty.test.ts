@@ -1198,6 +1198,17 @@ it.each(['column', 'combo'])('nests two growth brackets on %s whatever their lis
   }
 });
 
+// Of three growth brackets over the same years on a line only the first was drawn.
+it('stacks the growth brackets of several lines, each rate over its own run', () => {
+  const lines = [REVENUE, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68] }, { id: 'o', label: 'Other', values: [70, 70, 71, 70, 69, 69, 70, 71] }];
+  const spans = lines.map(({ id }) => ({ kind: 'cagr', id: `rate-${id}`, from: { categoryId: 'y2018', seriesId: id }, to: { categoryId: 'y2025', seriesId: id }, period: true }));
+  for (const width of [340, 720]) {
+    const geometry = annotated('line', width, lines, spans);
+    const rates = geometry.labels.filter((label) => label.kind === 'annotation');
+    expect(rates.map(({ hidden, slot }) => [hidden, slot]), `${width}`).toEqual(lines.map(() => [undefined, 'aboveArm']));
+  }
+});
+
 // The percent of a difference stood 3 px from the total beside it and read as one number, "+19%214".
 it('keeps the percent of a difference arrow apart from the total on its line', () => {
   const stack = [[61, 57, 52, 41, 33, 30], [48, 62, 70, 85, 99, 120], [20, 25, 31, 35, 48, 64]].map((values, i) => ({ id: `s${i}`, label: `Part ${i + 1}`, values }));

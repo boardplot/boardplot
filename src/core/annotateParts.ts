@@ -93,16 +93,24 @@ export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult,
   return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
 }
 
+/** Whether a label that the first layout draws is not drawn in the second. */
+export function losesLabel(before: { labels: PlacedLabel[] }, after: { labels: PlacedLabel[] }): boolean {
+  const drawn = new Set(after.labels.filter(({ hidden }) => !hidden).map(({ id }) => id));
+  return before.labels.some(({ id, hidden }) => !hidden && !drawn.has(id));
+}
+
 /** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it or another label pays for it. */
 export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G, layout: (pad: number) => G): G {
   const room = (g: G) => (g as { [BRACKET_ROOM]?: number })[BRACKET_ROOM] ?? 0;
   let next = geometry;
-  for (let round = 0, pad = 0; round < 3 && room(next) > 0; round++) {
+  let paid = false;
+  // One round makes some 8 px, a third bracket on one span needs seven.
+  for (let round = 0, pad = 0; round < 8 && room(next) > 0 && !paid; round++) {
     pad += Math.ceil(room(next)) + 2;
     next = layout(pad);
+    paid = losesLabel(geometry, next);
   }
-  const drawn = new Set(next.labels.filter(({ hidden }) => !hidden).map(({ id }) => id));
-  const kept = room(next) > 0 || geometry.labels.some(({ id, hidden }) => !hidden && !drawn.has(id)) ? geometry : next;
+  const kept = room(next) > 0 || paid ? geometry : next;
   delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
   return kept;
 }

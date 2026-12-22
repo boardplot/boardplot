@@ -5,7 +5,7 @@ import { emphasisWeight, strokeToken, dashToken } from './theme';
  * annotate pass; this module only places engine-computed text.
  */
 
-import type { Point, Rect } from './geometry';
+import { rectsOverlap, type Point, type Rect } from './geometry';
 import { PRIORITY, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
@@ -314,10 +314,13 @@ function drawLiftedCagrArm(
     : input.plot.y + tsize.height + 6;
   let armY = Math.max(endpointCeiling, armFloor);
   let bandOvershoot = 0;
+  // The rate over an earlier bracket has no box yet either: this bracket keeps off that seat.
+  const seats = pass.labelRequests.flatMap(({ candidates }) => candidates.slice(0, 1).filter(({ slot }) => slot === 'aboveArm').map(({ rect }) => rect));
   for (let i = 0; i < MAX_LIFTS; i++) {
     const armRect: Rect = { x: spanX0, y: armY - 3, w: spanX1 - spanX0, h: 6 };
     const labelRect: Rect = labelAt(armY);
-    const blocked = input.occupied.hits(armRect, 2) || input.occupied.hits(labelRect, 2);
+    const blocked = input.occupied.hits(armRect, 2) || input.occupied.hits(labelRect, 2)
+      || seats.some((seat) => rectsOverlap(seat, armRect, 2) || rectsOverlap(seat, labelRect, 2));
     if (armY <= endpointCeiling && !blocked) break;
     // A blocked label that has left the band over the plot runs
     // into the header. Report the overshoot, so a chart that can grow its band
