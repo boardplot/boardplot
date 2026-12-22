@@ -230,3 +230,25 @@ it('seats a butterfly callout beside its own bar', () => {
   expect(callout.rect.x).toBeGreaterThan(value.rect.x + value.rect.w);
   expect(Math.abs(callout.rect.y + callout.rect.h / 2 - value.rect.y - value.rect.h / 2)).toBeLessThan(2);
 });
+
+// Beside a comparison bracket the left values of a narrow card ran past the card's edge, and the compared one was dropped.
+it('keeps every pyramid value on a narrow card with a comparison bracket', () => {
+  for (const width of [320, 340]) {
+    const g = layoutResolvedRequest(resolveChartRequest({ type: 'pyramid', data: {
+      bands: [0, 20, 40].map((from) => ({ id: `b${from}`, from, to: from + 20, label: `${from} to ${from + 19}` })),
+      groups: [{ id: 'fy21', label: 'FY21', values: [100, 120, 80] }, { id: 'fy23', label: 'FY23', values: [144, 150, 100] }],
+    }, options: { basis: 'shareOfTotal', size: { width }, annotations: [{ id: 'd', kind: 'diff', mode: 'absolute', text: 'FY21 to FY23: ${value}', from: { categoryId: 'b20', seriesId: 'fy21' }, to: { categoryId: 'b20', seriesId: 'fy23' } }] } } as never));
+    if (g.refused) throw new Error('refused');
+    const values = g.labels.filter((l) => l.kind === 'point');
+    expect(values.map((l) => l.hidden), `${width}`).toEqual(Array(6).fill(undefined));
+    expect(Math.min(...values.map((l) => l.rect.x)), `${width}`).toBeGreaterThanOrEqual(12);
+  }
+});
+
+// The two-line text of a narrow card pushed the brackets of neighbouring age bands into two lanes, and both comparisons disappeared.
+it('draws the comparisons of two neighbouring pyramid bands on a narrow card', () => {
+  const at = (n: number) => ({ from: { categoryId: `b${n}`, seriesId: 'a' }, to: { categoryId: `b${n}`, seriesId: 'b' } });
+  expect(drawnTexts('pyramid', { bands: Array.from({ length: 10 }, (_, i) => ({ id: `b${i}`, from: i * 5, to: i * 5 + 5 })),
+    groups: [{ id: 'a', label: '2010', values: [500, 796, 1065, 1283, 1432, 1497, 1474, 1363, 1175, 927] }, { id: 'b', label: '2024', values: [500, 825, 1121, 1362, 1525, 1597, 1571, 1450, 1243, 970] }] },
+  { title: 'T', size: { width: 340 }, annotations: [{ id: 'c0', kind: 'diff', ...at(1) }, { id: 'c1', kind: 'diff', ...at(2) }] })).toHaveLength(2);
+});

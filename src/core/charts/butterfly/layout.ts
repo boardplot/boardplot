@@ -757,12 +757,13 @@ export function layoutButterfly(
         const v = Math.abs((side === 'a' ? r.a : r.b) ?? 0);
         if (v <= 0) continue;
         const text = valuesOff ? '' : textOf(side === 'a' ? r.a : r.b, side === 'a' ? r.aMeta : r.bMeta, side);
-        // A value label takes at most half the pane, a delta after it up to 70%.
+        // A value label takes at most half an even pane, a delta after it up to 70%: the pane beside a bracket is
+        // narrower, and its values still print in full.
         // On a paneFit card a value that goes inside the bar end takes no tail.
         const textW = text ? measure(text, labelFont).width : 0;
         const inside = insideCard && text !== '' && fitsInsideBar(v * kIn, textW);
-        const valueTail = inside ? 0 : Math.min(w * 0.5, text ? VALUE_GAP + textW : 0);
-        const tail = Math.min(w * 0.7, valueTail + deltaTail(r, side));
+        const valueTail = inside ? 0 : Math.min(paneW * 0.5, text ? VALUE_GAP + textW : 0);
+        const tail = Math.min(paneW * 0.7, valueTail + deltaTail(r, side));
         k = Math.min(k, (w - bound - Math.max(valueTail, tail)) / v);
       }
       return k;
@@ -1215,7 +1216,15 @@ export function layoutButterfly(
     if (l.owner.seriesId === sA.id) outerEdge.left = Math.min(outerEdge.left, l.rect.x);
     else outerEdge.right = Math.max(outerEdge.right, l.rect.x + l.rect.w);
   }
-  const brackets = marginBracketLayout(theme, { left: outerEdge.left - BRACKET_CLEAR, right: outerEdge.right + BRACKET_CLEAR });
+  // On a pyramid card a bracket's text takes two lines, unless the brackets of close rows would then need a lane each.
+  const twoLines = 2 * measure('X', labelFont).height;
+  const bracketMiddles = annotations.flatMap((ann) => {
+    if (ann.kind !== 'cagr' && ann.kind !== 'diff') return [];
+    const from = resolve(ann.from ?? rows[0]!.id), to = resolve(ann.to ?? rows.at(-1)!.id);
+    return from && to ? [(from.y + to.y) / 2] : [];
+  }).sort((a, b) => a - b);
+  const wrapLead = comparison?.paneFit === true && size.width < 480 && bracketMiddles.every((y, i) => i === 0 || y - bracketMiddles[i - 1]! > twoLines + 2);
+  const brackets = marginBracketLayout(theme, { left: outerEdge.left - BRACKET_CLEAR, right: outerEdge.right + BRACKET_CLEAR }, { wrapLead });
   const annResult = runAnnotatePass({
     annotations,
     resolve,
