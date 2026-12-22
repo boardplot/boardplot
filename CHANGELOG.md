@@ -14,6 +14,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column: on a chart with one series, a highlighted column whose name the category row leaves out prints its name with its value over the column, where both have room.
 - Column and combo: a net total stands over its own column where the gaps are narrow. Before, it could stand over the next column and hide that column's total. It stays beside its tick where the new place would cost another label its place.
 - Column and combo: a crowded stack that prints every second total also prints the last, highest and first total where there is room. Such a total stands at the top of its column or on a leader above it. No other number gives way. A `labelPlacements` pin on a total that the row leaves out prints it when the place is free.
+- Column and combo: in a narrow stack, the first or last total that the plot edge pushes off its column stands a little higher, with a short vertical line to its own column. Before, it stood between two columns without a line, or with a line that missed its column. Where a growth or difference arrow ends on that column, or no other place with a line is free, the total keeps its place. There is no option to bring back the old place.
 - Column: a grouped chart prints both values of a pair where one can stand over the other. The value of the taller column takes the place, and the other value stands over its own column on a leader. The plot gives up to one text row for this, only where every other label keeps its place.
 - Column: in a dense chart, the last value stands over its own column and may use the margin right of the plot. Before, it could stand over a taller column before it, and that column often lost its number.
 - Column: a highlighted value beside a much taller column can rise clear of it on a leader. No other label loses its place.
@@ -78,6 +79,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line: on a chart with several series, the label of a computed average names the series that it reads, such as "Average North 14". Where the longer label has no room, it prints "Average 14". To print the old text, set `label: 'Average ${value}'` on the `valueLine`.
 - Line: a series with `role: 'reference'` draws its `lineStyle` `'solid'` or `'dotted'`, on the line and in the key. Without `lineStyle` it stays dashed. To keep the dashes on a series that sets another style, set `lineStyle: 'dashed'`.
 - Line: a time axis whose `xAxis.format` prints the year draws no year row under it. An axis with a tick label of your own keeps the row. There is no option to bring back the row beside a year format.
+- Line and area: on a chart with dates, the first and the last date stand centred under their own points, where the margin has room and no other text stands there. On an axis with calendar ticks the last date has its own tick. The words "to date" under a running last date move together with its name. Before, the first name started at its point, the last name ended at it, and the last date had no tick. There is no option to bring back the old names.
+- Area: the first value is left out where the value axis prints the same number at the same height. Any other first value carries the unit, as the last value does: `-$17m`, not `-17`. With several series each first value decides for itself, and one without room for its unit keeps the plain number. To print a first value that the axis already shows, set `valueLabels: 'ends'`, or name it with an `abs` annotation.
 - Area: a highlight on a stacked area is the only colour. The other layers take the grey ramp of stacked columns. `highlightMode: 'fade'`, a series `fill` and a `colorRole` keep their colours. To bring back the colour of a layer, set `fill` on that series.
 - Line: growth rates over nested or consecutive years each keep their own row, so none is lost. The brackets stack above the plot and the chart takes the height that they need. Before, only one of several `cagr` brackets over the same or nested years was drawn.
 - Line: with `valueLabels: 'all'` or `'extremes'`, a crowded line leaves out only the values that have no room. The highest and the lowest value get room inside the plot. A value never takes the place of a callout, an average label or a series name. Before, the line could print every second value, or only its first and last value.
@@ -353,6 +356,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Slope: a percent change from a start at zero or below prints `n.m.` and warns `ref-nonpositive` with the series. This covers the column of `change: 'relative'` and the percent part of an end label. Before, a loss that became a profit printed a growth rate, and a start at zero left the cell empty. There is no option to bring back the old figures.
 - Slope: a `cagr` annotation reads the years from the period labels, such as 2020 and 2025, and draws. A growth bracket that cannot draw keeps no empty row over the chart.
+- Slope: the two ends of a single growth bracket are 18 px long, so the arrow head stands at the end of a visible line. Before, they were 8 to 12 px long and the head stuck to the corner. The chart keeps its size and every other mark. A slope with two or more growth brackets, or without free room above its lines, keeps the short ends. There is no option to bring back the old bracket.
 
 ### Sparkline
 
@@ -508,6 +512,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Docs
 
 - Docs: the manual and the agent skill say when to use the straight arrow of a `cagr` and when the bracket.
+- Docs: the manual says that a comparison bracket and a numbered event key take their room on top of the height of a card. So a card with one can be lower than a wider card.
 - Docs: the options reference and `describe` name the four table encodings: `heat`, `inCellBar`, `arrow` and `polarityBadge`, for a table and for a DimSwitch.
 - Docs: the React reference now says that a wrapper of a table with cell selection needs `overflow: clip` to cut its content. `overflow: hidden` and a sideways scroll box stop the summary line from staying at the bottom edge.
 
