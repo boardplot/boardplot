@@ -47,9 +47,9 @@ import type { Geometry, LintWarning, PlacedAnnotation, PlacedLabel, ShownMark } 
 import { layoutBarLocalAnnotations } from './annotations';
 import { displayFor, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
-import { planBarLabels } from './labels';
+import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { barHalves, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, CAT_MAX_LINES, BarTooTall, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, RIGHT_ROOM, STOP_IF_TOO_TALL, type BarArea, type BarDomain, type BarMarkGeometry } from './model';
+import { type BarArea, type BarDomain, BARE_NET, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, RIGHT_ROOM, STOP_IF_TOO_TALL } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPlotArea, solveBarFrame, barPassText } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -631,6 +631,11 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   }
   pushAll(warnings, annotated.warnings);
   const result = finish(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
+  // The word "Net" gives way where its width would cost a label.
+  if (result.labels.some(({ hidden }) => hidden) && domain.cats.some((_, ci) => namesNet(domain, ci))) {
+    const bare = layoutStandardBar(data, { ...options, [BARE_NET]: true } as BarOptions, features, annotationPass, finish);
+    if (losesLabel(bare, result)) return bare;
+  }
   rows?.save(result);
   // A bracket, a difference, a callout or a note without a seat beside the bars gets the width it lacks, once, as long as the names
   // and bars keep the share a plot keeps beside its key. The room stays only where it draws one more label and costs none.

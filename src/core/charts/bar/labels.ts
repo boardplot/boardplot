@@ -26,7 +26,7 @@ import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
 import { emphasisWeight } from '../../theme';
-import { barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
+import { BARE_NET, barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
 import { noteName } from '../../calendarData';
 import { onePartDrawn, printsValue } from '../band/stacks';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -35,6 +35,21 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 function emphasizedSeries(domain: BarDomain, s: NormSeries): boolean {
   return domain.variant !== 'grouped' && domain.dataSeries.length > 1 && !s.fill &&
     (s.colorRole === 'highlight' || (!s.colorRole && domain.highlights.has(s.id)));
+}
+
+/**
+ * Whether the stack has parts on both sides of zero: its total stands past the positive end and is not
+ * the length of that side. A caller's own totals column and the net line name the net themselves.
+ */
+export function namesNet({ options, variant, netLineOn, grandTotalsOn, rowEnds }: BarDomain, ci: number): boolean {
+  return variant === 'stacked' && grandTotalsOn && !netLineOn && !(TOTAL_COLUMN in options) && !(BARE_NET in options)
+    && rowEnds[ci]!.pos > 0 && rowEnds[ci]!.neg < 0;
+}
+
+/** The total a stack prints past its end: "104", or "Net −56" where the stack mixes signs. */
+export function stackTotalText(domain: BarDomain, ci: number): string {
+  const text = domain.totalFmt(domain.totals[ci]!);
+  return namesNet(domain, ci) ? `${domain.options.strings!.net} ${text}` : text;
 }
 
 /** The bar-family cascade: inside-end → outside-end (mirrored for negatives). */
@@ -312,7 +327,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
     }
     // A stack with a missing part prints the sum of its drawn parts, as on column; a 100% bar has no known whole.
     if (variant !== 'grouped' && domain.grandTotalsOn && !domain.nmRows[ci] && !domain.naRows[ci] && !(variant === 'stacked100' && domain.incompleteRows.has(cat.id))) {
-      const text = partText ?? domain.totalFmt(totals[ci]!);
+      const text = partText ?? stackTotalText(domain, ci);
       // The total prints its one part's value: in the total's own text, or in the part's authored text.
       const partShows = partText === undefined ? { [valueSlot(domain)]: text } : partValue;
       if (partOwner && partShows) stated?.set(`grandTotal:${cat.id}`, { owner: partOwner, shows: partShows });

@@ -43,7 +43,7 @@ import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CA
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
-import { referenceLabelText, SHARE_ROW_SWATCH } from './labels';
+import { referenceLabelText, SHARE_ROW_SWATCH, stackTotalText } from './labels';
 import { textScaleOf } from '../../typeFloors';
 import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
 import { HARD_MINIMUM } from '../../sizing';
@@ -232,7 +232,7 @@ export function barChromeFloor(options: BarOptions): number {
 
 /** The widest outside-end label on each side, measured BEFORE the scale so the headroom fits them. */
 function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: FontSpec): { maxPosW: number; maxNegW: number } {
-  const { options, measure, variant, cats, dataSeries, totalFmt, totals } = domain;
+  const { options, measure, variant, cats, dataSeries } = domain;
   let maxPosW = 0;
   let maxNegW = 0;
   if (variant === 'grouped' && labelOn(options, 'point')) {
@@ -253,7 +253,7 @@ function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: 
   // A total the caller seats in a track of its own takes no room past the bars.
   if (domain.grandTotalsOn && (options as { [TOTAL_TRACK]?: boolean })[TOTAL_TRACK] !== true) {
     cats.forEach((_, ci) => {
-      maxPosW = Math.max(maxPosW, measure(totalFmt(totals[ci]!), strongFont).width);
+      maxPosW = Math.max(maxPosW, measure(stackTotalText(domain, ci), strongFont).width);
     });
   }
 

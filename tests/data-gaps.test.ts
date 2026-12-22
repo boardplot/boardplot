@@ -117,6 +117,18 @@ it('honors the grid caveat switch inside chart panels', () => {
   expect(footer(draw('grid', { panels: [override] }, options))).toEqual([stackNote]);
 });
 
+// A bare net past the positive end of a mixed-sign bar reads as the length of that side; on a tight card the word must not cost a label.
+it('names the net of a mixed-sign bar stack and drops the word before a label', () => {
+  const data = { categories: ['North', 'South', 'East', 'West'], series: [
+    { id: 'won', label: 'Won', values: [80, 95, 40, 90] }, { id: 'more', label: 'More', values: [12, 20, 9, 15] },
+    { id: 'lost', label: 'Lost', values: [-50, -41, -105, 0] }] };
+  const labels = (size: object, strings?: object) => draw('bar', data, { variant: 'stacked', size, strings }).labels.filter(label => !label.hidden);
+  const totals = (drawn: ReturnType<typeof labels>) => drawn.filter(label => label.kind === 'grandTotal').map(label => label.text);
+  expect(totals(labels({ width: 720 }))).toEqual(['Net −56', 'Net 42', 'Net 74', '105']);
+  const wordy = labels({ width: 400, height: 220 }, { net: 'Balance of all customers' });
+  expect(totals(wordy)).toEqual(['−56', '42', '74', '105']);
+});
+
 // A crowded stack row used to skip its tallest column when that column fell between the retained totals.
 it('keeps the tallest stacked column total in a crowded row', () => {
   const data = {
