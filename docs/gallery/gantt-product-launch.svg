@@ -10,8 +10,8 @@
 <text data-id="frame:legendLabel:6" data-part="legendLabel" data-bp-role="category" x="138" y="87.56" text-anchor="start" font-size="12" font-weight="400" fill="#4E6070"><tspan x="138" dy="0">After go-live</tspan></text>
 <rect data-id="frame:swatch:7" data-part="swatch" x="217" y="77.26" width="12" height="12" fill="#eaf2f8"/>
 <text data-id="frame:legendLabel:8" data-part="legendLabel" data-bp-role="category" x="234" y="87.56" text-anchor="start" font-size="12" font-weight="400" fill="#4E6070"><tspan x="234" dy="0">Weekend</tspan></text>
-<rect data-id="rowTint:build" data-part="rowTint" x="24" y="207.20" width="672" height="40" fill="#eaf2f8"/>
-<rect data-id="rowTint:launch" data-part="rowTint" x="24" y="287.20" width="672" height="40" fill="#eaf2f8"/>
+<rect data-id="rowTint:build" data-part="rowTint" x="16" y="207.20" width="680" height="40" fill="#eaf2f8"/>
+<rect data-id="rowTint:launch" data-part="rowTint" x="16" y="287.20" width="680" height="40" fill="#eaf2f8"/>
 <rect data-id="weekend:0" data-part="weekend" x="191.81" y="167.20" width="11.73" height="160" fill="#eaf2f8"/>
 <rect data-id="weekend:1" data-part="weekend" x="232.85" y="167.20" width="11.73" height="160" fill="#eaf2f8"/>
 <rect data-id="weekend:2" data-part="weekend" x="273.89" y="167.20" width="11.73" height="160" fill="#eaf2f8"/>

@@ -23,6 +23,25 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Butterfly and pyramid: a bold callout no longer runs past the edge of a narrow card.
 - Pyramid: on a card under 480 px, every value prints beside a comparison bracket. The bracket text takes two lines where the brackets have room for that.
 
+### Heatmap
+
+- Bubble matrix with one to three columns and no size levels: the largest circle is 72 px, and the rows no longer grow tall for wider circles. A value beside its circle breaks the track of `bubble.track`. Before, the circles were as wide as the column. There is no option to bring back the large circles.
+- Bubble matrix with size levels and its categories in rows: the rows are about 34 px tall, so a two-digit percent has room inside its circle. Before, they were 28 px tall. A chart with a set height keeps its size. There is no option to bring back the 28 px rows.
+- Heatmap: a callout under the grid starts with its row name, such as "Iberia: Strike in Dec", unless it belongs to the last row. A callout that ends in `${value}` also keeps the value where the matrix prints none of its numbers. Before, the row name stood apart from the note, and the note could look like one on the last row. There is no option to bring back the old note.
+- Heatmap: a series `unit` now shows once in the row name, such as "Revenue, $k", or in the column name where the categories stand in rows. This applies where `options.unit` is not set, no value, name or subtitle shows the unit, and every name has room for it. It does not apply to `variant: 'harvey'`. To bring back the old names, set `options: { unitShown: true }`.
+- Heatmap and Gantt: the band of a highlighted Harvey row and of a `rowTint` row starts 8 px before the row name. No text moves. There is no option to bring back the old band.
+- Heatmap with `variant: 'harvey'`: a cell without a rating follows `options.missing`, as in the value matrix. By default it is striped, prints a dash, and the key names its state, such as not applicable or suppressed.
+- Heatmap: a value or bubble matrix whose cells cannot hold their numbers gives one `label-hidden` warning, and `reading.omissions` lists each value with its row and column. Before, it gave no warning. The drawing does not change.
+- Heatmap: a matrix with long column names draws at every width above its minimum. Before, it could draw at 400 px and be refused at 480 px.
+- Heatmap and cohort: a highlighted column keeps its name when a narrow chart has no room for every column name.
+- Heatmap: the line of a callout beside the matrix ends at the edge of the matrix and no longer runs through the values. A callout on an inner cell names its column, such as "Apr: Carrier strike".
+- Heatmap: a bubble or Harvey matrix with many narrow columns draws every row name. Before, the second of two wrapped names could disappear.
+
+### Cohort
+
+- Cohort heatmap: in a stepped colour key, each box stands closer to its own label than to the next box. The classes stand 12 px apart, or 8 px where that keeps the key on one row, and "Low" and "High" stand outside the boxes. There is no option to bring back the old key.
+- Cohort heatmap: the name of the average row keeps the cohort range together, such as "Weighted average" over "(5 to 1 cohorts)".
+
 ### Table
 
 - Table and DimSwitch: the unit of a wrapped row name stays behind its last word. It takes a line of its own only where it does not fit there. A name on one line is not broken for a unit of several words. Before, the unit of a wrapped name stood alone under the name. There is no option to bring back the old lines.
@@ -44,6 +63,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - React: a banded column and the column dividers run through the section rows, as in the image. Before, the band stopped at every section heading.
 - React: with `options.signs: 'operators'`, a change line and a note start under their row label. Before, they started left of it.
 - React: a sortable column head stands on the same line as the other heads. Before, it stood 4 px higher.
+
+### Status board
+
+- Status: long column heads first wrap inside their own columns. Where a word is wider than its column, the heads stand on two rows, and a hairline joins each upper name to its column. Before, one long head moved every head onto two or three rows. There is no option to bring back the old heads.
 
 ### DimSwitch
 
