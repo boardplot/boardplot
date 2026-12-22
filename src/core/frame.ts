@@ -14,7 +14,7 @@ import { boldMeasurer, boldRuns, markBold, plainText, splitBoldLines } from './i
 import { furnitureBudget } from './aspect';
 import { COLLECT_IDENTITIES, identityCollector, type IdentityCollectionOptions, identityAppearance, identityCollisionWarnings, type SeriesIdentity as LegendItemInput } from './seriesIdentity';
 import { dedupeLegendKeys } from './label/legendFidelity';
-import type { Margin, Rect, Size } from './geometry';
+import { round2, type Margin, type Rect, type Size } from './geometry';
 import { classStepWidth, resolveTargetTheme, panelTypeClass, smallestTitleSize, spaceTokens, emphasisWeight, secondaryType, strokeToken, WIDE_CANVAS_MIN_WIDTH } from './theme';
 import { formatScenarios, resolveSubtitle } from './normalize/shared';
 import type { TextMeasurer } from './text';
@@ -551,6 +551,14 @@ export function plotHeightAfter(frameResult: FrameResult, canvasH: number, h: nu
   return Math.max(MIN_PLOT_H, h);
 }
 
+type Corner = readonly [x: number, y: number];
+/** The outline of a key through these corners. */
+const keyLine = (...corners: Corner[]): string => `M ${corners.map(([x, y]) => `${round2(x)} ${round2(y)}`).join(' L ')}`;
+const keyShape = (...corners: Corner[]): string => `${keyLine(...corners)} Z`;
+
+/** A diamond around (cx, cy), `half` px to each corner. */
+const diamondPath = (cx: number, cy: number, half: number): string => keyShape([cx, cy - half], [cx + half, cy], [cx, cy + half], [cx - half, cy]);
+
 function legendKeyNodes(
   theme: Theme,
   item: LegendItemInput,
@@ -565,18 +573,14 @@ function legendKeyNodes(
 }
 
 /** The marker on a line key, 5 px across, in the line's paint; a hollow one is a ring round the page colour. */
-function lineKeyMarker(theme: Theme, item: LegendItemInput, marker: NonNullable<LegendItemInput['marker']>, id: Id, cx: number, cy: number): SceneNode {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  const { shape, hollow } = marker;
+function lineKeyMarker(theme: Theme, item: LegendItemInput, { shape, hollow }: NonNullable<LegendItemInput['marker']>, id: Id, cx: number, cy: number): SceneNode {
   const fill: Paint = hollow ? { token: 'background' } : item.paint;
-  const owner = { seriesId: item.id };
-  const ringWidth = strokeToken(theme, 'mark');
-  if (shape === 'circle') return { t: 'circle', id, cx, cy, r: 2.5, fill, ...(hollow ? { stroke: item.paint, strokeWidth: ringWidth } : {}), owner, part: 'swatch' };
-  if (shape === 'square') return { t: 'rect', id, rect: { x: cx - 2.5, y: cy - 2.5, w: 5, h: 5 }, fill, ...(hollow ? { stroke: item.paint, strokeWidth: ringWidth } : {}), owner, part: 'swatch' };
-  const d = shape === 'triangle'
-    ? `M ${r(cx)} ${r(cy - 3)} L ${r(cx + 3)} ${r(cy + 2.5)} L ${r(cx - 3)} ${r(cy + 2.5)} Z`
-    : `M ${r(cx)} ${r(cy - 3.5)} L ${r(cx + 3.5)} ${r(cy)} L ${r(cx)} ${r(cy + 3.5)} L ${r(cx - 3.5)} ${r(cy)} Z`;
-  return { t: 'path', id, d, fill, ...(hollow ? { stroke: item.paint, width: ringWidth } : {}), owner, part: 'swatch' };
+  const width = strokeToken(theme, 'mark');
+  const rest = { ...(hollow ? { stroke: item.paint } : {}), owner: { seriesId: item.id }, part: 'swatch' };
+  if (shape === 'circle') return { t: 'circle', id, cx, cy, r: 2.5, fill, ...(hollow ? { strokeWidth: width } : {}), ...rest };
+  if (shape === 'square') return { t: 'rect', id, rect: { x: cx - 2.5, y: cy - 2.5, w: 5, h: 5 }, fill, ...(hollow ? { strokeWidth: width } : {}), ...rest };
+  const d = shape === 'triangle' ? keyShape([cx, cy - 3], [cx + 3, cy + 2.5], [cx - 3, cy + 2.5]) : diamondPath(cx, cy, 3.5);
+  return { t: 'path', id, d, fill, ...(hollow ? { width } : {}), ...rest };
 }
 
 function shapeKeyNodes(
@@ -658,91 +662,34 @@ function legendKeyNode(
   y: number,
   lineH: number,
 ): SceneNode {
+  const cx = x + SWATCH / 2;
   const cy = y + lineH / 2;
+  const rest = { owner: { seriesId: item.id }, part: 'swatch' };
+  const width = item.width ?? strokeToken(theme, item.key === 'line' ? 'data' : 'mark');
   if (item.key === 'line') {
-    return {
-      t: 'line',
-      id,
-      x1: x,
-      y1: cy,
-      x2: x + lineSwatch(item),
-      y2: cy,
-      stroke: item.paint,
-      width: item.width ?? strokeToken(theme, 'data'),
-      ...(item.dash ? { dash: item.dash, lineCap: item.lineCap } : {}),
-      owner: { seriesId: item.id },
-      part: 'swatch',
-    };
+    return { t: 'line', id, x1: x, y1: cy, x2: x + lineSwatch(item), y2: cy, stroke: item.paint, width, ...(item.dash ? { dash: item.dash, lineCap: item.lineCap } : {}), ...rest };
   }
-  if (item.key === 'tick') {
-    const cx = x + SWATCH / 2;
-    return {
-      t: 'line',
-      id,
-      x1: cx,
-      y1: cy - SWATCH / 2,
-      x2: cx,
-      y2: cy + SWATCH / 2,
-      stroke: item.paint,
-      width: item.width ?? strokeToken(theme, 'mark'),
-      owner: { seriesId: item.id },
-      part: 'swatch',
-    };
-  }
+  if (item.key === 'tick') return { t: 'line', id, x1: cx, y1: cy - SWATCH / 2, x2: cx, y2: cy + SWATCH / 2, stroke: item.paint, width, ...rest };
   if (item.key === 'bracket') {
-    // A gantt summary bracket, a bar with a leg down at each end, in its stroke.
-    return {
-      t: 'path',
-      id,
-      d: bracketPath(x, cy),
-      stroke: item.paint,
-      width: item.width ?? strokeToken(theme, 'mark'),
-      owner: { seriesId: item.id },
-      part: 'swatch',
-    };
+    // A gantt summary bracket, a bar with a leg 6 px down at each end, in its stroke.
+    return { t: 'path', id, d: keyLine([x, cy + 3], [x, cy - 3], [x + SWATCH, cy - 3], [x + SWATCH, cy + 3]), stroke: item.paint, width, ...rest };
   }
   // A point drawn hollow keys hollow: the page colour inside a ring in its own colour.
   const fill: Paint = item.hollow ? { token: 'background' } : item.paint;
   const stroke = item.hollow ? item.paint : item.stroke;
+  const { radius } = item;
   if (item.key === 'diamond') {
-    // A scatter group drawn as a diamond is keyed as one, filled or ringed as the mark is.
-    return {
-      t: 'path',
-      id,
-      d: diamondPath(x + SWATCH / 2, cy, item.radius && item.radius * 1.3),
-      fill, ...(item.separation ? { separation: item.separation } : {}),
-      ...(stroke ? { stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
-      owner: { seriesId: item.id },
-      part: 'swatch',
-    };
+    return { t: 'path', id, d: diamondPath(cx, cy, radius ? radius * 1.3 : 5), fill, ...(item.separation ? { separation: item.separation } : {}), ...(stroke ? { stroke, width } : {}), ...rest };
   }
   if (item.key === 'triangle') {
-    // The anomaly flag as the chart draws it (8 x 6 px), a quarter larger; a scatter group in its marker's proportions.
-    const cx = x + SWATCH / 2;
-    return {
-      t: 'path',
-      id,
-      d: item.radius ? markerTrianglePath(cx, cy, item.radius) : trianglePath(cx, cy, item.down ? -3.75 : 3.75),
-      fill,
-      ...(stroke ? { stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
-      owner: { seriesId: item.id },
-      part: 'swatch',
-    };
+    // A scatter group in its marker's proportions (pointMarkerOutline), or the anomaly flag as the chart draws it (8 x 6 px), a quarter larger.
+    const flag = item.down ? -3.75 : 3.75;
+    const d = radius ? keyShape([cx, cy - radius * 1.2], [cx + radius * 1.15, cy + radius], [cx - radius * 1.15, cy + radius])
+      : keyShape([cx - 5, cy + flag], [cx + 5, cy + flag], [cx, cy - flag]);
+    return { t: 'path', id, d, fill, ...(stroke ? { stroke, width } : {}), ...rest };
   }
-  if (item.key === 'marker') {
-    return {
-      t: 'circle',
-      id,
-      cx: x + SWATCH / 2,
-      cy,
-      r: item.radius ?? SWATCH / 2,
-      fill,
-      ...(stroke ? { stroke, strokeWidth: item.width ?? strokeToken(theme, 'mark') } : {}),
-      owner: { seriesId: item.id },
-      part: 'swatch',
-    };
-  }
-  const side = item.radius ? item.radius * 1.8 : SWATCH;
+  if (item.key === 'marker') return { t: 'circle', id, cx, cy, r: radius ?? SWATCH / 2, fill, ...(stroke ? { stroke, strokeWidth: width } : {}), ...rest };
+  const side = radius ? radius * 1.8 : SWATCH;
   return {
     t: 'rect',
     id,
@@ -752,9 +699,8 @@ function legendKeyNode(
     ...(item.separation ? { separation: item.separation } : {}),
     ...(item.hatchGround && item.pattern === 'hatch45' ? { hatchGround: item.hatchGround } : {}),
     ...(item.hatchEdge === false && item.pattern === 'hatch45' ? { hatchEdge: false as const } : {}),
-    ...(item.stroke ? { stroke: item.stroke, strokeWidth: item.width ?? strokeToken(theme, 'mark') } : {}),
-    owner: { seriesId: item.id },
-    part: 'swatch',
+    ...(item.stroke ? { stroke: item.stroke, strokeWidth: width } : {}),
+    ...rest,
   };
 }
 
@@ -774,30 +720,6 @@ function keyWidth(item: LegendItemInput, lineH: number): number {
 /** Air between a box key and the line style it shares an entry with. */
 const WITH_LINE_GAP = 3;
 
-/** The legend's summary bracket across the key box: a bar 3 px over the centre, legs 6 px down at both ends. */
-function bracketPath(x: number, cy: number): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(x)} ${r(cy + 3)} L ${r(x)} ${r(cy - 3)} L ${r(x + SWATCH)} ${r(cy - 3)} L ${r(x + SWATCH)} ${r(cy + 3)}`;
-}
-
-/** The legend's diamond, 10 px across both ways, centred on (cx, cy). */
-function diamondPath(cx: number, cy: number, half = 5): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(cx)} ${r(cy - half)} L ${r(cx + half)} ${r(cy)} L ${r(cx)} ${r(cy + half)} L ${r(cx - half)} ${r(cy)} Z`;
-}
-
-/** The triangle of a point marker with this radius, as pointMarkerOutline draws it. */
-function markerTrianglePath(cx: number, cy: number, radius: number): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(cx)} ${r(cy - radius * 1.2)} L ${r(cx + radius * 1.15)} ${r(cy + radius)} L ${r(cx - radius * 1.15)} ${r(cy + radius)} Z`;
-}
-
-/** The legend's flag triangle, 10 px wide and 7.5 px tall, centred on (cx, cy); a negative `half` points it down. */
-function trianglePath(cx: number, cy: number, half: number): string {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(cx - 5)} ${r(cy + half)} L ${r(cx + 5)} ${r(cy + half)} L ${r(cx)} ${r(cy - half)} Z`;
-}
-
 function shiftLegendKeyY(node: SceneNode, dy: number): void {
   if (node.t === 'rect') node.rect.y += dy;
   else if (node.t === 'line') {
@@ -808,7 +730,7 @@ function shiftLegendKeyY(node: SceneNode, dy: number): void {
   // A path swatch moves every point down by dy.
   else if (node.t === 'path') {
     let k = 0;
-    node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(Math.round((Number(n) + dy) * 100) / 100) : n));
+    node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(round2(Number(n) + dy)) : n));
   }
 }
 
@@ -828,29 +750,26 @@ export function unitNotShownLints(
   geo: { type?: string; scene: readonly SceneNode[]; warnings: readonly LintWarning[] },
   data?: unknown,
 ): LintWarning[] {
+  const warn = (rest: Pick<LintWarning, 'message' | 'suggest' | 'field' | 'fix'>): LintWarning[] => [{ code: 'unit-not-shown', severity: 'warn', ...rest }];
   if (options?.unit === undefined) {
     const series = (data as { series?: { unit?: unknown; role?: string }[] } | undefined)?.series;
     const units = new Set(Array.isArray(series) ? series.filter((entry) => entry?.role !== 'reference').map((entry) => entry?.unit) : []);
     const [unit] = units;
     if (units.size !== 1 || typeof unit !== 'string' || !unitMissing({ ...options, unit }, geo)) return [];
-    return [{
-      code: 'unit-not-shown',
-      severity: 'warn',
+    return warn({
       message: `data.series[].unit '${unit}' is printed nowhere on the chart: a series unit sets the scale and the digits, and only options.unit prints`,
       suggest: `set options.unit to '${unit}', or unitShown: true when the host prints the unit beside the chart`,
       field: ['data', 'series', 0, 'unit'],
       fix: [{ op: 'replace', path: '/options/unit', value: unit }],
-    }];
+    });
   }
   if (!unitMissing(options, geo)) return [];
   const unit = (options!.unit as string).trim();
-  return [{
-    code: 'unit-not-shown',
-    severity: 'warn',
+  return warn({
     message: `options.unit '${unit}' is printed nowhere on the chart: no subtitle measure, axis title or value label carries it`,
     suggest: `name the measure in the subtitle (subtitle: { measure: 'Revenue' } prints "Revenue in ${unit}"), or title the value axis with the unit; set unitShown: true when the host prints the unit beside the chart`,
     field: ['options', 'unit'],
-  }];
+  });
 }
 
 /**
