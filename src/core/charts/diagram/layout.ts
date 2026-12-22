@@ -37,7 +37,7 @@ import type {
 import { rowDrivenHeight } from '../../rowCanvas';
 import { chartSizing, contentSizing, heightOmitted, NARROW_FORM, resolveSizing, sizeRefusal } from '../../sizing';
 import { diagramSceneId } from './ids';
-import { authoredItem, normalizeDiagramModel, type NormalizedDiagram } from './model';
+import { normalizeDiagramModel, refuseItem, type NormalizedDiagram } from './model';
 import {
   createDiagramPalette,
   groupOwner,
@@ -425,12 +425,7 @@ function layoutDiagramPass(
   for (const node of data.nodes) {
     const rect = preset.nodeRects.get(node.id);
     if (!rect) {
-      throw new NormalizeError(
-        'diagram-node-unplaced',
-        `nodes[${node.id}]`,
-        `variant '${options.variant}' did not place node '${node.id}'`,
-        undefined, undefined, authoredItem(rawData.nodes, 'nodes', node.id),
-      );
+      refuseItem(rawData, 'nodes', node.id, undefined, `variant '${options.variant}' did not place node '${node.id}'`, undefined, 'diagram-node-unplaced');
     }
     const iconRoom = org ? 0 : iconReserve(node, rect);
     const contentRect = org ? org.labelBoxes.get(node.id)! : qRect({

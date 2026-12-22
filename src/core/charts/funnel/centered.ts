@@ -24,7 +24,7 @@ import { labelsToNodes } from '../../label/emit';
 import { isOthersFill, othersSeparation } from '../../markVisibility';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
-import { NormalizeError, normalizeCategory, normalizeSeriesValues, normalizeScenario, resolveHighlight, resolveSize } from '../../normalize/shared';
+import { normalizeCategory, normalizeSeriesValues, normalizeScenario, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import { rowSizing, sideKeyOff } from '../../sizing';
 import {
@@ -58,6 +58,7 @@ import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { claimId, withUnprintedClaims } from '../../claims/ids';
 import { STAGE_SHADE_MAX } from '../../paints/funnel';
+import { refuseData } from '../refuseData';
 
 const CVR_SPAN_HEADER = 'cvr:span-header';
 
@@ -199,10 +200,10 @@ export function layoutCenteredFunnel(
   const labelOn = (kind: LabelKind): boolean => chartLabelOn(options, kind);
 
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-    throw new NormalizeError('empty-data', 'categories', 'funnel requires at least one stage', undefined, undefined, ['data', 'categories']);
+    refuseData('empty-data', ['categories'], 'funnel requires at least one stage');
   }
   if (!Array.isArray(data.series) || data.series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'funnel requires at least one series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'funnel requires at least one series');
   }
   const stages = data.categories.map((category, index) =>
     normalizeCategory(category as never, index),
@@ -212,7 +213,7 @@ export function layoutCenteredFunnel(
   // Series that share a colour role take distinct steps of it.
   const rolePaints = colorRolePaints(plotted);
   if (plotted.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'funnel requires at least one data-role series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'funnel requires at least one data-role series');
   }
   const numbers = deriveFunnel(plotted, stages, options, warnings, data.series);
   const { stageTotals, conversions, worstDrop, raster } = numbers;

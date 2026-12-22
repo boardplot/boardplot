@@ -31,6 +31,7 @@ import type {
   CohortDerived,
   CohortRowDerived,
 } from './types';
+import { refuseData } from '../refuseData';
 
 interface RetentionResult {
   derived: CohortDerived;
@@ -52,15 +53,9 @@ export const AVERAGE_ROW_ID = 'weighted-average';
 export function deriveRetention(data: CohortData, input: RetentionInput): RetentionResult {
   const warnings: LintWarning[] = [];
   const cohorts = data?.cohorts;
-  if (Array.isArray(cohorts) && cohorts.length === 0) throw new NormalizeError('empty-data', 'cohorts', 'cohort requires at least one cohort', undefined, undefined, ['data', 'cohorts']);
+  if (Array.isArray(cohorts) && cohorts.length === 0) refuseData('empty-data', ['cohorts'], 'cohort requires at least one cohort');
   if (!Array.isArray(cohorts) || cohorts.length < 2) {
-    throw new NormalizeError(
-      'cohort-too-few',
-      'cohorts',
-      `a cohort triangle compares cohorts; ${Array.isArray(cohorts) ? cohorts.length : 0} supplied`,
-      "supply at least two cohorts, or plot the single cohort with chart type 'line'",
-      undefined, ['data', 'cohorts'],
-    );
+    refuseData('cohort-too-few', ['cohorts'], `a cohort triangle compares cohorts; ${Array.isArray(cohorts) ? cohorts.length : 0} supplied`, "supply at least two cohorts, or plot the single cohort with chart type 'line'");
   }
 
   const labelOf = (index: number): string => {
@@ -73,22 +68,10 @@ export function deriveRetention(data: CohortData, input: RetentionInput): Retent
   const seen = new Set<string>();
   cohorts.forEach((cohort, index) => {
     if (cohort.id === AVERAGE_ROW_ID) {
-      throw new NormalizeError(
-        'cohort-duplicate-id',
-        `cohorts[${index}].id`,
-        `cohort id '${AVERAGE_ROW_ID}' is reserved for the computed average row`,
-        'rename the cohort',
-        undefined, ['data', 'cohorts', index, 'id'],
-      );
+      refuseData('cohort-duplicate-id', ['cohorts', index, 'id'], `cohort id '${AVERAGE_ROW_ID}' is reserved for the computed average row`, 'rename the cohort');
     }
     if (seen.has(cohort.id)) {
-      throw new NormalizeError(
-        'cohort-duplicate-id',
-        `cohorts[${index}].id`,
-        `duplicate cohort id '${cohort.id}'`,
-        'give every cohort a unique id',
-        undefined, ['data', 'cohorts', index, 'id'],
-      );
+      refuseData('cohort-duplicate-id', ['cohorts', index, 'id'], `duplicate cohort id '${cohort.id}'`, 'give every cohort a unique id');
     }
     seen.add(cohort.id);
   });
@@ -143,13 +126,7 @@ export function deriveRetention(data: CohortData, input: RetentionInput): Retent
       );
     }
     if (cohort.size !== undefined && cohort.size !== active[0]) {
-      throw new NormalizeError(
-        'cohort-base-mismatch',
-        `cohorts[${index}].size`,
-        `cohort '${labelOf(index)}' declares size ${cohort.size} but active[0] is ${active[0]}; the engine cannot reconcile two bases`,
-        'remove size, or correct it to match the period-0 count',
-        undefined, ['data', 'cohorts', index, 'size'],
-      );
+      refuseData('cohort-base-mismatch', ['cohorts', index, 'size'], `cohort '${labelOf(index)}' declares size ${cohort.size} but active[0] is ${active[0]}; the engine cannot reconcile two bases`, 'remove size, or correct it to match the period-0 count');
     }
     // Keep the TypeScript path strict too; only explicit null means missing.
     for (let t = 1; t < active.length; t++) {
@@ -169,13 +146,7 @@ export function deriveRetention(data: CohortData, input: RetentionInput): Retent
   // ---- staircase: an older cohort cannot have been observed for less time ----
   for (let i = 1; i < observed.length; i++) {
     if (observed[i]! > observed[i - 1]!) {
-      throw new NormalizeError(
-        'cohort-shape-invalid',
-        `cohorts[${i}].active`,
-        `cohort '${labelOf(i)}' has ${observed[i]} observations but the older cohort '${labelOf(i - 1)}' has only ${observed[i - 1]}; that is not a triangle`,
-        'order cohorts chronologically, oldest first, and truncate each at the periods it has actually reached',
-        undefined, ['data', 'cohorts', i, 'active'],
-      );
+      refuseData('cohort-shape-invalid', ['cohorts', i, 'active'], `cohort '${labelOf(i)}' has ${observed[i]} observations but the older cohort '${labelOf(i - 1)}' has only ${observed[i - 1]}; that is not a triangle`, 'order cohorts chronologically, oldest first, and truncate each at the periods it has actually reached');
     }
   }
 

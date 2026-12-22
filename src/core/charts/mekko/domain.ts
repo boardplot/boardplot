@@ -15,7 +15,6 @@ import { cleanFloat, cleanSum } from '../../geometry';
 import { isIncomplete, warnReferenceIgnored } from '../../dataGaps';
 import { roundWholes } from '../../shareRounding';
 import {
-  NormalizeError,
   normalizeScenario,
   resolveHighlight,
   resolveSize,
@@ -31,6 +30,7 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 import { isPercentUnit } from '../../frame';
 import { emptyIdRecord } from '../../idRecords';
 import { mekkoAmount, mekkoStackingMode, poolMekkoCell } from '../mekkoRest';
+import { refuseData } from '../refuseData';
 
 /** Resolve the options once: theme, palette, size, measurer and the number formats. */
 export function resolveMekkoEnv(options: MekkoOptions, warnings: LintWarning[], data?: ChartData): MekkoEnv {
@@ -140,7 +140,7 @@ function mekkoSeriesRoles(options: MekkoOptions, seriesNorm: NormSer[], warnings
   warnReferenceIgnored(warnings, 'mekko', seriesNorm.filter((s) => s !== widthSer));
   const series = seriesNorm.filter((s) => s.role !== 'reference' && s !== widthSer);
   if (series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'mekko requires at least one data-role series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'mekko requires at least one data-role series');
   }
   // One value per category cannot hold several series: draw them as stacked columns rather than drop all but the first.
   if (options.variant === 'bar' && series.length > 1) {

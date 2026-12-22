@@ -42,6 +42,7 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 import { headInk, plainInk } from '../table/headFace';
 import { TEXT_ALIGN } from '../textAlign';
 import { semanticPalettePaint } from '../../palettePaint';
+import { refuseData } from '../refuseData';
 
 export interface StatusRow {
   id: Id;
@@ -829,12 +830,6 @@ function authoredMatrixWidths(widths: { minWidth: number; naturalWidth: number }
   return { ...widths, naturalWidth: chromeW + tracks.widths.reduce((sum, width, i) => sum + (tracks.authored[i] ? width : free), 0) + (columns - 1) * gap };
 }
 
-/** Refuse the data field at `segments`, named `cells[2].row` in the refusal. */
-function refuse(code: string, segments: (string | number)[], message: string): never {
-  const path = segments.map((part) => (typeof part === 'number' ? `[${part}]` : `.${part}`)).join('').slice(1);
-  throw new NormalizeError(code, path, message, undefined, undefined, ['data', ...segments]);
-}
-
 function normalizeStatusInput(
   data: StatusData,
   options: StatusOptions,
@@ -844,9 +839,9 @@ function normalizeStatusInput(
   cells: StatusCell[];
   states: StatusState[];
 } {
-  if (!data || !Array.isArray(data.rows) || data.rows.length === 0) refuse('empty-data', ['rows'], 'status requires at least one row');
-  if (!Array.isArray(data.columns) || data.columns.length === 0) refuse('empty-data', ['columns'], 'status requires at least one column');
-  if (!Array.isArray(data.cells)) refuse('invalid-data', ['cells'], 'status cells must be an array');
+  if (!data || !Array.isArray(data.rows) || data.rows.length === 0) refuseData('empty-data', ['rows'], 'status requires at least one row');
+  if (!Array.isArray(data.columns) || data.columns.length === 0) refuseData('empty-data', ['columns'], 'status requires at least one column');
+  if (!Array.isArray(data.cells)) refuseData('invalid-data', ['cells'], 'status cells must be an array');
   if (!Array.isArray(options?.states) || options.states.length === 0) {
     throw new NormalizeError(
       'invalid-options',
@@ -864,19 +859,19 @@ function normalizeStatusInput(
   }
 
   const rows = data.rows.map((row, index) => {
-    if (!row?.id) refuse('missing-id', ['rows', index], 'status row requires an id');
+    if (!row?.id) refuseData('missing-id', ['rows', index], 'status row requires an id');
     return { id: row.id, label: row.label ?? row.id };
   });
   const columns = data.columns.map((column, index) => {
-    if (!column?.id) refuse('missing-id', ['columns', index], 'status column requires an id');
+    if (!column?.id) refuseData('missing-id', ['columns', index], 'status column requires an id');
     return { id: column.id, label: options.columnOverrides?.[column.id]?.label ?? column.label ?? column.id };
   });
   const bindings = new Set<string>();
   data.cells.forEach(({ row, col }, index) => {
-    if (!rows.some(({ id }) => id === row)) refuse('unknown-row', ['cells', index, 'row'], `status cell references unknown row '${row}'`);
-    if (!columns.some(({ id }) => id === col)) refuse('unknown-column', ['cells', index, 'col'], `status cell references unknown column '${col}'`);
+    if (!rows.some(({ id }) => id === row)) refuseData('unknown-row', ['cells', index, 'row'], `status cell references unknown row '${row}'`);
+    if (!columns.some(({ id }) => id === col)) refuseData('unknown-column', ['cells', index, 'col'], `status cell references unknown column '${col}'`);
     const binding = `${row}\u0000${col}`;
-    if (bindings.has(binding)) refuse('duplicate-binding', ['cells', index], `status cell binding '${row}/${col}' is duplicated`);
+    if (bindings.has(binding)) refuseData('duplicate-binding', ['cells', index], `status cell binding '${row}/${col}' is duplicated`);
     bindings.add(binding);
   });
 

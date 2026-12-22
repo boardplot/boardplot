@@ -49,6 +49,7 @@ import { localeStrings } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { arrowShaftEnd } from '../../annotationArrow';
 import { surfaceFloorPaint } from '../../paints/surface';
+import { refuseData } from '../refuseData';
 
 /** The smallest cell side a panel still reads at, in px, and the largest one an unpinned chart draws. */
 const MIN_PITCH = 8;
@@ -164,14 +165,14 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
 
   // ---- normalize: categories are panels, series are segments ----
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-    throw new NormalizeError('empty-data', 'categories', 'waffle requires at least one category', undefined, undefined, ['data', 'categories']);
+    refuseData('empty-data', ['categories'], 'waffle requires at least one category');
   }
   if (!Array.isArray(data.series) || data.series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'waffle requires at least one series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'waffle requires at least one series');
   }
   const cats: Category[] = data.categories.map((c, i) => normalizeCategory(c as never, i));
   const series = data.series.map((s, si) => {
-    if (!s.id) throw new NormalizeError('missing-id', `series[${si}]`, 'series requires an id', undefined, undefined, ['data', 'series', si]);
+    if (!s.id) refuseData('missing-id', ['series', si], 'series requires an id');
     return { ser: s, label: s.label ?? s.id, cells: normalizeSeriesValues(s, cats, si) };
   });
   const square = (options.variant ?? 'cells') === 'square';

@@ -10,7 +10,7 @@ import type { Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest } from '../../label/solver';
-import { NormalizeError, resolveSize, resolveSubtitle } from '../../normalize/shared';
+import { resolveSize, resolveSubtitle } from '../../normalize/shared';
 import { chartSizing, resolveSizing } from '../../sizing';
 import { linePath } from '../../svgPath';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
@@ -36,6 +36,7 @@ import { cardFrameTheme, cardSize } from './card';
 import { pushAll } from '../../arrays';
 import { END_LABEL_GAP, SPARKLINE_RING_RADIUS, plotSparkline, sparkGapNodes, sparklineDomain, type SparklineDomain } from './layout';
 import { semanticPalettePaint } from '../../palettePaint';
+import { refuseData } from '../refuseData';
 
 /**
  * The width of a framed sparkline that authors none. At the 176 px of a bare tile its title, subtitle and source
@@ -183,9 +184,9 @@ export function layoutSparkline(
     || authoredNotes(options).length > 0;
   const size = framed ? framedCardSize(options, theme, measure) : resolveSize(cardSize(options, SPARKLINE_SIZE));
   const cells = (data.values ?? []).map((cell, index) => normalizeCell(cell, `values[${index}]`));
-  if (cells.length === 0) throw new NormalizeError('empty-data', 'values', 'sparkline requires at least two values', undefined, undefined, ['data', 'values']);
+  if (cells.length === 0) refuseData('empty-data', ['values'], 'sparkline requires at least two values');
   if (cells.length < 2) {
-    throw new NormalizeError('invalid-count', 'values', 'sparkline requires at least two values', undefined, undefined, ['data', 'values']);
+    refuseData('invalid-count', ['values'], 'sparkline requires at least two values');
   }
   const values = cells.map((cell) => cellValue(cell));
   const labels = data.labels;

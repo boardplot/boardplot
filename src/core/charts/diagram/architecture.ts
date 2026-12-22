@@ -1,6 +1,5 @@
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { inflate, rectLineDistance, type Point, type Rect, type Size } from '../../geometry';
-import { NormalizeError } from '../../normalize/shared';
 import { fitText, lineBox } from '../../label/fitText';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramEdge, DiagramGroup, DiagramLane, DiagramNode, DiagramOptions } from '../../types/diagram';
@@ -11,6 +10,7 @@ import { diagramSceneId } from './ids';
 import { groupWithin, type NormalizedDiagram } from './model';
 import { snap, type FixedRoute, type OrgChartLayout } from './orgChart';
 import { BOX_LABEL_INSET, edgeOwner, emptyPreset, groupOwner, iconScene, laneOwner, MinHeap, nodeOwner, pointInRect, q, qPoint, qRect, storePath, type DiagramPalette } from './primitives';
+import { refuseData } from '../refuseData';
 
 /**
  * The architecture diagram: zones side by side or labelled lanes, with every
@@ -456,7 +456,7 @@ function fallbackArrangement(env: Env): Arrangement {
 type Put = (node: DiagramNode, col: number, r0: number, r1?: number) => void;
 
 function refuseTrack(a: string, b: string): never {
-  throw new NormalizeError('diagram-track-conflict', 'nodes', `nodes '${a}' and '${b}' claim one cell`, `give '${b}' another track`, undefined, ['data', 'nodes']);
+  refuseData('diagram-track-conflict', ['nodes'], `nodes '${a}' and '${b}' claim one cell`, `give '${b}' another track`);
 }
 
 function arrangeColumns(env: Env, units: readonly Unit[], perBand: number, inner: number, cap: number): Arrangement | undefined {

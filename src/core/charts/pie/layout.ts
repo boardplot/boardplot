@@ -82,6 +82,7 @@ import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { inLegendOrder } from '../../legendOrder';
 import { ruleFormatter } from '../../ruleFormatter';
+import { refuseData } from '../refuseData';
 
 export interface PieMarks {
   slices: {
@@ -291,10 +292,10 @@ function layoutPiePass(data: ChartData, options: PiePassOptions): PieLayout {
 
   // ---- normalize (exactly one data series; extras ignored with a warning) ----
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-    throw new NormalizeError('empty-data', 'categories', 'pie requires at least one category', undefined, undefined, ['data', 'categories']);
+    refuseData('empty-data', ['categories'], 'pie requires at least one category');
   }
   if (!Array.isArray(data.series) || data.series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'pie requires exactly one series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'pie requires exactly one series');
   }
   const dataSeries = data.series.filter((s) => s.role !== 'reference');
   const ser = dataSeries[0] ?? data.series[0]!;
@@ -421,7 +422,7 @@ function layoutPiePass(data: ChartData, options: PiePassOptions): PieLayout {
   // ---- derive: total + shares ----
   const total = slices.reduce((a, s) => a + (s.v ?? 0), 0);
   if (total <= 0) {
-    throw new NormalizeError('empty-data', 'series', 'pie requires a positive total', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'pie requires a positive total');
   }
   const shares: Record<Id, number> = emptyIdRecord();
   for (const s of slices) shares[s.cat.id] = cleanFloat(((s.v ?? 0) / total) * 100);

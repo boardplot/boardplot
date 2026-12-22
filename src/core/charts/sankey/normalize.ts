@@ -3,12 +3,12 @@
  * links, node totals and the Other bucket. No text and no geometry.
  */
 
-import { NormalizeError } from '../../normalize/shared';
 import { parseFormatExample } from '../../formatSpec';
 import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import { findCycle, graphColumns, type FlowLink, type FlowNode } from './geometry';
 import type { SankeyData, SankeyOptions } from './types';
+import { refuseData } from '../refuseData';
 
 /** A percent format with nodeValue 'share' or 'value-share' formats the shares, not the flow values. */
 export const sankeyShareFormat = (options: SankeyOptions): string | undefined =>
@@ -50,39 +50,33 @@ const keyPart = (part: string): string => part.replace(/%/g, '%25').replace(/:/g
 
 const nodeKey = (id: Id, stage?: Id): Id => (stage === undefined ? keyPart(id) : `${keyPart(stage)}:${keyPart(id)}`);
 
-/** Refuse the data field at `segments`, named `links[2].value` in the message. */
-function refuse(code: string, segments: (string | number)[], message: string, suggest: string): never {
-  const path = segments.map((part) => (typeof part === 'number' ? `[${part}]` : `.${part}`)).join('').slice(1);
-  throw new NormalizeError(code, path, message, suggest, undefined, ['data', ...segments]);
-}
-
 export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGraph {
   const warnings: LintWarning[] = [];
   if (!data || !Array.isArray(data.links) || data.links.length === 0) {
-    refuse('empty-data', ['links'], 'sankey requires at least one link', 'Add links of source, target and value.');
+    refuseData('empty-data', ['links'], 'sankey requires at least one link', 'Add links of source, target and value.');
   }
   const staged = data.links[0]!.sourceStage !== undefined || data.links[0]!.targetStage !== undefined;
   data.links.forEach((link, index) => {
     const value = link.value as unknown;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      refuse('sankey-value-missing', ['links', index, 'value'], `link ${link.source} → ${link.target} has no numeric value (${String(value)})`,
+      refuseData('sankey-value-missing', ['links', index, 'value'], `link ${link.source} → ${link.target} has no numeric value (${String(value)})`,
         'Send a number, 0 or more, or leave the row out.');
     }
     if (value < 0) {
-      refuse('sankey-value-negative', ['links', index, 'value'], `link ${link.source} → ${link.target} has a negative value ${value}; a flow cannot be negative`,
+      refuseData('sankey-value-negative', ['links', index, 'value'], `link ${link.source} → ${link.target} has a negative value ${value}; a flow cannot be negative`,
         'Send the flow in the other direction as a positive value, or leave the row out.');
     }
     const both = link.sourceStage !== undefined && link.targetStage !== undefined;
     const none = link.sourceStage === undefined && link.targetStage === undefined;
     if (staged ? !both : !none) {
-      refuse('sankey-stage-mixed', ['links', index], `link ${link.source} → ${link.target} ${staged ? 'misses a stage' : 'names a stage'}, while link 0 ${staged ? 'names both stages' : 'names none'}`,
+      refuseData('sankey-stage-mixed', ['links', index], `link ${link.source} → ${link.target} ${staged ? 'misses a stage' : 'names a stage'}, while link 0 ${staged ? 'names both stages' : 'names none'}`,
         'Set sourceStage and targetStage on every link, or on none.');
     }
   });
   const zero = data.links.filter((link) => link.value === 0).length;
   if (zero > 0) warnings.push({ code: 'sankey-zero-link', severity: 'info', message: `${zero} link${zero === 1 ? '' : 's'} with value 0 draw nothing` });
   const links = data.links.map((link, index) => ({ link, index })).filter(({ link }) => link.value > 0);
-  if (links.length === 0) refuse('empty-data', ['links'], 'every sankey link has value 0, so nothing flows', 'Send at least one link above 0.');
+  if (links.length === 0) refuseData('empty-data', ['links'], 'every sankey link has value 0, so nothing flows', 'Send at least one link above 0.');
 
   // ---- the shared id order: data.nodes, then first seen in links ----
   const spec = new Map((data.nodes ?? []).map((node) => [node.id, node] as const));
@@ -101,7 +95,7 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
       links.forEach(({ link, index }) => {
         for (const [field, stage] of [['sourceStage', link.sourceStage!], ['targetStage', link.targetStage!]] as const) {
           if (!stageIds.includes(stage)) {
-            refuse('sankey-unknown-stage', ['links', index, field], `link ${link.source} → ${link.target} names stage '${stage}', which data.stages does not list`,
+            refuseData('sankey-unknown-stage', ['links', index, field], `link ${link.source} → ${link.target} names stage '${stage}', which data.stages does not list`,
               `Add { id: '${stage}' } to data.stages in its place, or correct the stage.`);
           }
         }
@@ -111,7 +105,7 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
     }
     links.forEach(({ link, index }) => {
       if (stageIds.indexOf(link.targetStage!) <= stageIds.indexOf(link.sourceStage!)) {
-        refuse('sankey-stage-backward', ['links', index],
+        refuseData('sankey-stage-backward', ['links', index],
           `link ${link.source} (${link.sourceStage}) → ${link.target} (${link.targetStage}) does not run forward: its target stage ${link.targetStage === link.sourceStage ? 'is its source stage' : 'comes before its source stage'}`,
           'A flow runs from an earlier stage to a later one. Correct the stages, or the order in data.stages.');
       }
@@ -144,14 +138,14 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
     const cycle = findCycle(nodes.length, merged.links);
     if (cycle) {
       const names = cycle.map((node) => nodes[node]!.label).join(' → ');
-      refuse('sankey-cycle', ['links'], `the links form a cycle: ${names}; a sankey draws flows that run one way`,
+      refuseData('sankey-cycle', ['links'], `the links form a cycle: ${names}; a sankey draws flows that run one way`,
         "Give every link sourceStage and targetStage, so a repeat visit (the same segment next month) is a new node in a later stage.");
     }
     const columns = graphColumns(nodes.length, merged.links);
     nodes.forEach((node, i) => { node.column = columns[i]!; });
     columnCount = Math.max(...columns) + 1;
     if (data.stages && data.stages.length !== columnCount) {
-      refuse('sankey-stage-count', ['stages'], `data.stages names ${data.stages.length} column${data.stages.length === 1 ? '' : 's'}, while the links draw ${columnCount}`,
+      refuseData('sankey-stage-count', ['stages'], `data.stages names ${data.stages.length} column${data.stages.length === 1 ? '' : 's'}, while the links draw ${columnCount}`,
         `Name the ${columnCount} columns left to right, or give links sourceStage and targetStage.`);
     }
     stageIds = data.stages?.map((stage) => stage.id) ?? [];
@@ -244,7 +238,7 @@ function stageOrder(pairs: readonly (readonly [Id, Id])[], warnings: LintWarning
     const ready = seen.filter((stage) => !order.includes(stage) && [...into.get(stage)!].every((from) => order.includes(from)));
     if (ready.length === 0) {
       const left = seen.filter((stage) => !order.includes(stage));
-      refuse('sankey-stage-backward', ['links'], `the stages ${left.map((stage) => `'${stage}'`).join(', ')} link to each other in both directions, so they have no order`,
+      refuseData('sankey-stage-backward', ['links'], `the stages ${left.map((stage) => `'${stage}'`).join(', ')} link to each other in both directions, so they have no order`,
         'Correct the stages of the links that run backward, or set the order in data.stages.');
     }
     if (ready.length > 1) open = true;

@@ -41,7 +41,7 @@ import {
   type SlotCandidate,
   type SolveCtx,
 } from '../../label/solver';
-import { NormalizeError, normalizeCategory, normalizeSeriesValues, normalizeScenario, resolveHighlight, resolveSize } from '../../normalize/shared';
+import { normalizeCategory, normalizeSeriesValues, normalizeScenario, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { linearScale } from '../../scale';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, solveFrame, type LegendItemInput, authoredFootnoteCount } from '../../frame';
 import { rowSizing, sideKeyOff } from '../../sizing';
@@ -79,6 +79,7 @@ import { composedTextRole } from '../../textRole';
 import { footnoteSuffix } from '../../footnoteMark';
 import { maxOf, pushAll } from '../../arrays';
 import { claimId, withUnprintedClaims } from '../../claims/ids';
+import { refuseData } from '../refuseData';
 
 export interface FunnelMarks {
   rows: {
@@ -172,10 +173,10 @@ export function layoutFunnel(
 
   // ---- normalize ----
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-    throw new NormalizeError('empty-data', 'categories', 'funnel requires at least one stage', undefined, undefined, ['data', 'categories']);
+    refuseData('empty-data', ['categories'], 'funnel requires at least one stage');
   }
   if (!Array.isArray(data.series) || data.series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'funnel requires at least one series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'funnel requires at least one series');
   }
   const stages = data.categories.map((c, i) => normalizeCategory(c as never, i));
   const plotted = data.series.filter((s) => s.role !== 'reference');
@@ -183,7 +184,7 @@ export function layoutFunnel(
   // Series that share a colour role take distinct steps of it.
   const rolePaints = colorRolePaints(plotted);
   if (plotted.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'funnel requires at least one data-role series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'funnel requires at least one data-role series');
   }
   const { values, known, stageTotals, shownTotals, conversions, worstDrop, clamped, raster } = deriveFunnel(plotted, stages, options, warnings, data.series);
   const glyph = missingGlyph(theme);

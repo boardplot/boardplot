@@ -22,7 +22,7 @@ import { withUnit } from '../../unitJoin';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
-import { NormalizeError, normalizeScenario, resolveSize, resolveSubtitle } from '../../normalize/shared';
+import { normalizeScenario, resolveSize, resolveSubtitle } from '../../normalize/shared';
 import { caretBox, caretPath } from '../../svgPath';
 import { chartSizing, resolveSizing } from '../../sizing';
 import { rowDrivenHeight } from '../../rowCanvas';
@@ -50,6 +50,7 @@ import { composedTextRole } from '../../textRole';
 import { columnOverrideWarnings } from '../columnOverrides';
 import { planSteering, type SteeringPlan } from './steering';
 import { maxOf, pushAll } from '../../arrays';
+import { refuseData } from '../refuseData';
 
 export interface KpiMarks {
   /** Scene node of the big value (label-emitted text node). */
@@ -205,16 +206,16 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
 
   // ---- normalize ----
   if (!data || typeof data.label !== 'string') {
-    throw new NormalizeError('missing-label', 'label', 'kpi requires a label', undefined, undefined, ['data', 'label']);
+    refuseData('missing-label', ['label'], 'kpi requires a label');
   }
   if (typeof data.value !== 'number' || !Number.isFinite(data.value)) {
-    throw new NormalizeError('invalid-number', 'value', 'kpi requires a finite numeric value', undefined, undefined, ['data', 'value']);
+    refuseData('invalid-number', ['value'], 'kpi requires a finite numeric value');
   }
   if (data.delta && data.compare) {
-    throw new NormalizeError('conflicting-options', 'compare', 'kpi accepts either delta or compare, not both', undefined, undefined, ['data', 'compare']);
+    refuseData('conflicting-options', ['compare'], 'kpi accepts either delta or compare, not both');
   }
   if (data.compare && (data.compare.length < 1 || data.compare.length > 2)) {
-    throw new NormalizeError('invalid-count', 'compare', 'kpi compare requires one or two entries', undefined, undefined, ['data', 'compare']);
+    refuseData('invalid-count', ['compare'], 'kpi compare requires one or two entries');
   }
   const value = data.value;
   const valueBand = data.bands?.length ? bandFor(value, data.bands) : undefined;
@@ -283,7 +284,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   if (data.delta) {
     const vs = data.delta.vs;
     if (typeof vs !== 'number' || !Number.isFinite(vs)) {
-      throw new NormalizeError('invalid-number', 'delta.vs', 'delta.vs must be a finite number', undefined, undefined, ['data', 'delta', 'vs']);
+      refuseData('invalid-number', ['delta', 'vs'], 'delta.vs must be a finite number');
     }
     const direction = data.delta.direction ?? 'higherIsBetter';
     const { mode, refused } = changeMode(value, vs, data.delta.mode, 'relative', percentMeasure);
@@ -342,10 +343,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   if (data.compare) {
     derived.comparisons = data.compare.map((comparison, index) => {
       if (typeof comparison.vs !== 'number' || !Number.isFinite(comparison.vs)) {
-        throw new NormalizeError('invalid-number', `compare[${index}].vs`, 'comparison reference must be finite', undefined, undefined, ['data', 'compare', index, 'vs']);
+        refuseData('invalid-number', ['compare', index, 'vs'], 'comparison reference must be finite');
       }
       if (typeof comparison.label !== 'string' || comparison.label.trim().length === 0) {
-        throw new NormalizeError('missing-label', `compare[${index}].label`, 'comparison label must be nonblank', undefined, undefined, ['data', 'compare', index, 'label']);
+        refuseData('missing-label', ['compare', index, 'label'], 'comparison label must be nonblank');
       }
       const label = comparison.label.trim();
       const { mode, refused } = changeMode(value, comparison.vs, comparison.mode, 'both', percentMeasure);
@@ -413,10 +414,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   if (data.attainment) {
     const attainment = data.attainment;
     if (typeof attainment.vs !== 'number' || !Number.isFinite(attainment.vs)) {
-      throw new NormalizeError('invalid-number', 'attainment.vs', 'attainment reference must be finite', undefined, undefined, ['data', 'attainment', 'vs']);
+      refuseData('invalid-number', ['attainment', 'vs'], 'attainment reference must be finite');
     }
     if (typeof attainment.label !== 'string' || attainment.label.trim().length === 0) {
-      throw new NormalizeError('missing-label', 'attainment.label', 'attainment label must be nonblank', undefined, undefined, ['data', 'attainment', 'label']);
+      refuseData('missing-label', ['attainment', 'label'], 'attainment label must be nonblank');
     }
     const label = attainment.label.trim();
     const suppressed = attainment.vs <= 0;
