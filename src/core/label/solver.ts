@@ -1428,6 +1428,15 @@ export function leaderPieces(d: string, steps = 8): [Point, Point][] {
   return Array.from({ length: steps }, (_, i) => [at(i / steps), at((i + 1) / steps)] as [Point, Point]);
 }
 
+/** A leader moved with its label. */
+export function translateLeaderPath(path: string, dx: number, dy: number): string {
+  let coordinateIndex = 0;
+  return path.replace(
+    /-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/gi,
+    (raw) => String(Number(raw) + (coordinateIndex++ % 2 === 0 ? dx : dy)),
+  );
+}
+
 /** The box a leader piece runs through, at least a pixel thick. */
 function pieceBox(a: Point, b: Point): Rect {
   const x = Math.min(a.x, b.x) - 0.5;

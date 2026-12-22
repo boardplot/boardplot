@@ -26,7 +26,8 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
 import { maxOf, minOf } from '../../arrays';
 import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
-import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass } from '../../theme';
+import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, textSides } from '../../theme';
+import { calendarMonths } from '../../calendarLabels';
 import type { InternalFootnoteOptions } from '../../frame';
 import { applyValueAxisTitleInk } from '../../axis';
 import { PARTIAL_KEY, partialIds, saysToDate, toDateFits } from '../../partialPeriod';
@@ -57,7 +58,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { bumpNamesMuted, CROSSED_IN_TURN, END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, type EndpointLabelStrategy, INLINE_FALLBACK, KEY_FIRST, lineToDateIds, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelsFollowShape, referenceNameRequests, seatsInTurn, usesEndLabelKey, usesInlineFallback } from './labels';
+import { bumpNamesMuted, centreEndNames, CROSSED_IN_TURN, END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, type EndpointLabelStrategy, INLINE_FALLBACK, KEY_FIRST, lineToDateIds, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelsFollowShape, referenceNameRequests, seatsInTurn, usesEndLabelKey, usesInlineFallback } from './labels';
 import { lineLabelModes } from './labelModes';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
@@ -1446,6 +1447,10 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     const seated = new Map(filled.placed.flatMap((label) => label.hidden ? [] : [[label.id, Object.assign(label, { [LATE_SEAT]: 'density' })] as const]));
     solved.placed = solved.placed.map((label) => seated.get(label.id) ?? label);
     solved.decisions = [...solved.decisions.filter((decision) => !seated.has(decision.labelId)), ...filled.decisions.filter((decision) => seated.has(decision.labelId))];
+  }
+  if (!domain.x && area.catPlan.rotation === 0 && calendarMonths(domain.cats.map((c) => c.date ?? String(c.id)))) {
+    const sides = textSides(theme, options, size.width);
+    centreEndNames({ placed: solved.placed, plan: area.catPlan, cats: domain.cats, xOf: area.xOf, sides: { left: sides.left, right: size.width - sides.right }, occupied, pad: solveCtx.labelPad! - 1e-6 });
   }
   const geometry = assembleLineGeometry({
     env, domain, area, text, reserves, scene, plan, solved, annResult, ratioTierResult, occupied, warnings, lane, paints,

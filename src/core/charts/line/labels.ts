@@ -7,11 +7,12 @@ import { DEFAULT_TARGET } from '../../target';
 import { unitPrinted } from '../../frame';
 import type { Point, Rect } from '../../geometry';
 import { drawnStroke } from '../../curve';
-import { polylineYAt, rectContains, rectsOverlap, segmentHitsRect, sideAwayFrom } from '../../geometry';
+import { polylineYAt, rectContains, rectsOverlap, sameRect, segmentHitsRect, sideAwayFrom } from '../../geometry';
 import { preparePolyline, type PolylineQueries } from '../../polyline';
 import { categoryLineAlign, rotatedClaimRect, yearRowRequests, type CategoryRowPlan } from '../../label/categoryRow';
 import { SWATCH_RESERVE } from '../../label/emit';
-import { leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import type { OccupiedIndex } from '../../label/occupied';
+import { leaderPieces, PRIORITY, translateLeaderPath, type LabelRequest, type SlotCandidate } from '../../label/solver';
 import { resolveSubtitle } from '../../normalize/shared';
 import { type FontSpec, type TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
@@ -1662,21 +1663,10 @@ export function placeCategoryLabels(input: {
   xOf: (categoryIndex: number) => number;
   plot: Rect;
   labelRequests: LabelRequest[];
-  /** On a date axis, where the frame's texts start and end: the first and last name centre on their points as far as there. */
-  inset?: { left: number; right: number };
 }): boolean {
   if (!input.show) return false;
   const rotated = input.plan.rotation !== 0;
   const bottom = input.plot.y + input.plot.h;
-  const { inset, plan: { keep, infos, x } } = input;
-  // An end name that stands off its point, and the words under it ("to date"), centre on the point where the inset has room.
-  const seats = (ci: number, rect: Rect): LabelRequest['candidates'] => {
-    const seat = { slot: 'below' as const, rect, penalty: 0 };
-    const centre = input.xOf(ci), left = centre - rect.w / 2;
-    const off = (ci === keep.indexOf(true) || ci === keep.lastIndexOf(true)) && Math.abs(x(ci) + infos[ci]!.w / 2 - centre) > 0.01;
-    return inset && off && left >= inset.left && left + rect.w <= inset.right
-      ? [{ ...seat, rect: { ...rect, x: left } }, { ...seat, penalty: 1 }] : [seat];
-  };
   input.cats.forEach((category, ci) => {
     const info = input.plan.infos[ci]!;
     input.labelRequests.push({
@@ -1693,13 +1683,49 @@ export function placeCategoryLabels(input: {
       ...(rotated ? { rotate: -45 } : {}),
       candidates: rotated
         ? [{ slot: 'below', rect: rotatedClaimRect(input.xOf(ci), bottom + Math.max(9, info.h * Math.SQRT1_2 / 2 + 6), info.h), penalty: 0 }]
-        : seats(ci, { x: input.plan.x(ci), y: bottom + 6, w: info.w, h: info.h }),
+        : [{ slot: 'below', rect: { x: input.plan.x(ci), y: bottom + 6, w: info.w, h: info.h }, penalty: 0 }],
     });
   });
-  const under = yearRowRequests(input.plan, bottom + 6);
-  input.plan.underRow?.items.forEach(({ index }, k) => { under[k]!.candidates = seats(index, under[k]!.candidates[0]!.rect); });
-  pushAll(input.labelRequests, under);
+  pushAll(input.labelRequests, yearRowRequests(input.plan, bottom + 6));
   return true;
+}
+
+/**
+ * On a date axis the first and last name, each with the words under it ("to date") as one block, centre on their points
+ * once every text has its seat: where the block stays inside the frame's text edges and meets no claim. A name that the
+ * row moved outward made room for its neighbour, and stays.
+ */
+export function centreEndNames(input: {
+  placed: readonly PlacedLabel[];
+  plan: CategoryRowPlan;
+  cats: readonly Category[];
+  xOf: (categoryIndex: number) => number;
+  sides: { left: number; right: number };
+  occupied: OccupiedIndex;
+  pad: number;
+}): void {
+  const { plan: { keep, infos, x, underRow }, occupied } = input;
+  for (const [ci, inward] of [[keep.indexOf(true), 1], [keep.lastIndexOf(true), -1]] as const) {
+    if (ci < 0) continue;
+    const point = input.xOf(ci), off = x(ci) + infos[ci]!.w / 2 - point;
+    if (off * inward <= 0.01) continue;
+    const words = underRow?.items.find((item) => item.index === ci);
+    const block = ([[`category:${input.cats[ci]!.id}`, off], [`category-under:${ci}`, words ? words.x + words.w / 2 - point : 0]] as const).flatMap(([id, by]) => {
+      const label = input.placed.find((entry) => entry.id === id && !entry.hidden);
+      return label ? [{ label, by, rect: { ...label.rect, x: label.rect.x - by } }] : [];
+    });
+    const claims = block.flatMap(({ label }) => occupied.hitsWhich(label.rect, 0, (claim) => claim.kind !== 'label' || !sameRect(claim.rect, label.rect)));
+    const restore = claims.map((claim) => occupied.release!(claim));
+    if (block.some(({ rect }) => rect.x < input.sides.left || rect.x + rect.w > input.sides.right || occupied.hits(rect, input.pad))) {
+      for (const back of restore) back();
+      continue;
+    }
+    for (const { label, by, rect } of block) {
+      label.rect = rect;
+      if (label.leader) label.leader.d = translateLeaderPath(label.leader.d, -by, 0);
+      occupied.claim(rect, 'label', label.owner);
+    }
+  }
 }
 
 /** The visible points options.anomaly flagged on a line, for pointLabelSelection. */

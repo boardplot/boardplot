@@ -156,7 +156,7 @@ export interface CategoryRowInput {
    * starts at its point and the last ends at it. Otherwise every
    * label centres on its category, clamped inside the outer edges of the
    * first and last band. A line's date axis then centres its two end
-   * names where the margin has room (placeCategoryLabels).
+   * names where the margin has room (centreEndNames).
    */
   edgeAnchored?: boolean;
   /**

@@ -291,6 +291,32 @@ describe('categoryAxis.dateTicks', () => {
     }
   });
 
+  // 'to date' moved under the last point while its long name stayed, and a short name moved while 'to date' stayed.
+  it.each([[12, 0, 320, { month: 'long', year: 'numeric' }], [60, 1, 340, undefined]] as const)('centres the last date and its to-date words together or not at all (%i dates)', (count, months, width, words) => {
+    const dates = Array.from({ length: count }, (_, i) => new Date(Date.UTC(2020, 3 + i * months, months ? 1 : 1 + i)));
+    const categories = dates.map((date, i) => ({ id: `c${i}`, date: date.toISOString().slice(0, 10), ...(words ? { label: date.toLocaleDateString('en', { ...words, timeZone: 'UTC' }) } : {}), ...(i === count - 1 ? { partial: true } : {}) }));
+    const geo = layout('line', { data: { categories, series: [{ id: 'v', label: 'Stores', values: categories.map((_, i) => 50 + 2 * i) }] } }, { size: { width } });
+    const middle = (id: string) => { const { rect } = geo.labels.find((label) => label.id === id && !label.hidden)!; return rect.x + rect.w / 2; };
+    const point = geo.axes.find(({ axis }) => axis === 'x')!.ticks.at(-1)!.pos;
+    expect(Math.abs(middle(`category-under:${count - 1}`) - point) < 0.1).toBe(Math.abs(middle(`category:c${count - 1}`) - point) < 0.1);
+  });
+
+  // The first name moved back to its point, onto the next name, which then did not print.
+  it('keeps every name of a weekly row that moved its names apart', () => {
+    const weeks = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2025, 0, 6 + 7 * i)));
+    const categories = weeks.map((date) => ({ id: date.toISOString().slice(0, 10), label: date.toLocaleDateString('en', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' }) }));
+    const geo = layout('line', { data: { categories, series: ['Stores', 'Online'].map((id, s) => ({ id, label: id, values: weeks.map((_, i) => 50 + i * (s + 4)) })) } }, { legend: 'top', size: { width: 600 }, categoryAxis: { crossesBetween: false } });
+    expect(geo.labels.filter((label) => label.id.startsWith('category:') && !label.hidden)).toHaveLength(12);
+  });
+
+  // On lines that fall to the axis the centred last name took the seat of the line names, and a key row replaced them.
+  it('keeps the names at the ends of lines that fall to the date row', () => {
+    const days = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2025, 3, 1 + i)));
+    const categories = days.map((date, i) => ({ id: date.toISOString().slice(0, 10), label: date.toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }), ...(i === 11 ? { partial: true } : {}) }));
+    const geo = layout('line', { data: { categories, series: ['Stores', 'Online', 'Partners'].map((id, s) => ({ id, label: id, values: days.map((_, i) => (11 - i) * (3 + s)) })) } }, { title: 'Sales', size: { width: 400 } });
+    expect(geo.warnings.map(({ code }) => code)).not.toContain('line-end-label-key');
+  });
+
   // A value-sorted row drew a quarter tick under almost every column and dropped a column name, with no warning.
   it('ignores dateTicks and warns on a column row that is not in date order', () => {
     const months = Array.from({ length: 24 }, (_, i) => `${2024 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}-01`);

@@ -17,7 +17,6 @@ import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import { joinTieValues, placeBumpStartLabels, placeBumpTieLabels } from './bump';
 import { bumpNamesMuted, defaultValueContent, END_NAME_AIR, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, OWN_END_AIR, placeCategoryLabels, placeEndpointLabels, placeInlineSeriesLabels, placePointValueLabels, pointLabelsFollowShape, pointValueWidths, pointWouldShows, type PointWouldShows, usesEndLabelKey, usesInlineFallback, usesWideEndLabels, valueUnit, KEY_FIRST } from './labels';
-import { calendarMonths } from '../../calendarLabels';
 import { placeXTickLabels } from './xTicks';
 import { outerFanEdge } from './fan';
 import { restValuesHidden } from '../../restLabels';
@@ -192,14 +191,11 @@ export function planLineLabels(
     && !end.quietWhenCrowded && !end.printedIn && end.owner.categoryId === domain.endpoints[drawnSeries[0]!.id]?.categoryId
     && end.candidates.every(seat => !rectContains(canvas, seat.rect));
   if (offPageEnd) bounded.fallback = true;
-  const sides = textSides(theme, domain.options, size.width);
-  const inset = { left: sides.left, right: size.width - sides.right };
   const catLabelsShown = !scene ? false : area.xTicks && area.xOfValue
     ? placeXTickLabels({ show: area.showCategoryTickRow, plan: area.xTicks, xOf: area.xOfValue, row: area.frame.plot,
-      bottom: plot.y + plot.h + area.categoryTickGap, plotRight: plot.x + plot.w, plotLeft: plot.x, inset: inset.left, claims: scene.claims, labelRequests, ...xPartial })
+      bottom: plot.y + plot.h + area.categoryTickGap, plotRight: plot.x + plot.w, plotLeft: plot.x, inset: textSides(theme, domain.options, size.width).left, claims: scene.claims, labelRequests, ...xPartial })
     : placeCategoryLabels({ show: area.showCategoryTickRow, plan: area.catPlan, cats, xOf,
-      plot: { ...plot, h: plot.h + area.categoryTickGap - 6 }, labelRequests,
-      ...(calendarMonths(cats.map((c) => c.date ?? String(c.id))) ? { inset } : {}) });
+      plot: { ...plot, h: plot.h + area.categoryTickGap - 6 }, labelRequests });
   if (scene) placeCategoryTitle(area.catPlan, plot.x + plot.w, plot.y + plot.h + area.categoryTickGap, labelRequests);
   return { labelRequests, ratioTierRequestState, endpointLeaderAnchors, catLabelsShown, xPartialGroups: xPartial.partial?.groups ?? [], endpointFallback: bounded?.fallback ?? false, endpointWiden: bounded?.widen ?? false,
     wouldShow: pointWouldShows(valueInput), tieShows };
