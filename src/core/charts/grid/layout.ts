@@ -1589,6 +1589,30 @@ function layoutAuthoredGrid(
       });
     }
   }
+  // Only edges that every panel draws, within 2 px, are shared: a panel that keeps more room for its names stands beside them.
+  for (const scope of edgeScopes) {
+    if (scope === 'row') continue;
+    for (const [index, group] of scopeGroups(children, scope).entries()) {
+      const key = `plotEdges:${scope}:${index}`;
+      const left = sharedAnchors[`${key}:left`];
+      if (left === undefined) continue;
+      for (const child of group.filter((member) => member.relayout !== undefined)) {
+        const x = child.slot.x + child.geometry.plot.x;
+        const off = Math.max(Math.abs(x - left), Math.abs(x + child.geometry.plot.w - sharedAnchors[`${key}:right`]!));
+        if (!(off > 2)) continue;
+        delete sharedAnchors[`${key}:left`];
+        delete sharedAnchors[`${key}:right`];
+        if (options.anchors?.plotEdges === scope && child.panel.type !== 'table') {
+          warnings.push({
+            code: 'grid-anchor-incompatible',
+            severity: 'warn',
+            message: `panel '${child.panel.id}' keeps more room beside its plot, so its plot edges stand ${Math.round(off * 10) / 10}px off the edges of its group`,
+          });
+        }
+        break;
+      }
+    }
+  }
   if (automaticRows) {
     // The common figure size can shorten a card. Measure rows after fitting it.
     const valueSize = smallestKpiValueSize(children.map(child => child.geometry));

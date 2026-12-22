@@ -1166,6 +1166,16 @@ const anchoredGrid = (second: object, anchors: object, width = 640) => layoutRes
   { id: 'other', title: 'Other', ...second },
 ] }, options: { columns: 1, anchors, size: { width } } } as never)) as Geometry;
 
+// The start names of a rank line were reserved twice, and its plot stood 118 px beside the column plot without a warning.
+it('starts a rank line at the shared plot edge', () => {
+  const data = { categories: years, series: [{ id: 'x', label: 'Alpha', values: [1, 1, 2, 1] }, { id: 'y', label: 'Beta company name', values: [2, 2, 1, 2] }] };
+  const grid = anchoredGrid({ type: 'line', data, options: { variant: 'bump' } }, { plotEdges: 'column' });
+  const [columns, ranks] = (grid.marks as { panels: { plot: { x: number; w: number } }[] }).panels.map((panel) => panel.plot);
+  expect(ranks!.x).toBeCloseTo(columns!.x, 1);
+  expect(ranks!.w).toBeCloseTo(columns!.w, 1);
+  expect(grid.labels.find((label) => label.id === 'other/series-start:y')?.hidden).toBeUndefined();
+});
+
 // Panels that cannot share one plot also lost their shared heading edge: "Sales" and "Other" started 58 px apart.
 it('starts the headings of anchored panels at one x where their plots differ', () => {
   const grid = anchoredGrid({ type: 'line', data: { categories: years, series: [{ id: 'r', values: [3, 5, 4, 6] }] }, options: { variant: 'area' } }, { plotEdges: 'column', categories: 'column' });
