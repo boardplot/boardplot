@@ -7,6 +7,8 @@ import '../src/core/charts';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { requireGeometry } from '../src/core/sizing';
 import { render } from '../src/cli/render';
+import { fixtures as columnFixtures } from '../src/core/charts/column/fixtures';
+import { fixtures as comboFixtures } from '../src/core/charts/combo/fixtures';
 import type { Geometry } from '../src/core/types/scene';
 
 // A block whose pole grazed the end of the earlier block went to the key, though the earlier block could turn left of its pole.
@@ -191,4 +193,18 @@ it('grows an automatic height for the event key before a written event name turn
   const written = geometry.labels.filter((label) => label.id.startsWith('event:') && label.slot !== 'marker').map((label) => label.text);
   expect(written.sort()).toEqual(['Launch', 'New web shop', 'Price increase']);
   expect(geometry.plot.h).toBeGreaterThan(200);
+});
+
+// The names of the event kinds and the held rings took values off a card with a fixed height, and plot height off one with an automatic height.
+it('keeps the values and the plot height beside grouped events', () => {
+  const draw = (type: 'column' | 'combo', id: string, target: string, size: object, groups = true) => {
+    const { data, annotations, options } = (type === 'column' ? columnFixtures : comboFixtures).find((fixture) => fixture.id === id)!;
+    const events = groups ? options!.events : undefined;
+    return requireGeometry(layoutResolvedRequest(resolveChartRequest({ type, data, annotations, options: { ...options, events, target, size } } as never))) as Geometry;
+  };
+  const printed = (geometry: Geometry) => geometry.labels.filter((label) => !label.hidden).map((label) => label.text);
+  expect(printed(draw('column', 'events-dashboard', 'slide', { width: 600, height: 338 }))).toContain('70.4');
+  expect(printed(draw('combo', 'weekly-events-lane', 'dashboard', { width: 320, height: 540 }))).toContain('31.2');
+  const card = { width: 360 };
+  expect(draw('combo', 'weekly-events-lane', 'report', card).plot.h).toBeGreaterThan(draw('combo', 'weekly-events-lane', 'report', card, false).plot.h - 1);
 });

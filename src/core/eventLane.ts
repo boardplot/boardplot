@@ -26,7 +26,7 @@ import { dayText } from './dateNames';
 import { eventReading } from './eventReading';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
-import { LANE_ROOM, recordFreedChrome, recordPartNeed } from './footer';
+import { LANE_FORM, LANE_ROOM, recordFreedChrome, recordPartNeed, type LaneForm } from './footer';
 import { wrapFootnote, type FrameBand, type FrameResult, type LegendItemInput } from './frame';
 import type { Point, Rect, Size } from './geometry';
 import { parseISODate } from './isoDate';
@@ -608,7 +608,7 @@ const MARKER_ROW_GAP = 3;
  * Rings in time order, each as near its pole as a clear gap to the next ring allows, and clear of the
  * poles of the text blocks where they leave room. More rings than one row holds stand in two rows.
  */
-function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean): MarkerStrip {
+function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean, air: boolean): MarkerStrip {
   const d = 2 * f.ringR;
   const spread = (list: LaneEvent[], lo: number, hi: number, gap = MARKER_GAP) => {
     const { positions, fits } = spread1DResult(list.map((ev) => ({ desired: axis.x(ev.ci), size: d })), [lo, hi], gap);
@@ -639,7 +639,7 @@ function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bound
   const fan = rows > 1 || keyed.some((ev) => Math.abs(poleOf(ev.ci) - axis.x(ev.ci)) > 0.5);
   return {
     x: new Map(keyed.map((ev, i) => [ev.id, xs[i]!])), rows, fan,
-    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (fan && leaderRoom ? f.ringR : 0) : 0,
+    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (Number(fan && leaderRoom) + Number(air)) * f.ringR : 0,
   };
 }
 
@@ -655,7 +655,7 @@ function extent(p: { block: Block; side: 'right' | 'left' }, x: number): [number
  * the key. With no key (`footnotes: false`) such an event is left off: a
  * numbered marker would point at a key that is not there.
  */
-function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: number, bounds: [number, number], f: Fonts, measure: TextMeasurer, noKey: boolean, leaderRoom: boolean): LanePlan {
+function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: number, bounds: [number, number], f: Fonts, measure: TextMeasurer, noKey: boolean, leaderRoom: boolean, air: boolean): LanePlan {
   const maxW = Math.min(230, axis.plot.w / 3.6);
   const placed: Placed[] = [];
   const keyed: LaneEvent[] = [];
@@ -718,7 +718,7 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
   const usedRows = placed.length ? maxOf(placed.map((p) => p.row)) + 1 : 0;
   const rowH = Math.max(0, maxOf(placed.map((p) => p.block.h)));
   const tracks = trackEnds.length;
-  const strip = markerStrip(keyed, placed, axis, bounds, f, leaderRoom);
+  const strip = markerStrip(keyed, placed, axis, bounds, f, leaderRoom, air);
   const height = usedRows * (rowH + ROW_GAP) + (tracks ? tracks * TRACK + 2 : 0) + strip.h;
   return { events: drawn, count, rows: usedRows, rowH, placed, keyed, strip, keyOff, inline, trackOf, tracks, height: height > 0 ? height + 2 : 0, fonts: f };
 }
@@ -779,8 +779,8 @@ export interface LaneSettleInput<F, A> {
   inline: boolean;
   /** `footnotes: false`: no event key, and the events that needed it are left off. */
   footnotesOff?: boolean;
-  /** The chart's options, for the canvas. */
-  options: TargetSizeOptions & { size?: unknown };
+  /** The chart's options, for the canvas and the form of the lane. */
+  options: TargetSizeOptions & { size?: unknown; [LANE_FORM]?: LaneForm };
   /** A continuous x axis; its axis function then sets `continuous`. */
   scale?: LaneScale;
   theme: Theme;
@@ -861,13 +861,14 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let dates = true;
   // The title lines of a packed key: the compact key packs, and so does a full key where the packed form then gives the plot its floor.
   let dense = lean ? 2 : 0;
+  const form = input.options[LANE_FORM];
   // An automatic height grows to the plain key instead.
   const pinned = input.options[TARGET_SIZE]?.fixed.height ?? !heightOmitted(input.options.size);
   let mayPack = !lean && pinned;
   // The slanted leaders of spread rings take a little more height, which a short plot takes back first.
-  let leaderRoom = true;
+  let leaderRoom = form !== 'plain';
   // On a compact card the ring of a kind names its colour, so a kind's period bar needs no entry of its own beside the series.
-  let kinds: FrameBand['legendBesideSeries'] = lean ? 'markers' : 'all';
+  let kinds: FrameBand['legendBesideSeries'] = lean ? form === 'plain' ? 'none' : 'markers' : 'all';
   const stableMetrics = isCachedTextMeasurer(s.measure);
   let plan: LanePlan | undefined;
   let framed!: typeof first;
@@ -879,7 +880,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let fullBand: number | undefined;
   for (;;) {
     // Shortening the key leaves the events in the same rows on the same axis.
-    if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom);
+    if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom, form === 'air');
     const key = keyInput(plan, { detail, group, glyph: kinds !== 'none', dates, dense }, input.events?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
@@ -898,7 +899,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     const canDropRoom: boolean = leaderRoom && plan.strip.fan;
     if (plan.rows > 0 && bandH - plan.height < LANE_PLOT_FLOOR * s.size.height) {
       if (!canDropRoom) rows = plan.rows - 1;
-      leaderRoom = !canDropRoom;
+      leaderRoom = form !== 'plain' && !canDropRoom;
       plan = undefined;
       continue;
     }
@@ -970,7 +971,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     s.warnings.push({
       code: 'event-lane-compact',
       severity: 'info',
-      message: `the compact event key left out its ${compacted.join(' and ')}: with them the plot would fall under ${COMPACT_PLOT_FLOOR}px. Every event stays whole in the SVG title and description, the interaction records and the hover card`,
+      message: `the compact event key left out its ${compacted.join(' and ')}: with them the plot would fall under ${COMPACT_PLOT_FLOOR}px or lose a label. Every event stays whole in the SVG title and description, the interaction records and the hover card`,
       suggest: 'draw the chart taller, or set fewer events',
     });
   }
@@ -1004,7 +1005,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   }
   if (dateArea !== undefined) pushAll(s.warnings, dateAreaWarnings);
   const area = dateArea ?? s.area(shifted, s.warnings);
-  holdLaneSeats(shifted.claims, plan, top, s.axis(area), s.measure);
+  if (!form || form === 'air') holdLaneSeats(shifted.claims, plan, top, s.axis(area), s.measure);
   return { framed: shifted, area, lane: { plan, top } };
 }
 

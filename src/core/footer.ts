@@ -69,6 +69,12 @@ export const LANE_ROOM = 'event-lane';
 export function laneRoomOf(frame: FrameGeometry): number {
   return Math.max(0, Math.ceil(-(freedChrome.get(frame)?.get(LANE_ROOM) ?? 0) - 1e-6));
 }
+/**
+ * How an event lane makes way for a value: 'air' stands its rings higher, 'open' holds no seats, 'plain' also leaves
+ * out the kind names and the leader room.
+ */
+export const LANE_FORM = Symbol('laneForm');
+export type LaneForm = 'air' | 'open' | 'plain';
 /** The header and footer room the rules freed on this frame (0 when none). */
 export function freedChromeOf(frame: FrameGeometry | undefined): number {
   let sum = 0;
