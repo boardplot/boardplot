@@ -48,12 +48,11 @@ function horizontalCandidates(
   size: TextSize,
 ): SlotCandidate[] {
   const x = anchor.x + 6;
+  const rect: Rect = { x, y: anchor.y - size.height / 2, w: size.width, h: size.height };
+  // The total stays at its bar's end, over a connector on a halo; the seat a line higher reads as the next row's, so it comes last.
   return [
-    {
-      slot: 'outsideEnd',
-      rect: { x, y: anchor.y - size.height / 2, w: size.width, h: size.height },
-      penalty: 0,
-    },
+    { slot: 'outsideEnd', rect, penalty: 0 },
+    { slot: 'outsideEnd', rect, penalty: 1, overConnectors: true },
     {
       slot: 'outsideEndShifted',
       rect: {
@@ -62,7 +61,7 @@ function horizontalCandidates(
         w: size.width,
         h: size.height,
       },
-      penalty: 1,
+      penalty: 4,
     },
   ];
 }

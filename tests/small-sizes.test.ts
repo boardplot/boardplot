@@ -2081,3 +2081,26 @@ it('closes the gap between the groups of a bar chart before it refuses a low can
     expect(canDraw({ type: 'bar', data, annotations, options: { ...options, size: { width: 340, height: 220 } } } as never).ok, id).toBe(true);
   }
 });
+
+// The box around each sloped connector hid nine of 25 labels on a half-height slide and lifted one total beside the row above.
+it('keeps every value of a stacked bar with connectors, each total on its own row', () => {
+  const rows = [['North America', 61, 48, 20], ['Western Europe', 57, 62, 35], ['Germany', 120, 90, 60], ['Japan', 41, 45, 31], ['Rest of world', 33, 30, 25]] as const;
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'bar', data: {
+    categories: rows.map(([label]) => ({ id: label, label })),
+    series: ['Hardware', 'Software', 'Services'].map((label, i) => ({ id: label, label, values: rows.map(row => row[i + 1] as number) })),
+  }, options: { title: 'Services take over the mix', variant: 'stacked', connectors: true, target: 'slide', size: { width: 960, height: 300 } } } as never)) as Geometry;
+  expect(result.labels.filter(({ hidden }) => hidden)).toEqual([]);
+  const middle = (id: string) => { const { rect } = result.labels.find(label => label.id === id)!; return rect.y + rect.h / 2; };
+  for (const [label] of rows) expect(middle(`grandTotal:${label}`)).toBeCloseTo(middle(`segment:Hardware:${label}`), 1);
+});
+
+// A net total took the seats of the next columns' names, and a thin part's value beside its bar dropped where a connector starts under it.
+it('keeps the column names and the values past a bar end on mixed-sign stacks with connectors', () => {
+  const names = ['North', 'South', 'East', 'West', 'Centre', 'Export', 'Online', 'Retail', 'Partner', 'Direct', 'Outlet', 'Other'];
+  const values = [[80, 95, 40, 90, -20, 30, 12, 55, -60, 18, 70, 25], [-50, -41, -105, 0, 35, -12, -30, 20, 45, -8, -66, 10]];
+  const hidden = (type: 'bar' | 'column', options: object) => (layoutResolvedRequest(resolveChartRequest({ type, data: {
+    categories: names, series: ['Hardware', 'Software'].map((label, i) => ({ id: label, label, values: values[i]! })),
+  }, options: { title: 'Orders by region', variant: 'stacked', connectors: true, target: 'slide', ...options } } as never)) as Geometry).labels.filter((label) => label.hidden).map(({ id }) => id);
+  expect(hidden('column', { format: '0.0', unit: '€m', size: { width: 960, height: 300 } }).filter((id) => id.startsWith('category:'))).toEqual([]);
+  expect(hidden('bar', { size: { width: 640 } })).not.toContain('segment:Software:Direct');
+});

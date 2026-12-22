@@ -262,7 +262,8 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
           pad: 3,
           ...(sliver ? { quietWhenCrowded: true as const, owed: true as const } : {}),
           noteText: `${s.label} ${text} (${noteName(cat)})`,
-          candidates: [endSeat],
+          // A connector that starts at this end runs off just under the row: the value keeps its seat on a halo.
+          candidates: domain.connectorsOn ? [endSeat, { ...endSeat, penalty: 1, overConnectors: true }] : [endSeat],
         });
         continue;
       }
@@ -347,6 +348,8 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         const { paint, pattern } = paints.cell(end.s, cat, cell.meta, cell.v);
         candidates.push({ slot: 'insideEnd', rect: { x: end.rect.x + end.rect.w - LABEL_GAP - tsize.width, y: rowCenter - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 2,
           insideFill: paints.css(paint, pattern), insidePaint: paint, insidePattern: pattern });
+        // Inside its own bar comes before the seat a line higher, beside the next row.
+        candidates.sort((a, b) => a.penalty - b.penalty);
       }
       requests.push({
         id: `grandTotal:${cat.id}`,

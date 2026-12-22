@@ -562,7 +562,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const scene = layoutBarMarks(domain, paints, area, needsAnnotationPass);
   const local = layoutBarLocalAnnotations(domain, area, warnings, features.indicator);
   pushAll(scene.nodes, local.nodes);
-  for (const c of [...scene.claims.snapshot(), ...local.claims.snapshot()]) occupied.claim(c.rect, c.kind, c.owner, c.part);
+  for (const c of [...scene.claims.snapshot(), ...local.claims.snapshot()]) occupied.claim(c.rect, c.kind, c.owner, c.part, c.polygon);
   const { size, theme } = domain;
   const solveCtx: SolveCtx = labelCtx(theme, size, options, {
     measure: domain.measure,
