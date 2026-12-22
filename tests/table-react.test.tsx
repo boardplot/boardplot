@@ -1142,6 +1142,20 @@ describe('TableChart presentation mode', () => {
     expect(ground('[data-row-id="orders"] [data-col-id="ytd"]')).toBe(ground('[data-row-id="sales"] .bp-section-marks > [data-bp-band]'));
   });
 
+  // The lines under a label ignored the room kept for the operators, so they started left of their own label.
+  it('starts a change line and a note after the operator slot, under their label', () => {
+    const data: TableData = {
+      columns: [{ id: 'kpi', kind: 'rowLabel', label: 'KPI' }, { id: 'jan', kind: 'value', label: 'Jan' }],
+      rows: [
+        { id: 'costs', label: 'Costs', operator: '−', cells: { kpi: { v: 'Costs', note: 'Before refunds' }, jan: 40 } },
+        { id: 'orders', label: 'Orders', cells: { jan: 90 }, children: [{ id: 'share', label: 'Share', inline: true, relation: 'displayOnly', cells: { jan: 12 } }] },
+      ],
+    };
+    act(() => root.render(<TableChart data={data} signs="operators" size={{ width: 480 }} />));
+    const line = (row: string, kind: string) => getComputedStyle(container.querySelector(`[data-row-id="${row}"] [role="rowheader"] ${kind}`)!).marginInlineStart;
+    expect([line('costs', '.bp-note-line'), line('orders', '.bp-line')]).toEqual(['14px', '14px']);
+  });
+
   it('keeps the full text of a text cell and a status cell in a title', () => {
     const data: TableData = { columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'subject', kind: 'text', width: 110 }, { id: 'state', kind: 'status', width: 60 }, { id: 'long', kind: 'text', wrap: true }],
       rows: [{ id: 'a', label: 'North', cells: { subject: 'Your quarterly plan offer ends tonight', state: 'off-track', long: 'A comment that wraps' } }] };

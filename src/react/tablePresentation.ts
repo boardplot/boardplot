@@ -643,7 +643,7 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
   if (statement) {
     const operatorSize = table?.operator?.width ?? 14;
     rules.push(`.bp-table-grid[data-bp-operators] .bp-columns>*:first-child{padding-inline-start:calc(var(--bp-cell-pad-x) + ${operatorSize}px)}.bp-table-grid[data-bp-operators][data-bp-tree] .bp-columns>*:first-child{padding-inline-start:calc(var(--bp-cell-pad-x) + var(--bp-indent-base,24px) + ${operatorSize}px)}`);
-    rules.push(`.bp-table-grid .bp-operator{display:none}.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-value,.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-label-line>.bp-value{position:relative;padding-inline-start:${operatorSize}px;box-sizing:border-box}.bp-table-grid[data-bp-operators] .bp-operator{display:block;position:absolute;inset-inline-start:0;width:${operatorSize}px;color:${table?.inks?.operator === undefined ? 'var(--bp-ink-2)' : paint(table.inks.operator)}}`);
+    rules.push(`.bp-table-grid .bp-operator{display:none}.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-value,.bp-table-grid[data-bp-operators] [role="rowheader"]>.bp-label-line>.bp-value{position:relative;padding-inline-start:${operatorSize}px;box-sizing:border-box}.bp-table-grid[data-bp-operators] .bp-operator{display:block;position:absolute;inset-inline-start:0;width:${operatorSize}px;color:${table?.inks?.operator === undefined ? 'var(--bp-ink-2)' : paint(table.inks.operator)}}.bp-table-grid[data-bp-operators] [role="rowheader"] :is(.bp-line,.bp-note-line){margin-inline-start:${operatorSize}px;max-width:calc(100% - ${operatorSize}px)}`);
   }
   const face = rowFace(theme);
   if (face !== undefined) {
