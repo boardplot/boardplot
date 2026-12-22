@@ -22,7 +22,7 @@ import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { REFERENCE_MARKER_R } from '../band/ticks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
-import { labelTextsFor, toDateOnValues, valueSlot } from './domain';
+import { labelTextsFor, listedParts, toDateOnValues, valueSlot } from './domain';
 import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
@@ -172,7 +172,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         // offered, and the solver drops it last.
         if (!labelOn(options, 'point') || (area.thinBars && si !== 0 && bonus(cat.id, s.id) === 0)) continue;
         if (chosen && !chosen.get(s.id)?.has(ci) && typeof cell.meta?.label !== 'string') continue;
-        const { text, shows } = labelTextsFor(domain, v, cell, undefined, s);
+        const { text, shows, content } = labelTextsFor(domain, v, cell, undefined, s, cat);
         if (!text) continue;
         // A highlighted value draws in the emphasis weight (label emit), so its seat and to-date head are set at it.
         const valueFont = bonus(cat.id, s.id) > 0 ? { ...pointFont, weight: emphasisWeight(domain.theme) } : pointFont;
@@ -194,7 +194,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
           ...(bonus(cat.id, s.id) > 0 ? { protect: true, emphasis: true } : {}),
           ...(typeof cell.meta?.label === 'string' ? { keepWhenDense: true as const } : {}),
           // An authored label prints the value only through its ${value} slot.
-          ...namesOnly(undefined, cell.meta?.label),
+          ...namesOnly(content, cell.meta?.label),
           // Thin bars: a compact label may touch its neighbour's slot edge to edge.
           ...(compact ? { pad: 0 } : {}),
           priority: cell.meta?.priority ?? (ci === 0 || ci === cats.length - 1
@@ -215,7 +215,9 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
       // A share of a stack with a missing part is a share of the known parts
       // only; it is not printed. An authored total100 is a known whole.
       // The value it would have carried is still lost on the canvas, so the note names it.
-      if (variant === 'stacked100' && domain.incompleteRows.has(cat.id) && cat.total100 === undefined) {
+      // A label that lists more than the share prints the rest, as on column.
+      const shareWithheld = variant === 'stacked100' && domain.incompleteRows.has(cat.id) && cat.total100 === undefined;
+      if (shareWithheld && !listedParts(domain)?.some((part) => part !== 'percent')) {
         const { text: value, shows: valueShows } = labelTextsFor(domain, v, cell, undefined, s);
         // An n.m. or n/a row says so on the canvas already.
         if (value && !domain.nmRows[ci] && !domain.naRows[ci]) requests.push({
@@ -225,11 +227,22 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         continue;
       }
       // A 100 % bar's segment prints its share; every other segment its value.
-      const { text, shows } = labelTextsFor(domain, v, cell, variant === 'stacked100' ? val : undefined, s, cat.id);
-      if (!text) continue;
+      let label = labelTextsFor(domain, v, cell, variant === 'stacked100' && !shareWithheld ? val : undefined, s, cat);
+      if (!label.text) continue;
       // The highlighted series' values print bold, as its fill stands out.
       let segmentFont = emphasizedSeries(domain, s) ? strongFont : labelFont;
-      let tsize = measure(text, segmentFont);
+      let tsize = measure(label.text, segmentFont);
+      const noted = label.short?.text ?? label.text;
+      // Where the listed parts do not fit the segment with their padding, its number prints alone.
+      if (label.short && !fitsInside({ ...rect, h: Infinity }, tsize)) {
+        label = label.short;
+        tsize = measure(label.text!, segmentFont);
+      }
+      const { shows, content } = label;
+      const text = label.text!;
+      // A total prints its one part's value, but not the name or share beside it.
+      const valueAlone = !content || content.join() === 'absolute';
+      const oneSeries = dataSeries.length === 1 && domain.grandTotalsOn && valueAlone;
       // A value prints in every segment it fits in: a label the tight inside
       // slot holds (as wide as its segment, over the 28 x 14 px inside floor)
       // passes the gate, so a 30 px likert segment holds a 28 px label.
@@ -239,11 +252,11 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
       let sliver = !restHidden && plain && !fitsInside(rect, tsize, 0) && segmentTooShort(options.labelDensity ?? 'smart', rect.w, tsize.width, options.labelPlacements?.[`segment:${s.id}:${cat.id}`]);
       // A stack of one drawn part prints its number once, as the total, where the total prints.
       // An authored text with the value prints once too: the total carries that text. A zero cell beside the part is not it.
-      const onePart = variant === 'stacked' && (typeof cell.meta?.label !== 'string' || printsValue(cell.meta.label)) && v !== 0 && onePartDrawn(dataSeries.map((x) => x.cells[ci]!.v));
+      const onePart = variant === 'stacked' && valueAlone && (typeof cell.meta?.label !== 'string' || printsValue(cell.meta.label)) && v !== 0 && onePartDrawn(dataSeries.map((x) => x.cells[ci]!.v));
       // A value its segment cannot hold, at the outer end of its stack, prints just past that end,
       // keyed by a swatch of its colour as a 100 % bar's share row is, so it does not read as the
       // row's total. Where that room is taken, it is hidden as before: a sliver as too narrow.
-      const endSeat = !restHidden && !twin && !onePart && !(dataSeries.length === 1 && domain.grandTotalsOn)
+      const endSeat = !restHidden && !twin && !onePart && !oneSeries
         && outer.includes(own) && !(options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.has(`segment:${s.id}:${cat.id}`) && options.labelDensity !== 'minimal' && !fitsInside(rect, tsize, 0)
         ? stackEndSeat(own, v < 0, rowCenter, tsize) : undefined;
       if (endSeat) {
@@ -251,7 +264,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
           id: `segment:${s.id}:${cat.id}`,
           kind: 'segment',
           owner,
-          ...namesOnly(undefined, cell.meta?.label),
+          ...namesOnly(content, cell.meta?.label),
           text,
           ...(shows ? { shows } : {}),
           lines: [text],
@@ -262,7 +275,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
           priority: cell.meta?.priority ?? PRIORITY.interior + Math.min(99, Math.abs(val)) + bonus(cat.id, s.id),
           pad: 3,
           ...(sliver ? { quietWhenCrowded: true as const, owed: true as const } : {}),
-          noteText: `${s.label} ${text} (${noteName(cat)})`,
+          noteText: `${s.label} ${noted} (${noteName(cat)})`,
           // A connector that starts at this end runs off just under the row: the value keeps its seat on a halo.
           candidates: domain.connectorsOn ? [endSeat, { ...endSeat, penalty: 1, overConnectors: true }] : [endSeat],
         });
@@ -283,9 +296,9 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
       }
       // On a 100 % bar a share too short for its segment prints
       // in a share row past the bar's end, keyed by a swatch of its colour.
-      if (sliver && variant === 'stacked100') requests.push({ ...shareRowRequest(area, s.id, cat.id, ci, text, paint, labelFont, measure, shows), ...namesOnly(undefined, cell.meta?.label) });
+      if (sliver && variant === 'stacked100') requests.push({ ...shareRowRequest(area, s.id, cat.id, ci, text, paint, labelFont, measure, shows), ...namesOnly(content, cell.meta?.label) });
       // A value the total prints is not lost.
-      else if (sliver && !((dataSeries.length === 1 || onePart) && domain.grandTotalsOn)) slivers.push(`${s.label} in ${cat.label}`);
+      else if (sliver && !oneSeries && !(onePart && domain.grandTotalsOn)) slivers.push(`${s.label} in ${cat.label}`);
       if (onePart) {
         part = `segment:${s.id}:${cat.id}`;
         partText = typeof cell.meta?.label === 'string' ? text : undefined;
@@ -299,7 +312,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         ...(onePart ? { printedIn: `grandTotal:${cat.id}` } : {}),
         // A split neutral prints its full share once, over both halves.
         ...(twin ? { printsFor: [owner, { seriesId: halves!.neg, categoryId: cat.id }] } : {}),
-        ...namesOnly(undefined, cell.meta?.label),
+        ...namesOnly(content, cell.meta?.label),
         text,
         ...(shows ? { shows } : {}),
         lines: [text],
@@ -316,11 +329,11 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         // single-segment stacks never print value + identical total;
         // a segment shorter than its label hides the value, unless it
         // is the highlighted one, which the solver drops last
-        redundant: (dataSeries.length === 1 && domain.grandTotalsOn) || sliver,
+        redundant: oneSeries || sliver,
         // A sliver's value is lost on the canvas, so the note names it (an authored 'minimal' drops it by choice).
-        ...(sliver && variant !== 'stacked100' && !(dataSeries.length === 1 && domain.grandTotalsOn) && options.labelDensity !== 'minimal'
-          ? { suppressedAs: 'density' as const, owed: true as const, noteText: `${s.label} ${text} (${noteName(cat)})` } : {}),
-        ...(restHidden ? restValueHiding(`${s.label} ${text} (${noteName(cat)})`) : {}),
+        ...(sliver && variant !== 'stacked100' && !oneSeries && options.labelDensity !== 'minimal'
+          ? { suppressedAs: 'density' as const, owed: true as const, noteText: `${s.label} ${noted} (${noteName(cat)})` } : {}),
+        ...(restHidden ? restValueHiding(`${s.label} ${noted} (${noteName(cat)})`) : {}),
         // Inside the segment only: past the bar end a value reads as the row's
         // total, and on a 100 % bar it repeats one segment's share unnamed.
         candidates: acrossValueLines(stepped ? [stepped] : segmentLabelCandidates('horizontal', rect, tsize, paintCss, { insidePaint: paint, insidePattern: pattern,

@@ -78,8 +78,8 @@ function labelIncludesName(node: SceneNode, field: typeof ID_FIELDS[number], con
   if (setting === false) return false;
   if (node.part === 'axisTitle') return type === 'combo' && identity === 'series';
   if (Array.isArray(setting)) {
-    // These layouts use point/segment settings only as visibility gates.
-    if ((type === 'bar' || type === 'dot') && (node.part === 'point' || node.part === 'segment')) return false;
+    // A dot chart uses these settings only as visibility gates.
+    if (type === 'dot' && (node.part === 'point' || node.part === 'segment')) return false;
     return setting.includes(identity);
   }
   if (node.part === 'category') return identity === 'category';

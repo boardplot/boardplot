@@ -70,6 +70,9 @@ export const TOTAL_COLUMN = Symbol('totalColumn');
 export const PLAIN_FORM = Symbol('plainForm');
 /** The reference values print without the reference's name, which the key prints. */
 export const TICK_VALUE_ONLY = Symbol('tickValueOnly');
+/** The value labels that print their number alone, where the parts the spec lists beside it would cost the chart a label. */
+export const NUMBER_ALONE = Symbol('numberAlone');
+export const numberAlone = (options: object): ReadonlySet<string> | 'all' | undefined => (options as { [NUMBER_ALONE]?: ReadonlySet<string> | 'all' })[NUMBER_ALONE];
 /**
  * Internal option: with the value axis hidden, the domain is the data extent
  * plus the label room, not snapped to round ticks nobody sees, so the bars

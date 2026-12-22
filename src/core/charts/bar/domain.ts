@@ -47,9 +47,11 @@ import { warnShareRoundingDrift } from '../../dataGaps';
 import { roundingUnavailable, shareRoundingNotes, sumConsistentShares, type RoundingAdjustment } from '../../shareRounding';
 import { NO_STACK_MEAN, stackAdds } from '../../stackAdds';
 import { scenarioFillPattern, scenarioPartners } from '../../scenarioPairs';
-import { OTHERS_ID, SHOWN_SLOT, type BarDomain, type NormCat, type NormSeries } from './model';
+import { EXACT_DOMAIN, numberAlone, OTHERS_ID, SHOWN_SLOT, type BarDomain, type NormCat, type NormSeries } from './model';
 import { isRecord } from '../../lint/shared';
-import { cappedItems } from '../../frame';
+import { cappedItems, columnSegmentsPrintAbsolute } from '../../frame';
+import { shownParts, warnGroupedShare, warnShareParts } from '../band/labels';
+import type { LabelContent } from '../../types/options';
 import { dataSeriesUnitRefusal } from '../../schema/units';
 
 // The data, paint and format decisions read these options. Legend placement, notes added
@@ -78,7 +80,7 @@ export function toDateOnValues(domain: BarDomain): Set<Id> {
   const words = options.strings?.toDate ?? chartString(options, 'toDate');
   const grouped = variant === 'grouped';
   const segments = dataSeries.length > 1 && labelOn(options, 'segment');
-  if (dataSeries.length === 0 || variant === 'stacked100' || (grouped ? dataSeries.length > 1 || !labelOn(options, 'point') : segments || !domain.grandTotalsOn)) return ids;
+  if (dataSeries.length === 0 || variant === 'stacked100' || (grouped ? dataSeries.length > 1 || !labelOn(options, 'point') || listedParts(domain)?.includes('absolute') === false : segments || !domain.grandTotalsOn)) return ids;
   const only = dataSeries[0]!;
   const picked = grouped && options.valueLabels !== undefined ? chosenValueIndices(options.valueLabels, cats.map((_, ci) => only.cells[ci]?.v ?? null)) : undefined;
   cats.forEach((c, ci) => {
@@ -103,11 +105,26 @@ export function partialNamedOnValues(domain: BarDomain): boolean {
 /** A cell as the label texts read it: its metadata and the normalised percent flag. */
 export type BarTextCell = { meta: CellMeta | null; isPct?: boolean };
 
-export function textFor(domain: BarDomain, v: number, cell: BarTextCell, pctVal?: number, s?: NormSeries, categoryId?: string): string | null {
-  const { meta } = cell;
-  if (meta?.label === false) return null;
-  const base = displayFor(domain, v, cell, pctVal, s, categoryId);
-  return typeof meta?.label === 'string' ? meta.label.replace(/\$\{value\}/g, base) : base;
+/** The text a label takes room for: on a stack its number alone, which prints where the listed parts do not fit. */
+export function textFor(domain: BarDomain, v: number, cell: BarTextCell, pctVal?: number, s?: NormSeries, cat?: NormCat): string | null {
+  const { text, short } = labelTextsFor(domain, v, cell, pctVal, s, cat);
+  return domain.variant !== 'grouped' && short ? short.text : text;
+}
+
+/** The parts labels.point (grouped bars) or labels.segment (stacks) lists; undefined where it lists none, and for likert, which sets its own texts. */
+export function listedParts({ options, variant }: Pick<BarDomain, 'options' | 'variant'>): LabelContent | undefined {
+  const parts = options.labels ? options.labels[variant === 'grouped' ? 'point' : 'segment'] : undefined;
+  return Array.isArray(parts) && parts.length > 0 && !(EXACT_DOMAIN in options) ? parts : undefined;
+}
+
+/** Each part's share of its plain stack, for a listed 'percent'; null where the stack has no known positive whole, as on column. */
+function plainStackShares(cats: NormCat[], series: NormSeries[]): (number | null)[][] {
+  return cats.map((cat, ci) => {
+    const cells = series.map((s) => s.cells[ci]!);
+    const { basis, nm } = compositionBasis(cells, cat.total100);
+    const known = !nm && basis > 0 && (cat.total100 !== undefined || cells.every((cell) => cell.v !== null));
+    return cells.map((cell) => (known && cell.v !== null && !cell.isPct ? (cell.v / basis) * 100 : null));
+  });
 }
 
 /** A share prints its sum-consistent text where rounding set one (`categoryId` and `s` name it). */
@@ -131,18 +148,44 @@ export function valueSlot(domain: Pick<BarDomain, 'options'>): string {
  * `text` as textFor makes it, `base` the value text itself, and `shows` its
  * ShownTexts (the value, or on a 100 % bar (`pctVal`) its share). No `shows`
  * where the label prints no value: `label: false` (`text` null), or an
- * authored text without `${value}`.
+ * authored text without `${value}`. With its category (`cat`) a label prints
+ * the parts the spec lists on one line, and `short` is its number alone.
  */
-export function labelTextsFor(domain: BarDomain, v: number, cell: BarTextCell, pctVal?: number, s?: NormSeries, categoryId?: string): { text: string | null; base?: string; shows?: ShownTexts } {
+export function labelTextsFor(domain: BarDomain, v: number, cell: BarTextCell, pctVal?: number, s?: NormSeries, cat?: NormCat): BarLabelTexts & { base?: string } {
   const label = cell.meta?.label;
   if (label === false) return { text: null };
-  const base = displayFor(domain, v, cell, pctVal, s, categoryId);
+  const base = displayFor(domain, v, cell, pctVal, s, cat?.id);
+  const listed = typeof label === 'string' ? undefined : listedParts(domain);
+  if (listed && s && cat) {
+    const texts: Partial<Record<LabelContent[number], string>> = {
+      // A percent cell of a 100% stack states its share and no value.
+      absolute: domain.variant === 'stacked100' && cell.isPct ? undefined : displayFor(domain, v, cell, undefined, s),
+      percent: pctVal === undefined ? domain.shareTexts.get(`${cat.id}\0${s.id}`) : base,
+      series: s.label, category: cat.label,
+    };
+    // A number the chart cannot state gives its place to the other one.
+    const parts = listed.flatMap((kind): [LabelContent[number], string][] => {
+      const other = kind === 'percent' ? 'absolute' : 'percent';
+      const drawn = texts[kind] || (kind !== 'percent' && kind !== 'absolute') || listed.includes(other) ? kind : other;
+      return texts[drawn] ? [[drawn, texts[drawn]]] : [];
+    });
+    // Alone, a 100% bar prints its share and every other bar its value.
+    const own = pctVal === undefined ? 'absolute' : 'percent';
+    const number = parts.find(([kind]) => kind === own) ?? parts.find(([kind]) => kind === 'absolute' || kind === 'percent') ?? [own, base];
+    const of = (some: typeof parts): BarLabelTexts => ({ text: some.map(([, text]) => text).join(' '), shows: shownParts(some), content: some.map(([kind]) => kind) });
+    const alone = numberAlone(domain.options);
+    const printed = alone === 'all' || alone?.has(`${domain.variant === 'grouped' ? 'point' : 'segment'}:${s.id}:${cat.id}`) || parts.length === 0 ? [number] : parts;
+    return { ...of(printed), base, ...(printed.length === 1 && printed[0] === number ? {} : { short: of([number]) }) };
+  }
   return {
     text: typeof label === 'string' ? label.replace(/\$\{value\}/g, base) : base,
     base,
     ...(typeof label === 'string' && !printsValue(label) ? {} : { shows: { [pctVal === undefined ? valueSlot(domain) : 'share.percent']: base } }),
   };
 }
+
+/** A label's text, the record values and the listed parts it prints, and the number alone where it prints more. */
+interface BarLabelTexts { text: string | null; shows?: ShownTexts; content?: LabelContent; short?: BarLabelTexts }
 
 export function valueLineValue(a: Annotation & { kind: 'valueLine' }, meanValue: number | undefined): number | undefined {
   return a.value === undefined || a.value === 'mean' ? meanValue : a.value;
@@ -601,9 +644,12 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
       suggest: 'Omit labels, or set labels.grandTotal to true and turn other label kinds off by name.',
     });
   }
+  const listed = listedParts({ options, variant });
   const sharesOn = variant === 'stacked100' && labelOn(options, 'segment');
+  // Column's rule: the shares of a plain stack print where labels.segment lists 'percent'.
+  const stackShares = variant === 'stacked' && listed?.includes('percent') ? plainStackShares(cats, dataSeries) : undefined;
   warnIncompleteStacks(variant, cats, basis.incompleteRows, grandTotalsOn, sharesOn, 'bars', warnings);
-  warnShareFormatIgnored(variant, options.format, shareFormatExample(options), grandTotalsOn, warnings);
+  warnShareFormatIgnored(variant, options.format, shareFormatExample(options), grandTotalsOn || columnSegmentsPrintAbsolute(options), warnings);
   const shareTexts = new Map<string, string>();
   const roundingAdjustments: RoundingAdjustment[] = [];
   const shareExample = shareFormatExample(options, keySeries);
@@ -614,10 +660,11 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
   const wholes: { name: string; shares: number[]; decimals: number }[] = [];
   const rescaled: string[] = [];
   // A complete row prints at the precision needed by its visible shares and the full row before hiding.
-  if (sharesOn) cats.forEach((c, ci) => {
-    if (basis.nmRows[ci] || basis.naRows[ci] || basis.incompleteRows.has(c.id) || c.total100 !== undefined) return;
-    const shares = basis.shares[ci]!;
-    const decimals = shareSpec?.decimals ?? Math.max(shareSetDecimals(shares), full === basis ? 0 : shareSetDecimals(full.shares[ci]!));
+  const stackDecimals = stackShares && shareSetDecimals(plainStackShares(cats, keySeries).flat().flatMap((share) => share ?? []));
+  if (sharesOn || stackShares) cats.forEach((c, ci) => {
+    const shares = stackShares?.[ci] ?? basis.shares[ci]!;
+    if (basis.nmRows[ci] || basis.naRows[ci] || basis.incompleteRows.has(c.id) || c.total100 !== undefined || !shares.every((share) => share !== null)) return;
+    const decimals = shareSpec?.decimals ?? stackDecimals ?? Math.max(shareSetDecimals(shares), full === basis ? 0 : shareSetDecimals(full.shares[ci]!));
     if (options.sharesOfOneWhole === true && !dataSeries.some((s) => s.cells[ci]!.isPct) &&
       Math.abs(dataSeries.reduce((sum, s) => sum + s.cells[ci]!.v!, 0) - 100) > 0.05) rescaled.push(c.label);
     let rounded: ReturnType<typeof sumConsistentShares> = null;
@@ -640,7 +687,18 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
         nearest: pctFmt(share), printed });
     });
   });
-  if (wholes.length) warnShareRoundingDrift(warnings, wholes);
+  if (wholes.length && listed?.includes('percent') !== false) warnShareRoundingDrift(warnings, wholes);
+  if (stackShares) {
+    const unstated = cats.filter((_, ci) => dataSeries.some((s, si) => s.cells[ci]!.v !== null && stackShares[ci]![si] === null));
+    const mixed = new Set(cats.filter((_, ci) => dataSeries.some((s) => (s.cells[ci]!.v ?? 0) < 0)));
+    warnShareParts(warnings, [...mixed].map((c) => c.label), unstated.filter((c) => !mixed.has(c)).map((c) => c.label));
+    // The parts of an incomplete set of shares, such as those of an authored total100, print each on its own.
+    cats.forEach((c, ci) => dataSeries.forEach((s, si) => {
+      const share = stackShares[ci]![si];
+      const key = `${c.id}\0${s.id}`;
+      if (share != null && !shareTexts.has(key)) shareTexts.set(key, shareSpec ? pctFmt(share) : shareText(share, stackDecimals!, language));
+    }));
+  } else if (variant === 'grouped' && listed?.includes('percent')) warnGroupedShare(warnings, 'bar');
   const shareNotes = shareRoundingNotes(options, roundingAdjustments, cappedItems(rescaled, options));
   const domain = {
     options, theme, palette: paletteRamp ? options.palette : undefined, size,
