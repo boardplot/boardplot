@@ -1396,6 +1396,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       resize?.disconnect();
     };
   }, [scroller, headBox, gridWidth, snapRoom, container.size?.width, fillHeight, rows, theme, drawnDensity]);
+  // Where the pins stop fitting, a browser keeps the column it had snapped to and scrolls the row labels out of view.
+  const pinsHold = pinned.size > 0;
+  useLayoutEffect(() => {
+    if (snapOn && !pinsHold && !scrolled && scroller !== null) scroller.scrollLeft = 0;
+  }, [pinsHold]);
   /**
    * Column windowing: a wide table builds the cells of the pinned columns, the focused column and the
    * columns within half a viewport of the scroll box, and swaps them as the reader scrolls. The track list keeps

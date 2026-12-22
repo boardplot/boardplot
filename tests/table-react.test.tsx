@@ -2622,6 +2622,24 @@ it('leaves room after the last scrolling column, so a column-snapped scroll ends
   expect(view(720, options, data.columns.slice(0, -1))).toEqual({ tracks: ['72px', '72px', '56px'], width: '1296px' });
 });
 
+// On a phone the browser kept the first value column it had snapped to, so the table opened with its row labels out of view.
+it('sends a column-snapped scroll back to its start when the frame gets too narrow to pin the labels', () => {
+  const { data, options = {} } = getFixtures('table').find((entry) => entry.id === 'steering-faces')! as Fixture<TableData, TableOptions>;
+  act(() => root.render(<TableChart data={data} {...options} />));
+  const scroller = container.querySelector<HTMLElement>('.bp-scroll')!;
+  const sent: number[] = [];
+  let frame = 720;
+  Object.defineProperty(scroller, 'clientWidth', { configurable: true, get: () => frame });
+  Object.defineProperty(scroller, 'scrollLeft', { configurable: true, get: () => 0, set: (left: number) => { sent.push(left); } });
+  act(() => { scroller.dispatchEvent(new Event('scroll')); });
+  expect(container.querySelector('[data-bp-pin]')).not.toBeNull();
+  expect(sent).toEqual([]);
+  frame = 240;
+  act(() => { scroller.dispatchEvent(new Event('scroll')); });
+  expect(container.querySelector('[data-bp-pin]')).toBeNull();
+  expect(sent).toEqual([0]);
+});
+
 // No golden draws the React grid: without these marks a steering table loses its right-pinned block column, the shared right edge of heads and figures, and its weights by level.
 it('marks the end-pinned block column, the end air of each column and the faces of a steering table', () => {
   const { data, options } = getFixtures('table').find((entry) => entry.id === 'steering-faces')! as Fixture<TableData, TableOptions>;
