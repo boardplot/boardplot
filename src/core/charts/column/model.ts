@@ -172,7 +172,7 @@ export interface ColumnDomain extends ColumnEnv {
   dHi: number;
   /** Every value the axis draws a mark or a line for. */
   axisValues: readonly number[];
-  /** The ends of the axis without its break, once the break moved them to the drawn values. */
+  /** The rounded ends of the axis, once the layout moved them to the drawn values. */
   wholeAxis?: [number, number];
   /** The ticks of an authored `valueAxis.tickStep`; the domain spans them exactly. */
   stepTicks?: number[];
@@ -237,7 +237,7 @@ export interface ColumnArea {
   quietBand: boolean;
   catPlan: () => CategoryRowPlan;
   groupRow?: ReturnType<typeof columnGroupRow>;
-  plotBeforeGroupRow?: Rect;
+  floorPlot?: Rect;
   /** categoryAxis.dateTicks: true at the first category of each calendar interval. */
   intervalTicks?: readonly boolean[];
   showCatRow: boolean;

@@ -68,7 +68,7 @@ import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, column
 import { keylessAreaFits } from '../band/keylessFit';
 import { layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
 import { disclosuresShown } from '../../notes';
-import { brokenAxisEnds } from '../../scale';
+import { brokenAxisEnds, drawnExtent } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
 import type { EmittedLane } from '../../eventLane';
@@ -555,7 +555,7 @@ function assembleColumnGeometry(
     type: 'column',
     size: domain.size,
     plot: area.plot,
-    ...(area.plotBeforeGroupRow ? { [PLOT_FLOOR_RECT]: area.plotBeforeGroupRow } : {}),
+    ...(area.floorPlot ? { [PLOT_FLOOR_RECT]: area.floorPlot } : {}),
     scene: measuring ? nodes : withSegmentSeams(joinHatchPeers(nodes), domain.theme),
     labels: lane ? [...allLabels, ...lane.labels] : allLabels,
     axes,
@@ -1208,10 +1208,15 @@ function layoutColumnPass(
     axisProbe!.prepared = { domain, paints, warnings: warnings.slice(0, preparedWarnings) };
     throw AXIS_FALLBACK;
   };
-  if (domain.activeBreak && !domain.stepTicks && triesSeat(options)) {
-    const whole = domain.wholeAxis ??= [domain.dLo, domain.dHi];
-    [domain.dLo, domain.dHi] = brokenAxisEnds(whole, domain.axisValues, domain.activeBreak, [0.08, 0.08], domain.va.show === true, domain.va, domain.annList);
-  }
+  const whole = domain.wholeAxis ?? [domain.dLo, domain.dHi] as [number, number];
+  // No tick reads the round low end of a hidden axis, and it left an empty strip under the category names.
+  const bare = !domain.va.show && !domain.activeBreak && whole[0] < 0 && domain.va.min === undefined && !domain.anomaly;
+  if ((bare || domain.activeBreak && !domain.stepTicks) && triesSeat(options)) {
+    domain.wholeAxis = whole;
+    [domain.dLo, domain.dHi] = domain.activeBreak
+      ? brokenAxisEnds(whole, domain.axisValues, domain.activeBreak, [0.08, 0.08], domain.va.show === true, domain.va, domain.annList)
+      : [drawnExtent(whole, domain.axisValues, domain.annList)?.[0] ?? whole[0], whole[1]];
+  } else [domain.dLo, domain.dHi] = whole;
   const { size, theme } = domain;
   // Grouped values cannot return after the solver. Stacks have late digit seats;
   // ratio badges, running periods and staircase retries can change what counts.
@@ -1254,7 +1259,7 @@ function layoutColumnPass(
   if (inline) return layoutColumnPass(inline, options, keepEachValue);
   if (domain.activeBreak && domain.variant !== 'grouped' && stackBreakReversesOrder(area.y, domain.stacks)) {
     domain.activeBreak = undefined;
-    if (domain.wholeAxis) [domain.dLo, domain.dHi] = domain.wholeAxis;
+    [domain.dLo, domain.dHi] = whole;
     // The frame has no break note; only the plot's total row and scale change.
     delete framed.frame.frame.plotMinHeight;
     plotChromeFloor.delete(framed.frame.frame);

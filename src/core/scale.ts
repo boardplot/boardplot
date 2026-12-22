@@ -413,19 +413,27 @@ export function brokenLinearScale(
 }
 
 /**
+ * The range from zero over `values` and every number an annotation stands at, as far as `domain` holds them. Undefined
+ * with a tolerance band, which keeps the whole axis.
+ */
+export function drawnExtent([d0, d1]: [number, number], values: readonly number[], annotations: readonly Annotation[]): [number, number] | undefined {
+  if (annotations.some((a) => a.kind === 'valueLine' && a.tolerance !== undefined)) return undefined;
+  const numbers = (part: unknown): number[] => typeof part === 'number' ? [part] : part && typeof part === 'object' ? Object.values(part).flatMap(numbers) : [];
+  let [lo, hi] = [0, 0];
+  for (const value of [...values, ...numbers(annotations)]) if (value >= d0 && value <= d1) { lo = Math.min(lo, value); hi = Math.max(hi, value); }
+  return [lo, hi];
+}
+
+/**
  * The ends of a value axis with a break, close to the drawn values. `domain` was rounded on the whole range, and a step
  * of that range can take half of what the break leaves. `room` is the label room below and above the values, as a share
- * of the drawn range. A `shown` axis ends on a step of the drawn range; an `authored` end stays. A tolerance band
- * keeps the whole axis, and every number an annotation stands at stays on it.
+ * of the drawn range. A `shown` axis ends on a step of the drawn range; an `authored` end stays.
  */
 export function brokenAxisEnds(
   [d0, d1]: [number, number], values: readonly number[], { from, to }: LinearBreak, room: readonly [number, number], shown: boolean,
   authored: { min?: number; max?: number } | undefined, annotations: readonly Annotation[],
 ): [number, number] {
-  if (annotations.some((a) => a.kind === 'valueLine' && a.tolerance !== undefined)) return [d0, d1];
-  const numbers = (part: unknown): number[] => typeof part === 'number' ? [part] : part && typeof part === 'object' ? Object.values(part).flatMap(numbers) : [];
-  let [lo, hi] = [0, 0];
-  for (const value of [...values, ...numbers(annotations)]) if (value >= d0 && value <= d1) { lo = Math.min(lo, value); hi = Math.max(hi, value); }
+  const [lo, hi] = drawnExtent([d0, d1], values, annotations) ?? [0, 0];
   if (lo > from || hi < to) return [d0, d1];
   const drawn = from - lo + hi - to;
   const end = (value: number, share: number, snap: typeof snapUp) => {

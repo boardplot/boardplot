@@ -1047,6 +1047,16 @@ describe('chart layout edge cases', () => {
     }
   });
 
+  // The hidden axis ended on a round step below the columns, which left an empty strip between the category names and the key.
+  it('seats the category names of columns below zero as close to the key as without them', () => {
+    const layout = (low: number[], show = false) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C'],
+      series: [{ id: 'a', label: 'Core', values: [40, 35, 44] }, { id: 'b', label: 'Other', values: low }] },
+      options: { variant: 'stacked', legend: 'bottom', valueAxis: { show }, size: { width: 480, height: 400 } } } as never)) as any;
+    const names = (geometry: any) => geometry.labels.find((label: any) => label.kind === 'category').rect.y;
+    expect(names(layout([-8, -5, -12]))).toBeCloseTo(names(layout([8, 5, 12])), 0);
+    expect(layout([-8, -5, -12], true).labels.map((label: any) => label.text).concat(layout([-8, -5, -12], true).scene.flatMap((node: any) => node.lines ?? []))).toContain('\u221220');
+  });
+
   // A leader that passed a number was cut into strokes that floated between the value and its column, or bent over the next column.
   it('draws the leader of a lifted value whole and straight over its own column', () => {
     const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], series: [
