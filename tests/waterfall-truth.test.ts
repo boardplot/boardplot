@@ -969,3 +969,13 @@ it('names the segment values that are too short to print', () => {
   expect(messages).toHaveLength(1);
   expect(messages[0]).toContain('Europe in Price');
 });
+
+// A break made to read the steps left no room over the highest one on a short card, and all six step values went with it.
+it('prints every step value over a broken axis on a short card', () => {
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items: [
+    { id: 's', label: 'Opening', type: 'total', value: 12000 }, { id: 'a', label: 'Pricing', value: 180 }, { id: 'b', label: 'Volume', value: 240 },
+    { id: 'c', label: 'Mix', value: -90 }, { id: 'd', label: 'Churn', value: -150 }, { id: 'e', label: 'New', value: 260 }, { id: 'f', label: 'Other', value: 110 },
+    { id: 't', label: 'Closing', type: 'total' },
+  ] }, options: { title: 'Run-rate bridge', valueAxis: { break: { from: 2000, to: 11000 } }, size: { width: 720, height: 240 } } } as never));
+  expect(chart.refused ? [] : chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined)).toHaveLength(6);
+});

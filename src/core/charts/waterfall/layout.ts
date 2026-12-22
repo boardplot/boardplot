@@ -101,7 +101,7 @@ import { composedTextRole } from '../../textRole';
 import { scenarioLegendKeys } from '../../label/legendFidelity';
 import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
-import { bandSizing, sameContent, MIN_COMPACT_PLOT, NARROW_FORM, NATURAL_BAND_STEP, SIZE_TOLERANCE } from '../../sizing';
+import { bandSizing, sameContent, MIN_COMPACT_PLOT, NARROW_FORM, NATURAL_BAND_STEP, PLOT_FLOOR_RECT, SIZE_TOLERANCE } from '../../sizing';
 import { typeClassCap } from '../../target';
 import { floorValueLabel, printedValueLabel, valueLabelPlotFloor } from './bandFloor';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -515,6 +515,20 @@ function layoutVerticalWaterfall(
   if (hiddenCount(pass) > 0 && options.annotations?.some((a) => totalChangeBracket(a, data))) {
     const arrow = layoutVerticalWaterfall(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) });
     if (hiddenCount(arrow) < hiddenCount(pass)) return arrow;
+  }
+  // A broken axis keeps little headroom over the top bar, and one step value without a seat there takes the row of
+  // step values with it. The bars then stand lower by the few pixels that value lacks, where no printed label is lost.
+  if (options.valueAxis?.break && pass.labels.some((label) => label.id.startsWith('sum:') && (label.hidden === 'collision' || label.hidden === 'density'))) {
+    const printed = pass.labels.filter((label) => label.hidden === undefined);
+    for (let room = 2; room <= 16; room += 2) {
+      const next = lay(pad + room, true);
+      const seated = new Set(next.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+      if (seated.size <= printed.length || printed.some((label) => !seated.has(label.id))) continue;
+      const geometry = withBridgeGap(next.finish());
+      // The size floor reads the plot without this room: it never makes the chart taller or refuses it.
+      const { plot } = geometry;
+      return { ...geometry, [PLOT_FLOOR_RECT]: { ...plot, y: plot.y - room, h: plot.h + room } } as typeof geometry;
+    }
   }
   return withBridgeGap(pass.finish());
 }
