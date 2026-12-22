@@ -98,6 +98,7 @@ export interface BodyWidthMeasurement {
   authored: boolean;
   maxTextWidth: number | undefined;
   labelLines: number | undefined;
+  unitWraps?: boolean;
   figuresOnly: boolean;
   hasCellNotes: boolean;
   hinted: boolean;
@@ -301,6 +302,8 @@ export interface WidthContext {
   slack?: (font: FontSpec, width: number) => number;
   /** Above 1, a row label or a text cell counts at its width on this many lines (`lineBlockWidth`, a label broken as a name breaks): the width that prints it uncut. */
   labelLines?: number;
+  /** With `labelLines`: the unit behind a row label wraps with it, as it does in the React grid. */
+  unitWraps?: boolean;
   /**
    * Whether the surface draws a cell's string, or a line inside that cell,
    * with tabular figures. Absent means the face's own digits.
@@ -410,6 +413,14 @@ function encodingTrackWidth(column: ResolvedColumn, rows: readonly ResolvedRow[]
 }
 
 /**
+ * A row label and its unit wrapped together, as the React grid wraps them. The grid prints the unit behind the
+ * name with a margin and no space, so a line never breaks between the two.
+ */
+export function wrappedUnitWidth(label: string, unit: string, lines: number, font: FontSpec, theme: Theme | undefined, measure: TextMeasurer): number {
+  return lineBlockWidth(`${label}\u00a0${unit}`, lines, font, measure) + (theme?.table?.qualifier?.gap ?? font.size * 0.35);
+}
+
+/**
  * The width one column needs for the strings it holds: its header, every
  * cell, the note beside a cell, the indent of a row label, and the lines a
  * row prints inside the cell. Every AUTHORED line counts, hidden ones
@@ -431,7 +442,7 @@ function intrinsicBodyWidths(column: ResolvedColumn, rows: readonly ResolvedRow[
   const authored = column.width !== undefined;
   const hinted = ctx.hint !== undefined;
   const known = variants?.find(value => value.authored === authored && value.maxTextWidth === column.maxTextWidth
-    && value.labelLines === ctx.labelLines && (!value.hasCellNotes || value.figuresOnly === figuresOnly) && value.hinted === hinted && value.inlineIndent === ctx.inlineIndent);
+    && value.labelLines === ctx.labelLines && value.unitWraps === ctx.unitWraps && (!value.hasCellNotes || value.figuresOnly === figuresOnly) && value.hinted === hinted && value.inlineIndent === ctx.inlineIndent);
   if (known) return known;
   const isRowLabel = column.kind === 'rowLabel';
   let hasCellNotes = false;
@@ -453,6 +464,10 @@ function intrinsicBodyWidths(column: ResolvedColumn, rows: readonly ResolvedRow[
       width += ctx.theme?.table?.qualifier
         ? ctx.measure(row.unitAffix, qualifierFont(font, ctx.theme)).width + (ctx.theme.table.qualifier.gap ?? 4)
         : ctx.measure(` ${row.unitAffix}`, ctx.inlineFont(row.step, false)).width;
+      if (ctx.unitWraps) {
+        const wrapped = wrappedUnitWidth(cell.displayed, row.unitAffix, ctx.labelLines ?? 1, font, ctx.theme, ctx.measure);
+        width = Math.min(width, wrapped + (ctx.slack?.(font, wrapped) ?? 0));
+      }
     }
     if (isRowLabel) width += ctx.hint?.(row) ?? 0;
     if (cell.note) hasCellNotes = true;
@@ -492,7 +507,7 @@ function intrinsicBodyWidths(column: ResolvedColumn, rows: readonly ResolvedRow[
     }
     widths[index] = cellMax;
   }
-  const result = { authored, maxTextWidth: column.maxTextWidth, labelLines: ctx.labelLines, figuresOnly, hasCellNotes, hinted, inlineIndent: ctx.inlineIndent, levels, widths };
+  const result = { authored, maxTextWidth: column.maxTextWidth, labelLines: ctx.labelLines, unitWraps: ctx.unitWraps, figuresOnly, hasCellNotes, hinted, inlineIndent: ctx.inlineIndent, levels, widths };
   if (variants && variants.length >= 64) variants.shift();
   variants?.push(result);
   return result;
