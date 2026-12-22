@@ -162,6 +162,8 @@ export interface FrameInput extends IdentityCollectionOptions, CompactSourceOpti
    * clears the reserve.
    */
   plotInset?: { left?: number };
+  /** The sides of the title, subtitle, key, notes and source, where the plot's gutters in `margin` differ from them. */
+  textSides?: Pick<Margin, 'left' | 'right'>;
   /** The chart draws nothing under its plot (noRowUnderPlot): without a footer or key there, the side margin stands below it. */
   bareBottom?: boolean;
   /** Inset of the footer lines from both content edges: a table passes its cell air, so its notes line up with the cell text. */
@@ -1761,6 +1763,14 @@ function textForFrame(input: FrameInput, footW: number, footFont: FontSpec): Fra
   });
 }
 
+/** Where the frame's texts start and end: its title block and key (x, right), and its footer lines (footX, footW). */
+export function frameTextSpan({ size, margin, textSides = margin, footerInset = 0 }: Pick<FrameInput, 'size' | 'margin' | 'textSides' | 'footerInset'>) {
+  const { left: x, right } = textSides;
+  const inset = Math.max(0, Math.min(footerInset, (size.width - margin.left - margin.right - 1) / 2));
+  const footX = Math.max(x, margin.left + inset);
+  return { x, right, footX, footW: size.width - footX - (inset > 0 ? Math.max(right, margin.right + inset) : right) };
+}
+
 export function solveFrame(input: FrameInput, occupied: FrameClaims, measurements?: FrameWidthMeasurements): FrameResult {
   if (input.cardGaps && typeClassCap() === 'XS') input = { ...input, cardGaps: false };
   const destination = occupied;
@@ -1783,13 +1793,13 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   const nodes: SceneNode[] = [];
   const frame: FrameGeometry = {};
   const warnings: LintWarning[] = [];
-  const contentX = margin.left;
-  const contentW = size.width - margin.left - margin.right;
+  const { x: contentX, right: contentRight, footX, footW } = frameTextSpan(input);
+  const contentW = size.width - contentX - contentRight;
   // The header (title, subtitle) spans the canvas to the token side margin.
   // A chart widens margin.right for its own labels (end names, value-line
   // labels, a gap bracket); that room belongs to the plot, and wrapping the
   // header in it gives line.bump at 320 px a 3-line title where 2 fit.
-  const headerW = size.width - margin.left - Math.min(margin.right, Math.max(0, tokens.margin.right));
+  const headerW = size.width - contentX - Math.min(contentRight, Math.max(0, tokens.margin.right));
   let topY = margin.top;
   let bottomY = size.height - margin.bottom;
   let seq = 0;
@@ -1806,8 +1816,6 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   // The frame's texts: title, subtitle with its unit clause, notes and source.
   const footFont = measurements?.footFont ?? withFamily(footerType(theme.type.footnote, input.target, input.textScale));
   if (measurements) measurements.footFont = footFont;
-  const footInset = Math.max(0, Math.min(input.footerInset ?? 0, (contentW - 1) / 2));
-  const footW = contentW - 2 * footInset;
   // Engine notes carry live metadata. A source-only footer has a fixed text and wrap budget at this width.
   const sourceOnly = measurements !== undefined && !input.footnotes?.length && !input.credit;
   let source = sourceOnly ? measurements.source : undefined;
@@ -1916,7 +1924,6 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   // text reads the size from this role only.
   let liveFooterH = 0;
   const footLineH = footFont.size * (footFont.lineHeight ?? 1.3);
-  const footX = contentX + footInset;
   const fullStatic = staticFrame.pinned;
   // The request's note registry learns the kinds the frame gave its fitted list notes.
   for (const { text: note, meta } of text.marked) keepEngineNoteMeta(note, meta);

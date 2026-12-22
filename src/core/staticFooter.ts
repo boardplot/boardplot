@@ -4,7 +4,7 @@ import { footnoteMark } from './footnoteMark';
 import { INTERACTIVE_LAYOUT, footerPlans, footerType, staticFrame, wrapFootnote } from './footer';
 import { publishDeferred } from './deferred';
 import { allQuiet, isQuiet, chartNotes, copyNote, engineNoteMeta, keepNoteMeta, notesPanelLabel, printsNote, shownNoteKinds, sourceLine, unprintedNotes, type ChartNote } from './notes';
-import { fittedNote } from './frame';
+import { fittedNote, frameTextSpan } from './frame';
 import { emphasisWeight, panelTypeClass, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
@@ -130,6 +130,7 @@ function footerPlan(frame: FrameGeometry) {
   if (!input) return;
   const tokens = input.narrowClass ? withTypeClassCap('XS', () => spaceTokens(input.theme, input.size.width)) : spaceTokens(input.theme, input.size.width);
   const boldWeight = emphasisWeight(input.theme);
+  const span = frameTextSpan(input);
   const measure = (input.source && hasBold(input.source)) || frame.noteList?.some(note => hasBold(note.text) || !!note.short && hasBold(note.short)) || input.numberedFootnotes?.some(hasBold)
     ? boldMeasurer(input.measure, boldWeight) : input.measure;
   return { input, tokens: input.cardGaps ? { ...tokens, gapAxisFootnote: 8, gapFootnoteSource: 0 } : tokens,
@@ -139,8 +140,7 @@ function footerPlan(frame: FrameGeometry) {
       .map((note, i) => ({ note, id: frame.footnoteNodeIds?.[i] })),
     font: { family: input.theme.type.family, ...footerType(input.theme.type.footnote, input.target, input.textScale) },
     // A table's footer keeps its cell air in (footerInset), as the frame draws it.
-    measure, boldWeight, x: input.margin.left + (input.footerInset ?? 0),
-    width: input.size.width - input.margin.left - input.margin.right - 2 * (input.footerInset ?? 0), bottom: input.margin.bottom };
+    measure, boldWeight, x: span.footX, width: span.footW, bottom: input.margin.bottom };
 }
 type StaticFooterPlan = NonNullable<ReturnType<typeof footerPlan>>;
 const footerIds = (frame: FrameGeometry) => [frame.sourceNodeId, frame.creditNodeId, ...(frame.footnoteNodeIds ?? [])];

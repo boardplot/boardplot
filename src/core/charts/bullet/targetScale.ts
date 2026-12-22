@@ -173,6 +173,8 @@ export interface TargetScaleInput {
   size: Size;
   measure: TextMeasurer;
   frame: FrameResult;
+  /** Px the sides of this width take more than the 20 px sides that the choice of form counts on. */
+  formSlack: number;
   occupied: OccupiedIndex;
   warnings: LintWarning[];
   highlights: ReadonlySet<Id>;
@@ -196,7 +198,7 @@ export interface TargetScaleInput {
 }
 
 export function layoutTargetScale(input: TargetScaleInput): Geometry<BulletMarks, BulletDerived> {
-  const { rows, options, theme, size, measure, frame: frameResult, occupied, warnings, highlights, labelOn } = input;
+  const { rows, options, theme, size, measure, frame: frameResult, formSlack, occupied, warnings, highlights, labelOn } = input;
   const plot0 = frameResult.plot;
   const locale = options.locale?.language;
   const target = targetWord(options);
@@ -280,7 +282,7 @@ export function layoutTargetScale(input: TargetScaleInput): Geometry<BulletMarks
   let sideNotes = notesAt(gutterBudget(plot0.w * 0.3, plot0.w));
   let sideLeft = leftOf(sideNames, sideNotes);
   // An authored width sets a column. The plot gives way first, down to the width these rows need to stay side by side.
-  const plotKeeps = Math.max(80, SIDE_PLOT_FLOOR * size.width);
+  const plotKeeps = Math.max(80, SIDE_PLOT_FLOOR * size.width) - formSlack;
   const authoredLabel = overrides?.label?.width;
   const gapsOf = (list: readonly unknown[], outer: number) => (list.length > 0 ? outer : 0);
   const namedLeft = authoredLabel === undefined || !labelOn('category') ? undefined
@@ -303,11 +305,11 @@ export function layoutTargetScale(input: TargetScaleInput): Geometry<BulletMarks
   const afterPlot = placedColumns.slice(plotAt);
   const beforeW = naturalWidth(beforePlot);
   const rightW = naturalWidth(afterPlot);
-  if (namedLeft === undefined && labelOn('category') && sidePlotW(sideLeft) < SIDE_PLOT_SHARE * size.width) {
+  if (namedLeft === undefined && labelOn('category') && sidePlotW(sideLeft) + formSlack < SIDE_PLOT_SHARE * size.width) {
     // The label column gives up width to the plot and wraps, down to a sixth of the width, its longest name word or note part.
     const longestWord = Math.max(0, maxOf(rows.flatMap((row) => row.label.split(/\s+/).map((word) => measure(word, nameFont).width))),
       maxOf(parts.flatMap((split) => split.map((part, at) => measure(at === 0 ? part : part.replace(/^\s*·\s*/, ''), noteFont).width))));
-    const cap = Math.max(size.width / 6, longestWord, sideLeft - (SIDE_PLOT_SHARE * size.width - sidePlotW(sideLeft)));
+    const cap = Math.max(size.width / 6, longestWord, sideLeft - (SIDE_PLOT_SHARE * size.width - formSlack - sidePlotW(sideLeft)));
     if (cap < sideLeft) {
       sideNames = sideNamesAt(cap, 2);
       sideNotes = notesAt(cap);
@@ -321,7 +323,7 @@ export function layoutTargetScale(input: TargetScaleInput): Geometry<BulletMarks
     sideLeft = leftOf(sideNames, sideNotes);
   }
   const sideWhole = !(labelOn('category') && (cut(sideNames.labels) || cut(sideNotes)));
-  const sideFits = sidePlotW(sideLeft) >= Math.max(80, SIDE_PLOT_FLOOR * size.width) && sideWhole;
+  const sideFits = sidePlotW(sideLeft) >= plotKeeps && sideWhole;
 
   // ---- stacked rows: names share line 1 with the actual and the share ----
   const stackValuesW = valueW + (valueW && shareW ? VALUE_GAP : 0) + shareW;

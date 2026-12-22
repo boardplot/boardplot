@@ -25,7 +25,7 @@ import { round2 } from '../../geometry';
 import { linearScale, seatRoom } from '../../scale';
 import { logScale, logSpecFormat, logTickTiers } from '../logAxis';
 import { defaultMeasurer, measureText, type FontSpec, type TextMeasurer } from '../../text';
-import { strokeToken, dashToken, canvasMargin, emphasisWeight, secondaryFont } from '../../theme';
+import { strokeToken, dashToken, canvasMargin, emphasisWeight, secondaryFont, textSides } from '../../theme';
 import { X_PARTIAL_ROW, planXTicks, timeZoneNote, xTickRowPlan, type XTickPlan } from './xTicks';
 import { NATURAL_BAND_STEP, plotFloorRows } from '../../sizing';
 import type { Annotation } from '../../types/annotations';
@@ -447,12 +447,15 @@ export function solveLineFrame(
         ? anomalyRuleReserve(anomalyRuleLines(theme, domain.anomaly.model, domain.anomaly.corridorShown, domain.anomaly, { token: 'warn' }, options.strings), text.labelFont, measure)
         : 0),
   };
+  // The room of the end labels belongs to the plot; the key and the notes span the frame, as the title does.
+  const sides = textSides(theme, options, size.width);
   const legend = lineLegend(theme, domain, paints, text, reserves, warnings, size.width);
   const claims = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const frame = solveFrame(
     {
       size,
       margin,
+      textSides: sides,
       plotInset: { left: leftMargin - authoredLeft },
       ...frameTextOptions(frameOptions),
       // Actually ignored, not merely warned about: `bump-unit-ignored` would
@@ -460,7 +463,7 @@ export function solveLineFrame(
       unit: isBump ? undefined : shareUnitOptions('line', options).unit,
       footnotes: [
         ...lineFrameFootnotes({ fan: domain.fan, cats, running: domain.running, partialNamed: lineToDateIds(env, domain, text).size > 0, bumpDerived: domain.bumpDerived, options: frameOptions,
-          footer: { width: size.width - margin.left - margin.right, font: { family: theme.type.family, ...footerType(theme.type.footnote, options.target, textScaleOf(options)) }, measure },
+          footer: { width: size.width - sides.left - sides.right, font: { family: theme.type.family, ...footerType(theme.type.footnote, options.target, textScaleOf(options)) }, measure },
           incompleteStack: domain.incompleteStack, knownParts: cats.filter(c => domain.sharesWithheld.has(c.id)),
           rebaseSuppressed: domain.rebaseCompact ? [] : domain.rebaseSuppressed, bumpOmitted: domain.bumpOmitted }),
         ...domain.shareNotes,

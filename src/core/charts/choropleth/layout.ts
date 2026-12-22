@@ -449,6 +449,7 @@ function layoutMapPass(
     {
       size,
       margin: { ...margin, ...options.margin },
+      textSides: { left: canvasMargin(theme, size.width).left, right: margin.right, ...options.margin },
       ...frameTextOptions(options),
       // Footer rule: the author's source line, and the pack's licence credit
       // apart, which the frame keeps visible where the licence requires it.

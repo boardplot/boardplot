@@ -282,7 +282,7 @@ const KEY_COL_MIN = 380;
 const KEY_COL_GAP = 28;
 /** The compact key tries up to this many columns, none narrower than this. */
 const KEY_PACK_MAX = 6;
-const KEY_PACK_COL_MIN = 150;
+const KEY_PACK_COL_MIN = 146;
 const KEY_ENTRY_GAP = 4;
 
 /**

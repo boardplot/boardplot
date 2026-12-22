@@ -212,3 +212,12 @@ describe('bullet target and gap columns', () => {
     expect(heads(wide).map((node) => node.lines[0])).toEqual(['Actual', 'Plan', 'Gap to plan']);
   });
 });
+
+// A narrower frame inset turned cards into side-by-side rows at 360 to 560 px, with shorter bars and no target number.
+it('keeps the card form on narrow charts', () => {
+  for (const [id, width] of [['tolerance-range', 380], ['neutral-target-zones', 560]] as const) {
+    const { data, options } = getFixtures('bullet').find((fixture) => fixture.id === id)!;
+    const { svg } = render({ spec: { type: 'bullet', data, options: { ...options, size: { width } } }, return: ['svg'] } as never).body as { svg: string };
+    expect(svg, id).toMatch(/>target \d+</);
+  }
+});

@@ -14,7 +14,7 @@ import type { Margin } from './geometry';
 import { markVisibilityFloor } from './markVisibility';
 import { READER_LABEL_MIN_PX, tableHeadFloorPx } from './typeFloors';
 import { NormalizeError } from './normalize/shared';
-import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass, TYPE_ROLES } from './target';
+import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, type TargetTypeClass, TYPE_ROLES, targetTypeSizesPx, typeClassCap, withTypeClassCap } from './target';
 export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
@@ -1690,11 +1690,31 @@ export function spaceTokens(theme: Theme, width: number): SpaceTokens {
   };
 }
 
-/**
- * The canvas margin at a given width. KPI and bullet use this margin on narrow dashboards.
- */
+/** The canvas margin at a given width. */
 export function canvasMargin(theme: Theme, width: number): Margin {
   return spaceTokens(theme, width).margin;
+}
+
+/** Internal: where the frame's texts start in the tight band (compact.ts), beside a plot that keeps its tighter gutter. */
+export const TEXT_LEFT = Symbol('textLeft');
+
+/** The sides of the title, the key, the notes and the source: the canvas margin, whatever gutters the plot takes. */
+export function textSides(theme: Theme, options: { margin?: Partial<Margin> }, width: number): Margin {
+  const margin = canvasMargin(theme, width);
+  const left = (options as { [TEXT_LEFT]?: number })[TEXT_LEFT] ?? margin.left;
+  // The right side gives the difference, so the texts wrap as before.
+  return { ...margin, left, right: Math.max(0, margin.right + margin.left - left), ...options.margin };
+}
+
+/**
+ * The canvas margin of a card type (bullet, creative, sparkline, table), which keeps its own text sizes on a
+ * dashboard card under 400 px: its sides are those of the other cards there.
+ */
+export function cardMargin(theme: Theme, target: RenderTarget | undefined, width: number): Margin {
+  const margin = canvasMargin(theme, width);
+  if (target !== 'dashboard' || width >= 400) return margin;
+  const { left, right } = withTypeClassCap('XS', () => canvasMargin(theme, width));
+  return { ...margin, left, right };
 }
 
 /** Resolve a series' fill color from the ramp with overflow policy. */

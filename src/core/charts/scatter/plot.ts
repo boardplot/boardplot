@@ -22,7 +22,7 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { linearScale } from '../../scale';
 import { logScale, logSpecFormat, logTickTiers } from './logAxis';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
-import { canvasMargin, colorRolePaints, mutedMarkPaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint } from '../../theme';
+import { canvasMargin, colorRolePaints, mutedMarkPaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, textSides } from '../../theme';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import type { Id } from '../../types/cell';
 import type { LegendOptions } from '../../types/options';
@@ -311,6 +311,7 @@ export function solveScatterFrame(
     {
       size,
       margin,
+      textSides: textSides(theme, options, size.width),
       ...frameTextOptions(options),
       footnotes: [
         ...domain.derivedNotes,

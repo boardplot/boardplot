@@ -191,3 +191,21 @@ describe('line end names under legend none', () => {
     expect(svg).toMatch(/data-id="label:series:clicks"[^>]*><tspan>Outbound clicks <\/tspan><tspan>2,182</);
   });
 });
+
+// Titles of two charts of one width started up to 20 px apart, so a report of several charts did not line up.
+it('starts every title at one x per width', () => {
+  const titled = [['column', 'plan-ticks-delta-callout'], ['pareto', 'authored-rest'], ['bullet', 'two-sided-spend'], ['kpi', 'churn-card'], ['sparkline', 'orders-nine-months']] as const;
+  for (const [type, id] of titled) for (const [width, x] of [[720, 24], [1000, 28]] as const) {
+    const { data, options } = getFixtures(type).find((f) => f.id === id)!;
+    const { svg } = render({ spec: { type, data, options: { ...options, target: 'report', size: { width } } }, return: ['svg'] }).body as { svg: string };
+    expect(Number(/data-id="frame:title:0"[^>]* x="([\d.]+)"/.exec(svg)?.[1]), `${type} at ${width} px`).toBe(x);
+  }
+});
+
+// That inset refused two KPI cards and a row of seven waffles on fixed sizes that hold them.
+it('gives the inset back where a fixed size is too small for it', () => {
+  for (const [type, id, width, height] of [['kpi', 'dual-compare', 340, 220], ['kpi', 'editorial-figure', 340, 220], ['waffle', 'seven-panels-narrow', 720, 320]] as const) {
+    const { data, options } = getFixtures(type).find((f) => f.id === id)!;
+    expect(render({ spec: { type, data, options: { ...options, size: { width, height } } } }).body, id).toMatchObject({ ok: true });
+  }
+});

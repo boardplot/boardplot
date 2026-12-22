@@ -43,7 +43,7 @@ import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialLege
 import { prepareRatioTier, ratioTierCanRender, ratioTierMetrics } from '../../ratioTier';
 import { bandScale, brokenLinearScale, linearScale, seatRoom } from '../../scale';
 import { defaultMeasurer, type FontSpec } from '../../text';
-import { canvasMargin, panelTypeClass, emphasisWeight, strokeToken, dashToken } from '../../theme';
+import { canvasMargin, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
 import type { Annotation } from '../../types/annotations';
 import { percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
@@ -409,6 +409,7 @@ export function solveColumnFrame(
     {
       size,
       margin,
+      textSides: textSides(theme, options, size.width),
       ...frameTextOptions(shareUnitOptions('column', options)),
       footnotes: [
         ...partialFootnotes(domain.cats, options.strings, domain.running, legend?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamedOnValues(domain)), ...authoredNotes(options),

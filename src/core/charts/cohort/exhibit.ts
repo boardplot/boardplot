@@ -566,7 +566,8 @@ function buildExhibit(
   const baseRowH = Math.max(BASE_LINE_H, theme.type.label.size * (theme.type.label.lineHeight ?? 1.2) + 4);
   const measure = options.measure ?? defaultMeasurer;
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  const margin = { top: options.exhibitLabel ? 38 : 20, right: 16, bottom: 14, left: canvasMargin(theme, size.width).left, ...options.margin };
+  // A narrow card needs every pixel for its columns.
+  const margin = { top: options.exhibitLabel ? 38 : 20, right: size.width < 400 ? 13 : 16, bottom: 14, left: canvasMargin(theme, size.width).left, ...options.margin };
   const methodFootnotes = exhibitNotes(data, derived, options, visible);
   const authored = authoredNotes(options);
   const ownFootnotes = authored.filter(note => note !== exclusion);

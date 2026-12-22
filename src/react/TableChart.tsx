@@ -27,7 +27,7 @@ import {
 } from 'react';
 import { useIsomorphicLayoutEffect as useLayoutEffect } from './useIsomorphicLayoutEffect';
 import { resolveCanvasOptions, resolveSize } from '../core/normalize/shared';
-import { canvasMargin, emphasisWeight, themeRegistrations } from '../core/theme';
+import { cardMargin, emphasisWeight, themeRegistrations } from '../core/theme';
 import { measureResolvedRequest, resolveChartRequest, type ResolvedChartRequest } from '../core/request';
 import { AUTHORED_EXAMPLES, UNIT_STAND_INS } from '../core/formatPrecision';
 import { asFirstFrame, DeferredCoreError, type DeferredName } from '../core/deferred';
@@ -1061,9 +1061,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     if (size === 'container') return container.size === undefined ? undefined : container.size.width - marginLeft - marginRight;
     if (size === undefined || theme === undefined) return undefined;
     const frameWidth = resolveSize(size).width;
-    const sides = { ...canvasMargin(theme, frameWidth), ...margin };
+    const sides = { ...cardMargin(theme, request?.target, frameWidth), ...margin };
     return frameWidth - sides.left - sides.right;
-  }, [size, container.size?.width, theme, margin, marginLeft, marginRight]);
+  }, [size, container.size?.width, theme, request?.target, margin, marginLeft, marginRight]);
   // The label track is sized from the columns the table shows before any toggle, so a toggle never re-wraps the labels.
   const defaultColumns = useMemo(
     () => table ? visibleColumns(table, Object.fromEntries([...table.columnToggles.map((toggle) => [toggle.id, toggle.defaultVisible] as const), ...Object.entries(defaultColumnVisibility ?? {})])) : [],
@@ -1075,7 +1075,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     if (!table || !theme || !layoutRequest) return undefined;
     // A container keeps the authored side margins; a fixed frame adds the theme's canvas margin.
     const sidesAt = (frameTheme: Theme, frameWidth: number) => size === 'container' || size === undefined
-      ? { left: marginLeft, right: marginRight } : { ...canvasMargin(frameTheme, frameWidth), ...margin };
+      ? { left: marginLeft, right: marginRight } : { ...cardMargin(frameTheme, request?.target, frameWidth), ...margin };
     const sides = sidesAt(theme, size === undefined || size === 'container' ? 0 : resolveSize(size).width);
     // The box that scrolls is the frame inside the authored margins; under the default rowExtent it reaches through
     // the right one. The tracks are laid out inside the theme's margins, and overflow only past this box.

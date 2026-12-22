@@ -50,6 +50,7 @@ import {
   recedingSeriesId,
   seriesTextPaint,
   secondaryFont,
+  textSides,
 } from '../../theme';
 import type { Id } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
@@ -479,7 +480,8 @@ function comboFrameMargins(env: ComboEnv, domain: ComboDomain) {
         : [],
     )),
   );
-  margin.left += leftLineLabelW > 0 ? Math.max(0, leftLineLabelW + 4 - leftAxisReserve) : 0;
+  // Beside a drawn axis the label sits inside the plot, over its line (annotate.ts), and needs no room here.
+  if (!domain.showPrimaryAxis && leftLineLabelW > 0) margin.left += leftLineLabelW + 4;
   return { margin, leftAxisReserve };
 }
 
@@ -526,6 +528,7 @@ export function prepareComboFrame(env: ComboEnv, domain: ComboDomain, paints: Co
   const input: FrameInput = {
     size,
     margin,
+    textSides: textSides(theme, options, size.width),
     ...frameTextOptions(frameOptions),
     // The subtitle names the unit only when every plotted series is in it ("in $m" beside a series in k).
     ...(options.unit && domain.data.some((s) => s.unit !== undefined && !sameUnit(s.unit, options.unit!))

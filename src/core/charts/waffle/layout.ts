@@ -436,7 +436,9 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const space = spaceTokens(theme, size.width);
   const arrows = square && options.arrows === true;
   const n = panels.length;
-  const fullGutter = arrows ? Math.max(space.margin.left, ARROW_GUTTER) : space.margin.left;
+  // The tight band keeps the left side of the full chart and takes the room from the right one: the gap is their mean.
+  const cardGap = (space.margin.left + (options.mode === 'compact' ? space.margin.right : space.margin.left)) / 2;
+  const fullGutter = arrows ? Math.max(cardGap, ARROW_GUTTER) : cardGap;
   // Square mode on a narrow card: a 10 px gap when the full gap leaves panels under the cell floor.
   const gutter = square && !arrows && n > 1 && (plot.w - (n - 1) * fullGutter) / n < grid.columns * MIN_PITCH ? COMPACT_GUTTER : fullGutter;
   const figure = figureRole(theme);
