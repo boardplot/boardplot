@@ -723,6 +723,13 @@ it('judges a narrow diagram card by its card and group text at its content heigh
   expect(getChart('diagram')!.layout(placed as never, { variant: 'hierarchy', target: 'report', size: { width: 320, height: 600 } } as never).refused).toBe(true);
 });
 
+// A 340 px diagram took the height of the 400 px card, whose larger type needs more, and ended in an empty band.
+it('a narrow diagram card is as tall as its own content', () => {
+  const cycle = getFixtures('diagram').find((f) => f.id === 'operating-cycle')!;
+  const height = (width: number) => getChart('diagram')!.layout(cycle.data as never, { ...cycle.options, target: 'dashboard', size: { width } } as never).size.height;
+  expect(height(340)).toBeLessThan(height(400));
+});
+
 // Prevents a badge from refusing a diagram and being named as the cause: a house header too short for its
 // label beside a pill draws with the pill inside it, and a tree taller than its canvas names its labels, not a badge.
 it('does not refuse a diagram for its badges', () => {

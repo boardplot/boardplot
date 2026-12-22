@@ -60,8 +60,8 @@ const CARD_STEPS = [400, CARD_CLASS_WIDTH];
  * so a narrower card of them may be shorter. Tilemap tiles are the plot width over the columns.
  */
 export const WIDTH_SCALED_TYPES: ReadonlySet<string> = new Set(['pie', 'waffle', 'choropleth', 'sparkline', 'tilemap']);
-/** Content types whose height can fall at a narrower card (smaller row pitch, cell or node size): they take the next wider card's height. */
-const CARD_FLOOR_CONTENT_TYPES: ReadonlySet<string> = new Set(['butterfly', 'diagram', 'funnel', 'grid', 'heatmap', 'kpi', 'status']);
+/** Content types whose height can fall at a narrower card (smaller row pitch or cell size): they take the next wider card's height. A diagram cannot use that room. */
+const CARD_FLOOR_CONTENT_TYPES: ReadonlySet<string> = new Set(['butterfly', 'funnel', 'grid', 'heatmap', 'kpi', 'status']);
 // Every row and band type takes the card floor. A status layout measures its own width floor (row
 // band, one px per column and the end headers), so it has no compact floor, and its repair, like a
 // bullet's, keeps the height measured at the repaired width.
