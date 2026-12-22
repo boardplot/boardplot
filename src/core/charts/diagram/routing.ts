@@ -1,6 +1,6 @@
 import { strokeToken, dashToken } from '../../theme';
 import type { Theme } from '../../types/theme';
-import { boundsOf, inflate, rectCenter, type Point, type Rect } from '../../geometry';
+import { boundsOf, inflate, rectCenter, rectContains, rectsOverlap, type Point, type Rect } from '../../geometry';
 import type {
   DiagramEdge,
   DiagramNode,
@@ -15,10 +15,13 @@ import type { FixedRoute } from './orgChart';
 import {
   edgeOwner,
   type DiagramPalette,
+  MinHeap,
   pathBounds,
+  pointInRect,
   polylinePath,
   q,
   qPoint,
+  qRect,
   segmentBounds,
 } from './primitives';
 import { pushAll } from '../../arrays';
@@ -107,9 +110,11 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
   const scene: SceneNode[] = [];
   const claims: RouteDiagramResult['claims'] = [];
   const labelBoxes = new Map<string, Rect>();
-  const acceptedSegments: Array<{ edgeId: string; from: Point; to: Point }> = [];
+  const acceptedSegments: Segment[] = [];
   const used = new Map<string, number>();
   const reserved = [...input.reserved];
+  const warn = (code: string, edgeId: string, message: string, severity: LintWarning['severity'] = 'warn') =>
+    warnings.push({ code, severity, message, owner: edgeOwner(edgeId) });
 
   for (const edge of [...input.edges].sort((a, b) => compareDiagramIds(a.id, b.id))) {
     const sourceNode = nodeById.get(edge.source.nodeId)!;
@@ -124,7 +129,7 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
       const points = fixed.points;
       const start = points[0]!;
       const end = points.at(-1)!;
-      const at = (side: 'top' | 'bottom' | 'left' | 'right', point: Point, rect: Rect) => ({
+      const at = (side: Side, point: Point, rect: Rect) => ({
         side, offset: side === 'left' || side === 'right' ? (point.y - rect.y) / rect.h : (point.x - rect.x) / rect.w,
       });
       const sourcePort = resolvePort(sourceNode.id, sourceRect, { id: 'auto:org-out', at: at(fixed.sourceSide ?? 'bottom', start, sourceRect), intent: 'out' }, true);
@@ -138,7 +143,7 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         route: {
           kind: 'polyline',
           points,
-          segments: points.slice(0, -1).map((from, index) => ({ from, to: points[index + 1]! })),
+          segments: segmentsOf(points),
           bounds: pathBounds(points, strokeWidth(theme, edge)),
         },
         bends: countBends(points),
@@ -147,38 +152,16 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         ...(fixed.labelBox ? { labelBox: fixed.labelBox } : {}),
       };
       if (fixed.labelBox) labelBoxes.set(edge.id, fixed.labelBox);
-      edgeResult.sceneNodeIds = emitRouteScene(theme, edge, edgeResult, scene, claims, input.clearance, warnings, input.palette, input.edgePaint, input.preset === 'circular-process');
+      edgeResult.sceneNodeIds = emitRouteScene(theme, edge, edgeResult, scene, claims, input, warn, input.edgePaint);
       resolved.push(edgeResult);
       recordPorts({ ...sourcePort, point: start }, { ...targetPort, point: end }, portsByNode, used);
       continue;
     }
 
     if (input.preset === 'circular-process' && requested === 'curved') {
-      const circular = circularRoute(
-        edge,
-        sourceCandidates[0]!,
-        targetCandidates[0]!,
-        sourceNode,
-        targetNode,
-        sourceRect,
-        targetRect,
-        input.plot,
-        input.clearance,
-        input.reserved,
-      );
-      const arrowIds = emitRouteScene(
-    theme,
-        edge,
-        circular,
-        scene,
-        claims,
-        input.clearance,
-        warnings,
-        input.palette,
-        input.edgePaint,
-        true,
-      );
-      resolved.push({ ...circular, sceneNodeIds: arrowIds });
+      const circular = circularRoute(edge, sourceCandidates[0]!, targetCandidates[0]!, sourceNode, targetNode, input);
+      circular.sceneNodeIds = emitRouteScene(theme, edge, circular, scene, claims, input, warn, input.edgePaint);
+      resolved.push(circular);
       recordPorts(sourceCandidates[0]!.port, targetCandidates[0]!.port, portsByNode, used);
       continue;
     }
@@ -237,72 +220,31 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         (requested === 'elbow' && candidate.bends > 1);
       const selectionCost = routeCost(candidate) + direction;
       const automaticCount = Number(!source.explicit) + Number(!target.explicit);
-      if (
-        !best ||
-        selectionCost < best.selectionCost ||
-        (selectionCost === best.selectionCost &&
-          (candidate.bends < best.candidate.bends ||
-            (candidate.bends === best.candidate.bends &&
-              (candidate.crossings < best.candidate.crossings ||
-                (candidate.crossings === best.candidate.crossings &&
-                  (automaticCount < best.automaticCount ||
-                    (automaticCount === best.automaticCount &&
-                      (compareDiagramIds(
-                        serializePoints(candidate.points),
-                        serializePoints(best.candidate.points),
-                      ) < 0 ||
-                        (serializePoints(candidate.points) ===
-                          serializePoints(best.candidate.points) &&
-                          `${source.port.portId}\u0000${target.port.portId}` <
-                            `${best.source.port.portId}\u0000${best.target.port.portId}`)))))))))
-      ) {
-        best = {
-          candidate,
-          source,
-          target,
-          degraded,
-          selectionCost,
-          automaticCount,
-        };
-      }
+      if (!best || (selectionCost - best.selectionCost
+        || candidate.bends - best.candidate.bends
+        || candidate.crossings - best.candidate.crossings
+        || automaticCount - best.automaticCount
+        || compareDiagramIds(serializePoints(candidate.points), serializePoints(best.candidate.points))
+        || compareDiagramIds(`${source.port.portId}\u0000${target.port.portId}`, `${best.source.port.portId}\u0000${best.target.port.portId}`)) < 0
+      ) best = { candidate, source, target, degraded, selectionCost, automaticCount };
     }
 
     if (!best) {
-      warnings.push({
-        code: 'diagram-route-unresolved',
-        severity: 'error',
-        message: `edge '${edge.id}' has no obstacle-safe route`,
-        owner: edgeOwner(edge.id),
-      });
+      warn('diagram-route-unresolved', edge.id, `edge '${edge.id}' has no obstacle-safe route`, 'error');
       continue;
     }
     if (best.degraded) {
-      warnings.push({
-        code: 'diagram-route-degraded',
-        severity: 'warn',
-        message: `edge '${edge.id}' requested ${requested} routing and used orthogonal routing to preserve clearance`,
-        owner: edgeOwner(edge.id),
-      });
+      warn('diagram-route-degraded', edge.id, `edge '${edge.id}' requested ${requested} routing and used orthogonal routing to preserve clearance`);
     }
     for (const [end, selected, candidates] of [
       ['source', best.source, sourceCandidates],
       ['target', best.target, targetCandidates],
     ] as const) {
       if (selected.explicit || !candidates.some((candidate) => candidate.explicit)) continue;
-      warnings.push({
-        code: 'diagram-port-degraded',
-        severity: 'warn',
-        message: `edge '${edge.id}' used an automatic ${end} port because no authored candidate produced the safest route`,
-        owner: edgeOwner(edge.id),
-      });
+      warn('diagram-port-degraded', edge.id, `edge '${edge.id}' used an automatic ${end} port because no authored candidate produced the safest route`);
     }
     if (best.candidate.crossings > 0) {
-      warnings.push({
-        code: 'diagram-edge-crossing',
-        severity: 'warn',
-        message: `edge '${edge.id}' has ${best.candidate.crossings} unavoidable crossing${best.candidate.crossings === 1 ? '' : 's'}`,
-        owner: edgeOwner(edge.id),
-      });
+      warn('diagram-edge-crossing', edge.id, `edge '${edge.id}' has ${best.candidate.crossings} unavoidable crossing${best.candidate.crossings === 1 ? '' : 's'}`);
     }
 
     const points = simplify(best.candidate.points);
@@ -319,7 +261,7 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
     const route = {
       kind: 'polyline' as const,
       points,
-      segments: points.slice(0, -1).map((from, index) => ({ from, to: points[index + 1]! })),
+      segments: segmentsOf(points),
       bounds: pathBounds(points, strokeWidth(theme, edge)),
     };
     const edgeResult: ResolvedDiagramEdge = {
@@ -347,32 +289,12 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         labelBoxes.set(edge.id, labelBox);
         reserved.push(labelBox);
       } else {
-        warnings.push({
-          code: 'diagram-edge-label-unplaced',
-          severity: 'warn',
-          message: `edge label '${edge.label}' on '${edge.id}' has no collision-free candidate`,
-          owner: edgeOwner(edge.id),
-        });
+        warn('diagram-edge-label-unplaced', edge.id, `edge label '${edge.label}' on '${edge.id}' has no collision-free candidate`);
       }
     }
-    edgeResult.sceneNodeIds = emitRouteScene(
-    theme,
-      edge,
-      edgeResult,
-      scene,
-      claims,
-      input.clearance,
-      warnings,
-      input.palette,
-      undefined,
-      input.preset === 'circular-process',
-    );
+    edgeResult.sceneNodeIds = emitRouteScene(theme, edge, edgeResult, scene, claims, input, warn);
     resolved.push(edgeResult);
-    if (edgeResult.route.kind === 'polyline') {
-      edgeResult.route.segments.forEach((segment) =>
-        acceptedSegments.push({ edgeId: edge.id, from: segment.from, to: segment.to }),
-      );
-    }
+    pushAll(acceptedSegments, route.segments);
     recordPorts(best.source.port, best.target.port, portsByNode, used);
   }
 
@@ -392,12 +314,8 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         reserved.push(inflate(box, input.clearance));
         break;
       }
-      if (!edge.labelBox) warnings.push({
-        code: 'diagram-edge-label-unplaced',
-        severity: 'warn',
-        message: `edge label '${input.edges.find(candidate => candidate.id === edge.id)!.label}' on '${edge.id}' has no collision-free candidate`,
-        owner: edgeOwner(edge.id),
-      });
+      if (!edge.labelBox) warn('diagram-edge-label-unplaced', edge.id,
+        `edge label '${input.edges.find(candidate => candidate.id === edge.id)!.label}' on '${edge.id}' has no collision-free candidate`);
     }
   }
 
@@ -409,6 +327,10 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
   }
   return { edges: resolved, scene, warnings, portsByNode, labelBoxes, claims };
 }
+
+type Side = 'top' | 'right' | 'bottom' | 'left';
+interface Segment { from: Point; to: Point }
+const segmentsOf = (points: readonly Point[]): Segment[] => points.slice(0, -1).map((from, index) => ({ from, to: points[index + 1]! }));
 
 function endpointCandidates(
   node: DiagramNode,
@@ -441,28 +363,12 @@ function resolvePort(
   source: DiagramPort,
   automatic: boolean,
 ): ResolvedDiagramPort {
-  let point: Point;
-  let normal: Point;
+  let side: Side;
+  /** The port's distance along its side, from the left or the top. */
+  let along: number;
   if ('side' in source.at) {
-    const offset = source.at.offset ?? 0.5;
-    switch (source.at.side) {
-      case 'top':
-        point = { x: rect.x + rect.w * offset, y: rect.y };
-        normal = { x: 0, y: -1 };
-        break;
-      case 'right':
-        point = { x: rect.x + rect.w, y: rect.y + rect.h * offset };
-        normal = { x: 1, y: 0 };
-        break;
-      case 'bottom':
-        point = { x: rect.x + rect.w * offset, y: rect.y + rect.h };
-        normal = { x: 0, y: 1 };
-        break;
-      case 'left':
-        point = { x: rect.x, y: rect.y + rect.h * offset };
-        normal = { x: -1, y: 0 };
-        break;
-    }
+    side = source.at.side;
+    along = (side === 'top' || side === 'bottom' ? rect.w : rect.h) * (source.at.offset ?? 0.5);
   } else {
     const perimeter = ((source.at.perimeter % 1) + 1) % 1;
     const halfW = rect.w / 2;
@@ -471,23 +377,16 @@ function resolvePort(
     const bottomLeft = bottomRight + rect.w;
     const topLeft = bottomLeft + rect.h;
     const distance = perimeter * 2 * (rect.w + rect.h);
-    if (distance <= topRight) {
-      point = { x: rect.x + halfW + distance, y: rect.y };
-      normal = { x: 0, y: -1 };
-    } else if (distance <= bottomRight) {
-      point = { x: rect.x + rect.w, y: rect.y + Math.min(rect.h, distance - topRight) };
-      normal = { x: 1, y: 0 };
-    } else if (distance <= bottomLeft) {
-      point = { x: rect.x + rect.w - Math.min(rect.w, distance - bottomRight), y: rect.y + rect.h };
-      normal = { x: 0, y: 1 };
-    } else if (distance <= topLeft) {
-      point = { x: rect.x, y: rect.y + rect.h - Math.min(rect.h, distance - bottomLeft) };
-      normal = { x: -1, y: 0 };
-    } else {
-      point = { x: rect.x + Math.min(halfW, distance - topLeft), y: rect.y };
-      normal = { x: 0, y: -1 };
-    }
+    [side, along] = distance <= topRight ? ['top', halfW + distance]
+      : distance <= bottomRight ? ['right', Math.min(rect.h, distance - topRight)]
+        : distance <= bottomLeft ? ['bottom', rect.w - Math.min(rect.w, distance - bottomRight)]
+          : distance <= topLeft ? ['left', rect.h - Math.min(rect.h, distance - bottomLeft)]
+            : ['top', Math.min(halfW, distance - topLeft)];
   }
+  const [point, normal] = side === 'top' ? [{ x: rect.x + along, y: rect.y }, { x: 0, y: -1 }]
+    : side === 'right' ? [{ x: rect.x + rect.w, y: rect.y + along }, { x: 1, y: 0 }]
+      : side === 'bottom' ? [{ x: rect.x + along, y: rect.y + rect.h }, { x: 0, y: 1 }]
+        : [{ x: rect.x, y: rect.y + along }, { x: -1, y: 0 }];
   return {
     nodeId,
     portId: source.id,
@@ -509,18 +408,18 @@ function routePair(
   obstacles: RouteObstacles,
   plot: Rect,
   clearance: number,
-  accepted: readonly { edgeId: string; from: Point; to: Point }[],
+  accepted: readonly Segment[],
   channels: { x: readonly number[]; y: readonly number[] },
   limit: number,
 ): CandidateRoute | undefined {
-  const sourceEscape = qPoint({
-    x: source.point.x + source.normal.x * clearance * (edge.arrowStart ? 3 : 1),
-    y: source.point.y + source.normal.y * clearance * (edge.arrowStart ? 3 : 1),
+  const escape = ({ point, normal }: ResolvedDiagramPort, arrow: boolean | undefined) => qPoint({
+    x: point.x + normal.x * clearance * (arrow ? 3 : 1),
+    y: point.y + normal.y * clearance * (arrow ? 3 : 1),
   });
-  const targetEscape = qPoint({
-    x: target.point.x + target.normal.x * clearance * (edge.arrowEnd ? 3 : 1),
-    y: target.point.y + target.normal.y * clearance * (edge.arrowEnd ? 3 : 1),
-  });
+  const sourceEscape = escape(source, edge.arrowStart);
+  const targetEscape = escape(target, edge.arrowEnd);
+  const acrossX = (x: number) => [sourceEscape, { x: q(x), y: sourceEscape.y }, { x: q(x), y: targetEscape.y }, targetEscape];
+  const acrossY = (y: number) => [sourceEscape, { x: sourceEscape.x, y: q(y) }, { x: targetEscape.x, y: q(y) }, targetEscape];
   // Every simple candidate contains these stubs (simplify can only merge
   // collinear segments). Keep the grid fallback's existing stub semantics.
   if (!routeClear([source.point, sourceEscape], obstacles, plot) ||
@@ -531,35 +430,16 @@ function routePair(
     qPoint({ x: plot.x + point.x * plot.w, y: plot.y + point.y * plot.h }),
   );
 
-  const special =
-    edge.waypoints?.length || !['hierarchy', 'issue-tree'].includes(preset)
-      ? undefined
-      : preset === 'hierarchy'
-        ? hierarchyCandidate(source, target, sourceEscape, targetEscape)
-        : issueTreeCandidate(source, target, sourceEscape, targetEscape);
   const candidateBodies: Point[][] = [];
-  if (special) candidateBodies.push(special);
+  // A tree turns halfway between its levels.
+  if (preset === 'hierarchy') candidateBodies.push(acrossY((source.point.y + target.point.y) / 2));
+  if (preset === 'issue-tree') candidateBodies.push(acrossX((source.point.x + target.point.x) / 2));
   if (requested === 'straight') candidateBodies.push([sourceEscape, targetEscape]);
   candidateBodies.push(
     [sourceEscape, { x: targetEscape.x, y: sourceEscape.y }, targetEscape],
     [sourceEscape, { x: sourceEscape.x, y: targetEscape.y }, targetEscape],
-  );
-
-  channels.x.forEach((x) =>
-    candidateBodies.push([
-      sourceEscape,
-      { x: q(x), y: sourceEscape.y },
-      { x: q(x), y: targetEscape.y },
-      targetEscape,
-    ]),
-  );
-  channels.y.forEach((y) =>
-    candidateBodies.push([
-      sourceEscape,
-      { x: sourceEscape.x, y: q(y) },
-      { x: targetEscape.x, y: q(y) },
-      targetEscape,
-    ]),
+    ...channels.x.map(acrossX),
+    ...channels.y.map(acrossY),
   );
 
   const routeBodies =
@@ -579,26 +459,6 @@ function routePair(
     if (!best || compareRoute(candidate, best, source.portId, target.portId) < 0) best = candidate;
   }
   return best ?? visibilityGridRoute(source.point, target.point, sourceEscape, targetEscape, obstacles, plot, clearance, accepted, limit);
-}
-
-function hierarchyCandidate(
-  source: ResolvedDiagramPort,
-  target: ResolvedDiagramPort,
-  sourceEscape: Point,
-  targetEscape: Point,
-): Point[] {
-  const y = q((source.point.y + target.point.y) / 2);
-  return [sourceEscape, { x: sourceEscape.x, y }, { x: targetEscape.x, y }, targetEscape];
-}
-
-function issueTreeCandidate(
-  source: ResolvedDiagramPort,
-  target: ResolvedDiagramPort,
-  sourceEscape: Point,
-  targetEscape: Point,
-): Point[] {
-  const x = q((source.point.x + target.point.x) / 2);
-  return [sourceEscape, { x, y: sourceEscape.y }, { x, y: targetEscape.y }, targetEscape];
 }
 
 function routeThroughWaypoints(
@@ -636,14 +496,14 @@ function visibilityGridRoute(
   obstacles: RouteObstacles,
   plot: Rect,
   clearance: number,
-  accepted: readonly { edgeId: string; from: Point; to: Point }[],
+  accepted: readonly Segment[],
   /** The cost of the best route so far. The search stops where it cannot reach a cheaper one. */
   limit: number,
 ): CandidateRoute | undefined {
   // These exact points must be vertices. Test them before constructing the
   // grid: a missing endpoint makes the search fail regardless of its edges.
   if ([sourceEscape, targetEscape].some(point =>
-    !pointInPlot(point, plot) || obstacles.contains(point))) return undefined;
+    !pointInRect(point, plot) || obstacles.contains(point))) return undefined;
   const xs = uniqueSorted([
     sourceEscape.x,
     targetEscape.x,
@@ -663,7 +523,7 @@ function visibilityGridRoute(
   ys.forEach((y) =>
     xs.forEach((x) => {
       const point = { x, y };
-      if (!pointInPlot(point, plot) || obstacles.contains(point)) return;
+      if (!pointInRect(point, plot) || obstacles.contains(point)) return;
       index.set(pointKey(point), vertices.length);
       vertices.push(point);
     }),
@@ -672,37 +532,25 @@ function visibilityGridRoute(
   const endIndex = index.get(pointKey(targetEscape));
   if (startIndex === undefined || endIndex === undefined) return undefined;
   const neighbors = new Map<number, number[]>();
-  for (let yi = 0; yi < ys.length; yi++) {
-    const row = xs.flatMap((x) => {
-      const value = index.get(pointKey({ x, y: ys[yi]! }));
-      return value === undefined ? [] : [value];
-    });
-    connectVisible(row, vertices, obstacles, neighbors);
-  }
-  for (let xi = 0; xi < xs.length; xi++) {
-    const column = ys.flatMap((y) => {
-      const value = index.get(pointKey({ x: xs[xi]!, y }));
-      return value === undefined ? [] : [value];
-    });
-    connectVisible(column, vertices, obstacles, neighbors);
-  }
+  const connect = (line: Point[]) => connectVisible(line.flatMap((point) => index.get(pointKey(point)) ?? []), vertices, obstacles, neighbors);
+  for (const y of ys) connect(xs.map((x) => ({ x, y })));
+  for (const x of xs) connect(ys.map((y) => ({ x, y })));
   // Order the search by cost, then serialized path, for deterministic routes.
   // Cache each path key on push and use a heap to avoid sorting the queue
   // and serializing paths on every comparison.
-  const queue = new GridSearchHeap();
+  const queue = new MinHeap<GridSearchEntry>((a, b) => a.cost < b.cost || a.cost === b.cost && compareDiagramIds(a.key, b.key) < 0);
   // The search weighs a bend by the clearance and the route cost by 32: this share of its cost never exceeds the route cost.
   const share = Math.min(1, 32 / (8 * clearance));
-  queue.push({ node: startIndex, direction: source.x === sourceEscape.x ? 'v' : 'h', cost: 0, path: [startIndex], key: serializeIndices([startIndex]) });
+  queue.push({ node: startIndex, direction: source.x === sourceEscape.x ? 'v' : 'h', cost: 0, path: [startIndex], key: String(startIndex) });
   const best = new Map<string, number>();
-  for (let current = queue.pop(); current; current = queue.pop()) {
+  while (queue.size > 0) {
+    const current = queue.pop();
     const stateKey = `${current.node}:${current.direction}`;
     if ((best.get(stateKey) ?? Infinity) <= current.cost) continue;
     best.set(stateKey, current.cost);
     if (current.node === endIndex) {
-      return scoreRoute(
-        [source, ...current.path.map((value) => vertices[value]!), target].map(qPoint),
-        accepted,
-      );
+      const points = [source, ...current.path.map((value) => vertices[value]!), target].map(qPoint);
+      return { points, bends: countBends(points), length: routeLength(points), crossings: countCrossings(points, accepted) };
     }
     for (const neighbor of neighbors.get(current.node) ?? []) {
       const a = vertices[current.node]!;
@@ -712,18 +560,11 @@ function visibilityGridRoute(
       if (neighbor === endIndex && (a.x - b.x) * (targetEscape.x - target.x) + (a.y - b.y) * (targetEscape.y - target.y) < 0) continue;
       const direction = a.x === b.x ? 'v' : 'h';
       const length = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-      const bend = current.direction !== 'none' && current.direction !== direction ? 8 * clearance : 0;
-      const cost = current.cost + length + bend;
+      const cost = current.cost + length + (current.direction === direction ? 0 : 8 * clearance);
       if (share * (cost + Math.abs(targetEscape.x - b.x) + Math.abs(targetEscape.y - b.y)) > limit ||
         (best.get(`${neighbor}:${direction}`) ?? Infinity) <= cost) continue;
       const path = [...current.path, neighbor];
-      queue.push({
-        node: neighbor,
-        direction,
-        cost,
-        path,
-        key: serializeIndices(path),
-      });
+      queue.push({ node: neighbor, direction, cost, path, key: path.join(',') });
     }
   }
   return undefined;
@@ -731,54 +572,12 @@ function visibilityGridRoute(
 
 interface GridSearchEntry {
   node: number;
-  direction: 'h' | 'v' | 'none';
+  direction: 'h' | 'v';
   cost: number;
   path: number[];
-  /** serializeIndices(path) — the deterministic tie-break, serialized once. */
+  /** The path as text: the deterministic tie-break, serialized once. */
   key: string;
 }
-
-/** Min-heap on (cost, key); distinct paths give a strict total order. */
-class GridSearchHeap {
-  private readonly entries: GridSearchEntry[] = [];
-
-  push(entry: GridSearchEntry): void {
-    const entries = this.entries;
-    entries.push(entry);
-    let index = entries.length - 1;
-    while (index > 0) {
-      const parent = (index - 1) >> 1;
-      if (compareGridEntries(entries[index]!, entries[parent]!) >= 0) break;
-      [entries[index], entries[parent]] = [entries[parent]!, entries[index]!];
-      index = parent;
-    }
-  }
-
-  pop(): GridSearchEntry | undefined {
-    const entries = this.entries;
-    if (entries.length === 0) return undefined;
-    const top = entries[0]!;
-    const last = entries.pop()!;
-    if (entries.length > 0) {
-      entries[0] = last;
-      let index = 0;
-      for (;;) {
-        const left = 2 * index + 1;
-        const right = left + 1;
-        let smallest = index;
-        if (left < entries.length && compareGridEntries(entries[left]!, entries[smallest]!) < 0) smallest = left;
-        if (right < entries.length && compareGridEntries(entries[right]!, entries[smallest]!) < 0) smallest = right;
-        if (smallest === index) break;
-        [entries[index], entries[smallest]] = [entries[smallest]!, entries[index]!];
-        index = smallest;
-      }
-    }
-    return top;
-  }
-}
-
-const compareGridEntries = (a: GridSearchEntry, b: GridSearchEntry): number =>
-  a.cost - b.cost || compareDiagramIds(a.key, b.key);
 
 function connectVisible(
   ordered: readonly number[],
@@ -801,12 +600,10 @@ function circularRoute(
   target: PortCandidate,
   sourceNode: DiagramNode,
   targetNode: DiagramNode,
-  sourceRect: Rect,
-  targetRect: Rect,
-  plot: Rect,
-  clearance: number,
-  reserved: readonly Rect[],
+  { nodeRects, plot, clearance, reserved }: RouteDiagramInput,
 ): ResolvedDiagramEdge {
+  const sourceRect = nodeRects.get(sourceNode.id)!;
+  const targetRect = nodeRects.get(targetNode.id)!;
   const centre = rectCenter(plot);
   const sourceCentre = rectCenter(sourceRect);
   const targetCentre = rectCenter(targetRect);
@@ -820,39 +617,25 @@ function circularRoute(
       Math.hypot(targetCentre.x - centre.x, targetCentre.y - centre.y),
     ) +
     4 * clearance;
-  let control = qPoint({
-    x: centre.x + Math.cos(mid) * baseRadius,
-    y: centre.y + Math.sin(mid) * baseRadius,
-  });
-  let start = edgePoint(sourceNode, sourceRect, control);
-  let end = edgePoint(targetNode, targetRect, control);
-  for (let step = 0; step <= 8; step++) {
+  const curve = (step: number): [Point, Point, Point] => {
     const radius = baseRadius + step * 2 * clearance;
-    const candidateControl = qPoint({
-      x: centre.x + Math.cos(mid) * radius,
-      y: centre.y + Math.sin(mid) * radius,
-    });
-    const candidateStart = edgePoint(sourceNode, sourceRect, candidateControl);
-    const candidateEnd = edgePoint(targetNode, targetRect, candidateControl);
-    const points = sampleQuadratic([candidateStart, candidateControl, candidateEnd]);
-    const clear =
-      points.every((point) => pointInPlot(point, plot)) &&
-      reserved.every((rect) => !routeIntersectsRect(points, rect));
-    if (!clear) continue;
-    control = candidateControl;
-    start = candidateStart;
-    end = candidateEnd;
-    break;
-  }
+    const control = qPoint({ x: centre.x + Math.cos(mid) * radius, y: centre.y + Math.sin(mid) * radius });
+    return [edgePoint(sourceNode, sourceRect, control), control, edgePoint(targetNode, targetRect, control)];
+  };
+  // The first curve that stays in the plot and clear of the labels, else the flattest.
+  const [start, control, end] = Array.from({ length: 9 }, (_, step) => curve(step)).find((candidate) => {
+    const points = sampleQuadratic(candidate);
+    return points.every((point) => pointInRect(point, plot)) &&
+      reserved.every((rect) => segmentsOf(points).every(({ from, to }) => !segmentIntersectsOpenRect(from, to, rect)));
+  }) ?? curve(0);
   const d = `M${q(start.x)} ${q(start.y)}Q${q(control.x)} ${q(control.y)} ${q(end.x)} ${q(end.y)}`;
-  const bounds = boundsOf([start, control, end].map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 })));
   return {
     id: edge.id,
     source: endpoint({ ...source.port, point: start }, control, clearance),
     target: endpoint({ ...target.port, point: end }, control, clearance),
     requestedRouting: 'curved',
     actualRouting: 'curved',
-    route: { kind: 'path', d, controlPoints: [start, control, end], bounds },
+    route: { kind: 'path', d, controlPoints: [start, control, end], bounds: pathBounds([start, control, end]) },
     bends: 0,
     crossings: 0,
     sceneNodeIds: [],
@@ -865,87 +648,40 @@ function emitRouteScene(
   resolved: ResolvedDiagramEdge,
   scene: SceneNode[],
   claims: RouteDiagramResult['claims'],
-  clearance: number,
-  warnings: LintWarning[],
-  palette: DiagramPalette,
+  { clearance, palette, preset }: RouteDiagramInput,
+  warn: (code: string, edgeId: string, message: string) => void,
   plainPaint: Paint = { token: 'leader' },
-  claimArrowheads = false,
 ): string[] {
-  const ids: string[] = [];
   const shaftId = diagramSceneId('edge', edge.id);
   const width = strokeWidth(theme, edge);
-  const dash = edgeDash(theme, edge.dash);
   // A role paints the edge as it paints a node; secondary and muted,
   // the grey roles, and no role draw the plain leader.
   const paint: Paint = edge.role === undefined || edge.role === 'secondary' || edge.role === 'muted'
     ? plainPaint
     : palette.paint(edge.role, edge.paletteKey);
-  if (resolved.route.kind === 'path') {
-    scene.push({
-      t: 'path',
-      id: shaftId,
-      d: resolved.route.d,
-      stroke: paint,
-      width,
-      dash,
-      lineCap: edge.dash === 'dotted' ? 'round' : 'butt',
-      owner: edgeOwner(edge.id),
-      part: 'diagramEdge',
-    });
-    sampleQuadratic(resolved.route.controlPoints).forEach((point, index, points) => {
-      const next = points[index + 1];
-      if (next) {
-        claims.push({
-          rect: segmentBounds(point, next, width),
-          edgeId: edge.id,
-          part: 'diagramEdge',
-        });
-      }
-    });
-  } else {
-    scene.push({
-      t: 'path',
-      id: shaftId,
-      d: polylinePath(resolved.route.points),
-      stroke: paint,
-      width,
-      dash,
-      lineCap: edge.dash === 'dotted' ? 'round' : 'butt',
-      owner: edgeOwner(edge.id),
-      part: 'diagramEdge',
-    });
-    resolved.route.segments.forEach((segment) =>
-      claims.push({ rect: segmentBounds(segment.from, segment.to, width), edgeId: edge.id, part: 'diagramEdge' }),
-    );
+  const { route } = resolved;
+  scene.push({
+    t: 'path',
+    id: shaftId,
+    d: route.kind === 'path' ? route.d : polylinePath(route.points),
+    stroke: paint,
+    width,
+    dash: edgeDash(theme, edge.dash),
+    lineCap: edge.dash === 'dotted' ? 'round' : 'butt',
+    owner: edgeOwner(edge.id),
+    part: 'diagramEdge',
+  });
+  for (const { from, to } of route.kind === 'path' ? segmentsOf(sampleQuadratic(route.controlPoints)) : route.segments) {
+    claims.push({ rect: segmentBounds(from, to, width), edgeId: edge.id, part: 'diagramEdge' });
   }
-  ids.push(shaftId);
-  if (edge.arrowEnd) {
-    const arrow = arrowScene(edge, resolved, false, clearance, paint, claimArrowheads ? claims : undefined);
+  const ids = [shaftId];
+  for (const end of ['end', 'start'] as const) {
+    if (!(end === 'end' ? edge.arrowEnd : edge.arrowStart)) continue;
+    const arrow = arrowScene(edge, resolved, end === 'start', clearance, paint, preset === 'circular-process' ? claims : undefined);
     if (arrow) {
       scene.push(arrow);
       ids.push(arrow.id);
-    } else {
-      warnings.push({
-        code: 'diagram-arrowhead-unplaced',
-        severity: 'warn',
-        message: `edge '${edge.id}' omitted its end arrow because the terminal segment is too short`,
-        owner: edgeOwner(edge.id),
-      });
-    }
-  }
-  if (edge.arrowStart) {
-    const arrow = arrowScene(edge, resolved, true, clearance, paint, claimArrowheads ? claims : undefined);
-    if (arrow) {
-      scene.push(arrow);
-      ids.push(arrow.id);
-    } else {
-      warnings.push({
-        code: 'diagram-arrowhead-unplaced',
-        severity: 'warn',
-        message: `edge '${edge.id}' omitted its start arrow because the terminal segment is too short`,
-        owner: edgeOwner(edge.id),
-      });
-    }
+    } else warn('diagram-arrowhead-unplaced', edge.id, `edge '${edge.id}' omitted its ${end} arrow because the terminal segment is too short`);
   }
   return ids;
 }
@@ -1020,9 +756,7 @@ function chooseEdgeLabelBox(
   belowFirst = false,
 ): Rect | undefined {
   if (extraSeats) size = { width: Math.ceil(size.width * 2) / 2, height: Math.ceil(size.height * 2) / 2 };
-  const segments = points
-    .slice(0, -1)
-    .map((from, index) => ({ from, to: points[index + 1]! }))
+  const segments = segmentsOf(points)
     .sort(
       (a, b) =>
         Math.hypot(b.to.x - b.from.x, b.to.y - b.from.y) -
@@ -1033,10 +767,8 @@ function chooseEdgeLabelBox(
       x: (segment.from.x + segment.to.x) / 2,
       y: (segment.from.y + segment.to.y) / 2,
     };
-    const candidates = [
-      { x: centre.x - size.width / 2, y: centre.y - size.height - clearance, w: size.width, h: size.height },
-      { x: centre.x - size.width / 2, y: centre.y + clearance, w: size.width, h: size.height },
-    ];
+    const seat = (x: number, y: number): Rect => ({ x: x - size.width / 2, y, w: size.width, h: size.height });
+    const candidates = [seat(centre.x, centre.y - size.height - clearance), seat(centre.x, centre.y + clearance)];
     if (belowFirst) candidates.reverse();
     if (extraSeats) {
       const dx = segment.to.x - segment.from.x;
@@ -1047,21 +779,11 @@ function chooseEdgeLabelBox(
       const ny = dx / length;
       const offset = Math.abs(nx) * size.width / 2 + Math.abs(ny) * size.height / 2 + clearance;
       for (const t of [0.5, 0.25, 0.75]) for (const side of [-1, 1]) {
-        candidates.push({
-          x: segment.from.x + t * dx + side * nx * offset - size.width / 2,
-          y: segment.from.y + t * dy + side * ny * offset - size.height / 2,
-          w: size.width, h: size.height,
-        });
+        candidates.push(seat(segment.from.x + t * dx + side * nx * offset, segment.from.y + t * dy + side * ny * offset - size.height / 2));
       }
     }
-    const accepted = candidates.map(rect => ({ x: q(rect.x), y: q(rect.y), w: q(rect.w), h: q(rect.h) })).find(
-      (rect) =>
-        rect.x >= plot.x &&
-        rect.y >= plot.y &&
-        rect.x + rect.w <= plot.x + plot.w &&
-        rect.y + rect.h <= plot.y + plot.h &&
-        ![...hard, ...reserved].some((obstacle) => rectsOverlapOpen(rect, obstacle)),
-    );
+    const accepted = candidates.map(qRect).find((rect) =>
+      rectContains(plot, rect) && ![...hard, ...reserved].some((obstacle) => rectsOverlap(rect, obstacle)));
     if (accepted) return accepted;
   }
   return undefined;
@@ -1108,18 +830,6 @@ function strokeWidth(theme: Theme, edge: DiagramEdge): number {
   return strokeToken(theme, edge.weight === 'hairline' ? 'hair' : edge.weight === 'strong' ? 'focus' : 'rule');
 }
 
-function scoreRoute(
-  points: Point[],
-  accepted: readonly { edgeId: string; from: Point; to: Point }[],
-): CandidateRoute {
-  return {
-    points,
-    bends: countBends(points),
-    crossings: countCrossings(points, accepted),
-    length: routeLength(points),
-  };
-}
-
 function routeLength(points: readonly Point[]): number {
   return points.slice(0, -1).reduce((sum, point, index) => {
     const next = points[index + 1]!;
@@ -1157,10 +867,8 @@ function endpointDirectionCost(
 }
 
 function compareRoute(a: CandidateRoute, b: CandidateRoute, sourcePort: string, targetPort: string): number {
-  const costA = routeCost(a);
-  const costB = routeCost(b);
   return (
-    costA - costB ||
+    routeCost(a) - routeCost(b) ||
     a.bends - b.bends ||
     a.crossings - b.crossings ||
     compareDiagramIds(serializePoints(a.points), serializePoints(b.points)) ||
@@ -1182,7 +890,7 @@ function countBends(points: readonly Point[]): number {
 
 function countCrossings(
   points: readonly Point[],
-  accepted: readonly { edgeId: string; from: Point; to: Point }[],
+  accepted: readonly Segment[],
 ): number {
   let count = 0;
   for (let index = 0; index < points.length - 1; index++) {
@@ -1195,11 +903,7 @@ function countCrossings(
   return count;
 }
 
-function routeIntersectsRect(points: readonly Point[], rect: Rect): boolean {
-  return points.slice(0, -1).some((from, index) => segmentIntersectsOpenRect(from, points[index + 1]!, rect));
-}
-
-export function simplify(points: readonly Point[]): Point[] {
+function simplify(points: readonly Point[]): Point[] {
   const deduped = points.filter(
     (point, index) => index === 0 || point.x !== points[index - 1]!.x || point.y !== points[index - 1]!.y,
   );
@@ -1229,12 +933,7 @@ export function simplify(points: readonly Point[]): Point[] {
 }
 
 function routeClear(points: readonly Point[], obstacles: RouteObstacles, plot: Rect): boolean {
-  return (
-    points.every((point) => pointInPlot(point, plot)) &&
-    points
-      .slice(0, -1)
-      .every((from, index) => !obstacles.blocks(from, points[index + 1]!))
-  );
+  return points.every((point, index) => pointInRect(point, plot) && (index === 0 || !obstacles.blocks(points[index - 1]!, point)));
 }
 
 function segmentIntersectsOpenRect(a: Point, b: Point, rect: Rect): boolean {
@@ -1267,19 +966,6 @@ function pointInsideOpenRect(point: Point, rect: Rect): boolean {
   return point.x > rect.x && point.x < rect.x + rect.w && point.y > rect.y && point.y < rect.y + rect.h;
 }
 
-function pointInPlot(point: Point, plot: Rect): boolean {
-  return (
-    point.x >= plot.x &&
-    point.y >= plot.y &&
-    point.x <= plot.x + plot.w &&
-    point.y <= plot.y + plot.h
-  );
-}
-
-function rectsOverlapOpen(a: Rect, b: Rect): boolean {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
-
 function segmentsCrossInterior(a: Point, b: Point, c: Point, d: Point): boolean {
   const denominator = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
   if (Math.abs(denominator) < 1e-9) return false;
@@ -1307,6 +993,4 @@ function pointOnRectToward(rect: Rect, target: Point): Point {
 const pointKey = (point: Point): string => `${q(point.x)},${q(point.y)}`;
 const uniqueSorted = (values: readonly number[]): number[] =>
   [...new Set(values.map(q))].sort((a, b) => a - b);
-const serializePoints = (points: readonly Point[]): string =>
-  points.map((point) => `${q(point.x)},${q(point.y)}`).join(';');
-const serializeIndices = (indices: readonly number[]): string => indices.join(',');
+const serializePoints = (points: readonly Point[]): string => points.map(pointKey).join(';');
