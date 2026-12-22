@@ -377,6 +377,14 @@ it.each([320, 480, 560, 640, 720])('names the last goal of a falling path at %i 
   expect(goals.map((l) => (l.hidden ? 'hidden' : l.lines.join(' ')))).toEqual(['2028 goal 72', '2030 goal 48']);
 });
 
+// The added values of a full row took the only seat of an authored callout.
+it('keeps a callout on a chart that prints every value, and fills the seats that are left', () => {
+  const texts = printedTexts({ North: [45, 49, 45, 48, 58, 48, 60, 58, 56, 50, 58, 63], South: [75, 69, 75, 66, 68, 68, 59, 68, 64, 59, 65, 57], Online: [90, 88, 90, 99, 96, 89, 91, 105, 98, 101, 100, 107] },
+    { valueLabels: 'all', target: 'dashboard', title: 'Example title states the message', size: { width: 480 } }, [{ kind: 'callout', at: { categoryId: '2017', seriesId: 'North' }, text: 'New price list starts' }]);
+  expect(texts).toContain('New price list starts');
+  expect(texts).toEqual(expect.arrayContaining(['105', '99', '101', '49', '50']));
+});
+
 const endNames = (values: number[][], options: object = {}) => {
   const years = ['1990', '2000', '2005', '2010', '2015', '2020', '2022', '2024'];
   const geometry = layoutResolvedRequest(resolveChartRequest({
