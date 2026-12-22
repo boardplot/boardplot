@@ -599,7 +599,7 @@ function prepareTableCandidate(
   function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
     const gridX = Math.round(plot.x);
     const cellPadX = widthPlan.cellPadX;
-    const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
+    const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + (widthPlan.hangs.get(col.id) ?? 0);
     const { fonts, regularFonts, columnHeaderText, cellFont, indentStep, rowIndent, hasChanges: hasChangesById } = widthPlan;
   // Status labels cut to their track, by column, with the rows of a label drawn as the square alone: the notes list names each in full.
   const statusCuts = new Map<Id, Map<string, { shown: string; full: string; rows: string[] }>>();
@@ -1052,7 +1052,8 @@ function prepareTableCandidate(
   // warnings belong only to the final numeric frame.
   let warnings = [...preparedWarnings];
   let cellPadX = initialCellPadX;
-  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
+  const hangOf = (col: ResolvedColumn): number => widthPlan.widthMiss ? 0 : widthPlan.hangs.get(col.id) ?? 0;
+  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + hangOf(col);
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   let framePlan = frameAt(size, margin, cellPadX, engineNotes);
   let frame = framePlan.frame;
@@ -2067,6 +2068,8 @@ function prepareTableCandidate(
       cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(key), measure, theme.table?.section?.case,
     );
     const lines = wrappedCell ?? [text];
+    // The word of an incomplete total hangs right of the edge the column's figures share.
+    if (col.partialMark !== undefined && align === 'end' && hangOf(col) > 0 && text.endsWith(col.partialMark)) tx += measure(col.partialMark, font).width / WIDTH_SAFETY;
     // A section heading spans the table, and its text and chip align across it as one group, as
     // the grid's flex line aligns them: the chip follows the text's own end, never the
     // anchor of a right or centred text. The unit affix between them is part of the group.

@@ -23,7 +23,7 @@ import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWr
 import {
   DENSE_COLUMNS, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
-  changeLineFont, encodingReserve, wrappedUnitWidth, intrinsicColumnWidth, authoredTrackWidth, authoredWidthWarnings,
+  changeLineFont, encodingReserve, wrappedUnitWidth, intrinsicColumnWidth, partialMarkRoom, authoredTrackWidth, authoredWidthWarnings,
   browserSlack, wrapFloorWidth, sectionChipFloor, collapsedHintWidth, headsFit, frameFillAmounts, primeValueBodyWidths,
   SORT_CHEVRON_RESERVE, DEFAULT_TRACK_GROWTH, headerContentWidth, columnTracks, type TableFonts, type WidthContext, type BodyWidthMeasurements,
 } from './tracks';
@@ -170,6 +170,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     const widths: number[] = [];
     const minimumWidths: number[] = [];
     const wrappedOneLines: { index: number; width: number }[] = [];
+    const partialRooms: { index: number; need: number; mark: number }[] = [];
     const context: WidthContext = {
       theme, measure, bodyWidths, fonts: faces, cellFont, inlineFont, changeFont: (level, label) => changeLineFont(theme, ladder, level, label), rowIndent, inlineIndent: inlineLabelIndent(theme), padX: cellPadX, padEnd,
       headerText: columnHeaderText,
@@ -229,6 +230,8 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       const authored = col.kind === 'rowLabel' && col.width !== undefined && intrinsicWidth <= col.width ? col.width
         : authoredTrackWidth(col, widthRows, authoredContext);
       widths[index] = showsContent ? authored ?? (wrapped ? minimumWidth : intrinsicWidth) : heatOnlyWidth;
+      const partialRoom = showsContent ? partialMarkRoom(col, widthRows, context) : undefined;
+      if (partialRoom !== undefined) partialRooms.push({ index, need: partialRoom.bare + partialRoom.mark, mark: partialRoom.mark });
       if (wrapped) wrappedOneLines.push({ index, width: intrinsicWidth });
       const extra = (col.kind === 'rowLabel' ? labelLead : 0) + endRule;
       if (extra > 0) for (const target of [widths, minimumWidths]) target[index] = target[index]! + extra;
@@ -281,7 +284,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       wrapFloors[columnIndex.get(col.id)!] = floor;
       return true;
     });
-    return { widths: widths as readonly number[], minimumWidths: minimumWidths as readonly number[], context, wouldWrap, wrapFloors: wrapFloors as readonly (number | undefined)[], chipFloor, labelFloor, wrappedOneLines };
+    return { widths: widths as readonly number[], minimumWidths: minimumWidths as readonly number[], context, wouldWrap, wrapFloors: wrapFloors as readonly (number | undefined)[], chipFloor, labelFloor, wrappedOneLines, partialRooms };
   }
   /**
    * The narrowest label track at which no row label, inline label or head word is cut and no unit runs past the
@@ -547,6 +550,13 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     }
   }
 
+  // The word of an incomplete total hangs right of the figures only where the frame has the room:
+  // it never narrows another column.
+  for (const { index, need } of chosen.partialRooms) {
+    const extra = cols[index]!.width === undefined ? need - widths[index]! : 0;
+    if (extra > 0 && sumOf(widths) + extra <= available) widths[index] = need;
+  }
+
   // Flex columns absorb only a width deficit. Canvas slack remains trailing
   // margin outside the grid; authored column.width is the sole grow control.
   const totalW = sumOf(widths);
@@ -786,11 +796,20 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
   // Frame fill caps value-track growth. The label track takes the rest.
   // `frameFill: 'none'` keeps the 0.27 look: the columns keep their widths and an empty stretch carries the rows to the edge.
   if (Number.isFinite(available) && rowToFrame && options.frameFill !== 'none') {
-    const extras = frameFillAmounts(growingIndices.map(index => widths[index]!), available - sumOf(widths), options.maxGrowth);
+    // The word of an incomplete total stays out of the even fill, so the figures keep their even spacing. The next
+    // column gives the word its room where its own growth covers it.
+    const partial = chosen.partialRooms.filter(({ index, need }) => cols[index]!.width === undefined && widths[index]! >= need);
+    const markOf = (index: number) => partial.find(entry => entry.index === index)?.mark ?? 0;
+    const fill = (slack: number) => frameFillAmounts(growingIndices.map(index => widths[index]! - markOf(index)), slack, options.maxGrowth);
+    const slack = available - sumOf(widths);
+    let extras = fill(slack);
+    const borrowed = partial.filter(({ index, mark }) => cols[index + 1]?.align === 'right' && (extras.values[growingIndices.indexOf(index + 1)] ?? 0) >= mark);
+    if (borrowed.length > 0) extras = fill(borrowed.reduce((sum, entry) => sum + entry.mark, slack));
     for (let item = 0; item < extras.values.length; item++) {
       const index = growingIndices[item]!;
       widths[index] = widths[index]! + extras.values[item]!;
     }
+    for (const { index, mark } of borrowed) widths[index + 1] = widths[index + 1]! - mark;
     // An authored maxWidth caps the whole label track, frame fill included.
     if (labelColumn !== undefined && labelColumn.width === undefined && extras.remainder > 0) {
       const index = columnIndex.get(labelColumn.id)!;
@@ -838,6 +857,8 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     fixed: new Set(cols.filter(col => col.width !== undefined || (!figures && heatColumn(col))).map(col => col.id)),
     ...(options.maxGrowth === false ? {} : { maxGrowth: options.maxGrowth ?? DEFAULT_TRACK_GROWTH }),
   });
+  const hangs = new Map<Id, number>();
+  for (const { index, need, mark } of chosen.partialRooms) if (need <= widths[index]!) hangs.set(cols[index]!.id, mark);
   const labelsWrap = labelColumn !== undefined && labelNeed !== undefined && widths[columnIndex.get(labelColumn.id)!]! < labelNeed;
   const gridTracks = tracks.flatMap((track, index) => {
     const spacer = spacerBefore.get(track.id);
@@ -845,7 +866,7 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     return spacer === undefined ? [drawn] : [{ id: `bp-spacer:${track.id}`, natural: spacer, width: spacer }, drawn];
   });
   const labelBeforeFill = labelColumn === undefined ? undefined : beforeFill[columnIndex.get(labelColumn.id)!];
-  return { tracks, gridTracks, spacerBefore, spacerTotal, labelNeed, labelBeforeFill, labelsWrap, columnIndex, widths, minimumWidths, sizingMinimums, totalW, minimumW, fonts, regularFonts,
+  return { hangs, tracks, gridTracks, spacerBefore, spacerTotal, labelNeed, labelBeforeFill, labelsWrap, columnIndex, widths, minimumWidths, sizingMinimums, totalW, minimumW, fonts, regularFonts,
     context: chosen.context.theme === theme ? chosen.context : { ...chosen.context, theme }, wouldWrap: (dense ?? regular).wouldWrap, wrapMinimumWidth, warnings, cellPadX,
     rowIndent, cellFont, cellStep, indentStep, columnHeaderText, indents, operatorSlot, childCount, hasChanges };
 }

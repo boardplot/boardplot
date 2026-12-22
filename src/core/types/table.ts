@@ -701,6 +701,8 @@ export interface ResolvedColumn {
   subLabel?: string;
   /** A total in this column skipped a missing value: the head carries the partial-aggregate mark. */
   partial?: true;
+  /** The word an incomplete total prints after its figure (" (partial)"), on a right-aligned column. It hangs right of the figures' edge. */
+  partialMark?: string;
   format?: string; // the RESOLVED example (deterministic from data+options)
   scenario?: Scenario;
   polarity?: Direction;

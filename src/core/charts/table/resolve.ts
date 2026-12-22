@@ -2346,7 +2346,12 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
           const signed = negate && s.raw !== 0 ? -s.raw : s.raw;
           displayed = rowFormat ? rowFormat(signed) : formatNumber(signed, col.id, row.id);
           // The head's † and its note say it where they print (disclosures shown, a head drawn, a column that skipped a child); else the cell says it.
-          if (s.partial && !(headMarksPartial && partialColumnIds.has(col.id))) displayed = `${displayed} ${options.strings?.incomplete ?? localeStrings(options.locale?.language).incomplete}`;
+          if (s.partial && !(headMarksPartial && partialColumnIds.has(col.id))) {
+            const mark = ` ${options.strings?.incomplete ?? localeStrings(options.locale?.language).incomplete}`;
+            displayed += mark;
+            const column = resolvedColumns.find((candidate) => candidate.id === col.id)!;
+            if (column.align === 'right' && column.cellEncoding === undefined) column.partialMark = mark;
+          }
         }
         // Value bands: an explicit tone beats them, they beat the sign judgement.
         const band = obj?.bands !== undefined && s.state === 'value' && typeof s.raw === 'number' ? bandFor(s.raw, obj.bands) : undefined;

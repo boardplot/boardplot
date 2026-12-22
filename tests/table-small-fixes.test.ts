@@ -2150,3 +2150,25 @@ it('starts every status square of a column at one x and follows its align', () =
   const right = marks('right', 'chip');
   expect(right.rects.every((rect) => Math.abs(rect.x + rect.w - right.head) <= 1)).toBe(true);
 });
+
+// "(partial)" pushed its figure out of the column, so the digits did not line up.
+it('hangs the word of an incomplete total right of the figures, and keeps the row names whole on a narrow table', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'nulls-policy')!;
+  const texts = (width: number) => layout('table', fixture.data, { ...fixture.options, size: { width } }).scene.filter((node): node is TextNode => node.t === 'text');
+  const wide = texts(720);
+  const at = (text: string) => wide.find((node) => node.lines[0] === text)!;
+  const total = at('19.5 (partial)');
+  const word = defaultMeasurer(' (partial)', total.font).width;
+  expect(Math.abs(total.x - word - at('11.4').x)).toBeLessThanOrEqual(1);
+  expect(at('Q3 (skip)').x).toBe(at('11.4').x);
+  expect(texts(340).some((node) => node.lines[0] === 'United Kingdom')).toBe(true);
+  // The word's room came out of its own column, so that column stood nearer to the one before it.
+  const quarters = ['q1', 'q2', 'q3', 'q4'];
+  const even = layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Region' }, ...quarters.map((id) => ({ id, kind: 'value', label: id, nulls: 'skip' }))],
+    rows: [{ id: 't', label: 'Total', children: [{ id: 'a', label: 'North', cells: { q1: 10, q2: 12, q3: 90, q4: 15 } }, { id: 'b', label: 'South', cells: { q1: 20, q2: 22, q3: null, q4: 28 } }] }],
+  } as never, { size: { width: 640 } }).scene.filter((node): node is TextNode => node.t === 'text');
+  const [q1, q2, q3, q4] = quarters.map((id) => even.find((node) => node.id.includes(id) && node.lines[0]?.toLowerCase() === id)!.x);
+  expect(Math.abs((q3! - q2!) - (q2! - q1!))).toBeLessThanOrEqual(1);
+  expect(Math.abs((q4! - q3!) - (q3! - q2!))).toBeLessThanOrEqual(1);
+});

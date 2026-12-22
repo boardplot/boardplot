@@ -700,7 +700,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // The options that bring rules of their own: a table without them keeps the stylesheet and the markup it had.
   const authoredPad = tableOptions?.cellPadX;
   const padEndOn = (typeof authoredPad === 'object' && authoredPad.end !== authoredPad.start) || tableOptions?.labelPadEnd !== undefined
-    || (resolved?.table.columns.some(column => column.padEnd !== undefined) ?? false);
+    || (resolved?.table.columns.some(column => column.padEnd !== undefined || column.partialMark !== undefined) ?? false);
   const pinEndOn = resolved?.table.columns.some(column => column.pin === 'end') ?? false;
   const bandFillOn = resolved?.table.columns.some(column => column.band === 'fill') ?? false;
   const dividerOn = typeof stickyLabels === 'object' && stickyLabels !== null && stickyLabels.divider === 'always';
@@ -896,7 +896,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   );
   // Which drawn columns wear the band, and which open a group — the
   // first drawn column of every group after the first carries the divider.
-  const groupMarks = useMemo(() => {
+  const blockMarks = useMemo(() => {
     const banded = new Set<Id>();
     const groupStart = new Set<Id>();
     // The heat lanes that draw their grounds alone: a 22 px track, so their
@@ -1091,7 +1091,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
         scrollBox: frameWidth === undefined ? undefined : scrollBox(frameWidth),
         withMarks: !readOnlyTree || tableOptions?.outlineMarks === true,
         sortable: sortableIds, leadWidth: rowLabelLead?.width,
-        trailingTracking: true, groupStart: groupMarks.groupStart, groupEnd: groupMarks.groupEnd,
+        trailingTracking: true, groupStart: blockMarks.groupStart, groupEnd: blockMarks.groupEnd,
         slack: width.browser ? undefined : browserSlack,
         fit: size === 'container' ? fit : undefined,
       },
@@ -1103,8 +1103,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       },
     } });
   }, [table, theme, layoutRequest, width, tableOptions, density, request, inlineVisibility, softLabelCap, labelWrapFloor, reuseGrid,
-    columns, allColumns, defaultColumns, rows, available, frameStart, readOnlyTree, sortableIds, rowLabelLead?.width, groupMarks, size, fit, margin, marginLeft, marginRight, container.size?.width, scrollGutter, checkDisplayWarnings]);
+    columns, allColumns, defaultColumns, rows, available, frameStart, readOnlyTree, sortableIds, rowLabelLead?.width, blockMarks, size, fit, margin, marginLeft, marginRight, container.size?.width, scrollGutter, checkDisplayWarnings]);
   const measured = need?.plan;
+  // A new plan with the same rooms keeps the marks, so a resize does not redraw every row.
+  const hangKey = JSON.stringify([...measured?.hangs ?? []]);
+  const groupMarks = useMemo((): GroupMarks => hangKey === '[]' ? blockMarks : { ...blockMarks, hangs: new Map(JSON.parse(hangKey)) }, [blockMarks, hangKey]);
   // The density of the rung the grid draws: the compact and tight rungs take the compact density.
   const drawnDensity = need?.density ?? density;
   const padX = measured?.cellPadX ?? 12;
@@ -2101,6 +2104,8 @@ interface GroupMarks {
   divided: boolean;
   /** `labelPadEnd`: the row-label column's own end air. */
   labelPadEnd?: number;
+  /** The room right of the figures in which the word of an incomplete total hangs, per column. */
+  hangs?: ReadonlyMap<Id, number>;
   /** The trailing `pin: 'end'` columns, each with its place from the right end (0 is the last column). */
   endPins?: ReadonlyMap<Id, number>;
 }
@@ -2108,13 +2113,14 @@ interface GroupMarks {
 /** What `padEnd`, `pin: 'end'` and `band: 'fill'` put on a column's head and body cells; undefined on every other column. */
 function columnExtras(column: ResolvedColumn, groupMarks: GroupMarks): { pinEnd: '' | undefined; fill: '' | undefined; style: CSSProperties | undefined } | undefined {
   const padEnd = column.padEnd ?? (column.kind === 'rowLabel' ? groupMarks.labelPadEnd : undefined);
-  const rank = groupMarks.endPins?.get(column.id);
-  if (padEnd === undefined && rank === undefined && column.band !== 'fill') return undefined;
+  const rank = groupMarks.endPins?.get(column.id), hang = groupMarks.hangs?.get(column.id);
+  if (padEnd === undefined && hang === undefined && rank === undefined && column.band !== 'fill') return undefined;
   return {
     pinEnd: rank === undefined ? undefined : '',
     fill: column.band === 'fill' ? '' : undefined,
-    style: padEnd === undefined && rank === undefined ? undefined : {
+    style: padEnd === undefined && hang === undefined && rank === undefined ? undefined : {
       ...(padEnd === undefined ? {} : { '--bp-cell-pad-end': `${padEnd}px` }),
+      ...(hang === undefined ? {} : { paddingInlineEnd: `calc(${padEnd === undefined ? 'var(--bp-cell-pad-end)' : `${padEnd}px`} + ${hang}px)` }),
       ...(rank === undefined ? {} : { '--bp-pin-right': `var(--bp-pin-right-${rank},0px)` }),
     } as CSSProperties,
   };
@@ -3032,7 +3038,9 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
     >
       {column.kind !== 'encoding' && column.cellEncoding === undefined && cell.kind !== 'status'
         && cell.note === undefined && cell.href === undefined
-        ? <span className="bp-value" title={fullText(cell, column)}>{cell.displayed}</span>
+        ? groupMarks.hangs?.has(column.id) && cell.displayed.endsWith(column.partialMark!)
+          ? <span className="bp-value" title={fullText(cell, column)} style={{ overflow: 'visible' }}>{cell.displayed.slice(0, -column.partialMark!.length)}<span style={{ display: 'inline-block', width: 0, whiteSpace: 'pre' }}>{column.partialMark}</span></span>
+          : <span className="bp-value" title={fullText(cell, column)}>{cell.displayed}</span>
         : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} barRoom={barRoom} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
       {labelNote ? <span className="bp-note-spacer" aria-hidden="true" /> : null}
       {inlineLines({ row, column, visibility: inlineVisibility, noteLine: column.noteLine === true ? cell.note : undefined })}

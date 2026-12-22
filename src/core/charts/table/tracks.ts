@@ -608,6 +608,26 @@ export function intrinsicColumnWidth(
   return column.kind === 'rowLabel' && column.width === undefined && column.maxWidth !== undefined ? Math.min(natural, column.maxWidth) : natural;
 }
 
+/**
+ * The room of a column with an incomplete total ("19.5 (partial)"): what it needs with the word left out, and the
+ * word's own width. Where a track holds both, the word hangs right of the edge its head and figures share.
+ */
+export function partialMarkRoom(column: ResolvedColumn, rows: readonly ResolvedRow[], ctx: WidthContext): { bare: number; mark: number } | undefined {
+  const { partialMark } = column;
+  if (partialMark === undefined) return undefined;
+  // A note or a link shares the word's line: that column keeps its figures and words as one text.
+  if (rows.some((row) => { const cell = row.cells[column.id]; return cell !== undefined && (cell.note !== undefined || cell.href !== undefined) && cell.displayed.endsWith(partialMark); })) return undefined;
+  let mark = 0;
+  const bareRows = rows.map((row) => {
+    const cell = row.cells[column.id];
+    if (!cell?.displayed.endsWith(partialMark)) return row;
+    const font = ctx.cellFont(cell), width = ctx.measure(partialMark, font).width;
+    mark = Math.max(mark, Math.ceil(width + (ctx.slack?.(font, width) ?? 0)));
+    return { ...row, cells: { ...row.cells, [column.id]: { ...cell, displayed: cell.displayed.slice(0, -partialMark.length) } } };
+  });
+  return mark === 0 ? undefined : { bare: intrinsicColumnWidth(column, bareRows, { ...ctx, bodyWidths: undefined }), mark };
+}
+
 /** The widest an authored row-label width grows so that no label is cut. */
 export const LABEL_WIDTH_GROWTH_CAP = 180;
 
