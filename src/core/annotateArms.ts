@@ -756,12 +756,13 @@ function drawVerticalLevelDiff(
       { slot: 'above', rect: { x: x - tsize.width / 2, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 2 },
       { slot: 'aboveLeft', rect: { x: x - 6 - tsize.width, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 3 },
       { slot: 'belowRight', rect: { x: x + 6, y: Math.max(y0, y1) + 4, w: tsize.width, h: tsize.height }, penalty: 4 },
-      // Between two line points: right over the arrow, or one row higher, over the value the upper point prints.
+      // Between two line points: right over the arrow, one row higher, over the value the upper point prints, or under the lower point.
       ...(a.lineAnchored && b.lineAnchored ? [
+        { slot: 'below', rect: { x: Math.min(x + 6, input.plot.x + input.plot.w - tsize.width), y: Math.max(y0, y1) + 6, w: tsize.width, h: tsize.height }, penalty: 7 },
         { slot: 'aboveRight', rect: { x, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 5 },
         ...(x - tsize.width < input.plot.x ? [] : [{ slot: 'aboveValue', rect: { x: x - tsize.width, y: Math.min(y0, y1) - tsize.height * 2 - 10, w: tsize.width, h: tsize.height }, penalty: 6 }]),
       ] : []),
-      ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ slot: i === 0 ? 'rightOverLine' : 'leftOverLine', rect: { x: left, y: line.rect.y - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: 7 + i, needsBacking: true })) : []),
+      ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ slot: i === 0 ? 'rightOverLine' : 'leftOverLine', rect: { x: left, y: line.rect.y - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: 8 + i, needsBacking: true })) : []),
     ].map((seat) => (input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
       ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty),
   });

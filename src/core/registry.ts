@@ -44,6 +44,7 @@ import { withCalendarLabels } from './calendarData';
 import { LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
+import { arrowsForBrackets, bracketLostArrows, losesLabel } from './annotateParts';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { gridParts } from './requestParts';
@@ -800,6 +801,16 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         const plain = layoutWithFooter(data, { ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O);
         const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
         if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
+      }
+      // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.
+      if (!geo.refused && (def.type === 'column' || def.type === 'combo')) {
+        const bracketed = bracketLostArrows((options as BaseOptions).annotations, geo.labels);
+        const over = bracketed && layoutWithFooter(data, { ...authored, annotations: bracketed } as O);
+        if (over && !over.refused && losesLabel(over, geo) && !losesLabel(geo, over)) return over;
+        // On a combo, the bracket gives way to the arrow where it costs a label that prints beside the arrow.
+        const arrows = def.type === 'combo' && arrowsForBrackets((options as BaseOptions).annotations, geo.labels);
+        const plain = arrows && layoutWithFooter(data, { ...authored, annotations: arrows } as O);
+        if (plain && !plain.refused && losesLabel(plain, geo)) return plain;
       }
       if (!geo.refused) {
         const cuts = cutLabels(geo);

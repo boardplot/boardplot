@@ -1234,6 +1234,36 @@ it('draws a far difference on a combo as a bracket down to its columns', () => {
   }
 });
 
+// With a target line on the combo, the legs of the bracket took the seats of the totals: a total was lost or stood in a segment and read as its value.
+it('keeps the totals over their columns beside a far difference and a target line', () => {
+  for (const width of [480, 720]) {
+    const geometry = annotated('combo', width, [REVENUE, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68] }, MARGIN], [{ kind: 'valueLine', value: 150, label: 'Target' }, { kind: 'diff', from: 'y2018', to: 'y2025' }]);
+    const totals = geometry.labels.filter((label) => label.id === 'grandTotal:y2018' || label.id === 'grandTotal:y2025');
+    expect(totals.map(({ hidden, slot }) => [hidden, slot]), `${width}`).toEqual([[undefined, 'aboveStack'], [undefined, 'aboveStack']]);
+    expect(geometry.labels.find((label) => label.kind === 'annotation')!.hidden, `${width}`).toBeUndefined();
+  }
+});
+
+// The bracket over the columns took the room of a second difference, on the margin line, which then vanished with its arrow.
+it('draws the change of the line and the change of the columns together on a combo', () => {
+  const line = (categoryId: string) => ({ categoryId, seriesId: 'm' });
+  for (const width of [480, 720]) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2020, 2025), series: [
+      { ...REVENUE, values: [120, 132, 128, 141, 150, 162] }, { ...MARGIN, values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1] }] },
+      options: { title: 'T', size: { width }, annotations: [{ kind: 'event', at: 'y2022', label: 'Launch' }, { kind: 'diff', from: line('y2020'), to: line('y2025'), mode: 'both' }, { kind: 'diff', from: 'y2020', to: 'y2025', mode: 'both' }] } } as never) as never));
+    expect(geometry.labels.filter((label) => label.kind === 'annotation' && !label.hidden).map(({ text }) => text), `${width}`).toEqual(expect.arrayContaining(['+3pp (+25%)', '+42 (+35%)']));
+  }
+});
+
+// The change of one segment ran as a bracket over the totals: "+7.3%" over 210 and 208 read as the change of the total.
+it('draws no bracket over the totals of a stack for the change of one segment', () => {
+  const at = (categoryId: string) => ({ categoryId, seriesId: 'b' });
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: years(2020, 2025), series: [
+    { id: 'a', label: 'Revenue', values: [120, 132, 128, 141, 155, 149] }, { id: 'b', label: 'Services', values: [40, 42, 48, 51, 55, 59] }] },
+    options: { title: 'T', size: { width: 380 }, variant: 'stacked', annotations: [{ kind: 'diff', from: at('y2024'), to: at('y2025') }] } } as never) as never));
+  expect(arms(geometry, 'arm')).toEqual([]);
+});
+
 // The change over the last column stood between the ticks of the right percent axis and read as one of them.
 it('keeps a computed change out of the tick column of the right axis', () => {
   const geometry = annotated('combo', 640, [REVENUE, MARGIN], [{ kind: 'delta', at: 'y2025', vs: 'y2024', mode: 'relative' }]);
@@ -1360,4 +1390,14 @@ it('names a tolerance band and its bounds in the key of a column, bar or dot cha
     expect(chart({ legend: 'top' })).toEqual(expect.arrayContaining(['Sales', 'Target range: 45 to 55']));
     expect(chart({ legend: 'none' }).join()).not.toContain('range:');
   }
+});
+
+// The change from the previous to the latest period vanished on a card: its number found no seat beside the arrow between the two marks.
+it.each([['column', 'aboveArm'], ['line', 'below']] as const)('draws the difference between the last two of twelve periods on a %s card', (type, slot) => {
+  const values = [120, 132, 128, 141, 155, 149, 171, 188, 180, 196, 204, 219];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type,
+    data: { categories: values.map((_, i) => ({ id: `y${i}`, label: `${2014 + i}` })), series: [{ id: 'a', label: 'Revenue', values }] },
+    options: { title: 'Revenue', unit: '€m', size: { width: 480 }, annotations: [{ kind: 'diff', from: { categoryId: 'y10', seriesId: 'a' }, to: { categoryId: 'y11', seriesId: 'a' } }] } } as never) as never));
+  expect(geometry.labels.find((label) => label.kind === 'annotation')).toMatchObject({ text: '+7.4%', slot });
+  expect(geometry.labels.filter(({ hidden }) => hidden)).toEqual([]);
 });

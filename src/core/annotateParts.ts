@@ -115,21 +115,52 @@ export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G
   return kept;
 }
 
+/** Internal mark on a `diff` whose number found no seat beside its arrow (bracketLostArrows). Authored JSON cannot set it. */
+const NO_ARROW_SEAT = Symbol('noArrowSeat');
+
 /**
  * A `diff` or `delta` between the totals of two columns that are not neighbours: a total difference. It draws as the growth bracket over the columns, as a `cagr` does, with the
- * difference for its label. `placement: 'label'` keeps the arrow between the columns.
+ * difference for its label. A `diff` between any two columns does so where its arrow has no room. `placement: 'label'` keeps the arrow between the columns.
  */
-export function bracketsOverColumns(annotation: Annotation, domain: { cats: readonly { id: Id }[]; dataSeries: readonly { id: Id }[] }): boolean {
+export function bracketsOverColumns(annotation: Annotation, domain: { cats: readonly { id: Id }[]; dataSeries: readonly { id: Id }[]; variant?: string }): boolean {
   if ((annotation.kind !== 'diff' && annotation.kind !== 'delta') || annotation.placement === 'label') return false;
+  const seatless = NO_ARROW_SEAT in annotation;
   const [from, to] = annotation.kind === 'diff' ? [annotation.from, annotation.to] : [annotation.vs, annotation.at];
-  // A column's total: the category itself, or the one series a single-series chart stacks.
+  // A column's total: the category itself, or the one series a single-series chart stacks. Over a stack, the bracket
+  // of one segment would read as the change of the total; a grouped column stands on its own.
   const index = (ref: unknown) => {
-    const id = typeof ref === 'string' ? ref
-      : ref !== null && typeof ref === 'object' && 'categoryId' in ref && ((ref as { seriesId?: Id }).seriesId === undefined || (domain.dataSeries.length === 1 && (ref as { seriesId?: Id }).seriesId === domain.dataSeries[0]!.id)) ? (ref as { categoryId: Id }).categoryId : undefined;
-    return id === undefined ? -1 : domain.cats.findIndex((cat) => cat.id === id);
+    const { categoryId, seriesId } = typeof ref === 'string' ? { categoryId: ref } as { categoryId: Id; seriesId?: Id }
+      : ref !== null && typeof ref === 'object' && 'categoryId' in ref ? ref as { categoryId: Id; seriesId?: Id } : {};
+    const own = seriesId === undefined || (domain.dataSeries.length === 1 || seatless && domain.variant === 'grouped') && domain.dataSeries.some(({ id }) => id === seriesId);
+    return own && categoryId !== undefined ? domain.cats.findIndex((cat) => cat.id === categoryId) : -1;
   };
   const [i, j] = [index(from), index(to)];
-  return i >= 0 && j >= 0 && Math.abs(i - j) > 1;
+  return i >= 0 && j >= 0 && Math.abs(i - j) > (seatless ? 0 : 1);
+}
+
+/** The annotations, each difference in 'auto' placement whose label `picks` takes with `mark`; undefined where it takes none. */
+function markDifferences(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[], picks: (label: PlacedLabel, kind: 'diff' | 'delta') => boolean, mark: object): Annotation[] | undefined {
+  // Events draw in a lane of their own, so the pass numbers the others without them.
+  const drawn = annotations?.filter(({ kind }) => kind !== 'event');
+  let marked = false;
+  const next = annotations?.map((ann) => {
+    if ((ann.kind !== 'diff' && ann.kind !== 'delta') || ann.placement === 'label' || NO_ARROW_SEAT in ann) return ann;
+    const label = labels.find(({ id }) => id === `annotation:${defaultAnnotationId(ann, drawn!.indexOf(ann))}`);
+    if (!label || !picks(label, ann.kind)) return ann;
+    marked = true;
+    return { ...ann, ...mark } as Annotation;
+  });
+  return marked ? next : undefined;
+}
+
+/** The annotations, each `diff` that a layout lost marked to draw as the bracket over its columns; undefined where none is lost. */
+export function bracketLostArrows(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[]): Annotation[] | undefined {
+  return markDifferences(annotations, labels, ({ hidden }, kind) => kind === 'diff' && hidden === 'collision', { [NO_ARROW_SEAT]: true });
+}
+
+/** The annotations, each bracket over the columns that draws a difference sent back to its arrow; undefined where none does. */
+export function arrowsForBrackets(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[]): Annotation[] | undefined {
+  return markDifferences(annotations, labels, ({ slots }) => slots.includes('aboveArm'), { placement: 'label' });
 }
 
 /**

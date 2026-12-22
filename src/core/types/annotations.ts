@@ -201,7 +201,9 @@ export type Annotation<X extends string | number = Id> =
  * off the rows with its label beside it.
  * On a column or combo chart, a diff or delta between the totals of two columns
  * that are not neighbours runs as the growth bracket over the columns under
- * 'auto', as a cagr does. 'label' keeps the arrow between the columns.
+ * 'auto', as a cagr does. So does a diff between two neighbours whose arrow has
+ * no room for its number, except between segments of a stack. 'label' keeps the
+ * arrow between the columns.
  * Other anchors and other charts keep the label.
  */
 export interface GapPlacement {
