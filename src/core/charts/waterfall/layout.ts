@@ -2071,9 +2071,9 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       id: nodeId,
       // TRUE corners. The air gap is applied by insetBridgeEnds() on final
       // coordinates, once per orientation — see its doc comment.
-      x1: Math.min(xa, xb),
+      x1: xa,
       y1: cy,
-      x2: Math.max(xa, xb),
+      x2: xb,
       y2: cy,
       stroke: connectorStroke,
       width: strokeToken(theme, 'rule'),
@@ -2514,7 +2514,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const level = anchorLevel(c.from, c.anchor);
     if (level === null) continue;
     if (nodes.some((n) => n.id === `connector:${c.from}:${c.to}`)) continue; // already drawn as default
-    drawConnector(c.from, c.to, barAt(fromIdx).x + barAt(fromIdx).w, barAt(toIdx).x, y(level));
+    const ends = [barAt(fromIdx).x + barAt(fromIdx).w, barAt(toIdx).x];
+    drawConnector(c.from, c.to, Math.min(...ends), Math.max(...ends), y(level));
   }
 
   return {
