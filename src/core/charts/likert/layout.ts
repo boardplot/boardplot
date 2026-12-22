@@ -812,6 +812,7 @@ export function layoutLikert(
   // layout measures how wide, and every later one reserves it.
   const comparing = (opts.annotations ?? []).some((annotation) => annotation.kind === 'cagr' || annotation.kind === 'diff');
   let rightRoom = comparing ? 0 : undefined;
+  let leftRoom = 0;
   let insideEnds: ReadonlySet<string> | undefined;
   const brackets: BracketHolder = new Map();
   const canvas = resolveSize(opts.size);
@@ -942,7 +943,7 @@ export function layoutLikert(
       [DEFER_ADJACENT]: true,
       [INSIDE_ENDS]: insideEnds,
       ...(tracks ? { [RIGHT_ROOM]: tracks.rightRoom, [LEFT_ROOM]: tracks.leftRoom, ...(netDrawn ? { [TOTAL_TRACK]: true } : {}) }
-        : rightRoom !== undefined || baseReserve > 0 ? { [RIGHT_ROOM]: (rightRoom ?? 0) + baseReserve } : {}),
+        : { [LEFT_ROOM]: leftRoom, ...(rightRoom !== undefined || baseReserve > 0 ? { [RIGHT_ROOM]: (rightRoom ?? 0) + baseReserve } : {}) }),
       // The nets stand in their column (netColumn), not at the bars' ends.
       ...(netDrawn ? { [TOTAL_COLUMN]: tracks?.rights.net === undefined ? baseReserve : contentRight() - tracks.rights.net } : {}),
       ...(rows.bandPad ? { [BAND_PAD]: rows.bandPad } : {}),
@@ -1054,6 +1055,27 @@ export function layoutLikert(
       });
     }
   }
+  // A share past its bar's end stays inside the content edges and clear of the columns: the bars give it the room.
+  // Where a share would go missing on the shorter bars, it keeps its seat.
+  {
+    const before = { geo, leftRoom, rightRoom, tracks };
+    const printed = (label: PlacedLabel) => label.hidden ? '' : `${label.id} ${label.lines?.join(' ')}`;
+    for (let tries = 0; tries < 3; tries++) {
+      const { left, right } = endOverrun();
+      if (left + right === 0) break;
+      if (tracks) tracks = { ...tracks, leftRoom: tracks.leftRoom + left, rightRoom: tracks.rightRoom + right };
+      else {
+        leftRoom += left;
+        if (right > 0) rightRoom = (rightRoom ?? 0) + right;
+      }
+      geo = layoutWith(rows);
+      const kept = new Set(geo.labels.map(printed));
+      if (before.geo.labels.some((label) => !kept.has(printed(label)) && !label.hidden)) {
+        ({ geo, leftRoom, rightRoom, tracks } = before);
+        break;
+      }
+    }
+  }
   // Likert passes each formatted share as the segment's label text, so the label
   // prints the value it names (bar reads a plain authored label as a name only).
   for (const label of geo.labels) {
@@ -1149,6 +1171,28 @@ export function layoutLikert(
   }, unprinted);
 
   // -- helpers that need the closure ---------------------------------------
+
+  /** The px the plot gives up on each side so that no printed share past a bar's end runs over a content edge or a column. */
+  function endOverrun(): { left: number; right: number } {
+    const room = { left: 0, right: 0 };
+    const ends = geo.labels.filter((label) => label.kind === 'segment' && label.slot === 'outsideEnd' && !label.hidden);
+    if (ends.length === 0) return room;
+    const on: Furnished = { ...geo, labels: geo.labels.map((label) => ({ ...label })), scene: [] };
+    columnsAndStatements(on);
+    const columns = on.labels.filter((label) => !label.hidden && (label.kind === 'grandTotal' || label.id.startsWith('likert:'))).map((label) => label.rect);
+    const { plot } = geo;
+    for (const { rect, owner } of ends) {
+      const beside = columns.filter((column) => column.y < rect.y + rect.h && column.y + column.h > rect.y);
+      if (negativeEmissions.some((emission) => emission.id === owner.seriesId)) {
+        const edge = maxOf([margin.left, ...beside.filter((column) => column.x < rect.x + rect.w).map((column) => column.x + column.w + 4)]);
+        if (edge - rect.x > 0.5) room.left = Math.max(room.left, Math.ceil((edge - rect.x) * plot.w / (plot.x + plot.w - rect.x - rect.w)));
+      } else {
+        const edge = minOf([canvas.width - margin.right, ...beside.filter((column) => column.x + column.w > rect.x).map((column) => column.x - 4)]);
+        if (rect.x + rect.w - edge > 0.5) room.right = Math.max(room.right, Math.ceil((rect.x + rect.w - edge) * plot.w / (rect.x - plot.x)));
+      }
+    }
+    return room;
+  }
 
   function neutralDisclosure(): string[] {
     if (neutralMode !== 'exclude' || opts.requiredNotes?.neutral === false) return [];
