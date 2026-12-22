@@ -8,6 +8,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Column: a growth bracket as short as its label keeps its line, and the label stands above it. Before, the line could be cut into two loose pieces.
 - Column: the percent of a difference keeps apart from the total beside it. Before, the two could read as one number.
+- Column: a stacked chart with a growth rate and a very small last total keeps a normal automatic height. Before, it could grow by thousands of pixels.
+- Column: a stacked chart under 400 px wide that has no room for any segment value takes a lower automatic height, where that hides no other label. Before, it took the height that the 400 px card needs for its segment values.
 - Column: on a `stacked100` chart the `indicator100` mark draws on the side that `side` names. Before, a mark on the default left side was not drawn.
 
 ### Bar
@@ -21,6 +23,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Combo: a computed change stays out of the tick labels of the value axes where it can.
 - Combo: a `diff` or `delta` between two points of a percent line prints in percentage points, such as `+3pp`, also when the columns use another unit. Before, it printed `+3`. The tighter form of a narrow chart can still print the number without `pp` when the unit has no room.
 - Pareto: at a fixed height, vertical names stack on two or three lines where that keeps the plot at its minimum height and cuts no name. Before, names on one line could take half of the chart.
+- Combo and Pareto: with `unitShown: true`, the left axis title also leaves out `options.unit`. A title from `axisTitles.primary` still draws.
 
 ### Line and area
 
@@ -65,6 +68,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Likert: a zero answer no longer hides the neutral share. Likert and stacked bar: a segment of zero length no longer leaves a hairline.
 - Likert: with `legend: 'right'`, the net and base columns end left of the key. On a card with the key at the left, a statement above its bar starts right of the key.
 - Likert: a callout keeps clear of the net column, its head, the base column and the statements. A callout on an inner answer stands over its segment.
+- Likert: a dense compact slide draws its source line at 11 px, as other slides do. Before, it was 14.7 px. The rows take the room.
 - Likert and butterfly: comparisons from one row to the same other row share one bracket, with their texts under each other. The bars keep their width, and no value lies under the arrow of the bracket. On a wide butterfly with two comparisons on each side, all of them draw. Before, the pair on the left could disappear.
 
 ### Butterfly and pyramid
@@ -214,6 +218,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Diagram: an edge label of an issue tree stands on the line to its own child. The columns use the free width of the chart, so labels stay that were hidden before.
 - Diagram: the step number of a `linear-process` prints in a colour that is readable on its white disc. Before, a light brand colour, a muted step or a warning step gave a pale number.
 - Diagram: an `architecture` diagram that draws at one width also draws at every wider one.
+- Diagram: a card under 480 px takes the height of its own content. Before, it took the height of the next wider card and ended in an empty band above the source line. A diagram that has no room for a name at its own height still takes the taller one.
 
 ### Sankey
 
@@ -231,6 +236,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Choropleth: a marker label stands fully on its region or fully beside it, in the ink that fits that fill, with a leader where it needs one. Where there is no such place, it stays where it was, with its halo.
 - Tile map: a code on a hatched tile leaves the outline of the tile whole.
 - Tile map: where a code does not fit its tile, the codes use the space up to 1 px from the tile edge. Then they shrink together to the smallest type size. Before, a world map at report width printed only narrow codes such as IS and FI.
+- Map: a map with a set height keeps it, source and credit line included. The map gives up the room that they need. Where that would refuse the map or hide a name or a value, the canvas still grows and warns.
 
 ### Scatter
 
@@ -248,11 +254,13 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Sparkline
 
+- Sparkline: a sparkline with a title, a subtitle or a source has the side margins and title size of other charts at its width. On the report target, for example, the title is 17 px under 720 px. Before, it had 28 px sides and a 20 px title at every width. To bring back the old look, set `options.margin: { left: 28, right: 28 }` and `theme: { overrides: { type: { title: { size: 20 } } } }`. A sparkline without these texts does not change.
 - Sparkline, KPI card and table: a line or area trend leaves the periods before its first value and after its last value empty. Before, each of them had a hollow ring at the foot, level with the lowest value. A missing value between two values keeps its dotted bridge and ring. A column trend keeps its rings on the zero line.
 
 ### Labels
 
 - Dot, bar, box, bullet and Likert: in a right-aligned name column, every line of a wrapped row name is flush right. Dot charts align names right by default, and the other charts do so with `rowLabels.align: 'right'`. Before, both edges of a wrapped name were ragged. For names on one left edge, set `rowLabels: { align: 'left' }`. There is no option to bring back the ragged lines.
+- The unit line from `options.unit` stays when an annotation or the title prints a sign of its own. Examples are a growth rate, a target line or a title such as "up 5%". A title still counts when it names a word unit such as "orders".
 
 ### Axes
 
@@ -296,6 +304,15 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column, line and combo: in the clearer event lane, a line break in an event label stays a line break in the event key.
 - Column, line and combo: in the clearer event lane, the event key of a short chart with a fixed height uses more columns, and the plot keeps more height. A short line chart also holds no extra row for a last value that its end label prints.
 - Column, line and combo: in the clearer event lane, a chart without a set height grows by the rows that the lane and the key add. The plot keeps its height.
+
+### Frame and notes
+
+- Every chart type starts the title, subtitle, key, notes and source at one inset per width. The inset is 16 px under 600 px, 24 px from 600, 28 px from 840 and 32 px from 1080. A narrow dashboard card has 12 px sides. In a table these texts start at the edge of its rows, which tight columns move towards the canvas edge. The plot keeps its own gutter. A KPI card on a fixed height that is too short takes 12 px sides before it is refused, and a KPI panel in a grid keeps 12 px. Before, several charts, such as bullet, KPI and creative cards and metric stacks, had side margins of their own. To bring them back, set `options.margin`. On a KPI card use `{ left: 12, right: 12 }`, and on a bullet chart `{ left: 20, right: 20 }`. On a wide metric stack use `{ left: 24, right: 24 }`.
+- Bar, box, bullet, butterfly, column, combo, dot, line, scatter and variance: labels right of the plot end at the same inset as the title, and the plot gives way. This covers line names, end values, reference and target values and the last axis tick. Where a label would lose its place for that, the labels keep a smaller distance to the edge. Before, they ended 1 to 8 px from the canvas edge. To keep the old distances, set `options.margin.right`.
+- `legend: 'auto'` lists only the keys that no label on the chart names. Before, a key for a shaded band, a trend line or an event could bring back the series names that already stand at the line ends.
+- Column, line, combo, Pareto, histogram, mekko and variance: a chart with nothing under its plot keeps the side margin below it. This applies without category names, such as with `labels: { category: false }`, and without a source. Before, such a chart ended 10 px from the canvas edge. The margin gives way where it would hide a label or take the plot under 160 px. To bring back the old look, set `options.margin.bottom: 10`.
+- A theme override of `type.secondary`, or of its step in `type.scale`, also sets the key text of a compact chart and of a narrow card.
+- On a narrow card, the caption of a size key stays on the row with its circles.
 
 ### Themes and colours
 
@@ -341,6 +358,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### CLI and MCP
 
 - `boardplot fonts build -o` creates a missing output folder. A path that it cannot write to is refused with `out-unwritable` and the cause, as in `render`.
+- `measure` leaves out the minimum and comfortable sizes of a chart that is refused for another reason than size and draws at no size it tried. The library result sets `floorUnverified` for such a chart. Before, the answer named a minimum size at which the chart was refused too.
 
 ### Warnings
 
@@ -356,6 +374,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+- `options.axisTitles.primary` on a chart without a value axis warns `option-ignored`. Where the chart can draw the axis, the fix sets `valueAxis.show: true`. Before, the title disappeared without a warning.
+- A scatter chart whose `options.axisFormat` is set no longer warns `unlabeled-units`.
 - `render` warns `scale-group-plot-height` when charts of one `scaleGroup.y` have the same height but different plot heights, so one value has two lengths. Unequal titles, category names or sources cause this.
 - Sparkline: a `reference` written as a fraction beside fraction data warns `percent-scale-suspect` with a fix. Before, the line drew at the foot of the chart without a warning.
 - Butterfly: a series that neither `options.a` nor `options.b` names now gives the info warning `butterfly-extra-series`.

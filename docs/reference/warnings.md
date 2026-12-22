@@ -625,7 +625,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `notes-left-out` | warn | yes | core/frameText.ts |
 | `observed-display-too-small` | warn |  | react/useDisplayWarnings.ts |
 | `option-deprecated` | warn | yes | core/retired.ts, core/theme.ts |
-| `option-ignored` | info, warn | yes | bar, bartable, bullet, choropleth, cohort, core/retired.ts, diagram, dimswitch, gantt, grid, heatmap, line, waterfall |
+| `option-ignored` | info, warn | yes | bar, bartable, bullet, choropleth, cohort, core/frame.ts, core/retired.ts, diagram, dimswitch, gantt, grid, heatmap, line, waterfall |
 | `others-shade-unavailable` | info |  | core/paintWarnings.ts |
 | `others-too-strong` | warn |  | core/themeRules.ts |
 | `out-is-symlink` | error |  | cli/render.ts |
@@ -962,7 +962,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `unit-conflict` | error | yes | butterfly, core/schema/units.ts |
 | `unit-format-conflict` | warn | yes | core/frame.ts |
 | `unit-in-format` | warn | yes | core/frame.ts |
-| `unit-not-shown` | warn |  | core/frame.ts |
+| `unit-not-shown` | warn | yes | core/frame.ts |
 | `unit-scale-digits` | warn |  | core/formatSpec.ts |
 | `unknown-anchor` | error, warn |  | gantt, waterfall |
 | `unknown-category` | error |  | core/viewport.ts |
