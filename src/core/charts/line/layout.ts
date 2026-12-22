@@ -1144,6 +1144,9 @@ const VALUES_LAST = Symbol('valuesLast');
 /** Internal: solve the diff labels before the chart labels. */
 const DIFF_FIRST = Symbol('diffFirst');
 
+/** Stops the labels of a pass at the first name without a seat: another form then names the lines. */
+const NAME_LOST = Symbol('nameLost');
+
 /** A pass that stopped at its labels: these values at the line ends found no seat. */
 interface LostEnds { lost: Id[]; movedBy: LineArea['movedBy'] }
 
@@ -1281,7 +1284,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   commitClaims(occupied, scene.claims, true);
   let plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings);
-  if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests);
+  if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
   if (plan.endpointWiden) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
   if (plan.endpointFallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
@@ -1331,15 +1334,31 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   // leaves a diff label without a seat runs again with the diff label first.
   const joint = (options as { [DIFF_FIRST]?: boolean })[DIFF_FIRST] === true;
   let annResult: AnnotatePassResult | undefined;
-  const solve = (requests: LabelRequest[]): SolveResult => {
-    if (!joint) return solveLabels(requests, occupied, solveCtx);
+  const solve = (requests: LabelRequest[], onHidden?: (label: PlacedLabel) => void): SolveResult => {
+    if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden);
     annResult = annotateLine(env, domain, area, reserves, scene, occupied, solveCtx, requests);
     const ids = new Set(requests.map((request) => request.id));
     const placed = annResult.labels.filter((label) => ids.has(label.id));
     annResult.labels = annResult.labels.filter((label) => !ids.has(label.id));
     return { placed, decisions: [], warnings: [] };
   };
-  let solved = solve(plan.labelRequests);
+  // End names that find no seat fall back together. So do inline names, chosen by the engine or by the author, to the key row,
+  // whose pass draws no inline names. A visible legend already names every line: it stays as set.
+  const legendShown = ['top', 'right', 'left', 'bottom'].includes((typeof options.legend === 'object' ? options.legend.position : options.legend) ?? 'none');
+  const endNames = new Set(!env.isBump && (!domain.isArea || domain.x?.range) && !domain.fan && !usesEndLabelKey(options) ? reserves.endpoint.endLabels.map((end) => end.id) : []);
+  const inlineFalls = (options as { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true || (options.seriesLabels === 'inline' && !legendShown);
+  const nameLost = (label: PlacedLabel) => endNames.has(label.id) && label.hidden === 'collision' || inlineFalls && label.kind === 'series' && label.hidden !== undefined;
+  /** The labels, or undefined where a name is lost: the solve stops there. */
+  const seat = (run: (onHidden: (label: PlacedLabel) => void) => SolveResult): SolveResult | undefined => {
+    try {
+      const result = run((label) => { if (nameLost(label)) throw NAME_LOST; });
+      return result.placed.some(nameLost) ? undefined : result;
+    } catch (error) {
+      if (error !== NAME_LOST) throw error;
+      return undefined;
+    }
+  };
+  const seated = seat((onHidden) => solve(plan.labelRequests, onHidden));
   // A second solve starts from the frame and the marks again.
   const freshIndex = (): OccupiedIndex => {
     const index = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
@@ -1348,22 +1367,17 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     return index;
   };
   if (!draw.turned && options.seriesLabels === 'inline') {
-    const requests = seatsInTurn(plan.labelRequests);
-    draw.turned = requests !== plan.labelRequests && (joint || solveLabels(requests, freshIndex(), solveCtx).placed
-      .some((label, i) => label.slot !== solved.placed[i]!.slot || label.hidden !== solved.placed[i]!.hidden));
+    const requests = seatsInTurn(plan.labelRequests, seated?.placed);
+    const turned = requests && !joint ? seat((onHidden) => solveLabels(requests, freshIndex(), solveCtx, onHidden)) : seated;
+    draw.turned = requests !== undefined && joint || turned?.placed.length !== seated?.placed.length
+      || turned?.placed.some((label, i) => label.slot !== seated!.placed[i]!.slot || label.hidden !== seated!.placed[i]!.hidden);
   }
-  if (!env.isBump && (!domain.isArea || domain.x?.range) && !domain.fan && !usesEndLabelKey(options) && reserves.endpoint.endLabels.some(end =>
-    solved.placed.some(label => label.id === end.id && label.hidden === 'collision'))) {
-    return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
-  }
-  // An inline name with no seat, chosen by the engine or by the author: the key row names the lines after all.
-  // The key pass draws no inline names, so none is left hidden. A visible legend already names every line: it stays as set.
-  const legendShown = ['top', 'right', 'left', 'bottom'].includes((typeof options.legend === 'object' ? options.legend.position : options.legend) ?? 'none');
-  if (((options as { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true || (options.seriesLabels === 'inline' && !legendShown)) &&
-    solved.placed.some(label => label.kind === 'series' && label.hidden !== undefined)) {
+  if (!seated) {
+    if (endNames.size > 0) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
     const { seriesLabels: _names, ...keyed } = withoutInlineFallback(options);
     return layoutLinePass(draw, { ...keyed, [END_LABEL_KEY]: usesInlineFallback(options) ? true : 'inline' } as LineOptions);
   }
+  let solved = seated;
   const fallback = firstLastFallback(domain, plan.labelRequests, solved, warnings);
   if (fallback) {
     occupied = freshIndex();

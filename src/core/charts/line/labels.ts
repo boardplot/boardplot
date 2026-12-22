@@ -68,12 +68,26 @@ export const INLINE_FALLBACK = Symbol('lineInlineFallback');
 /** An inline name takes the nearest seat over or under its line, crossed or not (layout.ts). */
 export const CROSSED_IN_TURN = Symbol('lineCrossedInTurn');
 
-/** The requests with the seats that a name's own line crosses in their turn, not last; the same array where no name has one. */
-export function seatsInTurn(requests: LabelRequest[]): LabelRequest[] {
-  const turn = (seat: SlotCandidate) => (seat as { turn?: number }).turn ?? seat.penalty;
-  if (!requests.some(({ kind, candidates }) => kind === 'series' && candidates.some((seat) => 'turn' in seat))) return requests;
-  return requests.map((request) => request.kind !== 'series' ? request
-    : { ...request, candidates: request.candidates.map((seat) => ({ ...seat, penalty: turn(seat) })).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) });
+/** An inline seat over or under a point that the name's own line crosses: `penalty` puts it last, `turn` is its place in the row. */
+type CrossedSeat = SlotCandidate & { turn: number };
+const seatTurn = (seat: SlotCandidate): number => (seat as CrossedSeat).turn ?? seat.penalty;
+
+/**
+ * The requests with the crossed seats of each inline name in their turn; undefined where that changes none.
+ * With `placed`, only the crossed seats that come before the seat each name took: the solve has refused the others.
+ */
+export function seatsInTurn(requests: LabelRequest[], placed?: readonly PlacedLabel[]): LabelRequest[] | undefined {
+  let any = false;
+  const out = requests.map((request) => {
+    if (request.kind !== 'series') return request;
+    const slot = placed?.find((label) => label.id === request.id && !label.hidden)?.slot;
+    const taken = request.candidates.find((seat) => seat.slot === slot);
+    if (placed && !taken) return request;
+    const seats = request.candidates.filter((seat) => !taken || seat === taken || 'turn' in seat && !('turn' in taken) && seatTurn(seat) <= taken.penalty);
+    any ||= seats.some((seat) => seat !== taken && 'turn' in seat);
+    return { ...request, candidates: seats.map((seat) => ({ ...seat, penalty: seatTurn(seat) })).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) };
+  });
+  return any ? out : undefined;
 }
 export const usesInlineFallback = (options: LineOptions): boolean => (options as LineOptions & { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true;
 export const usesEndLabelKey = (options: LineOptions): boolean => (options as LineOptions & { [END_LABEL_KEY]?: true | 'inline' | 'range' })[END_LABEL_KEY] !== undefined;
@@ -582,7 +596,7 @@ export function placeInlineSeriesLabels(input: {
     const roomy: { cand: SlotCandidate; room: number; index: number }[] = [];
     // A sloped line can run through the seat over or under its own point: such a seat comes last, and the line breaks around the name there.
     const ownLine = input.beside ? undefined : preparePolyline(drawnStroke(mark.points, input.interpolationFor(series)));
-    const crossed: (SlotCandidate & { turn: number })[] = [];
+    const crossed: CrossedSeat[] = [];
     ordered.forEach((point, index) => {
       for (const [side, y] of [['over', point.y - input.labelH - 3], ['under', point.y + 3]] as const) {
         const rect = containedRect(input.plot, point.x, y, width, input.labelH);
