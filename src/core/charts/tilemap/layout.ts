@@ -40,7 +40,6 @@ import type {
   TilemapOptions,
 } from './types';
 import { buildGeoScale, decimalsOf, geoLabelFont, quietLandPaint, ingestGeoRegions, type ScaleModel, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoScaleHints, KEY_BESIDE_GAIN } from '../geoScale';
-import { ruleFormatter } from '../../numberSets';
 import { compareText } from '../../text';
 import { geoOverlayDiameter, geoOverlayLegend, renderGeoOverlays, reserveGeoOverlayGlyphs } from '../choropleth/overlays';
 import type { GeoOverlay } from '../choropleth/overlayTypes';
@@ -48,6 +47,7 @@ import { geoOptionRefusals } from '../choropleth/geoRefusals';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
 import { disclosureNote } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { ruleFormatter } from '../../ruleFormatter';
 
 interface TileLabelVariant {
   request: LabelRequest;

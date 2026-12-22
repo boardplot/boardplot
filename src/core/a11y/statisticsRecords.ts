@@ -12,10 +12,10 @@ import type { OwnerRef } from '../types/cell';
 import { normalizeCell, normalizeScenario } from '../normalize/shared';
 import { cellRecordValue, derivedPercent, makeRecord, numericValue, statedValue, textValue, withoutResidue, type RecordContext } from './recordsShared';
 import { DERIVED_PERCENT_FORMAT, decimalPrecision, derivedValueText, formattedValueText, percentExample } from './valueText';
-import { intervalText } from '../format';
 import type { InteractionRecord, InteractionValue } from './types';
 import { pushAll } from '../arrays';
 import { withUnit as joinUnit } from '../unitJoin';
+import { intervalText } from '../intervalText';
 
 const field = (key: string, label: string, value: InteractionValue) => ({ key, label, value });
 const numberField = (key: string, raw: number | null | undefined, unit?: string, format?: string) =>

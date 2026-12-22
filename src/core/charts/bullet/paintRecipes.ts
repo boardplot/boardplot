@@ -1,9 +1,9 @@
 import { contrastRatio, tint } from '../../color';
 import type { PaintRecipes } from '../../paintRecipes';
 import { markRolePaint, mixedPaint, paintColor } from '../../theme';
-import { MARK_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR } from '../../themeRules';
 import type { LintWarning, Paint } from '../../types/scene';
 import type { Theme } from '../../types/theme';
+import { MARK_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR } from '../../colorDistance';
 
 /**
  * The qualitative band ladder of a bullet, from `poor` to `good`, evenly

@@ -40,7 +40,6 @@ import {
   resolveSemanticPaletteTheme,
   resolveTheme,
   resolveSurface,
-  semanticPalettePaint,
   strokeToken,
 } from '../../theme';
 import type { Theme } from '../../types/theme';
@@ -71,6 +70,7 @@ import { heightOmitted, rowSizing, VERIFY_ADVICE, WIDTH_PROBE, TABLE_WIDTH_TEST,
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { textScaleOf } from '../../typeFloors';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface TableMarks {
   table: Rect;

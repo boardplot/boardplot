@@ -3,11 +3,12 @@
  * draws it as a rect and a text, the React grid writes it into its
  * stylesheet.
  */
-import { groundTextPaint, markRolePaint, mixedPaint, resolveSurface, semanticPalettePaint, seriesTextPaint } from '../../theme';
+import { groundTextPaint, markRolePaint, mixedPaint, resolveSurface, seriesTextPaint } from '../../theme';
 import type { Paint } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import type { ResolvedCell, ResolvedColumn, ResolvedRow } from '../../types/table';
 import { tableInk } from './statement';
+import { semanticPalettePaint } from '../../palettePaint';
 
 type ChipTone = 'good' | 'bad' | 'warn' | 'neutral';
 

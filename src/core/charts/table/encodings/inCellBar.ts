@@ -1,8 +1,9 @@
 import type { Rect } from '../../../geometry';
-import { semanticPalettePaint, signedFillPaint } from '../../../theme';
+import { signedFillPaint } from '../../../theme';
 import type { SceneNode } from '../../../types/scene';
 import type { EncodingContext } from '../../../types/table';
 import { badSide } from './heat';
+import { semanticPalettePaint } from '../../../palettePaint';
 
 interface InCellBarMetrics {
   contentBox: Rect;

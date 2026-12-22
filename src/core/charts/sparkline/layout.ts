@@ -15,7 +15,6 @@ import { bandScale, linearScale } from '../../scale';
 import { linePath } from '../../svgPath';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
-  semanticPalettePaint,
   strokeToken,
   dashToken,
 } from '../../theme';
@@ -24,6 +23,7 @@ import type { Paint, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import { normalizeCell } from '../../normalize/shared';
 import { pushAll } from '../../arrays';
+import { semanticPalettePaint } from '../../palettePaint';
 
 /** Radius and stroke of the endpoint ring, the table hover card's own pair. */
 export const SPARKLINE_RING_RADIUS = 3.2;

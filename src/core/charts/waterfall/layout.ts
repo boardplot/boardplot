@@ -51,7 +51,7 @@ import { applyValueAxisTitleInk, axisTitleAllowed, planValueAxisTitle, valueAxis
 import { axisBreakInvalid } from '../../axisBreakInvalid';
 import { axisBreakHeightOrderWarning, breakReversesOrder, type BreakBar } from '../../axisBreakOrder';
 import { valueLineExtent } from '../../valueLineDomain';
-import { changePercentText, formatAutomaticNumber as plainNumber } from '../../format';
+import { formatAutomaticNumber as plainNumber } from '../../format';
 import { authoredDecimals, currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import { requestMemo } from '../../layoutPlan';
 import { copyFrame } from '../../footer';
@@ -108,6 +108,7 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import type { OccupiedClaim } from '../../label/occupied';
 import { requestClaims, withUnprintedClaims, type ClaimedRequest } from '../../claims/ids';
+import { changePercentText } from '../../changePercent';
 
 export interface WaterfallMarks {
   bars: { id: Id; rect: Rect; segments: { id: Id; rect: Rect; nodeId: Id }[] }[];

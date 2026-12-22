@@ -83,7 +83,6 @@ import {
   paintColor,
   panelTypeClass,
   resolveSemanticPaletteTheme,
-  semanticPalettePaint,
   signedFillPaint,
   classStepWidth,
   emphasisLabelTheme,
@@ -113,6 +112,7 @@ import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
 import { labelOn } from '../labelOn';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface VarianceMarks {
   /** absolute: plain Δ bars; integrated: AC bars with `cap` carrying REF↔AC. */

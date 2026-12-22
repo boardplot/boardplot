@@ -28,11 +28,11 @@ import type { GridMarks, GridDerived } from './layout';
 import { computeMetricStack, metricStackGrain, normalizeMetricStack, stackError, stackRange, withCompareWindow, type ComputedStackPanel, type MetricStackData, type StackRange, type StackReadout, type StackState } from './metricStack';
 import { maxOf, pushAll } from '../../arrays';
 import { withUnprintedClaims } from '../../claims/ids';
-import { withBlankCategoryLabelsOmitted } from '../../calendarData';
 import { displayFont } from '../cardRoles';
 import { unitOnNumber, withUnit } from '../../unitJoin';
 import { STACK_FOCUS } from '../../stackFocus';
 import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
+import { withBlankCategoryLabelsOmitted } from '../../blankLabels';
 
 export interface MetricStackDerived {
   gap: number;

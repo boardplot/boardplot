@@ -1,5 +1,5 @@
 import { contrastRatio, mixColors, tint } from './color';
-import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './themeRules';
+import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './colorDistance';
 
 /** The light-page mark floor (markVisibilityFloor), held by every fill step on a light page. */
 export const PAGE_FLOOR = 1.4;

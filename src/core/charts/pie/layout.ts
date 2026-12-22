@@ -25,7 +25,6 @@ import { pieComparisonLayout, pieComparisonRoom } from './comparisons';
 import { warnSpreadOverflow } from '../../collide';
 import { resolvePaintWarnings } from '../../paintWarningRules';
 import { shareSetFormatter } from '../../format';
-import { ruleFormatter } from '../../numberSets';
 import { warnIncompleteComposition, warnShareRoundingDrift } from '../../dataGaps';
 import { roundWholes, type RoundingAdjustment } from '../../shareRounding';
 import { seriesRasterFormatter, formatterFromExample, parseFormatExample, shareFormatExample } from '../../formatSpec';
@@ -83,6 +82,7 @@ import { composedTextRole } from '../../textRole';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { inLegendOrder } from '../../legendOrder';
+import { ruleFormatter } from '../../ruleFormatter';
 
 export interface PieMarks {
   slices: {

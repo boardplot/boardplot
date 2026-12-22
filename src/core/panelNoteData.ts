@@ -1,5 +1,6 @@
-import { withBlankCategoryLabelsOmitted, withCalendarLabels } from './calendarData';
+import { withCalendarLabels } from './calendarData';
 import { getChart } from './registry';
+import { withBlankCategoryLabelsOmitted } from './blankLabels';
 
 /**
  * A panel's data as its note names it: a chart that reads its categories as

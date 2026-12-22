@@ -49,13 +49,13 @@ import { isHatchPattern } from './svgPath';
  */
 
 import { contrastRatio, relativeLuminance, parseColor } from './color';
-import { MARK_CONTRAST_FLOOR } from './themeRules';
 import { contrastInkPaint, mixedPaint, paintColor, paintTokenColor, strokeToken } from './theme';
 import { measureText, TEXT_ASCENT } from './text';
 import { createOccupiedIndex } from './label/occupied';
 import type { Geometry, MarkOnBand, Paint, PlacedLabel, SceneNode, SeparationRule } from './types/scene';
 import type { Theme } from './types/theme';
 import type { OwnerRef } from './types/cell';
+import { MARK_CONTRAST_FLOOR } from './colorDistance';
 
 /**
  * The repo's own bar for a categorical fill against its surface —

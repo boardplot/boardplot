@@ -38,7 +38,6 @@ import { structureCount } from '../../structureCounts';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { formatterFromExample } from '../../formatSpec';
 import { numberMinus } from '../../numberMarks';
-import { ruleFormatter } from '../../numberSets';
 import { NormalizeError } from '../../normalize/shared';
 import { isPctCell, type Cell, type Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -60,6 +59,7 @@ import { disclosureNote, keepShownNotes } from '../../notes';
 import { maxOf } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { claimId, HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/ids';
+import { ruleFormatter } from '../../ruleFormatter';
 
 export type PyramidMarks = ButterflyMarks;
 

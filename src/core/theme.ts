@@ -20,7 +20,6 @@ import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
 import { themeForDensity } from './themeDensity';
 import { quietestTintCap, roleSteps } from './roleSteps';
-import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './themeRules';
 import { registerDeferredLoader, requireDeferred } from './deferred';
 import boardroomFamilyJson from './themeFamilies/boardroom.json';
 import bridgeFamilyJson from './themeFamilies/bridge.json';
@@ -36,6 +35,7 @@ import { RETIRED_PALETTES, RETIRED_PRESETS, RETIRED_THEME_KEYS, retiredThemeKeyW
 import { themeColors } from './themeColors';
 import { DEFAULT_THEME } from './themeDefault';
 import { themeShape } from './normalize/optionShapes';
+import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './colorDistance';
 
 /**
  * The structural theme checks below run only over a theme a caller PATCHED,
@@ -2748,40 +2748,6 @@ export function unsetRolesAsFallback<T>(paint: T, themes: readonly Theme[]): T {
     return out;
   };
   return walk(paint) as T;
-}
-
-/**
- * Semantic layouts normally keep paints symbolic so the renderer owns theme
- * resolution. A named palette is a layout option, however, and is not visible
- * to the renderer. Materialise only the compatible semantic roles when a
- * valid named ramp was selected; judgment roles never pass through here.
- */
-export function semanticPalettePaint(
-  theme: Theme,
-  name: string | undefined,
-  token: 'neutral' | 'neutralMark' | 'neutralLight' | 'highlight' | 'focus' | 'spark' | 'total' | 'others' | 'sequential',
-  tintAmount?: number,
-): Paint {
-  // The one sequential recipe tints
-  // of series 1, or of the selected palette's first rank. The accent stays
-  // for an authored focus.
-  if (token === 'sequential') {
-    const paint = seriesPaint(0, name !== undefined && theme.color.palettes?.[name] !== undefined ? name : undefined);
-    return tintAmount === undefined ? paint : { ...paint, tint: tintAmount };
-  }
-  if (name === undefined || theme.color.palettes?.[name] === undefined) {
-    return tintAmount === undefined ? { token } : { token, tint: tintAmount };
-  }
-  if (token === 'others') {
-    return tintAmount === undefined ? { token } : { token, tint: tintAmount };
-  }
-  // A named palette outranks the spark role with its first rank, as it
-  // outranks the neutral.
-  const index = token === 'neutral' || token === 'neutralMark' || token === 'spark' || token === 'total' ? 0 : 1;
-  return {
-    ...seriesPaint(index, name),
-    ...(tintAmount === undefined ? {} : { tint: tintAmount }),
-  };
 }
 
 /**

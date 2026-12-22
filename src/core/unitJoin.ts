@@ -1,6 +1,6 @@
 /** How a number and its unit join, for every text that prints both. */
 
-import { MINUS, isPercentagePointUnit } from './format';
+import { MINUS } from './format';
 
 /**
  * A unit the marks print as a sign or a magnitude letter goes where a format
@@ -68,4 +68,10 @@ export function unitOnNumber(unit: string | undefined): string | undefined {
   if (!trimmed || isPercentagePointUnit(trimmed)) return undefined;
   if (SYMBOL_UNIT.test(trimmed)) return trimmed;
   return SIGN_WORD.exec(trimmed)?.[1];
+}
+
+export function isPercentagePointUnit(unit?: string): boolean {
+  if (!unit) return false;
+  const text = unit.trim().toLowerCase();
+  return text === 'pp' || text === 'p.p.' || text === 'percentage points' || text === 'percentage point';
 }

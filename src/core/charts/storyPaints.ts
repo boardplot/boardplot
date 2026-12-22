@@ -1,8 +1,8 @@
 import type { PaintRecipes } from '../paintRecipes';
 import { paintColor, seriesPaint } from '../theme';
-import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../themeRules';
 import type { Paint } from '../types/scene';
 import type { Theme } from '../types/theme';
+import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../colorDistance';
 
 /**
  * The story lines of a highlighted bump chart (line.bump). The first takes the

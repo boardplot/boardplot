@@ -10,7 +10,6 @@ import { type SparklineMarks, type SparklineDerived } from '../charts/sparkline/
 import type { FunnelMarks, FunnelDerived } from '../charts/funnel/layout';
 import type { PieMarks, PieDerived } from '../charts/pie/layout';
 import type { MekkoMarks, MekkoDerived } from '../charts/mekko/layout';
-import { mekkoStackingMode, poolMekkoCell } from '../charts/topN';
 import type { ParetoMarks, ParetoData, ParetoDerived } from '../charts/pareto/layout';
 import type { PvmData, PvmDerived } from '../charts/pvm/types';
 import type { PyramidMarks } from '../charts/pyramid/layout';
@@ -29,6 +28,7 @@ import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue
 import type { InteractionRecord, InteractionValue } from './types';
 import { detailRecordFields } from './details';
 import { isPercentLevel } from './comparison';
+import { mekkoStackingMode, poolMekkoCell } from '../charts/mekkoRest';
 
 const unavailable = (reason: string): InteractionValue => ({ kind: 'number', raw: null, state: 'unavailable', reason });
 const field = (key: string, label: string, value: InteractionValue) => ({ key, label, value });

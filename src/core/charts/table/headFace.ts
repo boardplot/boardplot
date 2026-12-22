@@ -7,8 +7,9 @@
 import type { FontSpec } from '../../text';
 import type { Paint } from '../../types/scene';
 import type { Theme } from '../../types/theme';
-import { resolveSurface, semanticPalettePaint, strokeToken } from '../../theme';
+import { resolveSurface, strokeToken } from '../../theme';
 import { tableInk } from './statement';
+import { semanticPalettePaint } from '../../palettePaint';
 
 /** A head that holds a bracket or a word with a capital after a lowercase letter (mW, kWh, eBay) needs the careful path. */
 const HEAD_KEEPS = /[([]|\p{Ll}\p{Lu}/u;

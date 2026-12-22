@@ -41,7 +41,6 @@ import { bandScale, linearScale, niceDomain } from '../../scale';
 import { rowDrivenHeight } from '../../rowCanvas';
 import { rowSizing, sideKeyOff } from '../../sizing';
 import { unitConflict, unitConflictRefusal } from '../../schema/units';
-import { MARK_CONTRAST_FLOOR } from '../../themeRules';
 import { authoredFootnoteCount, authoredNotes, frameTextOptions, normalizeLegendOption, solveFrame, fixedPlotChrome, type LegendItemInput } from '../../frame';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
@@ -51,9 +50,9 @@ import {
   panelTypeClass,
   resolveSemanticPaletteTheme,
   resolveTheme,
-  semanticPalettePaint,
   themeForWidth,
-  emphasisLabelTheme, emphasisWeight,
+  emphasisLabelTheme,
+  emphasisWeight,
   strokeToken,
   seriesPaint as themeSeriesPaint,
   labelsOffKeepsNames,
@@ -80,6 +79,8 @@ import { annotationRef, defaultAnnotationId } from '../../types/annotations';
 import { disclosureNote } from '../../notes';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { semanticPalettePaint } from '../../palettePaint';
+import { MARK_CONTRAST_FLOOR } from '../../colorDistance';
 
 export interface ButterflyMarks {
   /** Series-a bars (left pane), keyed by categoryId, top-to-bottom order. */

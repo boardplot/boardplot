@@ -39,8 +39,6 @@ import { structureCount } from '../../structureCounts';
 import { BRACKET_CLEAR, likertAnnotationPass, type BracketHolder } from './annotations';
 import { normalizeLegendOption } from '../../frame';
 import { refreshPaintWarnings, resolvePaintWarnings } from '../../paintWarningRules';
-import { PALETTE_NORMAL_FLOOR } from '../../themeRules';
-import { ruleFormatter } from '../../numberSets';
 import { formatExampleText, formatWithSpec, parseFormatExample, roundedNumber, withChartMarks } from '../../formatSpec';
 import { shareDrift } from '../../dataGaps';
 import { NormalizeError, resolveSize } from '../../normalize/shared';
@@ -53,7 +51,6 @@ import {
   panelTypeClass,
   resolveSemanticPaletteTheme,
   resolveTheme,
-  semanticPalettePaint,
   signedFillPaint,
   themeForWidth,
 } from '../../theme';
@@ -85,6 +82,9 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 import { INSIDE_MIN_H } from '../band/labels';
 import { emptyIdRecord } from '../../idRecords';
 import { claimId, HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/ids';
+import { ruleFormatter } from '../../ruleFormatter';
+import { semanticPalettePaint } from '../../palettePaint';
+import { PALETTE_NORMAL_FLOOR } from '../../colorDistance';
 
 /** One rung of the response scale, ordered most-negative -> most-positive. */
 export interface LikertScaleOption {

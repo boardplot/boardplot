@@ -3,10 +3,10 @@ import '../src/core/charts';
 import { getFixtures } from '../src/fixtures';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { paintColor, resolveTheme } from '../src/core/theme';
-import { oklabLightness } from '../src/core/themeRules';
 import type { BulletData } from '../src/core/types/data';
 import type { BulletOptions } from '../src/core/types/options';
 import type { Geometry } from '../src/core/types/scene';
+import { oklabLightness } from '../src/core/colorDistance';
 
 const ladder = getFixtures('bullet').find((fixture) => fixture.id === 'four-band-neutral-ladder')!;
 const draw = (options: BulletOptions, data = ladder.data as BulletData): Geometry => {

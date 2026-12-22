@@ -3,7 +3,6 @@ import { chartString } from '../../strings/slope';
 import { breakUnsupported, chartTheme } from '../chartEnv';
 import { chartWording } from '../../strings';
 import { structureCount } from '../../structureCounts';
-import { MARK_CONTRAST_FLOOR } from '../../themeRules';
 import { distinguishSeries } from '../../seriesIdentity';
 /**
  * Slope chart — exactly two time points, many entities.
@@ -54,7 +53,6 @@ import {
   panelTypeClass,
   resolveSemanticPaletteTheme,
   mutedMarkPaint,
-  semanticPalettePaint,
   emphasisLabelTheme,
   emphasisWeight,
   dashToken,
@@ -88,6 +86,8 @@ import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { inLegendOrder } from '../../legendOrder';
 import { kindContent, labelOn } from '../labelOn';
+import { semanticPalettePaint } from '../../palettePaint';
+import { MARK_CONTRAST_FLOOR } from '../../colorDistance';
 
 export interface SlopeMarks {
   series: {

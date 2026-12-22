@@ -13,7 +13,6 @@ import {
   type SolveCtx,
 } from '../../label/solver';
 import { NormalizeError } from '../../normalize/shared';
-import { ruleFormatter } from '../../numberSets';
 import { strokeToken, markRoleToken } from '../../theme';
 import type { FontSpec, TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
@@ -27,6 +26,7 @@ import type {
   GeoOverlaySize,
   GeoOverlayTone,
 } from './overlayTypes';
+import { ruleFormatter } from '../../ruleFormatter';
 
 interface RenderGeoOverlaysInput {
   options?: Pick<import('../../types/options').BaseOptions, 'locale' | 'strings'>;

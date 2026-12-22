@@ -1,6 +1,5 @@
 import { chartString } from '../../strings/line';
 import { planLineStyle } from '../../planLineStyle';
-import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../../themeRules';
 import { forecastStroke } from './forecast';
 /**
  * Line phase 1, paints: the hero and context ladder, the bump
@@ -29,6 +28,7 @@ import type { FontSpec } from '../../text';
 import type { LineBandRule, LineDomain, LineEnv, LinePaints, LineText } from './model';
 import { pushAll } from '../../arrays';
 import { MARKER_MAX_CATS } from './shared';
+import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../../colorDistance';
 
 const BUMP_SHAPES: MarkerShape[] = ['circle', 'square', 'triangle', 'diamond'];
 const BUMP_DASH_ROLES = [undefined, 'reference', 'dotted'] as const;

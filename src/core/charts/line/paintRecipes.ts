@@ -2,10 +2,10 @@ import { contrastRatio, tint } from '../../color';
 import { NormalizeError } from '../../normalize/shared';
 import type { PaintRecipes } from '../../paintRecipes';
 import { mixedPaint, paintColor } from '../../theme';
-import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../../themeRules';
 import type { LintWarning, Paint } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import { storyPaints } from '../storyPaints';
+import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../../colorDistance';
 
 const BAND_STROKE_CONTRAST_FLOOR = 3.1;
 const CONTEXT_STROKE_SEPARATION_FLOOR = 1.3;

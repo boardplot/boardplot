@@ -13,17 +13,18 @@ import { structureCount } from '../structureCounts';
 
 import type { LegendItemInput } from '../frame';
 import { NAMED_COLUMN_STATES, NAMED_STATE_PATTERN, type NamedColumnState } from '../schema/namedColumns';
-import { colorblindPaint, semanticPalettePaint } from '../theme';
+import { colorblindPaint } from '../theme';
 import type { Direction } from '../types/cell';
 import type { LintWarning, Paint } from '../types/scene';
 import type { Theme } from '../types/theme';
-import { intervalText } from '../format';
 import { exampleSpec, formatWithSpec, MAGNITUDE_DIVISOR, parseFormatExample, roundedNumber } from '../formatSpec';
 import { autoDecimals, MAX_FORMAT_DECIMALS } from '../formatPrecision';
 import { NormalizeError } from '../normalize/shared';
 import { claimedRegionIds, resolveGeoRegionId, type GeoRegionIdIndex } from '../geo/resolveRegionId';
 import type { FontSpec } from '../text';
 import { maxOf, minOf } from '../arrays';
+import { intervalText } from '../intervalText';
+import { semanticPalettePaint } from '../palettePaint';
 
 /** The scale/classes/palette slice of the geo option types — structurally satisfied by both. */
 interface GeoScaleOptions extends Pick<import('../types/options').BaseOptions, 'locale' | 'strings'> {

@@ -9,12 +9,12 @@ import { listCharts } from '../src/core/registry';
 import { colorRolePaints, groundTextPaint, paintColor, paintTokenColor, resolveTheme, themes } from '../src/core/theme';
 import { compositeColor, contrastRatio } from '../src/core/color';
 import { markVisibilityFloor, marksOnBands } from '../src/core/markVisibility';
-import { MARK_CONTRAST_FLOOR, palettePerceptualDistance, swatchApart } from '../src/core/themeRules';
 import { refreshPaintWarnings } from '../src/core/paintWarningRules';
 import { markLostOnBandWarnings } from '../src/core/paintWarnings';
 import type { Paint, SceneNode } from '../src/core/types/scene';
 import { prepareChart, serializePreparedChart } from '../src/react/prepare';
 import { preparedResult, type PreparedChart } from '../src/react/prepared';
+import { MARK_CONTRAST_FLOOR, palettePerceptualDistance, swatchApart } from '../src/core/colorDistance';
 
 const dark = resolveTheme('standard-dark');
 

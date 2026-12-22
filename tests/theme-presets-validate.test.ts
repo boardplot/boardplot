@@ -4,7 +4,6 @@ import '../src/core/charts';
 import { contrastRatio, mixColors } from '../src/core/color';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { resolvePaint } from '../src/core/svg/paint';
-import { MARK_CONTRAST_FLOOR, PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../src/core/themeRules';
 import type { Paint } from '../src/core/types/scene';
 import { getFixtures } from '../src/fixtures';
 import { effectiveFill, paintColor, resolveTheme, seriesPaint, themes } from '../src/core/theme';
@@ -14,6 +13,7 @@ import boardroomJson from '../src/core/themeFamilies/boardroom.json';
 import capitalJson from '../src/core/themeFamilies/capital.json';
 import studioJson from '../src/core/themeFamilies/studio.json';
 import glassJson from '../src/core/themeFamilies/glass.json';
+import { MARK_CONTRAST_FLOOR, PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../src/core/colorDistance';
 
 /** Presets must have no validation errors. Warning counts and reasons must match exactly. */
 

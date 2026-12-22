@@ -10,7 +10,6 @@ import { HOST_CLAIMS } from '../../claims/ids';
 import { requestMemo, withPlanInputs } from '../../layoutPlan';
 import { defaultSetSpec, formatterFromExample } from '../../formatSpec';
 import { tickFormatter } from '../../axis';
-import { ruleFormatter } from '../../numberSets';
 import { boxGap, rectContains, rectHitsConvexPolygon, rectsOverlap, round2, type Rect, type Size } from '../../geometry';
 // The geo modules by name, not the '../../geo' barrel: the barrel re-exports
 // './packs', whose import registers every pack, and a choropleth must not
@@ -64,6 +63,7 @@ import { geoOptionRefusals } from './geoRefusals';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
 import { outsideLabelGuard } from './outsideLabels';
 import { pushAll } from '../../arrays';
+import { ruleFormatter } from '../../ruleFormatter';
 
 interface HatchSegment {
   a: GeoPoint;

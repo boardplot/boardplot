@@ -24,8 +24,8 @@ import type {
 import type { StringsSpec } from './types/options';
 import type { Theme } from './types/theme';
 import { bandBoundText, finitePair, isCategoryAlongY, toleranceBounds, TOLERANCE_FILL, type CategoryBand } from './annotateFields';
-import { valuelessFix } from './stackAdds';
 import { minOf, pushAll } from './arrays';
+import { NO_KNOWN_VALUE, VALUELESS_ANCHOR_FIX } from './stackAdds';
 
 
 
@@ -1178,3 +1178,7 @@ export function buildExtendedEraBandCandidates(
   return out;
 }
 
+/** The fix a value-less anchor names for this reason. */
+export function valuelessFix(reason: string): string {
+  return reason === NO_KNOWN_VALUE ? 'give every part of the category its value (0 when it is known to be none), or anchor on a category that has them all' : VALUELESS_ANCHOR_FIX;
+}

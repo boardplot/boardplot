@@ -1,6 +1,6 @@
 import { contrastRatio, tint } from './color';
 import { DARK_PAGE_FLOOR, isDarkPage, PAGE_FLOOR } from './roleSteps';
-import { oklabLightness, swatchApart } from './themeRules';
+import { oklabLightness, swatchApart } from './colorDistance';
 
 /** On a dark page the ramp starts at least this far from the page, so its steps have room above the floor. */
 const DARK_PAGE_TOP = 7;

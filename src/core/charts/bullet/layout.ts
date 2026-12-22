@@ -54,13 +54,12 @@ import {
   paintColor,
   resolveSemanticPaletteTheme,
   resolveTheme,
-  semanticPalettePaint,
   emphasisWeight,
   panelTypeClass,
   secondaryType,
   strokeToken,
   themeForWidth,
-  } from '../../theme';
+} from '../../theme';
 import type { Theme, TypeRoleName } from '../../types/theme';
 import type { AnchorRef, Annotation } from '../../types/annotations';
 import { valueLineExtent } from '../../valueLineDomain';
@@ -103,6 +102,7 @@ import { composedTextRole } from '../../textRole';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { bulletColumnShows, type BulletColumn } from './shown';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface BulletMarks {
   rows: {

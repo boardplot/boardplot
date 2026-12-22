@@ -3,7 +3,7 @@ import { farGround, focusColor, hatchPaint, hatchStrokeWidthFor, paintColor, pai
 import { isHatchPattern } from './svgPath';
 import type { LintWarning, MarkOnBand, Paint, PaintWarningRule } from './types/scene';
 import type { Theme } from './types/theme';
-import { FILL_SEPARATION_FLOOR } from './themeRules';
+import { FILL_SEPARATION_FLOOR } from './colorDistance';
 
 export function highlightPaintWarnings(theme: Theme, chart: 'waterfall' | 'variance'): LintWarning[] {
   // A highlighted bridge step takes the focus colour. A variance

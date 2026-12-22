@@ -45,7 +45,7 @@ describe('regions the data never names', () => {
     await import('../src/core/geo/packs');
     const { layoutResolvedRequest, resolveChartRequest } = await import('../src/core/request');
     const { paintColor } = await import('../src/core/theme');
-    const { palettePerceptualDistance } = await import('../src/core/themeRules');
+    const { palettePerceptualDistance } = await import('../src/core/colorDistance');
     const regions = [['DE', 10], ['FR', 20], ['AT', 30], ['IT', 40], ['ES', 50]].map(([id, value]) => ({ id, value }));
     const layout = (theme: string) => layoutResolvedRequest(resolveChartRequest({
       type: 'choropleth', data: { pack: 'eu27', regions }, options: { title: 'Sales by market', classes: 5 }, theme,

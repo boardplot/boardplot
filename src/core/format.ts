@@ -6,7 +6,7 @@
 import { chartString } from './strings/format';
 import { fractionFormat, numberFormat } from './numberFormatCache';
 import { markedDecimal, numberMinus, wordLanguage } from './numberMarks';
-import type { BaseOptions, RenderTarget } from './types/options';
+import type { RenderTarget } from './types/options';
 import {
   AUTO_MAX_DECIMALS,
   checkedDecimals,
@@ -115,12 +115,6 @@ const MAGNITUDE_NEXT: Record<'k' | 'm' | 'bn', 'm' | 'bn' | null> = {
   m: 'bn',
   bn: null,
 };
-
-export function isPercentagePointUnit(unit?: string): boolean {
-  if (!unit) return false;
-  const text = unit.trim().toLowerCase();
-  return text === 'pp' || text === 'p.p.' || text === 'percentage points' || text === 'percentage point';
-}
 
 // Currency units repeat across cells. Cache missing signs too, and bound authored units.
 const currencyCodes = new Set(Intl.supportedValuesOf('currency'));
@@ -276,15 +270,6 @@ export function seriesValueDecimals(values: Iterable<number | null | undefined>)
   return valueSetDecimals([...values].filter((value): value is number => typeof value === 'number' && Number.isFinite(value)));
 }
 
-/**
- * A relative change in percent, signed: the one change face. A change that prints at 1000 % or more reads ">999%" (below −1000 %,
- * "<−999%"); "+181,874.2%" is a ratio no reader compares.
- */
-export function changePercentText(percent: number, decimals: number, locale?: string): string {
-  if (Number.isFinite(percent) && Number(roundHalfUp(Math.abs(percent), decimals)) >= 1000) return percent > 0 ? '>999%' : `<${numberMinus(locale)}999%`;
-  return formatPercent(percent, decimals, true, locale);
-}
-
 /** An authored percent value ({ pct } cell): whole points, one decimal below 1 %. */
 export function formatAuthoredPercent(percent: number, locale?: string): string {
   return formatAutomaticPercent(percent, Math.abs(percent) < 1 && percent !== 0 ? 1 : 0, false, locale);
@@ -357,10 +342,6 @@ export function cagr(first: number, last: number, periods: number): number | nul
 /** Joins two number texts as a range. An end with a sign gets a spaced en dash, so '−3.1 – −0.9' does not read as '−3.1––0.9'. */
 export function numberRange(low: string, high: string): string {
   return /^[−+-]/.test(low) || /^[−+-]/.test(high) ? `${low} – ${high}` : `${low}–${high}`;
-}
-
-export function intervalText(low: string, high: string, closed = false, options?: Pick<BaseOptions, 'locale' | 'strings'>): string {
-  return chartString(options, closed ? 'intervalClosed' : 'intervalOpen', { v1: low, v2: high });
 }
 
 /** Default precision for rates in percentage units. Authored formats override it. */

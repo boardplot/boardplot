@@ -1,4 +1,3 @@
-import { GRAMMAR_STROKE } from './theme';
 /**
  * SVG path generation for chart primitives that renderers share:
  * leader lines, connectors, difference-arrow shapes. Pure string math so
@@ -74,32 +73,6 @@ export function ribbonPath(
   return `${top}L${fmt(x2)} ${fmt(bottom2)}${to(bottom2, x1, bottom1)}Z`;
 }
 
-/**
- * How far BEHIND the tip an `arrowHeadPath` of this size reaches —
- * the depth of the filled triangle measured along the shaft.
- *
- * A shaft that stops at `tip - size` leaves a white slit, because the head is
- * only `size · |cos 0.85π|` ≈ 0.891 · size deep, not `size`. Callers must derive
- * the shaft's end from THIS number instead of guessing an inset (an inset of
- * 6 against a 4.455-deep head leaves a 1.5px slit).
- */
-function arrowHeadDepth(size = 6): number {
-  return size * Math.abs(Math.cos(Math.PI * 0.85));
-}
-
-/**
- * Where a shaft of `strokeWidth` should stop so it dies INSIDE the head with no
- * seam and no ink outside the head's silhouette. The head narrows toward the
- * tip, so the shaft has to stop where the head is still wider than the shaft.
- */
-export function arrowShaftEnd(size = 6, strokeWidth = GRAMMAR_STROKE.rule): number {
-  const depth = arrowHeadDepth(size);
-  const halfBase = size * Math.abs(Math.sin(Math.PI * 0.85));
-  // Depth at which the head's half-width equals the shaft's, plus a margin.
-  const flush = (strokeWidth / 2) * (depth / halfBase);
-  return Math.min(depth, flush + 0.5);
-}
-
 /** Same arrowhead as a closed SVG path (M/L/Z). Angle points along the shaft. */
 export function arrowHeadPath(tip: Point, angleRad: number, size = 6): string {
   const a1 = angleRad + Math.PI * 0.85;
@@ -121,12 +94,6 @@ export function caretPath(left: number, cy: number, dir: 'up' | 'down', fontSize
   const { w, h } = caretBox(fontSize);
   const x = left + w / 2, side = dir === 'up' ? w / 2 : -w / 2, half = dir === 'up' ? h / 2 : -h / 2;
   return `M${fmt(x)} ${fmt(cy - half)}L${fmt(x + side)} ${fmt(cy + half)}L${fmt(x - side)} ${fmt(cy + half)}Z`;
-}
-
-/** An ellipse as a closed path; the scene has no ellipse node. */
-export function ovalPath(centre: Point, rx: number, ry: number): string {
-  const arc = (x: number) => `A${fmt(rx)} ${fmt(ry)} 0 1 0 ${fmt(x)} ${fmt(centre.y)}`;
-  return `M${fmt(centre.x - rx)} ${fmt(centre.y)}${arc(centre.x + rx)}${arc(centre.x - rx)}Z`;
 }
 
 /**

@@ -9,7 +9,6 @@ import { chartTheme } from '../chartEnv';
 import { authoredNotes, frameRendersUnit, frameTextOptions, keyRowStarts, legendOff, solveFrame, subtitleUnitClause, textCarriesCohortUnit, UNIT_LINE, withAuthoredFootnotes } from '../../frame';
 import { formatAutomaticNumber, numberRange } from '../../format';
 import { defaultSetSpec, formatterFromExample, formatWithSpec } from '../../formatSpec';
-import { ruleFormatter } from '../../numberSets';
 import type { Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
@@ -19,7 +18,6 @@ import {
   paintColor,
   resolveSemanticPaletteTheme,
   resolveTheme,
-  semanticPalettePaint,
   emphasisWeight,
   tableEmphasis,
   strokeToken,
@@ -57,6 +55,8 @@ import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { fitText, type FittedText } from '../../label/fitText';
 import { overrideIgnored, widthFloored } from '../heatmap/columnTracks';
 import { claimId as claimIdOf, withUnprintedClaims } from '../../claims/ids';
+import { ruleFormatter } from '../../ruleFormatter';
+import { semanticPalettePaint } from '../../palettePaint';
 
 const LABEL_TRACK = 118;
 const SIZE_TRACK = 96;

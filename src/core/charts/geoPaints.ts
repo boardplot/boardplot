@@ -1,8 +1,8 @@
 import { mixColors } from '../color';
 import type { PaintRecipes } from '../paintRecipes';
 import { paintColor, paintTokenColor } from '../theme';
-import { palettePerceptualDistance } from '../themeRules';
 import type { Theme } from '../types/theme';
+import { palettePerceptualDistance } from '../colorDistance';
 
 /** How far, in OKLab x100, the land of a map region without data sits from the page. */
 const QUIET_LAND_STEP = 6;

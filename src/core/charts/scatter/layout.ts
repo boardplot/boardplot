@@ -31,7 +31,6 @@ import { emptyAnnotatePass, runAnnotatePass } from '../../annotatePass';
 import { spliceAnnotationNodes } from '../../annotateFields';
 import { type FrameResult, type LegendItemInput } from '../../frame';
 import { staticFrame, storyFrameFit } from '../../footer';
-import { ruleFormatter } from '../../numberSets';
 import { currentSmallValues, formatScopeKey, withSmallValues } from '../../formatPrecision';
 import { requestMemo } from '../../layoutPlan';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -60,6 +59,7 @@ import { caveatsShown, disclosureNote, disclosuresShown, withEngineNotes } from 
 import { withUnprintedClaims } from '../../claims/ids';
 import { omittedKey } from '../../seriesIdentity';
 import { maxOf, pushAll } from '../../arrays';
+import { ruleFormatter } from '../../ruleFormatter';
 
 export { type ScatterDerived, type ScatterMarks } from './model';
 
