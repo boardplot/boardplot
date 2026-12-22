@@ -203,7 +203,7 @@ export function layoutHeatmap(
   forceRows: readonly Id[] = [],
   compactKey = false,
   /** The solved frame and its claims, handed over by a pass that drew nothing in it. */
-  framed?: { frameResult: FrameResult; occupied: OccupiedIndex },
+  framed: { frameResult?: FrameResult; occupied?: OccupiedIndex } = {},
 ): Geometry<HeatmapMarks, HeatmapDerived> {
   const warnings: LintWarning[] = [];
   const theme = resolveSemanticPaletteTheme(
@@ -556,7 +556,7 @@ export function layoutHeatmap(
   const keyBottom = normalizeLegendOption(options.legend)?.position === 'bottom';
 
   // ---- frame (title/subtitle/source measured FIRST; plot shrinks) ----
-  const occupied = framed?.occupied ?? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+  const occupied = framed.occupied ?? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   if (harveyWide && options.margin?.bottom === undefined) margin.bottom += HARVEY_BOTTOM_GAP;
   // Harvey quarters are a convention the reader brings and the subtitle names
@@ -607,7 +607,7 @@ export function layoutHeatmap(
       items: scaleKey,
     };
   }
-  const frameResult = framed?.frameResult ?? solveFrame(
+  const frameResult = framed.frameResult ?? solveFrame(
     {
       size,
       margin,
@@ -719,8 +719,8 @@ export function layoutHeatmap(
   // Where a set height has no room for the names, the leader runs to the cell and the row's name stands left of the note.
   const noteForm = options[SHORT_NOTES] ?? 0, shortNotes = noteForm > 0;
   const glyphRoomOf = (a: Annotation) => ('icon' in a && a.icon) || ('status' in a && a.status) ? 29 : 0;
-  const shorterNotes = () => valueStyle && noteForm < (notes.some(glyphRoomOf) ? 2 : 1)
-    ? layoutHeatmap(data, { ...options, [SHORT_NOTES]: noteForm === 0 ? 1 : 2 }, undefined, triedLeadCallout, [], compactKey) : undefined;
+  const shorterNotes = (frame: typeof framed) => valueStyle && noteForm < (notes.some(glyphRoomOf) ? 2 : 1)
+    ? layoutHeatmap(data, { ...options, [SHORT_NOTES]: noteForm === 0 ? 1 : 2 }, undefined, triedLeadCallout, [], compactKey, frame) : undefined;
   const noteSize = (a: Annotation, width = plot0.w, maxLines?: number) => {
     const ref = 'at' in a ? a.at : undefined;
     const ci = cols.findIndex(c => c.id === (typeof ref === 'string' ? ref : ref && 'categoryId' in ref ? ref.categoryId : undefined));
@@ -908,7 +908,7 @@ export function layoutHeatmap(
     const whole = (plan: typeof headerPlan) => plan.infos.filter((info, ci) => plan.keep[ci] && info.title === undefined).length;
     // A month row takes its initials before it thins.
     if (monthColumns ? wide.step === 'fit' : whole(wide) > whole(headerPlan)) {
-      return layoutHeatmap(data, options, bracketGutter, triedLeadCallout, [...forceRows, ...sideNotes.map(a => a.id!)], compactKey);
+      return layoutHeatmap(data, options, bracketGutter, triedLeadCallout, [...forceRows, ...sideNotes.map(a => a.id!)], compactKey, { frameResult, occupied });
     }
   }
   // The value matrix names every month by its initial (J F M ...) before it
@@ -1087,7 +1087,7 @@ export function layoutHeatmap(
   // An open height grows to hold the notes instead.
   const pinned = fixedHeightCanvas(options);
   if (notes.length > 0 && pinned && (gridH < minimumRowsH || (!shortNotes && holdsValues && !printValues))) {
-    const shorter = shorterNotes();
+    const shorter = shorterNotes({ frameResult, occupied });
     if (shorter) return shorter;
   }
   // Where the cells have no room for their values, the value matrix prints the story value,
@@ -1559,7 +1559,7 @@ export function layoutHeatmap(
   const failedSideNotes = sideNotes.filter(a => annResult.labels.some(l => l.owner.annotationId === a.id && l.hidden !== undefined));
   if (failedSideNotes.length) return layoutHeatmap(data, options, bracketGutter, triedLeadCallout, [...forceRows, ...failedSideNotes.map(a => a.id!)], compactKey);
   if ((pinned || gridH >= minimumRowsH) && rowNotes.some(a => annResult.labels.some(l => l.owner.annotationId === a.id && l.hidden !== undefined))) {
-    const shorter = shorterNotes();
+    const shorter = shorterNotes({});
     if (shorter) return shorter;
   }
   pushAll(warnings, annResult.warnings);
