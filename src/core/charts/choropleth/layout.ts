@@ -1115,13 +1115,15 @@ function layoutMapPass(
     under,
   });
   const nearest = overlays.length ? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height }) : occupied;
-  if (overlays.length) for (const claim of occupied.snapshot()) nearest.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+  if (overlays.length) occupied.copyTo!(nearest);
   let overlayResult = drawOverlays(nearest);
+  const regionsById = new Map(overlays.length ? fitted.regions.map((region) => [region.id, region]) : []);
+  const filled = overlays.length ? marks.regions.filter((mark) => mark.state !== 'not-in-data')
+    .map((mark) => { const region = regionsById.get(mark.id)!; return { mark, region, bounds: boundsOfPolygons(region.polygons) }; }) : [];
   const onOneFill = overlays.length ? drawOverlays(occupied, (rect) => {
     const box = { x: rect.x - 1, y: rect.y, w: rect.w + 2, h: rect.h };
-    for (const mark of marks.regions) {
-      const region = mark.state === 'not-in-data' ? undefined : fitted.regions.find(({ id }) => id === mark.id);
-      if (!region) continue;
+    for (const { mark, region, bounds: [minX, minY, maxX, maxY] } of filled) {
+      if (box.x > maxX || box.x + box.w < minX || box.y > maxY || box.y + box.h < minY) continue;
       if (candidatesMeetingOutline([{ slot: '', rect: box, penalty: 0 }], region)[0]) return 'edge';
       if (region.polygons.some((polygon) => inPolygon(rect, polygon))) return mark.state !== 'value' ? 'edge' : { insideFill: paintColor(theme, mark.fill), insidePaint: mark.fill };
     }

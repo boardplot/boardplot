@@ -257,12 +257,13 @@ export function renderGeoOverlays(input: RenderGeoOverlaysInput): GeoOverlayRend
   };
   // Every glyph sits on its anchor; only its text moves. The glyphs
   // are claimed first, so no text and no leader lands on another overlay.
+  const claimed = new Set(input.occupied.snapshot((claim) => claim.part === 'overlayGlyph').map((claim) => claim.owner.categoryId));
   const glyphs = input.overlays.map((overlay, index) => {
     const anchor = input.resolveAnchor(overlay, index);
     const diameter = geoOverlayDiameter(overlay);
     const rect: Rect = { x: anchor.x - diameter / 2, y: anchor.y - diameter / 2, w: diameter, h: diameter };
     const owner = { categoryId: `overlay:${overlay.id}` };
-    if (!input.omitted?.has(overlay.id) && !input.occupied.snapshot().some((claim) => claim.part === 'overlayGlyph' && claim.owner.categoryId === owner.categoryId)) {
+    if (!input.omitted?.has(overlay.id) && !claimed.has(owner.categoryId)) {
       input.occupied.claim(rect, 'mark', owner, 'overlayGlyph');
     }
     return { overlay, anchor, rect, owner, description: overlay.a11y ?? describeOverlay(overlay, input.options) };
