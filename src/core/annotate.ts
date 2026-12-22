@@ -842,7 +842,7 @@ function partialAnchors(s: AnnotationScope, ...anchors: (AnchorResolution | null
   return partialAnchorsOf(s.input, ...anchors);
 }
 
-function partialAnchorsOf(input: AnnotatePassInput, ...anchors: (AnchorResolution | null)[]): string[] {
+function partialAnchorsOf(input: Pick<AnnotatePassInput, 'partialCategories'>, ...anchors: (AnchorResolution | null)[]): string[] {
   const partial = input.partialCategories;
   return anchors.flatMap((anchor) => {
     const categoryId = anchor?.owner.categoryId;
@@ -948,7 +948,7 @@ interface CagrMeasure {
  * finding goes to `report`: the placement records it, the pre-pass that
  * builds the chart's rate set (runAnnotatePass) drops it.
  */
-function measureCagr(input: AnnotatePassInput, ann: Extract<Annotation, { kind: 'cagr' }>, id: Id, report: (warning: LintWarning) => void): CagrMeasure | undefined {
+export function measureCagr(input: Pick<AnnotatePassInput, 'resolve' | 'defaultSpan' | 'locale' | 'strings' | 'elapsedYears' | 'partialCategories'>, ann: Extract<Annotation, { kind: 'cagr' }>, id: Id, report: (warning: LintWarning) => void): CagrMeasure | undefined {
   const warnOf = (code: string, message: string, suggest?: string): undefined => {
     report({ code, severity: 'warn', message, owner: { annotationId: id }, ...(suggest === undefined ? {} : { suggest }) });
     return undefined;

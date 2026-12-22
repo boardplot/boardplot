@@ -98,6 +98,12 @@ export function annotateEngine(): AnnotateEngine {
   return requireDeferred('annotate');
 }
 
+/** Whether a cagr annotation has a period and a rate to draw. Without the engine it counts as drawn: the pass then waits for the engine. */
+export function cagrDraws(input: Parameters<AnnotateEngine['measureCagr']>[0], ann: Parameters<AnnotateEngine['measureCagr']>[1]): boolean {
+  const engine = loadedDeferred('annotate');
+  return !engine || engine.measureCagr(input, ann, '', () => {}) !== undefined;
+}
+
 /**
  * The event lane (core/eventLane), which loads with the engine. A chart
  * without an event lays out here with no lane and no key: the chart's frame

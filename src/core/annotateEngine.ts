@@ -12,7 +12,7 @@
  * `core/themeShapeRules` gives. Importing the module still publishes.
  */
 
-import { runAnnotatePass } from './annotate';
+import { measureCagr, runAnnotatePass } from './annotate';
 import { drawCagrArm, drawHorizontalLevelDiff } from './annotateArms';
 import { corridorEdgeRects } from './annotateTargets';
 import { publishDeferred } from './deferred';
@@ -32,7 +32,7 @@ function valueAnnotationLabels(labels: readonly PlacedLabel[], annotations: unkn
 }
 
 export function linkAnnotateEngine(): void {
-  publishDeferred('annotate', { runAnnotatePass, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects });
+  publishDeferred('annotate', { runAnnotatePass, measureCagr, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects });
 }
 
 linkAnnotateEngine();

@@ -41,6 +41,7 @@ interface ThemeShapeRules {
 /** The annotation placement pass, the event lane, and the two arms the rows funnel draws itself. */
 export interface AnnotateEngine {
   runAnnotatePass: typeof import('./annotate').runAnnotatePass;
+  measureCagr: typeof import('./annotate').measureCagr;
   settleEventLane: typeof import('./eventLane').settleEventLane;
   emitEventLane: typeof import('./eventLane').emitEventLane;
   fullestLane: typeof import('./eventLane').fullestLane;
