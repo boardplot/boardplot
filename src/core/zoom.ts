@@ -185,8 +185,8 @@ export function zoomBy(axis: ZoomAxis, range: [number, number], factor: number, 
   return factor < 1 && out[1] - out[0] >= span ? range : out;
 }
 
-/** Pan by half the visible range, left (-1) or right (1). */
-export function panBy(axis: ZoomAxis, range: [number, number], direction: -1 | 1): [number, number] {
+/** Pan by half the visible range, left (-1) or right (1), or by a share of that step. */
+export function panBy(axis: ZoomAxis, range: [number, number], direction: number): [number, number] {
   const shift = ((range[1] - range[0]) / 2) * direction;
   return inExtent(axis, [range[0] + shift, range[1] + shift]);
 }

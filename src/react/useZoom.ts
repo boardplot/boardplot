@@ -8,9 +8,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Rect } from '../core/geometry';
+import type { Geometry } from '../core/types/scene';
 import {
   drawnGrain, panBy, readZoomRange, wantedGrain, zoomAxis, zoomBy, zoomChange, zoomSpec,
-  type ZoomChange, type ZoomSettings, type ZoomSpec,
+  type ZoomAxis, type ZoomChange, type ZoomSettings, type ZoomSpec,
 } from '../core/zoom';
 import { languageOf } from './zoomHook';
 
@@ -31,7 +32,22 @@ export type ZoomOption = boolean | ZoomProps;
 const WHEEL_RATE = 0.002;
 const LINE_PX = 16;
 
-interface Drawn { plot: Rect; width: number }
+/** The stretch of the drawing that holds the range, and the width of the drawing. */
+interface Drawn { plot: Pick<Rect, 'x' | 'w'>; width: number }
+/** A resting pointer that zooms with the wheel, the x value under it and the plot it points at. `due`: the last step is not drawn yet. */
+interface Held { clientX: number; value: number; plot: Drawn['plot']; due: boolean }
+
+/** The share of the plot left of a client x. */
+function shareAt(element: HTMLElement, { plot, width }: Drawn, clientX: number): number {
+  const box = element.querySelector('svg')?.getBoundingClientRect();
+  return box?.width ? (((clientX - box.left) / box.width) * width - plot.x) / plot.w : 0.5;
+}
+
+/** The range moved so that `value` sits at the share `at` of the plot, inside the data. */
+const pin = (axis: ZoomAxis, range: [number, number], at: number, value: number) => {
+  const span = range[1] - range[0];
+  return panBy(axis, range, (2 * (value - range[0] - Math.min(1, Math.max(0, at)) * span)) / span);
+};
 
 const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -69,10 +85,12 @@ export function useZoom(input: { type: string; data: unknown; annotations: unkno
   // The latest values for the listeners, which are added once per element.
   const latest = useRef({ axis, range, settings, view, plotWidth });
   latest.current = { axis, range, settings, view, plotWidth };
-  const frame = useRef<{ factor: number; at: number; reason: 'wheel' } | null>(null);
-  const apply = useCallback((next: [number, number], reason: ZoomChange['reason']) => {
+  const frame = useRef<{ factor: number; clientX: number } | null>(null);
+  const held = useRef<Held | undefined>(undefined);
+  const apply = useCallback((next: [number, number], reason: ZoomChange['reason'], pointer?: Held) => {
     const { axis: a, range: r, settings: s, plotWidth: w } = latest.current;
     if (!a || !r || !s || (next[0] === r[0] && next[1] === r[1])) return;
+    held.current = pointer;
     if (!s.range) setOwn(next[0] === a.start[0] && next[1] === a.start[1] ? null : next);
     const wanted = wantedGrain(a, next, w, s);
     s.onZoom?.(zoomChange(a, next, wanted, drawnGrain(a, wanted, s), reason));
@@ -82,28 +100,26 @@ export function useZoom(input: { type: string; data: unknown; annotations: unkno
   const active = axis !== undefined;
   useEffect(() => {
     if (!element || !active) return undefined;
-    /** The share of the plot left of a client x. */
-    const shareAt = (clientX: number) => {
-      const svg = element.querySelector('svg');
-      const drawn = drawnAt.current;
-      if (!svg || !drawn) return 0.5;
-      const box = svg.getBoundingClientRect();
-      const x = ((clientX - box.left) / box.width) * drawn.width;
-      return (x - drawn.plot.x) / drawn.plot.w;
-    };
     const onWheel = (event: WheelEvent) => {
       // The plain wheel scrolls the page; a pinch arrives as a wheel with ctrlKey.
       if (!(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       const delta = event.deltaY * (event.deltaMode === 1 ? LINE_PX : event.deltaMode === 2 ? 800 : 1);
       const pending = frame.current;
-      frame.current = { factor: (pending?.factor ?? 1) * Math.exp(delta * WHEEL_RATE), at: shareAt(event.clientX), reason: 'wheel' };
+      frame.current = { factor: (pending?.factor ?? 1) * Math.exp(delta * WHEEL_RATE), clientX: event.clientX };
       if (pending) return;
       requestAnimationFrame(() => {
         const step = frame.current;
         frame.current = null;
         const { axis: a, range: r, settings: s } = latest.current;
-        if (step && a && r) apply(zoomBy(a, r, step.factor, step.at, s?.onZoom !== undefined), step.reason);
+        if (!step || !a || !r) return;
+        const drawn = drawnAt.current;
+        const at = drawn ? shareAt(element, drawn, step.clientX) : 0.5;
+        let next = zoomBy(a, r, step.factor, at, s?.onZoom !== undefined);
+        // A pointer that rests zooms in on the value it started at, so the steps add up to no drift.
+        const start = step.factor < 1 && held.current?.clientX === step.clientX ? held.current.value : undefined;
+        if (start !== undefined) next = pin(a, next, at, start);
+        apply(next, 'wheel', drawn && at >= 0 && at <= 1 ? { clientX: step.clientX, value: start ?? next[0] + at * (next[1] - next[0]), plot: drawn.plot, due: true } : undefined);
       });
     };
     const onKey = (event: KeyboardEvent) => {
@@ -130,6 +146,20 @@ export function useZoom(input: { type: string; data: unknown; annotations: unkno
     };
   }, [element, active, apply]);
 
+  // The chart calls seen during this render, before its effect runs.
+  let drawing: Drawn | undefined, landed = false;
+  useEffect(() => {
+    if (drawing) drawnAt.current = drawing;
+    const pointer = held.current;
+    if (!drawing || !landed || !pointer?.due || !element) return;
+    pointer.due = false;
+    const { plot } = drawing;
+    // A few px come from the width of a tick label: the next step takes them up.
+    if (!axis || !range || Math.abs(plot.x - pointer.plot.x) + Math.abs(plot.w - pointer.plot.w) < 4) return;
+    // The new range moved the plot (series labels moved beside it): one pan puts the value back under the pointer.
+    apply(pin(axis, range, shareAt(element, drawing, pointer.clientX), pointer.value), 'wheel', pointer);
+  });
+
   return {
     /** Whether the chart zooms: the prop is set and the x is a time, date or number axis. */
     active,
@@ -140,9 +170,15 @@ export function useZoom(input: { type: string; data: unknown; annotations: unkno
     annotations: view ? view.spec.options?.annotations as unknown[] | undefined : input.annotations,
     /** The element that takes the wheel and the keys. */
     attach: setElement,
-    /** The drawn plot, for the pointer's place on the axis. */
-    seen: (geometry: { plot: Rect; size: { width: number } } | undefined) => {
-      if (geometry?.plot) drawnAt.current = { plot: geometry.plot, width: geometry.size.width };
+    /** The drawn plot, for the pointer's place on the axis; `pending` while a newer range still lays out. */
+    seen: (geometry: Pick<Geometry, 'plot' | 'size' | 'axes'> | undefined, pending?: boolean) => {
+      if (geometry?.plot) {
+        // Dates run from the first category to the last, which stand inside the plot.
+        const ticks = axis?.kind === 'date' ? geometry.axes.find((a) => a.axis === 'x')?.ticks ?? [] : [];
+        const x = ticks[0]?.pos ?? 0, w = (ticks[ticks.length - 1]?.pos ?? 0) - x;
+        drawing = { plot: w > 0 ? { x, w } : geometry.plot, width: geometry.size.width };
+      }
+      landed = !pending;
     },
   };
 }

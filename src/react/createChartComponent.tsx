@@ -334,7 +334,7 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     // A container chart is laid out again at each width it is shown at; print shows it in the printed box as drawn.
     const displayRef = useDisplayWarnings(settling ? undefined : geometry, onWarnings, undefined,
       container && !measured.printing && geometry ? geometry.size.width : undefined);
-    zoomed.seen(geometry && !geometry.refused && isFullGeometry(geometry) ? geometry : undefined);
+    zoomed.seen(geometry && !geometry.refused && isFullGeometry(geometry) ? geometry : undefined, resolved.pending);
     const attachZoom = zoomed.attach;
     const chartRef = useCallback((element: HTMLDivElement | null) => {
       displayRef(element);
