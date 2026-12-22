@@ -12,7 +12,7 @@ import { completeDiagnostic, type DocumentFinding } from '../core/doc/diagnostic
 import { patchApplies } from '../core/diagnostics/jsonPatch';
 import type { LintWarning } from '../core/types/scene';
 import type { RenderTarget } from '../core/types/options';
-import { addDocumentLints, asSent, drawsWithOptions, layoutChart, loadSpec, shareScaleGroups, type DrawnChart } from './spec';
+import { addDocumentLints, asSent, drawsWithOptions, layoutChart, loadSpec, shareScaleGroups, warnUnequalScaleGroups, type DrawnChart } from './spec';
 import { InputError, ok, rejected, type VerbResult } from './result';
 import { attributeSizeOverride, enumArgument, keepSizeUnit, length, pixels, targetArgument, withSize } from './size';
 import { rasterize } from './raster';
@@ -224,6 +224,7 @@ function renderWithTables(input: RenderInput): VerbResult {
     const drawnCodes = new Set(envelope.warnings.slice(before).map((warning) => warning.code));
     if (drawn) laid.push({ name: chart.name, chart: drawn, drawsWith: (changed, code) => input.adviceRead?.(code) !== false && drawsWithOptions(doc, sized, changed, drawnCodes, options.target) });
   }
+  if (!bare) warnUnequalScaleGroups(doc, envelope, laid);
   addDocumentLints(doc, envelope, laid);
   const sent = <T extends DocumentFinding>(findings: T[]) => keepSizeUnit(attributeSizeOverride(
     rewriteRowsDiagnostics(asSent(findings, bare), rows.pathMap), options.width, options.height, rows.spec, options.target), rows.spec);
