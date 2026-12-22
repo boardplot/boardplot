@@ -451,8 +451,10 @@ function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
   for (const s of domain.refs) domain.cats.forEach((c, ci) => {
     const val = s.vals[ci]!;
     if (val.v === null) return;
-    const composed = composeParts(domain, content, { abs: val.v, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
-    const text = valueShareLines(composed.parts).join(' ');
+    const composed = composeWithShows(val.labelOverride, domain, typeof val.labelOverride === 'string' ? ['absolute'] : content, { abs: val.v, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
+    // An authored text prints as written, its `${value}` as the plain value.
+    const text = typeof val.labelOverride === 'string' ? val.labelOverride.replace(/\$\{value\}/g, composed.text) : composed.text;
+    if (!text) return;
     const { width: w, height: h } = env.measure(text, tickFont);
     const ry = (s.axis === 'secondary' ? area.y2 : y)(val.v);
     const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
@@ -464,6 +466,7 @@ function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
       owner: { seriesId: s.id, categoryId: c.id },
       text, ...(composed.shows ? { shows: composed.shows } : {}), lines: [text], typeRole: 'label', font: tickFont,
       priority: PRIORITY.reference,
+      redundant: val.labelOverride === false,
       candidates: [
         ...(marker ? [seat('rightOfMarker', cx + REFERENCE_MARKER_R + 4, ry - h / 2, 0), seat('leftOfMarker', cx - REFERENCE_MARKER_R - 4 - w, ry - h / 2, 0.5)] : []),
         seat('rightOfTick', right, ry - h / 2, 1),

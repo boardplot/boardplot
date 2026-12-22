@@ -891,7 +891,7 @@ export function planColumnLabels(
     // beside its column, every value of the series drops the name ("400"). Authored tick content keeps it,
     // and so do two or more references, whose ticks look alike.
     const nameless = domain.refStyle !== 'marker' && domain.refSeries.length === 1 && tickContent!.includes('series') && tickKeyed(domain.options, area.frame.legend, s.id) &&
-      cats.some((_, ci) => ci < cats.length - 1 && domain.plottedOf(s, ci) !== null &&
+      cats.some((_, ci) => ci < cats.length - 1 && domain.plottedOf(s, ci) !== null && s.vals[ci]!.labelOverride === undefined &&
         leadOf(ci, integratedTick(domain, s, ci)) + measure(textOf(ci, tickContent!), tickFont).width > band.step - band.bandwidth);
     cats.forEach((c, ci) => {
       const v = domain.plottedOf(s, ci);
@@ -901,8 +901,12 @@ export function planColumnLabels(
       const bx = band.position(ci);
       // Where the key names the integrated PY tick, its label is the value alone ("82").
       const valueOnly = (integrated && pyKeyed) || nameless;
-      const parts = partsOf(ci, valueOnly ? tickContent!.filter((part) => part !== 'series') : tickContent!);
-      const text = valueShareLines(parts).join(' ');
+      // A cell's authored text prints as written, its `${value}` as the plain value; `label: false` prints none.
+      const override = s.vals[ci]!.labelOverride;
+      const parts = partsOf(ci, typeof override === 'string' ? ['absolute'] : valueOnly ? tickContent!.filter((part) => part !== 'series') : tickContent!);
+      const composed = valueShareLines(parts).join(' ');
+      const text = typeof override === 'string' ? override.replace(/\$\{value\}/g, composed) : composed;
+      if (!text) return;
       const size = measure(text, tickFont);
       const primaryX = bx + band.bandwidth + leadOf(ci, integrated);
       requests.push({
@@ -911,7 +915,8 @@ export function planColumnLabels(
         owner: { seriesId: s.id, categoryId: c.id },
         text,
         // The value part's text is the shown text: one formatter call.
-        ...(tickContent!.includes('absolute') ? { shows: { value: parts.find(([part]) => part === 'absolute')![1] } } : {}),
+        ...(tickContent!.includes('absolute') && (override === undefined || printsValue(override)) ? { shows: { value: parts.find(([part]) => part === 'absolute')![1] } } : {}),
+        redundant: override === false,
         lines: [text],
         typeRole: 'label', font: tickFont,
         // A plain reference value takes the seat the column values leave.
