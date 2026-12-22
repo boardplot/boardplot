@@ -704,3 +704,29 @@ it('records the printed share of a one-series 100% stack', () => {
   // A percent value axis makes a one-series column or line chart print 100% on each mark, but its records held no share.
   for (const type of ['column', 'line']) expect(shares(type, { valueAxis: { percent: true } }), type).toEqual([100, 100]);
 });
+
+// Long slice names took the width of a phone card and left a circle of 20 px beside cut names.
+it('keeps a readable circle beside long slice names on a phone card', () => {
+  const g = requireGeometry(getChart('pie')!.layout({
+    categories: ['Commercial excellence and pricing programme', 'Procurement savings across all direct categories', 'Footprint consolidation in Central Europe',
+      'Digital self-service for small accounts', 'Working capital release from slow movers', 'Shared services and back-office automation'].map((label, i) => ({ id: `c${i}`, label })),
+    series: [{ id: 's', values: [40, 22, 14, 10, 8, 6] }],
+  } as never, { size: { width: 360 } } as never));
+  const slice = g.scene.find((node) => node.id === 'mark:s:c0') as { d: string };
+  expect(Number(/A([\d.]+)/.exec(slice.d)![1])).toBeGreaterThanOrEqual(36);
+  expect(g.labels.filter((label) => label.title !== undefined || label.text.includes('…'))).toEqual([]);
+});
+
+// Names wrapped narrower on a phone card took the seat of a comparison that the wider columns left free, or grew the card beside a 20 px circle.
+it('keeps the comparison of a pie with long slice names on a phone card', () => {
+  const names = ['Commercial excellence and pricing programme', 'Procurement savings across all direct categories', 'Footprint consolidation in Central Europe', 'Digital self-service for small accounts',
+    'Working capital release from slow movers', 'Shared services and back-office automation', 'Warranty cost reduction', 'Energy efficiency measures'];
+  const pie = (values: number[], options: object) => requireGeometry(getChart('pie')!.layout({
+    categories: names.slice(0, values.length).map((label, i) => ({ id: `c${i}`, label })), series: [{ id: 's', values }],
+  } as never, { size: { width: 340 }, ...options } as never));
+  const texts = (g: Geometry) => g.labels.flatMap((label) => (label.kind === 'annotation' && !label.hidden ? [label.text] : []));
+  const four = pie([989, 535, 208, 100], { doughnut: 0.6, annotations: [{ kind: 'diff', id: 'd', from: { categoryId: 'c3' }, to: { categoryId: 'c1' } }] });
+  expect(texts(four)).toEqual(['+435%']);
+  expect(Number(/A([\d.]+)/.exec((four.scene.find((node) => node.id === 'mark:s:c0') as { d: string }).d)![1])).toBeGreaterThan(28);
+  expect(texts(pie([926, 540, 211, 97, 59, 41, 27, 21], { annotations: [{ kind: 'diff', id: 'd', from: { categoryId: 'c1' }, to: { categoryId: 'c0' }, mode: 'both' }] }))).toEqual(['+386 (+71%)']);
+});

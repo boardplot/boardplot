@@ -236,13 +236,25 @@ const FIXED_PASS = Symbol('pieFixedPass');
 const BAD_FIRST = Symbol('pieBadFirst');
 /** The pass gives a doughnut's centre total priority over the outside-label reserve. */
 const CENTRE_FIRST = Symbol('pieCentreFirst');
-type PiePassOptions = PieOptions & { [FIXED_PASS]?: true; [BAD_FIRST]?: true; [CENTRE_FIRST]?: true };
+/** The pass keeps the wide label columns where narrower ones cost a label or cut more names. */
+const WIDE_NAMES = Symbol('pieWideNames');
+type PiePassOptions = PieOptions & { [FIXED_PASS]?: true; [BAD_FIRST]?: true; [CENTRE_FIRST]?: true; [WIDE_NAMES]?: true };
+interface PieLayout { geometry: Geometry<PieMarks, PieDerived>; lost: number; swapped: boolean; centreLost: boolean; narrowed: boolean }
 
 export function layoutPie(
   data: ChartData,
   options: PieOptions = {},
 ): Geometry<PieMarks, PieDerived> {
-  const layout = layoutPieOrdered(data, options);
+  let layout = layoutPieOrdered(data, options);
+  if (layout.narrowed && (layout.lost > 0 || layout.geometry.labels.some((label) => label.hidden || label.title !== undefined))) {
+    const wide = { ...options, [WIDE_NAMES]: true } as PiePassOptions;
+    const kept = layoutPieOrdered(data, wide);
+    const labels = ({ geometry }: PieLayout) => geometry.labels.filter((label) => !label.hidden);
+    const cuts = (of: PieLayout) => labels(of).filter((label) => label.title !== undefined).length;
+    const drawn = (of: PieLayout) => labels(of).map((label) => label.owner.categoryId ?? label.id);
+    const now = drawn(layout);
+    if (cuts(kept) < cuts(layout) || drawn(kept).some((id) => !now.includes(id))) [layout, options] = [kept, wide];
+  }
   if (!layout.centreLost) return layout.geometry;
   // The settled layout drops the total that a larger ring could hold. The whole layout is set again with
   // the total first, and stands only when it draws the total; else the first layout stands unchanged.
@@ -253,7 +265,7 @@ export function layoutPie(
 function layoutPieOrdered(
   data: ChartData,
   options: PiePassOptions,
-): { geometry: Geometry<PieMarks, PieDerived>; centreLost: boolean } {
+): PieLayout {
   const priority = drivePie(data, options);
   if (!priority.swapped) return priority;
   // Freeing a seat for a higher label changes the note, and so the height the driver settles
@@ -265,7 +277,7 @@ function layoutPieOrdered(
 function drivePie(
   data: ChartData,
   options: PiePassOptions,
-): { geometry: Geometry<PieMarks, PieDerived>; lost: number; swapped: boolean; centreLost: boolean } {
+): PieLayout {
   let swapped = false;
   const run = (passOptions: PiePassOptions) => {
     const result = layoutPiePass(data, passOptions);
@@ -278,13 +290,13 @@ function drivePie(
     options = { ...options, [FIXED_PASS]: true } as PiePassOptions;
     pass = run(options);
   }
-  return { geometry: pass.geometry, lost: pass.unlabelled.size, swapped, centreLost: pass.centreLost };
+  return { geometry: pass.geometry, lost: pass.unlabelled.size, swapped, centreLost: pass.centreLost, narrowed: pass.narrowed };
 }
 
 function layoutPiePass(
   data: ChartData,
   options: PiePassOptions,
-): { geometry: Geometry<PieMarks, PieDerived>; unlabelled: Map<Id, string>; swapped: boolean; centreLost: boolean } {
+): { geometry: Geometry<PieMarks, PieDerived>; unlabelled: Map<Id, string>; swapped: boolean; centreLost: boolean; narrowed: boolean } {
   let swapped = false;
   const warnings: LintWarning[] = [];
   const theme = chartTheme(options);
@@ -542,12 +554,17 @@ function layoutPiePass(
   // the circle needs: up to two lines in the narrowest column that holds them, between COLUMN_NAME_SHARE
   // and COLUMN_NAME_WIDEST of the plot width. A name that still does not fit is cut.
   const plotEstimate = Math.max(0, size.width - margin.left - margin.right);
-  const columnName = (name: string) => fitText(name, labelFont, COLUMN_NAME_SHARE * plotEstimate, 2, measure, { wider: COLUMN_NAME_WIDEST * plotEstimate });
+  // Names wrapped to `narrowName` px on up to three lines, where the wide columns would leave no readable circle.
+  let narrowName: number | undefined;
+  const columnName = (name: string) => {
+    const fit = fitText(name, labelFont, COLUMN_NAME_SHARE * plotEstimate, 2, measure, { wider: COLUMN_NAME_WIDEST * plotEstimate });
+    return narrowName === undefined ? fit : fitText(name, labelFont, Math.min(narrowName, fit.w + 1), 3, measure);
+  };
   const wrappedName = (name: string): string => columns ? columnName(name).lines.join('\n') : name;
   const preLines = (slice: Slice): string[] => outsideLines(outsideContent ?? [], wrappedName(slice.cat.label ?? slice.cat.id), sliceText(slice), shareText(slice), ser.label ?? sid);
   // Each label column's height and widest line, from the slices' angles
   // (they do not depend on the radius); index 0 is the right side.
-  const column = (() => {
+  const measureColumns = () => {
     const heights = [0, 0];
     const counts = [0, 0];
     const widths = [0, 0];
@@ -563,7 +580,29 @@ function layoutPiePass(
       widths[side] = Math.max(widths[side]!, ...lines.map((line) => measure(line, labelFont).width));
     }
     return { heights, counts, widths };
-  })();
+  };
+  let column = measureColumns();
+  const columnGap = (width: number): number => Math.max(COLUMN_GAP_MIN, Math.min(COLUMN_GAP_MAX, width * COLUMN_GAP_RATIO));
+  const heightFixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === true;
+  const compared = (options.annotations ?? []).some((a) => a.kind === 'cagr' || a.kind === 'diff');
+  const arcRoom = compared ? pieComparisonRoom(measure('0', { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) }).height) : 0;
+  // The circle keeps PIE_MIN_RADIUS beside long names. A third name line makes the columns taller, so only an
+  // automatic height takes it, and only where it cuts no name that is whole today.
+  if (columns && !heightFixed && !options[WIDE_NAMES] && size.width >= CARD_MIN_WIDTH) {
+    const [right, left] = column.widths as [number, number];
+    const cuts = () => shownSlices.filter((slice) => columnName(slice.cat.label ?? slice.cat.id).title !== undefined).length;
+    const before = cuts();
+    for (let radius = PIE_MIN_RADIUS; radius > 20; radius -= 2) {
+      const room = plotEstimate - 2 * (radius + arcRoom) - column.counts.reduce((sum, n) => sum + (n > 0 ? columnGap(plotEstimate) + 2 : 0), 0);
+      if (right + left <= room) break;
+      narrowName = Math.max(room / 2, room - Math.min(right, left));
+      if (cuts() <= before) {
+        column = measureColumns();
+        break;
+      }
+      narrowName = undefined;
+    }
+  }
   const columnStack = maxOf(column.heights.map((h, i) => h + 3 * Math.max(0, column.counts[i]! - 1) + 4));
   /**
    * How far the labels, hung on the ring round a circle of this radius
@@ -594,7 +633,6 @@ function layoutPiePass(
     const over = columnOverhang(radius);
     return { top: Math.max(CIRCLE_PAD, over.top + OVERHANG_GAP + calloutRoom(true)), bottom: Math.max(CIRCLE_PAD, over.bottom + OVERHANG_GAP + calloutRoom(false)) };
   };
-  const columnGap = (width: number): number => Math.max(COLUMN_GAP_MIN, Math.min(COLUMN_GAP_MAX, width * COLUMN_GAP_RATIO));
   /** The room a label column takes beside the circle: its gap and its widest line. */
   const sideReserve = (side: 0 | 1, width: number): number => column.counts[side]! > 0 ? columnGap(width) + column.widths[side]! + 2 : 0;
   const outsideReserve = (width: number, canvasWidth = size.width): number => {
@@ -603,11 +641,8 @@ function layoutPiePass(
     const reserve = Math.min(width * 0.3, 4 * lineH + 10 + widestSliceWord);
     return canvasWidth < CARD_MIN_WIDTH ? reserve : Math.max(OUTSIDE_MARGIN, reserve);
   };
-  const heightFixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === true;
   const diameterCap = !heightFixed && panelTypeClass(options) === undefined ? diameterCapFor(size.width, (options.doughnut ?? 0) >= CENTER_TEXT_MIN) : Number.POSITIVE_INFINITY;
   const diameterFor = (plotW: number): number => Math.min(diameterCap, Math.max(40, plotW - 2 * outsideReserve(plotW)));
-  const compared = (options.annotations ?? []).some((a) => a.kind === 'cagr' || a.kind === 'diff');
-  const arcRoom = compared ? pieComparisonRoom(measure('0', { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) }).height) : 0;
   const automatic = !options[FIXED_PASS] && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false
     && panelTypeClass(options) === undefined;
   // labels: false frees the room the labels take. The pie keeps the height of the same pie with labels
@@ -814,7 +849,7 @@ function layoutPiePass(
         parts.push(both ? `(${p})` : p);
       } else if (c === 'category') {
         const name = g.cat.label ?? g.cat.id;
-        const wrapped = wrapW === undefined ? { lines: [name], truncated: false } : wrapText(name, labelFont, wrapW, 2, measure);
+        const wrapped = wrapW === undefined ? { lines: [name], truncated: false } : wrapText(name, labelFont, wrapW, narrowName === undefined ? 2 : 3, measure);
         parts.push(...wrapped.lines);
         full.push(name);
         cut ||= wrapped.truncated;
@@ -1313,7 +1348,7 @@ function layoutPiePass(
   // A canvas shorter than the content, or an open height not at its content height, is laid out again by
   // the sizing, which can bring the total back; only a canvas that holds the content has lost it.
   const settled = naturalHeight === undefined || (automatic ? naturalHeight === size.height : naturalHeight <= size.height);
-  return { geometry, unlabelled, swapped, centreLost: centreHidden && settled };
+  return { geometry, unlabelled, swapped, centreLost: centreHidden && settled, narrowed: narrowName !== undefined };
 }
 
 /**
