@@ -436,7 +436,7 @@ function layoutVerticalWaterfall(
   // The bars and their running levels do not depend on the annotation band.
   // A custom measurer can change its inputs between calls.
   const prepared = isCachedTextMeasurer(options.measure ?? defaultMeasurer) ? prepare() : undefined;
-  const lay = (band: number, enforceBreakOrder: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut);
+  const lay = (band: number, enforceBreakOrder: boolean, raiseSteps?: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut, raiseSteps);
   let pass = lay(pad, !options.annotations?.length);
   const hiddenCount = (geometry: Pick<BridgePass, 'labels'>) => geometry.labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length;
   // Two wide bracket labels can meet on the shared row, and the top row seats only one of them. Where
@@ -516,14 +516,16 @@ function layoutVerticalWaterfall(
     const arrow = layoutVerticalWaterfall(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) });
     if (hiddenCount(arrow) < hiddenCount(pass)) return arrow;
   }
-  // A broken axis keeps little headroom over the top bar, and one step value without a seat there takes the row of
-  // step values with it. The bars then stand lower by the few pixels that value lacks, where no printed label is lost.
-  if (options.valueAxis?.break && pass.labels.some((label) => label.id.startsWith('sum:') && (label.hidden === 'collision' || label.hidden === 'density'))) {
+  // One step value without a seat takes the row of step values with it. Two things give it one, and each is kept only
+  // where it prints more labels and loses none:
+  // - A broken axis keeps little headroom over the top bar: the bars stand lower by the few pixels the value lacks.
+  // - A value too close to its neighbour's stands just clear of it, further out from its own bar (clearNeighbourValues).
+  if (pass.labels.some((label) => label.id.startsWith('sum:') && (label.hidden === 'collision' || label.hidden === 'density'))) {
     const printed = pass.labels.filter((label) => label.hidden === undefined);
-    for (let room = 2; room <= 16; room += 2) {
-      const next = lay(pad + room, true);
+    for (const room of [...(options.valueAxis?.break ? [2, 4, 6, 8, 10, 12, 14, 16] : []), 0]) {
+      const next = lay(pad + room, true, room === 0);
       const seated = new Set(next.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
-      if (seated.size <= printed.length || printed.some((label) => !seated.has(label.id))) continue;
+      if (seated.size <= printed.length || next.minPlotW > Math.max(next.plotW, pass.minPlotW) || printed.some((label) => !seated.has(label.id))) continue;
       const geometry = withBridgeGap(next.finish());
       // The size floor reads the plot without this room: it never makes the chart taller or refuses it.
       const { plot } = geometry;
@@ -994,6 +996,30 @@ function automaticBreak(
   return invalidLinearBreakReason([0, runHi], axisBreak, drawn) ? undefined : axisBreak;
 }
 
+/**
+ * Gives a step value that stands beside a neighbour's value on nearly the same height a first seat just clear of
+ * it, further out from its own bar. The value nearest its bars settles first, so a staircase of values keeps its order.
+ */
+function clearNeighbourValues(requests: LabelRequest[]): void {
+  for (const slot of ['outsideTop', 'outsideBottom']) {
+    const out = slot === 'outsideTop' ? -1 : 1;
+    const settled: Rect[] = [];
+    const values = requests.filter((request) => /^(sum|total):/.test(request.id) && request.candidates[0]?.slot === slot)
+      .sort((a, b) => out * (a.candidates[0]!.rect.y - b.candidates[0]!.rect.y));
+    for (const request of values) {
+      const natural = request.candidates[0]!;
+      let { rect } = natural;
+      for (const other of settled) {
+        if (rect.x < other.x + other.w + SERIES_VALUE_GAP && other.x < rect.x + rect.w + SERIES_VALUE_GAP && rect.y < other.y + other.h + 2 && other.y < rect.y + rect.h + 2) {
+          rect = { ...rect, y: out < 0 ? other.y - rect.h - 2 : other.y + other.h + 2 };
+        }
+      }
+      if (rect !== natural.rect && request.id.startsWith('sum:')) request.candidates = [{ ...natural, rect }, ...request.candidates];
+      settled.push(request.id.startsWith('sum:') ? rect : natural.rect);
+    }
+  }
+}
+
 type BracketSteps = { i: number; j: number; sum: number; steps: { id: Id; value: number }[] };
 type BracketSpan = BracketSteps | BracketSpanError;
 
@@ -1016,12 +1042,15 @@ interface BridgePass {
   warnings: LintWarning[];
   finish(): Geometry<WaterfallMarks, WaterfallDerived>;
   annotationLegDeficit: number;
+  /** The plot width, and the narrowest one in which the printed values still read. */
+  plotW: number;
+  minPlotW: number;
   unsafeBreak?: boolean;
   bracketSlack?: number;
   repairBreak?: () => BridgePass;
 }
 
-type WaterfallBandDraw = (extraAnnPad: number, enforceBreakOrder?: boolean, bracketCut?: number) => BridgePass;
+type WaterfallBandDraw = (extraAnnPad: number, enforceBreakOrder?: boolean, bracketCut?: number, raiseSteps?: boolean) => BridgePass;
 
 function prepareWaterfall(data: WaterfallData, options: WaterfallOptions, categoryRow = true): WaterfallBandDraw {
   const build = () => prepareWaterfallData(data, options, categoryRow);
@@ -1584,10 +1613,10 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   for (const note of checkValueNotes) disclosureNote(note);
   const frames = growthBand && isCachedTextMeasurer(measure)
     ? new Map<string | undefined, { result: FrameResult; claims: OccupiedClaim[] }>() : undefined;
-  return (pad, enforceBreakOrder = true, cut = 0) => drawBridge(options, pad, cut, undefined, enforceBreakOrder);
+  return (pad, enforceBreakOrder = true, cut = 0, raiseSteps = false) => drawBridge(options, pad, cut, undefined, enforceBreakOrder, raiseSteps);
 
   // Break repairs reuse the normalized items, running levels, segments and paints.
-  function drawBridge(options: WaterfallOptions, extraAnnPad: number, bracketCut: number, automaticOverride?: LinearBreak, enforceBreakOrder = true): BridgePass {
+  function drawBridge(options: WaterfallOptions, extraAnnPad: number, bracketCut: number, automaticOverride?: LinearBreak, enforceBreakOrder = true, raiseSteps = false): BridgePass {
   const warnings = preparedWarnings.slice();
   // ---- scales & frame ----
   let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
@@ -1857,11 +1886,11 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const drawn = [...allItems.flatMap(it => [traversalExtrema[it.id]!.min, traversalExtrema[it.id]!.max]),
           ...(() => { const line = valueLineExtent(options.annotations); return line ? [line.lo, line.hi] : []; })()];
         if (!automaticOverride && !invalidLinearBreakReason([dLo, dHi], moved, drawn)) {
-          return drawBridge(options, extraAnnPad, bracketCut, moved);
+          return drawBridge(options, extraAnnPad, bracketCut, moved, true, raiseSteps);
         }
       }
       // Rebuild the whole frame so the rejected break leaves no disclosure.
-      const result = drawBridge({ ...options, valueAxis: { ...options.valueAxis, break: false } }, extraAnnPad, bracketCut);
+      const result = drawBridge({ ...options, valueAxis: { ...options.valueAxis, break: false } }, extraAnnPad, bracketCut, undefined, true, raiseSteps);
       if (requestedBreak) result.warnings.push(axisBreakHeightOrderWarning());
       return result;
     }
@@ -2440,6 +2469,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     plot,
     labelPad: 2,
   });
+  if (raiseSteps) clearNeighbourValues(labelRequests);
   const rowValues = labelRequests.filter(request => /^(sum|total):/.test(request.id) && !authoredValueIds.has(request.id));
   const valueRows = [...new Set(rowValues.map(request => `${request.kind}:${request.owner.seriesId ?? ''}`))].map(role => ({
       ids: rowValues.filter(request => `${request.kind}:${request.owner.seriesId ?? ''}` === role).map(request => request.id),
@@ -2672,7 +2702,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const onRow = bracketRowFree !== undefined && options.bracketRow !== 'span' && annResult.labels
     .filter((label) => bracketLabels.has(label.id) && label.hidden === undefined)
     .every((label) => label.rect.y + label.rect.h + 3 >= bracketRow! - 0.5);
-  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
+  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, plotW: plot.w, minPlotW, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
     ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut) } : {}) };
   }
 

@@ -979,3 +979,13 @@ it('prints every step value over a broken axis on a short card', () => {
   ] }, options: { title: 'Run-rate bridge', valueAxis: { break: { from: 2000, to: 11000 } }, size: { width: 720, height: 240 } } } as never));
   expect(chart.refused ? [] : chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined)).toHaveLength(6);
 });
+
+// A narrow growth bridge printed every second step value, so its largest steps had no number.
+it('prints every step value of a narrow bridge, further out where neighbours meet', () => {
+  const steps = [150, 167, 87, 48, 38, 69, 116, 93];
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items: [
+    { id: 's', label: 'Opening', type: 'total', value: 1200 }, ...steps.map((value, i) => ({ id: `d${i}`, label: `Step ${i}`, value })), { id: 't', label: 'Closing', type: 'total' },
+  ] }, options: { title: 'Run-rate bridge', unit: '$k', size: { width: 375, height: 240 } } } as never));
+  const values = chart.refused ? [] : chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined);
+  expect(values.map((label) => label.text)).toEqual(steps.map((value) => `+${value}`));
+});
