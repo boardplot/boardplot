@@ -313,8 +313,8 @@ function gridAroundLabels(nodes: readonly SceneNode[], placed: SolveResult['plac
 // reference does not inherit compact spacing or minimal label density.
 const fullCardOptions = new WeakMap<GanttData, GanttOptions>();
 
-/** Rows that retry with stacked milestone flags; the lane height each needs, whether unused flag height is already trimmed, whether the rows keep their height, and whether the milestone lane stays or goes. */
-interface FlagPass { rows: ReadonlySet<string>; pitch?: ReadonlyMap<string, number>; trimmed?: boolean; flat?: boolean; lane?: boolean | 'off' }
+/** Rows that retry with stacked milestone flags; the lane height each needs, whether unused flag height is already trimmed, and whether the rows keep their height. */
+interface FlagPass { rows: ReadonlySet<string>; pitch?: ReadonlyMap<string, number>; trimmed?: boolean; flat?: boolean; comparison?: boolean }
 
 interface GanttPreparation {
   frameMeasurements?: GanttFrameMeasurements;
@@ -359,10 +359,10 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   const domain = prepared ? { ...pass.domain, milestones: { ...pass.domain.milestones, flagPitch: new Map<string, number>() } } : pass.domain;
   const warnings = prepared ? [...pass.warnings] : pass.warnings;
   const heightOpen = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
-  if (heightOpen && flags.pitch) for (const [id, pitch] of flags.pitch) domain.milestones.flagPitch.set(id, pitch);
+  if (flags.pitch) for (const [id, pitch] of flags.pitch) domain.milestones.flagPitch.set(id, pitch);
   const keyEntries = [...domain.milestones.byId.values()].filter(entry => keyed.has(entry.item.id));
   // Under footnotes: false there is no key: a milestone that needs it
-  // keeps its diamond, its label is left off, and the frame names its key
+  // keeps its diamond, its label is reported as hidden, and the frame names its key
   // entry in the footnotes-off lint with the other notes it left off.
   // The key is engine text: it prints only where `notes.show` lists
   // 'disclosure'. Else the milestones take the same path, and the key
@@ -405,7 +405,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     return layoutGanttPass(data, { ...options, [BADGE_LEVELS]: badgeLevelCount } as GanttOptions, prepared, keyed, autoHeight, flags);
   }
   // Plan the flag levels on the drawn timeline, then lay the chart out with those row heights.
-  if (planning) {
+  if (flags.rows.size && !flags.pitch) {
     // Preserve the drawing's callback order when the caller measures text.
     const rows = env.measure === defaultMeasurer
       ? domain.rows.filter(row => flags.rows.has(row.id)).map(row => ({ row, items: flagRowItems(env, band, body, row) }))
@@ -420,7 +420,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   const geometry = layoutGanttMarks(env, domain, band, body, paints, warnings);
   commitClaims(occupied, geometry.claims);
   const requests = planGanttLabels(env, domain, band, body, geometry, paints, keyNumbers, flags.rows)
-    .filter(request => !(notesOff && request.kind === 'item' && keyed.has(request.owner.segmentId ?? '')));
+    .map(request => (notesOff && request.kind === 'item' && keyed.has(request.owner.segmentId ?? '') ? { ...request, candidates: [] } : request));
   const annotated = layoutGanttAnnotations(env, domain, band, body, geometry.headNames);
   commitClaims(occupied, annotated.claims);
   const solved = solveLabels([...requests, ...annotated.requests], occupied, {
@@ -453,7 +453,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   if (nextKey.size > keyed.size) return layoutGanttPass(data, options, prepared, nextKey, autoHeight, flags);
   // A flag the solver could not seat gives its height back. A squeezed probe
   // canvas seats fewer flags than the natural height, so it trims nothing.
-  if (heightOpen && flags.pitch && !flags.trimmed && domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5)) {
+  if (flags.pitch && !flags.trimmed && (!heightOpen || domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5))) {
     const used = new Map<string, number>();
     for (const place of geometry.rows) {
       if (!flags.pitch.has(place.row.id)) continue;
@@ -481,8 +481,9 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     };
     if (flags.lane === 'off' || wideHidden < hidden || (wideHidden === hidden && (!laneUsed || flagsFit()))) return wide;
   }
-  // The chosen layout is drawn once more to list the milestone names without a clear seat with the key entries.
+  // A milestone name without a clear seat goes into the key as well.
   const unseated = !notesOff ? [] : solved.placed.flatMap(({ owner: { segmentId: id }, hidden }) => (hidden === 'collision' && id && !keyed.has(id) && domain.milestones.byId.has(id) ? [id] : []));
+  if (unseated.length) return layoutGanttPass(data, options, prepared, new Set([...keyed, ...unseated]), autoHeight, { ...flags, lane: true });
   pushAll(warnings, solved.warnings);
   pushAll(warnings, ganttColumnWarnings(env, domain.rows, band.stacked, body.authoredWidths));
   // Content sizing needs the same card-height rule as fill sizing. Compare
@@ -587,7 +588,7 @@ function unreadItems(geo: Pick<Geometry<GanttMarks, GanttDerived>, 'labels' | 'm
   const keyed = geo.warnings.some(warning => warning.code === 'milestone-numbered-key');
   return new Set(geo.marks.rows.flatMap(row => row.itemNodes.filter(mark => {
     const label = labels.get(mark.id);
-    if (!label) return mark.kind === 'milestone';
+    if (!label) return false;
     // labelDensity: 'minimal' drops a label on request; flags would only add empty height.
     if (label.hidden) return label.hidden !== 'density' || options.labelDensity !== 'minimal';
     if (mark.kind !== 'milestone') return false;
@@ -629,8 +630,7 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // A constrained canvas must not lose a bar name or another full label to make room for flags.
   const dropped = (before: Geometry<GanttMarks, GanttDerived>, after: Geometry<GanttMarks, GanttDerived>): PlacedLabel[] => {
     const kept = new Map(after.labels.filter(label => !label.hidden).map(label => [label.id, label.text]));
-    return before.labels.filter(label => !(label.hidden || kept.get(label.id) === label.text
-      || (domain.milestones.byId.has(label.owner.segmentId ?? '') && label.text !== domain.milestones.byId.get(label.owner.segmentId!)!.text)));
+    return before.labels.filter(label => !label.hidden && kept.get(label.id) !== label.text && !(isKeyNumber(label) && kept.has(label.id)));
   };
   // Open height: the sizing code lays a chart out at a first card height and
   // then at the natural height it reports. Judge both layouts at the height
