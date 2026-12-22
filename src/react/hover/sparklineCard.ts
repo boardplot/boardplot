@@ -11,7 +11,7 @@ import { linePath } from '../../core/svgPath';
 import { joinSentences } from '../../core/strings';
 import { boxGap, type Rect } from '../../core/geometry';
 import { parseFormatExample } from '../../core/formatSpec';
-import { unscaledUnit } from '../../core/a11y/valueText';
+import { BARE_NUMBER, unscaledUnit } from '../../core/a11y/valueText';
 import { cutWithTitle, fitText, lineBox } from '../../core/label/fitText';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../core/text';
 import { strokeToken } from '../../core/theme';
@@ -135,7 +135,12 @@ export function tableSparklineCard(input: TableSparklineCardInput): TableSparkli
   // wrote no label there is no noun to print and the span stays empty.
   const spanText = group?.label ? `${points.filter((value) => value !== null).length} ${group.label}` : '';
   const cell = row.cells[column.id]!;
-  const valueText = `${column.label} · ${cell.displayed}`;
+  // The figure's unit stands in the column's head or in the table's unit line, so the card names it with the column.
+  const headUnit = column.unitLabel ?? table.unit;
+  const unitText = headUnit && cell.format === undefined && BARE_NUMBER.test(cell.displayed) ? ` (${headUnit})` : '';
+  // The sub label says which part of its period the column covers.
+  const columnText = [`${column.label}${unitText}`, column.subLabel].filter(Boolean).join(' · ');
+  const valueText = `${columnText} · ${cell.displayed}`;
   // `visibleInlineRows` is the same one-line test, but it lives in
   // `core/charts/table/view`. The lazy hover engine serves every chart type;
   // importing it here would also load the table resolver for non-table cards.
@@ -159,7 +164,7 @@ export function tableSparklineCard(input: TableSparklineCardInput): TableSparkli
   const valueWidth = measure(cell.displayed, { ...valueFont, tabular: true }).width;
   const width = Math.min(input.canvas.w, CARD_MAX_WIDTH, Math.max(CARD_MIN_WIDTH,
     measure(row.label, titleFont).width + 2 * pad,
-    measure(column.label, lineFont).width + CARD_SPACE.column + valueWidth + 2 * pad,
+    measure(columnText, lineFont).width + CARD_SPACE.column + valueWidth + 2 * pad,
     maxOf(lines.map(line => measure(line.label, lineFont).width + CARD_SPACE.column
       + measure(line.value, { ...lineFont, tabular: true }).width + 2 * pad))));
   const inner = width - 2 * pad;
@@ -171,7 +176,7 @@ export function tableSparklineCard(input: TableSparklineCardInput): TableSparkli
     return [available - end, end] as const;
   };
   // Reserve label space before wrapping values and measuring row heights.
-  const [columnWidth, valueRoom] = pairWidths(measure(column.label, lineFont).width, valueWidth);
+  const [columnWidth, valueRoom] = pairWidths(measure(columnText, lineFont).width, valueWidth);
   const [changeLabelWidth, changesWidth] = pairWidths(
     Math.max(0, maxOf(lines.map(line => measure(line.label, lineFont).width))),
     Math.max(0, maxOf(lines.map(line => measure(line.value, lineFont).width))));
@@ -218,7 +223,7 @@ export function tableSparklineCard(input: TableSparklineCardInput): TableSparkli
     y += lineBox(spanFont);
   }
   y += gap;
-  const columnLabel = fit(column.label, lineFont, columnWidth);
+  const columnLabel = fit(columnText, lineFont, columnWidth);
   scene.push({
     t: 'text', id: id('column'), x: pad, y: y + (lineBox(valueFont) - lineBox(lineFont)) / 2,
     lines: [columnLabel.text], title: columnLabel.title, align: 'start', font: lineFont,

@@ -1134,6 +1134,25 @@ describe('TableChart presentation mode', () => {
     expect(card('change')).toBeUndefined();
   });
 
+  // The head reads "Sep ($M)" and "to 13 Sep", and the card of the cell read "Sep 4.9": no unit, and a running month read as a full one.
+  it('names the unit and the sub label of the column on the sparkline card', async () => {
+    const { tableSparklineCard } = await import('../src/react/hover/sparklineCard');
+    const desc = (options: object) => {
+      const { table } = resolveTable({
+        columns: [{ id: 'label', kind: 'rowLabel', label: 'KPI' }, ...['Jul', 'Aug', 'Sep'].map((label, index) => ({ id: `m${index}`, kind: 'value' as const, label, format: '$1.1m', ...(index === 2 ? { subLabel: 'to 13 Sep' } : {}) }))],
+        rows: [{ id: 'row', label: 'Revenue', cells: { m0: 10100000, m1: 10400000, m2: 4900000 } }],
+      }, options);
+      return tableSparklineCard({
+        record: { target: { owner: { rowId: 'row', colId: 'm2' } } } as Parameters<typeof tableSparklineCard>[0]['record'],
+        table, columns: table.columns, theme: themeForWidth(resolveTargetTheme(undefined, 'dashboard'), 960),
+        canvas: { x: 0, y: 0, w: 320, h: 200 }, measure: defaultMeasurer,
+      })!.geometry.a11y.desc;
+    };
+    expect(desc({})).toContain('Sep ($M) · to 13 Sep · 4.9');
+    // The unit moved from the heads to the table's unit line.
+    expect(desc({ subtitle: { measure: 'Net revenue' } })).toContain('Sep ($M) · to 13 Sep · 4.9');
+  });
+
   // On a nested row the React status square and its label shrank with the stepped row size while the SVG kept the body size.
   it('sizes the square status mark at the body size on every row level', () => {
     const css = tableStylesheet(resolveTargetTheme(undefined, 'report'), 'report');

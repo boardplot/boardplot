@@ -116,7 +116,7 @@ export function signedPercentText(percent: InteractionValue, locale?: string): s
 }
 
 /** Digits of any script, grouping and decimal marks, a sign or accounting parentheses, nothing else. */
-const BARE_NUMBER = /^[\s\u00a0\u202f\u2009()+\-\u2212\p{Nd}.,'\u066b\u066c]+$/u;
+export const BARE_NUMBER = /^[\s\u00a0\u202f\u2009()+\-\u2212\p{Nd}.,'\u066b\u066c]+$/u;
 
 /** One number with its affixes; the group is the number, in any script's digits and separators. */
 const ONE_NUMBER_LABEL = /^[^\p{Nd}]*(\p{Nd}[\p{Nd}.,'\s\u00a0\u202f\u066b\u066c]*)[^\p{Nd}]*$/u;
