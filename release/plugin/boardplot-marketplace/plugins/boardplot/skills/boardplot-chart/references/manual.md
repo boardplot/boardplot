@@ -1017,7 +1017,7 @@ Four annotation kinds draw on data positions, so a drawing stays on its data at 
 
 | Kind | Fields | Draws |
 |---|---|---|
-| `text` | `at`, `text`, `id`, `priority` | Text on the point, or above, below, right or left of it, 8 px away. Text inside a bar gets a halo, and text never straddles a bar's edge. Text that finds no seat, such as on a pie slice or a filled heatmap cell, goes to the note with a warning. `${value}` prints as written. |
+| `text` | `at`, `text`, `id`, `priority` | Text on the point, or above, below, right or left of it, 8 px away, or past the value printed at a mark: above it on a column or line, below it under a negative column, beside it on a row. Text inside a bar gets a halo, and text never straddles a bar's edge. Text that finds no seat, such as on a pie slice or a filled heatmap cell, goes to the note with a warning. `${value}` prints as written. |
 | `line` | `from`, `to`, `dashed`, `id` | A straight line. |
 | `arrow` | `from`, `to`, `dashed`, `id` | A straight arrow, with its head at `to`. |
 | `box` | `from`, `to`, `dashed`, `id` | An unfilled box, with `from` and `to` as opposite corners. A corner given by category takes the outer edge of that category's band, so the box wraps whole bars and their values. `from` and `to` may name one category. |
@@ -1049,7 +1049,7 @@ A `line` or `arrow` end may also be `{ "annotationId": "launch-note" }`, the `id
 - A `delta` prints the value difference by default. `mode: "relative"` prints the percent change from `vs` to `at`, for example `+36%`. `mode: "both"` prints the two together, `+149 (+36%)`. Both percent modes need a nonzero `vs`; a `vs` of 0 warns `ref-zero` and draws nothing.
 - A `diff` prints the percent change by default. `mode: "absolute"` prints the value difference, and `mode: "both"` the two together, `+149 (+36%)`.
 - A `diff` or `delta` between the totals of two columns that are not neighbours runs as the growth bracket over the columns, as a `cagr` does: a leg up from each column and an arm over the columns between, with the difference on the arm. The plot keeps its width, so the column values keep their row. A difference between segments of a stacked column, or between neighbours, keeps the arrow at the columns. `placement: "label"` keeps that arrow for any pair: a `diff` stands in a free gap between the columns with its number beside it, and a `delta` prints over its column.
-- No line crosses text. A stretch that would cross a label is cut around it with 2 px of air, and the warning `draw-crosses-text` names the annotation. The rest of the drawing stays. A value or a name that seats after a drawing keeps off its strokes.
+- No line crosses text. A stretch that would cross a label is cut around it with 2 px of air, and the warning `draw-crosses-text` names the annotation. The rest of the drawing stays. An arrow whose tip meets a label ends before it, with its head there. A value or a name that seats after a drawing keeps off its strokes.
 - These kinds take bar, box, bullet, butterfly, column, combo, dot, funnel, heatmap, line, Mekko, Pareto, pie, likert, pyramid, PVM, scatter, slope, variance and waterfall, and a grid panel of those types through its options. Other chart types drop them with the warning `unsupported-annotation`. A horizontal waterfall draws no annotations, and a warning says so.
 
 ## Log scales on a line

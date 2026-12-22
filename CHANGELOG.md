@@ -4,8 +4,17 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ## Unreleased
 
+### Column
+
+- Column: on a `stacked100` chart the `indicator100` mark draws on the side that `side` names. Before, a mark on the default left side was not drawn.
+
+### Bar
+
+- Bar: a callout on a negative bar stands past the zero line in its own row. Before, it was squeezed beside the bar or dropped.
+
 ### Line and area
 
+- Line: the arrows of a `band` with `style: "bracket"` stand above the plot at slide type sizes. Before, they could run through lines and points.
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
 
@@ -126,6 +135,22 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Sparkline, KPI card and table: a line or area trend leaves the periods before its first value and after its last value empty. Before, each of them had a hollow ring at the foot, level with the lowest value. A missing value between two values keeps its dotted bridge and ring. A column trend keeps its rings on the zero line.
 
+### Callouts and comments
+
+- Column and combo: an attainment fill is as wide as its column, and on a bar chart as thick as its bar. The part past the target is painted on the column or bar itself. A stacked chart keeps the wide fill behind its segments. There is no option to bring back the wide fill on other charts.
+- Column and combo: a target tolerance band that ends above the value axis is drawn whole. The plot gets lower where the space over it is too small. The band still ends at the top of the plot where it needs more than 40% of the plot height. It also ends there where the extra room would cost a label, and on a `stacked100` chart. An authored axis maximum also still ends the band.
+- Waterfall, pvm, variance, scatter, mekko and slope: a target tolerance band draws behind the marks. Before, it covered bars, points, lines and the target line. On a mekko chart the segments fill the plot, so only the target line shows.
+- Column, bar and dot: a target tolerance band shows on a highlighted category. Before, the highlight covered it.
+- Bar: the name and bounds of a corridor or tolerance band keep clear of the subtitle. On a narrow band the name moves to the foot of the band, so both bounds print.
+- Value line: the attainment percent prints next to the last category where it has room, also when the line has a `label`. It has its own record with the id `<line id>:attainment`. Before, the reading gave the `label` text as the computed attainment, and the hover card of the line read the ratio as its value.
+- Value line: the label of an average line stays off the edge of a phone card where the plot has a free place for it.
+- Column, line and combo: a `text` annotation on a category stands past the value printed there. It stands above the value, below it under a negative column, and beside it on a row. Before, the text went to the notes.
+- An `arrow` annotation that meets a printed value ends before the value and keeps its head.
+- The leader of a callout or note runs through no other label where a clear place is free.
+- The icon of a callout stands at the end of the text that faces its mark, so the leader does not run back behind the text.
+- A note beside its value draws no short dash between the two. Before, the dash could read as a minus sign.
+- Column and combo: both bounds of a low corridor stand beside its right end where the page has room. Before, one bound could print inside the plot and the other outside.
+
 ### Themes and colours
 
 - Theme `bridge-dark`: the fourth stack colour is `#4E64AE` and reads apart from the third. Before, it was `#4A6BD8`, a blue that looked almost the same. To bring back the old colour, set `theme: { preset: 'bridge-dark', overrides: { color: { stack: ['#DCE4FA', '#8FA8F0', '#5477F2', '#4A6BD8'] } } }`.
@@ -171,6 +196,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Warnings
 
+- A `valueLine` or `indicator100` with an unknown `axis` or `side` warns `annotation-value-unknown`, and the warning names the values that the field takes. The drawing is the same as before. On a scatter chart the warning points to `options.quadrants.x` for a vertical line.
+- Bullet, pvm, slope and waterfall compute no average for a value line. The warning `no-mean` and the reference now ask for a number in `value`.
 - Pie, scatter, combo and grid still refuse `options.variant`, and the advice now names the setting that draws the form, such as `options.doughnut` for a doughnut. Before, it only said to remove `variant`, or it pointed a grid to `stack`.
 - The advice for `options.height` says that `options.size` needs a width too.
 - The advice moves a key from `data` to `options` only when that option takes its value. A list in `data.comparisons` of a KPI now points to `data.compare`. Before, the advice named `options.comparisons`, which refused the list.
