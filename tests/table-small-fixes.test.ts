@@ -2117,3 +2117,12 @@ it('takes width from authored number columns before it cuts a row name', () => {
   const lines = layout('table', report.data, { ...report.options, size: { width: 700 } }).scene.flatMap((node) => (node.t === 'text' ? node.lines : []));
   expect(lines).toContain('On-premises');
 });
+
+// In a tight table the 3 px edge of a highlighted row touched the first letter of its name.
+it('keeps 4 px between the edge of a highlighted row and its name in a tight table', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'department-steering-mini')!;
+  const { scene } = layout('table', fixture.data, { ...fixture.options, size: { width: 460 } });
+  const edge = scene.find((node) => node.part === 'tableRowEdge') as Extract<SceneNode, { t: 'rect' }>;
+  const name = scene.find((node): node is TextNode => node.t === 'text' && node.lines[0] === 'Account management')!;
+  expect(name.x - edge.rect.x - edge.rect.w).toBeGreaterThanOrEqual(4);
+});

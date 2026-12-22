@@ -90,6 +90,9 @@ export interface TableMarks {
 const CRISP = 0.5;
 /** Constant gap between the column headers and the rule under them. */
 const HEADER_RULE_GAP = 7;
+/** The focus edge of a highlighted row, and its least distance to the row name. */
+const ROW_EDGE_W = 3;
+const ROW_EDGE_GAP = 4;
 /**
  * The default group row in the terms of `theme.table.groupPad`: its
  * line box plus 9 px is 6 px of air, the line box, the 1 px hairline and
@@ -1683,6 +1686,8 @@ function prepareTableCandidate(
     }
 
     if (row.highlightTone) {
+      // The edge keeps ROW_EDGE_GAP to the row name. Tight cell air has no room for it, so the edge hangs into the side margin.
+      const edgeX = Math.max(0, Math.min(rowX, gridX + cellPadX - ROW_EDGE_GAP - ROW_EDGE_W));
       const tone = row.highlightTone;
       // A highlighted row with no judgment takes the focus colour, which
       // resolves to the highlight on a theme without the role.
@@ -1695,7 +1700,7 @@ function prepareTableCandidate(
       nodes.push({
         t: 'rect',
         id: `rowtint:${row.id}`,
-        rect: { x: rowX, y: ry, w: rowW, h: rh },
+        rect: { x: edgeX, y: ry, w: rowX + rowW - edgeX, h: rh },
         fill: rowWash,
         owner: { rowId: row.id },
         part: 'tableRowTint',
@@ -1703,7 +1708,7 @@ function prepareTableCandidate(
       nodes.push({
         t: 'rect',
         id: `rowedge:${row.id}`,
-        rect: { x: rowX, y: ry, w: 3, h: rh },
+        rect: { x: edgeX, y: ry, w: ROW_EDGE_W, h: rh },
         fill: edgePaint,
         owner: { rowId: row.id },
         part: 'tableRowEdge',
