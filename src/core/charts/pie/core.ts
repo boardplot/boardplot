@@ -10,7 +10,7 @@ import type { LintWarning } from '../../types/scene';
 import { DEFAULT_REST_MIN, DEFAULT_TOP_N } from '../topN';
 import { PIE_SLICE_LIMIT, layoutPie, type PieDerived, type PieMarks } from './layout';
 import { withPaints } from '../../paintRecipes';
-import { piePaints } from './paintRecipes';
+import { piePaints } from '../../paints/pie';
 
 export const pieCore: ChartCore<ChartData, PieOptions, PieMarks, PieDerived> = {
   type: 'pie',

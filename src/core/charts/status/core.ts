@@ -12,8 +12,8 @@ import {
   type StatusOptions,
 } from './layout';
 import { withPaints } from '../../paintRecipes';
-import { statusPaints } from './paintRecipes';
-import { tablePaints } from '../table/paintRecipes';
+import { statusPaints } from '../../paints/status';
+import { tablePaints } from '../../paints/table';
 
 export const statusCore: ChartCore<
   StatusData,

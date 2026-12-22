@@ -2,7 +2,7 @@
  * The colours and paint warnings only some chart types make. Each type hands
  * its own over where its core names its layout (`withPaints`), so a page carries
  * the recipes of the types it draws. A page that draws a prepared picture before
- * the chart of its type has loaded links them all (charts/paintRecipes.ts).
+ * the chart of its type has loaded links them all (paints/all.ts).
  */
 import type { LintWarning, PaintWarningRule, ThemePaintSource } from './types/scene';
 import type { Theme } from './types/theme';

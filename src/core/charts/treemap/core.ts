@@ -6,7 +6,7 @@ import { layoutTreemap } from './layout';
 import type { TreemapData, TreemapDerived, TreemapMarks, TreemapOptions } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { treemapPaints } from './paintRecipes';
+import { treemapPaints } from '../../paints/treemap';
 
 export const treemapCore: ChartCore<TreemapData, TreemapOptions, TreemapMarks, TreemapDerived> = {
   type: 'treemap',

@@ -10,7 +10,7 @@ import type {
   TilemapOptions,
 } from './types';
 import { withPaints } from '../../paintRecipes';
-import { geoPaints } from '../geoPaints';
+import { geoPaints } from '../../paints/geo';
 
 export const tilemapCore: ChartCore<
   TilemapData,

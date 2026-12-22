@@ -9,7 +9,7 @@ import type { FunnelOptions } from '../../types/options';
 import { layoutFunnel, type FunnelDerived, type FunnelMarks } from './layout';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { funnelPaints } from './paintRecipes';
+import { funnelPaints } from '../../paints/funnel';
 
 export const funnelCore: ChartCore<
   ChartData,

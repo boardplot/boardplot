@@ -47,7 +47,7 @@ import { disclosureNote, engineNote } from '../../notes';
 import { localeStrings } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { arrowShaftEnd } from '../../annotationArrow';
-import { surfaceFloorPaint } from '../surfacePaints';
+import { surfaceFloorPaint } from '../../paints/surface';
 
 /** The smallest cell side a panel still reads at, in px, and the largest one an unpinned chart draws. */
 const MIN_PITCH = 8;

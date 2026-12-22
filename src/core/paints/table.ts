@@ -1,7 +1,7 @@
-import { compositeColor, mixColors, parseColor } from '../../color';
-import type { PaintRecipes } from '../../paintRecipes';
-import type { Theme, ThemeTable } from '../../types/theme';
-import { farGround, paintColor, warnColor } from '../../theme';
+import { compositeColor, mixColors, parseColor } from '../color';
+import type { PaintRecipes } from '../paintRecipes';
+import type { Theme, ThemeTable } from '../types/theme';
+import { farGround, paintColor, warnColor } from '../theme';
 
 /**
  * A table ink by role: the authored `table.inks` key, else the text ink, or

@@ -5,7 +5,7 @@ import { CARD_MIN_WIDTH, chartSizing } from '../../sizing';
 import { layoutSankey } from './layout';
 import type { SankeyData, SankeyDerived, SankeyMarks, SankeyOptions } from './types';
 import { withPaints } from '../../paintRecipes';
-import { sankeyPaints } from './paintRecipes';
+import { sankeyPaints } from '../../paints/sankey';
 
 export const sankeyCore: ChartCore<SankeyData, SankeyOptions, SankeyMarks, SankeyDerived> = {
   type: 'sankey',

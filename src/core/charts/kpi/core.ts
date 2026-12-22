@@ -6,7 +6,7 @@ import type { KpiData } from '../../types/data';
 import type { KpiOptions } from '../../types/options';
 import { layoutKpi, type KpiDerived, type KpiMarks } from './layout';
 import { withPaints } from '../../paintRecipes';
-import { tablePaints } from '../table/paintRecipes';
+import { tablePaints } from '../../paints/table';
 
 export const kpiCore: ChartCore<KpiData, KpiOptions, KpiMarks, KpiDerived> = {
   type: 'kpi',

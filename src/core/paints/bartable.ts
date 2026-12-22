@@ -1,9 +1,9 @@
-import { contrastRatio, mixColors } from '../../color';
-import type { PaintRecipes } from '../../paintRecipes';
-import { paintColor } from '../../theme';
-import type { Paint } from '../../types/scene';
-import type { Theme } from '../../types/theme';
-import { swatchApart } from '../../colorDistance';
+import { contrastRatio, mixColors } from '../color';
+import type { PaintRecipes } from '../paintRecipes';
+import { paintColor } from '../theme';
+import type { Paint } from '../types/scene';
+import type { Theme } from '../types/theme';
+import { swatchApart } from '../colorDistance';
 
 /**
  * The Total bar of a table whose key names colours. Where the Total colour

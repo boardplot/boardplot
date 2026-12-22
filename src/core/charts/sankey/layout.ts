@@ -38,7 +38,7 @@ import { isOthersFill, othersSeparation } from '../../markVisibility';
 import { layer, orderColumns, placeNodes, ribbonPath, segmentBands, weightedCrossings, type NodeBox, type RibbonPiece } from './geometry';
 import { sankeyGraph, sankeyShareFormat, type GraphNode } from './normalize';
 import type { SankeyData, SankeyDerived, SankeyLinkDerived, SankeyMarks, SankeyNodeDerived, SankeyOptions } from './types';
-import { ribbonPaint } from './paintRecipes';
+import { ribbonPaint } from '../../paints/sankey';
 
 /** Air between a node bar and its label. */
 const LABEL_GAP = 6;

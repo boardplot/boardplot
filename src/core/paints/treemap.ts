@@ -1,9 +1,9 @@
-import { tint } from '../../color';
-import type { PaintRecipes } from '../../paintRecipes';
-import { pieRamp } from '../../pieRamp';
-import { paintColor, rampStep, seriesPaint } from '../../theme';
-import type { Paint } from '../../types/scene';
-import type { Theme } from '../../types/theme';
+import { tint } from '../color';
+import type { PaintRecipes } from '../paintRecipes';
+import { pieRamp } from '../pieRamp';
+import { paintColor, rampStep, seriesPaint } from '../theme';
+import type { Paint } from '../types/scene';
+import type { Theme } from '../types/theme';
 
 /**
  * A treemap group by rank on one colour family: `color.treemap`, else

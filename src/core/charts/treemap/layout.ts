@@ -35,7 +35,7 @@ import { textSizeOf } from '../../typeFloors';
 import { spread1DResult, warnSpreadOverflow } from '../../collide';
 import { defaultMeasurer, graphemes, splitNameBreaks, wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import { contrastInkPaint, emphasisWeight, strokeToken, canvasMargin, colorRolePaints, paintColor, panelTypeClass, resolveTheme, seriesPaint, themeForWidth } from '../../theme';
-import { groupRampPaint } from './paintRecipes';
+import { groupRampPaint } from '../../paints/treemap';
 import type { Id } from '../../types/cell';
 import type { Geometry, LintWarning, Paint, SceneNode, ShownTexts } from '../../types/scene';
 import { figureRole } from '../cardRoles';

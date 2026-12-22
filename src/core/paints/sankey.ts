@@ -1,9 +1,9 @@
-import { compositeColor, contrastRatio, mixColors, parseColor } from '../../color';
-import { markVisibilityFloor } from '../../markVisibility';
-import type { PaintRecipes } from '../../paintRecipes';
-import type { Paint, ThemePaintSource } from '../../types/scene';
-import type { Theme } from '../../types/theme';
-import { resolveSurface, darkPage, paintColor } from '../../theme';
+import { compositeColor, contrastRatio, mixColors, parseColor } from '../color';
+import { markVisibilityFloor } from '../markVisibility';
+import type { PaintRecipes } from '../paintRecipes';
+import type { Paint, ThemePaintSource } from '../types/scene';
+import type { Theme } from '../types/theme';
+import { resolveSurface, darkPage, paintColor } from '../theme';
 
 /**
  * A sankey ribbon carries its flow value, so it is a data mark: on a light page

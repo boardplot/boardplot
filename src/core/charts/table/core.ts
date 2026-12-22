@@ -10,7 +10,7 @@ import { layoutTableCard, prepareTableCardExecutor, type TableMarks } from './la
 import { cellPrinted } from './view';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { tablePaints } from './paintRecipes';
+import { tablePaints } from '../../paints/table';
 
 /** A computed cell's claim prints only where its number is the cell's figure and the layout prints that cell. */
 function withUnprintedCells(geometry: Geometry<TableMarks, TableDerived>, options: TableOptions = {}): Geometry<TableMarks, TableDerived> {

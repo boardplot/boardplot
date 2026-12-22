@@ -1,10 +1,10 @@
-import { tint } from '../../color';
-import type { PaintRecipes } from '../../paintRecipes';
-import { pieRamp } from '../../pieRamp';
-import { paintColor, paintTokenColor } from '../../theme';
-import type { Paint } from '../../types/scene';
-import type { Theme } from '../../types/theme';
-import { storyPaints } from '../storyPaints';
+import { tint } from '../color';
+import type { PaintRecipes } from '../paintRecipes';
+import { pieRamp } from '../pieRamp';
+import { paintColor, paintTokenColor } from '../theme';
+import type { Paint } from '../types/scene';
+import type { Theme } from '../types/theme';
+import { storyPaints } from './story';
 
 const rampOf = (theme: Theme, source: { base: Paint; count: number; withOthers?: true; othersShade?: 'apart' }) =>
   pieRamp(paintColor(theme, source.base), theme.color.background, source.count, source.withOthers ? paintTokenColor(theme, 'othersMark') : undefined, source.othersShade !== 'apart', theme.marks?.contrastEdge !== true);

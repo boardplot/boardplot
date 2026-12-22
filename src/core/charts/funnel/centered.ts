@@ -56,7 +56,7 @@ import { composedTextRole } from '../../textRole';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { claimId, withUnprintedClaims } from '../../claims/ids';
-import { STAGE_SHADE_MAX } from './paintRecipes';
+import { STAGE_SHADE_MAX } from '../../paints/funnel';
 
 const CVR_SPAN_HEADER = 'cvr:span-header';
 

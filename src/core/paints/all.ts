@@ -1,16 +1,16 @@
 import { linkPaintRecipes, type PaintRecipes } from '../paintRecipes';
-import { bartablePaints } from './bartable/paintRecipes';
-import { bulletPaints } from './bullet/paintRecipes';
-import { geoPaints } from './geoPaints';
-import { focusPaints } from './grid/focusPaints';
-import { funnelPaints } from './funnel/paintRecipes';
-import { linePaints } from './line/paintRecipes';
-import { piePaints } from './pie/paintRecipes';
-import { sankeyPaints } from './sankey/paintRecipes';
-import { statusPaints } from './status/paintRecipes';
-import { surfacePaints } from './surfacePaints';
-import { tablePaints } from './table/paintRecipes';
-import { treemapPaints } from './treemap/paintRecipes';
+import { bartablePaints } from './bartable';
+import { bulletPaints } from './bullet';
+import { geoPaints } from './geo';
+import { focusPaints } from './focus';
+import { funnelPaints } from './funnel';
+import { linePaints } from './line';
+import { piePaints } from './pie';
+import { sankeyPaints } from './sankey';
+import { statusPaints } from './status';
+import { surfacePaints } from './surface';
+import { tablePaints } from './table';
+import { treemapPaints } from './treemap';
 
 const all = [bartablePaints, bulletPaints, funnelPaints, geoPaints, focusPaints, linePaints, piePaints, sankeyPaints, statusPaints, surfacePaints, tablePaints, treemapPaints];
 

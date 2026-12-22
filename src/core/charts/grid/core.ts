@@ -12,7 +12,7 @@ import {
 } from './normalize';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { allPaints } from '../paintRecipes';
+import { allPaints } from '../../paints/all';
 import { withRequestParts } from '../../requestParts';
 import * as gridRequest from '../../grid/gridRequest';
 import { comboInputWarnings, lineInputWarnings } from '../line/inputWarnings';

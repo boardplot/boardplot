@@ -20,7 +20,7 @@ import { GANTT_ROW_PITCH } from './domain';
 import type { GanttMarks } from './layout';
 import { laneTop, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv, type GanttPaints, type ItemPlace, type NormItem, type NormRow, type RowPlace } from './model';
 import { semanticPalettePaint } from '../../palettePaint';
-import { surfaceFloorPaint, ganttRowPaint } from '../surfacePaints';
+import { surfaceFloorPaint, ganttRowPaint } from '../../paints/surface';
 
 /** Phase 2 output. */
 export interface GanttMarkGeometry {

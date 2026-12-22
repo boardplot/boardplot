@@ -11,6 +11,6 @@
  */
 import '../../src/core/annotateEngine';
 import '../../src/core/themeShapeRules';
-import { linkAllPaintRecipes } from '../../src/core/charts/paintRecipes';
+import { linkAllPaintRecipes } from '../../src/core/paints/all';
 
 linkAllPaintRecipes();

@@ -6,7 +6,7 @@ import { layoutCohort } from './layout';
 import type { CohortData, CohortDerived, CohortMarks, CohortOptions } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { tablePaints } from '../table/paintRecipes';
+import { tablePaints } from '../../paints/table';
 
 export const cohortCore: ChartCore<
   CohortData,

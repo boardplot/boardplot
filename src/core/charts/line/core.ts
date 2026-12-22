@@ -11,7 +11,7 @@ import { validateLineLogSource } from './log';
 import type { LineOptions } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { linePaints } from './paintRecipes';
+import { linePaints } from '../../paints/line';
 import { withRequestParts } from '../../requestParts';
 import { lineInputWarnings } from './inputWarnings';
 

@@ -26,7 +26,7 @@ import { LABEL_PAD, laneTop, MIN_ROW_H, NO_LANE, rowTextFloor, RULE_LABEL_GAP, t
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { sideKeyOff } from '../../sizing';
 import { alignedX, columnPlan, type AuthoredWidths, type GanttColumnSettings } from './columns';
-import { surfaceFloorPaint, ganttRowPaint } from '../surfacePaints';
+import { surfaceFloorPaint, ganttRowPaint } from '../../paints/surface';
 
 /** The palest tint a wash swatch in the key takes, so a 12 px swatch reads as filled. */
 const KEY_WASH_TINT = 0.8;

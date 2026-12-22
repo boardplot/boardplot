@@ -1,8 +1,8 @@
-import { contrastRatio, mixColors } from '../../color';
-import type { PaintRecipes } from '../../paintRecipes';
-import { paintColor } from '../../theme';
-import type { Theme } from '../../types/theme';
-import { palettePerceptualDistance } from '../../colorDistance';
+import { contrastRatio, mixColors } from '../color';
+import type { PaintRecipes } from '../paintRecipes';
+import { paintColor } from '../theme';
+import type { Theme } from '../types/theme';
+import { palettePerceptualDistance } from '../colorDistance';
 
 /** How far (OKLab × 100) neighbouring segments of one focus-look column stay apart: the focus and base ramps a ramp step, the quiet ramp of the other categories less. */
 const FOCUS_RAMP_STEP = { focus: 10, base: 10, rest: 3 } as const;

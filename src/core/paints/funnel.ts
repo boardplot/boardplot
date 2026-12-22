@@ -1,10 +1,10 @@
-import { contrastRatio, mixColors } from '../../color';
-import { markVisibilityFloor } from '../../markVisibility';
-import type { PaintRecipes } from '../../paintRecipes';
-import type { Paint, ThemePaintSource } from '../../types/scene';
-import type { Theme } from '../../types/theme';
-import { oklabLightness } from '../../colorDistance';
-import { visibleTintAmount, paintColor } from '../../theme';
+import { contrastRatio, mixColors } from '../color';
+import { markVisibilityFloor } from '../markVisibility';
+import type { PaintRecipes } from '../paintRecipes';
+import type { Paint, ThemePaintSource } from '../types/scene';
+import type { Theme } from '../types/theme';
+import { oklabLightness } from '../colorDistance';
+import { visibleTintAmount, paintColor } from '../theme';
 
 /**
  * The pole a stage ramp brightens toward: the page in light, ink in dark.

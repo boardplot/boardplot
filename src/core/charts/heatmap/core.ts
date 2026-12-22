@@ -10,7 +10,7 @@ import { yieldingWidths } from './columnTracks';
 import { layoutHeatmap, type HeatmapDerived, type HeatmapMarks } from './layout';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { tablePaints } from '../table/paintRecipes';
+import { tablePaints } from '../../paints/table';
 
 export const heatmapCore: ChartCore<HeatmapData, HeatmapOptions, HeatmapMarks, HeatmapDerived> = {
   type: 'heatmap',

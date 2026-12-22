@@ -8,7 +8,7 @@ import { WAFFLE_SIZING } from './sizing';
 import type { WaffleDerived, WaffleMarks, WaffleOptions } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { surfacePaints } from '../surfacePaints';
+import { surfacePaints } from '../../paints/surface';
 
 export const waffleCore: ChartCore<ChartData, WaffleOptions, WaffleMarks, WaffleDerived> = {
   type: 'waffle',

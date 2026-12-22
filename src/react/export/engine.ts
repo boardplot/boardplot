@@ -1,6 +1,6 @@
 import { linkStoryLayer } from '../../core/storyLayer';
 import { linkAnnotateEngine } from '../../core/annotateEngine';
-import { linkAllPaintRecipes } from '../../core/charts/paintRecipes';
+import { linkAllPaintRecipes } from '../../core/paints/all';
 import { linkThemeShapeRules } from '../../core/themeShapeRules';
 import { exportSvg } from './svg';
 import { exportCsv } from './csv';

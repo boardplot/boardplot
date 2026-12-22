@@ -42,7 +42,7 @@ import type { PresentationInfo } from '../core/types/sizing';
 import type { TableOptions } from '../core/types/table';
 import type { Theme } from '../core/types/theme';
 import type { Paint } from '../core/types/scene';
-import { cellGrounds, tableInkColor } from '../core/charts/table/paintRecipes';
+import { cellGrounds, tableInkColor } from '../core/paints/table';
 
 /** The same target-resolved faces drive track measurement, CSS and preparation. */
 export function tableRenderTheme(request: ResolvedChartRequest): Theme {

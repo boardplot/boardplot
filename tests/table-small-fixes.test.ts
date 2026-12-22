@@ -26,7 +26,7 @@ import { getFixtures } from '../src/fixtures';
 import { render } from '../src/cli/render';
 import { AUTHORED_EXAMPLES, unscaledFormatLint, withUnitStandIns } from '../src/core/formatSpec';
 import { swatchApart } from '../src/core/colorDistance';
-import { cellGrounds } from '../src/core/charts/table/paintRecipes';
+import { cellGrounds } from '../src/core/paints/table';
 
 vi.mock('../src/core/schema/unknownKeyWords', async (importActual) => {
   const actual = await importActual<typeof import('../src/core/schema/unknownKeyWords')>();

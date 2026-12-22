@@ -8,8 +8,8 @@ import { layoutBarTable } from './layout';
 import type { BarTableData, BarTableDerived, BarTableMarks, BarTableOptions } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { bartablePaints } from './paintRecipes';
-import { tablePaints } from '../table/paintRecipes';
+import { bartablePaints } from '../../paints/bartable';
+import { tablePaints } from '../../paints/table';
 
 export const bartableCore: ChartCore<BarTableData, BarTableOptions, BarTableMarks, BarTableDerived> = {
   type: 'bartable',

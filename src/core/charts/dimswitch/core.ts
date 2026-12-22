@@ -19,7 +19,7 @@ import { checkedTightAdvice } from '../tableFit';
 import { hostedLayout } from '../../normalize/innerRefusal';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { tablePaints } from '../table/paintRecipes';
+import { tablePaints } from '../../paints/table';
 
 export function resolveDimSwitch(data: DimSwitchData, options: DimSwitchOptions = {}, form: DimSwitchForm = {}) {
   const compiled = compileDimSwitch(data, options, form);

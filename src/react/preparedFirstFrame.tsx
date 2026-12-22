@@ -1,5 +1,5 @@
 import { useContext, useMemo, type ReactElement } from 'react';
-import { linkAllPaintRecipes } from '../core/charts/paintRecipes';
+import { linkAllPaintRecipes } from '../core/paints/all';
 import { asFirstFrame } from '../core/deferred';
 import { ENGINE_REV } from '../core/engine';
 import { resolveTargetTheme, themes } from '../core/theme';

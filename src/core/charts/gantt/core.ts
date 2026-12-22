@@ -6,7 +6,7 @@ import type { GanttData } from '../../types/data';
 import { layoutGantt, type GanttDerived, type GanttMarks, type GanttOptions } from './layout';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { surfacePaints } from '../surfacePaints';
+import { surfacePaints } from '../../paints/surface';
 
 export const ganttCore: ChartCore<GanttData, GanttOptions, GanttMarks, GanttDerived> = {
   type: 'gantt',

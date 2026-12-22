@@ -1,9 +1,9 @@
-import { apcaContrast, contrastRatio, tint } from '../../color';
-import type { PaintRecipes } from '../../paintRecipes';
-import { paintColor } from '../../theme';
-import type { ThemePaintSource } from '../../types/scene';
-import type { Theme } from '../../types/theme';
-import { palettePerceptualDistance } from '../../colorDistance';
+import { apcaContrast, contrastRatio, tint } from '../color';
+import type { PaintRecipes } from '../paintRecipes';
+import { paintColor } from '../theme';
+import type { ThemePaintSource } from '../types/scene';
+import type { Theme } from '../types/theme';
+import { palettePerceptualDistance } from '../colorDistance';
 
 /** How far each status tone washes toward the page before it has to step back. */
 const STATUS_TONE_WASH = { good: 0.78, neutral: 0.67 } as const;

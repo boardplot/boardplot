@@ -1,4 +1,4 @@
-import { linkAllPaintRecipes } from '../core/charts/paintRecipes';
+import { linkAllPaintRecipes } from '../core/paints/all';
 import { SceneRenderer as Scene } from './SceneRenderer';
 
 /** `SceneRenderer` for a page that may hold no chart core: the scene it draws can be of any type. */

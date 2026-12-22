@@ -11,7 +11,7 @@ import type {
 } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { geoPaints } from '../geoPaints';
+import { geoPaints } from '../../paints/geo';
 
 export const choroplethCore: ChartCore<ChoroplethData, BaseOptions, ChoroplethMarks, ChoroplethDerived> = {
   type: 'choropleth',
