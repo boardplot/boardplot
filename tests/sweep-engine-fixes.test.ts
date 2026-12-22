@@ -562,6 +562,21 @@ describe('chart layout edge cases', () => {
     expect(texts(480, 320, weeks, week(29))).toEqual(['W30 146']);
   });
 
+  // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
+  it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
+    const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];
+    const spec = { type, data: { categories: base.map((_, i) => `T${i + 1}`), series: [
+      { id: 'a', label: 'Own', values: base }, { id: 'b', label: 'Change', values: base.map((_, i) => (i === 5 ? -0.9 : 0.3)) },
+      ...(type === 'combo' ? [{ id: 'l', label: 'Rate', kind: 'line', values: base.map(() => 0.5) }] : []),
+    ] }, options: { ...(type === 'column' ? { variant: 'stacked' } : {}), size: { width: 560 } } };
+    const labels = (layoutResolvedRequest(resolveChartRequest(spec as never)) as any).labels;
+    const at = (id: string) => labels.find((label: any) => label.id === id && !label.hidden).rect;
+    const middle = (id: string) => at(id).x + at(id).w / 2;
+    const pitch = middle('category:T7') - middle('category:T6');
+    expect(Math.abs(middle('grandTotal:T6') - middle('category:T6'))).toBeLessThan(pitch / 4);
+    expect(Math.abs(middle('grandTotal:T7') - middle('category:T7'))).toBeLessThan(pitch / 4);
+  });
+
   // A grouped chart with thinned values needs no discarded label solve before it draws its axis.
   it('solves thinned grouped values only with the fallback axis', () => {
     const data = {

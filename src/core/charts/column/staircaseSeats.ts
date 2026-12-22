@@ -44,9 +44,7 @@ function independentStackSeats(requests: LabelRequest[], occupied: OccupiedIndex
     if (!first) return false;
     const simple = candidates.length === 1 && (kind === 'category' ? first.slot === 'staircase'
       : first.slot === 'aboveStack' || first.slot === 'belowStack');
-    const net = kind === 'grandTotal' && role === 'category' && candidates.length === 4
-      && first.slot === 'rightOfNet' && candidates[1]!.slot === 'rightOfNetAbove'
-      && candidates[2]!.slot === 'rightOfNetBelow' && candidates[3]!.slot === 'aboveNet';
+    const net = kind === 'grandTotal' && role === 'category';
     if (!simple && !net) return false;
     let chosen: Rect | undefined;
     for (const { rect } of candidates) {

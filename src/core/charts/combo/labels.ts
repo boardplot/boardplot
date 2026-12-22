@@ -27,6 +27,7 @@ import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, FIRS
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { composeParts, composeWithShows, contentOf, growthLine, netInsideStack, toDateOnTotals } from './plot';
 import { NET_TICK_REACH } from '../column/netTick';
+import { netTotalCandidates } from '../band/netTotals';
 import { toDateLabel } from '../../partialPeriod';
 import { namesOnly } from '../../markVisibility';
 import { composedTextRole } from '../../textRole';
@@ -220,7 +221,14 @@ function grandTotalRow(env: ComboEnv, domain: ComboDomain, area: ComboArea, gtCo
   const crowded = !insideFont && valueRowCrowded(texts.map(outerSeat(outerFont)), env.size.width, outerFont.size);
   const thinned = crowded && domain.columns.length > 1;
   const skips = (ci: number) => thinned && !nets.has(ci) && ci % 2 !== (domain.cats.length - 1) % 2 && !env.highlights.has(domain.cats[ci]!.id);
-  return { texts, totalShows, skips, nets, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds };
+  const beside = (ci: number): Rect[] => domain.cats.flatMap((_, n) => {
+    const seat = n === ci || skips(n) ? null : outerSeat(outerFont)(texts[n]!, n);
+    return n === ci ? [] : [
+      { x: band.position(n), y: y(posTop[n]!), w: band.bandwidth, h: y(negBot[n]!) - y(posTop[n]!) },
+      ...(seat ? [{ ...seat, x: seat.x - 4, w: seat.w + 8 }] : []),
+    ];
+  });
+  return { texts, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds };
 }
 
 /** The existing total-row rule omits alternating crowded stack totals. When no
@@ -238,7 +246,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
   if (!gtContent) return;
   const { posTop, negBot } = domain;
   const { y, band } = area;
-  const { texts, totalShows, skips, nets, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds } =
+  const { texts, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds } =
     grandTotalRow(env, domain, area, gtContent);
   // A one-part stack's segment names its total (printedIn). A total that prints the value alone
   // names the segment back, so a pinned segment placed first takes the value whatever its format.
@@ -291,7 +299,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const text = texts[ci];
     if (text === null || text === undefined) return;
     if (nets.has(ci)) {
-      netTotalRequest(env, domain, area, requests, ci, text, totalShows[ci]);
+      netTotalRequest(env, domain, area, requests, ci, text, totalShows[ci], beside(ci));
       return;
     }
     const words = wordsAt(ci, text, outerFont);
@@ -399,13 +407,9 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
 }
 
 /** A net total beside its tick, with the column family's seats: right of the tick, then above or below it, then over the stack. */
-function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, requests: LabelRequest[], ci: number, text: string, shows: ShownTexts | undefined): void {
+function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, requests: LabelRequest[], ci: number, text: string, shows: ShownTexts | undefined, beside: readonly Rect[]): void {
   const { y, band, strongFont } = area;
   const c = domain.cats[ci]!;
-  const { width: w, height: h } = env.measure(text, strongFont);
-  const netY = y(domain.stackTotals[c.id]!);
-  const netX = band.position(ci) + band.bandwidth + NET_TICK_REACH + 3;
-  const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
   requests.push({
     id: `grandTotal:${c.id}`,
     kind: 'grandTotal',
@@ -418,13 +422,8 @@ function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
     lines: [text],
     typeRole: 'label', font: strongFont,
     priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0),
-    candidates: [
-      seat('rightOfNet', netX, netY - h / 2, 0),
-      seat('rightOfNetAbove', netX, netY - h - 2, 1),
-      seat('rightOfNetBelow', netX, netY + 2, 2),
-      // Dense columns leave no room beside the tick: the net then stands over its column, as a total does.
-      seat('aboveNet', band.center(ci) - w / 2, y(domain.posTop[ci]!) - h - 4, 3),
-    ],
+    candidates: netTotalCandidates(domain.options, env.measure(text, strongFont), band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(domain.stackTotals[c.id]!),
+      { center: band.center(ci), top: y(domain.posTop[ci]!) }, ci + 1 < domain.cats.length ? band.position(ci + 1) : undefined, beside),
   });
 }
 

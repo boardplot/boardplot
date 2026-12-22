@@ -66,6 +66,7 @@ import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type Compu
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
+import { layoutNetTotals, losesLabel } from '../band/netTotals';
 import { disclosuresShown } from '../../notes';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
@@ -607,7 +608,7 @@ export function layoutColumn(
   const resolved = withoutShareAnnotations(
     withValueLabelDefaults(ribbonDefaults(withLocaleStrings(options)), 'column', options.valueAxis?.percent ? 'stacked100' : options.variant, dropped),
     options.variant === 'stacked100' || Boolean(options.valueAxis?.percent), dropped);
-  const geometry = layoutColumnKeyed(data, resolved, keepEachValue);
+  const geometry = layoutNetTotals(resolved, (options) => layoutColumnKeyed(data, options, keepEachValue));
   geometry.warnings.push(...dropped);
   return geometry;
 }
@@ -847,10 +848,7 @@ function layoutColumnSettled(
     else Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: plotForFloor(before.geometry) });
     minimumChrome = chrome;
   }
-  const losesText = (before: ColumnPass) => {
-    const drawn = new Set(pass.geometry.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
-    return before.geometry.labels.some((label) => label.hidden === undefined && !drawn.has(label.id));
-  };
+  const losesText = (before: ColumnPass) => losesLabel(before.geometry.labels, pass.geometry.labels);
   // A value may stand beside the anomaly rule's text, where that costs no other label its seat.
   if (pass.geometry.labels.some((label) => label.id === 'anomaly:rule')) {
     const before = pass;

@@ -24,6 +24,7 @@ import { STACK_ROOM } from '../band/insideMin';
 import { stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
+import { netTotalCandidates } from '../band/netTotals';
 import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
@@ -746,6 +747,11 @@ export function planColumnTotals(
     ? planCrowdedRow(totals.map((total, ci) => total ? posTopP[ci] : null), area.plot,
       ci => !skips(ci), protectedAt, idAt, domain.options.labelDensity) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
+  const row = totals.some((total) => total?.net) ? seats(totalFont) : [];
+  const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
+    { x: band.position(n), y: y(posTopP[n]!), w: band.bandwidth, h: y(negBotP[n]!) - y(posTopP[n]!) },
+    ...(row[n] && !skips(n) ? [{ ...row[n]!, x: row[n]!.x - 4, w: row[n]!.w + 8 }] : []),
+  ]);
   cats.forEach((c, ci) => {
     const total = totals[ci];
     if (!total) return;
@@ -754,18 +760,11 @@ export function planColumnTotals(
     const tsize = words?.size ?? measure(text, net ? strongFont : totalFont);
     const above = posTopP[ci]! > 0 || negBotP[ci]! === 0;
     const cx = band.center(ci);
-    const netY = y(stackTotals[c.id]!);
-    const netX = band.position(ci) + band.bandwidth + NET_TICK_REACH + 3;
     // A total stands at its column's top, no higher and never inside the
     // column, where it would read as a part.
     const totalCandidates = net
-      ? [
-        { slot: 'rightOfNet', rect: box(netX, netY - tsize.height / 2, tsize), penalty: 0 },
-        { slot: 'rightOfNetAbove', rect: box(netX, netY - tsize.height - 2, tsize), penalty: 1 },
-        { slot: 'rightOfNetBelow', rect: box(netX, netY + 2, tsize), penalty: 2 },
-        // Dense columns leave no room beside the tick: the net then stands over its column, as a total does.
-        { slot: 'aboveNet', rect: box(cx - tsize.width / 2, y(posTopP[ci]!) - tsize.height - 4, tsize), penalty: 3 },
-      ]
+      ? netTotalCandidates(domain.options, tsize, band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
+        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci))
       : totalLabelCandidates('vertical', { x: cx, y: above ? y(posTopP[ci]!) : y(negBotP[ci]!) }, tsize, above ? 'positive' : 'negative').slice(0, 1)
         // An edge column's total stays on the plot, as a grouped value does. A
         // reference line across the seat does not move it: it crosses the line on a halo.
