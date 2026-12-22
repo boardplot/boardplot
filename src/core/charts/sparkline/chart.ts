@@ -86,7 +86,7 @@ const HIGH_POINT_MIN_BAND = 60;
  * The points a framed line names besides its last: first observed, highest and
  * lowest (the first of a tie), and the row the line is read at. `last` is the last observed index.
  */
-function pointRoles(values: readonly (number | null)[]): { first?: number; high?: number; low?: number; last?: number; next?: number } {
+function pointRoles(values: readonly (number | null)[]) {
   const roles: { first?: number; high?: number; low?: number; last?: number; next?: number } = {};
   values.forEach((value, index) => {
     if (value === null) return;
@@ -184,11 +184,8 @@ export function layoutSparkline(
     || authoredNotes(options).length > 0;
   const size = framed ? framedCardSize(options, theme, measure) : resolveSize(cardSize(options, SPARKLINE_SIZE));
   const cells = (data.values ?? []).map((cell, index) => normalizeCell(cell, `values[${index}]`));
-  if (cells.length === 0) refuseData('empty-data', ['values'], 'sparkline requires at least two values');
-  if (cells.length < 2) {
-    refuseData('invalid-count', ['values'], 'sparkline requires at least two values');
-  }
-  const values = cells.map((cell) => cellValue(cell));
+  if (cells.length < 2) refuseData(cells.length === 0 ? 'empty-data' : 'invalid-count', ['values'], 'sparkline requires at least two values');
+  const values = cells.map(cellValue);
   const labels = data.labels;
   if (labels !== undefined && labels.length !== cells.length) {
     warnings.push({
@@ -306,43 +303,32 @@ export function layoutSparkline(
     });
     plot = plotSparkline(plotInput);
   }
-  if (plot.label && plot.last && lastIndex !== undefined) {
-    // Level with the ring, inside the box.
-    const y = Math.min(Math.max(plot.last.y - plot.label.h / 2, box.y), box.y + box.h - plot.label.h);
+  const owner = (index: number) => ({ categoryId: sparklinePointId(index) });
+  const addLabel = (id: string, text: string, font: FontSpec, priority: number, at: [slot: string, x: number, y: number][], h: number, rest: Partial<LabelRequest>) => {
+    const w = measure(text, font).width;
     requests.push({
-      id: 'spark:last',
-      kind: 'point',
-      pad: 0,
-      typeRole: 'label',
-      owner: { categoryId: sparklinePointId(lastIndex) },
-      text: plot.label.text,
-      // A label that would be cut is dropped above, so this one prints the whole value.
-      shows: { value: formatValue(values[lastIndex]!) },
-      lines: [plot.label.text],
-      font: valueFont,
-      priority: PRIORITY.endpoint,
-      candidates: [{ slot: 'sparkLast', rect: { x: Math.min(plot.last.x + ringPad + (framed ? VALUE_LABEL_GAP : 4), frame.plot.x + frame.plot.w - plot.label.w), y, w: plot.label.w, h: plot.label.h }, penalty: 0 }],
+      id, kind: 'point', pad: 0, typeRole: 'label', owner: {}, text, lines: [text], font, priority, ...rest,
+      candidates: at.map(([slot, x, y], penalty) => ({ slot, rect: { x, y, w, h }, penalty })),
     });
+  };
+  if (plot.label && plot.last) {
+    const { text, w, h } = plot.label;
+    const { last } = plot;
+    const right = frame.plot.x + frame.plot.w;
+    const x = last.x + ringPad + (framed ? VALUE_LABEL_GAP : 4);
+    // Level with a point or a line, inside the box.
+    const level = (y: number) => Math.min(Math.max(y - h / 2, box.y), box.y + box.h - h);
+    const y = level(last.y);
+    addLabel('spark:last', text, valueFont, PRIORITY.endpoint, [['sparkLast', Math.min(x, right - w), y]], h, { owner: owner(last.index), shows: { value: text } });
     if (referenceText !== undefined) {
       // The reference's value in the last value's column, level with the dashed line. Where it meets
       // the last value it steps away from it: down when the line is below the last point, else up.
-      const x = Math.min(plot.last.x + ringPad + (framed ? VALUE_LABEL_GAP : 4), frame.plot.x + frame.plot.w - referenceWidth);
+      const refX = Math.min(x, right - referenceWidth);
       const refY = plot.yAt(reference!);
-      const h = plot.label.h;
-      const level = Math.min(Math.max(refY - h / 2, box.y), box.y + box.h - h);
-      const stepped = refY >= plot.last.y ? y + h : y - h;
-      requests.push({
-        id: 'spark:referenceValue', kind: 'point', pad: 0, typeRole: 'label', owner: {}, text: referenceText, lines: [referenceText], font: valueFont,
-        priority: PRIORITY.endpoint - 2,
-        candidates: [
-          { slot: 'sparkReference', rect: { x, y: level, w: referenceWidth, h }, penalty: 0 },
-          { slot: 'sparkReferenceStep', rect: { x, y: stepped, w: referenceWidth, h }, penalty: 1 },
-        ],
-      });
+      addLabel('spark:referenceValue', referenceText, valueFont, PRIORITY.endpoint - 2,
+        [['sparkReference', refX, level(refY)], ['sparkReferenceStep', refX, refY >= last.y ? y + h : y - h]], h, {});
     }
   }
-
-  const owner = (index: number) => ({ categoryId: sparklinePointId(index) });
   if (reference !== undefined) {
     const y = plot.yAt(reference);
     nodes.push({
@@ -409,41 +395,20 @@ export function layoutSparkline(
     const cap = measure.capHeight?.(labelFont) ?? labelFont.size * 0.72;
     const baseline = below ? y + 10 + cap : y - 10;
     const left = id === 'low' ? Math.min(Math.max(frame.plot.x, x - m.width / 2), frame.plot.x + frame.plot.w - m.width) : Math.max(frame.plot.x, x - m.width / 2);
-    requests.push({
-      id: `spark:${id}`, kind: 'point', pad: 0, typeRole: 'label', owner: owner(index), text, shows: { value: text }, lines: [text], font: labelFont,
-      priority: PRIORITY.endpoint - 1,
-      candidates: [{ slot: below ? 'below' : 'above', rect: { x: left, y: baseline - m.height / 2 - cap / 2, w: m.width, h: m.height }, penalty: 0 }],
-    });
+    addLabel(`spark:${id}`, text, labelFont, PRIORITY.endpoint - 1, [[below ? 'below' : 'above', left, baseline - m.height / 2 - cap / 2]], m.height, { owner: owner(index), shows: { value: text } });
   };
   if (high > 0 && namesHigh) pointLabel('high', roles.high!, false);
   if (drawLow) pointLabel('low', roles.low!, true);
   if (drawFirst) pointLabel('first', roles.first!, firstBelow);
   if (endLabels) {
     const y = box.y + box.h + bottom + END_LABEL_GAP + endLabelAir;
-    const ends: { id: string; index: number; align: 'start' | 'end' }[] = [
-      { id: 'spark:label:first', index: 0, align: 'start' },
-      { id: 'spark:label:last', index: cells.length - 1, align: 'end' },
-    ];
-    for (const end of ends) {
-      const text = labels?.[end.index];
-      if (text === undefined || text.length === 0) continue;
-      const width = measure(text, labelFont).width;
-      // The last name sits under the line's end, left of a value label's column.
-      const x = end.align === 'start' ? box.x + ringPad : plot.plot.x + plot.plot.w;
-      requests.push({
-        id: end.id,
-        kind: 'point',
-        pad: 0,
-        owner: owner(end.index),
-        text,
-        lines: [text],
-        font: labelFont,
-        role: 'category',
-        typeRole: 'axis',
-        priority: PRIORITY.endpoint + (end.align === 'end' ? 1 : 0),
-        candidates: [{ slot: 'end', rect: { x: end.align === 'start' ? x : x - width, y, w: width, h: labelFont.size * 1.3 }, penalty: 0 }],
-      });
-    }
+    const nameEnd = (id: string, index: number, xOf: (width: number) => number, priority: number) => {
+      const text = labels[index];
+      if (text) addLabel(id, text, labelFont, priority, [['end', xOf(measure(text, labelFont).width), y]], labelFont.size * 1.3, { owner: owner(index), role: 'category', typeRole: 'axis' });
+    };
+    nameEnd('spark:label:first', 0, () => box.x + ringPad, PRIORITY.endpoint);
+    // The last name sits under the line's end, left of a value label's column.
+    nameEnd('spark:label:last', cells.length - 1, (width) => plot.plot.x + plot.plot.w - width, PRIORITY.endpoint + 1);
   }
   const solved = solveLabels(requests, occupied, labelCtx(theme, size, options, {
     measure,
@@ -453,28 +418,21 @@ export function layoutSparkline(
   for (const label of solved.placed) if (['spark:high', 'spark:low', 'spark:first', 'spark:referenceValue'].includes(label.id)) label.ink = { token: 'inkMuted' };
   pushAll(nodes, labelsToNodes(theme, solved.placed, (label) => requests.find((request) => request.id === label.id)!.font));
 
-  const points = values.flatMap((value, index) => value === null
-    ? []
-    : [{
-      id: sparklinePointId(index),
-      index,
-      x: plot.xAt(index),
-      y: plot.yAt(value),
-      ...(labels?.[index] ? { label: labels[index]! } : {}),
-    }]);
+  const pointAt = (index: number, x: number, y: number): SparklinePoint =>
+    ({ id: sparklinePointId(index), index, x, y, ...(labels?.[index] ? { label: labels[index]! } : {}) });
+  const points = values.flatMap((value, index) => value === null ? [] : [pointAt(index, plot.xAt(index), plot.yAt(value))]);
   // Under an authored format a value with no label takes the text its label would print.
   const authored = options.format !== undefined || cells.some((cell) => cellMeta(cell)?.format !== undefined);
   const marks: SparklineMarks = {
     plot: plot.plot,
     points,
-    gaps: plot.gaps.map(({ index, x, y }) => ({ id: sparklinePointId(index), index, x, y, ...(labels?.[index] ? { label: labels[index]! } : {}) })),
+    gaps: plot.gaps.map(({ index, x, y }) => pointAt(index, x, y)),
     ...(lastIndex === undefined ? {} : { last: points[points.length - 1]! }),
     ...(authored ? { shown: points.map((point) => ({ owner: owner(point.index), shows: { value: formatValue(values[point.index]!) } })) } : {}),
   };
-  const firstIndex = values.findIndex((value) => value !== null);
   const derived: SparklineDerived = {
     count: points.length,
-    first: firstIndex === -1 ? null : values[firstIndex]!,
+    first: roles.first === undefined ? null : values[roles.first]!,
     last: lastIndex === undefined ? null : values[lastIndex]!,
     domain,
   };
@@ -486,7 +444,7 @@ export function layoutSparkline(
   const authoredWidth = constraints?.fixed.width ?? options.size !== undefined;
   const naturalLineHeight = framed && automaticHeight
     && (authoredWidth && options.target !== 'dashboard' || size.width >= FRAMED_BAND_MIN_WIDTH)
-    ? 2 * plotInput.style.padding + framedBand(size.width) + highRow + (framed && highRow > 0 && namesHigh && (lowShown || firstBelow) ? highRow : 0)
+    ? 2 * plotInput.style.padding + framedBand(size.width) + highRow + bottomWanted
     : SPARKLINE_SIZE.height;
   return {
     type: 'sparkline',

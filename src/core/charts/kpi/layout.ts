@@ -39,7 +39,7 @@ import {
 import { cellMeta, type Id } from '../../types/cell';
 import type { KpiData } from '../../types/data';
 import { cardSize } from '../sparkline/card';
-import { emitKpiSpark, kpiSparkPeriodRowHeight, kpiSparkSeries, lastObservedIndex, lastObservedLabel, lastObservedPriority, thinSparkColumns } from '../sparkline/layout';
+import { emitKpiSpark, kpiSparkPeriodRowHeight, kpiSparkSeries, lastObservedIndex, thinSparkColumns } from '../sparkline/layout';
 import { bandFor } from '../../bandSelect';
 import { sparkLabelsRefusal } from './sparkLabels';
 import type { KpiOptions, LabelKind } from '../../types/options';
@@ -498,15 +498,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     // labels=false and labels.point=false also gate the spark endpoint. The
     // gate wins over an authored cell label, and a suppressed label reserves no
     // endpoint column, so the marks keep the full plot width. The last observed
-    // cell also carries its authored priority: it decides whether 'minimal'
-    // density keeps the endpoint, so it cannot be flattened to the endpoint band.
-    const endpointLabel = kindOn('point') ? lastObservedLabel(sparkSeries.cells) : false;
-    const endpointPriority = kindOn('point') ? lastObservedPriority(sparkSeries.cells) : undefined;
-    // The last observed cell may carry its own format example ('1,234'), which
-    // overrides the card format for the endpoint label only.
+    // cell also carries its own priority and format example for that label.
     const endpointIndex = lastObservedIndex(sparkVals);
-    const endpointFormat = endpointIndex === undefined ? undefined : cellMeta(sparkSeries.cells[endpointIndex]!)?.format;
-    sparkNodeId = emitKpiSpark(nodes, sparkRect, data.spark!.kind, sparkVals, theme, options.palette, fmt, measure, requests, endpointLabel, endpointPriority, endpointFormat,
+    const endpoint = endpointIndex === undefined ? undefined : cellMeta(sparkSeries.cells[endpointIndex]!);
+    sparkNodeId = emitKpiSpark(nodes, sparkRect, data.spark!.kind, sparkVals, theme, options.palette, fmt, measure, requests, kindOn('point') ? endpoint ?? {} : { label: false },
       { heroText: valueFmt, locale: options.locale?.language, ...(data.spark!.labels ? { periods: data.spark!.labels } : {}) });
     pushAll(warnings, thinSparkColumns(nodes.find((node) => node.t === 'rect' && node.part === 'spark'), ['data', 'spark']));
     occupied.claim(sparkRect, 'mark', { seriesId: 'spark' });
