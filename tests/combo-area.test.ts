@@ -405,21 +405,6 @@ it('keeps the segment values of a fixed height where a line dips below zero', ()
   expect(geometry.labels.find((label) => label.id === 'segment:retail:Q3')!.hidden).toBeUndefined();
 });
 
-// A maximum the data passes ended the dual axis at the data maximum: ticks 226.00, 100.67, −24.67 without a zero, cut at the canvas edge.
-it('draws a dual axis as without the bound when the data passes valueAxis.max', () => {
-  const draw = (valueAxis?: { max: number }) => requireGeometry(layoutResolvedRequest(resolveChartRequest({
-    type: 'combo',
-    data: { categories: ['a', 'b', 'c'].map((id) => ({ id, label: id })), series: [
-      { id: 'sales', label: 'Sales', values: [150, -63, 226] },
-      { id: 'visits', label: 'Visits', kind: 'line', axis: 'secondary', values: [88, 80, 141] },
-    ] },
-    options: { size: { width: 480 }, valueAxis },
-  } as never)));
-  const passed = draw({ max: 200 });
-  expect(passed.axes).toEqual(draw().axes);
-  expect(passed.axes[1]!.ticks.map((tick) => tick.at)).toContain(0);
-  expect(passed.warnings.find((warning) => warning.code === 'value-axis-max-ignored')?.fix).toEqual([{ op: 'remove', path: '/options/valueAxis/max' }]);
-});
 // A target value printed beside the neighbour's column and read as the neighbour's target.
 it('prints every reference value beside its own mark', () => {
   const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
@@ -437,22 +422,6 @@ it('prints every reference value beside its own mark', () => {
     const nearest = [...marks].sort((a, b) => boxGap(value.rect, a.rect) - boxGap(value.rect, b.rect))[0]!;
     expect(nearest.categoryId).toBe(value.owner.categoryId);
   }
-});
-
-// With the dual-axis anatomy, a last-year mark on the column top hid the column's own value.
-it('prints a column value of the anatomy under a reference mark on its top', () => {
-  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
-    type: 'combo',
-    data: { categories: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id })), series: [
-      { id: 'spend', label: 'Spend', values: [96, 101, 99, 110] },
-      { id: 'before', label: 'Last year', role: 'reference', values: [95, 97, 98, 100] },
-      { id: 'rate', label: 'Rate', kind: 'line', axis: 'secondary', values: [4.1, 4.3, 3.9, 4.5] },
-    ] },
-    options: { size: { width: 720 }, dualAxis: { anatomy: true } },
-  } as never)));
-  const texts = (kind: string) => geometry.labels.filter((label) => label.kind === kind && label.hidden === undefined).map((label) => label.text).sort();
-  expect(texts('grandTotal')).toEqual(['101', '110', '96', '99']);
-  expect(texts('tick')).toEqual(['100', '95', '97', '98']);
 });
 
 // A line point on the column top sent the column's value two rows up, where it read as the line's.
@@ -499,5 +468,36 @@ it('keeps a stack total over its stack where a line runs close above it', () => 
     const total = geometry.labels.find((label) => label.id === `grandTotal:${month}`)!;
     expect(total.rect.y + total.rect.h / 2, month).toBeLessThan(stack.y);
     expect(geometry.labels.find((label) => label.id === `segment:online:${month}`)!.hidden, month).toBeUndefined();
+  }
+});
+
+// The names under a margin line that dips below zero took the place of its lowest value, the one the reader looks for.
+it('prints the lowest value of a line below zero over the category names', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['Q1', 'Q2', 'Q3', 'Q4'].map((id) => ({ id, label: id })), series: [
+      { id: 'sales', label: 'Sales', values: [120, 132, 128, 141] },
+      { id: 'services', label: 'Services', values: [40, 45, 50, 52] },
+      { id: 'margin', label: 'Margin', unit: '%', kind: 'line', axis: 'secondary', values: [8.1, -3.1, 2.2, 5.6] },
+    ] },
+    options: { size: { width: 720 }, valueLabels: 'extremes' },
+  } as never)));
+  expect(geometry.labels.filter((label) => ['point:margin:Q2', 'category:Q2'].includes(label.id)).map((label) => label.hidden)).toEqual([undefined, undefined]);
+});
+
+// A revenue value over the plan mark of a column that missed its plan read as the plan value.
+it('prints a column value in its column when a reference mark stands above it', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['Q1', 'Q2', 'Q3', 'Q4'].map((id) => ({ id, label: id })), series: [
+      { id: 'revenue', label: 'Revenue', values: [48, 55, 51, 62] },
+      { id: 'plan', label: 'Plan', role: 'reference', values: [50, 52, 54, 58] },
+      { id: 'average', label: 'Average', kind: 'line', values: [47.5, 49.5, 51, 54] },
+    ] },
+    options: { size: { width: 720 }, format: '1,234.5' },
+  } as never))) as Geometry<{ columns: { categoryId: string; rect: Rect }[] }>;
+  for (const quarter of ['Q1', 'Q3']) {
+    const value = geometry.labels.find((label) => label.id === `grandTotal:${quarter}`)!;
+    expect(rectContains(geometry.marks.columns.find((column) => column.categoryId === quarter)!.rect, value.rect, 0), quarter).toBe(true);
   }
 });

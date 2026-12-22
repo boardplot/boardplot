@@ -801,6 +801,22 @@ export function raiseStackTotals(solved: SolveResult, requests: LabelRequest[], 
 }
 
 /**
+ * A column value over a reference mark above its column reads as the reference value, so it goes into its column.
+ * It moves after every label has its seat, so no label is lost, and it stays where the column has no free seat.
+ */
+export function seatColumnValuesUnderReferences(solved: SolveResult, requests: LabelRequest[], domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx): void {
+  if (domain.columns.length !== 1 || hasLabelPosition(domain.options)) return;
+  for (const { categoryId, rect } of geometry.marks.referenceTicks) {
+    const label = solved.placed.find((placed) => placed.id === `grandTotal:${categoryId}`);
+    if (label?.slot !== 'aboveStackShifted' || label.hidden !== undefined || ctx.labelOffsets?.[label.id] !== undefined) continue;
+    const middle = rect.y + rect.h / 2;
+    if (middle < label.rect.y + label.rect.h || middle > area.y(domain.posTop[domain.cats.findIndex((c) => c.id === categoryId)]!)) continue;
+    const request = requests.find((other) => other.id === label.id)!;
+    reseat(solved, [{ ...request, candidates: request.candidates.filter((seat) => seat.slot.startsWith('insideEnd')) }], occupied, ctx);
+  }
+}
+
+/**
  * The growth of both series beyond the right ticks, each statement level
  * with its series' last value. Figure and name stand on one line ("+128% Units sold") where it fits; otherwise the name
  * goes under the figure. Blocks that would touch

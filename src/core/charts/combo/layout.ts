@@ -66,7 +66,7 @@ import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, S
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, FIRST_END_BELOW_TOTALS, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
-import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
+import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
@@ -751,6 +751,7 @@ function layoutComboFramePass(
   flagDroppedEndpointLabels(solved);
   lowerLiftedValues(solved, geometry, occupied, solveCtx, area.labelFont.size);
   raiseStackTotals(solved, requests, domain, area, geometry, occupied, solveCtx);
+  seatColumnValuesUnderReferences(solved, requests, domain, area, geometry, occupied, solveCtx);
   // A reference value is furniture beside its mark, in the muted ink (as on bar and column). On a column it keeps the ink of that fill.
   for (const label of solved.placed) if (label.id.startsWith('tick:') && !label.hidden && !('theme' in label.ink)) label.ink = { token: 'inkMuted' };
   const crossed = haloOverRules(solved.placed, occupied, new Set(['referenceLine', 'valueLine']));
