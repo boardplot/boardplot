@@ -167,6 +167,18 @@ describe('a warning-only option leaves an old spec drawing', () => {
     }
   });
 
+  // A colour on one value of a line drew the plain line and said nothing, so the author looked for the mistake in the colour.
+  it('warns about the fill of a single value where the mark takes one colour per series', () => {
+    const fill = { number: 31, fill: '#cc0000' };
+    const found = (type: string, values: unknown[], kind?: string) => draw({ type, data: { categories: ['a', 'b'], series: [{ id: 's', values: [20, 30], ...(kind && { kind: 'column' }) }, { id: 't', values, ...(kind && { kind }) }] } })
+      .warnings.filter((warning) => warning.code === 'option-ignored').map((warning) => (warning as { path?: string }).path);
+    expect(found('line', [23, fill])).toEqual(['/data/series/1/values/1/fill']);
+    expect(found('slope', [{ categoryId: 'a', value: 23 }, { categoryId: 'b', value: fill }])).toEqual(['/data/series/1/values/1/value/fill']);
+    expect(found('combo', [23, fill], 'line')).toEqual(['/data/series/1/values/1/fill']);
+    expect(found('combo', [23, fill], 'column')).toEqual([]);
+    expect(found('column', [23, fill])).toEqual([]);
+  });
+
   // A caller that sends `annotations: []` to a type that draws none got "annotations is retired and ignored" and a patch for a list that holds nothing.
   it('an empty annotations list on a type that draws none warns nothing, at the root and in the options', () => {
     const table = fixture('table', 'steering-monthly');

@@ -436,7 +436,10 @@ export function retireChartSettings<C extends { options?: unknown; data?: unknow
       suggest: "Remove options.axisTitles or set options.variant to 'vertical' to show an axis title.",
     });
   }
-  if (reportRetained && isRecord(options)) warnings.push(...unreadLabelKind(type, options));
+  if (reportRetained) {
+    if (isRecord(options)) warnings.push(...unreadLabelKind(type, options));
+    warnings.push(...unreadCellFill(type, next, isRecord(options) ? options.variant : undefined));
+  }
   return { chart: ignored.chart, warnings: [...warnings, ...ignored.warnings] };
 }
 
@@ -454,6 +457,24 @@ function unreadLabelKind(type: string, options: Record<string, unknown>): LintWa
     suggest: `Set options.labels.${read} instead.`,
     fix: [{ op: 'remove', path: toJsonPointer([...at, unread]) }, { op: 'add', path: toJsonPointer([...at, read!]), value: labels[unread] }],
   }];
+}
+
+/** One warning for the fill of single values on the marks that take one colour per series. */
+function unreadCellFill(type: string, chart: unknown, variant: unknown): LintWarning[] {
+  const series = ['line', 'slope', 'funnel', 'waffle', 'combo'].includes(type) || (type === 'bar' && variant === 'tornado') ? readAt(chart, ['data', 'series']) : undefined;
+  if (!Array.isArray(series)) return [];
+  for (const [index, item] of series.entries()) {
+    if (!isRecord(item) || !Array.isArray(item.values) || (type === 'combo' && (item.kind ?? 'column') === 'column')) continue;
+    const at = item.values.findIndex(cell => isRecord(cell) && (cell.fill ?? (isRecord(cell.value) && cell.value.fill)));
+    if (at < 0) continue;
+    const field = ['data', 'series', index, 'values', at, ...(isRecord(item.values[at].value) ? ['value'] : []), 'fill'];
+    return [{
+      code: 'option-ignored', severity: 'warn', field,
+      message: `${field.join('.')} has no effect: a ${type === 'combo' ? 'combo line' : type === 'bar' ? 'tornado' : type} does not colour a single value.`,
+      suggest: `Remove the fill${type === 'slope' && variant === 'diverging' ? '' : ', or set data.series[].fill to colour the whole series'}.`,
+    }];
+  }
+  return [];
 }
 
 /** The variant a column or bar spec asks for; a column with valueAxis.percent stacks to 100%. */
