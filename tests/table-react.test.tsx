@@ -2196,6 +2196,19 @@ it('reports authored column widths through onWarnings', () => {
   expect(onWarnings.mock.lastCall?.[0].map((warning: { code: string }) => warning.code)).toEqual(expect.arrayContaining(['table-column-clipped', 'table-column-widened']));
 });
 
+// A year of days as sparkline columns drew a grey smear, and only the CLI said so.
+it('reports sparkline columns under 1 px wide through onWarnings', () => {
+  const onWarnings = vi.fn();
+  const days = Array.from({ length: 365 }, (_, i) => `d${i}`);
+  const data: TableData = {
+    columns: [{ id: 'n', kind: 'rowLabel' }, ...days.map(id => ({ id, kind: 'value' as const, label: id })), { id: 't', kind: 'encoding', label: 'Trend', encoding: { type: 'sparkline', kind: 'column', sourceColumns: days } }],
+    rows: [{ id: 'a', label: 'North', cells: Object.fromEntries(days.map((id, i) => [id, 20 + (i % 7)])) }],
+  };
+  act(() => root.render(<TableChart data={data} columnVisibility={Object.fromEntries(days.map(id => [id, false]))} onWarnings={onWarnings} />));
+  expect(onWarnings.mock.lastCall?.[0].filter((warning: { code: string }) => warning.code === 'spark-columns-thin').map((warning: { fix: unknown }) => warning.fix))
+    .toEqual([[{ op: 'replace', path: '/data/columns/366/encoding/kind', value: 'line' }]]);
+});
+
 // A wrapped text column must warn when its header fits only without the sort chevron and trailing tracking.
 it('warns when a wrapped column clips its sortable heading', () => {
   const onWarnings = vi.fn();

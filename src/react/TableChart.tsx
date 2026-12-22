@@ -93,7 +93,7 @@ import { emitSparkline, sparklineDomains, sparklineLastText, sparklineSourceValu
 import { arrowGlyph, arrowKey, arrowScale, printedNumber, type ArrowKeyEntry } from '../core/charts/table/encodings/arrow';
 import { badSide, heatKey, heatPaint, heatRanges, type HeatKeyEntry, type HeatRange } from '../core/charts/table/encodings/heat';
 import { heatEncodingRefusals } from '../core/charts/table/encodings/heatOptions';
-import type { SparklineDomain } from '../core/charts/sparkline/layout';
+import { thinSparkColumns, type SparklineDomain } from '../core/charts/sparkline/layout';
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
 import { distinctCut } from '../core/label/fitText';
@@ -1128,15 +1128,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     : tableFrame(table, engineNotes ? { ...tableOptions, [ENGINE_NOTES]: engineNotes, [ENGINE_NOTE_KINDS]: engineKinds } as TableOptions : tableOptions, rows, columns,
       request === undefined || theme === undefined ? undefined : { width: footWidth, measure: width.measure, theme }),
   [table, tableOptions, engineNotes, engineKinds, rows, columns, request, theme, footWidth, width.measure]);
-  const diagnostics = useMemo(() => checkDisplayWarnings && layoutRequest && resolved ? {
-    warnings: [...resolved.warnings, ...(layoutRequest.inputWarnings ?? []), ...(need?.warnings ?? []), ...(sized?.warnings ?? []), ...(frameMemo?.warnings ?? []),
-      ...(tableOptions?.columnHeads === false && sortable !== false && (sortable === true || sortable.length > 0) ? [SORT_WITHOUT_HEADS] : [])],
-    presentation: initialPrepared?.presentation ?? tablePresentation(layoutRequest, resolved.table),
-    refused: sized?.refused,
-  } : undefined, [checkDisplayWarnings, layoutRequest, resolved, initialPrepared, sized, need?.warnings, frameMemo?.warnings, tableOptions?.columnHeads, sortable]);
-  // A container table is laid out again at each width it is shown at, as a container chart is.
-  const displayRef = useDisplayWarnings(settling ? undefined : diagnostics, onWarnings, null,
-    size === 'container' && !container.printing ? layoutRequest?.size.width : undefined);
   // The core's head text: a short last word stays on the line before it ("WEEK 1"), and a track
   // narrower than a glued word takes the head broken at its spaces, as the SVG table draws it.
   // A sort button shares the cell with its chevron, as the width solver reserves it.
@@ -1733,6 +1724,16 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       ? noColumnScale : new Map(tracks.filter(track => track.width > 0).map(track => [track.id, track.width])),
     [tracks, allColumns, reuseGrid],
   );
+  const diagnostics = useMemo(() => checkDisplayWarnings && layoutRequest && resolved ? {
+    warnings: [...resolved.warnings, ...(layoutRequest.inputWarnings ?? []), ...(need?.warnings ?? []), ...(sized?.warnings ?? []), ...(frameMemo?.warnings ?? []),
+      ...(tableOptions?.columnHeads === false && sortable !== false && (sortable === true || sortable.length > 0) ? [SORT_WITHOUT_HEADS] : []),
+      ...(theme === undefined ? [] : thinSparkWarnings(resolved.table.columns, rows, id => ({ domain: sparkDomains.get(id), width: sparkWidths.get(id), theme, measure: metricMeasure })))],
+    presentation: initialPrepared?.presentation ?? tablePresentation(layoutRequest, resolved.table),
+    refused: sized?.refused,
+  } : undefined, [checkDisplayWarnings, layoutRequest, resolved, initialPrepared, sized, need?.warnings, frameMemo?.warnings, tableOptions?.columnHeads, sortable, rows, sparkDomains, sparkWidths, theme, metricMeasure]);
+  // A container table is laid out again at each width it is shown at, as a container chart is.
+  const displayRef = useDisplayWarnings(settling ? undefined : diagnostics, onWarnings, null,
+    size === 'container' && !container.printing ? layoutRequest?.size.width : undefined);
   // The tree children, which is the set `hasChildren` is drawn from: a MoM
   // or YoY line prints inside its parent's cells and is no child of it, so a
   // KPI with two sub-KPIs and two lines hides two rows and says two.
@@ -3456,42 +3457,54 @@ interface CellContentProps {
  */
 const SPARK_CELL_HEIGHT = 28;
 
-/**
- * The sparkline cell draws the shape: "first → last" would repeat the two
- * numbers the neighbouring columns already carry. Layout owns the geometry here as everywhere: the
- * marks come from `emitSparkline`, the same call the SVG makes, over the same
- * domain and the same `TABLE_SPARK_STYLE`, in a box the width of the column's
- * own track.
- */
-function SparklineCell({ cell, column, row, spark }: {
-  cell: ResolvedCell;
-  column: ResolvedColumn;
-  row: ResolvedRow;
-  spark: SparkContext;
-}): ReactElement {
+/** The marks of a sparkline cell: the same call the SVG makes, in a box the width of the column's own track. */
+function sparkCellNodes(row: ResolvedRow, column: ResolvedColumn, spark: SparkContext): SceneNode[] | undefined {
   const encoding = column.encoding;
-  const width = spark.width;
-  if (encoding?.type !== 'sparkline' || width === undefined || row.role === 'section') {
-    return <span className="bp-muted">—</span>;
-  }
-  const values = sparklineSourceValues(row, encoding.sourceColumns);
-  const box = { x: 0, y: 0, w: width, h: SPARK_CELL_HEIGHT };
-  const nodes = emitSparkline(
+  if (encoding?.type !== 'sparkline' || spark.width === undefined || row.role === 'section') return undefined;
+  return emitSparkline(
     {
-      cell,
-      box,
+      cell: row.cells[column.id]!,
+      box: { x: 0, y: 0, w: spark.width, h: SPARK_CELL_HEIGHT },
       theme: spark.theme,
       measure: spark.measure,
       nodeId: (suffix) => tableCellNodeId(suffix, row.id, column.id),
       owner: { rowId: row.id, colId: column.id },
     },
-    values,
+    sparklineSourceValues(row, encoding.sourceColumns),
     {
       kind: encoding.kind ?? 'line',
       domain: spark.domain ?? { min: 0, max: 0 },
       lastText: sparklineLastText(row, encoding.sourceColumns),
     },
   );
+}
+
+/** The warning the SVG table gives for a sparkline of columns, read from one drawn cell of each such column. */
+function thinSparkWarnings(columns: readonly ResolvedColumn[], rows: readonly ResolvedRow[], sparkOf: (id: Id) => SparkContext): LintWarning[] {
+  return columns.flatMap((column, index) => {
+    if (column.encoding?.type !== 'sparkline' || column.encoding.kind !== 'column') return [];
+    for (const row of rows) {
+      const bar = sparkCellNodes(row, column, sparkOf(column.id))?.find(node => node.part === 'tableSparkColumn');
+      if (bar) return thinSparkColumns(bar, ['data', 'columns', index, 'encoding']);
+    }
+    return [];
+  });
+}
+
+/**
+ * The sparkline cell draws the shape: "first → last" would repeat the two
+ * numbers the neighbouring columns already carry. Layout owns the geometry here
+ * as everywhere (`sparkCellNodes`).
+ */
+function SparklineCell({ column, row, spark }: {
+  column: ResolvedColumn;
+  row: ResolvedRow;
+  spark: SparkContext;
+}): ReactElement {
+  const encoding = column.encoding;
+  const nodes = sparkCellNodes(row, column, spark);
+  if (encoding?.type !== 'sparkline' || nodes === undefined) return <span className="bp-muted">—</span>;
+  const { width } = spark;
   return (
     <>
       <svg
@@ -3563,7 +3576,7 @@ function CellContent({
 }: CellContentProps): ReactElement {
   let main: ReactNode;
   if (column.kind === 'encoding' && row !== undefined && spark !== undefined) {
-    main = <SparklineCell cell={cell} column={column} row={row} spark={spark} />;
+    main = <SparklineCell column={column} row={row} spark={spark} />;
   } else if (hasPolarityBadge(cell, column) && spark !== undefined && row !== undefined) {
     main = <span className="bp-chip bp-polarity-badge" style={{ color: resolvePaint(polarityBadgeInk(spark.theme, cell, column, row, spark.palette), spark.theme) }}>{cell.displayed}</span>;
   } else if (cell.kind === 'status' && cell.state === 'value' && column.statusMark === 'square') {
