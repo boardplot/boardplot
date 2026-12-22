@@ -88,11 +88,7 @@ import { ruleFormatter } from '../../ruleFormatter';
 
 /** Past this many bins, empty bins stay blank in sparse distributions. */
 const POINT_LABEL_MAX_BINS = 12;
-/**
- * Below this many observations, Freedman-Diaconis and Sturges are both
- * extrapolations: both are asymptotic rules, and the conventional floor at
- * which a sample is described as a distribution rather than as points is 30.
- */
+/** Below this many observations the asymptotic Freedman-Diaconis and Sturges rules extrapolate; 30 is the usual floor. */
 const SMALL_SAMPLE_N = 30;
 /** Fewer observations than this and there is no distribution to describe. */
 const MIN_N = 4;
@@ -266,19 +262,9 @@ export function layoutHistogram(
   }
 
   // ---- labels ----
-  // ONE decimal policy for the whole edge column, and it is derived from the
-  // BIN WIDTH rather than from each edge in turn. Per-value decimals would
-  // print "1,000" beside "1,250.0" in the same axis; worse, a width of 0.04
-  // formatted at the business default renders edges 0.00, 0.04, 0.08 as
-  // "0.0", "0.0", "0.1" — three bins, two of them wearing the same name.
-  // First question: at how many decimals does every edge print true to within
-  // 1% of the bin width? Distinct names alone printed a width of 2.5 as
-  // "0–3, 3–5, 5–8", bins that read 3, 2 and 3 wide. Within 1% a
-  // width of 344.025 still prints "0–344" rather than "0.000–344.025"; the
-  // method note below carries the exact width. Only when no printable
-  // precision gets there does the loop fall back to: at how many decimals do
-  // all k+1 edges still have distinct names? A cap of 6 decimals printed a
-  // width of 5e-7 as four bins named "0.000002–0.000002".
+  // All edges print with one number of decimals: the fewest at which each reads true to within 1% of the bin width,
+  // so 2.5 wide bins never read 3, 2 and 3 wide and a width of 344.025 still prints "0–344". Where no printable
+  // precision gets there, the fewest that keep every edge apart. The method note carries the exact width.
   // One bin per whole value names the value under its bar, not the half-way edges.
   const perValue = binning.perValue;
   // From the exact minimum: the display-rounded anchor of 1e11 + 0.5 reads 1e11 + 1.
@@ -291,7 +277,6 @@ export function layoutHistogram(
     for (let decimals = 0; decimals <= MAX_FORMAT_DECIMALS; decimals++) {
       if (labelValues.every((edge) => Math.abs(Number(edge.toFixed(decimals)) - edge) <= tolerance)) return decimals;
     }
-    // The fewest decimals that keep every edge apart, read from the values.
     for (let decimals = 0; decimals <= MAX_FORMAT_DECIMALS; decimals++) {
       if (new Set(labelValues.map((edge) => Number(edge.toFixed(decimals)))).size === new Set(labelValues).size) return decimals;
     }

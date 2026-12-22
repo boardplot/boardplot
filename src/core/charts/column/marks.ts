@@ -102,12 +102,7 @@ function columnRibbons(domain: ColumnDomain, paints: ColumnPaints, area: ColumnA
   return out;
 }
 
-/**
- * Flag-marker geometry is solved WITH the bar, not after it, so the value
- * and category labels can be given the clearance the marker will occupy.
- * Placing the marker later and claiming it afterwards is a collision
- * detection failure (the index records the collision instead of preventing it).
- */
+/** The flag marker is placed with its bar, so the value and category labels keep clear of it. */
 function flagMarkerAt(
   domain: ColumnDomain,
   paints: ColumnPaints,
@@ -350,21 +345,9 @@ function columnBars(
 }
 
 /**
- * The anomaly furniture: the corridor rules and the median baseline, each
- * with its value in the right margin, then the flag markers. It paints ABOVE
- * the mark fills (z-order is contract) and claims before solveLabels
- * runs, so the rule text and the promoted value labels route around it
- * instead of over it.
- *
- * A rule with no number attached is an encoding the reader cannot decode
- * and under the default the value axis is OFF, so
- * there is no tick to read it off either. The number goes in the right
- * margin, which is reserved for it in `decorationRight`, so it cannot collide
- * with a column, a value label or the other rule.
- *
- * A flagged column gets a MARKER, never a colour change: colour already
- * encodes direction under signColor, so the two encodings compose instead of
- * fighting for the same channel.
+ * The anomaly furniture: the corridor rules and the median baseline, each with its value in the right margin that
+ * `decorationRight` reserves, as no value axis shows it by default. Then the flag markers: a marker, not a colour, as
+ * colour already shows the sign. It paints above the fills and claims before the labels are solved.
  */
 function anomalyFurniture(
   domain: ColumnDomain,
@@ -622,11 +605,7 @@ export function eachStackRect(domain: ColumnDomain, area: ColumnArea, visit: (re
   });
 }
 
-/**
- * A highlighted category of several series keeps each series'
- * fill, so every column matches its key; a light focus band behind the
- * group marks the category instead.
- */
+/** A highlighted category of several series keeps each series' fill, as its key shows it; a light band behind the group marks it. */
 function highlightBands(domain: ColumnDomain, area: ColumnArea): SceneNode[] {
   if (domain.keySeries.length < 2) return [];
   const { band, plot } = area;

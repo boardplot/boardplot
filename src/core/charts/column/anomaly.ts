@@ -1,5 +1,4 @@
-import { chartString } from '../../strings/column';
-import { localeStrings } from '../../strings/column';
+import { chartString, localeStrings } from '../../strings/column';
 import { stringFields } from '../../strings';
 import type { StringsSpec } from '../../types/options';
 import type { Theme } from '../../types/theme';

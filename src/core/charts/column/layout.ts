@@ -19,15 +19,11 @@ import { stackBreakReversesOrder } from '../band/breakOrder';
  * reference on a stacked column activates the compact integrated-variance
  * grammar unless its total/annotation/tick label gates are disabled.
  *
- * `layoutColumn` runs five phases: domain and scales (domain.ts,
- * anomaly.ts, paints.ts, plot.ts), mark geometry (marks.ts), label planning
- * (labels.ts) with the solver, annotations through the unchanged
- * `runAnnotatePass` call, and the geometry assembly below. The frame's own
- * index becomes the run's index; the marks claim into an index of their own,
- * which this function replays in claim order.
+ * One pass runs domain and scales (domain.ts, anomaly.ts, paints.ts, plot.ts), marks (marks.ts), labels (labels.ts)
+ * and annotations. The marks claim into an index of their own, which the pass replays into the frame's in claim order.
  */
 
-import { maxOf } from '../../arrays';
+import { maxOf, pushAll } from '../../arrays';
 import { BAND_PAD, bracketsOverColumns, hiddenValueLineReserve, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -75,7 +71,6 @@ import type { EmittedLane } from '../../eventLane';
 import { plotChromeFloor, searchChromeFloor, POINTED_NOTES, type InternalFootnoteOptions } from '../../frame';
 import { nextStaircase, STAIRCASE, probeStaircasePadding, runStaircase, seatStaircase, settleStaircase, staircaseNameSeats, staircaseShortOnHeight, staircaseState, STAIRCASE_MAX_PAD, type StaircaseOutcome } from '../../label/staircase';
 import type { Theme } from '../../types/theme';
-import { pushAll } from '../../arrays';
 import { freedChromeOf, partNeedOf, recordFreedChrome, staticFrame } from '../../footer';
 import { HOST_CLAIMS } from '../../claims/ids';
 
@@ -801,14 +796,6 @@ function layoutColumnSettled(
     minimumChrome = Math.min(minimumChrome, plotChromeFloor.get(pass.frame) ?? NaN);
     return settled;
   };
-  const settleBandHeadroom = (next: AnomalyColumnOptions): AnomalyColumnOptions => {
-    let bandPad = (next as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
-    for (let round = 0; round < 2 && pass.bandNeed > 0; round++) {
-      bandPad += Math.ceil(pass.bandNeed);
-      next = run({ ...next, [BAND_PAD]: bandPad } as AnomalyColumnOptions);
-    }
-    return next;
-  };
   options = run(options, stopAfterFirst !== undefined);
   if (!probe.checked && stopAfterFirst?.(pass)) return undefined;
   // A CAGR arm too low to give its arrow end the minimum shaft (MIN_LEG)
@@ -831,6 +818,7 @@ function layoutColumnSettled(
     options = next;
     return true;
   };
+  /** The settings that add this much room over the plot. */
   const padded = (room: number) => ({ [BAND_PAD]: ((options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0) + room });
   const losesNoText = (before: ColumnPass) => !losesLabel(before.labels, pass.labels);
   // The last column's reference value or total gets the room to end at the frame margin.
@@ -850,7 +838,7 @@ function layoutColumnSettled(
   if (panelTypeClass(options) === undefined && pass.categoryNotes.length > 0) {
     options = run({ ...options, [CATEGORY_NOTES]: pass.categoryNotes, [POINTED_NOTES]: pass.categoryNotes } as AnomalyColumnOptions);
   }
-  options = settleBandHeadroom(options);
+  for (let round = 0; round < 2 && pass.bandNeed > 0; round++) options = run({ ...options, ...padded(Math.ceil(pass.bandNeed)) });
   // A tolerance band that ends over the plot gets the headroom it lacks, kept only where it costs no label.
   // The size checks read the plot without that headroom, so the band changes no chart size.
   let toleranceRoom = 0;
