@@ -689,6 +689,14 @@ describe('a value without a seat gets the layout that prints it', () => {
     if (chart.refused) throw new Error('refused');
     return chart.labels.flatMap((label) => /^(sum|net):/.test(label.id) && label.hidden === undefined ? [label.id] : []).sort();
   };
+  const steps = (values: number[]) => values.map((value, i) => ({ id: `s${i}`, label: `Step ${i}`, value }));
+
+  it('lowers the bars of a broken axis for the step values', () => {
+    expect(printed({ type: 'waterfall', data: { items: [{ id: 'open', label: 'FY24', type: 'total', value: 1000 },
+      ...steps([-62.8, 50.6, -24.9, -43.7, -11.9, -8, 1.3, -22.9, -39.2, -89.5, 33.3]),
+      { id: 'sub', label: 'Subtotal', type: 'subtotal' }, { id: 'close', label: 'FY25', type: 'total' }] },
+      options: { valueAxis: { break: 'auto' }, size: { width: 311, height: 194 } } })).toEqual(['sum:s0', 'sum:s10', 'sum:s2', 'sum:s4', 'sum:s6', 'sum:s8']);
+  });
 
   it('prints the net change past the plot on one line', () => {
     const item = (id: string, prior: [number, number], current: [number, number]) => ({ id, label: id, prior: { qty: prior[0], revenue: prior[1] }, current: { qty: current[0], revenue: current[1] } });

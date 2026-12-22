@@ -456,8 +456,6 @@ export interface SolveResult {
   warnings: LintWarning[];
   /** Line values whose seats ownership limited (some seat did not read as their own point's value). */
   ownershipLimited?: ReadonlySet<Id>;
-  /** Per thinned row of `valueRows`: the values without a seat that thinned it last. */
-  rowMisses?: Id[][];
 }
 
 const DENSITY_MIN_PRIORITY = PRIORITY.endpoint; // 'minimal' keeps >= endpoint band
@@ -493,7 +491,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   const pinned = new Set(requests.filter(req => req.pinnedSlot ?? ctx.pins[req.id]).map(req => req.id));
   // A row that gives up its full set keeps a pinned label, and under minimal density a label that density keeps (a highlighted value).
   const held = new Set(requests.filter(req => pinned.has(req.id) || (ctx.density === 'minimal' && req.keepWhenDense)).map(req => req.id));
-  const rows = ctx.valueRows.map(row => ({ ...row, eligible: [] as Id[], mode: (row.from ?? 'all') as 'all' | 'alternate' | 'none', reason: '', misses: [] as Id[] }));
+  const rows = ctx.valueRows.map(row => ({ ...row, eligible: [] as Id[], mode: (row.from ?? 'all') as 'all' | 'alternate' | 'none', reason: '' }));
   const dropped = new Set<Id>();
   const byId = new Map(seats.requests.map(req => [req.id, req]));
   const eligibleOf = (row: { ids: readonly Id[] }) => row.ids.filter(id => {
@@ -528,7 +526,6 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       while (row.mode !== 'none' && row.eligible.length >= 2) {
         const id = unseated(row);
         if (id === undefined) break;
-        row.misses = [id];
         thin(row, `skipped ${row.mode}: no candidate for '${id}'`);
       }
     }
@@ -584,7 +581,6 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       });
       const failed = row.eligible.filter(id => !dropped.has(id) && placedById.get(id)?.hidden);
       if (row.eligible.length < 2 || failed.length === 0) continue;
-      row.misses = failed;
       thin(row, `unplaced: ${failed.join(', ')}`);
       retry = true;
     }
@@ -612,7 +608,6 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       const decision = decisionById.get(id);
       if (decision) decision.reason = row.reason;
     }
-    result.rowMisses = rows.flatMap(row => row.misses.length ? [row.misses] : []);
     return finish(attempt, result);
   }
 }
