@@ -218,7 +218,7 @@ function assembleMekkoGeometry(input: {
     size: env.size,
     plot: area.plot,
     ...(area.floorPlot !== area.plot ? { [PLOT_FLOOR_RECT]: area.floorPlot } : {}),
-    scene: withSegmentSeams(nodes, env.theme),
+    scene: withSegmentSeams(nodes, env.theme, undefined, domain.mode === 'bar' ? 'bar' : 'segment'),
     labels: allLabels,
     axes,
     annotations: annotated.placed,

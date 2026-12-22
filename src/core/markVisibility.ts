@@ -605,13 +605,14 @@ export function decideFillEdges(scene: SceneNode[], themeOf: (node: SceneNode) =
  * pairs that are one block drawn as two rects (likert's split neutral). They
  * get no seam, and the one drawn first reaches 1 px under the other, so no
  * anti-aliased hairline of the page or of the rule behind shows at their edge.
+ * `part` names the rects: a bar mekko's columns touch too, and are `bar` rects.
  */
 export function withSegmentSeams(
-  nodes: SceneNode[], theme: Theme, oneBlock?: (a: OwnerRef, b: OwnerRef) => boolean,
+  nodes: SceneNode[], theme: Theme, oneBlock?: (a: OwnerRef, b: OwnerRef) => boolean, part = 'segment',
 ): SceneNode[] {
   type RectNode = Extract<SceneNode, { t: 'rect' }>;
   const segments = nodes.filter((node): node is RectNode =>
-    node.t === 'rect' && node.part === 'segment' && node.rect.w > 0 && node.rect.h > 0);
+    node.t === 'rect' && node.part === part && node.rect.w > 0 && node.rect.h > 0);
   if (segments.length < 2) return nodes;
   const seams: SceneNode[] = [];
   const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
