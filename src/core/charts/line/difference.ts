@@ -292,6 +292,30 @@ function targetCandidates(cx: number, cy: number, measured: { width: number; hei
   ];
 }
 
+/** Internal: this pass gives a goal's label more seats, because the eight at its ring are taken. */
+export const GOAL_SEATS = Symbol('goalSeats');
+
+/** The seats at the ring moved inside the bounds, then a line further off on a short leader. */
+function targetRescueSeats(cx: number, cy: number, measured: { width: number; height: number }, lineHeight: number, bounds: Rect): SlotCandidate[] {
+  const { width: w, height: h } = measured;
+  const inside = (rect: Rect): Rect => ({ ...rect,
+    x: Math.max(bounds.x, Math.min(rect.x, bounds.x + bounds.w - w)), y: Math.max(bounds.y, Math.min(rect.y, bounds.y + bounds.h - h)) });
+  const off = lineHeight + 9;
+  const led: SlotCandidate[] = [
+    { slot: 'leftLed', rect: { x: cx - w - off, y: cy - h / 2, w, h }, penalty: 20, leaderFrom: { x: cx - 6, y: cy } },
+    { slot: 'rightLed', rect: { x: cx + off, y: cy - h / 2, w, h }, penalty: 21, leaderFrom: { x: cx + 6, y: cy } },
+    { slot: 'aboveLed', rect: { x: cx - w / 2, y: cy - h - off, w, h }, penalty: 22, leaderFrom: { x: cx, y: cy - 6 }, leaderVertical: true },
+    { slot: 'belowLed', rect: { x: cx - w / 2, y: cy + off, w, h }, penalty: 23, leaderFrom: { x: cx, y: cy + 6 }, leaderVertical: true },
+    ...[[-1, 1], [1, -1], [-1, -1], [1, 1]].map(([dx, dy], i) => ({
+      slot: `${dy! < 0 ? 'above' : 'below'}${dx! < 0 ? 'Left' : 'Right'}Led`, penalty: 24 + i, leaderFrom: { x: cx + 4 * dx!, y: cy + 4 * dy! },
+      rect: { x: dx! < 0 ? cx - w - off : cx + off, y: dy! < 0 ? cy - h - 6 : cy + 6, w, h },
+    })),
+  ];
+  return [...targetCandidates(cx, cy, measured).map((seat) => ({ ...seat, slot: `${seat.slot}Inside`, penalty: seat.penalty + 10 })), ...led]
+    .map((seat) => ({ ...seat, rect: inside(seat.rect) }))
+    .filter(({ rect }) => rect.x >= cx + 6 || rect.x + w <= cx - 6 || rect.y >= cy + 6 || rect.y + h <= cy - 6);
+}
+
 /**
  * True when a name ends with the value as a whole number, after a space or at the start, followed
  * only by "%", ")" or a full stop: "EU target 70%" for 70. Every other place keeps the value line:
@@ -320,6 +344,7 @@ function addTarget(theme: Theme, input: {
   targetLabelIds: Set<Id>;
   /** The goal's series draws a filled area. */
   areaSeries: boolean;
+  moreSeats?: boolean;
 }): TargetMark {
   const { target, categoryOrder, xOf, y, nodes, occupied, fmt, labelFont, measure, labelRequests, plot, targetLabelIds } = input;
   const right = Math.max(plot.x + plot.w, input.rightEdge ?? 0);
@@ -338,6 +363,19 @@ function addTarget(theme: Theme, input: {
     const lines = namesValue(target.label, value) ? [target.label] : [target.label, value];
     const text = lines.join(' ');
     const measured = { width: Math.max(...lines.map((line) => measure(line, targetFont).width)), height: lines.length * measure(lines[0]!, targetFont).height };
+    const rescue = (): SlotCandidate[] => {
+      // Clear of the axis line under the plot.
+      const bounds = { ...plot, w: right - plot.x, h: plot.h - 3 };
+      const lineHeight = measured.height / lines.length;
+      // The other form of the same text: name and value on one line, or a one-line name on two.
+      const [first, ...rest] = target.label!.split(' ');
+      const other = lines.length === 2 ? [text] : rest.length > 0 ? [first!, rest.join(' ')] : undefined;
+      return [
+        ...targetRescueSeats(cx, cy, measured, lineHeight, bounds),
+        ...(other ? targetRescueSeats(cx, cy, { width: Math.max(...other.map((line) => measure(line, targetFont).width)), height: other.length * lineHeight }, lineHeight, bounds)
+          .map((seat) => ({ ...seat, slot: `${seat.slot}Reflow`, penalty: seat.penalty + 20, lines: other })) : []),
+      ];
+    };
     labelRequests.push({
       id: labelId,
       kind: 'annotation',
@@ -347,7 +385,7 @@ function addTarget(theme: Theme, input: {
       align: 'middle',
       typeRole: 'label', font: targetFont,
       priority: PRIORITY.extreme,
-      candidates: targetCandidates(cx, cy, measured).filter((candidate) =>
+      candidates: [...targetCandidates(cx, cy, measured), ...(input.moreSeats ? rescue() : [])].filter((candidate) =>
         candidate.rect.x >= plot.x && candidate.rect.y >= plot.y &&
         candidate.rect.x + candidate.rect.w <= right &&
         candidate.rect.y + candidate.rect.h <= plot.y + plot.h &&
@@ -374,6 +412,7 @@ export function renderTargets(theme: Theme, input: {
   plot: Rect;
   marks: LineMarks;
   rightEdge?: number;
+  moreSeats?: boolean;
 }): Set<Id> {
   const targetLabelIds = new Set<Id>();
   if (input.targets.length === 0) return targetLabelIds;

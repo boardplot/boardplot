@@ -353,3 +353,10 @@ it('prints the peak and the low of a line that labels its extremes', () => {
   const day = Array.from({ length: 25 }, (_, i) => (i === 10 ? 98 : i === 15 ? 12 : 40 + (i % 3)));
   for (const width of [360, 720]) expect(linePrints('extremes', day, { width, height: 320, unit: 'px' }), `${width}`).toEqual(expect.arrayContaining(['98', '12', '40']));
 });
+
+// The last goal of a falling path stood as an empty ring at every card width: its eight seats lay outside the plot or on the path.
+it.each([320, 480, 560, 640, 720])('names the last goal of a falling path at %i px', (width) => {
+  const geometry = layout('line', 'emissions-target-path', { averageMarker: undefined, size: { width, unit: 'px' } });
+  const goals = geometry.labels.filter((l) => l.id.startsWith('target-label:'));
+  expect(goals.map((l) => (l.hidden ? 'hidden' : l.lines.join(' ')))).toEqual(['2028 goal 72', '2030 goal 48']);
+});

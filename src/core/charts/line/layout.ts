@@ -35,7 +35,7 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, spliceAnnotationNodes, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
-import { heightOmitted, PLOT_FLOOR_RECT } from '../../sizing';
+import { DIGIT_SEAT, heightOmitted, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
@@ -68,6 +68,7 @@ import type { TextMeasurer } from '../../text';
 import type { NearZeroTail } from './nearZero';
 import { lineText, linePaints } from './paints';
 import { linePlotArea, lineReserves, POINT_ROOM, sigRound, solveLineFrame } from './plot';
+import { GOAL_SEATS } from './difference';
 import { layoutLineMarks } from './scene';
 import type { LineOptions } from './types';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
@@ -995,7 +996,7 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // A chart that hides some of its point values and draws no
   // scale of three ticks leaves those values unreadable, so it is laid out
   // again with its value axis. An authored valueAxis.show keeps its word.
-  if (options.valueAxis?.show !== undefined) return withPointRoom(data, options, geometry);
+  if (options.valueAxis?.show !== undefined) return withLabelRoom(data, options, geometry);
   const ticks = geometry.axes.find((axis) => axis.axis === 'y')?.ticks.filter((tick) => tick.labelId).length ?? 0;
   // A value the note line names is taken off the chart after this pass (markNotedLabels): it counts as hidden.
   const hidden = geometry.labels.some((label) => label.kind === 'point' && label.hidden && label.owner.seriesId !== undefined);
@@ -1003,7 +1004,13 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
     options = { ...options, valueAxis: { ...options.valueAxis, show: true } };
     geometry = layoutLinePass(data, options);
   }
-  return withPointRoom(data, options, geometry);
+  return withLabelRoom(data, options, geometry);
+}
+
+function withLabelRoom(data: LineChartData, options: LineOptions, geometry: Geometry<LineMarks, LineDerived>): Geometry<LineMarks, LineDerived> {
+  const roomy = withPointRoom(data, options, geometry);
+  if (!roomy.labels.some((label) => label.hidden && label.id.startsWith('target-label:'))) return roomy;
+  return printsMore(roomy, layoutLinePass(data, { ...options, ...(roomy === geometry ? {} : { [POINT_ROOM]: true }), [GOAL_SEATS]: true } as LineOptions));
 }
 
 /**
@@ -1018,10 +1025,17 @@ function withPointRoom(data: LineChartData, options: LineOptions, geometry: Geom
     const [top, bottom] = [minOf(ys), maxOf(ys)];
     return series.points.some((point) => (point.y === top || point.y === bottom) && hidden.has(`${series.seriesId}:${point.categoryId}`));
   })) return geometry;
-  const roomy = layoutLinePass(data, { ...options, [POINT_ROOM]: true } as LineOptions);
-  const whole = (of: typeof geometry) => new Set(of.labels.flatMap((label) => label.hidden || label.title ? [] : [label.id]));
-  const [now, next] = [whole(geometry), whole(roomy)];
-  return next.size > now.size && [...now].every((id) => next.has(id)) ? roomy : geometry;
+  return printsMore(geometry, layoutLinePass(data, { ...options, [POINT_ROOM]: true } as LineOptions));
+}
+
+/** The next drawing where it prints more labels and costs none, else the one drawn now. */
+function printsMore(now: Geometry<LineMarks, LineDerived>, next: typeof now): typeof now {
+  const whole = (of: typeof now) => new Set(of.labels.flatMap((label) => label.hidden || label.title ? [] : [label.id]));
+  const [printed, prints] = [whole(now), whole(next)];
+  if (prints.size <= printed.size || ![...printed].every((id) => prints.has(id))) return now;
+  // The height searches count a goal's new label as hidden, so an automatic height stays as it was.
+  for (const label of next.labels) if (label.id.startsWith('target-label:') && prints.has(label.id) && !printed.has(label.id)) Object.assign(label, { [DIGIT_SEAT]: { noted: true, lineH: label.rect.h } } satisfies DigitSeated);
+  return next;
 }
 
 function inlineFallbackApplies(options: LineOptions, domain: LineDomain, env: LineEnv): boolean {
