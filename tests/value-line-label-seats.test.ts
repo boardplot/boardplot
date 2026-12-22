@@ -417,3 +417,10 @@ it('stacks the names of two lines that end on one value in the order the lines a
   const y = (id: string) => geometry.labels.find((l) => l.id === `series:${id}`)!.rect.y;
   expect(y('b')).toBeLessThan(y('a'));
 });
+
+// On a rank chart the tie key stands at that end too: the second name found no seat, and nothing named its line.
+it('names both lines of a rank chart that tie on the last rank', () => {
+  const texts = printedTexts({ North: [65, 84, 32, 74, 65, 24, 26, 15, 25, 37], South: [60, 44, 18, 85, 26, 62, 35, 62, 82, 37], East: [88, 55, 19, 80, 41, 25, 88, 60, 53, 82] },
+    { variant: 'bump', size: { width: 340 } });
+  expect(texts).toEqual(expect.arrayContaining(['North', 'South', 'East']));
+});

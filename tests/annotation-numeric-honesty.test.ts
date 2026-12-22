@@ -1546,7 +1546,6 @@ it('reads the actual in an annotation on an integrated variance chart', () => {
   expect(texts('absolute')).toContain('−300%');
 });
 
-
 // A comparison vanished, or the chart was refused, where the room for the other comparisons left too little: each case drew before the brackets took room of their own.
 it.each([
   ['pareto', 640, undefined, [7200, 3800, 2400, 1600, 1200, 700], [{ kind: 'diff', from: 'y0', to: 'y5', mode: 'both' }], ['\u22126,500 (\u221290%)']],

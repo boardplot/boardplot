@@ -780,7 +780,7 @@ export function placeEndpointLabels(input: {
   // Names of lines that end on one point stand in the order in which the lines arrive there.
   const arrival = (index: number) => input.marks.series.find((mark) => mark.seriesId === input.endLabels[index]!.s.id)?.points.at(-2)?.y ?? 0;
   const edgeIndices = items.flatMap((_, index) => (early[index] ? [] : [index]))
-    .sort((a, b) => Math.abs(items[a]!.desired - items[b]!.desired) < 1e-6 ? arrival(a) - arrival(b) : 0);
+    .sort((a, b) => !input.rankLadder && Math.abs(items[a]!.desired - items[b]!.desired) < 1e-6 ? arrival(a) - arrival(b) : 0);
   let edgeItems = edgeIndices.map((index) => items[index]!);
   // A column inside the plot keeps clear of the baseline's claim and the 2px pad.
   const range: [number, number] = [input.plot.y, input.plot.y + input.plot.h - (input.columnX < input.plot.x + input.plot.w ? 3 : 0)];
