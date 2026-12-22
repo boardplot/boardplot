@@ -579,6 +579,22 @@ function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';
 }
 
+/** What draws each form that `describe` names as an id (pie.doughnut) on the types without a `variant` option; a form not listed needs no setting. */
+const FORM_SETTINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  pie: { doughnut: 'set options.doughnut to 0.55', donut: 'set options.doughnut to 0.55' },
+  scatter: {
+    bubbles: 'give each point a size',
+    quadrants: 'set options.quadrants with your cut points x and y, such as { x: 10, y: 20 }',
+    matrix: 'set options.zones with the zones of the matrix',
+  },
+  combo: { 'dual-axis': "set axis: 'secondary' on a line series" },
+  grid: {
+    tiers: "set options.sharedAxis to 'category'",
+    facets: 'use panels of one chart type (or data.repeat with data.template) and set options.columns to 2 or more',
+    'metric-stack': 'set options.stack to {} and send data.measures with two to five panels that read them',
+  },
+};
+
 /**
  * Every authored option key the parse did not keep, at any depth, is refused
  * with unknown-option. zod strips an unknown key from a plain object
@@ -637,6 +653,18 @@ function sweepStrippedOptionKeys(
         message: `${where}: '${key}' is data, not a chart option — set it on ${dataPlace}`,
         displayPath: `${pathBase}.${key}`,
         suggest: `Remove '${key}' from options and set it on ${dataPlace}.`,
+      }, field));
+      continue;
+    }
+    // These types take no variant: the advice names the setting that draws the form.
+    if (parent.length === 0 && key === 'variant' && Object.hasOwn(FORM_SETTINGS, type)) {
+      const form = String(authored.variant).toLowerCase();
+      const setting = Object.hasOwn(FORM_SETTINGS[type]!, form) ? FORM_SETTINGS[type]![form] : undefined;
+      envelope.errors.push(completeChartDiagnostic(source.doc, source.chart, {
+        code: 'unknown-option',
+        message: `${where}: unknown option 'variant'; ${type} takes its form from its data and other options`,
+        displayPath: `${pathBase}.${key}`,
+        suggest: `Remove 'variant'${setting ? `. For '${form}', ${setting}` : ''}.`,
       }, field));
       continue;
     }

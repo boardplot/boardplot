@@ -310,6 +310,11 @@ describe('unknown option keys are refused on every type', () => {
     const drawn = JSON.parse(callTool('boardplot_render', { spec: applyFix(rooted, rootFix), return: ['svg'] }).text);
     expect(drawn.ok).toBe(true);
     expect(drawn.svg).not.toMatch(/Average/);
+    // describe names pie.doughnut and grid.facets as ids; "Remove 'variant'" alone drew a full pie, and grid named stack.
+    for (const [type, variant, setting] of [['pie', 'doughnut', 'options.doughnut to 0.55'], ['grid', 'facets', 'options.columns to 2 or more']] as const) {
+      const base = getFixtures(type)[0]!;
+      expect(cliErrors({ type, data: base.data, options: { ...base.options, variant } }).errors[0]!.suggest).toContain(setting);
+    }
     const stack = getFixtures('grid').find(entry => entry.id === 'metric-stack-volume')!;
     const categories = structuredClone((stack.data as { categories: Record<string, unknown>[] }).categories);
     categories[0]!.footnote = 'Partial month';

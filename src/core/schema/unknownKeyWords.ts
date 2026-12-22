@@ -93,7 +93,8 @@ export function closestOptionKey(key: string, known: readonly string[]): { key: 
  * `tile` would name `a11y`, which holds `a11y.title`, and not `title`.
  */
 export function nearestOptionTerm(input: string, terms: Iterable<readonly [string, readonly string[]]>): string | undefined {
-  if (axisTitleLetter(input)) return undefined;
+  // A type without `variant` takes no near word for it either: grid read it as `stack`.
+  if (axisTitleLetter(input) || input === 'variant') return undefined;
   const list = [...terms];
   const rank = (distanceOf: (key: string, words: readonly string[]) => number): string | undefined => {
     let best: { key: string; distance: number } | undefined;

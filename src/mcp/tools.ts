@@ -166,7 +166,7 @@ const described = {
   reading: { type: 'object', description: 'detail full: output field schemas for the chart reading.' },
   useCases: { type: 'array', items: { type: 'string' } },
   design: { type: 'object', description: 'The design card: message, use, notWhen and rules; compact prints two rules, detail full and path design all, each marked engine (render returns it as advice) or describe (judgment).' },
-  ids: { type: 'array', items: { type: 'string' }, description: 'Chart IDs type.variant; absent for a one-form type, whose ID is the type.' },
+  ids: { type: 'array', items: { type: 'string' }, description: 'Chart IDs type.variant; absent for a one-form type, whose ID is the type. pie, scatter, combo and grid take no variant option: their form follows from the data and the other options.' },
   aliases: { type: 'array', items: { type: 'string' } },
   notFor: { type: 'string', description: 'detail full: a data shape the type cannot draw, when there is one.' },
   densities: { type: 'object', description: 'detail full: per density value, the options it refuses when they ask for content, and the no-op forms it accepts.' },
