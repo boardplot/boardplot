@@ -1018,6 +1018,8 @@ export function layoutHeatmap(
     : 0;
   const headTop = plot0.y + headerGap + keyH + annotationTopH + (keyBottom ? 0 : continuousKeyH);
   const gridY = headTop + headerH;
+  // A handed-over frame drops the height that the earlier form needed.
+  delete frameResult.frame.plotMinHeight;
   const gridH = plotHeightAfter(frameResult, size.height, plot0.h - headerGap - headerH - keyH - continuousKeyH - annotationTopH - annotationBottomH);
   // A dense matrix needs height for its cells more than a second key row.
   // Use measured cell sides, so a wide sparse matrix can keep its ramp.
