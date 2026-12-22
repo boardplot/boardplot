@@ -294,6 +294,9 @@ function renderArea(input: RenderLineMarksInput, series: NormSer, dataIdx: numbe
   });
 }
 
+/** Beside an area's lead fill, the casing of a line stays over the fill: it keeps the line apart whatever the two colours. */
+const overLead = (input: RenderLineMarksInput): { overFills?: true } => (input.drawnSeries.some(input.areaFilled) ? { overFills: true } : {});
+
 function emitLinePath(input: RenderLineMarksInput, series: NormSer, dataIdx: number, entry: LineMarks['series'][number], geometry: SeriesGeometry, claims: ClaimContext, run: Pt[], runIndex: number, points: Pt[], curve: readonly CurveSegment[], dashed: boolean, solidHasPath: boolean): void {
   if (geometry.monotoneByRun ? curve.length === 0 : points.length < 2) return;
   const id = `mark:line:${series.id}:${runIndex}${dashed ? ':fc' : ''}`;
@@ -304,7 +307,7 @@ function emitLinePath(input: RenderLineMarksInput, series: NormSer, dataIdx: num
   const path = geometry.monotoneByRun ? curvePathFromSegments(curve) : pathFor(points, geometry.interpolation);
   // A series an unstacked area draws as a line is a line: casing, claims and bridged gaps.
   const filled = input.areaFilled(series);
-  if (!filled) input.nodes.push({ t: 'path', id: `casing:${id}`, d: path, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing' });
+  if (!filled) input.nodes.push({ t: 'path', id: `casing:${id}`, d: path, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing', ...overLead(input) });
   input.nodes.push({ t: 'path', id, d: path, stroke: separator ? { token: 'background' } : dashed ? input.forecastLinePaint(series, dataIdx) : input.seriesPaint(series, dataIdx), width: separator ? strokeToken(input.theme, 'rule') : input.lineWidthOf(series), ...(dash ? { dash, lineCap: dash.join(',') === dashToken(input.theme, 'dotted').join(',') ? 'round' as const : 'butt' as const } : {}), owner: { seriesId: series.id }, part: 'line' });
   if (input.lineHollowOf(series)) input.nodes.push({
     t: 'path', id: `${id}:inner`, d: path, stroke: { token: 'background' },
@@ -400,7 +403,7 @@ function markBridgedGaps(input: RenderLineMarksInput, series: NormSer, dataIdx: 
     const segment = curve?.[k];
     const d = segment ? curvePathFromSegments([segment]) : pathFor([a, b], geometry.interpolation);
     const id = `bridge:${series.id}:${runIndex}:${a.ci}`;
-    input.nodes.push({ t: 'path', id: `${id}:erase`, d, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing' });
+    input.nodes.push({ t: 'path', id: `${id}:erase`, d, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing', ...overLead(input) });
     input.nodes.push({ t: 'path', id, d, stroke: paint, width, dash: dashToken(input.theme, 'reference'), owner: { seriesId: series.id }, part: 'gapBridge' });
     for (let ci = a.ci + 1; ci < b.ci; ci++) {
       const x = input.xOf(ci);

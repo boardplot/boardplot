@@ -430,6 +430,20 @@ it('lets an actual and a forecast corridor read through the area fill', () => {
   }
 });
 
+// Lines of the lead's own colour role vanished in its fill (1.7:1): the fill covered the page-colour casing.
+it('keeps the casing of the other lines over the lead fill of an area', () => {
+  const layout = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: { categories: ['Q1', 'Q2', 'Q3'], series: [
+      { id: 'n', label: 'North', colorRole: 'good', values: [60, 70, 80] },
+      { id: 's', label: 'South', colorRole: 'good', values: [30, null, 40], interpolateGaps: true },
+    ] },
+    options: { title: 'Regions', variant: 'area' },
+  } as never))) as Geometry;
+  const parts = layout.scene.map((node) => node.part);
+  expect(parts.indexOf('lineCasing')).toBeGreaterThan(parts.lastIndexOf('area'));
+});
+
 // An area's own value inside its fill printed in page ink: dark text on a dark fill.
 it('prints an area value on its own fill in ink chosen against that fill', () => {
   const request = resolveChartRequest({
