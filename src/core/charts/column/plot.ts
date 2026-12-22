@@ -28,7 +28,7 @@ import {
   type FrameInput,
   type FrameResult,
   type LegendItemInput,
-  authoredFootnoteCount, authoredNotes, caveatNoteLine, shareUnitOptions } from '../../frame';
+  authoredFootnoteCount, authoredNotes, caveatNoteLine, noRowUnderPlot, shareUnitOptions } from '../../frame';
 import { copyFrame, staticFrame } from '../../footer';
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
@@ -371,8 +371,10 @@ export function solveColumnFrame(
   // The title, key and footer do not move when the staircase changes its vertical pad.
   // Each attempt gets new occupied rectangles and a frame on which to record its height.
   const reuse = memo && !eventKey && !domain.annList.length && !domain.cats.some(c => c.partial);
+  // A staircase that gives up takes a row of names under the plot again, so its frame is solved anew.
+  const bareBottom = noRowUnderPlot(options, domain.dLo >= 0 && domain.cats.length > 1 && staircaseOn(options.categoryLabels, options));
   const saved = reuse && memo.frame;
-  if (saved) {
+  if (saved && saved.bareBottom === bareBottom) {
     pushAll(warnings, saved.warnings);
     for (const claim of saved.claims) claims.claim(claim.rect, claim.kind, claim.owner);
     return { frame: { ...saved.frame, frame: copyFrame(saved.frame.frame) }, claims };
@@ -414,6 +416,7 @@ export function solveColumnFrame(
       ],
       legend,
       ...(eventKey ? { eventKey } : {}),
+      bareBottom,
       theme,
       measure,
     },
@@ -421,9 +424,9 @@ export function solveColumnFrame(
     measured?.rows,
   );
   if (reuse) {
-    memo.plotHeightAt = measured?.rows.plotHeightAt;
+    memo.plotHeightAt = bareBottom && options.categoryLabels === 'staircase' ? undefined : measured?.rows.plotHeightAt;
     memo.narrowGutters = narrowGutters;
-    memo.frame = { frame, claims: claims.snapshot(), warnings: warnings.slice(before) };
+    memo.frame = { bareBottom, frame, claims: claims.snapshot(), warnings: warnings.slice(before) };
     return { frame: { ...frame, frame: copyFrame(frame.frame) }, claims };
   }
   return { frame, claims };
@@ -683,7 +686,7 @@ export interface ColumnStaircaseMemo {
   stairFailsAt?: (frameHeight: number, reason: string) => boolean;
   plotAtPad?: { plot: Rect; at: (frame: FrameResult, pad: number) => ColumnArea };
   furniture?: ReturnType<typeof columnFrameFurniture> & { warnings: LintWarning[] };
-  frame?: { frame: FrameResult; claims: OccupiedClaim[]; warnings: LintWarning[] };
+  frame?: { bareBottom: boolean; frame: FrameResult; claims: OccupiedClaim[]; warnings: LintWarning[] };
   width?: { x: number; w: number; axis: number; keyed: boolean; plan: ReturnType<typeof columnBandWidth> };
 }
 

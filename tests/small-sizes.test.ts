@@ -730,6 +730,24 @@ it('a narrow diagram card is as tall as its own content', () => {
   expect(height(340)).toBeLessThan(height(400));
 });
 
+// A chart without category names and source set its zero line 10 px above the canvas edge, beside 28 px side margins.
+it('a plot with nothing under it keeps the side margin below, unless a label needs the room', () => {
+  const data = { categories: ['A', 'B', 'C'], series: [{ id: 's', label: 'Returns', values: [42, 26, 12] }] };
+  const draw = (type: string, given: unknown, options: object) => layoutResolvedRequest(resolveChartRequest({ type, data: given, options } as never));
+  const below = (result: ReturnType<typeof draw>) => result.refused ? undefined : result.size.height - result.plot.y - result.plot.h;
+  const size = { width: 960, height: 540 };
+  for (const type of ['column', 'line', 'combo']) {
+    const bare = { size, target: 'slide', labels: { category: false } };
+    expect(below(draw(type, data, bare)), type).toBeCloseTo(28, 1);
+    expect(below(draw(type, data, { ...bare, margin: { bottom: 10 } })), type).toBeCloseTo(10, 1);
+  }
+  const survey = getFixtures('column').find((f) => f.id === 'stacked100-survey-total-column')!;
+  const { source: _source, ...options } = survey.options as { source?: string };
+  const tight = { ...options, target: 'dashboard', size: { width: 640, height: 360 }, labels: { category: false } };
+  const hidden = (result: ReturnType<typeof draw>) => result.refused ? undefined : result.labels.filter((label) => label.hidden).length;
+  expect(hidden(draw('column', survey.data, tight))).toBe(hidden(draw('column', survey.data, { ...tight, margin: { bottom: 10 } })));
+});
+
 // Prevents a badge from refusing a diagram and being named as the cause: a house header too short for its
 // label beside a pill draws with the pill inside it, and a tree taller than its canvas names its labels, not a badge.
 it('does not refuse a diagram for its badges', () => {

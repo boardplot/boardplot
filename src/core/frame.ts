@@ -162,6 +162,8 @@ export interface FrameInput extends IdentityCollectionOptions, CompactSourceOpti
    * clears the reserve.
    */
   plotInset?: { left?: number };
+  /** The chart draws nothing under its plot (noRowUnderPlot): without a footer or key there, the side margin stands below it. */
+  bareBottom?: boolean;
   /** Inset of the footer lines from both content edges: a table passes its cell air, so its notes line up with the cell text. */
   footerInset?: number;
   /**
@@ -515,6 +517,17 @@ const ITEM_GAP = 14;
  * resolved per width class through `spaceTokens()`. BLOCK_GAP=8 is the
  * legend token's value only.
  */
+/** Internal option: a layout whose labels need the room of the side margin below a bare plot. Authored JSON cannot set it. */
+export const NO_BARE_ROOM = Symbol('noBareRoom');
+/** Whether a vertical chart draws no category row, axis title or ratio row under its plot. An authored bottom margin stands, and a grid panel takes its grid's spacing. */
+export function noRowUnderPlot(options: object, namesAbove = false): boolean {
+  const { labels, categoryAxis, ratioTier, margin } = options as { labels?: false | { category?: unknown }; categoryAxis?: { title?: string }; ratioTier?: unknown; margin?: Partial<Margin> };
+  return (namesAbove || (typeof labels === 'object' && labels.category === false)) && !categoryAxis?.title && !ratioTier
+    && margin?.bottom === undefined && !(NO_BARE_ROOM in options) && panelTypeClass(options) === undefined;
+}
+/** The plot height that gives nothing to the side margin below a bare plot, so no small size loses its plot floor. */
+const BARE_PLOT_MIN = 160;
+
 /** The smallest plot band the frame hands a chart. */
 export const MIN_PLOT_H = 10;
 
@@ -2299,6 +2312,9 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     }
   }
 
+  // The 10 px bottom margin is the air under a footer line. A plot with nothing under it keeps the side margin.
+  const bareRoom = (bottom: number, height: number) => !input.bareBottom || bottom !== height - margin.bottom ? 0
+    : Math.max(0, Math.min(tokens.margin.left - margin.bottom, bottom - topY - BARE_PLOT_MIN));
   if (measurements) {
     measurements.plotHeightAt = undefined;
     const fixedKey = !legendInput?.items.length || legendGeom === measurements.topKey?.legend;
@@ -2314,7 +2330,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
           bottom -= sourceHeight;
           bottom -= footGap;
         }
-        return Math.max(MIN_PLOT_H, bottom - topY);
+        return Math.max(MIN_PLOT_H, bottom - bareRoom(bottom, height) - topY);
       };
     }
   }
@@ -2323,7 +2339,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     x: plotLeft + plotInsetLeft,
     y: topY,
     w: Math.max(10, plotRight - plotLeft - plotInsetLeft),
-    h: Math.max(MIN_PLOT_H, bottomY - topY),
+    h: Math.max(MIN_PLOT_H, bottomY - bareRoom(bottomY, size.height) - topY),
   };
   // Repeat only bottom-position arithmetic: adding a delta can change React's float bytes.
   const height = bottomY - topY >= MIN_PLOT_H && rightLegendBottom === 0 && !input.eventKey ? input.autoHeight?.(plot) : undefined;
@@ -2351,7 +2367,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
       legendGeom.rect.y = bottomY - legendGeom.rect.h;
       bottomY -= legendBand;
     }
-    plot.h = Math.max(MIN_PLOT_H, bottomY - topY);
+    plot.h = Math.max(MIN_PLOT_H, bottomY - bareRoom(bottomY, size.height) - topY);
   }
   if (pendingClaims) for (const claim of pendingClaims) {
     if (dy !== 0 && claim.kind === 'frame' && moved.has(claim.rect.y)) claim.rect.y = moved.get(claim.rect.y)!;

@@ -15,7 +15,7 @@ import { requestMemo } from '../../layoutPlan';
 import type { DateTickInterval } from '../../dateTicks';
 import { formatAutomaticPercent, notApplicableGlyph, numberRange } from '../../format';
 import { percentCellsOnly } from '../../annotatePass';
-import { frameTextOptions, normalizeLegendOption, plotHeightAfter, shareUnitOptions, solveFrame, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
+import { frameTextOptions, normalizeLegendOption, plotHeightAfter, shareUnitOptions, solveFrame, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { stepDownFont } from '../../label/rowFit';
 import { needsMonthTicks, planCategoryRow, rotatedLeftOverhang, withCategoryTitle, type CategoryRowInput, type CategoryRowPlan } from '../../label/categoryRow';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
@@ -473,6 +473,7 @@ export function solveLineFrame(
       // The end-name key the engine puts beside the plot keeps its place whatever the room.
       ...(usesEndLabelKey(options) ? { sideKeyFixed: true } : {}),
       ...(eventKey ? { eventKey } : {}),
+      bareBottom: noRowUnderPlot(options),
       theme,
       measure,
     },

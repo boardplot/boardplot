@@ -15,7 +15,7 @@ import { measureValueAxisWidth, planCategoryTitle } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import type { Rect } from '../../geometry';
-import { authoredNotes, caveatNoteLine, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
+import { authoredNotes, caveatNoteLine, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { PLOT_FLOOR_PX, plotFloorRows, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
 import { layoutStepKey } from '../../theme';
@@ -549,6 +549,7 @@ export function prepareComboFrame(env: ComboEnv, domain: ComboDomain, paints: Co
       ...(contentOf(domain, 'segment', ['absolute'])?.includes('percent') ? domain.shareNotes : []),
     ],
     legend,
+    bareBottom: noRowUnderPlot(options, domain.dLo >= 0 && domain.cats.length > 1 && staircaseOn(options.categoryLabels, options)),
     theme,
     measure,
   };

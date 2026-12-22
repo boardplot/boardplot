@@ -9,7 +9,7 @@ import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout 
 import type { ChartSizing, ResolvedSizing } from './types/sizing';
 import type { BaseOptions, RenderTarget } from './types/options';
 import { compactOptions, MOVED_SUBTITLE, omittedCompactNotes } from './compact';
-import { COMPACT_SOURCE_LINES, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
+import { COMPACT_SOURCE_LINES, NO_BARE_ROOM, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
 import { withSourceLineCheck } from './frameText';
 import { currentSmallValues, formatScopeKey } from './formatPrecision';
 import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER_TOLERANCE } from './aspect';
@@ -1530,6 +1530,7 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   if (memo?.heights.has(key)) return memo.heights.get(key);
   const layout = getChart(definition.type)?.layout ?? ((d: D, o: O) => fitLayout(definition, d, o));
   if (memo) (raw as Record<symbol, unknown>)[CARD_HEIGHT_MEMO] = memo;
+  if (NO_BARE_ROOM in own) (raw as Record<symbol, unknown>)[NO_BARE_ROOM] = true;
   let height: number | undefined;
   try {
     // The 480 px reference lays out in its own class, not in the class a flipped card is forced into.

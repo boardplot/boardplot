@@ -68,7 +68,7 @@ import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, 
 import { valueLineExtent } from '../../valueLineDomain';
 import { applyValueAxisTitleInk, layoutValueAxis, measureValueAxisWidth, planValueAxisTitle, valueAxisTitleBand, valueAxisTitleRequest } from '../../axis';
 import { PLOT_FLOOR_RECT } from '../../sizing';
-import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, fixedPlotChrome, plotHeightAfter, authoredFootnoteCount, withAuthoredFootnotes, type LegendItemInput } from '../../frame';
+import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, fixedPlotChrome, plotHeightAfter, authoredFootnoteCount, withAuthoredFootnotes, type LegendItemInput, noRowUnderPlot } from '../../frame';
 import { defaultMeasurer, type FontSpec } from '../../text';
 import { requestMemo } from '../../layoutPlan';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
@@ -650,6 +650,7 @@ export function layoutVariance(
       ...(mode === 'relative' ? { keyBesideWrappedSubtitle: true } : {}),
       // Relative variance plots percent: the unit the frame names is '%', not the money unit.
       ...(mode === 'relative' && options.unit !== undefined ? { unit: '%' } : {}),
+      bareBottom: noRowUnderPlot(options),
       title: options.title ?? tierName, // tier name is the default title
       theme,
       measure,

@@ -23,7 +23,7 @@ import type { ChartSizing } from './types/sizing';
 import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from './normalize/shared';
 import { checkItemBudget } from './itemBudget';
-import { footnoteSwitch, owedHiddenLabels, withDensitySelection } from './frame';
+import { footnoteSwitch, NO_BARE_ROOM, noRowUnderPlot, owedHiddenLabels, withDensitySelection } from './frame';
 import { prepareLegendLayout } from './legendPolicy';
 import { loadedDeferred } from './deferred';
 import { markLostOnBandWarnings } from './paintWarnings';
@@ -282,6 +282,9 @@ export function onChartRegistered(redraw: () => void): () => void {
 export function chartRegistryRevision(): number {
   return registryRevision;
 }
+
+/** Chart types that keep the side margin below a plot with nothing under it (noRowUnderPlot). */
+const BARE_BOTTOM_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'histogram', 'line', 'mekko', 'pareto', 'variance']);
 
 /** Types whose layout paints every good/bad pair from theme.color.colorblind under colorblindSafe. */
 const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['bar', 'dimswitch', 'heatmap', 'kpi', 'status', 'table', 'variance']);
@@ -795,11 +798,17 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
             return comboDisclosures && isRefused(plain) ? first : plain;
           });
         }) : draw(options);
+      const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
+      if (options && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && hiddenLabels(geo) > 0
+        && noRowUnderPlot(options, (options as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
+        // The side margin below a bare plot gives way when it would hide a label.
+        const plain = layoutWithFooter(data, { ...authored, [NO_BARE_ROOM]: true } as unknown as O);
+        if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return plain;
+      }
       if (options?.categoryAxis?.title) {
         // The title gives way when it would refuse the chart or hide a label, itself included.
         const { title: _title, ...axis } = options.categoryAxis;
         const plain = layoutWithFooter(data, { ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O);
-        const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
         if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
       }
       // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.
