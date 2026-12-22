@@ -1,17 +1,13 @@
 import type { Geometry } from './types/scene';
 import type { RenderTarget } from './types/options';
 import type { PresentationInfo } from './types/sizing';
-import { narrowDashboard, naturalOutputSize, targetFloorsPx, typeClassCap } from './target';
+import { narrowDashboard, naturalOutputSize, targetFloorsPx, typeClassCap, TYPE_ROLES } from './target';
 import { typeWidthClass, type TypeWidthClass } from './theme';
 import type { Theme } from './types/theme';
 import { TABLE_HEAD_PARTS, tableHeadFloorPx } from './typeFloors';
 
 /** Paint values are excluded; anything that can change layout remains. */
 export function themeGeometryTokens(theme: Theme, target?: RenderTarget): unknown {
-  return geometryTokens(theme, target);
-}
-
-function geometryTokens(theme: Theme, target?: RenderTarget) {
   return {
     ...(target === undefined ? {} : { target }),
     scenario: theme.scenario,
@@ -37,9 +33,9 @@ function geometryTokens(theme: Theme, target?: RenderTarget) {
 
 /** Numeric table widths and heights have no paint, panel grid, or series legend. */
 export function tableFitThemeTokens(theme: Theme, target: RenderTarget) {
-  const tokens = geometryTokens(theme, target);
+  const tokens = themeGeometryTokens(theme, target) as { space: Theme['space'] };
   const type = { ...theme.type };
-  for (const role of ['title', 'subtitle', 'label', 'axis', 'footnote', 'micro', 'secondary'] as const) {
+  for (const role of TYPE_ROLES) {
     const font = type[role];
     // themeForWidth gives a role with no family the theme's own family.
     if (font?.family === type.family) {

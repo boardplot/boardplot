@@ -20,6 +20,7 @@
 import { toJsonPointer, type JsonPatchOperation } from './diagnostics/jsonPatch';
 import { parseColor } from './color';
 import { COLOR_FIX } from './colorLiteral';
+import { TYPE_ROLES } from './target';
 import { isTransparentTableFill } from './themeFill';
 import {
   FONT_FAMILY_GRAMMAR, FONT_FAMILY_MAX_LENGTH, FONT_FAMILY_PATTERN, judgmentErasure,
@@ -63,8 +64,6 @@ const color: ShapeNode = { kind: 'string', min: 3, color: true };
 const optColor = opt(color);
 const fontFamily = grammar(FONT_FAMILY_MAX_LENGTH, FONT_FAMILY_PATTERN, FONT_FAMILY_GRAMMAR);
 const weight = num(100, 1000);
-
-const TYPE_ROLES = ['title', 'subtitle', 'label', 'axis', 'footnote', 'micro', 'secondary'] as const;
 
 /** One type role. */
 const fontSpec = object({

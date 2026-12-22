@@ -14,7 +14,7 @@ import type { Margin } from './geometry';
 import { markVisibilityFloor } from './markVisibility';
 import { READER_LABEL_MIN_PX, tableHeadFloorPx } from './typeFloors';
 import { NormalizeError } from './normalize/shared';
-import { narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass } from './target';
+import { narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass, TYPE_ROLES } from './target';
 export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
@@ -171,8 +171,6 @@ export function smallestTitleSize(theme: Theme): number {
   return Math.min(title.size, scale?.S?.title ?? title.size, scale?.L?.title ?? title.size);
 }
 
-const TYPE_ROLE_NAMES: readonly TypeRoleName[] = ['title', 'subtitle', 'label', 'axis', 'footnote', 'micro', 'secondary'];
-
 /**
  * Grid-panel width-class override, read from an INTERNAL options key the
  * grid layouts set when invoking panel layouts: a panel is not a canvas
@@ -250,7 +248,7 @@ export function themeForWidth(theme: Theme, widthOrClass: number | TargetTypeCla
   const cls = typeof widthOrClass === 'number' ? typeWidthClass(widthOrClass) : widthOrClass === 'XS' ? 'S' : widthOrClass;
   const column = cls === 'M' ? undefined : theme.type.scale?.[cls];
   const roles: Partial<Record<TypeRoleName, FontSpec>> = {};
-  for (const role of TYPE_ROLE_NAMES) {
+  for (const role of TYPE_ROLES) {
     const base = role === 'micro' ? microType(theme) : role === 'secondary' ? theme.type.secondary : theme.type[role];
     if (!base) continue;
     const step = column?.[role];
@@ -626,9 +624,6 @@ export const bridgeDarkTheme: Theme = bridgeDarkFamilyJson as Theme;
 /** The preset a chart draws with when it names none. */
 export const DEFAULT_PRESET = DEFAULT_THEME;
 
-/** The glass design family. */
-export const glassTheme: Theme = roadshowFamilyThemes.glass;
-
 /**
  * Theme registry. Null-prototype ON PURPOSE: this map is indexed by
  * caller-supplied names (`--theme <name>`, `options.theme`), and on a plain
@@ -640,10 +635,7 @@ export const glassTheme: Theme = roadshowFamilyThemes.glass;
 export const themes: Record<string, Theme> = Object.assign(Object.create(null) as Record<string, Theme>, {
   bridge: bridgeTheme,
   'bridge-dark': bridgeDarkTheme,
-  boardroom: roadshowFamilyThemes.boardroom,
-  capital: roadshowFamilyThemes.capital,
-  studio: roadshowFamilyThemes.studio,
-  glass: roadshowFamilyThemes.glass,
+  ...roadshowFamilyThemes,
   standard: standardTheme,
   'standard-dark': standardDarkTheme,
   notation: notationTheme,
@@ -751,7 +743,7 @@ function own(theme: Theme): Theme {
 /** Replace the six role sizes and their S/L steps; keep all other type tokens. */
 export function typeForTarget(base: Theme['type'], target: RenderTarget, narrow = false): Theme['type'] {
   const sizes = targetTypeSizesPx(target, narrow ? 'XS' : 'M');
-  const roles = Object.fromEntries(TYPE_ROLE_NAMES.map(role => [role, {
+  const roles = Object.fromEntries(TYPE_ROLES.map(role => [role, {
     ...(role === 'micro' ? base.micro ?? { family: base.family, weight: 400, lineHeight: 1.2 } : role === 'secondary' ? base.secondary ?? base.axis : base[role]),
     size: sizes[role],
   }]));
@@ -814,7 +806,7 @@ const pinnedThemes = new WeakMap<Theme, Theme>();
 function pinnedTheme(theme: Theme): Theme {
   let pinned = pinnedThemes.get(theme);
   if (!pinned) {
-    const middle = Object.fromEntries(TYPE_ROLE_NAMES.flatMap(role => {
+    const middle = Object.fromEntries(TYPE_ROLES.flatMap(role => {
       const spec = role === 'micro' ? microType(theme) : role === 'secondary' ? theme.type.secondary : theme.type[role];
       return spec ? [[role, spec.size]] : [];
     })) as Partial<Record<TypeRoleName, number>>;
@@ -842,7 +834,7 @@ function scaledTextTheme(theme: Theme, textScale: number, target: RenderTarget, 
   const floors = targetFloorsPx(target, 1, narrow ? 'XS' : 'M');
   const px = (size: number, floor: number): number => scaleTextAtFloor(size, textScale, floor);
   const type = theme.type;
-  const roles = Object.fromEntries(TYPE_ROLE_NAMES.flatMap(role => {
+  const roles = Object.fromEntries(TYPE_ROLES.flatMap(role => {
     const spec = role === 'micro' ? microType(theme) : type[role];
     return spec ? [[role, { ...spec, size: px(spec.size, floors[role]) }]] : [];
   })) as Record<TypeRoleName, FontSpec>;
@@ -1029,11 +1021,11 @@ function authoredSizesHold(base: Theme, overrides: DeepPartial<Theme>): DeepPart
   if (typeof type !== 'object' || type === null) return overrides;
   const steps: Record<string, Record<string, unknown>> = {};
   const roles: Record<string, object> = {};
-  for (const role of TYPE_ROLE_NAMES) {
+  for (const role of TYPE_ROLES) {
     if (typeof type[role]?.size === 'number') roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: true };
   }
   for (const column of ['S', 'L'] as const) {
-    for (const role of TYPE_ROLE_NAMES) {
+    for (const role of TYPE_ROLES) {
       const size = type[role]?.size;
       if (typeof size === 'number' && base.type.scale?.[column]?.[role] !== undefined) (steps[column] ??= {})[role] = size;
     }
@@ -1050,7 +1042,7 @@ function familyFollows(base: Theme, overrides: DeepPartial<Theme>): DeepPartial<
   const type = overrides.type as Record<string, { family?: unknown } | undefined> & { family?: unknown } | undefined;
   if (typeof type?.family !== 'string' || type.family === base.type.family) return overrides;
   const roles: Record<string, object> = {};
-  for (const role of TYPE_ROLE_NAMES) {
+  for (const role of TYPE_ROLES) {
     // Only a role that carries the preset family follows; one without a family draws the global one already.
     if (base.type[role]?.family === base.type.family && typeof type[role]?.family !== 'string') roles[role] = { ...type[role], family: type.family };
   }

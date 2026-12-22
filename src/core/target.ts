@@ -8,6 +8,9 @@ import type { TypeRoleName } from './types/theme';
 
 export const DEFAULT_TARGET: RenderTarget = 'report';
 
+/** The text roles a theme and a target table set a size for. */
+export const TYPE_ROLES = ['title', 'subtitle', 'label', 'axis', 'footnote', 'micro', 'secondary'] as const satisfies readonly TypeRoleName[];
+
 /**
  * The options a registered layout draws with: an unset target is the default
  * target on every surface. The layout entry
@@ -19,13 +22,14 @@ export function withDefaultTarget<O>(options: O): O {
     ? { ...options, target: DEFAULT_TARGET } as O : options;
 }
 
+// The calls are marked pure so that a page with a theme and no chart drops the presets.
 export const SIZE_PRESETS: Record<SizePreset, Size> = {
   'slide-16x9': { width: 720, height: 405 },
   'slide-4x3': { width: 720, height: 540 },
   a4: { width: 1052, height: 744 },
   dashboard: { width: 480, height: 270 },
-  'a4-landscape-content': { width: toLayoutPx(267, 'mm'), height: toLayoutPx(180, 'mm') },
-  'a4-portrait-content': { width: toLayoutPx(180, 'mm'), height: toLayoutPx(267, 'mm') },
+  'a4-landscape-content': { width: /* @__PURE__ */ toLayoutPx(267, 'mm'), height: /* @__PURE__ */ toLayoutPx(180, 'mm') },
+  'a4-portrait-content': { width: /* @__PURE__ */ toLayoutPx(180, 'mm'), height: /* @__PURE__ */ toLayoutPx(267, 'mm') },
 };
 
 type TypeColumn = Readonly<Record<TypeRoleName, number>>;

@@ -3,7 +3,7 @@ import { toJsonPointer } from '../diagnostics/jsonPatch';
 import type { LocaleSpec } from '../types/options';
 import type { LintWarning } from '../types/scene';
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function mergeLocale(inherited: LocaleSpec | string | undefined, own: LocaleSpec | string | undefined): LocaleSpec | undefined {

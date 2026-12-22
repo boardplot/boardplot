@@ -10,6 +10,7 @@
 
 import { addWhereAbsent, toJsonPointer } from './diagnostics/jsonPatch';
 import { ANNOTATIONS_RETIRED, CATEGORY_AXIS_SUPPORT, IGNORED_ON, IGNORED_OPTION_KEYS, LEGEND_REFUSED, schemaRefusedKeys, valueAxisOnly, valueAxisRefusal } from './schema/capability';
+import { isRecord } from './normalize/optionShapes';
 import type { LintWarning } from './types/scene';
 
 type Scalar = string | number | boolean;
@@ -127,9 +128,6 @@ export const RETIRED_PRESETS: Readonly<Record<string, { to: string; same: boolea
 
 /** Palette names without a successor: the theme's own series draw. */
 export const RETIRED_PALETTES: ReadonlySet<string> = new Set(['garnet', 'heritage']);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * A shallow copy on the node's own prototype, with its symbol marks. Every key
