@@ -20,7 +20,7 @@ import { AUTHORED_EXAMPLES, withChartFormats, withUnitStandIns, writtenExamples 
 import { hasFormatRecord } from './formatPrecision';
 import type { Geometry, LayoutResult, LintWarning, RefusedLayout } from './types/scene';
 import type { ChartSizing } from './types/sizing';
-import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
+import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from './normalize/shared';
 import { checkItemBudget } from './itemBudget';
 import { footnoteSwitch, NO_BARE_ROOM, noRowUnderPlot, owedHiddenLabels, withDensitySelection } from './frame';
@@ -41,7 +41,7 @@ import { rectsOverlap } from './geometry';
 import { isOwnMark } from './label/solver';
 import { cutLabels, reportLabelOmissions } from './label/omissions';
 import { withCalendarLabels } from './calendarData';
-import { LIVE_NOTE_SHOW, staticFrame } from './footer';
+import { laneRoomOf, LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
 import { bracketLostArrows, inTightForm, losesLabel } from './annotateParts';
@@ -292,10 +292,15 @@ const BARE_BOTTOM_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'hist
 /** Chart types whose labels right of the plot take their room from it (labelEdgeAir). */
 const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'line', 'scatter', 'variance']);
 
-/** Whether a chart that hides a label draws one right of its plot. The anomaly rules' numbers there are no labels of the solver. */
-const labelsBesidePlot = (geo: Geometry<object, object>, options: object): boolean =>
-  geo.labels.some(label => label.hidden !== undefined && label.kind !== 'category')
-    && ((options as { anomaly?: unknown }).anomaly !== undefined
+/** Whether a chart hides a label that a little more room could seat. A category row chooses its own names. */
+const lacksRoom = (geo: Geometry<object, object>): boolean => geo.labels.some(label => label.hidden === 'collision' && label.kind !== 'category');
+
+/**
+ * Whether a chart that lacks room for a label draws one right of its plot. The anomaly rules' numbers there are no labels of the solver.
+ * Columns can also be too narrow for their values. A line thins its values where they fit.
+ */
+const labelsBesidePlot = (geo: Geometry<object, object>, options: object, type: string): boolean =>
+  (lacksRoom(geo) || type !== 'line' && geo.labels.some(label => label.hidden === 'density' || label.owed && !label.printedIn)) && ((options as { anomaly?: unknown }).anomaly !== undefined
       || geo.labels.some(label => label.hidden === undefined && label.kind !== 'category' && label.rect.x + label.rect.w > geo.plot.x + geo.plot.w + 1));
 
 /** Whether `of` leaves out a label that `than` prints. A category row chooses its own names. */
@@ -783,6 +788,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       const story = loadedDeferred('story');
       return (story ? story.applyStory(geo as Geometry<object, object>, data, runOptions as object, plain as never) : { ...geo, warnings: [...geo.warnings, { code: 'story-layer-not-loaded', severity: 'warn', message: 'options.story draws only through withStory', suggest: "import { withStory } from 'boardplot/react/story'" }] }) as typeof geo;
     })) as LayoutCall<O, M, DV>;
+    run.card = memo;
     run.probe = at => run({ ...at, [FULL_LAYOUT_PROBE]: true } as unknown as O);
     run.finish = () => { probes.clear(); layoutOnce.finish(); if (!borrowed) { memo.active = false; memo.heights.clear(); memo.references = undefined; } };
     const variable = new Set<PropertyKey>(['size', 'mode', 'belowMinimum', LAYOUT_CALL, FULL_LAYOUT_PROBE, FORCE_COMPACT, WIDTH_PROBE, ACCEPTANCE_PROBE, PLAN_ONLY]);
@@ -801,11 +807,11 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     // Options that no request read (this layout called directly) carry no record of which formats the author
     // wrote: the examples in the chart's own data and options are the author's, as a request reads them.
     if (!hasFormatRecord(authored)) return withUnitStandIns({ [AUTHORED_EXAMPLES]: writtenExamples(data, authored) }, () => layoutWithFooter(data, authored));
-    const options = withDefaultTarget(authored);
-    return withLayoutMemo(() => {
-      const draw = (at?: O) => loadedDeferred('footer')?.(layout, data, at, def.type) ?? layout(data, at);
+    const draw = (at?: O) => loadedDeferred('footer')?.(layout, data, at, def.type) ?? layout(data, at);
+    const drawForm = (form?: O): LayoutResult<M, DV> => {
+      const options = withDefaultTarget(form);
       const comboDisclosures = def.type === 'combo' && options?.notes?.show?.includes('disclosure') ? options.notes.show : undefined;
-      const geo = hasDefaultCaveats && options && (comboDisclosures || shownNoteKinds(options) === undefined) && !(AUTO_PANEL_HEIGHT in options)
+      return hasDefaultCaveats && options && (comboDisclosures || shownNoteKinds(options) === undefined) && !(AUTO_PANEL_HEIGHT in options)
         && !heightOmitted(options.size, options.target)
         ? withEngineNotes(notes => {
           const { caveat } = notes;
@@ -819,40 +825,70 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
             return comboDisclosures && isRefused(plain) ? first : plain;
           }, def.type);
         }) : draw(options);
-      const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
+    };
+    const prepared = (authored as { [LAYOUT_CALL]?: LayoutCall<O, M, DV> } | undefined)?.[LAYOUT_CALL];
+    // The wider cards that lend their height are drawn once for all forms.
+    const card = { [CARD_HEIGHT_MEMO]: prepared?.card ?? { type: def.type, active: true, heights: new Map() } as CardHeightMemo };
+    if (authored && !prepared) authored = { ...card, ...authored };
+    // The forms are tried one after another, each on the best one so far, so their costs add up.
+    const chooseForm = (): LayoutResult<M, DV> => {
+      let geo = drawForm(authored);
+      if (!geo.refused) card[CARD_HEIGHT_MEMO].first = { width: geo.size.width, height: geo.size.height - laneRoomOf(geo.frame) };
+      if (authored && ONE_FORM in authored && !geo.refused) return geo;
+      const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean): boolean => {
+        const next = drawForm({ ...form, ...card } as unknown as O);
+        if (next.refused || isRefused(next) || !wins(next)) return false;
+        [geo, authored] = [next, form];
+        return true;
+      };
+      const hiddenLabels = (g: LayoutResult<M, DV>) => g.refused ? Infinity : g.labels.filter(label => label.hidden !== undefined).length;
       // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its
       // labels for that, they keep their own air to the edge.
-      if (options && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(options) && labelsBesidePlot(geo, options)) {
-        const own = layoutWithFooter(data, { ...authored, [OWN_EDGE_AIR]: true } as unknown as O);
-        if (dropsLabel(own, geo)) return own;
+      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && labelsBesidePlot(geo, authored, def.type)) {
+        const first = geo;
+        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => dropsLabel(next, first));
       }
-      if (options && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && hiddenLabels(geo) > 0
-        && noRowUnderPlot(options, (options as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
-        // The side margin below a bare plot gives way when it would hide a label.
-        const plain = layoutWithFooter(data, { ...authored, [NO_BARE_ROOM]: true } as unknown as O);
-        if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return plain;
+      // The side margin below a bare plot gives way when it would hide a label.
+      if (authored && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && lacksRoom(geo)
+        && noRowUnderPlot(authored, (authored as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
+        take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, next => hiddenLabels(next) < hiddenLabels(geo));
       }
-      let chosen = geo;
       const comparisonHost = COMPARISON_HOSTS[def.type];
       if (comparisonHost) {
+        const plain = authored, { annotations } = (authored ?? {}) as BaseOptions;
+        // Brackets take room of their own on a card that has it, so these forms look for their height from the start.
+        delete card[CARD_HEIGHT_MEMO].first;
         if (!geo.refused && comparisonHost !== 'line') {
           // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.
-          const bracketed = bracketLostArrows((options as BaseOptions).annotations, geo.labels);
-          const over = bracketed && layoutWithFooter(data, { ...authored, annotations: bracketed } as O);
-          if (over && !over.refused && losesLabel(over, geo) && !losesLabel(geo, over)) chosen = over;
+          const first = geo, bracketed = bracketLostArrows(annotations, first.labels);
+          if (bracketed) take({ ...plain, annotations: bracketed } as O, next => losesLabel(next, first) && !losesLabel(first, next));
         }
         // The tightest form of the comparisons draws instead where it prints a label that this one loses, or where only that form fits the size.
-        const tight = inTightForm((options as BaseOptions | undefined)?.annotations, chosen, comparisonHost);
-        const tighter = tight && layoutWithFooter(data, { ...authored, annotations: tight } as O);
-        if (tighter && !tighter.refused && (chosen.refused || losesLabel(tighter, chosen))) chosen = tighter;
+        const best = geo, tight = inTightForm(annotations, best, comparisonHost);
+        if (tight) take({ ...plain, annotations: tight } as O, next => best.refused || losesLabel(next, best));
       }
-      if (options?.categoryAxis?.title) {
-        // The title gives way when it would refuse the chart or hide a label, itself included.
-        const { title: _title, ...axis } = options.categoryAxis;
-        const plain = layoutWithFooter(data, { ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O);
-        if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(chosen)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
+      // The title gives way when it would refuse the chart or hide a label, itself included.
+      if (authored?.categoryAxis?.title && hiddenLabels(geo) > 0) {
+        const { title: _title, ...axis } = authored.categoryAxis;
+        // The first form and the wider cards draw the title too, so their heights do not hold here.
+        card[CARD_HEIGHT_MEMO].heights.clear();
+        delete card[CARD_HEIGHT_MEMO].first;
+        if (take({ ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O, next => hiddenLabels(next) < hiddenLabels(geo))) {
+          geo.warnings = [...geo.warnings, categoryTitleDropped()];
+        }
       }
-      if (chosen !== geo) return chosen;
+      return geo;
+    };
+    return withLayoutMemo(() => {
+      let geo = laneForm() === undefined ? withLaneForm(null, chooseForm) : chooseForm();
+      // A chart with a numbered event key draws its fuller lane where that costs no text of the plain one. A grid chooses for all its panels.
+      if (laneForm() === undefined && !geo.refused && !isRefused(geo) && geo.scene.some((node) => node.part === 'eventKey')) {
+        // The prepared call holds the results of the plain lane.
+        const { [LAYOUT_CALL]: _call, ...own } = { ...authored, ...card } as unknown as O & { [LAYOUT_CALL]?: unknown };
+        geo = loadedDeferred('annotate')!.fullestLane(geo, () => drawForm(own as unknown as O));
+      }
+      delete card[CARD_HEIGHT_MEMO].first;
+      const options = withDefaultTarget(authored);
       if (!geo.refused) {
         const cuts = cutLabels(geo);
         if (cuts.length && !geo.warnings.some(warning => warning.severity === 'error')) {
@@ -905,15 +941,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       return geo;
     });
   };
-  // A chart with a numbered event key draws its fuller lane where that costs no text of the plain one. A grid chooses for all its panels.
-  const layoutWithLane: typeof def.layout = (data, options) => laneForm() !== undefined ? layoutWithFooter(data, options) : withLayoutMemo(() => {
-    const plain = withLaneForm(null, () => layoutWithFooter(data, options));
-    if (plain.refused || isRefused(plain) || !plain.scene.some((node) => node.part === 'eventKey')) return plain;
-    // The prepared call holds the results of the plain lane.
-    const { [LAYOUT_CALL]: _call, ...own } = { ...options } as O & { [LAYOUT_CALL]?: unknown };
-    return loadedDeferred('annotate')!.fullestLane(plain, () => layoutWithFooter(data, own as unknown as O));
-  });
-  const registered = def.finishLayout?.(layoutWithLane) ?? layoutWithLane;
+  const registered = def.finishLayout?.(layoutWithFooter) ?? layoutWithFooter;
   if (captionSizedPanelLayouts.has(def.layout) && !def.finishLayout && !def.prepareLayout && !def.namesMustPrint) {
     captionSizedPanelLayouts.add(registered);
   }
