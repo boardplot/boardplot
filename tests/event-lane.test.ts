@@ -113,3 +113,25 @@ it('gives up the extra height of the slanted leaders before it refuses a short c
   } as never));
   expect(result.refused).toBeFalsy();
 });
+
+// A phone card dropped the names of the event kinds beside its series key, so red and green rings meant nothing.
+it('names the event kinds beside the series on a phone card', () => {
+  const categories = Array.from({ length: 12 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
+  const draw = (height?: number) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+      type: 'combo',
+      data: { categories, series: [
+        { id: 'orders', label: 'Orders', kind: 'column', values: categories.map((_, i) => 100 + 3 * i) },
+        { id: 'cost', label: 'Cost', kind: 'line', values: categories.map((_, i) => 50 + i) },
+      ] },
+      annotations: [{ kind: 'event', at: 'w1', label: 'Warehouse move', group: 'out' }, { kind: 'event', at: 'w3', label: 'New shop', group: 'launch' }],
+      options: { events: { groups: [{ id: 'out', label: 'Out of stock', tone: 'bad' }, { id: 'launch', label: 'Launch of the new core range', tone: 'good' }] }, size: { width: 340, ...(height ? { height } : {}) } },
+    } as never))) as Geometry;
+    return { names: geometry.scene.flatMap((n) => (n.t === 'text' && n.part === 'legendLabel' ? [n.lines.join(' ')] : [])), codes: geometry.warnings.map((w) => w.code) };
+  };
+  expect(draw().names).toEqual(['Orders', 'Cost', 'Out of stock', 'Launch of the new core range']);
+  // A canvas too short for the extra row keeps its plot and says so.
+  const short = draw(264);
+  expect(short.names).toEqual(['Orders', 'Cost']);
+  expect(short.codes).toContain('event-lane-compact');
+});

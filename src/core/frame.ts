@@ -1609,12 +1609,12 @@ export interface FrameBand {
    */
   legend?: LegendItemInput[];
   /**
-   * The compact lane (numbered markers, a key of "n title"): when the chart's
-   * own key names series, those entries keep the row and the band's entries
-   * are left out. Without a series key the band's entries stay, so the rings
-   * of each event kind still have a name.
+   * Which of these entries stand beside a chart key that names series: all of
+   * them, only the 'markers' (a period bar shares the colour of its kind's
+   * ring), or none on a canvas with no room for them. Without a series key
+   * every entry stays.
    */
-  legendYieldsToSeries?: boolean;
+  legendBesideSeries?: 'all' | 'markers' | 'none';
 }
 
 /**
@@ -1964,7 +1964,8 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   let rightLegendBottom = 0;
   let plotRight = size.width - margin.right;
   let plotLeft = margin.left;
-  const bandKeys = input.eventKey?.legendYieldsToSeries && (input.legend?.items.length ?? 0) > 0 ? [] : input.eventKey?.legend ?? [];
+  const beside = input.legend?.items.length ? input.eventKey?.legendBesideSeries : undefined;
+  const bandKeys = (input.eventKey?.legend ?? []).filter((item) => beside !== 'none' && (beside !== 'markers' || item.key !== 'bracket'));
   const legendInput = bandKeys.length > 0
     ? { options: input.legend?.options ?? { position: 'top' as const }, items: [...(input.legend?.items ?? []), ...bandKeys] }
     : input.legend;

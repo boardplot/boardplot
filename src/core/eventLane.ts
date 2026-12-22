@@ -385,14 +385,14 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
 }
 
 /** The event key as a frame band, with the key-row entries its marks need when the key does not name them. */
-function eventKeyBand(key: EventKeyInput, theme: Theme, measure: TextMeasurer, legend: LegendItemInput[] = [], yields = false): FrameBand {
+function eventKeyBand(key: EventKeyInput, theme: Theme, measure: TextMeasurer, legend: LegendItemInput[] = [], besideSeries: FrameBand['legendBesideSeries'] = 'all'): FrameBand {
   const make = (): FrameBand => {
     const layout: FrameBand['layout'] = (x, width) => keyBand(key, x, width, theme, measure);
-    return { layout, ...(legend.length > 0 ? { legend, ...(yields ? { legendYieldsToSeries: true } : {}) } : {}) };
+    return { layout, ...(legend.length > 0 ? { legend, legendBesideSeries: besideSeries } : {}) };
   };
   if (!hasCompleteTextWidths(measure)) return make();
   // The key wraps at the available width. Its draw function takes the final top and node IDs.
-  const signature = JSON.stringify([key, legend, yields, eventFonts(theme), strokeToken(theme, 'mark')]);
+  const signature = JSON.stringify([key, legend, besideSeries, eventFonts(theme), strokeToken(theme, 'mark')]);
   return requestMemo(measure, 'event-key:' + signature, () => {
     const fresh = make();
     return { ...fresh, layout: (x: number, width: number) => requestMemo(fresh, `${x}:${width}`, () => fresh.layout(x, width)) };
@@ -836,6 +836,8 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let dates = true;
   // The slanted leaders of spread rings take a little more height, which a short plot takes back first.
   let leaderRoom = true;
+  // On a compact card the ring of a kind names its colour, so a kind's period bar needs no entry of its own beside the series.
+  let kinds: FrameBand['legendBesideSeries'] = lean ? 'markers' : 'all';
   const stableMetrics = isCachedTextMeasurer(s.measure);
   let plan: LanePlan | undefined;
   let framed!: typeof first;
@@ -843,7 +845,6 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let dateArea: A | undefined;
   let dateAreaWarnings: LintWarning[] = [];
   const dropped: string[] = [];
-  const compacted: string[] = [];
   // The plot band the full key leaves, measured before the key drops a part.
   let fullBand: number | undefined;
   for (;;) {
@@ -852,7 +853,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     const key = keyInput(plan, { detail, group, dates, dense: lean }, s.options?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
-    const keyBand = key && eventKeyBand(key, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, s.language), lean);
+    const keyBand = key && eventKeyBand(key, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, s.language), kinds);
     const knownHeight = keyBand && keyHeights?.get(keyBand);
     const drawKey = () => keyBand ? s.solve(keyBand, frameWarnings) : first;
     if (knownHeight === undefined) framed = drawKey();
@@ -878,9 +879,10 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     // (rows, detail, kind labels): its size floor is measured with the full lane, and a pinned canvas that lacks room draws compact.
     if (knownHeight !== undefined) framed = drawKey();
     const canDropDates = key && dates && key.entries.some((entry) => entry.date);
+    const canDropKinds = lean && kinds !== 'none' && (keyBand?.legend?.length ?? 0) > 0 && !!framed.frame.legend?.items.some((item) => !item.id.startsWith('__event'));
     // A custom measurer can change on each call. Keep its original plot trial.
     const canDropRoom = leaderRoom && plan.strip.fan;
-    if (canDropRoom || canDropDates || !stableMetrics) {
+    if (canDropRoom || canDropDates || canDropKinds || !stableMetrics) {
       const shifted = plan.height > 0
         ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: framed.frame.plot.y + plan.height, h: framed.frame.plot.h - plan.height } } }
         : framed;
@@ -892,15 +894,22 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
         plan = undefined;
         continue;
       }
-      if (short && canDropDates) {
-        dates = false;
-        compacted.push('dates');
+      if (dense && !lean && (short || (seriesKey && plotH < LOW_PLOT && framed.frame.legend!.rect.h > 1.5 * f.noteLH))) {
+        // Two title lines may still make the room. Else the key packs no further, and a canvas that lacks room
+        // draws compact. Beside a series key that form keeps more of a low plot: its key row holds in one line.
+        dense = dense === 1 && !seriesKey ? 2 : 0;
+        continue;
+      }
+      if (short && (canDropKinds || canDropDates)) {
+        if (canDropKinds) kinds = 'none';
+        else dates = false;
         continue;
       }
       if (s.reuseDateArea) dateArea = checked;
     }
     break;
   }
+  const compacted = [...(dates ? [] : ['dates']), ...(kinds === 'none' ? ['kind names'] : [])];
   if (compacted.length) {
     s.warnings.push({
       code: 'event-lane-compact',
