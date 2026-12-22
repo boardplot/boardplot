@@ -644,7 +644,9 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
   const warnings: LintWarning[] = [];
   const hiddenWarningByLabel = new Map<Id, LintWarning>();
   const peaks: LabelRequest[] = [];
-  const pinOf = (r: LabelRequest): SlotId | undefined => r.pinnedSlot ?? ctx.pins[r.id];
+  // Most charts pin nothing, and a lookup by a freshly built id costs as much as the rest of a hidden label.
+  const anyPin = Object.keys(ctx.pins).length > 0;
+  const pinOf = (r: LabelRequest): SlotId | undefined => r.pinnedSlot ?? (anyPin ? ctx.pins[r.id] : undefined);
   let authoredOrder = false;
   let simpleOrder = !ctx.focus;
   const printedIn = new Map<Id, Id>();
