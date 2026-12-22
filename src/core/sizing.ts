@@ -60,7 +60,7 @@ const CARD_STEPS = [400, CARD_CLASS_WIDTH];
  * so a narrower card of them may be shorter. Tilemap tiles are the plot width over the columns.
  */
 export const WIDTH_SCALED_TYPES: ReadonlySet<string> = new Set(['pie', 'waffle', 'choropleth', 'sparkline', 'tilemap']);
-/** Content types whose height can fall at a narrower card (smaller row pitch or cell size): they take the next wider card's height. A diagram cannot use that room. */
+/** Content types whose height can fall at a narrower card (smaller row pitch or cell size): they take the next wider card's height. */
 const CARD_FLOOR_CONTENT_TYPES: ReadonlySet<string> = new Set(['butterfly', 'funnel', 'grid', 'heatmap', 'kpi', 'status']);
 // Every row and band type takes the card floor. A status layout measures its own width floor (row
 // band, one px per column and the end headers), so it has no compact floor, and its repair, like a
@@ -1700,7 +1700,8 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       // next wider card step. Types whose marks scale with the width keep their own height.
       // Only the types whose content can get shorter at a narrower card pay for the wider probe
       // (rows of other content types wrap taller); the scorecard checks every type.
-      if (nested || width >= CARD_CLASS_WIDTH || settled.refused || !CARD_FLOOR_CONTENT_TYPES.has(definition.type)) return settled;
+      // A diagram needs it only where its own height leaves a name without room.
+      if (nested || width >= CARD_CLASS_WIDTH || settled.refused || !(definition.type === 'diagram' ? settled.warnings.some(({ severity }) => severity === 'error') : CARD_FLOOR_CONTENT_TYPES.has(definition.type))) return settled;
       const wider = cardClassHeight(definition, data, options, width);
       if (wider === undefined || settled.size.height + SIZE_TOLERANCE >= wider) return settled;
       const tall = at(width, wider);
