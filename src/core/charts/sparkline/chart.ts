@@ -15,7 +15,7 @@ import { chartSizing, resolveSizing } from '../../sizing';
 import { linePath } from '../../svgPath';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
-  canvasMargin,
+  cardMargin,
   emphasisWeight,
   microType,
   resolveSemanticPaletteTheme,
@@ -32,13 +32,11 @@ import type { Geometry, LintWarning, SceneNode, ShownMark } from '../../types/sc
 import type { Theme } from '../../types/theme';
 import { normalizeCell } from '../../normalize/shared';
 import { ringToneRefusal } from './refusals';
-import { cardSize } from './card';
+import { cardFrameTheme, cardSize } from './card';
 import { pushAll } from '../../arrays';
 import { END_LABEL_GAP, SPARKLINE_RING_RADIUS, plotSparkline, sparkGapNodes, sparklineDomain, type SparklineDomain } from './layout';
 import { semanticPalettePaint } from '../../palettePaint';
 
-/** The side margin of a framed sparkline on a render target (28 px at every width). */
-const FRAMED_SIDE_MARGIN = 28;
 /**
  * The width of a framed sparkline that authors none. At the 176 px of a bare tile its title, subtitle and source
  * wrap word by word, the line is a tenth of the canvas and the two end names touch.
@@ -155,9 +153,14 @@ function framedCardSize(options: SparklineOptions, theme: Theme, measure: TextMe
   if (typeof options.title !== 'string' || options.title === '') return { ...card, width: base };
   const title = markBold(options.title);
   if (title !== options.title) measure = boldMeasurer(measure, emphasisWeight(theme));
-  const font: FontSpec = { family: theme.type.family, ...theme.type.title };
-  const lineWidth = Math.max(...title.split('\n').map((line) => measure(line.trim(), font).width));
-  return { ...card, width: Math.max(base, Math.min(canvas, Math.ceil(lineWidth) + 2 * FRAMED_SIDE_MARGIN)) };
+  // The title size and the sides step up with the width, so the width settles in a few passes.
+  for (let width = base; ;) {
+    const font: FontSpec = { family: theme.type.family, ...cardFrameTheme(theme, options, width).type.title };
+    const { left, right } = cardMargin(theme, options.target, width);
+    const need = Math.ceil(Math.max(...title.split('\n').map((line) => measure(line.trim(), font).width))) + left + right;
+    if (need <= width || width === canvas) return { ...card, width };
+    width = Math.min(canvas, need);
+  }
 }
 
 export function layoutSparkline(
@@ -194,19 +197,13 @@ export function layoutSparkline(
     });
   }
 
-  // A framed sparkline is a narrow card: it keeps 28 px sides at every width,
-  // where the canvas token gives 24 at 720 and 16 below 600 px.
-  const token = canvasMargin(theme, size.width);
-  const side = FRAMED_SIDE_MARGIN;
   const margin = {
-    ...(framed
-      ? { ...token, left: Math.max(token.left, side), right: Math.max(token.right, side) }
-      : { top: 0, right: 0, bottom: 0, left: 0 }),
+    ...(framed ? cardMargin(theme, options.target, size.width) : { top: 0, right: 0, bottom: 0, left: 0 }),
     ...options.margin,
   };
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const frame = solveFrame(
-    { size, margin, cardGaps: true, ...frameTextOptions(options), subtitle: resolveSubtitle(options.subtitle), theme, measure },
+    { size, margin, cardGaps: true, ...frameTextOptions(options), subtitle: resolveSubtitle(options.subtitle), theme: cardFrameTheme(theme, options, size.width), measure },
     occupied,
   );
   const nodes: SceneNode[] = [...frame.nodes];

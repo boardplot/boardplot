@@ -194,7 +194,7 @@ describe('line end names under legend none', () => {
 
 // Titles of two charts of one width started up to 20 px apart, so a report of several charts did not line up.
 it('starts every title at one x per width', () => {
-  const titled = [['column', 'plan-ticks-delta-callout'], ['pareto', 'authored-rest'], ['bullet', 'two-sided-spend'], ['kpi', 'churn-card'], ['sparkline', 'orders-nine-months']] as const;
+  const titled = [['column', 'plan-ticks-delta-callout'], ['pareto', 'authored-rest'], ['bullet', 'two-sided-spend'], ['kpi', 'churn-card'], ['sparkline', 'orders-nine-months'], ['table', 'fatigue-cell-encodings']] as const;
   for (const [type, id] of titled) for (const [width, x] of [[720, 24], [1000, 28]] as const) {
     const { data, options } = getFixtures(type).find((f) => f.id === id)!;
     const { svg } = render({ spec: { type, data, options: { ...options, target: 'report', size: { width } } }, return: ['svg'] }).body as { svg: string };
