@@ -100,16 +100,6 @@ function stackColumn(
     rect: { x: bx, y: colTop, w: bw, h: Math.max(colBot - colTop, 0.5) },
     segments: segs,
   });
-  // The pooled Others column keeps its series fills and says it
-  // is pooled with an ink outline; the note names its members.
-  if (c.id === domain.othersId && segs.length > 0) {
-    const { x, y: top, w, h } = { x: bx + 0.75, y: colTop + 0.75, w: Math.max(bw - 1.5, 0.5), h: Math.max(colBot - colTop - 1.5, 0.5) };
-    const corners = [[x, top], [x + w, top], [x + w, top + h], [x, top + h], [x, top]] as const;
-    corners.slice(1).forEach(([x2, y2], k) => {
-      const [x1, y1] = corners[k]!;
-      out.nodes.push({ t: 'line', id: `othersOutline:${c.id}:${k}`, x1, y1, x2, y2, stroke: { token: 'ink' }, width: strokeToken(env.theme, 'mark'), owner: { categoryId: c.id }, part: 'othersOutline' });
-    });
-  }
 }
 
 /** Percent mode: a suppressed column says why, with an n.m. or n/a glyph on the baseline. */

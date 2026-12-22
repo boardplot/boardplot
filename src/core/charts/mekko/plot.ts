@@ -73,7 +73,7 @@ export function mekkoPaints(env: MekkoEnv, domain: MekkoDomain, warnings: LintWa
   const cell: MekkoPaints['cell'] = (s, val, cat, dataIdx, v) => {
     if (val.fill) return { css: val.fill };
     // The Others column keeps each series' own fill, as the key shows
-    // it; the column's outline says it is pooled (marks.ts).
+    // it; its name says it is pooled.
     if (highlights.has(cat.id) || highlights.has(s.id)) return { token: 'focus' };
     if (mode === 'bar' && v < 0 && !s.fill && !s.colorRole) return signedFillPaint('bad');
     if (val.scenario) {
