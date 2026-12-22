@@ -488,3 +488,20 @@ it('keeps the automatic height of a stack with a growth rate when the last total
   };
   expect(height(8)).toBeLessThan(height(1800) + 40);
 });
+
+// A 340 px stack took the height the 400 px card grew to for its segment values, and then printed none of them.
+it('a narrow stack that prints no segment value is no taller than the 480 px card', () => {
+  const rows = [[80, 90, 89, 100, 111, 109, 126, 139], [48, 55, 55, 62, 70, 70, 80, 89], [34, 40, 41, 46, 52, 53, 61, 68],
+    [27, 31, 32, 37, 42, 43, 50, 56], [22, 26, 27, 32, 36, 37, 43, 48], [18, 22, 24, 28, 32, 33, 38, 43]];
+  const at = (width: number) => {
+    const spec = { type: 'column', data: { categories: rows[0]!.map((_, i) => ({ id: `y${i}`, label: String(2018 + i), date: `${2018 + i}-01-01` })),
+      series: rows.map((values, i) => ({ id: `s${i}`, label: `Product line ${i + 1}`, values })) },
+      options: { variant: 'stacked', unit: '€m', title: 'Revenue grew across the period', source: 'Invented data', size: { width } } };
+    const { svg } = render({ spec: spec as never, return: ['svg'] }).body as { svg: string };
+    return { height: Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(svg)![1]), values: svg.includes('>139<') };
+  };
+  const [wide, narrow] = [at(480), at(340)];
+  expect(wide.values).toBe(true);
+  expect(narrow.values).toBe(false);
+  expect(narrow.height).toBeLessThanOrEqual(wide.height);
+});

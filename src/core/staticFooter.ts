@@ -14,7 +14,8 @@ import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, S
 import { round2 } from './geometry';
 import { maxOf } from './arrays';
 
-let active: { live: boolean; cards: Geometry<object, object>[] } | undefined;
+type Card = { own: Geometry<object, object>; drawn: Geometry<object, object> };
+let active: { live: boolean; cards: Card[] } | undefined;
 /** Reserve static text in pinned frames; automatic frames can extend below their plot. */
 export function layoutWithStaticFooter<D, O extends object, M extends object, DV extends object>(
   layout: (data: D, options?: O) => LayoutResult<M, DV>, data: D, options?: O, type?: string,
@@ -58,7 +59,7 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
 ): LayoutResult<M, DV> {
   const parent = active;
   const current = active = { live: !!(parent?.live || (options as { [INTERACTIVE_LAYOUT]?: boolean } | undefined)?.[INTERACTIVE_LAYOUT]),
-    cards: [] as Geometry<object, object>[] };
+    cards: [] as Card[] };
   const previousPinned = staticFrame.pinned;
   const previousCountable = staticFrame.countable;
   const previousLive = staticFrame.live;
@@ -100,8 +101,9 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
     }
     if (panelTypeClass(options)) return geometry;
     const automatic = heightOmitted((options as { size?: unknown } | undefined)?.size);
-    const minimumHeight = automatic ? Math.max(0, maxOf(current.cards.filter(card => card.type === geometry.type
-      && card.size.width > geometry.size.width).map(card => card.size.height))) : 0;
+    // A narrow stack that prints no segment value is lower than the 400 px card on purpose.
+    const minimumHeight = automatic ? Math.max(0, maxOf(current.cards.filter(({ own }) => own.type === geometry.type
+      && own.size.width > geometry.size.width && (own.type !== 'column' || own.size.height <= geometry.size.height + 0.01)).map(({ drawn }) => drawn.size.height))) : 0;
     const expanded = withStaticFooter(geometry, minimumHeight);
     // A pinned canvas height is a promise to the host. The footer that the
     // static output adds may still need more room; say so instead of drawing
@@ -111,7 +113,7 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
         message: `the notes and source need ${round2(expanded.size.height)} px; the canvas grew past the set height of ${geometry.size.height} px`,
         suggest: `set the height to ${Math.ceil(expanded.size.height)} px, or shorten the notes` });
     }
-    if (parent && automatic && geometry.size.width <= CARD_CLASS_WIDTH) parent.cards.push(expanded);
+    if (parent && automatic && geometry.size.width <= CARD_CLASS_WIDTH) parent.cards.push({ own: geometry, drawn: expanded });
     return parent ? geometry : expanded;
   } finally {
     active = parent;

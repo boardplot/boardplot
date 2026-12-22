@@ -411,6 +411,13 @@ export function hiddenForSpace<M extends object, D extends object>(result: Layou
     || ((label.hidden === 'collision' || label.hidden === 'density') && label.kind !== 'tick')).length;
 }
 
+/** Whether a drawn chart owes segment values and prints none of them. */
+function noSegmentValue<M extends object, D extends object>(result: LayoutResult<M, D>): boolean {
+  if (result.refused) return false;
+  const values = result.labels.filter((label) => label.kind === 'segment' && (label.owed || !label.hidden));
+  return values.length > 0 && values.every((label) => label.hidden);
+}
+
 /**
  * Whether the narrow 0.4 share applies to this call: an automatic height below
  * NARROW_SHARE_WIDTH, a 16:9 fill chart that is not a grid panel, and not a scatter or waterfall
@@ -1927,6 +1934,14 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       if (height > ownStart && first.refused && first.size.width + SIZE_TOLERANCE < (first.sizing?.minWidth ?? 0)) {
         const own = search(plotPx, ownStart);
         if (!own.refused) return own;
+      }
+      // The 400 px card may be tall only to seat its segment values. A narrower stack that hides
+      // them all starts at the 480 px card's height, and takes it when that hides nothing more.
+      const cardStart = definition.type === 'column' && width < CARD_STEPS[0]! && noSegmentValue(first)
+        ? Math.max(ownStart, cardClassHeight(definition, data, options, CARD_STEPS[0]!, true) ?? height) : height;
+      if (cardStart < height) {
+        const own = search(plotPx, cardStart);
+        if (hiddenForSpace(own) <= hiddenForSpace(first)) return own;
       }
       const plainPx = declared.aspect === '16:9' ? autoPlotPx(target, width) + typePlotPx(definition.type, options) : plotPx;
       if (plainPx === plotPx || hiddenForSpace(first) === 0) return first;
