@@ -19,7 +19,7 @@ import { fitColumn, fittedLabel, GUTTER_MAX_SHARE, stepDownFont } from '../../la
 import type { AnchorResolution } from '../../annotate';
 import { percentLevels, runAnnotatePass } from '../../annotatePass';
 import { asColumnHeads, fitHead, HEAD_PREFIX, headRequest } from '../bullet/columnHead';
-import { alignedLeft, alignedRight, authoredTrackWidth, columnOverrideWarnings, trackPlotFloor } from '../columnOverrides';
+import { alignedLeft, alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, trackPlotFloor } from '../columnOverrides';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnCellRequest, columnHeadText, columnWidth, differenceFormatter } from '../diffColumn';
 import { marginBracketLayout } from '../../annotateLinks';
 import { memoFormatterFromExample, seriesRasterFormatter } from '../../formatSpec';
@@ -450,7 +450,8 @@ export function layoutButterfly(
   // On by default when the rows are sorted by that difference: the order then shows its reason.
   // Off for a pyramid, on a card, and across two units, where a difference means nothing.
   const diffText = new Map<Id, string>();
-  if ((opts.diffColumn ?? sortBy === 'diff') && redesign && !conflict && size.width >= COLUMN_MIN_WIDTH) {
+  const diffOn = (opts.diffColumn ?? sortBy === 'diff') && redesign && !conflict;
+  if (diffOn && size.width >= COLUMN_MIN_WIDTH) {
     // The panes' one magnitude (bothScale) sets the column's: "+1,030M" beside "1,070M" and "2,100M".
     const raster = seriesRasterFormatter(opts.format, [...aCells, ...bCells].map(cellValue), opts.locale?.language, opts.unit);
     const differences = rows.flatMap((r) => (r.a !== null && r.b !== null ? [r.b - r.a] : []));
@@ -512,7 +513,7 @@ export function layoutButterfly(
   );
   // The panes give the column its width; the column stands at the frame's right edge.
   // A pyramid hosts this layout and has no difference column, so its warnings list its own ids.
-  columnOverrideWarnings(comparison?.paneFit ? 'pyramid' : 'butterfly', opts.columnOverrides, ['label', ...(diffHead === undefined ? [] : ['diff'])], ['diff'], warnings);
+  columnOverrideWarnings(comparison?.paneFit ? 'pyramid' : 'butterfly', opts.columnOverrides, ['label', ...(diffHead === undefined ? narrowColumn('diff', diffOn, opts.diffColumn ? { key: 'diffColumn', value: 'true' } : undefined, opts.columnOverrides, size.width, warnings) : ['diff'])], ['diff'], warnings);
   const diffW = diffHead === undefined ? 0 : diffOverride?.width === undefined ? diffNaturalW
     : authoredTrackWidth('diff', diffOverride.width, diffNaturalW, frameResult.plot.w - COLUMN_GAP - trackPlotFloor(frameResult.plot.w), warnings);
   const diffReserve = diffW > 0 ? diffW + COLUMN_GAP : 0;

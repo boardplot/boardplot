@@ -1,6 +1,6 @@
 import { a11yDescription } from '../../a11yDescription';
 import { staticFrame } from '../../footer';
-import { alignedRight, authoredTrackWidth, columnOverrideWarnings, orderedBlocks, trackPlotFloor } from '../columnOverrides';
+import { alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, orderedBlocks, trackPlotFloor } from '../columnOverrides';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { chartString } from '../../strings/likert';
 import { disclosureNote, keepShownNotes } from '../../notes';
@@ -840,7 +840,8 @@ export function layoutLikert(
   if (stacked && ordered.length) wrapStatements(statementW);
   // The base of each statement prints in a column right of the net; one base shared by every statement prints once, in the head.
   const rowBases = ordered.flatMap((item) => (item.base === undefined ? [] : [item.base]));
-  const baseWanted = (opts.base ?? 'column') === 'column' && rowBases.length > 0 && canvas.width >= COLUMN_MIN_WIDTH && !comparing;
+  const baseOn = (opts.base ?? 'column') === 'column' && rowBases.length > 0 && !comparing;
+  const baseWanted = baseOn && canvas.width >= COLUMN_MIN_WIDTH;
   const sharedBase = baseWanted && rowBases.length === ordered.length && maxOf(rowBases) === minOf(rowBases) ? rowBases[0] : undefined;
   const baseTexts = baseWanted && sharedBase === undefined ? ordered.flatMap((item) => (item.base === undefined ? [] : [{ id: item.id, text: baseFmt(item.base) }])) : [];
   const { label: labelOverride, net: netOverride, base: baseOverride } = opts.columnOverrides ?? {};
@@ -858,9 +859,10 @@ export function layoutLikert(
   const baseW = baseNaturalW === 0 || baseOverride?.width === undefined ? baseNaturalW
     : authoredTrackWidth('base', baseOverride.width, baseNaturalW, statementW - plotFloor - COLUMN_GAP - netRoom - (nameTrack ?? 0), warnings);
   const baseReserve = baseW > 0 ? baseW + COLUMN_GAP : 0;
-  columnOverrideWarnings('likert', opts.columnOverrides, [...(nameDrawn ? ['label'] : []), ...(netDrawn ? ['net'] : []), ...(baseW > 0 ? ['base'] : [])], ['net', 'base'], warnings);
+  const narrowBase = narrowColumn('base', baseOn, opts.base === 'column' ? { key: 'base', value: "'column'" } : undefined, opts.columnOverrides, canvas.width, warnings);
+  columnOverrideWarnings('likert', opts.columnOverrides, [...(nameDrawn ? ['label'] : []), ...(netDrawn ? ['net'] : []), ...(baseW > 0 ? ['base'] : narrowBase)], ['net', 'base'], warnings);
   const blockIds: LikertBlock[] = ['plot', ...(netDrawn ? ['net' as const] : []), ...(baseW > 0 ? ['base' as const] : [])];
-  warnings.push(...generatedIdWarnings('likert', 'columnOrder', opts.columnOrder, blockIds));
+  warnings.push(...generatedIdWarnings('likert', 'columnOrder', opts.columnOrder, [...blockIds, ...narrowBase]));
   const blocks = orderedBlocks(blockIds, opts.columnOrder);
   // A moved block or an authored net width takes tracks of its own; otherwise the nets stay in the bars' end room.
   const ownTracks = blocks.join() !== blockIds.join() || (netDrawn && netOverride?.width !== undefined);

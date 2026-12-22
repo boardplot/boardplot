@@ -38,7 +38,7 @@ import { REFERENCE_LABEL_CLEARANCE } from '../../markVisibility';
 import { averageMarkerLine, averageMarkerScope } from '../band/averageMarker';
 import { overValueLines } from '../band/labels';
 import { rowLabelX, type Rect } from '../../geometry';
-import { alignedRight, authoredTrackWidth, columnOverrideWarnings, trackPlotFloor } from '../columnOverrides';
+import { alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, trackPlotFloor } from '../columnOverrides';
 import { clamp, cleanDiff, round2, unionRect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
@@ -609,7 +609,7 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   const gapReserve = gapW > 0 ? gapW + COLUMN_GAP : 0;
   const nameTrack = labelOverride?.width === undefined || !labelOn('category') ? undefined
     : authoredTrackWidth('label', labelOverride.width, 24, plot0.w - CAT_BAND_GAP - gapReserve - trackPlotFloor(plot0.w), warnings);
-  columnOverrideWarnings('dot', options.columnOverrides, [...(labelOn('category') && !rowHeaders ? ['label'] : []), ...(gapHead === undefined ? [] : ['gap'])], ['gap'], warnings);
+  columnOverrideWarnings('dot', options.columnOverrides, [...(labelOn('category') && !rowHeaders ? ['label'] : []), ...(gapHead === undefined ? narrowColumn('gap', options.gapColumn === true && gaps !== undefined, { key: 'gapColumn', value: 'true' }, options.columnOverrides, size.width, warnings) : ['gap'])], ['gap'], warnings);
   const capW = nameTrack ?? (rowHeaders ? plot0.w : Math.max(24, plot0.w * 0.28));
   const nameWider = nameTrack ?? gutterBudget(24, plot0.w);
   let { labels: catLines, width: catColumnW } = rowLabelBand(cats, tickFont, capW, catMaxLines, lineH, measure, {
