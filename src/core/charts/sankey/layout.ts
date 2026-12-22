@@ -395,8 +395,8 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
     const { display: _shows, ...nameNode } = seated;
     const names = lines.length - 1;
     return [
-      { ...nameNode, lines: lines.slice(0, names), role: 'category' },
-      { ...seated, id: `${node.id}:value`, y: node.y + names * lineH, lines: [lines[names]!], font: valueFont, role: 'value' },
+      { ...nameNode, y: rect.y, lines: lines.slice(0, names), role: 'category' },
+      { ...seated, id: `${node.id}:value`, y: rect.y + names * lineH, lines: [lines[names]!], font: valueFont, role: 'value' },
     ];
   });
   scene.push(...labelNodes);
