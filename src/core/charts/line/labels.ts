@@ -61,6 +61,8 @@ export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
 export const KEY_FIRST = Symbol('lineKeyFirst');
 /** Internal retry: centred endpoint room gives a hidden point value the plot width it needs. */
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
+/** Internal: the ids of the first values of an area that print the unit as the last value does (layout.ts). */
+export const UNIT_FIRST = Symbol('lineUnitFirst');
 /** The inline names stand in for end names that did not fit (layout.ts). */
 export const INLINE_FALLBACK = Symbol('lineInlineFallback');
 /** An inline name takes the nearest seat over or under its line, crossed or not (layout.ts). */
@@ -181,10 +183,12 @@ export function endUnitSuffix(options: LineOptions, unitless: boolean): string {
 /**
  * The unit the printed values carry. A rank ladder prints its measure beside
  * rank ticks, so every value carries the unit there, whatever the subtitle
- * says; elsewhere the last value carries it when nothing else prints it.
+ * says; elsewhere the last value carries it when nothing else prints it, and
+ * so does an area's first value where it has room (UNIT_FIRST).
  */
-export function valueUnit(options: LineOptions, isBump: boolean, rebased: boolean): { endUnitSuffix: string; unitOnEvery: boolean } {
-  return isBump ? { endUnitSuffix: options.unit ?? '', unitOnEvery: true } : { endUnitSuffix: endUnitSuffix(options, rebased), unitOnEvery: false };
+export function valueUnit(options: LineOptions, isBump: boolean, rebased: boolean): { endUnitSuffix: string; unitOnEvery: boolean; unitFirst?: ReadonlySet<Id> } {
+  return isBump ? { endUnitSuffix: options.unit ?? '', unitOnEvery: true }
+    : { endUnitSuffix: endUnitSuffix(options, rebased), unitOnEvery: false, unitFirst: (options as { [UNIT_FIRST]?: ReadonlySet<Id> })[UNIT_FIRST] };
 }
 
 /**
@@ -927,7 +931,8 @@ function pointLabelSeeds(input: PointLabelInput): PointLabelSeed[] {
 
 /**
  * A point value's composer and arguments, as its label composes them: the
- * last drawn value takes the end composer and the unit nothing else prints;
+ * last drawn value takes the end composer and the unit nothing else prints
+ * (an area's first value takes that unit too);
  * a rebased index has no source. The arguments after the content.
  */
 function pointValueArgs(input: PointLabelInput, ci: number, last: number | undefined): {
@@ -942,8 +947,8 @@ function pointValueArgs(input: PointLabelInput, ci: number, last: number | undef
   const source = input.rebased ? undefined : cell.format ? { ...series, format: cell.format } : series;
   const pct = input.variant === 'stacked100-area' && !input.sharesWithheld.has(category.id) ? value : null;
   const abs = input.rebased ? value : input.absOf(series, ci);
-  // The last value carries the unit nothing else on the page prints.
-  const unitSuffix = input.unitOnEvery || ci === last ? input.endUnitSuffix : '';
+  // The last value carries the unit nothing else on the page prints, and an area's first value too.
+  const unitSuffix = input.unitOnEvery || ci === last || input.unitFirst?.has(`point:${series.id}:${category.id}`) ? input.endUnitSuffix : '';
   const end = ci === last;
   return {
     composeText: end ? input.composeEndText : input.composeText,

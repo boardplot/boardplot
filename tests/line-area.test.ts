@@ -604,7 +604,7 @@ it('draws no leader for two end names in their own colours a few pixels off thei
 
 // The first value of an area below zero printed in the fill's own ink on the fill, and the last value printed nowhere.
 it('prints the end values of an area below zero in an ink that reads on its fill', () => {
-  for (const [values, id] of [[[-20, -12, 3, 9, 20], 'y1'], [[20, 9, 3, -12, -20], 'y5'], [[-5, -9, -12, -9, -5], 'y5']] as const) {
+  for (const [values, id] of [[[-17, -12, 3, 9, 20], 'y1'], [[20, 9, 3, -12, -20], 'y5'], [[-5, -9, -12, -9, -5], 'y5']] as const) {
     const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
       data: { categories: ['y1', 'y2', 'y3', 'y4', 'y5'], series: [{ id: 'net', values: [...values] }] },
       options: { variant: 'area', unit: '$m', size: { width: 720 } } } as never))) as Geometry;
@@ -617,6 +617,18 @@ it('prints the end values of an area below zero in an ink that reads on its fill
     expect(label.rect.x, `${values}`).toBeGreaterThan(geometry.plot.x);
     expect(label.rect.x + label.rect.w, `${values}`).toBeLessThan(geometry.plot.x + geometry.plot.w);
   }
+});
+
+// The first value repeated the axis number beside it, and any first value printed without the unit of the last one.
+it('leaves an area\'s first value to the axis number at its height, and prints any other with its unit', () => {
+  const values = (first: number, options: object = {}) => (requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+    data: { categories: ['y1', 'y2', 'y3', 'y4', 'y5'], series: [{ id: 'net', values: [first, -12, 3, 9, 20] }] },
+    options: { variant: 'area', unit: '$m', size: { width: 720 }, ...options } } as never))) as Geometry).labels
+    .filter(label => label.kind === 'point').map(label => label.hidden ?? label.text);
+  expect(values(-20)).toEqual(['redundant', '$20m']);
+  expect(values(-17)).toEqual(['−$17m', '$20m']);
+  expect(values(-20, { valueLabels: 'ends' })).toEqual(['−$20m', '$20m']);
+  expect(values(-20, { labelPlacements: { 'point:net:y1': 'above' } })[0]).not.toBe('redundant');
 });
 
 // The ring marked the end of the forecast, so a forecast read as the latest value.
