@@ -39,7 +39,7 @@ import { partialNamedOnValues, textFor } from './domain';
 import { labelOn } from '../labelOn';
 import type { BarRowFeatures } from './rows';
 import { valueFitOf } from '../../grid/valueFit';
-import { bandSteps, type BarArea, type BarDomain, CAGR_INSET_ROOM, CAGR_ROOM, cagrInset, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, EXACT_DOMAIN, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, TOTAL_TRACK } from './model';
+import { bandSteps, type BarArea, type BarDomain, CAGR_INSET_ROOM, CAGR_ROOM, cagrInset, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, EXACT_DOMAIN, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, rowNameSeats, TOTAL_TRACK } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
@@ -417,8 +417,9 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const segmentBar = segmentFloor > 0 ? Math.max(segmentFloor, labelFont.size + 8) : segmentFloor;
   // An authored row (space.barRow) keeps the line box as its floor, as before.
   const heights = catLines.map((label) => label.h);
+  const seats = namesAbove ? heights : rowNameSeats(options, catLines, availH / steps);
   const fixedRow = theme.space.barRow && options.bandFraction !== undefined && features.fixedRow
-    ? features.fixedRow(theme.space.barRow.pitch, heights, segmentFloor, options.bandFraction) : fixedBarRow(theme, heights, segmentFloor);
+    ? features.fixedRow(theme.space.barRow.pitch, seats, segmentFloor, options.bandFraction) : fixedBarRow(theme, seats, segmentFloor);
   const nameBlock = namesAbove ? Math.max(0, maxOf(heights)) : 0;
   const nameSpace = namesAbove ? nameBlock + COMPACT_NAME_GAP + LIVE_NAME_ROW_GAP : 0;
   const fixedRowsH = fixedRow ? (fixedRow.step + nameSpace) * steps : undefined;

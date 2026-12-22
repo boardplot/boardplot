@@ -49,7 +49,7 @@ import { displayFor, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
 import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL } from './model';
+import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -135,8 +135,6 @@ export type BarRowsForFrame<R> = (domain: BarDomain, area: BarArea, claims: Occu
   { result: R } | { save: (result: R) => void };
 
 export type BarNaturalMinimum = (width: number, height: number, drawMinimum: () => number | undefined) => number | undefined;
-
-export const LABEL_PAD = 2;
 
 /** Native bars supply the interval layout. A column can reach only the interval refusals. */
 type RowIntervalLayout = (data: ChartData, options: BarOptions, mode: RowIntervalMode) => Geometry<BarMarks, BarDerived>;
@@ -569,7 +567,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const solveCtx: SolveCtx = labelCtx(theme, size, options, {
     measure: domain.measure,
     plot: area.plot,
-    labelPad: 2,
+    labelPad: LABEL_PAD,
     // values valueLabels picks are no scatter; each one that cannot sit goes to the note alone.
     seriesUniform: pickedValues(options) ? undefined : bandValueLabelUniformity(),
   });

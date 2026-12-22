@@ -17,6 +17,7 @@ import type { rowLabelBand } from '../../label/rowLabels';
 import type { DataRange, RangeMark } from '../../rangeRules';
 import { bandScale, type BandScale, type LinearBreak, type LinearScale } from '../../scale';
 import { LIVE_CARD_FLOOR, MEASURED_CARD_WIDTH } from '../../sizing';
+import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { panelTypeClass } from '../../theme';
 import type { FontSpec, TextMeasurer } from '../../text';
 import type { Annotation } from '../../types/annotations';
@@ -311,6 +312,16 @@ export function fixedBarRow(
   const thickness = Math.max(row.thickness, minBar);
   const step = Math.max(row.pitch + thickness - row.thickness, maxOf(labelHeights));
   return { step, fraction: Math.min(1, thickness / step) };
+}
+
+/** The gap the label solver keeps between two labels. */
+export const LABEL_PAD = 2;
+
+/** Row-name heights with that gap, so neighbours on a fixed pitch never drop each other; bare where a pinned canvas cannot hold the taller rows. */
+export function rowNameSeats(options: BarOptions, labels: readonly { h: number }[], room: number): number[] {
+  const tallest = maxOf(labels.map((label) => label.h)) + LABEL_PAD;
+  const seated = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false || tallest <= room;
+  return labels.map((label) => label.h + (seated ? LABEL_PAD : 0));
 }
 
 /** Steps a band of `count` rows spans with the authored gaps (the last row's gap is ignored). */
