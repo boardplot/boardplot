@@ -62,12 +62,18 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Treemap with `variant: 'circle'` and the legend at the left: the total takes its own row above the circle. Before, it printed across the circle.
 
+### Waffle
+
+- Waffle: `legend: 'auto'` draws the same waffle as no `legend` setting, with the values beside the grid, the subtotal bracket and its sum. It also draws a waffle whose panel groups have colours. Before, that chart was refused.
+
 ### Likert
 
 - Likert: on a dark page, both sides fade from the strongest answer to the mildest. Before, a mild "Disagree" could stand out more than "Strongly disagree". There is no option to bring back the old shades.
 - Likert: a zero answer no longer hides the neutral share. Likert and stacked bar: a segment of zero length no longer leaves a hairline.
 - Likert: with `legend: 'right'`, the net and base columns end left of the key. On a card with the key at the left, a statement above its bar starts right of the key.
 - Likert: a callout keeps clear of the net column, its head, the base column and the statements. A callout on an inner answer stands over its segment.
+- Likert: with the net column before the bars, its head, such as "n = 900", no longer prints over the first statement.
+- Likert: a share printed outside its bar keeps clear of the card margin and of the net and base columns where the bars can give it the room. Where shorter bars would cost another share, the share keeps its place.
 - Likert: a dense compact slide draws its source line at 11 px, as other slides do. Before, it was 14.7 px. The rows take the room.
 - Likert and butterfly: comparisons from one row to the same other row share one bracket, with their texts under each other. The bars keep their width, and no value lies under the arrow of the bracket. On a wide butterfly with two comparisons on each side, all of them draw. Before, the pair on the left could disappear.
 
@@ -76,6 +82,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Butterfly: a callout stands beside its own bar, on the row of that bar where there is room. Its leader keeps clear of other text where a free place allows it. A callout on the longest bar no longer disappears. Before, the callout of a right-hand bar could stand over the left side, with its line through a side head, a row name or a value.
 - Butterfly and pyramid: a bold callout no longer runs past the edge of a narrow card.
 - Pyramid: on a card under 480 px, every value prints beside a comparison bracket. The bracket text takes two lines where the brackets have room for that.
+- Butterfly: the bars take the 10 to 14 px beside each comparison bracket that stayed empty. Every comparison that printed before still prints.
 
 ### Heatmap
 
@@ -240,6 +247,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Scatter
 
+- Scatter: the key draws each marker like the marker in the plot. A group of hollow circles, triangles or diamonds, such as a plan group, has a hollow key mark. The four marker shapes have about the same weight. There is no option to bring back the old key marks.
 - Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
 - Scatter: a difference arrow keeps clear of bubbles that are not part of the comparison when a value line lies between the two levels.
 
@@ -280,6 +288,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column, line and combo: a longer bracket stands over a shorter one, whatever their order in `annotations`. Before, a growth bracket over the whole period could disappear.
 - Line and combo: in a card with a set height, a growth bracket no longer pushes out a difference or a value label. Two brackets from one column share their first leg.
 - Bar, column and combo: on a chart with one bar or column series, an anchor with only a category now draws like an anchor that also names the series. A difference on a bar chart then stands in the row of the shorter bar, and a delta or callout stands over the value of its column.
+- Column, bar, line and combo: a period shade paints under a tolerance band, whatever the order of the annotation list. Before, a shade listed after the value line or the plan corridor hid the band.
+- Column, bar, line, combo, waterfall and bullet: a corner of a `box` annotation that names a category and no `value` now reaches past the marks and value labels. It clears those of all categories in the box. Before, a box between two categories could be a thin strip between the bar tops, and a box on one category could be missing. A corner with a `value` stays at that value.
 - Column and combo: a target tolerance band that ends above the value axis is drawn whole. The plot gets lower where the space over it is too small. The band still ends at the top of the plot where it needs more than 40% of the plot height. It also ends there where the extra room would cost a label, and on a `stacked100` chart. An authored axis maximum also still ends the band.
 - Waterfall, pvm, variance, scatter, mekko and slope: a target tolerance band draws behind the marks. Before, it covered bars, points, lines and the target line. On a mekko chart the segments fill the plot, so only the target line shows.
 - Column, bar and dot: a target tolerance band shows on a highlighted category. Before, the highlight covered it.
@@ -348,12 +358,16 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table: the hover card and the data records of a sparkline cell read its first and last value, such as "$40k → $60k". A row without values stays missing. Before, the cell read "Unavailable (no observation)".
 - Table: the hover card and the data records read an `n.m.` cell as "Not meaningful" and an `n/a` cell as "Not applicable". Before, they read "nm" and "na".
 - Choropleth and tilemap: the hover card and the data table read a progress marker as its percentage, such as "92%". Before, they read "0.92 fraction".
+- Map: the hover card of a marker names its region, its position and its shares in words, such as "Region: Texas" and "Passed: 40". A marker with a status prints the word from the key, such as "Good", or your word from `overlayTones`. A marker without a number prints its label once. Before, the card read codes and settings, such as "US-TX" and "good".
 - Pareto: the hover card of a point on the cumulative line names its number, such as "Cumulative share: 60%".
 - Slope: the hover card of a diverging slope names the negative side in the chart's language, such as "Negativ" in German.
 - Status and table: the hover card and the data table print the label of a state once, such as "On track". Before, they also printed the id of the state.
 - Cohort: the hover card of a cell uses words in the chart's language, such as "Active: 500", "Cohort size: 1,200" and "Basis: cohort size". Before, it showed internal field names.
 - Mekko: with `variant: 'bar'`, the hover card prints no share. Before, it read a share such as "100.0% of 12.5%" for a column that is no part of a whole.
 - Column and bar: when dated category groups cover the same periods, the title of the hover card names the period and the group, such as "April 2026, North". Before, two groups read the same date.
+- Metric stack: the hover card also opens between two bars. The pointer names the nearest category anywhere in the panels, as in other grids.
+- Bullet: the hover card names the actual value with the word of the column head, such as "Actual: 7,863".
+- Likert: the hover card lists a split neutral answer once, with its name and its whole count. Before, it listed the two halves as two series with internal ids.
 
 ### CLI and MCP
 
@@ -365,6 +379,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - A `diff` with `mode: "both"` and a `delta` with `mode: "relative"` or `"both"` now warn `diff-negative-base` when the base is negative, as a relative `diff` does. The drawing is the same.
 - A `valueLine` or `indicator100` with an unknown `axis` or `side` warns `annotation-value-unknown`, and the warning names the values that the field takes. The drawing is the same as before. On a scatter chart the warning points to `options.quadrants.x` for a vertical line.
 - Bullet, pvm, slope and waterfall compute no average for a value line. The warning `no-mean` and the reference now ask for a number in `value`.
+- Column, bar, combo, mekko and variance: a `fill` on a single value of a series with `role: 'reference'` warns `option-ignored`. It changed nothing without a warning before. The picture stays the same.
 - Pie, scatter, combo and grid still refuse `options.variant`, and the advice now names the setting that draws the form, such as `options.doughnut` for a doughnut. Before, it only said to remove `variant`, or it pointed a grid to `stack`.
 - The advice for `options.height` says that `options.size` needs a width too.
 - The advice moves a key from `data` to `options` only when that option takes its value. A list in `data.comparisons` of a KPI now points to `data.compare`. Before, the advice named `options.comparisons`, which refused the list.
@@ -374,6 +389,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+- `unit-not-shown` also warns when a unit is set only on data series and no text prints it. This covers a single chart whose series all share one `data.series[].unit` and the data series of a grid panel. The fix sets `options.unit`. The picture does not change.
 - `options.axisTitles.primary` on a chart without a value axis warns `option-ignored`. Where the chart can draw the axis, the fix sets `valueAxis.show: true`. Before, the title disappeared without a warning.
 - A scatter chart whose `options.axisFormat` is set no longer warns `unlabeled-units`.
 - `render` warns `scale-group-plot-height` when charts of one `scaleGroup.y` have the same height but different plot heights, so one value has two lengths. Unequal titles, category names or sources cause this.
