@@ -1159,3 +1159,18 @@ it('gives the side margins of bar panels to their row names before it cuts one',
   // On a card the wider name column would push out the values, so the panels keep their margins and values.
   expect(at(520).filter((label) => label.kind === 'point' && label.hidden)).toEqual([]);
 });
+
+const years = ['2021', '2022', '2023', '2024'].map((id) => ({ id }));
+const anchoredGrid = (second: object, anchors: object, width = 640) => layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [
+  { id: 'columns', type: 'column', title: 'Sales', data: { categories: years, series: [{ id: 'x', label: 'Alpha', values: [10, 12, 15, 19] }] } },
+  { id: 'other', title: 'Other', ...second },
+] }, options: { columns: 1, anchors, size: { width } } } as never)) as Geometry;
+
+// Panels that cannot share one plot also lost their shared heading edge: "Sales" and "Other" started 58 px apart.
+it('starts the headings of anchored panels at one x where their plots differ', () => {
+  const grid = anchoredGrid({ type: 'line', data: { categories: years, series: [{ id: 'r', values: [3, 5, 4, 6] }] }, options: { variant: 'area' } }, { plotEdges: 'column', categories: 'column' });
+  const [first, second] = grid.scene.filter((node) => node.t === 'text' && node.part === 'panelTitle').map((node) => (node as { x: number }).x + (node.tx ?? 0));
+  const plots = (grid.marks as { panels: { plot: { x: number } }[] }).panels.map((panel) => panel.plot.x);
+  expect(Math.abs(plots[0]! - plots[1]!)).toBeGreaterThan(20);
+  expect(second).toBeCloseTo(first!, 1);
+});

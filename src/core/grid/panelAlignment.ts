@@ -112,14 +112,21 @@ export function alignCategoryPanels(
 ): number {
   shareCategoryGaps(children);
   if (keepsOnePlot(children, theme)) return 0;
-  // The group draws as before the inset existed, panel labels included.
-  for (const child of children) {
-    if (!child.relayout || !child.anchored) continue;
-    const reset = child.anchored.captionLeft !== undefined;
-    child.anchored.captionLeft = undefined;
-    if (reset) child.geometry = child.relayout(child.margin);
-  }
-  return insetOnly ? 0 : movePlotsToCentres(children, theme);
+  // The group draws as before the inset existed.
+  const headed = children.filter((child) => child.relayout && child.anchored?.captionLeft !== undefined);
+  const headingsAt = (left: (child: GridPanelLayout) => number | undefined) => {
+    for (const child of headed) {
+      child.anchored!.captionLeft = left(child);
+      child.geometry = child.relayout!(child.margin);
+    }
+  };
+  headingsAt(() => undefined);
+  if (insetOnly) return 0;
+  const moved = movePlotsToCentres(children, theme);
+  // The plots moved, the headings of the group still start at one x: the left edge of its widest y-label column.
+  const x = minOf(headed.map((child) => child.slot.x + (child.margin.left ?? 0)));
+  headingsAt((child) => x - child.slot.x);
+  return moved;
 }
 
 /** A gap between two columns (gapAfter, a new group, an axis break) opens at the same place on every panel with the same categories. */
