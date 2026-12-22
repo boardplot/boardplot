@@ -460,8 +460,8 @@ function layoutPiePass(
   const withOthers = hasOthers
     ? { withOthers: true as const, ...(apartShade ? { othersShade: 'apart' as const } : {}) }
     : {};
-  // A highlight keeps the story slices in the series hues and steps every
-  // other slice back into a grey ramp.
+  // A highlight paints the first story slice in the focus colour, gives each later one a colour that
+  // stands apart from it, and steps every other slice back into a grey ramp.
   const greyRest = slices.some((s) => highlights.has(s.cat.id));
   const greyCount = slices.filter((s) => !highlights.has(s.cat.id) && (s.v ?? 0) > 0).length;
   // One ramp at every slice count: hues would claim a difference the slices do not have.
@@ -491,7 +491,9 @@ function layoutPiePass(
         return s.fill ? { css: s.fill } : greyPaint(g);
       }
       const k = storyIdx++;
-      return s.fill ? { css: s.fill } : themeSeriesPaint(k, paletteRamp ? options.palette : undefined);
+      if (s.fill) return { css: s.fill };
+      if (paletteRamp) return themeSeriesPaint(k, options.palette);
+      return k === 0 ? { token: 'focus' } : { token: 'focus', theme: { kind: 'bump-story', index: k, count: highlights.size } };
     }
     if (s.isOthers) return { token: 'othersMark' };
     const i = rampIdx++;
