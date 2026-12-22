@@ -163,6 +163,21 @@ describe('diagram hierarchy group titles', () => {
   });
 });
 
+describe('org chart names', () => {
+  // Two names of about 40 characters had the chart refused at a set height, although the same chart with short names drew.
+  it('wraps long names to two lines where a set height leaves no other form', () => {
+    const shape = { kind: 'roundedRect' };
+    const names = ['Product management and customer research', 'Delivery and service operations worldwide', 'Markets'];
+    const data = { nodes: [{ id: 'root', kind: 'entity', shape, label: 'Executive team' }, ...names.flatMap((label, i) => [{ id: `b${i}`, kind: 'entity', shape, label }, ...[1, 2].map((n) => ({ id: `t${i}${n}`, kind: 'entity', shape, label: `Team ${n}` }))])],
+      edges: names.flatMap((_, i) => [{ id: `e${i}`, source: { nodeId: 'root' }, target: { nodeId: `b${i}` } }, ...[1, 2].map((n) => ({ id: `f${i}${n}`, source: { nodeId: `b${i}` }, target: { nodeId: `t${i}${n}` } }))]) };
+    for (const width of [600, 720]) {
+      const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data, options: { variant: 'hierarchy', title: 'Teams', size: { width, height: 360 } } } as never)) as any;
+      expect(geometry.warnings.filter((warning: any) => warning.severity === 'error'), `errors at ${width}`).toEqual([]);
+      expect(geometry.labels.find((label: any) => label.id === 'node-label:b0')?.lines, `name at ${width}`).toEqual(['Product management and', 'customer research']);
+    }
+  });
+});
+
 describe('diagram hierarchy group frames', () => {
   // Five framed branches at 600 px drew frames over each other and behind the next branch, with one title cut by a frame line.
   it('keeps the frames of neighbouring branches apart and on one top line', () => {

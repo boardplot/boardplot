@@ -1,5 +1,5 @@
 import type { Point, Rect } from '../../geometry';
-import type { FontSpec, TextMeasurer } from '../../text';
+import { wrapNameText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
@@ -135,6 +135,10 @@ export function layoutOrgChart(
   measure: TextMeasurer,
   u: number,
   fixedHeight = false,
+  /** The canvas height is a limit, whether or not the gaps spread to fill it. */
+  pinned = fixedHeight,
+  /** Names below the root take two lines. */
+  twoLines = false,
 ): OrgChartLayout | undefined {
   const levels = levelsOf(data)!;
   const root = data.nodes.find((node) => levels.get(node.id) === 0)!;
@@ -144,7 +148,16 @@ export function layoutOrgChart(
   // Leaves step one size down where the report target's 13 px floor leaves room.
   const leafFont: FontSpec = { ...labelFont, size: labelFont.size > 13 ? labelFont.size - 1 : labelFont.size };
   const fonts = new Map(data.nodes.map((node) => [node.id, levels.get(node.id) === 2 ? leafFont : labelFont]));
-  const text = (node: DiagramNode) => measure(node.label, fonts.get(node.id)!).width;
+  const oneLine = (node: DiagramNode) => measure(node.label, fonts.get(node.id)!).width;
+  const text = (node: DiagramNode) => {
+    const one = oneLine(node);
+    const font = fonts.get(node.id)!;
+    const words = node.label.split(/\s+/);
+    if (!twoLines || node.id === root.id) return one;
+    // The narrowest split that the label's own wrap keeps on two lines, and a pixel because the box snaps to the grid.
+    return minOf([one, ...words.slice(1).map((_, at) => 1 + maxOf([words.slice(0, at + 1), words.slice(at + 1)].map((line) => measure(line.join(' '), font).width)))
+      .filter((width) => wrapNameText(node.label, font, width, 3, measure).lines.length <= 2)]);
+  };
   const icon = 4 * u;
   const iconLead = 6.8 * u;
   const padRight = u;
@@ -157,9 +170,13 @@ export function layoutOrgChart(
   const allLeaves = [...leaves.values()].flat();
   const wide = plot.w >= 160 * u;
   const lineFloor = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2) + 2 * u;
-  const heightsFor = (mode: OrgChartMode) => {
+  /** The height of each level. A level with a name wider than its box grows by one line. */
+  const heightsFor = (mode: OrgChartMode, widths?: [number, number]) => {
     const base = mode === 'tree' ? (wide ? [8.8, 8, 6.8] : [8, 7.6, 6.4]) : mode === 'stacked' ? [7.2, 6.8, 5.8] : [6.8, 6.8, 5.6];
-    return [Math.max(base[0]! * u, lineFloor(labelFont)), Math.max(base[1]! * u, lineFloor(labelFont)), Math.max(base[2]! * u, lineFloor(leafFont))];
+    const extra = (nodes: DiagramNode[], font: FontSpec, width: number | undefined) => (twoLines && width !== undefined
+      && nodes.some((node) => need(node, mode) - text(node) + oneLine(node) > width) ? font.size * (font.lineHeight ?? 1.2) : 0);
+    return [Math.max(base[0]! * u, lineFloor(labelFont)), Math.max(base[1]! * u, lineFloor(labelFont)) + extra(branches, labelFont, widths?.[0]),
+      Math.max(base[2]! * u, lineFloor(leafFont)) + extra(allLeaves, leafFont, widths?.[1])];
   };
   if (rootNeed > plot.w) return undefined;
 
@@ -181,7 +198,7 @@ export function layoutOrgChart(
     const branchW = Math.min(narrowest, Math.max(maxNeed(branches, 'tree'), 0.65 * narrowest));
     if (leafW >= maxNeed(allLeaves, 'tree') && branchW >= maxNeed(branches, 'tree')) {
       mode = 'tree';
-      const [h0, h1, h2] = heightsFor(mode);
+      const [h0, h1, h2] = heightsFor(mode, [branchW, leafW]);
       const natural = (wide ? [7.2, 5.2] : [7.2, 4.8]).map((value) => value * u);
       const bodies = h0! + h1! + (allLeaves.length > 0 ? h2! : 0);
       const spread = gapSpread(fixedHeight, plot.h, bodies + natural[0]! + (allLeaves.length > 0 ? natural[1]! : 0), natural[0]! + (allLeaves.length > 0 ? natural[1]! : 0));
@@ -226,7 +243,7 @@ export function layoutOrgChart(
       const column = (plot.w - (branches.length - 1) * columnGap) / branches.length;
       if (column < maxNeed(branches, 'stacked') || column - 3.6 * u < maxNeed(allLeaves, 'stacked')) continue;
       mode = 'stacked';
-      const [h0, h1, h2] = heightsFor(mode);
+      const [h0, h1, h2] = heightsFor(mode, [column, column - 3.6 * u]);
       const first = 2.4 * u;
       const pitch = h2! + 1.4 * u;
       const deepest = Math.max(0, maxOf(branches.map((branch) => {
@@ -260,6 +277,7 @@ export function layoutOrgChart(
     }
   }
 
+  if (twoLines && (!mode || height > plot.h)) return undefined;
   // An indented one-column outline for the narrowest cards.
   if (!mode && plot.w - 4 * u >= maxNeed(branches, 'outline') && plot.w - 8 * u >= maxNeed(allLeaves, 'outline')) {
     mode = 'outline';
@@ -282,6 +300,11 @@ export function layoutOrgChart(
     const top = plot.y + Math.max(0, (plot.h - height) / 2);
     for (const [id, rect] of placed) put(id, { ...rect, y: rect.y + top });
     for (const edge of data.edges) spine(rects.get(edge.source.nodeId)!, rects.get(edge.target.nodeId)!, edge.id);
+  }
+  // A set height that the one-line form overflows takes a lower form with names on two lines, where one fits.
+  if (pinned && !twoLines && height > plot.h) {
+    const wrapped = layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight, pinned, true);
+    if (wrapped) return wrapped;
   }
   if (!mode) return undefined;
 
