@@ -149,14 +149,12 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
   const provider = useContext(BoardplotThemeContext);
   const resolvedTarget = target ?? provider?.target ?? DEFAULT_TARGET;
   const fallback = resolveSize(container ? fallbackSize : size, resolvedTarget);
-  const fallbackHeight = useRef(fallback.height);
-  fallbackHeight.current = fallback.height;
   const probed = container && fit === 'fill' && needsHeight;
   // The content element changes when a refusal swaps for the chart; the
   // observer follows it after every commit (the effect without a list below).
   const follow = useRef<() => void>(undefined);
-  const needs = useRef(hostlessHeight);
-  needs.current = hostlessHeight;
+  const needs = useRef<Box['needs']>(undefined);
+  needs.current = hostlessHeight && (at => hostlessHeight(at, fallback.height));
 
   useEffect(() => {
     if (!container || !wrapper || typeof ResizeObserver === 'undefined') return;
@@ -167,7 +165,7 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
     let host = 0;
     let seen = '';
     const probe = probed ? wrapper.querySelector<HTMLElement>(':scope > [data-bp-probe]') : null;
-    const box: Box = { probe, needs: probe && needs.current ? at => needs.current!(at, fallbackHeight.current) : undefined, width: 0, raw: 0, given: 0 };
+    const box: Box = { probe, needs: probe && needs.current ? at => needs.current!(at) : undefined, width: 0, raw: 0, given: 0 };
     boxes.set(wrapper, box);
     /** The host's own height for the height the probe reads: a new reading, or a new width, asks `readHosts`. A table keeps the reading. */
     const ask = (at: number, raw: number) => {
@@ -288,7 +286,7 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
   // the host's height less the table below it, or its aspect at this width.
   const height = printFill ? measurement.printed! : !ready || !probed ? fallback.height
     : measurement.host > 0 ? Math.max(0, measurement.host - measurement.extras)
-      : measurement.printed ?? (hostlessHeight ? hostlessHeight(width, fallback.height) : fallback.height);
+      : measurement.printed ?? needs.current?.(width) ?? fallback.height;
   // Height floor: a host without a height hands the engine the width alone, so the
   // chart takes the engine's automatic height and plot floor (one rule, in core/sizing.ts).
   // In print it keeps the height it has on the printed page.
