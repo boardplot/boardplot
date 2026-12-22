@@ -440,7 +440,7 @@ function pareto(ctx: RecordContext): InteractionRecord[] {
   }));
   return [...records, ...geo.marks.lines.flatMap(line => line.points.map(point => makeRecord(ctx,
     { categoryId: point.categoryId, seriesId: line.seriesId }, derivedPercent(geo.derived.cumulativeShare[point.categoryId]), {
-      ...details(point.categoryId), anchor: { x: point.x, y: point.y }, nodeIds: point.markerNodeId ? [point.markerNodeId] : [line.nodeId],
+      ...details(point.categoryId), valueLabel: chartString(ctx.request.options, 'cumulativeShare'), anchor: { x: point.x, y: point.y }, nodeIds: point.markerNodeId ? [point.markerNodeId] : [line.nodeId],
       fields: [field('cumulative', chartString(ctx.request.options, 'cumulativeAmount'), derived(ctx, geo.derived.cumulative[point.categoryId]))],
     })))];
 }

@@ -802,6 +802,13 @@ describe('default card rows', () => {
     expect(accessibleDataTable(records).rows.at(-1)!.cells[0]!.text).toBe('92%');
   });
 
+  // The card of a point on the cumulative line showed "100%" without saying of what.
+  it('names the share of a pareto curve point', () => {
+    const { request, geometry } = build({ type: 'pareto', data: { items: [{ id: 'A', label: 'A', value: 60 }, { id: 'B', label: 'B', value: 40 }] }, options: { size: { width: 640, height: 360 } } });
+    const point = hoverModel(request, geometry).records.filter(record => record.target.owner.categoryId === 'A').at(-1)!;
+    expect(labelCardContent(point).rows[1]!.text).toBe('Cumulative share: 60%');
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
