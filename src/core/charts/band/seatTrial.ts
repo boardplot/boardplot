@@ -2,7 +2,7 @@ import type { ChartOptions } from '../../registry';
 import type { PlacedLabel } from '../../types';
 
 /** Set for a layout that may offer a seat that can cost another label its own. */
-const SEAT_TRIAL = Symbol('seatTrial');
+export const SEAT_TRIAL = Symbol('seatTrial');
 
 /** Whether the planner may offer such a seat now. Ask only where the seat makes a difference: each use costs a second layout. */
 export function triesSeat(options: ChartOptions): boolean {

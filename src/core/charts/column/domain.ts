@@ -26,8 +26,8 @@ import { axisBreakInvalid } from '../../axisBreakInvalid';
 import { applyAxisBounds, applyTickStep, invalidLinearBreakReason, niceDomain, type LinearBreak } from '../../scale';
 import { stepFitsAxisBreak } from '../band/ticks';
 import { defaultMeasurer, isCachedTextMeasurer } from '../../text';
-import { columnHeightSearch, sameContent } from '../../sizing';
-import { canvasMargin, headingWeight, layoutStepKey, panelTypeClass, resolveTheme, themeForWidth } from '../../theme';
+import { CARD_HEIGHT_MEMO, PLOT_SHARE, sameContent } from '../../sizing';
+import { canvasMargin, headingWeight, layoutStepKey, OWN_EDGE_AIR, panelTypeClass, resolveTheme, themeForWidth } from '../../theme';
 import { measureValueAxisWidth } from '../../axis';
 import { percentLevels } from '../../annotatePass';
 import type { Annotation } from '../../types/annotations';
@@ -38,7 +38,9 @@ import { kindContent as contentOf, kindSetting } from '../labelOn';
 import type { LintWarning, PlacedAnnotation } from '../../types/scene';
 import { valueLineExtent, type ValueLineExtent } from '../../valueLineDomain';
 import { applyCategoryViewport, liveWindowOptions, viewportMeanSpan } from '../../viewport';
-import { VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { STAIRCASE } from '../../label/staircase';
+import { SEAT_TRIAL } from '../band/seatTrial';
 import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/shares';
 import { accumulateStack, averageMarkerId, averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope as averageMarkerScopeOf, averageOfUnaddedSums, averageOfWholeShares, grandTotalRequested, plottedMean, sortSegments, stackTotalFormatter, warnIncompleteStacks, warnShareFormatIgnored, withoutShareMean } from '../band/stacks';
 import { drawnVariant, NO_STACK_MEAN, stackAdds } from '../../stackAdds';
@@ -49,12 +51,12 @@ import { partialKeyForced, runningPeriodIds, saysToDate, toDateFits } from '../.
 import { chartString } from '../../strings';
 import { anomalyCorridor, columnAnomalyModel, refuseColumnEncodings, type AnomalyModel } from './anomaly';
 import type { ColumnDomain, ColumnEnv, ColumnVariant, ComputedTotal, IntegratedValue, NormSer } from './model';
-import { tickKeyed } from './model';
+import { tickKeyed, CAGR_PAD, CATEGORY_NOTES, EDGE_IN_MARGIN, PARTIAL_NAMES, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
 import type { AnomalyColumnOptions } from './types';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import { numberMinus } from '../../numberMarks';
-import { cappedItems, columnSegmentsPrintAbsolute } from '../../frame';
-import { maxOf } from '../../arrays';
+import { cappedItems, columnSegmentsPrintAbsolute, LEGEND_HEIGHT, POINTED_NOTES } from '../../frame';
+import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { dataSeriesUnitRefusal } from '../../schema/units';
 import { shownSeries } from '../../hiddenSeries';
@@ -894,34 +896,27 @@ function columnAnnotationList(
   return annList;
 }
 
-interface PreparedHeightDomain {
-  data: ChartData;
-  options: Omit<AnomalyColumnOptions, 'size'>;
-  format: string;
-  domain: ColumnDomain;
-}
+/** What the engine adds to a chart's options for seats, room and height alone: none of it changes the domain. */
+const PLACEMENT_MARKS: readonly symbol[] = [SEAT_TRIAL, STAIRCASE, BAND_PAD, CAGR_PAD, CATEGORY_NOTES, POINTED_NOTES, TICK_LABEL_RESERVE, TALLER_FIRST,
+  EDGE_IN_MARGIN, RULE_TEXT_ONLY, PARTIAL_NAMES, PLOT_SHARE, CARD_HEIGHT_MEMO, LEGEND_HEIGHT, OWN_EDGE_AIR];
 
-const heightDomains = new WeakMap<object, PreparedHeightDomain[]>();
-
-/** A fixed width uses the same series, format and value domain at every trial height.
- * A trial owns its size, options and mutable axis-break decision. */
+/** The layouts of one request share the series, format and value domain. Each owns its size, options and mutable axis-break decision. */
 export function resolveColumnDomain(data: ChartData, options: AnomalyColumnOptions, warnings: LintWarning[]): ColumnDomain {
-  const size = options.size;
-  const search = typeof size === 'object' && columnHeightSearch.get(size);
-  if (!search || options.variant !== 'stacked' || options.window || options.viewDomain || options.mode === 'compact'
-    || !isCachedTextMeasurer(options.measure ?? defaultMeasurer)) return buildColumnDomain(data, options, warnings);
-  const { size: _size, ...content } = options;
-  const format = JSON.stringify([layoutStepKey(), currentSmallValues(), formatScopeKey(options)]);
-  const entries = heightDomains.get(search);
-  const match = entries?.find(entry => entry.data === data && entry.format === format && sameContent(entry.options, content));
-  if (match) return { ...match.domain, size: resolveSize(size), options };
+  if (!isCachedTextMeasurer(options.measure ?? defaultMeasurer)) return buildColumnDomain(data, options, warnings);
+  const size = resolveSize(options.size);
+  const content: AnomalyColumnOptions & Record<symbol, unknown> = { ...options, size: undefined };
+  for (const mark of PLACEMENT_MARKS) delete content[mark];
+  const format = JSON.stringify([size.width, layoutStepKey(), currentSmallValues(), formatScopeKey(options)]);
+  const entries = requestMemo(data, 'column-domains', (): { content: object; format: string; domain: ColumnDomain; warnings: LintWarning[] }[] => []);
+  const match = entries.find(entry => entry.format === format && sameContent(entry.content, content));
+  if (match) {
+    pushAll(warnings, match.warnings);
+    return { ...match.domain, size, options };
+  }
   const before = warnings.length;
   const domain = buildColumnDomain(data, options, warnings);
-  if (domain.options === options && warnings.length === before && domain.shareNotes.length === 0) {
-    // The returned domain can drop its break on a short plot. Keep the original value in the model.
-    const entry = { data, options: content, format, domain: { ...domain } };
-    if (entries) entries.push(entry); else heightDomains.set(search, [entry]);
-  }
+  // The returned domain can drop its break on a short plot. Keep the original value in the model.
+  if (domain.options === options && domain.shareNotes.length === 0) entries.push({ content, format, domain: { ...domain }, warnings: warnings.slice(before) });
   return domain;
 }
 

@@ -50,7 +50,7 @@ import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
 import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
-import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
+import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, CAGR_PAD, CATEGORY_NOTES, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
@@ -73,20 +73,6 @@ import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */
 export const TILED_BANDS = Symbol('tiledBands');
-
-/**
- * Internal option: the segment values a first pass could not print on their
- * columns, which the note line names. Set by
- * `layoutColumn` on its second pass; authored JSON cannot.
- */
-/** Internal option: the rank mapping or the cut names the category row gave to the notes. */
-export const CATEGORY_NOTES = Symbol('categoryNotes');
-/**
- * Px the CAGR arm row takes over its 30 px, set by a second pass when the
- * arm could not rise high enough to give its arrow end its minimum shaft
- * (the arm reports the shortfall as its leg deficit).
- */
-export const CAGR_PAD = Symbol('cagrPad');
 
 /** The look a series' key takes from its drawn columns (band/keyLook.ts), with the ground of its hatch. A running period has its own key, so its hatch is left out. */
 function cellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number, own: Paint): Pick<LegendItemInput, 'pattern' | 'hatchGround'> & { paint?: Paint } {

@@ -5,6 +5,7 @@ import type { StringsSpec } from '../../types/options';
  * the legend, the marks and the labels.
  */
 
+import { pushAll } from '../../arrays';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
 import { ranksCategories } from '../../normalize/shared';
@@ -46,8 +47,21 @@ export function seriesPattern(s: NormSer): 'hatch45' | 'outline' | undefined {
   return scenarioFillPattern(s.scenario);
 }
 
+/** The paints of one prepared domain. Its copies share the highlight set, which each preparation makes anew. */
+const madePaints = new WeakMap<ColumnDomain['highlights'], { paints: ColumnLegendPaints; warnings: LintWarning[] }>();
+
 /** Phase 1, paints: the paint closures, and the sign-colour override disclosures. */
 export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): ColumnLegendPaints {
+  let made = madePaints.get(domain.highlights);
+  if (!made) {
+    const own: LintWarning[] = [];
+    madePaints.set(domain.highlights, made = { paints: makePaints(domain, own), warnings: own });
+  }
+  pushAll(warnings, made.warnings);
+  return made.paints;
+}
+
+function makePaints(domain: ColumnDomain, warnings: LintWarning[]): ColumnLegendPaints {
   // Every paint decision reads every plotted series, so a series a reader hides leaves each other its colour.
   // The cells and the indexes the marks pass read the drawn series.
   const { options, theme, palette, highlights, cats, dataSeries: drawn, keySeries: dataSeries, variant, plottedOf, othersId, signColor, uniformScenario } = domain;
