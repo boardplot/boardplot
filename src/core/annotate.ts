@@ -711,7 +711,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     }
   };
   // A chart that seats its values together with its value lines: a difference over the columns waits for them, so its legs end over the values.
-  const overValues = (n: number) => !tightForm(input.annotations) && input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true;
+  const overValues = (n: number) => input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true && !tightForm(input.annotations);
   for (const n of order) if (!overValues(n)) place(input.annotations[n]!, n);
   // The other labels keep off the two columns that such a difference runs down to.
   const legs = order.filter(overValues).flatMap((n) => anchorRefs(input.annotations[n]!)).flatMap((ref) => (typeof ref === 'object' || typeof ref === 'string' ? input.resolve(ref)?.x ?? [] : []));
@@ -738,7 +738,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
  */
 function armOrder(input: AnnotatePassInput): number[] {
   const order = input.annotations.map((_, n) => n);
-  if (input.comparisonLayout || tightForm(input.annotations)) return order;
+  if (input.comparisonLayout) return order;
   const rows = input.valueAxis === 'horizontal';
   if (rows && !input.innerFirst) return order;
   const spans = new Map<number, [number, number]>();
@@ -747,6 +747,7 @@ function armOrder(input: AnnotatePassInput): number[] {
     const [a, b = a] = (ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to] : anchorRefs(ann)).map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
     if (a && b) spans.set(n, rows ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
   });
+  if (spans.size < 2 || tightForm(input.annotations)) return order;
   const sorted = new Set<number>();
   const take = (n: number): void => {
     const [lo, hi] = spans.get(n)!;
@@ -2387,8 +2388,8 @@ function solveRequests(input: AnnotatePassInput, run: AnnotateRun, labelRequests
   const tickColumns = [...input.occupied.tickColumns ?? [], ...input.secondTickColumn ? [input.secondTickColumn] : []];
   const readsAsTick = ({ rect, leaderFrom }: SlotCandidate) => tickColumns.some((column) =>
     rectsOverlap(column, leaderFrom ? rect : { x: rect.x + rect.w / 2, y: rect.y, w: 0, h: rect.h }));
-  if (chart.length === 0 && !tightForm(input.annotations)) for (const request of labelRequests) {
-    if (request.role !== 'value' || !request.candidates.some(readsAsTick)) continue;
+  if (chart.length === 0) for (const request of labelRequests) {
+    if (request.role !== 'value' || !request.candidates.some(readsAsTick) || tightForm(input.annotations)) continue;
     request.candidates = request.candidates.map((seat) => (readsAsTick(seat) ? { ...seat, penalty: seat.penalty + 100 } : seat))
       .sort((p, q) => p.penalty - q.penalty);
   }

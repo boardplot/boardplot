@@ -89,7 +89,7 @@ const BRACKET_ROOM = Symbol('bracketRoom');
 
 /** The room a pass reports for a bracket it lost, as fields for its geometry. The tightest form asks for none. */
 export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>, annotations: readonly Annotation[] = []): object {
-  return legDeficit > 0 && !tightForm(annotations) && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
+  return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) && !tightForm(annotations) ? { [BRACKET_ROOM]: legDeficit } : {};
 }
 
 /** Whether a label that the first layout draws is not drawn in the second. A name or value that the second prints in its key is drawn. */
@@ -157,8 +157,12 @@ export function bracketLostArrows(annotations: readonly Annotation[] | undefined
 /** Internal mark on the annotations of the layout that draws brackets and arrows in their tightest form (inTightForm). Authored JSON cannot set it. */
 const TIGHT_FORM = Symbol('tightForm');
 
+/** How often a layout asked for the tightest form. Each place asks only where its drawing depends on the answer. */
+export const tightAsked = { times: 0 };
+
 /** Whether these annotations draw in their tightest form. */
 export function tightForm(annotations: readonly Annotation[]): boolean {
+  tightAsked.times++;
   return annotations.some((annotation) => TIGHT_FORM in annotation);
 }
 

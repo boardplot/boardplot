@@ -1470,6 +1470,8 @@ export interface CardHeightMemo {
   heights: Map<string, number | undefined>;
   /** The canvas of the first form without its event lane. The other forms of the chart start there. */
   first?: { width: number; height: number };
+  /** `tightAsked` when this call began. */
+  tight?: number;
   references?: { data: unknown; options: ChartOptions; height: number | undefined; restore?: () => void }[];
 }
 
