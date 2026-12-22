@@ -1960,7 +1960,9 @@ function calloutLabel(
       glyph.placements.set(slot, { groupRect, labelRect, chipCenter, anchor });
       return { slot, rect: groupRect, penalty, leaderLengthBound: Math.abs(chipCenter.x - anchor.x) + Math.abs(chipCenter.y - anchor.y) };
     }
-    return { slot, rect: labelRect, penalty, ...(leader ? { leaderFrom: edgeToward(labelRect) } : {}) };
+    // Between a note and the value beside it, a leader too short outside the value's own air reads as a minus sign: none is drawn.
+    const stub = at.printed !== undefined && box.w > 0 && !leaderFor({ slot, rect: labelRect, penalty, leaderFrom: valueEdgeToward(box, labelRect), leaderVertical: true });
+    return { slot, rect: labelRect, penalty, ...(leader && !stub ? { leaderFrom: edgeToward(labelRect) } : {}) };
   };
   const stackMembers = (kind === 'callout' || kind === 'note' || kind === 'delta') ? input.annotations.filter((other) =>
     ['callout', 'note', 'delta'].includes(other.kind) && 'at' in other && other.at !== undefined && samePoint(other.at as AnchorRef)) : [];
