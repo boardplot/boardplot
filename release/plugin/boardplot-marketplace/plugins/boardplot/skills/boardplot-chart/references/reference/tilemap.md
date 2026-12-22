@@ -67,7 +67,7 @@ One form; its chart ID is `tilemap`.
 | overlays[].glyph.kind (overlays[].glyph branch 5) | string | yes | Draw a geometric location marker. One of `'marker'`. |
 | overlays[].glyph.shape (overlays[].glyph branch 5) | string |  | Marker outline; defaults to circle. One of `'circle'`, `'square'`, `'diamond'`. |
 | overlays[].label | string | yes | Readable name for this overlay or pie share. |
-| overlays[].size | string |  | Glyph size tier; defaults to md. One of `'sm'`, `'md'`, `'lg'`. |
+| overlays[].size | string |  | Glyph size tier; defaults to md. A tile map draws the marks smaller where they would cover the text of their tiles. One of `'sm'`, `'md'`, `'lg'`. |
 | overlays[].a11y | string |  | Authored accessible description for the overlay. |
 
 ## Options
@@ -78,7 +78,7 @@ One form; its chart ID is `tilemap`.
 | scale.kind (scale branch 1) | string | `'sequential'` | `'sequential'` | Encode ordered magnitudes with one color ramp. |
 | scale.kind (scale branch 2) | string | `'diverging'` | `'sequential'` | Encode values on favorable and unfavorable sides of a midpoint, on one span both ways: the farther side sets full strength. |
 | scale.midpoint (scale branch 2) | number |  |  | Neutral dividing value in the same source units as region values. |
-| scale.polarity (scale branch 2) | string | `'higherIsBetter'`, `'lowerIsBetter'` |  | Which side of the midpoint is favorable; the diverging poles paint good/bad accordingly. Default higherIsBetter. |
+| scale.polarity (scale branch 2) | string | `'higherIsBetter'`, `'lowerIsBetter'` |  | Which side of the midpoint is favorable; the diverging poles paint good/bad accordingly. Default higherIsBetter. A choropleth names the direction under its key when you set it. |
 | classes | integer |  |  | Number of equal-interval color classes, from 3 through 7. Explicit steps define five classes instead. |
 | steps | array |  |  | Four ascending thresholds in source units, as on cohort, defining five colour classes. A value on a threshold enters the higher class. The first and last classes are open-ended. Omit to keep the continuous ramp or equal-interval classes. Use a format that prints each threshold exactly. |
 | overlayTones | object |  |  | The key words for each overlay tone, e.g. { warn: 'Behind plan' }. The overlay key shows a toned glyph among plain ones, each status and each pie share; beside keyed tones, plain Harvey balls take the overlayMeasure entry and other plain glyphs share one 'Other' entry. A toned entry without a name prints the tone word and warns. |

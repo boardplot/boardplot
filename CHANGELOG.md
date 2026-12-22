@@ -195,6 +195,17 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Sankey: node names stay whole on a mid-width card that has the room. The labels of the first stage move onto the flow for this. Before, names of the middle stages could break with a hyphen. With `columnOverrides`, the chart places its labels as before.
 - Sankey: stage headings on a narrow card wrap and move apart, and none is dropped.
 
+### Maps
+
+- Tile map and choropleth: all dark labels on the fills of one map share one dark ink. Before, navy and near-black labels could stand side by side. There is no option to bring back the old inks.
+- Choropleth with a diverging scale: the key prints "Higher is better." or "Lower is better." only when you set `scale.polarity`. The map and its labels do not move. To bring back "Higher is better.", set `scale.polarity: 'higherIsBetter'`.
+- Tile map: overlay marks give way to the code and the value. They draw smaller where they would cover the text, and the smallest size moves over the upper right corner. The warning `geo-overlay-no-space` now appears only when a tile is too small for the smallest mark. There is no option to bring back the old mark sizes.
+- Choropleth with a set height: the list of unlabelled regions is complete, or its last row counts the rest, such as "and 12 more". The key and the list may stand beside the map. Before, a slide could list only some of the regions without saying so, or draw a very small map.
+- Choropleth: a leader that would cross its own region twice can start on the near shore.
+- Choropleth: a marker label stands fully on its region or fully beside it, in the ink that fits that fill, with a leader where it needs one. Where there is no such place, it stays where it was, with its halo.
+- Tile map: a code on a hatched tile leaves the outline of the tile whole.
+- Tile map: where a code does not fit its tile, the codes use the space up to 1 px from the tile edge. Then they shrink together to the smallest type size. Before, a world map at report width printed only narrow codes such as IS and FI.
+
 ### Scatter
 
 - Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
