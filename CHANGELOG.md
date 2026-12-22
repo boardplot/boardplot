@@ -92,9 +92,25 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Waterfall and bridges
 
+- Waterfall: a stacked total with positive and negative parts ends at its own level. The parts with the sign of the total stand as one stack, and a second column takes the other parts off it, down to the total. A value too wide for its column stands beside it. Before, the bar stood as high as one side. There is no option to bring back the single column.
+- Waterfall: the lines of a wrapped step name on a horizontal bridge are flush right at the axis. There is no option to bring back the old alignment.
+- Waterfall: the steps after an opening loss keep their values. Before, the zero line could take the place of a step value.
+- Waterfall: a vertical bridge with stacked totals draws the whole axis when a `valueAxis.break` would draw their segments out of order, and warns `axis-break-height-order`. Before, a segment of 95 could be taller than one of 820. A horizontal bridge takes the break and marks the cut on both totals. With a break and stacked totals, the step values get their places before the part values.
+- Waterfall: the net value of a step with positive and negative segments reads in the chart's language, such as "netto −8" in German. `strings.net` sets the word.
+- Waterfall: a stacked segment too short to print its value warns `sliver-labels-hidden` and names the segment, as column and bar do.
+- Waterfall: a narrow bridge, or a short card with a broken axis, keeps its step values where the chart can make room. Before, one value without a place could remove every step value, or every second one.
+- PVM: a net change too wide for its column stays over the closing bar, on two lines, and inside the margin. Where two lines would cost a label, it keeps one line. Before, it could run over the bar beside it and into the page margin.
 - Waterfall: the zero line stays whole under the digits of a thin segment at the bottom.
 - Waterfall, price-volume and variance: step names at 45° stand as far under the baseline as on a column chart. Before, the baseline broke into a dash at each name.
 - Waterfall: a narrow chart keeps every step name that fits upright. Before, at some widths it printed every second name and left the closing total without one.
+
+### Variance
+
+- Variance: with `variant: 'integrated'`, a difference, growth rate, value or callout annotation reads the actual that the column shows. Before, it used the gap to the reference. A difference with no room between the columns runs as a bracket over them.
+- Variance: neighbouring "n.m." marks no longer print over each other. They break into two lines and stand at different heights when needed. On a fixed height without room, they print "n.m." alone, and the reading keeps the changes.
+- Variance: a period with a blank reference value and a filled actual warns `missing-value`. Before, it looked like a period exactly on plan and nothing said so.
+- Variance: on an integrated chart, a period exactly on plan prints its 0 where it costs no other label. Before, it looked like a period without a plan.
+- Variance: on an integrated chart, a column too short for its actual prints it over the column, with the variance one row higher. A short column below zero prints it over the baseline. This happens where it costs no other label. Before, the actual was dropped.
 
 ### Mekko
 
