@@ -102,3 +102,14 @@ it('keeps the line break of an event label in the key', () => {
   const texts = geometry.scene.flatMap((n) => (n.t === 'text' && n.part === 'eventKey' ? [n.lines] : []));
   expect(texts).toContainEqual(['Supply halted', 'Freight costs reset']);
 });
+
+// The slanted leaders took nine more pixels, so a short chart that drew before was refused.
+it('gives up the extra height of the slanted leaders before it refuses a short chart', () => {
+  const categories = Array.from({ length: 13 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
+  const result = layoutResolvedRequest(resolveChartRequest({
+    type: 'column', data: { categories, series: [{ id: 'a', values: categories.map((_, i) => 60 + i) }] },
+    annotations: Array.from({ length: 9 }, (_, i) => ({ kind: 'event', at: `w${i}`, label: `Change number ${i + 1}` })),
+    options: { title: 'Weekly sessions', size: { width: 340, height: 372 } },
+  } as never));
+  expect(result.refused).toBeFalsy();
+});

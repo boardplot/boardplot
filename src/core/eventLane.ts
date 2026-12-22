@@ -589,7 +589,7 @@ const MARKER_ROW_GAP = 3;
  * Rings in time order, each as near its pole as a clear gap to the next ring allows, and clear of the
  * poles of the text blocks where they leave room. More rings than one row holds stand in two rows.
  */
-function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts): MarkerStrip {
+function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean): MarkerStrip {
   const d = 2 * f.ringR;
   const spread = (list: LaneEvent[], lo: number, hi: number, gap = MARKER_GAP) => {
     const { positions, fits } = spread1DResult(list.map((ev) => ({ desired: axis.x(ev.ci), size: d })), [lo, hi], gap);
@@ -620,7 +620,7 @@ function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bound
   const fan = rows > 1 || keyed.some((ev) => Math.abs(poleOf(ev.ci) - axis.x(ev.ci)) > 0.5);
   return {
     x: new Map(keyed.map((ev, i) => [ev.id, xs[i]!])), rows, fan,
-    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (fan ? f.ringR : 0) : 0,
+    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (fan && leaderRoom ? f.ringR : 0) : 0,
   };
 }
 
@@ -636,7 +636,7 @@ function extent(p: { block: Block; side: 'right' | 'left' }, x: number): [number
  * the key. With no key (`footnotes: false`) such an event is left off: a
  * numbered marker would point at a key that is not there.
  */
-function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: number, bounds: [number, number], f: Fonts, measure: TextMeasurer, noKey = false): LanePlan {
+function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: number, bounds: [number, number], f: Fonts, measure: TextMeasurer, noKey: boolean, leaderRoom: boolean): LanePlan {
   const maxW = Math.min(230, axis.plot.w / 3.6);
   const placed: Placed[] = [];
   const keyed: LaneEvent[] = [];
@@ -699,7 +699,7 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
   const usedRows = placed.length ? maxOf(placed.map((p) => p.row)) + 1 : 0;
   const rowH = Math.max(0, maxOf(placed.map((p) => p.block.h)));
   const tracks = trackEnds.length;
-  const strip = markerStrip(keyed, placed, axis, bounds, f);
+  const strip = markerStrip(keyed, placed, axis, bounds, f, leaderRoom);
   const height = usedRows * (rowH + ROW_GAP) + (tracks ? tracks * TRACK + 2 : 0) + strip.h;
   return { events: drawn, count, rows: usedRows, rowH, placed, keyed, strip, keyOff, inline, trackOf, tracks, height: height > 0 ? height + 2 : 0, fonts: f };
 }
@@ -834,6 +834,8 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let detail = !s.compact;
   let group = !s.compact;
   let dates = true;
+  // The slanted leaders of spread rings take a little more height, which a short plot takes back first.
+  let leaderRoom = true;
   const stableMetrics = isCachedTextMeasurer(s.measure);
   let plan: LanePlan | undefined;
   let framed!: typeof first;
@@ -846,7 +848,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let fullBand: number | undefined;
   for (;;) {
     // Shortening the key leaves the events in the same rows on the same axis.
-    if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true);
+    if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom);
     const key = keyInput(plan, { detail, group, dates, dense: lean }, s.options?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
@@ -877,13 +879,20 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     if (knownHeight !== undefined) framed = drawKey();
     const canDropDates = key && dates && key.entries.some((entry) => entry.date);
     // A custom measurer can change on each call. Keep its original plot trial.
-    if (canDropDates || !stableMetrics) {
+    const canDropRoom = leaderRoom && plan.strip.fan;
+    if (canDropRoom || canDropDates || !stableMetrics) {
       const shifted = plan.height > 0
         ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: framed.frame.plot.y + plan.height, h: framed.frame.plot.h - plan.height } } }
         : framed;
       dateAreaWarnings = [];
       const checked = s.area(shifted, dateAreaWarnings);
-      if (s.axis(checked).plot.h < COMPACT_PLOT_FLOOR && canDropDates) {
+      const short = s.axis(checked).plot.h < COMPACT_PLOT_FLOOR;
+      if (short && canDropRoom) {
+        leaderRoom = false;
+        plan = undefined;
+        continue;
+      }
+      if (short && canDropDates) {
         dates = false;
         compacted.push('dates');
         continue;
