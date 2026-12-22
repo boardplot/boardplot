@@ -505,3 +505,15 @@ it('a narrow stack that prints no segment value is no taller than the 480 px car
   expect(narrow.values).toBe(false);
   expect(narrow.height).toBeLessThanOrEqual(wide.height);
 });
+
+// A period shade written after a value line painted over its tolerance band, so the band ended where the shade began.
+it('a period shade paints under a tolerance band in either list order', () => {
+  const line = { kind: 'valueLine', id: 'L', value: 25, tolerance: 3 };
+  const shade = { kind: 'band', id: 'S', from: 'a', to: 'b' };
+  const data = { categories: ['a', 'b', 'c'], series: [{ id: 's', label: 'S', values: [20, 30, 24] }] };
+  for (const type of ['column', 'bar', 'line', 'combo']) for (const annotations of [[line, shade], [shade, line]]) {
+    const chart = getChartDefinition(type)!;
+    const geometry = chart.layout(chart.normalize(data), { annotations } as never) as ReturnType<typeof layoutColumn>;
+    expect(geometry.scene.filter((node) => node.part === 'band').map((node) => node.owner?.annotationId), type).toEqual(['S', 'L']);
+  }
+});

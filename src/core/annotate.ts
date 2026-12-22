@@ -560,7 +560,7 @@ function percentChangeText(s: AnnotationScope, kind: PercentChangeKind, pct: num
 interface AnnotationScope extends ArmDrawPass {
   id: Id;
   warnings: LintWarning[];
-  bandSpans: { id: Id; rect: Rect }[];
+  bandSpans: { id: Id; rect: Rect; periodShade?: boolean }[];
   eraBands: EraBandPlan[];
   addToleranceNeed: (pixels: number) => void;
   run: AnnotateRun;
@@ -661,7 +661,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     legDeficit: 0,
     toleranceNeed: 0,
   };
-  const bandSpans: { id: Id; rect: Rect }[] = [];
+  const bandSpans: { id: Id; rect: Rect; periodShade?: boolean }[] = [];
   const order = armOrder(input);
   const place = (ann: Annotation, n: number) => {
     const id = defaultAnnotationId(ann, n);

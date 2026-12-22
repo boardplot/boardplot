@@ -203,12 +203,12 @@ interface TargetPassCtx {
   placed: PlacedAnnotation[];
   labelRequests: LabelRequest[];
   warnings: LintWarning[];
-  bandSpans: { id: Id; rect: Rect }[];
+  bandSpans: { id: Id; rect: Rect; periodShade?: boolean }[];
   eraBands?: EraBandPlan[];
   addToleranceNeed?: (pixels: number) => void;
 }
 
-function overlapBand(ctx: TargetPassCtx, rect: Rect): void {
+function overlapBand(ctx: TargetPassCtx, rect: Rect, periodShade = false): void {
   for (const prior of ctx.bandSpans) {
     const overlap =
       Math.min(rect.x + rect.w, prior.rect.x + prior.rect.w) - Math.max(rect.x, prior.rect.x);
@@ -223,7 +223,7 @@ function overlapBand(ctx: TargetPassCtx, rect: Rect): void {
       });
     }
   }
-  ctx.bandSpans.push({ id: ctx.id, rect });
+  ctx.bandSpans.push({ id: ctx.id, rect, periodShade });
 }
 
 function corridorLabel(
@@ -824,8 +824,9 @@ export function placeEraBand(ctx: TargetPassCtx, ann: Extract<Annotation, { kind
     }
     rect = categorySpanRect(slot, slot, bandPlot);
   }
-  overlapBand(ctx, rect);
-  if ((ann.style ?? 'shade') === 'shade') placeEraShade(ctx, ann, rect);
+  const shade = (ann.style ?? 'shade') === 'shade';
+  overlapBand(ctx, rect, shade);
+  if (shade) placeEraShade(ctx, ann, rect);
   else placeEraBracket(ctx, ann, rect, bandPlot);
 }
 
@@ -853,7 +854,8 @@ function placeEraShade(
       stroke: { token: 'inkMuted' }, width: strokeToken(ctx.input.theme, 'hair'), owner: { annotationId: ctx.id }, part: 'bandBoundary',
     });
   }
-  ctx.nodes.push({
+  // A period shade paints under every value band, whatever the order in the list: on top it would hide the band.
+  ctx.nodes.splice(ctx.bandSpans.filter((span) => span.periodShade).length - 1, 0, {
     t: 'rect',
     id: bandId,
     rect,
