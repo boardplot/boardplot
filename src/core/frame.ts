@@ -485,6 +485,8 @@ function htmlFooterHeight(input: FrameInput, parts: ReturnType<typeof footerPart
 const frameChrome = new WeakMap<FrameGeometry, number>();
 /** Measured or equivalent chrome that certifies the minimum automatic height. */
 export const plotChromeFloor = new WeakMap<object, number>();
+/** The same bound on a frame that made room for a label beside the plot: it only spares the height search a layout. */
+export const searchChromeFloor = new WeakMap<FrameGeometry, number>();
 /** A raw layout already repeated at its final automatic height, without retained retry state. */
 export const settledAutoHeight = new WeakSet<FrameGeometry>();
 

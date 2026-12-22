@@ -9,7 +9,7 @@ import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout 
 import type { ChartSizing, ResolvedSizing } from './types/sizing';
 import type { BaseOptions, RenderTarget } from './types/options';
 import { compactOptions, MOVED_SUBTITLE, omittedCompactNotes } from './compact';
-import { COMPACT_SOURCE_LINES, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
+import { COMPACT_SOURCE_LINES, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, searchChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
 import { withSourceLineCheck } from './frameText';
 import { currentSmallValues, formatScopeKey } from './formatPrecision';
 import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER_TOLERANCE } from './aspect';
@@ -1784,9 +1784,11 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       // The search runs as a function of the plot floor, so a stacked column can try its
       // wide floor first and keep the plain one when that hides fewer values.
       // Preserve the two-pixel stop even when a measured upper bound has no drawing yet.
-      const lowestFit = (low: number, high: number, plotPx: number, best?: LayoutResult<M, DV>) => {
+      // No height under `lowest` holds the floor.
+      const lowestFit = (low: number, high: number, plotPx: number, best?: LayoutResult<M, DV>, lowest = 0) => {
         while (high - low > 2) {
           const mid = Math.floor((low + high) / 2);
+          if (mid < lowest) { low = mid; continue; }
           let between: LayoutResult<M, DV> | undefined;
           if (columnSearch && width < declared.minWidth) columnSearch.compactMidpoint = mid;
           try {
@@ -1919,10 +1921,11 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
             if (probe.size.height - previous!.height <= 1) return probe;
             // The chart certified a lower bound for every height in the interval.
             // No smaller frame can hold the plot floor below this bound.
-            const certified = plotChromeFloor.get(probe.frame) === undefined ? undefined : plotChromeFloor.get(probe.frame)! + freed(probe);
-            if (certified !== undefined && Math.ceil(Math.max(certified + plotPx, certified / (1 - plotShare)) - 1e-6) === height) return probe;
+            const heightFor = (chrome: number) => Math.ceil(Math.max(chrome + plotPx, chrome / (1 - plotShare)) - 1e-6);
+            const certified = plotChromeFloor.get(probe.frame);
+            if (certified !== undefined && heightFor(certified + freed(probe)) === height) return probe;
             const chrome = probe.size.height - plotForFloor(probe).h + freed(probe);
-            const floor = Math.ceil(Math.max(chrome + plotPx, chrome / (1 - plotShare)) - 1e-6);
+            const floor = heightFor(chrome);
             const candidateHeight = Math.max(previous!.height + 1, floor);
             // shortcut: these frames change with plot height (CAGR headers, scatter size keys
             // and zone labels); retain the search until a stable bound exists.
@@ -1938,7 +1941,8 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
             }
             // `need` assumed the shorter frame's lines (a note naming the labels its small plot hid),
             // which the taller frame drops. Search back down to the lowest height that keeps the floor.
-            return lowestFit(previous!.height, probe.size.height, plotPx, probe);
+            return lowestFit(previous!.height, probe.size.height, plotPx, probe,
+              Math.min(floor, heightFor((certified ?? searchChromeFloor.get(probe.frame) ?? -Infinity) + freed(probe))));
           }
           previous = { height: probe.size.height, plot: plotForFloor(probe).h, part: partNeedOf(probe.frame), result: probe };
           // Mekko solves its hanging-total reserve at the minimum plot height.
