@@ -52,7 +52,7 @@ import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { rectsOverlap, type Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
-import { layoutNetTotals } from '../band/netTotals';
+import { layoutSeats } from '../band/seatTrial';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
@@ -378,7 +378,7 @@ export function layoutCombo(
       columns.length === 0 ? [] : ['center', 'insideEnd', 'insideBase']);
   }
   const base = withLocaleStrings(options);
-  const geometry = layoutNetTotals(base, options => keepBandTotals(options, next => {
+  const geometry = layoutSeats(base, options => keepBandTotals(options, next => {
     let current = next;
     let result = layoutComboPass(data, current, gutterOverride);
     for (let step = 0; step < 2; step++) {

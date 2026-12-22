@@ -306,6 +306,15 @@ it('a plan tick draws behind its column, and each column short of plan keeps its
   expect(run({ bandFraction: 1 }).scene.some((node) => node.part === 'referenceCasing')).toBe(true);
 });
 
+// A plan a few pixels over the column end pushed the actual value far above the tick, or off the chart.
+it.each([[900, 905], [-900, -905]])('a column of %i prints its value inside its end when the plan of %i is a few pixels past it', (actual, plan) => {
+  const data = { categories: ['q1', 'q2'].map((id) => ({ id, label: id })), series: [
+    { id: 'act', label: 'Actual', values: [actual, actual] }, { id: 'plan', label: 'Plan', role: 'reference', values: [plan, plan] }] };
+  const labels = (getChartDefinition('column')!.layout(data as never, { size: { width: 480, height: 349 } } as never) as unknown as
+    { labels: { id: string; slot: string; hidden?: string }[] }).labels.filter((label) => label.id.startsWith('point:'));
+  expect(labels.map(({ slot, hidden }) => hidden ?? slot)).toEqual(['insideEnd', 'insideEnd']);
+});
+
 // A difference across all twelve months of a narrow column chart lost its number (no seat right of its arrow beside the
 // last column). As a total difference it runs as the growth bracket over the columns and keeps the values' row.
 // The percent modes of a delta and a diff must print the right numbers.

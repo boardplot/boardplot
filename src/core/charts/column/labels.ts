@@ -25,6 +25,7 @@ import { stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
 import { netTotalCandidates } from '../band/netTotals';
+import { triesSeat } from '../band/seatTrial';
 import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
@@ -365,7 +366,7 @@ function pointRequests(
       ...(typeof val.labelOverride === 'string' ? { keepWhenDense: true as const } : {}),
       // A point label prints no percent part (label-part-unavailable).
       ...namesOnly(content!.filter((part) => part !== 'percent'), val.labelOverride),
-      candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id))
+      candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id), options)
         .map(candidate => ({ ...candidate, rect: clampX(candidate.rect), insidePaint, insidePattern })),
     });
   }
@@ -1197,6 +1198,7 @@ function pointCandidates(
   tickYs: readonly number[] = [],
   /** The y of each plan tick drawn behind this category's columns. */
   behindYs: readonly number[] = [],
+  options: ColumnDomain['options'] = {},
 ): SlotCandidate[] {
   const cx = rect.x + rect.w / 2;
   const markTop = rect.y;
@@ -1227,7 +1229,8 @@ function pointCandidates(
   // seats follow, so a pin (labelPlacements) still finds them.
   const shortOfPlan = inside && !range && behindYs.some((ty) => (negative ? ty > yBot + 0.5 : ty < yTop - 0.5));
   const insideFirst = (seats: SlotCandidate[]): SlotCandidate[] => !shortOfPlan ? seats : [
-    { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, insideFill },
+    // A tick just past the end claims 2 px on each side of its line, behind the column. The 2 px from the end already keep the value clear of it.
+    { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, ...(behindYs.some((ty) => Math.abs(ty - (negative ? markBot : markTop)) < 2 + LABEL_PAD) && triesSeat(options) ? { pad: 0 } : {}), insideFill },
     ...seats.filter((seat) => seat.slot !== 'insideEnd').map((seat) => ({ ...seat, penalty: seat.penalty + 1 })),
   ];
   if (!negative) {

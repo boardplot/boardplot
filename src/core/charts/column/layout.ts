@@ -66,7 +66,7 @@ import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type Compu
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
-import { layoutNetTotals, losesLabel } from '../band/netTotals';
+import { layoutSeats, losesLabel } from '../band/seatTrial';
 import { disclosuresShown } from '../../notes';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
@@ -608,7 +608,7 @@ export function layoutColumn(
   const resolved = withoutShareAnnotations(
     withValueLabelDefaults(ribbonDefaults(withLocaleStrings(options)), 'column', options.valueAxis?.percent ? 'stacked100' : options.variant, dropped),
     options.variant === 'stacked100' || Boolean(options.valueAxis?.percent), dropped);
-  const geometry = layoutNetTotals(resolved, (options) => layoutColumnKeyed(data, options, keepEachValue));
+  const geometry = layoutSeats(resolved, (options) => layoutColumnKeyed(data, options, keepEachValue));
   geometry.warnings.push(...dropped);
   return geometry;
 }
