@@ -954,6 +954,7 @@ export function layoutLikert(
   };
   const annotationPass = likertAnnotationPass(data, shares, net, opts.format, brackets, columnsAndStatements);
   annotationPass.skipWhenEmpty = !opts.annotations?.length;
+  annotationPass.starts = new Map();
   if (!ownTracks && !comparing && !fixedRows && annotationPass.skipWhenEmpty && isCachedTextMeasurer(measure)) {
     annotationPass.footnoteRows = surveyFootnoteRows();
   }

@@ -126,6 +126,8 @@ export type BarAnnotationPass = ((input: AnnotatePassInput, marks: BarMarks) => 
   skipWhenEmpty?: boolean;
   /** One survey layout can fit the same rows with a different disclosure footer. */
   footnoteRows?: BarRowsForFrame;
+  /** The data, the paints and the frame per canvas, for a caller whose passes change only the room and the share of the bars. */
+  starts?: Map<string, BarStart>;
 };
 type BarGeometry = Geometry<BarMarks, BarDerived>;
 export type BarRowsForFrame = (domain: BarDomain, area: BarArea, claims: OccupiedIndex, warnings: LintWarning[]) =>
@@ -182,7 +184,7 @@ function barOptionsForLayout(options: BarOptions, dropped: LintWarning[]): BarOp
 export function stackedBarPlotHeight(data: ChartData, options: BarOptions, features: BarRowFeatures, annotationPass: BarAnnotationPass): number {
   options = barOptionsForLayout(options, []);
   refuseSignColor(data, options);
-  return layoutStandardBar(data, options, features, annotationPass).plot.h;
+  return layoutStandardBar(data, options, features, annotationPass, undefined, sharedStart(data, options, features, annotationPass)).plot.h;
 }
 
 function layoutBarSized(
@@ -227,8 +229,8 @@ function layoutBarVariant(
 ): Geometry<BarMarks, BarDerived> {
   refuseSignColor(data, options);
   if (options.variant === 'tornado' || options.variant === 'football-field') return (features.intervals ?? refuseRowIntervals)(data, options, options.variant);
-  const draw = (next: BarOptions) => layoutStandardBar(data, next, features, annotationPass, annotationPass?.footnoteRows);
-  let draft = draw(options);
+  const draw = (next: BarOptions, start?: BarStart) => layoutStandardBar(data, next, features, annotationPass, annotationPass?.footnoteRows, start);
+  let draft = draw(options, sharedStart(data, options, features, annotationPass));
   // The parts a value label lists beside its number print only where they cost the chart no label.
   // First the hidden labels drop them, then all.
   const dropped = listedParts({ options, variant: options.variant ?? 'grouped' }) ? draft.labels.filter(({ hidden }) => hidden).map(({ id }) => id) : [];
@@ -524,6 +526,12 @@ function startBar(data: ChartData, options: BarOptions, features: BarRowFeatures
   const reuseData = annotationPass === undefined || (annotationPass.skipWhenEmpty === true && !options.annotations?.length && !options.averageMarker);
   const prepared = prepareBar(data, options, warnings, reuseData, features.topN);
   return { prepared, framed: solveBarFrame(prepared.domain, prepared.paints, warnings), warnings };
+}
+
+function sharedStart(data: ChartData, options: BarOptions, features: BarRowFeatures, annotationPass: BarAnnotationPass | undefined): BarStart | undefined {
+  const key = JSON.stringify(options.size);
+  if (annotationPass?.starts?.has(key) === false) annotationPass.starts.set(key, startBar(data, options, features, annotationPass));
+  return annotationPass?.starts?.get(key);
 }
 
 /** Marks a layout that is asked for its sizing alone, which is settled before the marks. */
