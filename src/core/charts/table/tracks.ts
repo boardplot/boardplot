@@ -654,6 +654,8 @@ export function authoredWidthWarnings(col: ResolvedColumn, index: number, track:
     });
   }
   if (track < minimumWidth) {
+    // The authored width would hold the content: the frame narrowed it.
+    const byFrame = track < col.width && minimumWidth <= col.width;
     // A value or computed track already holds its widest figure, so what a
     // shortfall cuts there is the head, or a note or reserve beside the figures.
     const figuresFit = col.kind !== 'text' && col.kind !== 'status' && col.kind !== 'rowLabel';
@@ -665,11 +667,11 @@ export function authoredWidthWarnings(col: ResolvedColumn, index: number, track:
     warnings.push({
       code: 'table-column-clipped',
       severity: 'warn',
-      message: `column '${col.id}' is ${track} px wide and its content needs ${minimumWidth} px — ${cut} cut at ${col.kind === 'rowLabel' && track > col.width ? `the ${track} px label cap` : 'the authored width'}${figuresFit ? ' (the figures print whole)' : ''}`,
+      message: `column '${col.id}' is ${track} px wide and its content needs ${minimumWidth} px — ${cut} cut at ${col.kind === 'rowLabel' && track > col.width ? `the ${track} px label cap` : byFrame ? 'this frame width' : 'the authored width'}${figuresFit ? ' (the figures print whole)' : ''}`,
       owner: { colId: col.id },
       field: ['data', 'columns', index, 'width'],
       detail: { width: track, natural: minimumWidth },
-      suggest: `Set the width to ${minimumWidth} px or more, or remove it so the column takes the width its content needs.`,
+      suggest: byFrame ? 'Give the table a wider frame, or give its columns smaller widths.' : `Set the width to ${minimumWidth} px or more, or remove it so the column takes the width its content needs.`,
     });
   }
   return warnings;

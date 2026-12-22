@@ -1,6 +1,7 @@
 /** One width pass for SVG, React, measurement and composed tables. */
 import { resolveCanvasOptions, resolveSize } from '../../normalize/shared';
 import { canvasMargin } from '../../theme';
+import { CARD_GUTTER } from './fitPolicy';
 import { chartSizing, fitsSize, resolveSizing } from '../../sizing';
 import { hasCompleteTableWidths } from '../../fontMetrics/injected';
 import { defaultMeasurer, isCachedTextMeasurer, lineBlockWidth, type FontSpec, type TextMeasurer } from '../../text';
@@ -666,6 +667,26 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
         const add = index === wants.length - 1 ? toTake : Math.min(toTake, Math.floor(moved * entry.gap / wanted));
         widths[columnIndex.get(entry.id)!] = widths[columnIndex.get(entry.id)!]! + add;
         toTake -= add;
+      }
+    }
+    // A row name cut on the lines it may take gets the room that authored number tracks keep above their figures and heads.
+    // Side margins wider than the gutter give way first, on the fit ladder's gutter rung.
+    const sides = { ...canvasMargin(theme, resolveSize(options.size).width), ...resolveCanvasOptions(options).margin };
+    const labelIndex = Math.max(sides.left, sides.right) > CARD_GUTTER ? undefined : labelIndices[0];
+    if (labelIndex !== undefined && widths[labelIndex]! < minimumWidths[labelIndex]!) {
+      // A label floor already holds every name whole. Else the drawn rows alone, measured apart from the shared body widths: those cover folded rows too.
+      const uncut = chosen.labelFloor || intrinsicColumnWidth(cols[labelIndex]!, rung.measured.rows, { ...chosen.context, bodyWidths: undefined, hint: undefined, labelLines: options.rowLabelLines ?? 2 });
+      let short = Math.ceil(Math.min(uncut, beforeShrink[labelIndex]!) - widths[labelIndex]!);
+      const roomy = compactIndices.filter(index => cols[index]!.width !== undefined).map(index => ({ id: cols[index]!.id, slack: Math.floor(widths[index]! - minimumWidths[index]!),
+        groups: table.columnGroups.filter(group => spare.has(group.id) && group.columnIds.includes(cols[index]!.id)) }));
+      // A pixel from the widest track at a time keeps equal tracks equal.
+      const widthOf = (entry: (typeof roomy)[number]) => widths[columnIndex.get(entry.id)!]!;
+      while (short > 0) {
+        const donor = roomy.reduce<(typeof roomy)[number] | undefined>((best, entry) => roomOf(entry) >= 1 && (best === undefined || widthOf(entry) > widthOf(best)) ? entry : best, undefined);
+        if (donor === undefined) break;
+        cut(donor, 1);
+        widths[labelIndex] = widths[labelIndex]! + 1;
+        short -= 1;
       }
     }
     // A shrink never takes a section chip past the table's end: a frame without room for it

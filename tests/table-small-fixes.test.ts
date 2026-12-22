@@ -2102,3 +2102,18 @@ it('counts a column head as the explanation of its scenario', () => {
 it('does not repeat a scenario code that the column label already holds', () => {
   expect(scenarioHeads().svg.match(/[^>]*\((?:PL|PY)\)/gi)).toEqual(['BUDGET (PL)']);
 });
+
+// "Contribution margin" printed as "Contribu… margin" beside two number columns with 40 px of free room each.
+it('takes width from authored number columns before it cuts a row name', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'contribution-margin-statement')!;
+  const narrow = layout('table', fixture.data, { ...fixture.options, size: { width: 330 } });
+  const columns = (narrow.marks as { columns: { id: string; w: number }[] }).columns;
+  expect(narrow.scene.flatMap((node) => (node.t === 'text' ? node.lines : [])).filter((line) => line.includes('…'))).toEqual([]);
+  expect(narrow.warnings.map((warning) => warning.code)).not.toContain('table-column-clipped');
+  expect(columns[1]!.w).toBeLessThan(100);
+  expect(Math.abs(columns[1]!.w - columns[2]!.w)).toBeLessThanOrEqual(1);
+  // The side margins give way before the number columns: "On-premises" broke over two lines beside 24 px margins.
+  const report = getFixtures('table').find((item) => item.id === 'management-report-compact')!;
+  const lines = layout('table', report.data, { ...report.options, size: { width: 700 } }).scene.flatMap((node) => (node.t === 'text' ? node.lines : []));
+  expect(lines).toContain('On-premises');
+});
