@@ -5,7 +5,7 @@ import { disclosureNote } from '../../notes';
 import { chartTheme } from '../chartEnv';
 import { structureCount } from '../../structureCounts';
 import { authoredNotes, beforeUnprintedLabelNote, frameTextOptions, type FrameResult, legendRequired, noteLine, solveFrame, SIDE_KEY_PLOT_SHARE, unitPrinted } from '../../frame';
-import { staticFrame } from '../../footer';
+import { copyFrame, staticFrame } from '../../footer';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import { HOST_CLAIMS } from '../../claims/ids';
 import { requestMemo, withPlanInputs } from '../../layoutPlan';
@@ -479,7 +479,9 @@ function layoutMapPass(
   const inputs = requestMemo(options, `choropleth:inputs:${JSON.stringify([...omittedOverlays])}`, () => mapInputs(data, options, omittedOverlays));
   options = inputs.options;
   const { idIndex, pack, valuesById, statesById, ranks, explicitLabelIds, labelPolicy, visibleMarkerIds, theme, size, pinnedHeight, compactCard, compactPadding,
-    tableGap, measure, numericValues, fmt, scale, visibleStates, landPaint, overlays, legendOptions, frameResult } = inputs;
+    tableGap, measure, numericValues, fmt, scale, visibleStates, landPaint, overlays, legendOptions } = inputs;
+  // The registry and a grid write into the frame of the drawing they take.
+  const frameResult = { ...inputs.frameResult, frame: copyFrame(inputs.frameResult.frame) };
   const warnings = [...inputs.warnings];
   let minMapHeight = compactPadding !== undefined ? 68 : compactCard ? 80 : MIN_MAP_AREA_H;
   let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
