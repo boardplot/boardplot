@@ -1,6 +1,3 @@
-import { arrowLook } from '../../annotationArrow';
-import { emphasisWeight } from '../../theme';
-import type { Theme } from '../../types/theme';
 /**
  * Pie and doughnut comparisons. A CAGR or difference between
  * two slices is an arc just outside the ring from one slice to the other,
@@ -10,9 +7,13 @@ import type { Theme } from '../../types/theme';
  */
 
 import type { AnchorResolution } from '../../annotate';
+import { arrowLook } from '../../annotationArrow';
+import { emphasisWeight } from '../../theme';
+import type { Theme } from '../../types/theme';
+import { norm, polar } from './ring';
 import type { ArmDrawPass } from '../../annotateArms';
 import type { ComparisonLayout } from '../../annotateLinks';
-import type { Rect } from '../../geometry';
+import type { Point } from '../../geometry';
 import { PRIORITY, type SlotCandidate } from '../../label/solver';
 import { computedTextRole } from '../../textRole';
 import type { Id } from '../../types/cell';
@@ -34,13 +35,11 @@ export function pieComparisonRoom(labelHeight: number): number {
 }
 
 interface PieSliceArc {
-  id: Id;
-  a0: number;
+  cat: { id: Id };
   sweep: number;
   mid: number;
   /** The slice's own centre, moved when it is exploded. */
-  scx: number;
-  scy: number;
+  centre: Point;
 }
 
 interface ArcPlan {
@@ -49,11 +48,6 @@ interface ArcPlan {
   head: string;
 }
 
-const norm = (deg: number): number => ((deg % 360) + 360) % 360;
-const polar = (cx: number, cy: number, radius: number, deg: number) => {
-  const rad = (deg * Math.PI) / 180;
-  return { x: cx + radius * Math.sin(rad), y: cy - radius * Math.cos(rad) };
-};
 /** How far out along `deg` a box is centred so that its nearest point stands `clear` from the ring's centre. */
 const clearDistance = (clear: number, deg: number, w: number, h: number): number => {
   const rad = (deg * Math.PI) / 180;
@@ -71,15 +65,15 @@ const f = (n: number): string => String(Math.round(n * 100) / 100);
  * `ring`: the pie centre, the ring's radius and the outer radius any
  * exploded slice reaches; the arc runs outside the latter.
  */
-export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number; r: number; outer: number }, slices: PieSliceArc[]): ComparisonLayout {
+export function pieComparisonLayout(theme: Theme, ring: { centre: Point; r: number; outer: number }, slices: PieSliceArc[]): ComparisonLayout {
   const plans: ArcPlan[] = [];
   const look = arrowLook(theme, { size: ARC_ARROW });
   const draw = (
     pass: ArmDrawPass, a: AnchorResolution, b: AnchorResolution, text: string,
     id: string, kind: 'cagr' | 'diff', computed: string, derivation?: AnnotationDerivation,
   ): void => {
-    const from = slices.find((s) => s.id === a.owner.categoryId);
-    const to = slices.find((s) => s.id === b.owner.categoryId);
+    const from = slices.find((s) => s.cat.id === a.owner.categoryId);
+    const to = slices.find((s) => s.cat.id === b.owner.categoryId);
     if (!from || !to || from === to) {
       pass.warn?.('bad-anchor', `${kind} '${id}': a pie comparison needs two different slices`);
       return;
@@ -99,10 +93,10 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     const span = norm(dir * (endDeg - startDeg));
     const R = ring.outer + ARC_GAP;
     const at = (t: number) => startDeg + dir * span * t;
-    const p0 = polar(ring.cx, ring.cy, R, startDeg);
-    const p1 = polar(ring.cx, ring.cy, R, endDeg);
-    const rim0 = polar(from.scx, from.scy, ring.r + 2, startDeg);
-    const tip = polar(to.scx, to.scy, ring.r + 2, endDeg);
+    const p0 = polar(ring.centre, R, startDeg);
+    const p1 = polar(ring.centre, R, endDeg);
+    const rim0 = polar(from.centre, ring.r + 2, startDeg);
+    const tip = polar(to.centre, ring.r + 2, endDeg);
     const inward = Math.atan2(tip.y - p1.y, tip.x - p1.x);
     const shaftEnd = { x: tip.x - Math.cos(inward) * look.shaftEnd, y: tip.y - Math.sin(inward) * look.shaftEnd };
     const d = `M${f(rim0.x)} ${f(rim0.y)}L${f(p0.x)} ${f(p0.y)}` +
@@ -117,11 +111,10 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     const candidates: SlotCandidate[] = [true, false].flatMap((clear, round) => [0.5, 0.33, 0.67].map((t, index) => {
       const deg = at(t);
       const rad = (deg * Math.PI) / 180;
-      const near = polar(ring.cx, ring.cy, R + LABEL_GAP, deg);
-      const p = clear ? polar(ring.cx, ring.cy, clearDistance(R + LABEL_GAP, deg, size.width, size.height), deg)
+      const near = polar(ring.centre, R + LABEL_GAP, deg);
+      const p = clear ? polar(ring.centre, clearDistance(R + LABEL_GAP, deg, size.width, size.height), deg)
         : { x: near.x + Math.sin(rad) * (size.width / 2), y: near.y - Math.cos(rad) * (size.height / 2) };
-      const rect: Rect = { x: p.x - size.width / 2, y: p.y - size.height / 2, w: size.width, h: size.height };
-      return { slot: `arc-${index + 3 * round}`, rect, penalty: index + 3 * round };
+      return { slot: `arc-${index + 3 * round}`, rect: { x: p.x - size.width / 2, y: p.y - size.height / 2, w: size.width, h: size.height }, penalty: index + 3 * round };
     }));
     pass.labelRequests.push({
       id: `annotation:${id}`, kind: 'annotation', role: computedTextRole(text, computed), owner: { annotationId: id },
@@ -131,7 +124,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     pass.placed.push(annotation);
     // Claim the arc in short pieces, so a later label is not laid across it.
     for (let t = 0; t <= 1; t += 0.125) {
-      const p = polar(ring.cx, ring.cy, R, at(t));
+      const p = polar(ring.centre, R, at(t));
       input.occupied.claim({ x: p.x - 3, y: p.y - 3, w: 6, h: 6 }, 'annotation', { annotationId: id }, 'arc');
     }
     plans.push({ annotation, d, head: look.head(tip, inward) });
