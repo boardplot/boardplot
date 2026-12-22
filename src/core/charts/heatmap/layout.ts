@@ -27,7 +27,7 @@ import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { categoryLineAlign, planCategoryRow, rotatedClaimRect } from '../../label/categoryRow';
 import { MONTH_START } from '../../label/tickRow';
-import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
+import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
 import { requestClaims, withUnprintedClaims, type ClaimedRequest } from '../../claims/ids';
 import type { TickBandDerived } from '../../label/tickRow';
 import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighlight, resolveSize, resolveSubtitle } from '../../normalize/shared';
@@ -376,9 +376,9 @@ export function layoutHeatmap(
   const ruleBase = options.format ? undefined : defaultSetSpec(allValues, options.locale?.language, options.unit, pctMatrix ? { kind: 'percent' } : {});
   // The automatic text of a value is the same at every size: a cell with no room for it shows no value.
   const automaticFmt = (v: number) => formatWithSpec(v, ruleBase!);
+  const sizeMax = Math.max(0, maxOf(rows.flatMap((r) => r.cells.map((c) => c.size ?? 0))));
   // The round sizes of the bubble key are key ticks of the size set.
   const sizeSpec = defaultSetSpec(rows.flatMap((r) => r.cells.flatMap((c) => c.size ?? [])), options.locale?.language);
-  const sizeKeyFormatter = (shown: number[]) => tickFormatter(sizeSpec, shown);
   const fmt = options.format
     ? formatterFromExample(options.format, options.locale?.language, undefined, allValues)
     : (v: number) => automaticFmt(v);
@@ -479,18 +479,16 @@ export function layoutHeatmap(
     semanticPalettePaint(theme, options.palette, 'sequential', 0.24),
     semanticPalettePaint(theme, options.palette, 'sequential'),
   ];
-  // A valence cell over 12 x 12 px is a large fill and takes the signed fill
-  // role, which falls back to good / bad; a smaller cell keeps them.
   // colorblindSafe swaps the pair for the colour-vision-safe one.
-  const valencePaint = (tone: 'good' | 'bad', _large: boolean, tint: number): Paint =>
+  const valencePaint = (tone: 'good' | 'bad', tint: number): Paint =>
     options.colorblindSafe ? { ...colorblindPaint(tone, true), tint }
       : { token: tone === 'good' ? 'goodFill' : 'badFill', tint };
-  const fillPaint = (v: number | null, meta: CellMeta | null, large: boolean, direction?: Direction): Paint => {
+  const fillPaint = (v: number | null, meta: CellMeta | null = null, direction?: Direction): Paint => {
     if (meta?.fill) return { css: meta.fill };
     if (v === null || glyph === 'harvey') return { token: 'background' };
-    if (bins) return binPaint(binOf(v), large, direction);
+    if (bins) return binPaint(binOf(v), direction);
     if (scale === 'discrete') {
-      if (valence) return valencePaint(v < 0 ? 'bad' : 'good', large,
+      if (valence) return valencePaint(v < 0 ? 'bad' : 'good',
         1 - Math.min(1, Math.ceil(Math.abs(v) / (valenceSpan || 1) * 4) / 4));
       return LADDER_PAINTS[Math.max(0, Math.min(4, levelOf(v)))]!;
     }
@@ -499,25 +497,25 @@ export function layoutHeatmap(
       // A verdict keeps zero as its midpoint; a magnitude ramp spans the data.
       if (valence) {
         const amount = valenceSpan > 0 ? 1 - v / valenceSpan : 1;
-        return valencePaint(lowIsGood ? 'bad' : 'good', large, Math.max(0, Math.min(1, amount)));
+        return valencePaint(lowIsGood ? 'bad' : 'good', Math.max(0, Math.min(1, amount)));
       }
       const tintAmount = Math.max(0, Math.min(1, 1 - (cap === undefined ? sequentialShare(v, Math.max(0, vMin), posMax) : v / cap)));
       return semanticPalettePaint(theme, options.palette, 'sequential', tintAmount);
     }
     // v < 0 implies vMin < 0, so the continuous negative branch is always valence.
     const amount = valenceSpan > 0 ? 1 + v / valenceSpan : 1;
-    return valencePaint(lowIsGood ? 'good' : 'bad', large, Math.max(0, Math.min(1, amount)));
+    return valencePaint(lowIsGood ? 'good' : 'bad', Math.max(0, Math.min(1, amount)));
   };
 
   // Authored bins: without a direction one hue from pale (low) to full (high);
   // with a declared direction the good/bad roles, worst bin bad at full
   // strength, best bin good, a middle bin neutral, so dark = bad is never implicit.
-  function binPaint(bin: number, large: boolean, direction?: Direction): Paint {
+  function binPaint(bin: number, direction?: Direction): Paint {
     const k = bins!.length - 1;
     if (!declaredDirections) return semanticPalettePaint(theme, options.palette, 'sequential', k > 1 ? 0.75 * (k - 1 - bin) / (k - 1) : 0);
     const s = (k > 1 ? (2 * bin) / (k - 1) - 1 : 1) * (direction === 'lowerIsBetter' ? -1 : 1);
     if (Math.abs(s) < 1e-9) return semanticPalettePaint(theme, options.palette, 'neutralMark', 0.55);
-    return valencePaint(s < 0 ? 'bad' : 'good', large, 0.6 * (1 - Math.abs(s)));
+    return valencePaint(s < 0 ? 'bad' : 'good', 0.6 * (1 - Math.abs(s)));
   }
 
   // A shared key may use a series format only when every row agrees.
@@ -528,7 +526,7 @@ export function layoutHeatmap(
   const keyText = (v: number) => asEngineNumbers(() => {
     const saturated = cap !== undefined && ((v === keyHigh && vMax > cap) || (v === keyLow && vMin < -cap));
     // A saturated whole cap is a key tick, with its own decimals.
-    const value = saturated && Number.isInteger(v) && !pctMatrix && ruleBase && !keySeries?.format ? tickFormatter(ruleBase, [v])(v) : shownFor(v, pctMatrix, null, keySeries);
+    const value = saturated && Number.isInteger(v) && !pctMatrix && ruleBase && !keySeries?.format ? tickFormatter(ruleBase, [v])(v) : displayFor(v, pctMatrix, null, keySeries);
     return `${cap !== undefined && v === keyHigh && vMax > cap ? '>=' : cap !== undefined && v === keyLow && vMin < -cap ? '<=' : ''}${value}`;
   });
 
@@ -677,7 +675,7 @@ export function layoutHeatmap(
   // does not fit its cell at the label floor, the matrix prints none of its numbers: a matrix never
   // prints some cells and not others. A column that holds one value in every cell (a cohort's first
   // period) may stay blank.
-  const floorFont = { ...labelFont, size: readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options)) };
+  const valueFloor = readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options));
   const constantCol = cols.map((_, ci) => {
     const held = rows.flatMap((r) => r.cells[ci]!.v ?? []);
     return held.length >= 2 && held.every((v) => v === held[0]);
@@ -685,7 +683,7 @@ export function layoutHeatmap(
   /** The value widths of each row at the label floor, measured once. */
   const valueWidths: number[][] = [];
   const printsAll = (width: (ci: number) => number) => rows.every((r, ri) => (valueWidths[ri] ??=
-    measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), floorFont, measure, () => Infinity, Infinity).map((value) => value?.size.width ?? -Infinity))
+    measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), { ...labelFont, size: valueFloor }, measure, () => Infinity, Infinity).map((value) => value?.size.width ?? -Infinity))
     .every((w, ci) => w + 4 <= width(ci) || constantCol[ci]));
   const tracksIn = (room: number) => (turned ? undefined : matrixTracks(cols.map((c) => c.id), room, CELL_GAP, (id) => overrides[id]?.width, () => COLUMN_KEEP));
   /** The width of each column where the grid gets this room. */
@@ -739,7 +737,7 @@ export function layoutHeatmap(
     const value = row?.cells[ci]?.v ?? colMeans[cols[ci]?.id ?? ''] ?? 0;
     let body = 'text' in a ? a.text ?? '${value}' : '${value}';
     // A cell value that fits is already printed; the callout omits its duplicate too. The value matrix prints all its numbers or none.
-    if (cellLabelsOn && row && (!valueStyle || shortNotes || holdsValues) && (plot0.w - rowBandW - ROW_BAND_GAP) / cols.length > measure(shownFor(value, pctMatrix, null, row), labelFont).width + 6) {
+    if (cellLabelsOn && row && (!valueStyle || shortNotes || holdsValues) && (plot0.w - rowBandW - ROW_BAND_GAP) / cols.length > measure(displayFor(value, pctMatrix, null, row), labelFont).width + 6) {
       body = body.replace(/:\s*\n\$\{value\}$/, '');
     }
     const glyphRoom = glyphRoomOf(a);
@@ -1000,8 +998,6 @@ export function layoutHeatmap(
   // The bubble keys draw their largest circle at the matrix's own scale. The
   // strip is sized from the column pitch alone, so its height never depends
   // on the canvas height (a content-fit height round-trips).
-  const keyFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
-  const keyLineH = keyFont.size * 1.2;
   const keyTitled = options.bubble?.sizeLabel !== undefined || options.bubble?.colorLabel !== undefined;
   const headerGap = harveyWide ? HARVEY_HEADER_GAP : 0;
   let styledKey = bubbleKeys && bubbleStyle ? planStyledBubbleKey() : undefined;
@@ -1018,7 +1014,7 @@ export function layoutHeatmap(
     styledKey = planStyledBubbleKey(bound);
   }
   const keyH = styledKey ? styledKey.height + KEY_GAP : bubbleKeys
-    ? (keyTitled ? keyLineH + 4 : 0) + Math.max(hasSizes ? cellW / 2 : 0, KEY_BAR_H) + 3 + keyLineH + KEY_GAP
+    ? (keyTitled ? lineH + 4 : 0) + Math.max(hasSizes ? cellW / 2 : 0, KEY_BAR_H) + 3 + lineH + KEY_GAP
     : 0;
   const headTop = plot0.y + headerGap + keyH + annotationTopH + (keyBottom ? 0 : continuousKeyH);
   const gridY = headTop + headerH;
@@ -1071,7 +1067,6 @@ export function layoutHeatmap(
 
   // One value font for the matrix. It steps down a pixel at a time, to
   // the target's label floor, until every row fits.
-  const valueFloor = readerFloorPx(options.target ?? DEFAULT_TARGET, 'label', textScaleOf(options));
   const knownMeasure = measure === defaultMeasurer || hasCompleteTableWidths(measure);
   const rowValues = (font: FontSpec) => {
     // A failed trial font is discarded. The floor and the winning font keep the full grid for drawing.
@@ -1180,7 +1175,6 @@ export function layoutHeatmap(
   // the cell gap apart; area is proportional to the level or the size.
   const bubbleSide = Math.min(cellW, cellH, topLevelHeld ? Infinity : bubbleNaturalH);
   const bubbleR = bubbleStyle ? Math.max(1.5, bubbleSide / 2 - (bubbleSide < 40 ? BUBBLE_AIR_TIGHT : BUBBLE_AIR)) : Math.min(cellW, cellH) / 2;
-  const sizeMax = Math.max(0, maxOf(rows.flatMap((r) => r.cells.map((c) => c.size ?? 0))));
   const areaShare = (size: number | null): number => {
     if (!hasSizes) return 1;
     if (size === null) return 0;
@@ -1225,7 +1219,7 @@ export function layoutHeatmap(
       const nodeId = `cell:${cellKey(r, c)}`;
       const owner: OwnerRef = { seriesId: seriesOf(r, c), categoryId: categoryOf(r, c) };
       const needsStroke = (glyph === 'harvey' && !(harveyStyle && cell.v !== null)) || cell.v === null;
-      const valuePaint: Paint = fillPaint(cell.v, cell.meta, rect.w > 12 && cellH > 12, r.direction);
+      const valuePaint: Paint = fillPaint(cell.v, cell.meta, r.direction);
       let paint: Paint = bubble && !cell.meta?.fill ? { token: 'background' } : valuePaint;
       // css is taken from the data paint BEFORE the highlight-band override
       // below — auto-ink contrasts against the value color, not the wash.
@@ -1329,42 +1323,21 @@ export function layoutHeatmap(
       const value = values[ci];
       if (value?.fits && printValues) {
         const { text, size: tsize } = value;
-        const basePriority =
-          cell.v !== null && (cell.v === extremeMax || cell.v === extremeMin)
-            ? PRIORITY.extreme
-            : PRIORITY.interior + Math.min(99, Math.abs(cell.v ?? 0));
         if (!low) matrixPaints.push(insidePaint);
         const valueAlign = turned ? undefined : overrides[c.id]?.align;
-        const shows = cell.v === null ? undefined : cellShows(text, cell.v, cell.pct, cell.meta, r);
-        labelRequests.push({
-          id: `point:${cellKey(r, c)}`,
-          kind: 'point',
-          typeRole: 'label',
-          owner,
-          text,
-          ...(shows ? { shows } : {}),
-          lines: [text],
-          font: valueFont,
-          ...(valueFont !== labelFont ? { fontStep: valueFont } : {}),
-          priority: cell.meta?.priority ?? basePriority + bonus(r.id, c.id),
-          // A highlighted value passes the minimal density gate.
-          ...(bonus(r.id, c.id) > 0 ? { keepWhenDense: true as const } : {}),
-          candidates: [
-            {
-              slot: 'insideCenter',
-              rect: {
-                x: valueAlign === 'left' ? rect.x + Math.min(VALUE_INSET, (rect.w - tsize.width) / 2) : valueAlign === 'right' ? rect.x + rect.w - tsize.width - Math.min(VALUE_INSET, (rect.w - tsize.width) / 2) : rect.x + rect.w / 2 - tsize.width / 2,
-                y: rect.y + rect.h / 2 - tsize.height / 2,
-                w: tsize.width,
-                h: tsize.height,
-              },
-              penalty: 0,
-              insideFill: low ? paintColor(theme, { token: 'background' }) : css,
-              insidePaint: low ? { token: 'background' } : insidePaint,
-              ...(low ? {} : { insideMatrix: matrixPaints }),
-            },
-          ],
-        });
+        labelRequests.push(valueLabel(r, c, cell, text, owner, valueFont, {
+          slot: 'insideCenter',
+          rect: {
+            x: valueAlign === 'left' ? rect.x + Math.min(VALUE_INSET, (rect.w - tsize.width) / 2) : valueAlign === 'right' ? rect.x + rect.w - tsize.width - Math.min(VALUE_INSET, (rect.w - tsize.width) / 2) : rect.x + rect.w / 2 - tsize.width / 2,
+            y: rect.y + rect.h / 2 - tsize.height / 2,
+            w: tsize.width,
+            h: tsize.height,
+          },
+          penalty: 0,
+          insideFill: low ? paintColor(theme, { token: 'background' }) : css,
+          insidePaint: low ? { token: 'background' } : insidePaint,
+          ...(low ? {} : { insideMatrix: matrixPaints }),
+        }));
       } else {
         // A value without room, or turned off, prints nowhere: a host states its claim as unprinted.
         if (cellLabelsOn && cell.v !== null && value) omitValue(r, c, value.text, owner);
@@ -1828,7 +1801,7 @@ export function layoutHeatmap(
       t: 'rect', id: `scale:ramp:${i}`, rect: keyRight
         ? { x, y: y + h - (i + 1) * h / slices, w, h: h / slices + (i < slices - 1 ? 0.5 : 0) }
         : { x: x + i * w / slices, y, w: w / slices + (i < slices - 1 ? 0.5 : 0), h },
-      fill: fillPaint(low + (high - low) * (i + 0.5) / slices, null, true), owner: {}, part: 'swatch',
+      fill: fillPaint(low + (high - low) * (i + 0.5) / slices), owner: {}, part: 'swatch',
     });
     const requests: LabelRequest[] = ticks.map((v, i) => {
       const text = textOf(v), size = measure(text, font);
@@ -1873,12 +1846,12 @@ export function layoutHeatmap(
     const pale = (paint: Paint) => (('tint' in paint && (paint.tint ?? 0) >= 0.8) || ('token' in paint && paint.token === 'background')
       ? { stroke: { token: 'neutralMark' } as Paint } : {});
     const item = (id: string, label: string, paint: Paint): LegendItemInput => ({ id: `scale:${id}`, label, paint, ...pale(paint) });
-    const keyFormat = (value: number) => shownFor(value, pctMatrix, null, keySeries);
+    const keyFormat = (value: number) => displayFor(value, pctMatrix, null, keySeries);
     if (bins) {
-      return bins.slice(1).map((hi, i) => item(String(i), numberRange(keyFormat(bins[i]!), keyFormat(hi)), binPaint(i, true, rows[0]?.direction)));
+      return bins.slice(1).map((hi, i) => item(String(i), numberRange(keyFormat(bins[i]!), keyFormat(hi)), binPaint(i, rows[0]?.direction)));
     }
     if (scale === 'discrete') {
-      if (valence) return [-valenceSpan, -valenceSpan / 2, 0, valenceSpan / 2, valenceSpan].map((v, i) => item(String(i), keyFormat(v), fillPaint(v, null, true)));
+      if (valence) return [-valenceSpan, -valenceSpan / 2, 0, valenceSpan / 2, valenceSpan].map((v, i) => item(String(i), keyFormat(v), fillPaint(v)));
       const step = (vMax - vMin) / 5;
       return LADDER_PAINTS.map((paint, level) => item(String(level),
         isRatingScale ? keyFormat(level) : numberRange(keyFormat(vMin + level * step), keyFormat(level === 4 ? vMax : vMin + (level + 1) * step)), paint));
@@ -1886,29 +1859,14 @@ export function layoutHeatmap(
     if (valence && rows.some((r) => r.direction === 'lowerIsBetter')) {
       // The poles show the verdict at full strength: probe values of ±1
       // painted near white whenever the matrix reached past ±1.
-      return [item('worse', 'Worse', valencePaint('bad', true, 0)), item('even', 'Even', fillPaint(0, null, true)), item('better', 'Better', valencePaint('good', true, 0))];
+      return [item('worse', 'Worse', valencePaint('bad', 0)), item('even', 'Even', fillPaint(0)), item('better', 'Better', valencePaint('good', 0))];
     }
-    // Round values strictly between two ends, a third of a step clear of both.
-    const between = (from: number, to: number, step: number) => {
-      const out: number[] = [];
-      for (let k = Math.ceil(from / step); k * step < to; k++) {
-        const v = Number((k * step).toPrecision(12));
-        if (v - from > step / 3 && to - v > step / 3) out.push(v);
-      }
-      return out;
-    };
     const signedStep = niceStep(Math.max(-negMin, posMax) / 2);
     // Under a cap the key names where the scale saturates and nothing beyond.
     const stops = cap !== undefined ? [...new Set([keyLow, ...(keyLow < 0 && keyHigh > 0 ? [0] : []), keyHigh])] : valence
       ? [...(negMin < 0 ? [negMin, ...between(negMin, 0, signedStep)] : []), 0, ...(posMax > 0 ? [...between(0, posMax, signedStep), posMax] : [])]
-      : [vMin, ...between(vMin, vMax, niceStep((vMax - vMin) / 3)), vMax];
-    const seen = new Set<string>();
-    return stops.flatMap((v, i) => {
-      const label = keyText(v);
-      if (seen.has(label)) return [];
-      seen.add(label);
-      return [item(String(i), label, fillPaint(v, null, true))];
-    });
+      : rampStops();
+    return namedStops(stops).map(({ v, label, i }) => item(String(i), label, fillPaint(v)));
   }
 
   /**
@@ -1941,23 +1899,23 @@ export function layoutHeatmap(
       return false;
     }
     const insideFill = low ? paintColor(theme, { token: 'background' }) : css;
-    const shows = cellShows(text, cell.v, cell.pct, cell.meta, r);
-    labelRequests.push({
-      id: `point:${cellKey(r, c)}`,
-      kind: 'point',
-      typeRole: 'label',
-      owner,
-      text,
-      ...(shows ? { shows } : {}),
-      lines: [text],
-      font: valueLabelFont,
-      priority: cell.meta?.priority ?? (cell.v === extremeMax || cell.v === extremeMin ? PRIORITY.extreme : PRIORITY.interior + Math.min(99, Math.abs(cell.v))) + bonus(r.id, c.id),
-      ...(bonus(r.id, c.id) > 0 ? { keepWhenDense: true as const } : {}),
-      candidates: [inside
-        ? { slot: 'insideCenter', rect: { x: cx - tsize.width / 2, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, insideFill, insidePaint: low ? { token: 'background' } : paint }
-        : { slot: 'right', rect: { x: besideX, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, ...(options.bubble?.track ? { needsBacking: true } : {}) }],
-    });
+    labelRequests.push(valueLabel(r, c, cell, text, owner, valueLabelFont, inside
+      ? { slot: 'insideCenter', rect: { x: cx - tsize.width / 2, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, insideFill, insidePaint: low ? { token: 'background' } : paint }
+      : { slot: 'right', rect: { x: besideX, y: cy - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, ...(options.bubble?.track ? { needsBacking: true } : {}) }));
     return true;
+  }
+
+  /** The printed value of a cell, in the one seat it has. A highlighted value passes the minimal density gate. */
+  function valueLabel(r: NormRow, c: NormCol, cell: NormRow['cells'][number], text: string, owner: OwnerRef, font: FontSpec, seat: SlotCandidate): LabelRequest {
+    const shows = cell.v === null ? undefined : cellShows(text, cell.v, cell.pct, cell.meta, r);
+    const boost = bonus(r.id, c.id);
+    const extreme = cell.v !== null && (cell.v === extremeMax || cell.v === extremeMin);
+    return {
+      id: `point:${cellKey(r, c)}`, kind: 'point', typeRole: 'label', owner, text, lines: [text], font,
+      ...(shows ? { shows } : {}), ...(font === valueFont && font !== labelFont ? { fontStep: font } : {}), ...(boost > 0 ? { keepWhenDense: true as const } : {}),
+      priority: cell.meta?.priority ?? (extreme ? PRIORITY.extreme : PRIORITY.interior + Math.min(99, Math.abs(cell.v ?? 0))) + boost,
+      candidates: [seat],
+    };
   }
 
   /** A value without room is a label the reading lists and one label-hidden warning counts. A host key reports its own. */
@@ -1967,17 +1925,34 @@ export function layoutHeatmap(
     else labelRequests.push({ ...request, redundant: true, suppressedAs: 'density', candidates: [] });
   }
 
-  /** Round stops between the lowest and the highest value, a third of a step clear of both ends, each label once. */
-  function continuousStops(): number[] {
-    const step = niceStep((vMax - vMin) / 3 || 1);
-    const stops = [vMin];
-    for (let k = Math.ceil(vMin / step); k * step < vMax; k++) {
+  /** Round values strictly between two ends, a third of a step clear of both. */
+  function between(from: number, to: number, step: number): number[] {
+    const out: number[] = [];
+    for (let k = Math.ceil(from / step); k * step < to; k++) {
       const v = Number((k * step).toPrecision(12));
-      if (v - vMin > step / 3 && vMax - v > step / 3) stops.push(v);
+      if (v - from > step / 3 && to - v > step / 3) out.push(v);
     }
-    if (vMax > vMin) stops.push(vMax);
+    return out;
+  }
+
+  /** The stops of an unsigned ramp. */
+  function rampStops(): number[] {
+    return [vMin, ...between(vMin, vMax, niceStep((vMax - vMin) / 3 || 1)), vMax];
+  }
+
+  /** The key stops with their texts and places, each text once. */
+  function namedStops(stops: number[]): { v: number; label: string; i: number }[] {
     const seen = new Set<string>();
-    return stops.filter((v) => !seen.has(keyText(v)) && !!seen.add(keyText(v)));
+    return stops.map((v, i) => ({ v, label: keyText(v), i })).filter(({ label }) => !seen.has(label) && !!seen.add(label));
+  }
+
+  /** The sizes a key without levels shows: a round one near the largest and one near a quarter of it. */
+  function roundSizes(): { v: number; label: string }[] {
+    const large = niceBelow(sizeMax)[0];
+    const small = large === undefined ? undefined : niceBelow(large / 4)[0];
+    const shown = [small, large].filter((v): v is number => v !== undefined && v > 0);
+    const sizeText = tickFormatter(sizeSpec, shown);
+    return shown.map((v) => ({ v, label: sizeText(v) }));
   }
 
   /**
@@ -1992,8 +1967,8 @@ export function layoutHeatmap(
     const sizeLabel = options.bubble?.sizeLabel;
     const colorLabel = options.bubble?.colorLabel;
     const ink: Paint = { token: 'inkMuted' };
-    const textW = (t: string) => measure(t, keyFont).width;
-    const keyFormat = (value: number) => shownFor(value, pctMatrix, null, keySeries);
+    const textW = (t: string) => measure(t, tickFont).width;
+    const keyFormat = (value: number) => displayFor(value, pctMatrix, null, keySeries);
     const direction = rows[0]?.direction;
     // '30–50%': a percent range names its unit once.
     const range = (lo: number, hi: number) => {
@@ -2005,42 +1980,34 @@ export function layoutHeatmap(
       ? bins.slice(1).map((hi, i) => ({
         id: `scale:bin:${i}`,
         label: bins.length === 2 ? range(bins[0]!, hi) : i === 0 ? `<${keyFormat(hi)}` : i === bins.length - 2 ? `≥${keyFormat(bins[i]!)}` : range(bins[i]!, hi),
-        paint: binPaint(i, true, direction),
+        paint: binPaint(i, direction),
       }))
-      : continuousStops().map((v, i) => ({ id: `scale:bin:${i}`, label: keyText(v), paint: fillPaint(v, null, true, direction) }));
+      : namedStops(rampStops()).map(({ v, label }, i) => ({ id: `scale:bin:${i}`, label, paint: fillPaint(v, null, direction) }));
     if (anyLowBase) colours.push({ id: 'scale:lowBase', label: lowBaseKey, paint: semanticPalettePaint(theme, options.palette, 'neutralMark', 0.55), hatch: true });
     const side = Math.min(cellW, bubbleNaturalH, cellBound);
     const rEst = Math.max(1.5, side / 2 - (side < 40 ? BUBBLE_AIR_TIGHT : BUBBLE_AIR));
-    const largest = Math.max(0, maxOf(rows.flatMap((r) => r.cells.map((c) => c.size ?? 0))));
     const sizeEntries = !hasSizes ? [] : levels
       ? levels.map((label, i) => ({ label, level: i + 1, r: Math.max(1.5, (rEst * (i + 2)) / (levels.length + 1)) }))
-      : (() => {
-        const sizeMax = largest;
-        const large = niceBelow(sizeMax)[0];
-        const small = large === undefined ? undefined : niceBelow(large / 4)[0];
-        const shown = [small, large].filter((v): v is number => v !== undefined && v > 0);
-        const sizeText = sizeKeyFormatter(shown);
-        return shown.map((v) => ({ label: sizeText(v), level: v, r: Math.max(1.5, rEst * Math.sqrt(sizeMax > 0 ? v / sizeMax : 0)) }));
-      })();
-    const headH = keyTitled ? keyLineH + 4 : 0;
+      : roundSizes().map(({ v, label }) => ({ label, level: v, r: Math.max(1.5, rEst * Math.sqrt(sizeMax > 0 ? v / sizeMax : 0)) }));
+    const headH = keyTitled ? lineH + 4 : 0;
     const colourEntryW = colours.map((c) => 2 * KEY_DOT_R + KEY_TEXT_GAP + textW(c.label));
     const colourW = Math.max(colorLabel ? textW(colorLabel) : 0, colourEntryW.reduce((a, w) => a + w, 0) + KEY_ENTRY_GAP * Math.max(0, colours.length - 1));
-    const colourH = Math.max(2 * KEY_DOT_R, keyLineH);
+    const colourH = Math.max(2 * KEY_DOT_R, lineH);
     const sizeEntryW = sizeEntries.map((e) => 2 * e.r + KEY_TEXT_GAP + textW(e.label));
     const sizeW = sizeEntries.length ? Math.max(sizeLabel ? textW(sizeLabel) : 0, sizeEntryW.reduce((a, w) => a + w, 0) + KEY_ENTRY_GAP * Math.max(0, sizeEntries.length - 1)) : 0;
-    const sizeH = sizeEntries.length ? Math.max(keyLineH, ...sizeEntries.map((e) => 2 * e.r)) : 0;
+    const sizeH = sizeEntries.length ? Math.max(lineH, ...sizeEntries.map((e) => 2 * e.r)) : 0;
     const beside = sizeEntries.length === 0 || colourW + KEY_GROUP_GAP + sizeW <= plot0.w;
     const height = beside ? headH + Math.max(colourH, sizeH) : headH + colourH + 8 + headH + sizeH;
     const draw = (): SceneNode[] => {
       const out: SceneNode[] = [];
       const top = plot0.y + annotationTopH;
       const text = (id: string, line: string, tx: number, cy: number): SceneNode =>
-        ({ t: 'text', id, x: round2(tx), y: round2(cy - keyLineH / 2), lines: [line], align: 'start', font: keyFont, ink, typeRole: 'axis', owner: { seriesId: id }, part: id.endsWith('Title') ? 'legendHeading' : 'legendLabel' });
+        ({ t: 'text', id, x: round2(tx), y: round2(cy - lineH / 2), lines: [line], align: 'start', font: tickFont, ink, typeRole: 'axis', owner: { seriesId: id }, part: id.endsWith('Title') ? 'legendHeading' : 'legendLabel' });
       const circle = (id: string, cx: number, cy: number, rr: number, paint: Paint, hatch?: boolean, stroke?: Paint): SceneNode => hatch
         ? { t: 'path', id, d: `M${round2(cx - rr)} ${round2(cy)}A${round2(rr)} ${round2(rr)} 0 1 0 ${round2(cx + rr)} ${round2(cy)}A${round2(rr)} ${round2(rr)} 0 1 0 ${round2(cx - rr)} ${round2(cy)}Z`, fill: paint, pattern: 'hatch45', stroke: paint, width: strokeToken(theme, 'mark'), owner: { seriesId: id }, part: 'swatch' }
         : { t: 'circle', id, cx: round2(cx), cy: round2(cy), r: round2(rr), fill: paint, ...(stroke ? { stroke, strokeWidth: strokeToken(theme, 'hair') } : {}), owner: { seriesId: id }, part: 'swatch' };
       // Colour classes.
-      if (colorLabel) out.push(text('scale:colorTitle', colorLabel, plot0.x, top + keyLineH / 2));
+      if (colorLabel) out.push(text('scale:colorTitle', colorLabel, plot0.x, top + lineH / 2));
       const colourRowH = beside ? Math.max(colourH, sizeH) : colourH;
       let cy = top + headH + colourRowH / 2;
       let x = plot0.x;
@@ -2053,7 +2020,7 @@ export function layoutHeatmap(
       if (sizeEntries.length) {
         const sx = beside ? plot0.x + colourW + KEY_GROUP_GAP : plot0.x;
         const sTop = beside ? top : top + headH + colourH + 8;
-        if (sizeLabel) out.push(text('scale:sizeTitle', sizeLabel, sx, sTop + keyLineH / 2));
+        if (sizeLabel) out.push(text('scale:sizeTitle', sizeLabel, sx, sTop + lineH / 2));
         cy = sTop + headH + (beside ? colourRowH : sizeH) / 2;
         x = sx;
         const neutral = semanticPalettePaint(theme, options.palette, 'neutralMark', 0.55);
@@ -2077,75 +2044,67 @@ export function layoutHeatmap(
    */
   function bubbleKeyNodes(): SceneNode[] {
     const out: SceneNode[] = [];
-    const titleFont: FontSpec = { ...keyFont };
-    const titleH = keyTitled ? keyLineH + 4 : 0;
+    const titleH = keyTitled ? lineH + 4 : 0;
     const sizeLabel = options.bubble?.sizeLabel;
     const colorLabel = options.bubble?.colorLabel;
-    // Size entries: every level, or a round size near the largest and one near a quarter of it.
     const sizeEntries = !hasSizes ? [] : levels
       ? levels.map((label, i) => ({ label, r: radiusOf(i + 1) }))
-      : (() => {
-        const large = niceBelow(sizeMax)[0];
-        const small = large === undefined ? undefined : niceBelow(large / 4)[0];
-        const shown = [small, large].filter((v): v is number => v !== undefined && v > 0);
-        const sizeText = sizeKeyFormatter(shown);
-        return shown.map((v) => ({ label: sizeText(v), r: radiusOf(v) }));
-      })();
+      : roundSizes().map(({ v, label }) => ({ label, r: radiusOf(v) }));
     const rKey = Math.max(0, ...sizeEntries.map((e) => e.r));
-    const baseline = headTop - KEY_GAP - 3 - keyLineH;
+    const baseline = headTop - KEY_GAP - 3 - lineH;
     const top = baseline - Math.max(rKey, KEY_BAR_H) - titleH;
-    const widths = sizeEntries.map((e) => Math.max(2 * e.r, measure(e.label, keyFont).width));
-    const sizeW = Math.max(widths.reduce((a, w) => a + w, 0) + 12 * Math.max(0, widths.length - 1), sizeLabel ? measure(sizeLabel, titleFont).width : 0);
+    const widths = sizeEntries.map((e) => Math.max(2 * e.r, measure(e.label, tickFont).width));
+    const sizeW = Math.max(widths.reduce((a, w) => a + w, 0) + 12 * Math.max(0, widths.length - 1), sizeLabel ? measure(sizeLabel, tickFont).width : 0);
     // Colour bar: authored bins with widths in proportion to their spans, or the continuous ramp in five steps.
     const edges = bins ?? [0, 1, 2, 3, 4, 5].map((k) => vMin + ((vMax - vMin) * k) / 5);
     const span = edges.at(-1)! - edges[0]! || 1;
     const shown = bins ?? [vMin, vMax];
-    const edgeText = shown.map((v) => shownFor(v, pctMatrix, null, keySeries));
+    const edgeText = shown.map((v) => displayFor(v, pctMatrix, null, keySeries));
     const barW = Math.max(120, Math.min(200, cellW * 3));
-    const colorW = Math.max(barW + measure(edgeText[0]!, keyFont).width / 2 + measure(edgeText.at(-1)!, keyFont).width / 2, colorLabel ? measure(colorLabel, titleFont).width : 0);
+    const colorW = Math.max(barW + measure(edgeText[0]!, tickFont).width / 2 + measure(edgeText.at(-1)!, tickFont).width / 2, colorLabel ? measure(colorLabel, tickFont).width : 0);
     const lowR = 6;
-    const lowW = anyLowBase ? 16 + 2 * lowR + 4 + measure(lowBaseKey, keyFont).width : 0;
-    const total = (sizeEntries.length > 0 ? sizeW + KEY_GROUP_GAP : 0) + Math.max(colorW, barW + measure(edgeText[0]!, keyFont).width / 2 + measure(edgeText.at(-1)!, keyFont).width / 2 + lowW);
+    const lowW = anyLowBase ? 16 + 2 * lowR + 4 + measure(lowBaseKey, tickFont).width : 0;
+    const total = (sizeEntries.length > 0 ? sizeW + KEY_GROUP_GAP : 0) + Math.max(colorW, barW + measure(edgeText[0]!, tickFont).width / 2 + measure(edgeText.at(-1)!, tickFont).width / 2 + lowW);
     let x = Math.max(plot0.x, gridX + gridW - total);
-    const text = (id: string, line: string, tx: number, ty: number, align: 'start' | 'middle', font: FontSpec, part: string): SceneNode =>
-      ({ t: 'text', id, x: round2(tx), y: round2(ty), lines: [line], align, font, ink: { token: 'ink' }, typeRole: 'axis', owner: { seriesId: id }, part });
+    const text = (id: string, line: string, tx: number, ty: number, align: 'start' | 'middle', part: string): SceneNode =>
+      ({ t: 'text', id, x: round2(tx), y: round2(ty), lines: [line], align, font: tickFont, ink: { token: 'ink' }, typeRole: 'axis', owner: { seriesId: id }, part });
     if (sizeEntries.length > 0) {
-      if (sizeLabel) out.push(text('scale:sizeTitle', sizeLabel, x, top, 'start', titleFont, 'legendHeading'));
+      if (sizeLabel) out.push(text('scale:sizeTitle', sizeLabel, x, top, 'start', 'legendHeading'));
       let ex = x;
       sizeEntries.forEach((e, i) => {
         const cx = ex + widths[i]! / 2;
         const rr = round2(e.r);
         out.push({ t: 'path', id: `scale:size:${i}`, d: `M${round2(cx - rr)} ${round2(baseline)}A${rr} ${rr} 0 0 1 ${round2(cx + rr)} ${round2(baseline)}Z`, fill: { token: 'neutralMark', tint: 0.4 }, owner: { seriesId: `scale:size:${i}` }, part: 'swatch' });
-        out.push(text(`scale:sizeLabel:${i}`, e.label, cx, baseline + 3, 'middle', keyFont, 'legendLabel'));
+        out.push(text(`scale:sizeLabel:${i}`, e.label, cx, baseline + 3, 'middle', 'legendLabel'));
         ex += widths[i]! + 12;
       });
       x += sizeW + KEY_GROUP_GAP;
     }
-    if (colorLabel) out.push(text('scale:colorTitle', colorLabel, x, top, 'start', titleFont, 'legendHeading'));
-    const barX = x + measure(edgeText[0]!, keyFont).width / 2;
+    if (colorLabel) out.push(text('scale:colorTitle', colorLabel, x, top, 'start', 'legendHeading'));
+    const barX = x + measure(edgeText[0]!, tickFont).width / 2;
     const at = (v: number) => barX + ((v - edges[0]!) / span) * barW;
     edges.slice(1).forEach((hi, i) => {
       const lo = edges[i]!;
       out.push({
         t: 'rect', id: `scale:bin:${i}`, rect: { x: round2(at(lo)), y: round2(baseline - KEY_BAR_H), w: round2(at(hi) - at(lo)), h: KEY_BAR_H },
-        fill: bins ? binPaint(i, true, rows[0]?.direction) : fillPaint((lo + hi) / 2, null, true, rows[0]?.direction), owner: { seriesId: `scale:bin:${i}` }, part: 'swatch',
+        fill: bins ? binPaint(i, rows[0]?.direction) : fillPaint((lo + hi) / 2, null, rows[0]?.direction), owner: { seriesId: `scale:bin:${i}` }, part: 'swatch',
       });
     });
     // Break values under the bar; one that would touch its left neighbour is left out, the ends always print.
     let lastRight = -Infinity;
     shown.forEach((v, i) => {
-      const w = measure(edgeText[i]!, keyFont).width;
+      const w = measure(edgeText[i]!, tickFont).width;
       const left = at(v) - w / 2;
       if (left < lastRight + 4 && i !== shown.length - 1) return;
-      out.push(text(`scale:break:${i}`, edgeText[i]!, at(v), baseline + 3, 'middle', keyFont, 'legendLabel'));
+      out.push(text(`scale:break:${i}`, edgeText[i]!, at(v), baseline + 3, 'middle', 'legendLabel'));
       lastRight = left + w;
     });
     if (anyLowBase) {
       // The low-base key: a hatched circle as the marks draw it, named by its threshold.
-      const lx = barX + barW + measure(edgeText.at(-1)!, keyFont).width / 2 + 16 + lowR;
+      const lx = barX + barW + measure(edgeText.at(-1)!, tickFont).width / 2 + 16 + lowR;
       const ly = round2(baseline - KEY_BAR_H / 2);
       out.push({ t: 'path', id: 'scale:lowBase', d: `M${round2(lx - lowR)} ${ly}A${lowR} ${lowR} 0 1 0 ${round2(lx + lowR)} ${ly}A${lowR} ${lowR} 0 1 0 ${round2(lx - lowR)} ${ly}Z`, fill: { token: 'neutralMark' }, pattern: 'hatch45', stroke: { token: 'neutralMark' }, width: strokeToken(theme, 'mark'), owner: { seriesId: 'scale:lowBase' }, part: 'swatch' });
-      out.push(text('scale:lowBaseLabel', lowBaseKey, lx + lowR + 4, ly - keyLineH / 2, 'start', keyFont, 'legendLabel'));
+      out.push(text('scale:lowBaseLabel', lowBaseKey, lx + lowR + 4, ly - lineH / 2, 'start', 'legendLabel'));
     }
     occupied.claim({ x: Math.max(plot0.x, gridX + gridW - total), y: top, w: total, h: headTop - KEY_GAP - top }, 'legend', {});
     return out;
@@ -2168,15 +2127,7 @@ export function layoutHeatmap(
     return meta.label.includes('${value}') ? { value: displayFor(v, pct, meta, series) } : undefined;
   }
 
-  /**
-   * A value as the key prints it: the text its cell prints. A stop that is no cell value
-   * prints as a late value of the set, with the decimals it needs ("+2.5" stays, it never reads "+3").
-   */
-  function shownFor(v: number, pct: boolean, meta: CellMeta | null, series?: NormRow): string {
-    return displayFor(v, pct, meta, series);
-  }
-
-  /** The full text of a value: the cell, the key, the hover card and the reading print it alike. */
+  /** The full text of a value: the cell, the key, the hover card and the reading print it alike. A key stop that is no cell value keeps the decimals it needs. */
   function displayFor(v: number, pct: boolean, meta: CellMeta | null, series?: NormRow): string {
     // An authored format and a series format print as written.
     if (meta?.format) {
