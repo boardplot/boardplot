@@ -1694,7 +1694,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const size = resolveSize(options.size);
   const stepTones = new Map<Id, 'good' | 'bad' | 'neutral'>();
   for (const note of checkValueNotes) disclosureNote(note);
-  const frames = isCachedTextMeasurer(measure)
+  const frames = frameRows
     ? new Map<string | undefined, { result: FrameResult; claims: OccupiedClaim[] }>() : undefined;
   return (pad, enforceBreakOrder = true, cut = 0, oneLineNet = false) => drawBridge(options, pad, cut, undefined, enforceBreakOrder, oneLineNet);
 
@@ -1927,7 +1927,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   // These category steps finish before the height-dependent rotation step.
   if (categoryRow && !growthBand
     && ['fit', 'wrap', 'font-down'].includes(catPlan.step)) {
-    fixedPlotChrome(frameResult, catBandH + 8 + axisTitleBand);
+    fixedPlotChrome(frameResult, catBandH + 8 + axisTitleBand, frames?.get(breakNote)?.result.frame);
   }
   plot.h = plotHeightAfter(frameResult, size.height, plot.h - hangingReserve);
   const y = activeBreak
