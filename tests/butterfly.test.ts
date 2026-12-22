@@ -185,3 +185,16 @@ it('names a series that neither side draws', () => {
   ] }, { a: 'a', b: 'b' });
   expect(g.warnings.filter((w) => w.code === 'butterfly-extra-series')).toMatchObject([{ severity: 'info', message: expect.stringContaining("'market'"), field: ['data', 'series', 2] }]);
 });
+
+// A callout was measured in the regular weight and drawn bold, so its text ran past the edge of a narrow card.
+it('keeps a bold pyramid callout inside a narrow card', () => {
+  const request = resolveChartRequest({ type: 'pyramid', data: {
+    bands: [0, 10, 20, 30, 40, 50].map((from) => ({ id: `b${from}`, from, to: from + 10 })),
+    groups: [{ id: 'm', label: 'Men', values: [50, 60, 70, 60, 40, 20] }, { id: 'w', label: 'Women', values: [48, 58, 66, 63, 50, 33] }],
+  }, options: { title: 'Women outlive men', unit: 'k', size: { width: 320 }, annotations: [{ id: 'x', kind: 'callout', at: { categoryId: 'b50', seriesId: 'w' }, text: 'Women live longer' }] } });
+  const g = layoutResolvedRequest(request);
+  if (g.refused) throw new Error('refused');
+  const node = g.scene.find((n) => n.id === 'label:annotation:x');
+  if (node?.t !== 'text') throw new Error('no callout');
+  expect(node.x + Math.max(...node.lines.map((line) => measureText(line, node.font).width))).toBeLessThanOrEqual(g.size.width);
+});
