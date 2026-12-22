@@ -74,3 +74,12 @@ it('keeps the circles of a size key together where its caption is too long for o
   const rows = [...body.svg.matchAll(/data-part="legendLabel"[^>]* y="([\d.]+)"/g)].map((match) => match[1]);
   expect(rows.at(-1)).toBe(rows.at(-2));
 });
+
+// legend 'auto' reached a waffle as a key position somebody wrote, so the sum beside its grid was gone.
+it("draws the same waffle with legend 'auto' as with no legend set, its subtotal included", () => {
+  const { data, options } = getFixtures('waffle').find(fixture => fixture.id === 'stacked-segments')!;
+  const svg = (legend?: string) => (render({ spec: { type: 'waffle', data, options: { ...options, ...(legend && { legend }) } }, return: ['svg'] }).body as { svg: string }).svg;
+  expect(svg('auto')).toContain('>68.7%<');
+  const drawing = (text: string) => text.replace(/bp-[\w-]+/g, '');
+  expect(drawing(svg('auto'))).toBe(drawing(svg()));
+});

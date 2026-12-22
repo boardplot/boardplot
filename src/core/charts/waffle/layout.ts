@@ -16,6 +16,7 @@ import { chartString } from '../../strings/waffle';
 
 import { chartPalette } from '../chartEnv';
 import { structureCount } from '../../structureCounts';
+import { isAutomaticLegend } from '../../legendPolicy';
 import { COMPACT_SOURCE_LINES, authoredNotes, frameTextOptions, legendRequired, normalizeLegendOption, solveFrame, type CompactSourceOptions, type FrameInput, type LegendItemInput } from '../../frame';
 import { formatAutomaticPercent, shareText } from '../../format';
 import { defaultSetSpec, engineNumberSpec, exampleSpec, formatWithSpec, roundedNumber, zeroText, type NumberFormatSpec } from '../../formatSpec';
@@ -384,7 +385,8 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     ? mixedPaint(panelPaint(paleOutlined >= 0 ? paleOutlined : referencePanel, 0), { token: 'background' }, PALE_SQUARE)
     : undefined;
   if (reference && !referenceNote) items.push({ id: referenceId, label: chartString(options, 'referenceKey', { label: reference.label }), paint: contrastInkPaint(referenceKeyGround!), key: 'line', width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference') });
-  const authoredKey = options.legend !== undefined && options.legend !== 'none' && options.legend !== 'auto';
+  // Under legend 'auto' the options arrive with a key position that nobody wrote.
+  const authoredKey = options.legend !== undefined && options.legend !== 'none' && options.legend !== 'auto' && !isAutomaticLegend(options);
   // The key shows the series colour; group colours would leave it wrong.
   if (authoredKey && groups.some((group) => group.colorRole)) {
     refuse('waffle-group-color-legend', 'legend', 'panelGroups colour the panels by group, but the key shows the series colour', 'Remove legend (the group captions name the groups), or remove colorRole from panelGroups.');
