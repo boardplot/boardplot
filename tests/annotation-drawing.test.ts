@@ -517,3 +517,62 @@ it('a period shade paints under a tolerance band in either list order', () => {
     expect(geometry.scene.filter((node) => node.part === 'band').map((node) => node.owner?.annotationId), type).toEqual(['S', 'L']);
   }
 });
+
+// Two categories without values gave a thin box between the two bar tops, struck through their values, and one category gave none.
+it('a box between categories without values wraps the bars and their value labels', () => {
+  const data = { categories: ['a', 'b', 'c', 'd'], series: [{ id: 's', label: 'S', values: [20, 34, 30, 40] }] };
+  const steps = { items: [{ id: 'a', label: 'A', value: 20, type: 'total' }, { id: 'b', label: 'B', value: 14 }, { id: 'c', label: 'C', value: -4 }, { id: 'd', label: 'D', value: 30, type: 'total' }] };
+  for (const type of ['column', 'bar', 'line', 'combo', 'waterfall']) for (const [from, to, ids] of [['b', 'c', 'bc'], ['b', 'b', 'b'], ['a', 'c', 'abc']] as const) {
+    const chart = getChartDefinition(type)!;
+    const geometry = chart.layout(chart.normalize(type === 'waterfall' ? steps : data), { annotations: [{ kind: 'box', id: 'B', from, to }] } as never) as ReturnType<typeof layoutColumn>;
+    const runs = geometry.scene.filter((node) => node.part === 'drawing') as never as { x1: number; x2: number; y1: number; y2: number }[];
+    const [xs, ys] = [runs.flatMap((run) => [run.x1, run.x2]), runs.flatMap((run) => [run.y1, run.y2])];
+    const inside = (rect: { x: number; y: number; w: number; h: number }) => rect.x >= Math.min(...xs) - 0.6 && rect.x + rect.w <= Math.max(...xs) + 0.6 && rect.y >= Math.min(...ys) - 0.6 && rect.y + rect.h <= Math.max(...ys) + 0.6;
+    const wrapped = [
+      ...geometry.scene.flatMap((node) => node.t === 'rect' && (node.part === 'bar' || node.part === 'segment') && ids.includes(node.owner.categoryId!) ? [node.rect] : []),
+      ...geometry.labels.filter((label) => !label.hidden && label.kind !== 'category' && ids.includes(label.owner.categoryId!)).map((label) => label.rect),
+    ];
+    expect(type === 'line' || wrapped.length > 1, `${type} ${from} ${to}`).toBe(true);
+    expect(wrapped.filter((rect) => !inside(rect)), `${type} ${from} ${to}`).toEqual([]);
+    expect(geometry.warnings.map((warning) => warning.code)).not.toContain('bad-anchor');
+  }
+});
+
+// An authored value is a position the author chose: wrapping the other end must not move it.
+it('a box end with a value keeps it beside an end without one', () => {
+  const geometry = layoutColumn(columns, { valueAxis: { min: 0, max: 100 }, annotations: [{ kind: 'box', id: 'B', from: 'a', to: { categoryId: 'b', value: 80 } }] } as never);
+  const ys = (geometry.scene.filter((node) => node.part === 'drawing') as never as { y1: number; y2: number }[]).flatMap((run) => [run.y1, run.y2]);
+  const bar = (geometry.scene.find((node) => node.t === 'rect' && node.owner.categoryId === 'b' && node.id.startsWith('mark:')) as never as { rect: { y: number; h: number } }).rect;
+  const base = bar.y + bar.h;
+  expect(Math.max(...ys)).toBeCloseTo(base, 1);
+  expect(Math.min(...ys)).toBeCloseTo(base - bar.h * 80 / 60, 1);
+});
+
+// A box over the last periods hid a callout, and its edge ran through the series names at the line ends.
+it('a box between categories hides no label and wraps the series names at the line ends', () => {
+  const quarters = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'];
+  const box = { kind: 'box', id: 'B', from: 'Q4', to: 'Q6' };
+  const callout = { kind: 'callout', at: 'Q4', text: 'Second plant opens' };
+  const draw = (type: string, series: unknown[], annotations: unknown[]) => layoutResolvedRequest(resolveChartRequest({
+    type, data: { categories: quarters, series }, options: { title: 'Orders', size: { width: 480 }, annotations },
+  } as never)) as never as ReturnType<typeof layoutColumn>;
+  const orders = { id: 's', label: 'Orders', values: [20, 24, 30, 34, 38, 45] };
+  const visible = (annotations: unknown[]) => draw('column', [orders], annotations).labels.filter((label) => !label.hidden).map((label) => label.text).sort();
+  expect(visible([callout, box])).toEqual(visible([callout]));
+
+  const line = draw('line', [orders, { id: 't', label: 'Returns', values: [10, 12, 14, 9, 8, 7] }], [box]);
+  const right = Math.max(...line.scene.flatMap((node) => node.part === 'drawing' && node.t === 'line' ? [node.x1, node.x2] : []));
+  const names = line.labels.filter((label) => !label.hidden && ['Orders', 'Returns'].includes(label.text));
+  expect(names).toHaveLength(2);
+  for (const { rect } of names) expect(right).toBeGreaterThan(rect.x + rect.w);
+});
+
+// Rows with a scale each have no common zero, and a box between two such rows crashed the chart.
+it('a box between bullet rows with their own scales draws', () => {
+  const rows = [
+    { id: 'a', label: 'A', value: { pct: 94 }, target: { pct: 95 }, bands: [{ to: 90, label: 'Poor' }, { to: 99, label: 'Good' }] },
+    { id: 'b', label: 'B', value: 12, target: 10, bands: [{ to: 8, label: 'Good' }, { to: 20, label: 'Poor' }], direction: 'lowerIsBetter' },
+  ];
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'bullet', data: { rows }, options: { annotations: [{ kind: 'box', id: 'B', from: 'a', to: 'b' }] } } as never)) as never as ReturnType<typeof layoutColumn>;
+  expect(geometry.scene.filter((node) => node.part === 'drawing').length).toBeGreaterThanOrEqual(4);
+});

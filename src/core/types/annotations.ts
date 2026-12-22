@@ -131,7 +131,7 @@ export type Annotation<X extends string | number = Id> =
    * `{ annotationId }` of a `text` annotation: it then starts at the nearest edge of that text, at every size.
    */
   | { kind: 'line' | 'arrow'; id?: Id; from: DrawingEnd<X>; to: DrawingEnd<X>; dashed?: boolean; text?: never; format?: never; priority?: never }
-  /** An unfilled box with two points as opposite corners. An end given by category spans that category's band. */
+  /** An unfilled box with two points as opposite corners. An end given by category spans that category's band, and without a value reaches past the marks and values drawn there. */
   | { kind: 'box'; id?: Id; from: DrawingPoint<X>; to: DrawingPoint<X>; dashed?: boolean; text?: never; format?: never; priority?: never }
   | (AnnotationBase & {
       /**
