@@ -27,7 +27,7 @@ import { DIGIT_SEAT, type DigitSeated } from '../../sizing';
 import { stepDownFont } from '../../label/rowFit';
 import { textScaleOf } from '../../typeFloors';
 import { anchorComboAxisTitles } from './axisTitles';
-import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, FIRST_END_BELOW_TOTALS, markerGap, nearerOwnLine, withinOneFill } from './endpoints';
+import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, drawsShares, markerGap, nearerOwnLine, withinOneFill } from './endpoints';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { composeParts, composeWithShows, contentOf, growthLine, netInsideStack, toDateOnTotals } from './plot';
 import { NET_TICK_REACH } from '../column/netTick';
@@ -212,11 +212,15 @@ function grandTotalRow(env: ComboEnv, domain: ComboDomain, area: ComboArea, gtCo
   const toDate = domain.options.strings?.toDate ?? chartString(domain.options, 'toDate');
   const wordsAt = (ci: number, text: string, font: typeof strongFont) => toDate && toDateIds.has(domain.cats[ci]!.id)
     ? toDateLabel(text, font, toDate, env.theme, env.measure) : undefined;
+  /** Where a stack's total stands: over a positive top, else under the negative bottom. */
+  const stackEnd = (ci: number) => {
+    const above = posTop[ci]! > 0 || negBot[ci]! === 0;
+    return { above, edgeY: y(above ? posTop[ci]! : negBot[ci]!) };
+  };
   const outerSeat = (font: typeof strongFont) => (text: string | null, ci: number): Rect | null => {
     if (text === null || nets.has(ci)) return null;
     const size = wordsAt(ci, text, font)?.size ?? env.measure(text, font);
-    const above = posTop[ci]! > 0 || negBot[ci]! === 0;
-    const edgeY = above ? y(posTop[ci]!) : y(negBot[ci]!);
+    const { above, edgeY } = stackEnd(ci);
     return { x: band.center(ci) - size.width / 2, y: above ? edgeY - size.height - 4 : edgeY + 4, w: size.width, h: size.height };
   };
   const rowFont = !insideFont && valueRowCrowded(texts.map(outerSeat(strongFont)), env.size.width, strongFont.size)
@@ -234,7 +238,7 @@ function grandTotalRow(env: ComboEnv, domain: ComboDomain, area: ComboArea, gtCo
       ...(seat ? [{ ...seat, x: seat.x - 4, w: seat.w + 8 }] : []),
     ];
   });
-  return { texts, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds };
+  return { texts, stackEnd, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds };
 }
 
 /** The existing total-row rule omits alternating crowded stack totals. When no
@@ -252,13 +256,13 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
   if (!gtContent) return;
   const { posTop, negBot } = domain;
   const { y, band } = area;
-  const { texts, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds } =
+  const { texts, stackEnd, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds } =
     grandTotalRow(env, domain, area, gtContent);
   // A one-part stack's segment names its total (printedIn). A total that prints the value alone
   // names the segment back, so a pinned segment placed first takes the value whatever its format.
   const linked = new Map(requests.flatMap((req) => req.printedIn ? [[req.printedIn, req.id] as const] : []));
   const valueAlone = gtContent.join() === 'absolute';
-  const shares = (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true;
+  const shares = drawsShares(domain.options);
   const backLink = (id: string, words?: unknown) => !words && valueAlone && linked.has(id) ? { printedIn: linked.get(id) } : {};
   // A reference rule does not move a total: it crosses the rule on a halo, as on column.
   const crossesRules = domain.averageMarkerId !== undefined || (domain.options.annotations ?? []).some(annotation => annotation.kind === 'valueLine');
@@ -288,9 +292,9 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
   // touch (pareto torture-pareto-flat at 320 would read '2525').
   // Only a neighbour whose own shifted seat stands on the same row counts (equal stack tops).
   const shiftedTop = (ci: number) => {
-    const above = posTop[ci]! > 0 || negBot[ci]! === 0;
+    const { above, edgeY } = stackEnd(ci);
     const h = env.measure(texts[ci]!, outerFont).height;
-    return above ? y(posTop[ci]!) - 2 * h - 8 : y(negBot[ci]!) + h + 8;
+    return above ? edgeY - 2 * h - 8 : edgeY + h + 8;
   };
   const apart = (ci: number) => [ci - 1, ci + 1].every((n) => {
     const other = texts[n];
@@ -300,9 +304,8 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const gap = Math.abs(band.center(n) - band.center(ci)) - (env.measure(other, outerFont).width + own.width) / 2;
     return gap >= SHIFTED_TOTAL_GAP;
   });
-  const shiftedClear = (seat: SlotCandidate, ci: number): SlotCandidate => strokes.length > 0 && apart(ci)
-    && strokes.every(stroke => !stroke.hits(seat.rect, STROKE_CLEAR))
-    ? { ...seat, pad: 0 } : seat;
+  const clears = (seat: SlotCandidate) => strokes.every(stroke => !stroke.hits(seat.rect, STROKE_CLEAR));
+  const shiftedClear = (seat: SlotCandidate, ci: number): SlotCandidate => strokes.length > 0 && apart(ci) && clears(seat) ? { ...seat, pad: 0 } : seat;
   domain.cats.forEach((c, ci) => {
     const text = texts[ci];
     if (text === null || text === undefined) return;
@@ -312,8 +315,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     }
     const words = wordsAt(ci, text, outerFont);
     const tsize = words?.size ?? env.measure(text, insideFont ?? outerFont);
-    const above = posTop[ci]! > 0 || negBot[ci]! === 0;
-    const edgeY = above ? y(posTop[ci]!) : y(negBot[ci]!);
+    const { above, edgeY } = stackEnd(ci);
     const cx = band.center(ci);
     const at = (slot: string, ry: number, penalty: number) =>
       ({ slot, rect: { x: Math.max(area.plot.x, Math.min(cx - tsize.width / 2, area.plot.x + area.plot.w - tsize.width)), y: ry, w: tsize.width, h: tsize.height }, penalty });
@@ -332,7 +334,6 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     // Where the strokes block the inside end, the further depths that clear them follow, for a solver that refuses the first.
     const lowered = (insideEnd: SlotCandidate | undefined): SlotCandidate[] => {
       const seats: SlotCandidate[] = [];
-      const clears = (seat: SlotCandidate) => strokes.every(stroke => !stroke.hits(seat.rect, STROKE_CLEAR));
       const further = insideEnd !== undefined && !clears(insideEnd);
       if (strokes.length > 0) for (let dy = 12; dy <= 12 + tsize.height; dy++) {
         const seat = inside(dy, 'insideEndLowered');
@@ -362,47 +363,28 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const lift = curveStartsOnTop && above ? clearLift({ ...at('aboveStack', edgeY - tsize.height - 4, 0).rect }, strokes, 2 * tsize.height + 4) : undefined;
     const liftedSeats: SlotCandidate[] = [];
     if (lift !== undefined && lift >= MARKER_R) for (let dy = lift + 2; dy === lift + 2 || dy < tsize.height + 4; dy += 2) liftedSeats.push({ ...at('aboveStackLifted', edgeY - tsize.height - 4 - dy, 1), pad: 0 });
-    // The total prints the stack's sum, so its request names that claim (claims/browser.ts stackTotalClaims).
-    const named = { noteText: `${domain.columns.length === 1 ? noteName(domain.columns[0]!) : chartString(domain.options, 'total')} ${text}${words ? ` ${words.lines[1]}` : ''} (${noteName(c)})`,
-      claimIds: [`stack:total:${c.id}`] };
-    if (insideFont && above && edgeY + 4 + tsize.height <= y(0)) {
-      requests.push({
-        id: `grandTotal:${c.id}`,
-        ...named,
-        kind: 'grandTotal',
-        ...(authored.has(c.id) ? { keepWhenDense: true as const } : {}),
-        ...(bare.has(c.id) ? { printsFor: [] } : {}),
-        ...backLink(`grandTotal:${c.id}`),
-        owner: { categoryId: c.id },
-        text,
-        ...(totalShows[ci] ? { shows: totalShows[ci] } : {}),
-        lines: [text],
-        typeRole: 'label', font: insideFont,
-        fontStep: insideFont,
-        priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0),
-        candidates: [{ ...at('insideTop', edgeY + 4, 0), ...paints.top(ci, true), overValueLines: true }],
-      });
-      return;
-    }
+    const insideTop = insideFont && above && edgeY + 4 + tsize.height <= y(0);
     requests.push({
-      id: `grandTotal:${c.id}`,
-      ...named,
+      id: idAt(ci),
+      noteText: `${domain.columns.length === 1 ? noteName(domain.columns[0]!) : chartString(domain.options, 'total')} ${text}${words ? ` ${words.lines[1]}` : ''} (${noteName(c)})`,
+      // The total prints the stack's sum, so its request names that claim (claims/browser.ts stackTotalClaims).
+      claimIds: [`stack:total:${c.id}`],
       kind: 'grandTotal',
       ...(authored.has(c.id) ? { keepWhenDense: true as const } : {}),
       ...(bare.has(c.id) ? { printsFor: [] } : {}),
-      ...backLink(`grandTotal:${c.id}`, words),
+      ...backLink(idAt(ci), words),
       owner: { categoryId: c.id },
       text,
       ...(totalShows[ci] ? { shows: totalShows[ci] } : {}),
       lines: words?.lines ?? [text],
       ...words?.request,
-      typeRole: 'label', font: outerFont,
-      ...(rowFont ? { fontStep: rowFont } : {}),
+      typeRole: 'label', font: insideTop ? insideFont : outerFont,
+      ...(insideTop ? { fontStep: insideFont } : rowFont ? { fontStep: rowFont } : {}),
       ...(skips(ci) ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
       ...(above && late?.(ci, at('aboveStack', edgeY - tsize.height - 4, 0), { center: cx, width: band.bandwidth }, 4 * lineBox(outerFont) + 2 * 4)),
       priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0) + (extremeTotals.has(ci) ? EXTREME_TOTAL_BONUS : 0),
-      candidates: nearestOwnMarkFirst([
+      candidates: insideTop ? [{ ...at('insideTop', edgeY + 4, 0), ...paints.top(ci, true), overValueLines: true }] : nearestOwnMarkFirst([
         // An average marker across this seat does not move the total: it
         // crosses the rule on a halo, as on column.
         { ...at(above ? 'aboveStack' : 'belowStack', above ? edgeY - tsize.height - 4 : edgeY + 4, 0), ...(crossesRules ? { overRules: true } : {}) },
@@ -586,6 +568,7 @@ function appendEndpointRequests(
 ): void {
   const { frame, labelFont, band } = area;
   const rightAxisActive = domain.rightTicks.length > 0;
+  const shares = drawsShares(domain.options);
   for (const { s, pts } of plans) {
     for (const endpoint of [
       { point: pts[pts.length - 1]!, end: area.last.get(s.id), first: false },
@@ -594,10 +577,9 @@ function appendEndpointRequests(
       if (endpoint.end === undefined) continue;
       requests.push(comboEndpointRequest({ s, last: endpoint.point, lastCat: domain.cats[endpoint.point.ci]!,
         text: endpoint.end.text, ...(endpoint.end.shows ? { shows: endpoint.end.shows } : {}), labelFont, measure: env.measure, MARKER_R, hasColumns: domain.columns.length > 0, band,
-        adjacentAxisActive: endpoint.first ? domain.showPrimaryAxis : rightAxisActive, highlights: env.highlights, first: endpoint.first, firstBelowTotals: (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true,
-        sharesOnColumns: (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true,
+        adjacentAxisActive: endpoint.first ? domain.showPrimaryAxis : rightAxisActive, highlights: env.highlights, first: endpoint.first, shares,
         allowOnColumn: !domain.lineBand,
-        bounds: s.kind === 'line' && (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] !== true ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }));
+        bounds: s.kind === 'line' && !shares ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }));
     }
   }
 }
@@ -722,17 +704,22 @@ export function lowerLiftedValues(solved: SolveResult, geometry: ComboMarkGeomet
       && !occupied.some(rect, 2, blocks(rect))
       && !occupied.some({ ...rect, x: rect.x - gap, w: rect.w + 2 * gap }, 2, (claim) => claim.kind === 'label' && !mine(claim)));
     if (!seat) continue;
-    releaseLabel(occupied, { ...label, rect: { ...label.rect, h: own.y - label.rect.y } });
-    occupied.claim(seat.rect, 'label', label.owner);
-    delete label.leader;
-    label.rect = seat.rect;
+    moveLabel(occupied, label, seat.rect, { ...label.rect, h: own.y - label.rect.y });
     label.slot = label.slot.replace(/^aboveShifted/, seat.slot).replace(/Led$/, '');
   }
 }
 
 /** Takes the claims of a placed label back. */
-function releaseLabel(occupied: OccupiedIndex, label: PlacedLabel): void {
-  for (const claim of occupied.hitsWhich(label.rect, 0)) if (claim.kind === 'label' && sameOwner(claim.owner, label.owner)) occupied.release!(claim);
+function releaseLabel(occupied: OccupiedIndex, label: PlacedLabel, held = label.rect): void {
+  for (const claim of occupied.hitsWhich(held, 0)) if (claim.kind === 'label' && sameOwner(claim.owner, label.owner)) occupied.release!(claim);
+}
+
+/** Moves a placed label from the room it holds to a free one. */
+function moveLabel(occupied: OccupiedIndex, label: PlacedLabel, rect: Rect, held?: Rect): void {
+  releaseLabel(occupied, label, held);
+  occupied.claim(rect, 'label', label.owner);
+  label.rect = rect;
+  delete label.leader;
 }
 
 /** Seats a few labels again among the labels already placed. It keeps the new seats only when none of the labels is lost. */
@@ -787,13 +774,10 @@ export function raiseStackTotals(solved: SolveResult, requests: LabelRequest[], 
       if (strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
         || points.some((point) => markerGap(figures, point, MARKER_R) < TIGHT_TOTAL_GAP)
         || occupied.some(figures, 2, (claim) => claim.kind !== 'mark' && !(claim.kind === 'label' && sameOwner(claim.owner, label.owner)))) continue;
-      releaseLabel(occupied, label);
-      occupied.claim(rect, 'label', label.owner);
-      label.rect = rect;
+      moveLabel(occupied, label, rect);
       label.slot = 'aboveStackTight';
       label.ink = { token: 'ink' };
       delete label.backing;
-      delete label.leader;
       reseat(solved, requests.filter((request) => request.kind === 'segment' && request.owner.categoryId === label.owner.categoryId), occupied, ctx);
       break;
     }

@@ -14,7 +14,7 @@ import { tickFormatter } from '../../axis';
 import { cleanSum } from '../../geometry';
 import { formatAutomaticPercent, formatShare } from '../../format';
 import { roundingUnavailable, shareRoundingNotes, sumConsistentShares, type RoundingAdjustment } from '../../shareRounding';
-import { comboValueLabels, FIRST_END_BELOW_TOTALS } from './endpoints';
+import { comboValueLabels, drawsShares } from './endpoints';
 import { unitConflict, unitConflictRefusal } from '../../schema/units';
 import { defaultSetSpec, engineFormatterFromExample, formatStatWithSpec, formatWithSpec, parseFormatExample, ruleStatistics, percentRasterFormatter, roundedNumber, seriesRasterFormatter } from '../../formatSpec';
 import { averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope, averageOfUnaddedSums, plottedMean, warnIncompleteStacks } from '../band/stacks';
@@ -788,7 +788,7 @@ const OPEN_BAND_MIN_STEP = 40;
  */
 export function comboBandFraction(options: ComboOptions, count: number): number {
   if (options.bandFraction !== undefined) return options.bandFraction;
-  const pareto = (options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true;
+  const pareto = drawsShares(options);
   if (pareto) return 0.7;
   const width = resolveSize(options.size, options.target).width;
   return (width - 64) / Math.max(1, count) >= OPEN_BAND_MIN_STEP ? 0.55 : 0.7;

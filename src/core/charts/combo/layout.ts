@@ -65,7 +65,7 @@ import type { ChartData } from '../../types/data';
 import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, ShownMark, ShownTexts } from '../../types/scene';
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
-import { comboValueLabels, FIRST_END_BELOW_TOTALS, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
+import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
 import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
@@ -617,7 +617,7 @@ function layoutComboFramePass(
   // A Pareto share cannot fill a gutter if all its candidates stay on the plot, even before collision checks.
   // Keep the full trial if an earlier sizing retry, authored move or annotation can change that decision.
   if (!gutterOverride && (area.gutters.first > 0 || area.gutters.last > 0)
-    && (options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS]
+    && drawsShares(options)
     && hasCompleteTextWidths(env.measure) && !(COLLECT_IDENTITIES in options)
     && !Object.keys(options.labelOffsets ?? {}).length && area.stairTop === undefined
     && (domain.showPrimaryAxis || domain.options.valueAxis?.show !== undefined) && !domain.running.size
@@ -641,7 +641,7 @@ function layoutComboFramePass(
   commitClaims(occupied, settled.framed.claims);
   commitClaims(occupied, geometry.claims);
   const insideBefore = (options as { [INSIDE_ENDPOINT_IDS]?: Set<Id> })[INSIDE_ENDPOINT_IDS];
-  const tryInside = !(options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] && insideBefore === undefined;
+  const tryInside = !drawsShares(options) && insideBefore === undefined;
   // A dense chart can decide its endpoint gutter before preparing interior line seats.
   // Author moves, the staircase, forecasts and partial periods can change an earlier seat or retry.
   // A floated line already has its own band, so place its ends in the ordinary pass.
