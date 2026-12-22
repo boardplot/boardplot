@@ -262,11 +262,11 @@ function layoutDiagramPass(
   // The last step before an issue tree is refused: its narrow form with wrapped labels.
   const wrapped = (rawOptions as { [NARROW_FORM]?: true })[NARROW_FORM] === true;
   const closeSpacing = (rawOptions as { [CLOSE_SPACING]?: boolean })[CLOSE_SPACING] === true;
-  const presetContext = { data, options, plot, closeSpacing, sizes: nodeSizes, lineHeight, u,
-    palette: diagramPalette, measure, font: labelFont, titleFont: axisFont, headFont };
   // A canvas height the host gave (a size with a height) is a limit; an open height grows to the content instead.
   const fixedHeight = (rawOptions as TargetSizeOptions)[TARGET_SIZE]?.fixed.height
     ?? (typeof rawOptions.size === 'object' && rawOptions.size.height !== undefined);
+  const presetContext = { data, options, plot, closeSpacing, fixedHeight, sizes: nodeSizes, lineHeight, u,
+    palette: diagramPalette, measure, font: labelFont, titleFont: axisFont, headFont };
   // heightFill 'none' keeps the org chart and journey gaps at their natural size.
   const spreadGaps = (options as { heightFill?: string }).heightFill !== 'none';
   // The compact org chart and issue tree lay out and route themselves.

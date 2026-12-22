@@ -213,6 +213,15 @@ describe('diagram hierarchy group frames', () => {
       expect(new Set(frames.map((frame: any) => frame.y)).size, `top line at ${width}`).toBe(1);
     }
   });
+
+  // A group title on two lines took the room of the root's line, which then doubled back beside the arrowhead and ran along the frame.
+  it('runs the root line straight above a group title on two lines', () => {
+    const { data, options } = getFixtures('diagram').find((entry) => entry.id === 'four-child-start-arrow')!;
+    const { marks } = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data, options } as never)) as any;
+    const bus = new Set(marks.edges.map((edge: any) => edge.route.points[1].y));
+    expect(bus.size).toBe(1);
+    expect([...bus][0]).toBeLessThan(marks.groups[0].bounds.y);
+  });
 });
 
 describe('diagram step numbers', () => {

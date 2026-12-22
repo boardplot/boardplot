@@ -58,6 +58,8 @@ interface PresetContext {
   headFont?: FontSpec;
   /** The closest ring a cycle can take, or the plain columns of an issue tree with edge labels. */
   closeSpacing?: boolean;
+  /** The host gave the height, so the content cannot grow. */
+  fixedHeight?: boolean;
   /** Body sizes when `sizes` holds body-and-caption envelopes (reserved presets). */
   bodySizes?: Map<string, Size>;
 }
@@ -232,7 +234,7 @@ function graphTree(data: NormalizedDiagram): {
   return { ranks, nodes, children, treeEdges };
 }
 
-function layoutHierarchy(context: PresetContext): PresetLayout {
+function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
   const result = emptyResult(context.data);
   const { ranks, nodes, children: primaryChildren, treeEdges: placementEdges } = graphTree(context.data);
   const levels = new Map<number, DiagramNode[]>();
@@ -295,7 +297,7 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   );
   const contentHeight =
     rootSize.height +
-    (branches.length > 0 ? layerGap + branchHeight : 0) +
+    (branches.length > 0 ? layerGap + titleRoom + branchHeight : 0) +
     (descendantHeight > 0 ? layerGap + descendantHeight : 0);
   const contentTop =
     context.plot.y + Math.max(0, (context.plot.h - contentHeight) / 2);
@@ -313,7 +315,7 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   );
 
   if (branches.length > 0) {
-    const branchY = contentTop + rootSize.height + layerGap;
+    const branchY = contentTop + rootSize.height + layerGap + titleRoom;
     branches.forEach((branch, branchIndex) => {
       const size = context.sizes.get(branch.id)!;
       const width = Math.min(size.width, Math.max(48, laneWidth - 2 * context.u));
@@ -456,7 +458,8 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   // run stays inside the longest stub among the siblings, or a route would
   // double back. Where the frame rises too close to the parent for that, the
   // parent keeps its midway runs and the edge enters the frame through its
-  // side as before (known limit, a tall title row). Nodes never move here.
+  // side as before (known limit, a tall title row). Nodes never move here, but
+  // under the root the branches step down once for such a title row.
   const u = context.u;
   const stub = (arrow: boolean | undefined) => u * (arrow ? 3 : 1);
   const rectOf = (end: DiagramEdge['source']) => result.nodeRects.get(end.nodeId)!;
@@ -469,6 +472,13 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
     const bottom = rectOf(edge.source).y + rectOf(edge.source).h;
     return bottom + (rectOf(edge.target).y - bottom) / 2;
   };
+  const rootEdges = titleRoom === 0 ? treeEdges.filter((edge) => edge.source.nodeId === root.id) : [];
+  if (rootEdges.length > 0) {
+    const rootRect = result.nodeRects.get(root.id)!;
+    const missing = rootRect.y + rootRect.h + maxOf(rootEdges.map((edge) => stub(edge.arrowStart))) + u - minOf(rootEdges.map(frameTop));
+    const below = maxOf(result.groups.map((group) => group.bounds.y + group.bounds.h)) - contentTop - contentHeight;
+    if (missing > 0 && (!context.fixedHeight || context.plot.h - contentHeight - missing >= 2 * Math.max(0, below))) return layoutHierarchy(context, missing);
+  }
   const nx = (x: number) => clamp((x - context.plot.x) / context.plot.w, 0, 1);
   const byParent = new Map<string, DiagramEdge[]>();
   for (const edge of treeEdges) byParent.set(edge.source.nodeId, [...(byParent.get(edge.source.nodeId) ?? []), edge]);
