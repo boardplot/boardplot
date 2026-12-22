@@ -343,6 +343,7 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
     }));
   }
   const seat = (air: number) => {
+    const centres = new Map<Id, number>();
     const requests = tags.flatMap((column, c) => {
       const kept = shown[c]!;
       const gap = Math.min(air, LABEL_STACK_GAP + Math.max(0, height - stackOf(kept) - 1) / Math.max(1, kept.length - 1));
@@ -352,6 +353,7 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
         const stage = own.stage === undefined ? undefined : graph.columns[own.column]!.label;
         const note = `${own.label}${stage === undefined ? '' : ` (${stage})`}${printsValue ? ` ${value.text}` : ''}`;
         const at = positions[kept.indexOf(tag)];
+        if (at !== undefined) centres.set(own.key, at);
         return {
           id: `node:${own.key}`, kind: 'item', owner, ...(printsValue ? { shows: value.shows } : {}), font: nameFont, priority: PRIORITY.interior + round2(shareOf(own)), noteText: note, owed: true,
           ...(at === undefined ? { text: note, lines: [note], redundant: true, suppressedAs: 'density', candidates: [] } : {
@@ -363,12 +365,12 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
     });
     const claims = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
     commitClaims(claims, occupied);
-    return { claims, solved: solveLabels([...requests, ...others], claims, labelCtx(theme, size, options, { measure, plot, labelPad: 2 })) };
+    return { centres, claims, solved: solveLabels([...requests, ...others], claims, labelCtx(theme, size, options, { measure, plot, labelPad: 2 })) };
   };
   const drawnOf = (seated: ReturnType<typeof seat>) => seated.solved.placed.filter((label) => !label.hidden).length;
   const airy = seat(LABEL_STACK_AIR);
   const close = airy.solved.placed.some((label) => label.hidden) ? seat(LABEL_STACK_GAP) : airy;
-  const { solved, claims } = drawnOf(close) > drawnOf(airy) ? close : airy;
+  const { solved, centres, claims } = drawnOf(close) > drawnOf(airy) ? close : airy;
   occupied = claims;
   warnings.push(...solved.warnings);
   const drawn = new Map<Id, (typeof tags)[number][number] & { rect: Rect }>();
@@ -376,10 +378,10 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
     if (label.kind !== 'item' || label.hidden) continue;
     const tag = tags.flat().find(({ own }) => own.key === label.owner.categoryId)!;
     drawn.set(`label:${label.id}`, { ...tag, rect: label.rect });
-    // A label moved off its node's height gets a leader from the bar.
-    const y = label.rect.y + label.rect.h / 2;
-    if (y >= tag.y0 - 1 && y <= tag.y1 + 1) continue;
-    label.leader = { d: `M${round2(tag.edge)} ${round2(Math.min(Math.max(y, tag.y0), tag.y1))}L${round2(tag.left ? label.rect.x + label.rect.w + 2 : label.rect.x - 2)} ${round2(y)}`, curved: false };
+    // A label the column spread off its node's height gets a leader from the bar; labelOffsets brings its own.
+    const at = centres.get(tag.own.key)!;
+    if (at >= tag.y0 - 1 && at <= tag.y1 + 1) continue;
+    label.leader = { d: `M${round2(tag.edge)} ${round2(Math.min(Math.max(at, tag.y0), tag.y1))}L${round2(tag.left ? label.rect.x + label.rect.w + 2 : label.rect.x - 2)} ${round2(label.rect.y + label.rect.h / 2)}`, curved: false };
   }
   const labelNodes = labelsToNodes(theme, solved.placed, (label) => (label.kind === 'item' ? nameFont : headerFont)).flatMap((node): SceneNode[] => {
     if (node.t !== 'text') return [node];

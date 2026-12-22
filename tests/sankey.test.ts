@@ -188,6 +188,14 @@ it('draws a node with an empty label at every width', () => {
   for (const width of [360, 450, 640]) expect(draw({ links, nodes }, { size: { width } }).labels.find((label) => label.id === 'node:b')!.hidden).toBeUndefined();
 });
 
+// A label nudged off its bar by the author got the leader that marks a label the crowded column moved.
+it('draws no leader for a node label moved by about a line', () => {
+  const data: SankeyData = { links: [{ source: 'a', target: 'b', value: 60 }, { source: 'a', target: 'c', value: 3 }] };
+  const leader = (options: Record<string, unknown>) => draw(data, options).labels.find((label) => label.id === 'node:c')!.leader;
+  expect(leader({})).toBeUndefined();
+  expect(leader({ labelOffsets: { 'node:c': { y: -11 } } })).toBeUndefined();
+});
+
 // One small link left no shared step, and the nodes printed "1.5004B" beside "400.4M".
 it('keeps one magnitude for the nodes when a small link fits no shared step', () => {
   // Default number rule: before "a 1,500M", "u 400.4M".
