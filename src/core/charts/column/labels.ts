@@ -28,7 +28,7 @@ import { netTotalCandidates } from '../band/netTotals';
 import { triesSeat } from '../band/seatTrial';
 import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
-import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
+import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
 import { netLineName, onePartDrawn, printsValue } from '../band/stacks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
 import { emphasisWeight } from '../../theme';
@@ -749,6 +749,8 @@ export function planColumnTotals(
     && totals.filter((total, ci) => total && skips(ci)).length > 1
     ? planCrowdedRow(totals.map((total, ci) => total ? posTopP[ci] : null), area.plot,
       ci => !skips(ci), protectedAt, idAt, domain.options.labelDensity) : undefined;
+  const late = thinned && variant !== 'stacked100' && triesLateTotals(domain.options, domain.annList.some(annotation => annotation.kind === 'valueLine'))
+    ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null)) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
   const row = totals.some((total) => total?.net) ? seats(totalFont) : [];
   const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
@@ -794,6 +796,7 @@ export function planColumnTotals(
       ...(net ? { role: 'category' as const } : {}),
       ...(skipped ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
+      ...(!net && above && late?.(ci, totalCandidates[0]!, { center: cx, width: band.bandwidth }, 4 * lineBox(totalFont) + 2 * 4)),
       ...(!net && !words && valueAlone && linked.has(`grandTotal:${c.id}`) ? { printedIn: linked.get(`grandTotal:${c.id}`) } : {}),
       owner: { categoryId: c.id },
       text,

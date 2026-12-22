@@ -27,6 +27,7 @@ import { maxOf, minOf } from '../arrays';
 import type { Rect } from '../geometry';
 import { boxGap, inflate, rectContains, rectsOverlap, sameRect, segmentHitsRect, type Point } from '../geometry';
 import { labelTypeRole } from '../textRole';
+import { LATE_SEAT, type LateSeated } from './lateSeat';
 import { typeClassCap } from '../target';
 import { pickInk } from '../color';
 import { leaderPath } from '../svgPath';
@@ -251,6 +252,8 @@ export interface LabelRequest {
   valueRow?: true;
   /** Try the first seat before its ordinary neighbours, leaving a density drop in place if it fails. */
   rowPeak?: RowPeak;
+  /** Without a seat, the label tries again once every other label has one: its own seats, then these, each above its mark on a leader that no other mark crosses. Lower `rank` first. */
+  late?: { rank: number; seats: SlotCandidate[] };
   candidates: SlotCandidate[]; // ordered = the placement cascade for this kind
   /** Suppress instead of place (redundancy gates decided by the chart). */
   /**
@@ -668,7 +671,16 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     : labelOrder(pinOf, ctx.focus));
   const width = ctx.canvas?.w ?? Infinity;
   const rowPeaks = peaks.length ? rankRowPeaks(baseOrder, peaks, pinOf, pad, width) : undefined;
-  const order = rowPeaks?.ranked ?? baseOrder;
+  // A label with `late` seats, or a pin on a total that a thinned row leaves out, comes a second time behind every other label.
+  const order = [...(rowPeaks?.ranked ?? baseOrder)];
+  const again = new Map<Id, [NonNullable<PlacedLabel['hidden']>, string]>();
+  const lateRank = (req: LabelRequest): number => req.late?.rank ?? -1;
+  const comeAgain = (req: LabelRequest, hidden: NonNullable<PlacedLabel['hidden']>, why: string): void => {
+    again.set(req.id, [hidden, why]);
+    let at = order.length;
+    while (at > owned.length && lateRank(order[at - 1]!) > lateRank(req)) at--;
+    order.splice(at, 0, req);
+  };
   const yieldingTo = rowPeaks && new Map<Id, { rect: Rect; owner: OwnerRef; pad: number; omitYielded?: true }>();
 
   // Placed leaders of leaderAvoidsLabels requests: no later label sits on one.
@@ -687,16 +699,29 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     const last = placed.at(-1);
     if (last && !last.hidden && !drawn.has(last.id)) drawn.set(last.id, last);
     const pin = pinOf(queued);
-    const peakNeighbours = rowPeaks?.admitted.get(queued.id);
+    const missed = again.get(queued.id);
+    const seatedLate = (label: PlacedLabel): void => {
+      delete label.owed;
+      (label as LateSeated)[LATE_SEAT] = missed![0];
+    };
+    const peakNeighbours = missed ? undefined : rowPeaks?.admitted.get(queued.id);
     // A hidden label keeps its slot names and first rectangle. Adding a leader
     // changes neither, so only labels eligible to seat need the obstacle test.
-    const pinOverDensity = queued.redundant === true && queued.suppressedAs === 'density' && !queued.owed && pin !== undefined;
-    const redundant = queued.redundant && !pinOverDensity && !peakNeighbours;
-    const req = redundant || queued.candidates.length === 0 ? queued : withLiftLeaders(queued, ownedPoint(queued), (from, to) =>
+    const pinOverDensity = queued.redundant === true && queued.suppressedAs === 'density' && pin !== undefined && (!queued.owed || TOTAL_KINDS.has(queued.kind));
+    if (pinOverDensity && queued.owed && !missed) {
+      comeAgain(queued, 'density', 'density gate');
+      continue;
+    }
+    const redundant = queued.redundant && !pinOverDensity && !peakNeighbours && !missed;
+    const runClear = (from: Point, to: number): boolean =>
       !occupied.some({ x: from.x - 0.5, y: Math.min(from.y, to) + 0.5, w: 1, h: Math.max(0, Math.abs(to - from.y) - 1) }, 0,
-        o => o.kind === 'mark' && !isOwnMark(o.owner, queued.owner, queued.kind, o.part)));
+        o => o.kind === 'mark' && !isOwnMark(o.owner, queued.owner, queued.kind, o.part));
+    const late = missed && queued.late?.seats.filter(({ leaderFrom: from, rect }) => runClear(from!, rect.y + rect.h)
+      // Two pixels of air to the numbers beside the leader.
+      && !occupied.some({ x: from!.x - 2.5, y: rect.y + rect.h, w: 5, h: from!.y - rect.y - rect.h }, 0, o => o.kind === 'label'));
+    const req = redundant || queued.candidates.length === 0 ? queued : withLiftLeaders(late ? { ...queued, leaderClear: true, candidates: [...queued.candidates, ...late] } : queued, ownedPoint(queued), runClear);
     const first = req.candidates[0];
-    const slots = first && req.candidates.length === 1 ? [first.slot] : req.candidates.map(c => c.slot);
+    const slots = first && queued.candidates.length === 1 ? [first.slot] : queued.candidates.map(c => c.slot);
     const markValue = isMarkValue(req);
     const peakAhead = yieldingTo?.get(req.id);
     const valueGap = valueLabelGap(width, req.font.size);
@@ -735,6 +760,9 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     }
 
     const hide = (hidden: NonNullable<PlacedLabel['hidden']>, why: string) => {
+      // A number that another label printed in the meantime is redundant, not missing.
+      if (missed && hidden !== 'redundant' && (!pinOverDensity || queued.late)) [hidden, why] = missed;
+      else if (queued.late && !pin && hidden !== 'redundant') return comeAgain(queued, hidden, why);
       const quiet = hidden === 'collision' && req.quietWhenCrowded === true;
       const reason = quiet ? 'density' : hidden;
       const decisionReason = quiet ? 'density=smart: no free seat' : why;
@@ -1022,7 +1050,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
      * slot named here is a slot a pin can actually take.
      */
     const pinnableSlots = (): SlotId[] =>
-      req.candidates.flatMap((c, i) => (blockAt(i, 0) === 'hard' ? [] : [c.slot]));
+      req.candidates.flatMap((c, i) => (i >= slots.length || blockAt(i, 0) === 'hard' ? [] : [c.slot]));
 
     // Pinned placement: a first-class placement REQUEST, not a licence to
     // overlap. It is solved first (so it wins contested space against free
@@ -1032,7 +1060,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
       const index = req.candidates.findIndex((c) => c.slot === pin);
       // both refusals name every slot this label has and, apart,
       // the ones nothing occupies now, so one CLI line is enough to re-pin.
-      const free = req.candidates.flatMap((c, i) => (c.slot !== pin && blockAt(i, 0) === 'free' ? [c.slot] : []));
+      const free = req.candidates.flatMap((c, i) => (i < slots.length && c.slot !== pin && blockAt(i, 0) === 'free' ? [c.slot] : []));
       const choice = `valid slots: ${slots.join(', ') || 'none'}; free now: ${free.join(', ') || 'none'}`;
       if (index < 0) {
         warnings.push({
@@ -1046,6 +1074,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
         !splitLeader(leaderFor(req.candidates[index]!)!.d).some(([a, b]) => occupied.hitsWhich(pieceBox(a, b), 0).some(o => o.kind === 'label' && segmentHitsRect(a, b, o.rect))))) {
         const cand = settled(req.candidates[index]!, 0);
         const label = finalize(base, req, cand, true, darkInk, lightInk);
+        if (missed) seatedLate(label);
         placed.push(label);
         occupied.claim(cand.rect, 'label', req.owner, TOTAL_KINDS.has(req.kind) ? TOTAL_PART : undefined);
         if (req.leaderClear === 'includingPins' && label.leader && !moved.includes(req.id)) for (const [a, b] of splitLeader(label.leader.d)) occupied.claim(pieceBox(a, b), 'label', req.owner);
@@ -1081,7 +1110,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
       }
     }
     // The pin did not hold: the chart's density drop stands.
-    if (pinOverDensity) {
+    if (pinOverDensity && !(missed && req.late)) {
       hide('density', `density gate; pin '${pin}' not placed`);
       continue;
     }
@@ -1150,6 +1179,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
       if (leader) label.leader = leader;
       if (cand.overRules && occupied.some(cand.rect, req.pad ?? pad, (o) => o.part === 'referenceLine')) label.halo = true;
       if (cand.overValueLines && occupied.some(cand.rect, req.pad ?? pad, isValueLine)) label.halo = true;
+      if (missed) seatedLate(label);
       placed.push(label);
       occupied.claim(cand.rect, 'label', req.owner, TOTAL_KINDS.has(req.kind) ? TOTAL_PART : undefined);
       if (peakNeighbours?.length) {
@@ -1311,7 +1341,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     }
   }
   // `order` steers only which label claims a seat first; output keeps the id order, so paint order stays put.
-  if (authoredOrder || rowPeaks) {
+  if (authoredOrder || rowPeaks || again.size) {
     const paintOrder = authoredOrder ? [...owned].sort(labelOrder(pinOf, ctx.focus, false)) : baseOrder;
     const rank = new Map(paintOrder.map((req, i) => [req.id, i]));
     const byRank = (a: Id, b: Id): number => (rank.get(a) ?? 0) - (rank.get(b) ?? 0);

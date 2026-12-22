@@ -33,7 +33,8 @@ import { namesOnly } from '../../markVisibility';
 import { composedTextRole } from '../../textRole';
 import { REFERENCE_MARKER_R } from '../band/ticks';
 import { rankValueLabels } from '../band/valueDensity';
-import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
+import { lineBox } from '../../label/fitText';
+import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
 import { noteName } from '../../calendarData';
 import { chartString } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -267,6 +268,8 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
   const peak = thinned && canTryRowPeak(domain.options) && texts.filter((text, ci) => text && skips(ci)).length > 1
     ? planCrowdedRow(texts.map((text, ci) => text ? posTop[ci] : null), area.plot,
       ci => !skips(ci), protectedAt, idAt, domain.options.labelDensity) : undefined;
+  const late = thinned && triesLateTotals(domain.options, !!domain.options.annotations?.length)
+    ? lateTotals(texts.map((text, ci) => text && !nets.has(ci) ? posTop[ci] : null)) : undefined;
   // Under a floated line the columns keep a short band and the value row is
   // their only scale reading: where neighbour totals crowd, the tallest and the
   // lowest stack keep their value before the others.
@@ -340,13 +343,14 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     // Type steps: a line that rises from this column's top runs right of its centre;
     // the total then stands left of the line's start, level with its usual seat (pareto at 320: '120').
     // Only the first column (left of any other the total would stand over its neighbour), and only
-    // one too narrow to hold its total inside. Where a Pareto curve starts on that column's top
+    // one too narrow to hold its total inside. A total that a thinned row leaves out stays away: it would read
+    // as an axis number there. Where a Pareto curve starts on that column's top
     // (scaled to its total), the seat clears the marker and comes before the seat two rows up,
     // which would leave the total floating over the curve's first point.
     const curveStartsOnTop = ci === 0 && shares && lineYs(ci).some((ly) => Math.abs(ly - edgeY) < 0.5);
     const insideEnd = inside(8, 'insideEnd');
     const leftX = cx - LEFT_SEAT_AIR - (curveStartsOnTop ? MARKER_R : 0) - tsize.width;
-    const leftSeat = ci === 0 && tsize.width + 4 > band.bandwidth && strokes.length > 0 && above && leftX >= LEFT_SEAT_MIN_X
+    const leftSeat = ci === 0 && !skips(ci) && tsize.width + 4 > band.bandwidth && strokes.length > 0 && above && leftX >= LEFT_SEAT_MIN_X
       ? [{ slot: 'aboveStackLeft', rect: { x: leftX, y: edgeY - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 2 }] : [];
     // Over that first point, the total lifts only as far as the rising curve and its marker need,
     // short of the seat two rows up.
@@ -390,6 +394,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
       ...(rowFont ? { fontStep: rowFont } : {}),
       ...(skips(ci) ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
+      ...(above && late?.(ci, at('aboveStack', edgeY - tsize.height - 4, 0), { center: cx, width: band.bandwidth }, 4 * lineBox(outerFont) + 2 * 4)),
       priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0) + (extremeTotals.has(ci) ? EXTREME_TOTAL_BONUS : 0),
       candidates: nearestOwnMarkFirst([
         // An average marker across this seat does not move the total: it

@@ -92,6 +92,8 @@ function clearStraightLeaders(labels: PlacedLabel[], theme: Theme): void {
     if (!match) continue;
     const [x, y, x2, y2] = match.slice(1).map(Number) as [number, number, number, number];
     const dx = x2 - x, dy = y2 - y;
+    // A straight rise that stands clear of the numbers beside it by two pixels stays whole: a cut would leave a stub.
+    if (dx === 0 && !visible.some((other) => other !== label && segmentHitsRect({ x, y }, { x: x2, y: y2 }, other.rect, 2 + strokeToken(theme, 'rule') / 2))) continue;
     const cuts: [number, number][] = [];
     for (const other of visible) {
       const r = other.rect;

@@ -596,6 +596,35 @@ describe('chart layout edge cases', () => {
     expect(value?.leader).toBeDefined();
   });
 
+  // A crowded stack prints every second total by position, so the highest, first or last total went missing though the space over its column was free,
+  // and a pin on a missing total did nothing and said nothing.
+  it('prints the highest and first total of a thinned stack and answers a pin on a total it leaves out', () => {
+    const own = [20, 22, 21, 25, 24, 23, 26, 30, 28, 27, 26, 25, 30, 32, 50, 29, 31, 33, 30, 28];
+    const draw = (options: object) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: own.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values: own }, { id: 'b', label: 'b', values: own.map(() => 5) },
+    ] }, options: { variant: 'stacked', size: { width: 420, height: 260 }, ...options } } as never)) as any;
+    const printed = (layout: any) => layout.labels.filter((l: any) => l.kind === 'grandTotal' && !l.hidden).map((l: any) => l.owner.categoryId);
+    const plain = printed(draw({}));
+    expect(plain).toEqual(expect.arrayContaining(['d1', 'd15', 'd20']));
+    expect(plain).not.toContain('d3');
+    // A target line keeps its caption and the highest total.
+    const target = draw({ annotations: [{ kind: 'valueLine', value: 33, label: 'Target' }] });
+    expect(printed(target)).toContain('d15');
+    expect(target.labels.some((l: any) => /^Target/.test(l.text) && !l.hidden)).toBe(true);
+    expect(printed(draw({ labelPlacements: { 'grandTotal:d3': 'aboveStack' } }))).toEqual(expect.arrayContaining([...plain, 'd3']));
+    const wrong = draw({ labelPlacements: { 'grandTotal:d3': 'nowhere' } });
+    expect(wrong.warnings).toContainEqual(expect.objectContaining({ code: 'unknown-slot' }));
+  });
+
+  // A last week with one known part has the same number for the part and the total: the chart did not draw at all.
+  it('draws a crowded stack whose last column has one known part', () => {
+    const labels = (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [
+      { id: 'on', label: 'Online', values: [292, 358, 451, 337, 321, 286, 308, 435, 550, 462, 473, 401, 320, 323, 458, null] }, { id: 'st', label: 'Stores', values: [392, 611, 722, 590, 434, 375, 410, 579, 708, 778, 594, 652, 539, 607, 653, 930] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [686, 984, 1203, 958, 804, 642, 741, 1071, 1293, 1172, 1136, 1120, 799, 978, 1157, 872] },
+    ] }, options: { variant: 'stacked', labelDensity: 'full', size: { width: 340 } } } as never)) as any).labels;
+    expect(labels.some((label: any) => !label.hidden && label.owner.categoryId === 'W16' && label.text === '930')).toBe(true);
+  });
+
   // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
   it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
     const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];
