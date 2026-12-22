@@ -1,6 +1,6 @@
 import { contrastRatio, tint } from '../color';
 import type { PaintRecipes } from '../paintRecipes';
-import { markRolePaint, mixedPaint, paintColor } from '../theme';
+import { colorblindPaint, markRolePaint, mixedPaint, paintColor } from '../theme';
 import type { LintWarning, Paint } from '../types/scene';
 import type { Theme } from '../types/theme';
 import { MARK_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR } from '../colorDistance';
@@ -22,22 +22,22 @@ import { MARK_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR } from '../co
  * every band's name; with the theme's `marks.bulletBandFill: 'full'` only
  * those rows keep the light ladder and the rest step 0.12 apart.
  * `tones`: a band with a tone takes its tone's fill washed toward the page
- * (bulletToneTint) in place of its ladder step.
+ * (bulletToneTint) in place of its ladder step, good and bad from the colorblind pair under `colorblind`.
  */
 export function bulletBandPaints(theme: Theme, count: number, poor: Paint, good: Paint, warnings: LintWarning[] = [], light = false,
-  tones?: readonly (BulletBandTone | null | undefined)[]): Paint[] {
+  tones?: readonly (BulletBandTone | null | undefined)[], colorblind = false): Paint[] {
   // Every band node and key swatch resolves the ladder again at paint time; the searches run once per
   // ladder. The key holds the colours the ladder reads, so a theme edited in place misses it.
   const full = theme.marks?.bulletBandFill === 'full';
   const toned = tones?.some((tone) => tone) ? tones : undefined;
   const key = JSON.stringify([count, light, full, poor, good, paintColor(theme, poor), paintColor(theme, good),
     paintColor(theme, { token: 'background' }), paintColor(theme, { token: 'markInk' }),
-    toned ? [toned, ...toned.map((tone) => tone && paintColor(theme, markRolePaint(tone, true)))] : null]);
+    toned ? [toned, ...toned.map((tone) => tone && paintColor(theme, bulletToneFill(tone, colorblind)))] : null]);
   let ladder = bulletLadders.get(key);
   if (!ladder) {
     const own: LintWarning[] = [];
     const steps = bulletLadder(theme, count, poor, good, own, light || !full);
-    ladder = { paints: toned ? steps.map((step, index) => toned[index] ? bulletToneTint(theme, toned[index]!, full) : step) : steps, warnings: own };
+    ladder = { paints: toned ? steps.map((step, index) => toned[index] ? bulletToneTint(theme, bulletToneFill(toned[index]!, colorblind), BULLET_TONE_STEP[toned[index]!], full) : step) : steps, warnings: own };
     if (bulletLadders.size >= 256) bulletLadders.clear();
     bulletLadders.set(key, ladder);
   }
@@ -57,20 +57,21 @@ export type BulletBandTone = 'good' | 'warn' | 'bad' | 'neutral';
  */
 const BULLET_TONE_STEP: Record<BulletBandTone, number> = { good: 0.13, warn: 0.11, bad: 0.09, neutral: 0.15 };
 
+const bulletToneFill = (tone: BulletBandTone, colorblind: boolean): Paint =>
+  colorblind && (tone === 'good' || tone === 'bad') ? colorblindPaint(tone, true) : markRolePaint(tone, true);
+
 /**
  * A toned bullet band (or an attainment wash): the tone's fill washed toward
  * the page until it sits its step (BULLET_TONE_STEP) from the page, decided in
  * the theme the scene is painted in. A fill already within its step keeps its
  * colour. `full` (the theme's `marks.bulletBandFill: 'full'`) keeps the fill.
  */
-function bulletToneTint(theme: Theme, tone: BulletBandTone, full: boolean): Paint {
-  const base = markRolePaint(tone, true);
+function bulletToneTint(theme: Theme, base: Paint, step: number, full: boolean): Paint {
   if (full) return base;
   const page = theme.color.background;
   const baseCss = paintColor(theme, base);
   const pageL = oklabLightness(page) ?? 1;
   const distance = (amount: number) => Math.abs((oklabLightness(tint(baseCss, amount, page)) ?? pageL) - pageL);
-  const step = BULLET_TONE_STEP[tone];
   if (distance(0) <= step) return base;
   let low = 0;
   let high = 1;
@@ -186,7 +187,7 @@ function bulletLadder(theme: Theme, count: number, poor: Paint, good: Paint, war
 }
 
 export const bulletRecipes: PaintRecipes = {
-  colors: { 'bullet-band': (theme, source) => paintColor(theme, bulletBandPaints(theme, source.count, source.poor, source.good, [], source.light === true, source.tones)[source.index]!) },
+  colors: { 'bullet-band': (theme, source) => paintColor(theme, bulletBandPaints(theme, source.count, source.poor, source.good, [], source.light === true, source.tones, source.colorblind)[source.index]!) },
   warnings: {
     'bullet-band-lightness': (theme, rule) => {
       const warnings: LintWarning[] = [];

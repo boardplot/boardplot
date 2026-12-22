@@ -114,7 +114,7 @@ export type ThemePaintSource =
   | { kind: 'line-apart'; share: number; top: number; apartFrom: Paint[]; darker?: { share: number; pairs: Array<[number, number]> } }
   | { kind: 'fan-step'; base: Paint; bandCount: number; showBounds: boolean; index: number; seriesId: string; deEmphasized: boolean }
   /** `light`: the ramp of rows that print every band's name (bulletBandPaints). */
-  | { kind: 'bullet-band'; poor: Paint; good: Paint; count: number; index: number; light?: true; /** The band tones by index: a toned band takes its tone's wash (bulletBandPaints). */ tones?: ('good' | 'warn' | 'bad' | 'neutral' | null)[] }
+  | { kind: 'bullet-band'; poor: Paint; good: Paint; count: number; index: number; light?: true; /** The band tones by index: a toned band takes its tone's wash (bulletBandPaints). */ tones?: ('good' | 'warn' | 'bad' | 'neutral' | null)[]; /** colorblindSafe: the good and bad washes come from theme.color.colorblind. */ colorblind?: true }
   /**
    * The land of a map region or tile the data does not name: the theme's light
    * neutral washed toward the page until it sits a small step from the page

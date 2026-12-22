@@ -675,6 +675,13 @@ it('swaps the good/bad paints of a bullet delta and of the panels of a grid unde
     { id: 'cost', label: 'Cost', value: { number: 120 }, target: { number: 100 }, direction: 'lowerIsBetter' },
   ] } });
   expect(unswapped(bullet)).toBe(0);
+  // Its toned bands and their key stayed red and green beside gap figures in the safe pair.
+  const zones = drawn({ type: 'bullet', data: { rows: [{ id: 'spend', label: 'Spend', value: 98, target: 100,
+    bands: [{ to: 90, label: 'Below', tone: 'bad' }, { to: 110, label: 'On plan', tone: 'good' }] }] } });
+  const plainTheme = resolveTheme(undefined);
+  const otherPair = { ...plainTheme, color: { ...plainTheme.color, good: '#ff00ff', goodFill: '#ff00ff', bad: '#00ff00', badFill: '#00ff00' } };
+  const fills = (theme: typeof plainTheme) => zones.scene.flatMap(node => node.t === 'rect' && node.fill ? [resolvePaint(node.fill, theme)] : []);
+  expect(fills(otherPair)).toEqual(fills(plainTheme));
   // Bar and variance swapped only their sign colours, so a series coloured good or bad stayed green or red.
   const roles = { categories: ['A', 'B'], series: [{ id: 'on', label: 'On time', colorRole: 'good', values: [62, 48] }, { id: 'late', label: 'Late', colorRole: 'bad', values: [18, 30] }] };
   expect(unswapped(drawn({ type: 'bar', data: roles }))).toBe(0);
