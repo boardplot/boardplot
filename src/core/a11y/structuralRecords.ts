@@ -19,7 +19,7 @@ import type { GanttData, GanttItem } from '../types/data';
 import type { DiagramData, DiagramMarks } from '../types/diagram';
 import type { ResolvedCell, ResolvedColumn, TableData, TableDerived, TableRow, TableOptions } from '../types/table';
 import { resolveChartRequest, type RequestOptions } from '../request';
-import { derivedValue, makeRecord, numericValue, targetId, textValue, type RecordContext } from './recordsShared';
+import { derivedValue, makeRecord, numericValue, statedValue, targetId, textValue, type RecordContext } from './recordsShared';
 import { DERIVED_PERCENT_FORMAT, displayedValueText } from './valueText';
 import { parseFormatExample, specUnitKind } from '../formatSpec';
 import { unscaledUnit } from './valueText';
@@ -49,7 +49,7 @@ function tableValue(options: RecordContext['request']['options'], cell: Resolved
   // the accessible table reads it as the hover card reads a share ("6.12%").
   const derivedPct = computed &&
     (unit === '%' || (format !== undefined && unit === undefined && specUnitKind(parseFormatExample(format)) === 'percent'));
-  return {
+  const value: InteractionValue = {
     // An open period has no value yet: unavailable, and it says why.
     kind, raw: cell.state === 'value' ? cell.raw : null, state: cell.state === 'open' ? 'unavailable' : cell.state,
     displayed: cell.displayed,
@@ -63,8 +63,9 @@ function tableValue(options: RecordContext['request']['options'], cell: Resolved
       ...(unit && column.unitScaled && unscaledUnit(unit) !== unit ? { scaledUnit: true as const } : {}),
       ...(computed ? { derived: 'number' as const } : {}),
     }),
-    ...(cell.state !== 'value' ? { reason: cell.state === 'suppressed' ? chartString(options, 'valueWithheld') : cell.state === 'open' ? chartString(options, 'openPeriod') : cell.state } : {}),
+    ...(cell.state === 'open' ? { reason: chartString(options, 'openPeriod') } : cell.state === 'missing' ? { reason: 'No observation' } : {}),
   };
+  return cell.state === 'nm' || cell.state === 'na' || cell.state === 'suppressed' ? statedValue(value, cell.state, options) : value;
 }
 
 interface TableRecordCell {

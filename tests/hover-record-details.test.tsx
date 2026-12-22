@@ -783,6 +783,14 @@ describe('default card rows', () => {
       options: { annotations: [{ kind: 'cagr', from: 'A', to: 'C' }], size: { width: 640, height: 360 } } }, 'A')).toEqual([['A'], ['X:', '100', true]]);
   });
 
+  // The card of a cell that prints "n.m." or "n/a" named the engine's state key, "nm" or "na".
+  it('reads an n.m. and an n/a table cell in words', () => {
+    const { request, geometry } = build({ type: 'table', data: { columns: [{ id: 'r', kind: 'rowLabel', label: 'Region' }, { id: 'v', kind: 'value', label: 'Growth' }],
+      rows: [{ id: 'a', label: 'North', cells: { v: { v: null, state: 'nm' } } }, { id: 'b', label: 'South', cells: { v: { v: null, state: 'na' } } }] } });
+    const records = hoverModel(request, geometry).records;
+    expect(records.map(record => labelCardContent(record).accessibleText)).toEqual(['North / Growth. Not meaningful', 'South / Growth. Not applicable']);
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
