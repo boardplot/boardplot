@@ -8,6 +8,7 @@ export const EN = {
   "low": "Low",
   "high": "High",
   "midName": "Midpoint",
+  "negativeName": "Negative",
 } as const;
 const DE: { [K in keyof typeof EN]: string } = {
   // reader-facing wording linked only by its consumers.
@@ -17,6 +18,7 @@ const DE: { [K in keyof typeof EN]: string } = {
   "low": "Niedrig",
   "high": "Hoch",
   "midName": "Mittelwert",
+  "negativeName": "Negativ",
 };
 
 export const { chartString } = chartStrings(EN, DE);

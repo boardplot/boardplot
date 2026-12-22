@@ -809,6 +809,13 @@ describe('default card rows', () => {
     expect(labelCardContent(point).rows[1]!.text).toBe('Cumulative share: 60%');
   });
 
+  // On a German chart the key said "Negativ" and the card "Negative".
+  it('names the negative side of a diverging slope in the chart language', () => {
+    const { request, geometry } = build({ type: 'slope', data: { categories: ['Mar', 'Jun'], series: [{ id: 'n', label: 'Nord', values: [44, 51], negative: [21, 17] },
+      { id: 's', label: 'Süd', values: [52, 63], negative: [14, 8] }] }, options: { variant: 'diverging', unit: '%', locale: { language: 'de' }, size: { width: 960 } } });
+    expect(new Set(hoverModel(request, geometry).records.map(record => record.seriesLabel))).toEqual(new Set(['Nord', 'Nord (Negativ)', 'Süd', 'Süd (Negativ)']));
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
