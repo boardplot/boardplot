@@ -1537,10 +1537,11 @@ const leaderRunClear = (occupied: OccupiedIndex, req: LabelRequest, from: Point,
   !occupied.some({ x: from.x - 0.5, y: Math.min(from.y, to) + 0.5, w: 1, h: Math.max(0, Math.abs(to - from.y) - 1) }, 0,
     o => o.kind === 'mark' && !isOwnMark(o.owner, req.owner, req.kind, o.part));
 
-/** Whether the leader of a seat over its mark crosses no other mark and keeps two pixels of air to the numbers beside it. */
-export const lateSeatClear = (occupied: OccupiedIndex, req: LabelRequest, { leaderFrom: from, rect }: SlotCandidate): boolean =>
+/** Whether the leader of a seat over its mark crosses no other mark and keeps two pixels of air to the numbers beside it, and on request to the arrows and brackets of annotations. */
+export const lateSeatClear = (occupied: OccupiedIndex, req: LabelRequest, { leaderFrom: from, rect }: SlotCandidate, offAnnotations = false): boolean =>
   leaderRunClear(occupied, req, from!, rect.y + rect.h)
-  && !occupied.some({ x: from!.x - 2.5, y: rect.y + rect.h, w: 5, h: from!.y - rect.y - rect.h }, 0, o => o.kind === 'label');
+  && !occupied.some({ x: from!.x - 2.5, y: rect.y + rect.h, w: 5, h: from!.y - rect.y - rect.h }, 0,
+    o => o.kind === 'label' || (offAnnotations && o.kind === 'annotation' && !isValueLine(o)));
 
 const isConnector = (claim: OccupiedClaim): boolean => claim.kind === 'mark' && claim.part === 'connector';
 /** A claim of a value line: the annotation rule of an average, a target or a benchmark. */

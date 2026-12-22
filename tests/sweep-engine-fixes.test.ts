@@ -652,6 +652,19 @@ describe('chart layout edge cases', () => {
     }
   });
 
+  // The line to the last column ran up through the arrow of a difference that ends on that column, and the total stood above the arrow.
+  it.each(['column', 'combo'])('keeps a shifted total under the arrow that ends on its column (%s)', (type) => {
+    const own = [9120, 4380, 8720, 3910, 6650, 9840, 3630, 6990, 3570, 6210, 3880, 4020, 6340, 8960, 4210, 6950];
+    const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: own.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values: own }, { id: 'b', label: 'b', values: own.map(() => 4020) },
+    ] }, annotations: [{ kind: 'diff', from: 'd1', to: 'd16' }], options: { size: { width: 390, height: 300 }, ...(type === 'column' ? { variant: 'stacked' } : {}) } } as never)) as any;
+    const total = layout.labels.find((l: any) => l.id === 'grandTotal:d16');
+    const head = layout.debug.occupied.find((o: any) => o.part === 'arrowHead').rect;
+    expect(total.hidden).toBeUndefined();
+    expect(total.leader).toBeUndefined();
+    expect(total.rect.y).toBeGreaterThanOrEqual(head.y + head.h);
+  });
+
   // A last week with one known part has the same number for the part and the total: the chart did not draw at all.
   it('draws a crowded stack whose last column has one known part', () => {
     const labels = (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [

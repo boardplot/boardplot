@@ -88,7 +88,7 @@ export function leadShiftedTotals(solved: SolveResult, requests: readonly LabelR
     const label = solved.placed.find(({ id }) => id === request.id);
     if (!label || label.hidden !== undefined || label.pinned || label.rect.x !== natural.rect.x) continue;
     const putBack = occupied.hitsWhich({ ...label.rect, h: natural.rect.y + natural.rect.h - label.rect.y }, 0).flatMap((claim) => claim.kind === 'label' && sameOwner(claim.owner, label.owner) ? [occupied.release!(claim)] : []);
-    const seats = liftedSeats({ ...natural, overRules: false }, center, 4 * lineBox(request.font) + 2 * 4).filter((seat) => leaderFor(seat) && lateSeatClear(occupied, request, seat));
+    const seats = liftedSeats({ ...natural, overRules: false }, center, 4 * lineBox(request.font) + 2 * 4).filter((seat) => leaderFor(seat) && lateSeatClear(occupied, request, seat, true));
     const again = solveLabels([{ ...request, redundant: false, rowPeak: undefined, late: undefined, leaderClear: true, candidates: seats }], occupied, ctx);
     const { hidden, rect, slot, leader } = again.placed[0]!;
     if (hidden !== undefined) {
