@@ -357,7 +357,7 @@ function annotateLine(
   if (!annotations.length && !labelRequests?.length && isCachedTextMeasurer(env.measure)) return emptyAnnotatePass();
   const { options, cats, dataSeries, drawnSeries, refSeries, pv, rowOf, isStacked, cumTop, rebased, absOf, compositionInvalidAt } = domain;
   const { plot, y, xOf, categoryOrder: catIndex } = area;
-  const unitFirst = (options as { [UNIT_FIRST]?: ReadonlySet<Id> })[UNIT_FIRST];
+  const unitFirst = (options as { [UNIT_FIRST]?: ReadonlyMap<Id, boolean> })[UNIT_FIRST];
   const anchorSeries = [...drawnSeries, ...refSeries.filter((s) => scene.nodes.some((node) => node.part === 'referenceLine' && node.owner.seriesId === s.id))];
   const anchorError = (ref: AnchorRef): string => {
     const norm = typeof ref === 'string' ? { categoryId: ref } : ref;
@@ -910,8 +910,8 @@ function drawTexts(data: LineChartData, options: import('../../types/options').L
 const FIRST_VALUES = Symbol('firstValues');
 const firstValuesOf = (geometry: LineGeometry) => (geometry as { [FIRST_VALUES]?: ReadonlyMap<Id, boolean> })[FIRST_VALUES] ?? new Map<Id, boolean>();
 
-/** An area's first values. A value the author asks for (valueLabels, labels.point, its own label, a pin or a move) is never the axis's. */
-function firstValues({ options, drawnSeries, cats, pv, rowOf, lastIdxOf }: LineDomain, axes: LineGeometry['axes']): Map<Id, boolean> {
+/** An area's first values. A value the author asks for (valueLabels, labels.point, its own label, a pin, a move or an annotation that prints in it) is never the axis's. */
+function firstValues({ options, drawnSeries, cats, pv, rowOf, lastIdxOf }: LineDomain, { axes, labels }: LineGeometry): Map<Id, boolean> {
   const ticks = axes.flatMap((axis) => axis.axis === 'y' ? axis.ticks.filter((tick) => tick.labelId).map((tick) => Number(tick.at)) : []);
   const asked = options.valueLabels !== undefined || Boolean(options.labels && options.labels.point);
   return new Map(drawnSeries.flatMap((s) => {
@@ -920,24 +920,36 @@ function firstValues({ options, drawnSeries, cats, pv, rowOf, lastIdxOf }: LineD
     if (ci < 0 || ci === lastIdxOf.get(s.id)) return [];
     const [id, value] = [`point:${s.id}:${cats[ci]!.id}`, row[ci]!];
     return [[id, !asked && s.vals[ci]!.labelOverride === undefined && !options.labelPlacements?.[id] && !options.labelOffsets?.[id]
-      && ticks.some((tick) => Math.abs(tick - value) <= 1e-12 * Math.abs(value))] as const];
+      && !labels.some((label) => label.printedIn === id) && ticks.some((tick) => Math.abs(tick - value) <= 1e-12 * Math.abs(value))] as const];
   }));
 }
 
-/** An area's first value prints the unit as its last value does, where that costs no other label its seat or its words and the chart no unit line. */
+/** Each first value of an area prints the unit as its last value does, where that costs no other label its seat or its words and the chart no unit line. */
 function withFirstUnits(data: LineChartData, options: import('../../types/options').LineOptions, now: LineGeometry): LineGeometry {
   const firsts = firstValuesOf(now);
-  const bare = new Set(now.labels.flatMap((label) => !label.hidden && firsts.get(label.id) === false ? [label.id] : []));
-  if (bare.size === 0 || !endUnitSuffix(options as LineOptions, false) || panelTypeClass(options) === undefined && unitMissing(options as Record<string, unknown>, now)) return now;
-  const next = drawNamed(data, { ...options, [UNIT_FIRST]: bare } as typeof options);
-  const [prints, texts] = [wholeLabels(next, true), new Map(next.labels.map((label) => [label.id, label.text]))];
-  return [...wholeLabels(now, true)].every((id) => prints.has(id)) && now.labels.every((label) => label.hidden || bare.has(label.id) || texts.get(label.id) === label.text) ? next : now;
+  const bare = now.labels.flatMap((label) => !label.hidden && firsts.get(label.id) === false ? [label.id] : []);
+  if (bare.length === 0 || !endUnitSuffix(options as LineOptions, false) || panelTypeClass(options) === undefined && unitMissing(options as Record<string, unknown>, now)) return now;
+  const withUnit = (units: ReadonlyMap<Id, boolean>): LineGeometry | undefined => {
+    const next = drawNamed(data, { ...options, [UNIT_FIRST]: units } as typeof options);
+    const [prints, texts] = [wholeLabels(next, true), new Map(next.labels.map((label) => [label.id, label.text]))];
+    return [...wholeLabels(now, true)].every((id) => prints.has(id)) && now.labels.every((label) => label.hidden || units.has(label.id) || texts.get(label.id) === label.text) ? next : undefined;
+  };
+  const all = withUnit(new Map(bare.map((id) => [id, false])));
+  if (all) return all;
+  // One value without room for its unit takes it from no other: each tries its seats at the point, then those a step off it.
+  let [drawn, units] = [now, new Map<Id, boolean>()];
+  for (const id of bare) for (const steps of bare.length > 1 ? [false, true] : [true]) {
+    const tried = new Map(units).set(id, steps);
+    const next = units.has(id) ? undefined : withUnit(tried);
+    if (next) [drawn, units] = [next, tried];
+  }
+  return drawn;
 }
 
 /** Takes an area's first value off the chart where the value axis prints the same number at the same height; every other text keeps its seat. */
 function withoutAxisValues(geometry: LineGeometry): LineGeometry {
   const firsts = firstValuesOf(geometry);
-  const taken = geometry.labels.filter((label) => label.hidden !== 'redundant' && firsts.get(label.id) && !geometry.labels.some((other) => other.printedIn === label.id));
+  const taken = geometry.labels.filter((label) => label.hidden !== 'redundant' && firsts.get(label.id));
   if (taken.length === 0) return geometry;
   for (const label of taken) {
     label.hidden = 'redundant';
@@ -1508,7 +1520,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     env, domain, area, text, reserves, scene, plan, solved, annResult, ratioTierResult, occupied, warnings, lane, paints,
   });
   // Read by layoutLine only; a symbol key stays out of the published geometry.
-  if (domain.variant === 'area') Object.assign(geometry, { [FIRST_VALUES]: firstValues(domain, geometry.axes) });
+  if (domain.variant === 'area') Object.assign(geometry, { [FIRST_VALUES]: firstValues(domain, geometry) });
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });

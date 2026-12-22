@@ -61,7 +61,7 @@ export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
 export const KEY_FIRST = Symbol('lineKeyFirst');
 /** Internal retry: centred endpoint room gives a hidden point value the plot width it needs. */
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
-/** Internal: the ids of the first values of an area that print the unit as the last value does (layout.ts). */
+/** Internal: the first values of an area that print the unit as the last value does, and whether each may stand up to a line off its point for it (layout.ts). */
 export const UNIT_FIRST = Symbol('lineUnitFirst');
 /** The inline names stand in for end names that did not fit (layout.ts). */
 export const INLINE_FALLBACK = Symbol('lineInlineFallback');
@@ -186,9 +186,9 @@ export function endUnitSuffix(options: LineOptions, unitless: boolean): string {
  * says; elsewhere the last value carries it when nothing else prints it, and
  * so does an area's first value where it has room (UNIT_FIRST).
  */
-export function valueUnit(options: LineOptions, isBump: boolean, rebased: boolean): { endUnitSuffix: string; unitOnEvery: boolean; unitFirst?: ReadonlySet<Id> } {
+export function valueUnit(options: LineOptions, isBump: boolean, rebased: boolean): { endUnitSuffix: string; unitOnEvery: boolean; unitFirst?: ReadonlyMap<Id, boolean> } {
   return isBump ? { endUnitSuffix: options.unit ?? '', unitOnEvery: true }
-    : { endUnitSuffix: endUnitSuffix(options, rebased), unitOnEvery: false, unitFirst: (options as { [UNIT_FIRST]?: ReadonlySet<Id> })[UNIT_FIRST] };
+    : { endUnitSuffix: endUnitSuffix(options, rebased), unitOnEvery: false, unitFirst: (options as { [UNIT_FIRST]?: ReadonlyMap<Id, boolean> })[UNIT_FIRST] };
 }
 
 /**
@@ -1225,6 +1225,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
     // A seat beside the point centres 4px + half the value off it: nearer the
     // neighbour's point where the step is narrower than the value plus 8px.
     const beside = computed && input.step > w + 8;
+    const unitSteps = input.unitFirst?.get(`point:${input.series.id}:${category.id}`);
     // A value thinned out or too big for its band is lost, not printed
     // elsewhere: the note line names it. An authored `label: false` is no loss.
     const lost = candidate.suppressed ? {} : { suppressedAs: 'density' as const };
@@ -1318,6 +1319,8 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       // point, level with it, where no end name stands there, then over it
       // past the plot top. The canvas and the frame bound them, not the plot.
       const last = candidate.ci === lastDrawn;
+      // Off the fill of the lead area (fillTo).
+      const offFill = (y: number) => input.fillTo === undefined || (y + labelH / 2 - candidate.py) * (input.fillTo - candidate.py) <= 0;
       const lateFirst = candidate.ci === firstDrawn && firstDrawn > 0 && !input.bump;
       const rescue = [
         // The first focus value has the same level seat as the last value,
@@ -1354,11 +1357,12 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
           penalty: 4.5 + Math.abs(step) / 10, leaderFrom: { x: px, y: candidate.py },
         })) : []),
         // The line's own slope can cross the near seats: the value rises or sinks in small steps, up to one line.
-        // The last seats end at the plot edge, clear of the point before.
-        ...(last && input.loneInPanel ? [candidate.x, input.plot.x + input.plot.w - w / 2].flatMap((x, edge) => [0.5, 0.7, 0.85, 1.05].map((share) => Math.round(share * labelH)).flatMap((gap) => [
+        // The last seats end at the plot edge, clear of the point before. An area's first value may take the
+        // steps for its unit: off the lead fill, then on it.
+        ...(last && input.loneInPanel ? [candidate.x, input.plot.x + input.plot.w - w / 2] : unitSteps ? [px + w / 2] : []).flatMap((x, edge) => [0.5, 0.7, 0.85, 1.05].map((share) => Math.round(share * labelH)).flatMap((gap) => [
           { slot: 'aboveRaised', rect: containedRect(input.plot, x, candidate.py - labelH - gap, w, labelH), penalty: 4.1 + edge * 0.2 + gap / 100 },
           { slot: 'belowRaised', rect: containedRect(input.plot, x, candidate.py + gap, w, labelH), penalty: 4.11 + edge * 0.2 + gap / 100 },
-        ])).filter((seat): seat is typeof seat & { rect: Rect } => seat.rect !== null) : []),
+        ])).filter((seat): seat is typeof seat & { rect: Rect } => seat.rect !== null).map((seat) => offFill(seat.rect.y) ? seat : { ...seat, penalty: seat.penalty + 1 }),
         ...(last && candidate.py - labelH - 5 < input.plot.y ? [{ slot: 'aboveOut', rect: { x: candidate.x - w / 2, y: candidate.py - labelH - 5, w: w, h: labelH }, penalty: order.indexOf('above') }] : []),
       ];
       // A last value before the last category may also start at its point,
@@ -1411,7 +1415,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
         // On a rank ladder a value never sits under its point; with
         // the series gap kept, a value with no seat over its point goes to the note.
         .filter((seat) => !((named || input.bump) && seat.slot.startsWith('below')))
-        .filter((seat) => input.fillTo === undefined || (seat.y + labelH / 2 - candidate.py) * (input.fillTo - candidate.py) <= 0)
+        .filter((seat) => offFill(seat.y))
         .map((seat) => {
           const moved = clearMarker(seat.slot, { x: seat.x, y: seat.y, w, h: labelH });
           return { slot: seat.slot, rect: containedRect(bounds, moved.x, moved.y, w, labelH), penalty: seat.penalty ?? (seat.slot.endsWith('Right') ? 1.5 : order.indexOf(seat.slot)) };
@@ -1442,7 +1446,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
     }
     // A clamped or continued edge can occupy the near seats. Keep the farther seats and leaders.
     const farSeats = continuedEnd || clipped || (input.loneInPanel && candidate.ci === lastDrawn);
-    if (computed && !farSeats) slots = slots.filter(slot => !slot.leaderFrom && !/Shifted|Raised|Step/.test(slot.slot));
+    if (computed && !farSeats) slots = slots.filter(slot => !slot.leaderFrom && (unitSteps && slot.penalty > 4 || !/Shifted|Raised|Step/.test(slot.slot)));
     const preferred = continuedEnd ? undefined : input.shapeSide?.get(candidate.ci);
     if (preferred) {
       const held = slots.filter(slot => slot.slot === preferred);
