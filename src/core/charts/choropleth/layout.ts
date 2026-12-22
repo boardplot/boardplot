@@ -572,12 +572,11 @@ function layoutMapPass(
   // At a width-only probe, a horizontal key never takes a side column. Its listed
   // regions wrap in the width left by the frame, for every later subset and height.
   // A heading or single member wider than that room still needs a regular layout.
-  if (widthBound?.width === size.width && !pinnedHeight && !data.overlays?.length && plot0.w >= 200
+  const widthKnown = widthBound?.width === size.width && !data.overlays?.length && plot0.w >= 200
     && (measure === defaultMeasurer || hasCompleteTableWidths(measure))
     && (!named || (legendOptions.position !== 'left' && legendOptions.position !== 'right'))
-    && mapMemberColumnWidth({ ...keyBase, smallIds: new Set(valuesById.keys()), plot: plot0, position: 'top' }) <= plot0.w) {
-    throw widthBound;
-  }
+    && mapMemberColumnWidth({ ...keyBase, smallIds: new Set(valuesById.keys()), plot: plot0, position: 'top' }) <= plot0.w;
+  if (widthKnown && !pinnedHeight) throw widthBound;
   // An unnamed key stands in a column beside the map, instead of a row above it, when the map
   // comes out clearly larger that way: a wide slot of a set height, which the key row would eat. The
   // choice counts the small regions only, so a later pass that lists more labels keeps it; in a roomy
@@ -766,6 +765,8 @@ function layoutMapPass(
         : minMapHeight + tableGap + table.size(table.rowsAcross(area.w), area.w).h : minMapHeight)),
     naturalHeight,
   });
+  // On a set height the key first takes its place. In a row it holds the width bound here too.
+  if (widthKnown && small.position !== 'right' && small.position !== 'left' && sizing.minHeight <= size.height && !forTable) throw widthBound;
   // The short first drawing returns its own floor before it can try
   // listed regions. The registry checks that same floor and frame.
   if (rootFrameProbe && data.pack === 'world' && options.labels === 'all' && !table && !data.overlays?.length
