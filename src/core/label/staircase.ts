@@ -41,7 +41,7 @@ const TEXT_X = MARK + 5;
 const STEP_GAP = 4;
 const LEADER_GAP = 3;
 const MAX_LINES = 2;
-/** The names may take at most this share of the frame's plot height over the plot. */
+/** The names, or a target's tolerance band, may take at most this share of the plot height over the plot. */
 export const STAIRCASE_MAX_PAD = 0.4;
 const HEIGHT_FAILED = 'the names need more height over the columns than the chart can give';
 

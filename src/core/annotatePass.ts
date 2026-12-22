@@ -58,7 +58,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
 
 /** An annotation-free chart owns fresh arrays for its public result. */
 export function emptyAnnotatePass(): AnnotatePassResult {
-  return { nodes: [], placed: [], labels: [], decisions: [], warnings: [], legDeficit: 0, gapBracketNeed: 0, gapBracketHidden: [], bandNeed: 0 };
+  return { nodes: [], placed: [], labels: [], decisions: [], warnings: [], legDeficit: 0, gapBracketNeed: 0, gapBracketHidden: [], bandNeed: 0, toleranceNeed: 0 };
 }
 
 /** Percent cells, units or examples identify percent levels; an explicit non-percent unit keeps its meaning. */

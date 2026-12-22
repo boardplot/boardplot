@@ -47,6 +47,11 @@ export interface TargetScaleInput {
   xScale?: (v: number) => number;
   bandPlot?: Rect;
   plot: Rect;
+  /**
+   * The share of `plot` a tolerance band may take as headroom over `bandPlot`. A band that fits the headroom there rises into it.
+   * Another ends at `bandPlot`, and asks for the headroom it lacks (addToleranceNeed) when that stays within this share.
+   */
+  toleranceHeadroom?: number;
   /** Fixed header/ceiling rects that do not shift down when BAND_PAD increases. */
   ceilingRects?: readonly Rect[];
   resolveCategoryBand?: (categoryId: Id) => CategoryBand | null;
@@ -200,6 +205,7 @@ interface TargetPassCtx {
   warnings: LintWarning[];
   bandSpans: { id: Id; rect: Rect }[];
   eraBands?: EraBandPlan[];
+  addToleranceNeed?: (pixels: number) => void;
 }
 
 function overlapBand(ctx: TargetPassCtx, rect: Rect): void {
@@ -710,10 +716,18 @@ export function placeValueLineTargets(
     if (typeof bounds === 'string') {
       pushWarn(ctx.warnings, ctx.id, 'valueline-tolerance-invalid', `valueLine '${ctx.id}': ${bounds}`);
     } else {
-      const plot = ctx.input.bandPlot ?? ctx.input.plot;
+      const { bandPlot = ctx.input.plot, toleranceHeadroom = 0 } = ctx.input;
+      const over = toleranceHeadroom && bandPlot.y - Math.min(mapper.scale(bounds.low), mapper.scale(bounds.high));
+      const room = bandPlot.y - ctx.input.plot.y;
+      const plot = over > 0 && over <= room ? ctx.input.plot : bandPlot;
       const span = resolveSpan(ctx, ann.from, ann.to);
       const rect = span ? valueBandRect(span, bounds.low, bounds.high, mapper, plot) : null;
       if (rect) {
+        if (over > room) {
+          // Room taken from the plot also lowers the scale, so the band needs less than it misses now.
+          const share = over / (bandPlot.h + over);
+          if (share <= toleranceHeadroom) ctx.addToleranceNeed?.(share * (bandPlot.h + room) - room);
+        }
         const bandId = ctx.nid('tolerance');
         ctx.nodes.push({
           t: 'rect',

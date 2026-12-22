@@ -195,15 +195,43 @@ it('draws an authored 100% mark at its default side', () => {
 });
 
 // The plot cut a tolerance band that ends above the data, while the key and the hover card stated its full range.
-it('grows the value axis of column and combo to hold a tolerance band whole', () => {
+it('gives a tolerance band that ends above the axis of a column or combo chart the room it needs', () => {
   const data = { categories: ['North', 'South'], series: [{ id: 's', label: 'Sales', values: [45, 55] }] };
-  for (const type of ['column', 'combo']) for (const value of [50, 'mean']) {
-    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [{ id: 'goal', kind: 'valueLine', value, tolerance: 25 }] } as never));
+  const heights = new Set<number>();
+  const share = (type: string, value: unknown, tolerance: number, max?: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, ...(max ? { options: { valueAxis: { max } } } : {}), annotations: [{ id: 'goal', kind: 'valueLine', value, tolerance }] } as never));
     if (geometry.refused) throw new Error('refused');
-    const band = geometry.scene.find((node) => node.part === 'band' && node.t === 'rect') as { rect: { y: number; h: number } };
+    heights.add(geometry.size.height);
+    const band = geometry.scene.find((node) => node.part === 'band' && node.t === 'rect') as { rect: { h: number } };
     const column = geometry.scene.find((node) => node.owner.categoryId === 'South' && node.owner.seriesId === 's' && 'rect' in node) as { rect: { h: number } };
-    expect(band.rect.h, `${type} ${value}`).toBeCloseTo(column.rect.h * 50 / 55, 3);
+    return band.rect.h / column.rect.h * 55;
+  };
+  for (const type of ['column', 'combo']) {
+    heights.clear();
+    for (const value of [50, 'mean']) for (const tolerance of [25, 35]) expect(share(type, value, tolerance), `${type} ${value}`).toBeCloseTo(tolerance * 2, 1);
+    // A band that needs more height than names over the columns may take ends at the axis.
+    expect(share(type, 50, 500), type).toBeCloseTo(60, 1);
+    // The band never makes the chart taller.
+    expect(heights.size, type).toBe(1);
+    // An authored maximum still ends the axis and the band.
+    expect(share(type, 50, 25, 60), type).toBeCloseTo(35, 1);
   }
+});
+
+// At a fixed height the room for the band shortened the columns, and the change bracket and its number were dropped.
+it('gives a tolerance band no room that costs a label', () => {
+  const values = [412, 398, 431, 447, 452, 468, 503, 497, 488, 512, 534, 561];
+  const labels = (tolerance?: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({
+      type: 'column', data: { categories: values.map((_, i) => ({ id: `m${i}`, label: `M${i + 1}` })), series: [{ id: 's', label: 'Orders', values }] },
+      options: { title: 'Orders rise', source: 'Illustrative data', labelDensity: 'minimal', size: { width: 720, height: 280 } },
+      annotations: [{ id: 'change', kind: 'diff', placement: 'label', from: { categoryId: 'm0' }, to: { categoryId: 'm11' } }, { id: 'goal', kind: 'valueLine', value: 533, tolerance }],
+    } as never));
+    if (geometry.refused) throw new Error('refused');
+    return geometry.labels.filter((label) => !label.hidden).map((label) => label.text);
+  };
+  expect(labels()).toContain('+36%');
+  expect(labels(160)).toContain('+36%');
 });
 
 // The attainment fill covered the whole category slot, so it read as a second, wider column behind the first.

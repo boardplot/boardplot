@@ -45,7 +45,7 @@ import { NO_STACK_MEAN, noTotal } from '../../stackAdds';
 import { emitForecastDividers, placeForecastHeaders } from '../line/forecast';
 import { haloOverRules, raiseOverRules } from '../band/labels';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
-import { BAND_PAD, hiddenValueLineReserve, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, hiddenValueLineReserve, keepsLabels, TOLERANCE_NEED, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { emptyAnnotatePass, emitEventLane, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -57,7 +57,7 @@ import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResu
 import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import type { TickBandDerived } from '../../label/tickRow';
-import { bandSizing } from '../../sizing';
+import { bandSizing, plotForFloor, PLOT_FLOOR_RECT } from '../../sizing';
 import type { AnchorRef } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -226,6 +226,8 @@ function annotateCombo(
     partialCategories: partialIds(cats),
     // Category bands for the band annotation, as on column.
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.center(i), 'x'),
+    // A ruler ends at its total, and an authored maximum ends the axis.
+    toleranceHeadroom: !domain.options.secondaryAxis?.ruler && domain.options.valueAxis?.max === undefined ? STAIRCASE_MAX_PAD : 0,
     columnSize: (seriesId) => columns.length > 1 ? undefined : geometry.marks.columns.flatMap((column) => column.segments).find((segment) => !seriesId || segment.seriesId === seriesId)?.rect.w,
   });
 }
@@ -313,6 +315,7 @@ function assembleComboGeometry(input: {
     sizing: bandSizing('combo', env.size, plot.w, band.step),
     plot,
     ...(annotated.bandNeed > 0 ? { [BAND_PAD]: annotated.bandNeed } : {}),
+    ...(annotated.toleranceNeed > 0 ? { [TOLERANCE_NEED]: annotated.toleranceNeed } : {}),
     scene: withSegmentSeams(nodes, env.theme),
     labels: lane ? [...allLabels, ...lane.labels] : allLabels,
     axes,
@@ -376,6 +379,15 @@ export function layoutCombo(
       const prior = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
       current = { ...current, [BAND_PAD]: prior + bandNeed } as ComboOptions;
       result = layoutComboPass(data, current, gutterOverride);
+    }
+    // A tolerance band that ends over the plot gets the headroom it lacks, kept only where it costs no label.
+    // The size checks read the plot without that headroom, so the band changes no chart size.
+    const toleranceNeed = (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
+    if (toleranceNeed) {
+      const prior = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+      const roomy = layoutComboPass(data, { ...current, [BAND_PAD]: prior + Math.ceil(toleranceNeed) } as ComboOptions, gutterOverride);
+      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) });
+      else delete (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
     }
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;

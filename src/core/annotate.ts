@@ -330,6 +330,8 @@ export interface AnnotatePassInput {
   resolveCategoryBand?: (categoryId: Id) => CategoryBand | null;
   /** The width of the drawn columns or the thickness of the drawn bars (TargetScaleInput). */
   columnSize?: TargetScaleInput['columnSize'];
+  /** The share of the plot a tolerance band may take as headroom (TargetScaleInput). */
+  toleranceHeadroom?: number;
   /** Category bands that only drawings read: a box given by category wraps the band (charts with no resolveCategoryBand). */
   drawingCategoryBand?: (categoryId: Id) => CategoryBand | null;
   /**
@@ -403,6 +405,8 @@ export interface AnnotatePassResult {
   legDeficit: number;
   /** Pixels of top plot headroom needed for era band labels that could not fit without headroom (0 when all fit). */
   bandNeed: number;
+  /** Pixels of top plot headroom that tolerance bands lack, each cut at the plot without them (0 when all fit). */
+  toleranceNeed: number;
   /** Pixels the right margin lacks for the gap brackets beside the labels at the line ends (0 when they fit). */
   gapBracketNeed: number;
   /** Annotations whose bracket number found no seat: a second pass refuses them the bracket (GapBracketFrame.refused). */
@@ -484,6 +488,7 @@ interface AnnotateRun {
   eraBands: EraBandPlan[];
   seq: number;
   legDeficit: number;
+  toleranceNeed: number;
 }
 
 type PercentChangeKind = 'cagr' | 'diff' | 'delta';
@@ -547,6 +552,7 @@ interface AnnotationScope extends ArmDrawPass {
   warnings: LintWarning[];
   bandSpans: { id: Id; rect: Rect }[];
   eraBands: EraBandPlan[];
+  addToleranceNeed: (pixels: number) => void;
   run: AnnotateRun;
 }
 
@@ -643,6 +649,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     eraBands: [],
     seq: 0,
     legDeficit: 0,
+    toleranceNeed: 0,
   };
   const bandSpans: { id: Id; rect: Rect }[] = [];
   input.annotations.forEach((ann, n) => {
@@ -706,6 +713,9 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
       priority: ann.priority ?? (ann.kind === 'diff' ? PRIORITY.grandTotal : undefined),
       addLegDeficit: (pixels) => {
         run.legDeficit = Math.max(run.legDeficit, pixels);
+      },
+      addToleranceNeed: (pixels) => {
+        run.toleranceNeed = Math.max(run.toleranceNeed, pixels);
       },
     };
     // The scope owns the log; a comparison hook reached through the arm
@@ -2436,6 +2446,7 @@ function finishAnnotatePass(
     warnings: [...warnings, ...solved.warnings],
     legDeficit: run.legDeficit,
     bandNeed,
+    toleranceNeed: run.toleranceNeed,
     gapBracketNeed: Math.max(0, maxOf(run.gapBrackets.map((plan) => plan.need))),
     gapBracketHidden: run.gapBrackets
       .filter((plan) => solved.placed.find((label) => label.id === plan.annotation.labelId)?.hidden)
