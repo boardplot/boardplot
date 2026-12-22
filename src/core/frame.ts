@@ -957,6 +957,21 @@ export function owedHiddenLabels(
   const { series, categories, rows, items, cases } = (data ?? {}) as { series?: unknown; categories?: unknown; rows?: unknown; items?: unknown; cases?: unknown };
   // Only a chart with annotations draws a callout, and it has loaded the annotate module.
   const valueCallouts = loadedDeferred('annotate')?.valueAnnotationLabels(geo.labels, annotations) ?? [];
+  const itemSegments = Array.isArray(items) ? items.flatMap(item => item?.segments ?? []) : [];
+  // The drawn labels of each category and of each series, read once for all hidden values.
+  let drawnOwn: Record<'categoryId' | 'seriesId', Map<Id | undefined, PlacedLabel[]>> | undefined;
+  const drawnBeside = ({ owner }: PlacedLabel): readonly PlacedLabel[] => {
+    if (!drawnOwn) {
+      drawnOwn = { categoryId: new Map(), seriesId: new Map() };
+      for (const other of geo.labels) if (other.hidden === undefined) for (const key of ['categoryId', 'seriesId'] as const) {
+        const own = drawnOwn[key].get(other.owner[key]);
+        if (own) own.push(other);
+        else drawnOwn[key].set(other.owner[key], [other]);
+      }
+    }
+    const key = owner.categoryId !== undefined ? 'categoryId' : 'seriesId';
+    return drawnOwn[key].get(owner[key]) ?? [];
+  };
   const noteFor = (label: PlacedLabel): string | undefined => {
     // LEFT_OUT_OF_NOTE: a grid panel's own chart leaves this value out of its note (panelNoteTexts).
     if (label.hidden === undefined || label.noted || (label as { [LEFT_OUT_OF_NOTE]?: true })[LEFT_OUT_OF_NOTE] || !label.text) return;
@@ -979,8 +994,7 @@ export function owedHiddenLabels(
         // The host prints the same value in its own format: it is owed only when the host lost its own text.
         const host = geo.labels.find((other) => other.id === label.printedIn);
         if (holdsToken(drawnText(`label:${label.printedIn}`), label.text) || (host?.text && holdsToken(drawnText(`label:${label.printedIn}`), host.text))) return;
-      } else if (minimal || !['segment', 'total'].includes(label.kind) || geo.labels.some((other) => other !== label && other.hidden === undefined && holdsToken(other.text, label.text)
-        && (label.owner.categoryId !== undefined ? other.owner.categoryId === label.owner.categoryId : other.owner.seriesId === label.owner.seriesId))) return;
+      } else if (minimal || !['segment', 'total'].includes(label.kind) || drawnBeside(label).some((other) => holdsToken(other.text, label.text))) return;
     }
     // bridge step totals, split values and names remain readable when larger type loses its seat.
     const bridgeValue = ['waterfall', 'pvm', 'variance'].includes(geo.type ?? '') && BRIDGE_OWED_KINDS.has(label.kind);
@@ -1012,7 +1026,6 @@ export function owedHiddenLabels(
     if ((bridgeValue || extraValue || label.kind === 'grandTotal') && label.kind !== 'category') {
       const name = nameIn(categories, label.owner.categoryId) ?? nameIn(items, label.owner.categoryId) ?? nameIn(rows, label.owner.categoryId)
         ?? geo.labels.find(candidate => candidate.kind === 'category' && candidate.owner.categoryId === label.owner.categoryId)?.text ?? label.owner.categoryId;
-      const itemSegments = Array.isArray(items) ? items.flatMap(item => item?.segments ?? []) : [];
       const segment = nameBeforeValue(nameIn(series, label.owner.seriesId) ?? nameIn(cases, label.owner.seriesId)
         ?? nameIn(itemSegments, label.owner.segmentId) ?? label.owner.segmentId, label.text);
       // A tick's text can name its series already ('90 Plan').
