@@ -118,6 +118,23 @@ export function hoverViewport(host: HTMLElement, size: Size, pointer?: { clientX
     pointer: pointer ? { x: (pointer.clientX - x) / scale, y: (pointer.clientY - y) / scale } : undefined };
 }
 
+/**
+ * How far the scroll box of a chart wider than its frame moves until the record's mark stands in view, right of the
+ * strip pinned at its left (`PinnedGutter`). 0 for a mark in view and for a chart without a scroll box.
+ */
+export function markScroll(host: HTMLElement, model: HoverModel, geometry: RenderGeometry, record: InteractionRecord): { box?: HTMLElement; by: number } {
+  const box = host.closest<HTMLElement>('[data-bp-scroll]') ?? undefined;
+  const viewport = box && hoverViewport(host, geometry.size);
+  const mark = viewport && recordBounds(record, geometry.scene, model.occupied ?? hoverOccupied(model, geometry));
+  if (!mark) return { by: 0 };
+  const frame = box!.getBoundingClientRect();
+  const from = frame.left + (box!.querySelector('[data-bp-gutter]')?.firstElementChild?.getBoundingClientRect().width ?? 0);
+  const left = viewport.origin.x + mark.x * viewport.scale, right = left + mark.w * viewport.scale;
+  const before = left - from, after = right - frame.right;
+  // A mark wider than the room shows its start.
+  return { box, by: before < 0 || right - left > frame.right - from ? before : Math.max(0, after) };
+}
+
 /** Keep DOM measurement and card checks in the engine chunk, off each chart's initial load. */
 export function hoverSelection(model: HoverModel, request: ResolvedChartRequest, event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>,
   view: HoverView, selection: HoverSelection, custom = false, along = false): HoverSelection {

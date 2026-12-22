@@ -12,6 +12,7 @@ import { ScatterChart } from '../src/react/charts/scatter';
 import { HeatmapChart } from '../src/react/charts/heatmap';
 import { BarChart } from '../src/react/charts/bar';
 import { DiagramChart } from '../src/react/charts/diagram';
+import { HoverGroup } from '../src/react/HoverGroup';
 import { TableChart } from '../src/react/TableChart';
 import { loadHoverEngine } from '../src/react/useHover';
 
@@ -93,6 +94,36 @@ describe('keyboard access to chart records', () => {
     await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))));
     // Before the fix the card stayed in the viewport, 2,000 px away from its record.
     expect(Math.abs(top() - (opened - 2000))).toBeLessThan(20);
+  });
+
+  // On a chart wider than its scroll box the keyboard card named a mark that the reader could not see.
+  it('scrolls a chart wider than its box to the mark the keyboard rests on, and no linked chart', async () => {
+    const box = (x: number, width: number, height = 450) => ({ x, y: 0, left: x, top: 0, right: x + width, bottom: height, width, height, toJSON() {} });
+    await render(<HoverGroup>
+      <div id="own" data-bp-scroll=""><div data-bp-gutter=""><div /></div><ColumnChart {...columnProps} hover /></div>
+      <div id="linked" data-bp-scroll=""><ColumnChart {...columnProps} hover /></div>
+    </HoverGroup>);
+    const own = host.querySelector<HTMLElement>('#own')!;
+    const linked = host.querySelector<HTMLElement>('#linked')!;
+    for (const element of [own, linked]) element.getBoundingClientRect = () => box(0, 300);
+    own.querySelector('[data-bp-gutter] > div')!.getBoundingClientRect = () => box(0, 80);
+    vi.mocked(SVGSVGElement.prototype.getBoundingClientRect).mockImplementation(function (this: SVGSVGElement) {
+      return box(-(this.closest('[data-bp-scroll]')?.scrollLeft ?? 0), 800);
+    });
+    const cards = () => document.querySelectorAll('[data-bp-chart-card]').length;
+    const stop = own.querySelector<HTMLElement>('[data-bp-keys]')!;
+    act(() => stop.focus());
+    // The first mark is in view in the two charts: nothing moves, and each has its card.
+    expect([own.scrollLeft, linked.scrollLeft, cards()]).toEqual([0, 0, 2]);
+    press(stop, 'End');
+    expect(own.scrollLeft).toBeGreaterThan(300);
+    expect([linked.scrollLeft, cards()]).toEqual([0, 1]);
+    const right = own.scrollLeft;
+    press(stop, 'Home');
+    // The mark stands right of the pinned strip, not under it.
+    expect(own.scrollLeft).toBeLessThan(right);
+    const bar = own.querySelector<SVGRectElement>('rect[data-id="segment:revenue:q1"], [data-id*="revenue:q1"]');
+    expect(Number(bar?.getAttribute('x')) - own.scrollLeft).toBeGreaterThanOrEqual(80);
   });
 
   // A static chart must stay out of the tab order.
