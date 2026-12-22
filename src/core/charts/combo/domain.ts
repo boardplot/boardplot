@@ -807,6 +807,19 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   }
   const columns = dataSeries.filter((s) => s.kind === 'column');
   const lines = dataSeries.filter((s) => s.kind !== 'column');
+  // A reference draws one mark per category, never a stroke of its own pattern.
+  if ((options.referenceStyle ?? 'tick') !== 'line') for (const s of refs) {
+    if (s.lineStyle !== 'dashed' && s.lineStyle !== 'dotted') continue;
+    const index = seriesNorm.indexOf(s);
+    warnings.push({
+      code: 'option-ignored',
+      severity: 'warn',
+      message: `lineStyle '${s.lineStyle}' has no effect on the reference series '${s.id}': a combo draws a reference as one mark per category, in options.referenceStyle`,
+      suggest: "Set options.referenceStyle 'line' for dashed reference marks, or remove lineStyle.",
+      field: ['data', 'series', index, 'lineStyle'],
+      fix: [{ op: 'remove', path: `/data/series/${index}/lineStyle` }],
+    });
+  }
   const chartInterpolation = options.interpolate ?? 'linear';
   const gate = comboAxisGate(options, seriesNorm, columns, lines, warnings);
   const { secondaryActive } = gate;

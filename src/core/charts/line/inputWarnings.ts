@@ -62,7 +62,7 @@ function dashOnActualWarnings(data: unknown, options: RequestOptions & { variant
   if (ids.length === 0) return [];
   return [{
     code: 'dash-on-actual-data', severity: 'warn', field: ['data', 'series'],
-    message: `Series ${ids.join(', ')} ${ids.length === 1 ? 'uses' : 'use'} a dashed or dotted line. These styles usually mark a forecast or plan. Use a solid line for actual data. Set scenario 'FC' for a forecast, scenario 'PL' for a plan, or role 'reference' for a context line.`,
+    message: `Series ${ids.join(', ')} ${ids.length === 1 ? 'uses' : 'use'} a dashed or dotted line. These styles usually mark a forecast or plan. Use a solid line for actual data. Set scenario 'FC' for a forecast${lineKindOnly ? " or scenario 'PL' for a plan" : ", scenario 'PL' for a plan, or role 'reference' for a context line"}.`,
   }];
 }
 

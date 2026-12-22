@@ -2,7 +2,7 @@ import './helpers/link-core';
 import { expect, it } from 'vitest';
 import '../src/core/charts';
 import { layoutCombo } from '../src/core/charts/combo/layout';
-import { boxGap, rectContains, round2, type Rect } from '../src/core/geometry';
+import { round2, } from '../src/core/geometry';
 import { requireGeometry } from '../src/core/sizing';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { renderSvg } from '../src/core/svg/renderSvg';

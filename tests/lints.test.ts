@@ -1038,6 +1038,14 @@ describe('ruleset and CLI integration', () => {
     expect(warnings[0]!.message).not.toMatch(/'(sales|forecast)'/);
   });
 
+  // A dashed reference series in a combo stayed solid without a word.
+  it('says that a combo reference ignores its lineStyle, unless the reference marks are dashed anyway', () => {
+    const codes = (referenceStyle?: string) => (render({ spec: { type: 'combo',
+      data: { categories: ['Jan', 'Feb'], series: [{ id: 'sales', values: [10, 12] }, { id: 'plan', role: 'reference', kind: 'line', values: [9, 11], lineStyle: 'dashed' }] },
+      options: { referenceStyle } } }).body as { warnings: { code: string; path?: string }[] }).warnings.filter(({ code }) => code === 'option-ignored').map(({ path }) => path);
+    expect([codes(), codes('line')]).toEqual([['/data/series/1/lineStyle'], []]);
+  });
+
   it('render emits all typed lint codes in JSON and keeps exit code zero', () => {
     const dir = mkdtempSync(join(tmpdir(), 'boardplot-lints-'));
     tempDirs.push(dir);
