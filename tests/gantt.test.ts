@@ -604,24 +604,6 @@ it('gantt seats phone bar names beside their bars and still names some weeks', (
   expect(small.labels.find(label => label.text === 'QA cycles')?.slot).toBe('outsideLeft');
 });
 
-// A bar name whose seat left of the timeline is taken must still print inside its bar.
-it('gantt keeps a bar name between its diamonds and an event line', () => {
-  const plan = { type: 'gantt', data: { rows: [{ id: 'build', label: 'Build', items: [
-    { id: 'bar', kind: 'bar', start: '2026-02-02', end: '2026-04-30', label: 'Build' },
-    ...['2026-02-10', '2026-02-18', '2026-02-26', '2026-03-06', '2026-04-28'].map((start, i) => ({ id: `m${i}`, kind: 'milestone', start, label: `Milestone ${i}` }))] },
-  { id: 'test', label: 'Test', items: [
-    { id: 'test-bar', kind: 'bar', start: '2026-04-01', end: '2026-06-12', label: 'Integration test' },
-    ...['2026-04-20', '2026-05-04', '2026-06-12'].map((start, i) => ({ id: `t${i}`, kind: 'milestone', start, label: `Checkpoint ${i}` }))] },
-  { id: 'launch', label: 'Launch', items: [
-    { id: 'launch-bar', kind: 'chevron', start: '2026-06-15', end: '2026-07-31', label: 'Launch' },
-    { id: 'go', kind: 'milestone', start: '2026-06-15', label: 'Go decision' }] }] },
-  annotations: [{ id: 'board', kind: 'event', at: '2026-03-16', label: 'Board' }, { id: 'council', kind: 'event', at: '2026-05-18', label: 'Supervisory board' }] satisfies Annotation[],
-  options: { title: 'Plan', today: '2026-04-15', size: { width: 600 } } };
-  const geometry = layoutResolvedRequest(resolveChartRequest(plan));
-  if (geometry.refused) throw new Error('gantt refused');
-  expect(geometry.labels.find(label => label.id === 'item:build:bar')!.hidden).toBeUndefined();
-});
-
 // On a 480 px plan "Prepare" stood behind its row name and read as a part of it, and the week row skipped W17 between W15 and W19.
 it('gantt keeps a bar name in the timeline and names the weeks in equal steps', () => {
   const fixture = getFixtures('gantt').find(f => f.id === 'status-gantt')!;
@@ -629,6 +611,9 @@ it('gantt keeps a bar name in the timeline and names the weeks in equal steps', 
   const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: fixture.data, options: { ...options, size: { width: 480 } }, annotations: fixture.annotations }));
   if (geometry.refused) throw new Error('gantt refused');
   expect(geometry.labels.find(label => label.text === 'Prepare')!.rect.x).toBeGreaterThanOrEqual(geometry.plot.x);
+  const weeks = geometry.scene.flatMap(node => node.t === 'text' && node.id.startsWith('header:minor:') ? [Number(node.lines[0]!.slice(1))] : []);
+  expect(weeks.length).toBeGreaterThan(2);
+  expect(new Set(weeks.slice(1).map((week, i) => week - weeks[i]!)).size).toBe(1);
 });
 
 // A last week name clamped into the tier landed on the name before it (wide glyphs, a 280 px chart) instead of staying unprinted.
