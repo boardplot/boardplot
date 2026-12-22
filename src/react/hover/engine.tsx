@@ -131,8 +131,8 @@ export function markScroll(host: HTMLElement, model: HoverModel, geometry: Rende
   const from = frame.left + (box!.querySelector('[data-bp-gutter]')?.firstElementChild?.getBoundingClientRect().width ?? 0);
   const left = viewport.origin.x + mark.x * viewport.scale, right = left + mark.w * viewport.scale;
   const before = left - from, after = right - frame.right;
-  // A mark wider than the room shows its start.
-  return { box, by: before < 0 || right - left > frame.right - from ? before : Math.max(0, after) };
+  // A mark wider than the room shows its start. A mark that moves stands 8 px clear of the edge: a dot is its centre here.
+  return { box, by: right - left > frame.right - from ? before : before < 0 ? before - 8 : after > 0 ? after + 8 : 0 };
 }
 
 /** Keep DOM measurement and card checks in the engine chunk, off each chart's initial load. */
