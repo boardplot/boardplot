@@ -25,10 +25,10 @@ import { DIVERGING_COLUMN_OVERRIDES_REFUSAL } from './slopeSizing';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnCellRequest, columnHeadText, columnWidth, differenceFormatter } from '../diffColumn';
 import { stepDownFont } from '../../label/rowFit';
 import type { AnchorResolution } from '../../annotate';
-import { percentLevels, runAnnotatePass } from '../../annotatePass';
+import { cagrDraws, percentLevels, runAnnotatePass } from '../../annotatePass';
 import { spliceAnnotationNodes } from '../../annotateFields';
 import { spread1DResult, sweepHide, warnSpreadOverflow } from '../../collide';
-import { formatAuthoredPercent } from '../../format';
+import { formatAuthoredPercent, NOT_MEANINGFUL } from '../../format';
 import { formatterFromExample, formatWithSpec, percentChangeSpec, seriesRasterFormatter } from '../../formatSpec';
 import { clamp, cleanDiff, cleanFloat, type Rect } from '../../geometry';
 import { createOccupiedIndex } from '../../label/occupied';
@@ -151,6 +151,9 @@ const END_MIN_PITCH = 13;
 const LINE_CLAIM_SEGMENTS = 8;
 /** Label-to-arm gap, solver/stroke daylight, and one lift step for a CAGR bracket. */
 const CAGR_ENVELOPE_CLEARANCE = 26;
+
+/** Internal: a comparison does not name the line it reads, where the longer label finds no seat. */
+const PLAIN_COMPARISON = Symbol('plainComparison');
 
 /** Annotation keys whose value is an AnchorRef, which may be a bare id. */
 const BARE_ANCHOR_KEYS = new Set(['at', 'from', 'to', 'vs']);
@@ -316,12 +319,12 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     const abs = cleanDiff(s.b.v!, s.a.v!);
     changes[s.id] = {
       abs,
-      pct: s.a.v! !== 0 ? cleanFloat((abs / Math.abs(s.a.v!)) * 100) : null,
+      pct: s.a.v! > 0 ? cleanFloat((abs / s.a.v!) * 100) : null,
     };
   }
   // Changes in percent form their own signed set.
   const pctChangeSpec = percentChangeSpec(Object.values(changes).map((c) => c.pct), options.locale?.language);
-  const pctChangeText = (pct: number, suffix: string): string => formatWithSpec(pct, suffix ? { ...pctChangeSpec, suffix } : pctChangeSpec);
+  const pctChangeText = (pct: number | null, suffix: string): string => pct === null ? NOT_MEANINGFUL : formatWithSpec(pct, suffix ? { ...pctChangeSpec, suffix } : pctChangeSpec);
   const byChange = (dir: 1 | -1): Id | undefined => {
     let best: Id | undefined;
     let bestAbs = 0;
@@ -365,8 +368,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
         parts.push({ text: typeof end.labelOverride === 'string'
           ? end.labelOverride.replace(/\$\{value\}/g, value) : value, isName: false });
       }
-      else if (c === 'percent' && changes[s.id]?.pct != null)
-        parts.push({ text: pctChangeText(changes[s.id]!.pct!, '%'), isName: false });
+      else if (c === 'percent' && changes[s.id]) parts.push({ text: pctChangeText(changes[s.id]!.pct, '%'), isName: false });
       else if (c === 'category') parts.push({ text: cat.label ?? cat.id, isName: false });
       else if (c === 'series') parts.push({ text: s.label, isName: true });
     }
@@ -397,12 +399,19 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   // Under the default rule an absolute change joins the level set with a sign.
   const differences = plottedSeries.map((p) => changes[p.id]!.abs);
   const absText = (s: NormSer) => differenceFormatter({ format: options.format, locale: lang, decimals: formats.spec.decimals, values: plottedSeries.flatMap((p) => [p.a.v!, p.b.v!]), scale: formats.specForSeries(seriesKey(s)), differences });
-  if (changeMode !== 'none' && size.width >= COLUMN_MIN_WIDTH) {
+  const columnDrawn = changeMode !== 'none' && size.width >= COLUMN_MIN_WIDTH;
+  if (columnDrawn) {
     for (const s of plottedSeries) {
       const ch = changes[s.id]!;
       if (changeMode === 'absolute') changeTexts.set(s.id, absText(s)(s.b.v!, s.a.v!));
-      else if (ch.pct !== null) changeTexts.set(s.id, pctChangeText(ch.pct, ''));
+      else changeTexts.set(s.id, pctChangeText(ch.pct, ''));
     }
+  }
+  const undefinedPct = plottedSeries.filter((s) => changes[s.id]!.pct === null);
+  if (undefinedPct.length > 0 && (endContent?.includes('percent') || columnDrawn && changeMode === 'relative')) {
+    warnings.push({ code: 'ref-nonpositive', severity: 'warn',
+      message: `${undefinedPct.map((s) => `'${s.label}'`).join(', ')} start${undefinedPct.length === 1 ? 's' : ''} at zero or below, so a percent change has no meaning there and prints n.m.`,
+      suggest: "use change: 'absolute' to print the difference" });
   }
   // A difference of two percent levels is in percentage points; a relative change is in percent.
   const changeOverride = options.columnOverrides?.change;
@@ -479,9 +488,38 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     occupied,
   );
 
+  // ---- annotations: {seriesId, categoryId} → endpoint ----
+  const nameComparisons = plottedSeries.length > 1 && (options as { [PLAIN_COMPARISON]?: true })[PLAIN_COMPARISON] === undefined;
+  const plottedById = new Map(plottedSeries.map((s) => [s.id, s] as const));
+  const anchorResolver = (at: (k: 0 | 1, v: number) => { x: number; y: number }) => (ref: AnchorRef): AnchorResolution | null => {
+    const end = (sid: Id | undefined, cid: Id): AnchorResolution | null => {
+      const s = sid === undefined ? undefined : plottedById.get(sid);
+      const k = cid === c0.id ? 0 : cid === c1.id ? 1 : -1;
+      if (!s || k === -1) return null;
+      const v = k === 0 ? s.a.v! : s.b.v!;
+      const cat = k === 0 ? c0 : c1;
+      return {
+        ...at(k, v), value: v, format: s.format, date: cat.date,
+        // The label carries the years where no date does, and the period of one bracket among several.
+        ...(nameComparisons || !cat.date ? { label: cat.label ?? cat.id } : {}),
+        // A comparison that reads one line of several names it.
+        ...(nameComparisons ? { series: { id: s.id, label: s.label } } : {}),
+        owner: { seriesId: s.id, categoryId: cat.id },
+      };
+    };
+    // A bare category id reads the first data series at that rail; another bare id names a series end.
+    if (typeof ref === 'string') return ref === c0.id || ref === c1.id ? end(plottedSeries[0]?.id, ref) : end(ref, c1.id);
+    return 'categoryId' in ref ? end(ref.seriesId || plottedSeries[0]?.id, ref.categoryId) : null;
+  };
+  const defaultSpan = plottedSeries.length === 1
+    ? { from: { categoryId: c0.id, seriesId: plottedSeries[0]!.id }, to: { categoryId: c1.id, seriesId: plottedSeries[0]!.id } }
+    : undefined;
+
   const plotVerticals = () => {
     const catH = measure('0', catFont).height;
-    const hasCagr = (options.annotations ?? []).some((a) => a.kind === 'cagr');
+    // The row over the heads is for a growth bracket that draws; one without a period or a rate only warns.
+    const resolve = anchorResolver(() => ({ x: 0, y: 0 }));
+    const hasCagr = (options.annotations ?? []).some((a) => a.kind === 'cagr' && cagrDraws({ resolve, defaultSpan, locale: options.locale?.language, strings: options.strings }, a));
     const cagrEnvelope = hasCagr
       ? measure('0', { ...labelFont, weight: emphasisWeight(theme) }).height + CAGR_ENVELOPE_CLEARANCE
       : 0;
@@ -963,51 +1001,10 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const solved = solveLabels(labelRequests, occupied, solveCtx);
   pushAll(warnings, solved.warnings);
 
-  // ---- annotations: {seriesId, categoryId} → endpoint ----
-  const plottedById = new Map(plottedSeries.map((s) => [s.id, s] as const));
-  const endpointOf = (sid: Id, cid: Id): AnchorResolution | null => {
-    const s = plottedById.get(sid);
-    if (!s) return null;
-    const k = cid === c0.id ? 0 : cid === c1.id ? 1 : -1;
-    if (k === -1) return null;
-    const v = k === 0 ? s.a.v! : s.b.v!;
-    const cat = k === 0 ? c0 : c1;
-    return {
-      x: railXs[k]!,
-      y: y(v),
-      value: v,
-      format: s.format,
-      date: cat.date,
-      owner: { seriesId: sid, categoryId: cat.id },
-    };
-  };
-  const resolveAnchor = (ref: AnchorRef): AnchorResolution | null => {
-    if (typeof ref === 'string') {
-      // bare id prefers the category (rail) reading — resolved to the
-      // first data series at that rail; otherwise it names a series end.
-      if (ref === c0.id || ref === c1.id) {
-        const sid = plottedSeries[0]?.id;
-        return sid ? endpointOf(sid, ref) : null;
-      }
-      return endpointOf(ref, c1.id);
-    }
-    if ('categoryId' in ref && ref.seriesId) return endpointOf(ref.seriesId, ref.categoryId);
-    if ('categoryId' in ref) {
-      const sid = plottedSeries[0]?.id;
-      return sid ? endpointOf(sid, ref.categoryId) : null;
-    }
-    return null;
-  };
   const annResult = runAnnotatePass({
     annotations: options.annotations ?? [],
-    resolve: resolveAnchor,
-    defaultSpan:
-      plottedSeries.length === 1
-        ? {
-            from: { categoryId: c0.id, seriesId: plottedSeries[0]!.id },
-            to: { categoryId: c1.id, seriesId: plottedSeries[0]!.id },
-          }
-        : undefined,
+    resolve: anchorResolver((k, v) => ({ x: railXs[k]!, y: y(v) })),
+    defaultSpan,
     occupied,
     plot,
     // Annotation labels draw bold (see labelsToNodes below), so the pass measures them bold.
@@ -1022,6 +1019,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     solveCtx,
     yScale: y,
   });
+  if (nameComparisons && annResult.labels.some((label) => label.hidden === 'collision')) return layoutSlopeLines(data, { ...options, [PLAIN_COMPARISON]: true } as SlopeOptions);
   pushAll(warnings, annResult.warnings);
 
   // ---- emit ----
