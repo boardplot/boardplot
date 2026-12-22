@@ -83,3 +83,15 @@ it("draws the same waffle with legend 'auto' as with no legend set, its subtotal
   const drawing = (text: string) => text.replace(/bp-[\w-]+/g, '');
   expect(drawing(svg('auto'))).toBe(drawing(svg()));
 });
+// Hatched forecast bars and their range whiskers had no key on a bar chart; on a canvas without room for the key the chart must still draw.
+it('keys the forecast and the range of a one-series bar chart, and gives the row back on a low canvas', () => {
+  const keys = (height?: number) => {
+    const result = render({ spec: { type: 'bar',
+      data: { categories: ['Q1', 'Q2', 'Q3'], series: [{ id: 'r', label: 'Revenue', values: [84, 91, { number: 96, scenario: 'FC', range: { low: 89, high: 104 } }] }] },
+      options: { title: 'Revenue', size: { width: 480, ...(height ? { height } : {}) } } }, return: ['svg'] }) as unknown as { body: { ok: boolean; svg: string } };
+    expect(result.body.ok).toBe(true);
+    return [...result.body.svg.matchAll(/data-part="legendLabel"[^>]*>(?:<tspan[^>]*>)?([^<]+)/g)].map(match => match[1]);
+  };
+  expect(keys()).toEqual(['FC', 'Range, low to high']);
+  expect(keys(150)).toEqual([]);
+});

@@ -39,7 +39,7 @@ import { partialNamedOnValues, textFor } from './domain';
 import { labelOn } from '../labelOn';
 import type { BarRowFeatures } from './rows';
 import { valueFitOf } from '../../grid/valueFit';
-import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
+import { bandSteps, type BarArea, type BarDomain, CAGR_INSET_ROOM, CAGR_ROOM, cagrInset, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, EXACT_DOMAIN, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, TOTAL_TRACK } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
@@ -48,6 +48,12 @@ import { textScaleOf } from '../../typeFloors';
 import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
 import { HARD_MINIMUM } from '../../sizing';
 import { maxOf, pushAll } from '../../arrays';
+
+/** Whether a drawn range brings its key, as on column. A grid panel leaves it to the grid. */
+export function rangeKeyed({ options, cats, dataSeries, plotRange }: BarDomain): boolean {
+  return options.legend !== 'none' && !(PLAIN_FORM in options) && panelTypeClass(options) === undefined &&
+    dataSeries.some((s, si) => cats.some((_, ci) => s.cells[ci]!.v !== null && plotRange(ci, si) !== undefined));
+}
 
 function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintWarning[]): FrameInput['legend'] {
   const { options, cats, dataSeries, refSeries, referenceStyle, uniformScenario } = domain;
@@ -77,7 +83,8 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
     return partialPattern(cat, pattern, outline) !== pattern;
   }));
   const earlierHatch = panelTypeClass(options) === undefined && hasEarlierPartialHatch(partialHatch, domain.running);
-  const position = options.legend ?? (signColor || referenceDrawn || netLineKeyed || toleranceKeys.length > 0 ? 'top' : undefined);
+  const rangeKey = rangeKeyed(domain);
+  const position = options.legend ?? (signColor || referenceDrawn || netLineKeyed || rangeKey || toleranceKeys.length > 0 ? 'top' : undefined);
   const l = earlierHatch && (position === undefined || position === 'auto') ? 'top' : position;
   if (!l || l === 'none' || l === 'auto') return undefined;
   const legendOptions: LegendOptions = normalizeLegendOption(l);
@@ -115,7 +122,7 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
   // uniform PL row) is the plan notation too, keyed in that treatment.
   const planOutlined = dataSeries.some((s) => s.cells.some((cell, ci) =>
     cell.v !== null && paints.scenario(s, cats[ci]?.id ?? '', cell.meta).outline === true));
-  // A key row that only the band brought does not repeat the name of the one series.
+  // A key row that only a band or a range brought does not repeat the name of the one series.
   const seriesKeyed = (options.legend !== undefined && options.legend !== 'auto') || signColor || referenceDrawn || netLineKeyed || domain.keySeries.length > 1;
   let items: LegendItemInput[] = [
     ...(seriesKeyed ? seriesItems : []),
@@ -142,11 +149,13 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
     ...(planOutlined ? [{ id: '__scenarioPLRow', label: options.strings!.plan!, paint: { token: 'background' } as const, stroke: { token: 'ink' } as const, width: domain.theme.pattern.outlineStrokeWidth }] : []),
     ...scenarioLegendKeys({
       markPatterns: paintedCellPatterns,
-      keyPatterns: seriesItems.map((item) => item.pattern),
+      keyPatterns: seriesKeyed ? seriesItems.map((item) => item.pattern) : [],
       paint: { token: 'neutralMark' }, strings: domain.options.strings,
     }),
     ...partialLegendKeys(partialHatch, options.strings, domain.running, partialNamedOnValues(domain), cats),
     ...toleranceKeys,
+    // An interval whisker is keyed in its shape.
+    ...(rangeKey ? [{ id: '__range', label: options.strings!.range!, paint: { token: 'ink' } as const, key: 'whisker' as const, width: strokeToken(domain.theme, 'rule') }] : []),
   ];
   /**
    * Two keys a reader cannot tell apart are one key that wasted the width of

@@ -65,8 +65,8 @@ export const INSIDE_ENDS = Symbol('insideEnds');
  * Authored JSON cannot set it.
  */
 export const TOTAL_COLUMN = Symbol('totalColumn');
-/** Marks the layout without the word before a net total, for a canvas where the word would cost a label. */
-export const BARE_NET = Symbol('bareNet');
+/** Marks the layout without the word before a net total and without the key a range brings, for a canvas where they would cost a label. */
+export const PLAIN_FORM = Symbol('plainForm');
 /**
  * Internal option: with the value axis hidden, the domain is the data extent
  * plus the label room, not snapped to round ticks nobody sees, so the bars

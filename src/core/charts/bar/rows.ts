@@ -49,9 +49,9 @@ import { displayFor, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
 import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { type BarArea, type BarDomain, BARE_NET, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, RIGHT_ROOM, STOP_IF_TOO_TALL } from './model';
+import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
-import { barPlotArea, solveBarFrame, barPassText } from './plot';
+import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
 import { layoutSeats } from '../band/seatTrial';
 import { keepBandTotals } from '../band/valueNotes';
@@ -631,10 +631,12 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   }
   pushAll(warnings, annotated.warnings);
   const result = finish(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
-  // The word "Net" gives way where its width would cost a label.
-  if (result.labels.some(({ hidden }) => hidden) && domain.cats.some((_, ci) => namesNet(domain, ci))) {
-    const bare = layoutStandardBar(data, { ...options, [BARE_NET]: true } as BarOptions, features, annotationPass, finish);
-    if (losesLabel(bare, result)) return bare;
+  // The word "Net" and the key a range brings give way where their room would cost a label or the chart.
+  const tooTall = (at: BarDomain, rows: BarArea) => standardBarSizing(at, rows, rows.catLines).minHeight > at.size.height + SIZE_TOLERANCE;
+  if (!(PLAIN_FORM in options) && (rangeKeyed(domain) || domain.cats.some((_, ci) => namesNet(domain, ci)))
+    && (tooTall(domain, area) || result.labels.some(({ hidden }) => hidden))) {
+    const plain = layoutStandardBar(data, { ...options, [PLAIN_FORM]: true } as BarOptions, features, annotationPass, finish);
+    if (tooTall(domain, area) || losesLabel(plain, result)) return plain;
   }
   rows?.save(result);
   // A bracket, a difference, a callout or a note without a seat beside the bars gets the width it lacks, once, as long as the names

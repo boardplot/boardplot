@@ -26,7 +26,7 @@ import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
 import { emphasisWeight } from '../../theme';
-import { BARE_NET, barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
+import { PLAIN_FORM, barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
 import { noteName } from '../../calendarData';
 import { onePartDrawn, printsValue } from '../band/stacks';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -42,7 +42,7 @@ function emphasizedSeries(domain: BarDomain, s: NormSeries): boolean {
  * the length of that side. A caller's own totals column and the net line name the net themselves.
  */
 export function namesNet({ options, variant, netLineOn, grandTotalsOn, rowEnds }: BarDomain, ci: number): boolean {
-  return variant === 'stacked' && grandTotalsOn && !netLineOn && !(TOTAL_COLUMN in options) && !(BARE_NET in options)
+  return variant === 'stacked' && grandTotalsOn && !netLineOn && !(TOTAL_COLUMN in options) && !(PLAIN_FORM in options)
     && rowEnds[ci]!.pos > 0 && rowEnds[ci]!.neg < 0;
 }
 
