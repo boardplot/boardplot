@@ -186,6 +186,16 @@ it('prints no growth or difference from a column, bar or combo stack total with 
   }
 });
 
+// The growth beside a dual axis compared a full first total with a last total that lacks a part: "+167%".
+it('measures the growth beside a dual axis between complete stack totals', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+    categories: ['2020', '2021', '2022', '2023'].map((id) => ({ id, label: id })),
+    series: [{ id: 'x', label: 'North', values: [10, 20, 30, 40] }, { id: 'y', label: 'South', values: [5, 5, 5, null] },
+      { id: 'm', label: 'Margin', unit: '%', kind: 'line', axis: 'secondary', values: [10, 12, 14, 9] }],
+  }, options: { size: { width: 720 }, dualAxis: { anatomy: true, growth: true } } } as never)));
+  expect(geometry.labels.find((label) => label.id === 'growth:x')?.text).toBe('+133% 2020–2022');
+});
+
 // A rebased stack prints an index; a series suppressed by the rebase gave its total the series' currency format.
 it('prints a rebased stacked-area total as an index', () => {
   const data = {

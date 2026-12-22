@@ -92,12 +92,12 @@ const GROWTH_ONE_LINE_SHARE = 0.2;
 /**
  * Each series' growth from its first to its last value, the line's first.
  * The columns' growth is that of the stack total. A series whose first value
- * is not positive has no growth rate and states none. A partial category is no end of a growth rate; the rate runs
- * between complete categories, and its name says the span when that span
+ * is not positive has no growth rate and states none. A partial category, or a stack total that lacks a part, is no end of a
+ * growth rate; the rate runs between complete categories, and its name says the span when that span
  * does not reach both axis ends.
  */
 function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[] {
-  const { cats, columns, lines, stackTotals, anyByCat } = domain;
+  const { cats, columns, lines, stackTotals, anyByCat, incompleteCats } = domain;
   const items: (GrowthItem & { rate: number })[] = [];
   const label = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
   const growth = (values: (number | null)[], name: string): Omit<GrowthItem, 'seriesId' | 'axis' | 'ink'> & { rate: number } | undefined => {
@@ -116,7 +116,7 @@ function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[
   const lineGrowth = line && growth(line.vals.map((val) => val.v), line.label);
   if (line && lineGrowth) items.push({ seriesId: line.id, ...lineGrowth, axis: 'secondary', ink: 'ink' });
   const columnGrowth = columns.length > 0
-    ? growth(cats.map((c, ci) => (anyByCat[ci] ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '')
+    ? growth(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '')
     : undefined;
   if (columnGrowth) items.push({ seriesId: columns[0]!.id, ...columnGrowth, axis: 'primary', ink: 'inkMuted' });
   // The growth rates are changes in percent: one signed set.
