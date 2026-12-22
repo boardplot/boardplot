@@ -82,6 +82,14 @@ import { fillShadingKinds, fillShadings, regroundOnShadings, withoutEvents } fro
 import { bandHatch } from '../line/shared';
 import { pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { requestMemo } from '../../layoutPlan';
+import { layoutStepKey } from '../../theme';
+import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
+import { sameContent } from '../../sizing';
+import { resolveSize } from '../../normalize/shared';
+import { LEGEND_HEIGHT, comparableOptions } from '../../frame';
+import { AUTO_LEGEND } from '../../legendPolicy';
+import { TARGET_SIZE } from '../../target';
 
 export interface ComboMarks {
   /** One stacked group per category (single column series ⇒ one segment). */
@@ -435,6 +443,26 @@ interface ComboFrameSeed {
   warnings: LintWarning[];
 }
 
+interface ComboPrepared { shape: object; env: ComboEnv; domain: ComboDomain; paints: ComboPaints; warnings: LintWarning[] }
+
+/** The series, formats, scales and paints of a pass. They read neither the height nor the key, so a size search works them out once per width. */
+function prepareCombo(data: ChartData, options: ComboOptions): ComboPrepared {
+  const size = resolveSize(options.size);
+  const shape = comparableOptions({ ...options, size: undefined, legend: undefined }, LEGEND_HEIGHT, AUTO_LEGEND, TARGET_SIZE, BAND_PAD);
+  const known = requestMemo<ComboPrepared[]>(data, `combo:${size.width}:${layoutStepKey()}:${currentSmallValues()}:${formatScopeKey(options)}`, () => []);
+  // A window rewrites more of the options than the annotations.
+  let same = options.window || options.viewDomain ? undefined : known.find((entry) => sameContent(entry.shape, shape));
+  if (!same) {
+    const warnings: LintWarning[] = [];
+    const env = resolveComboEnv(options, warnings);
+    const domain = resolveComboDomain(data, options, warnings, env.theme);
+    known.push(same = { shape, env, domain, paints: comboPaints(env, domain), warnings });
+    if (options.window || options.viewDomain) return same;
+  }
+  const { annotations } = same.domain.options;
+  return { ...same, env: { ...same.env, size }, domain: { ...same.domain, options: annotations === options.annotations ? options : { ...options, annotations } } };
+}
+
 /** A note can change its text without changing the plot or any mark. */
 function layoutComboPass(
   data: ChartData,
@@ -442,11 +470,8 @@ function layoutComboPass(
   /** Internal: the end-label gutters of a second run (see unusedEndpointGutters). */
   gutterOverride?: EndpointGutters,
 ): Geometry<ComboMarks, ComboDerived> {
-  const warnings: LintWarning[] = [];
-  const env = resolveComboEnv(options, warnings);
-  const domain = resolveComboDomain(data, options, warnings, env.theme);
-  const paints = comboPaints(env, domain);
-  return layoutComboFramePass(data, options, gutterOverride, env, domain, paints, warnings, undefined);
+  const { env, domain, paints, warnings } = prepareCombo(data, options);
+  return layoutComboFramePass(data, options, gutterOverride, env, { ...domain }, paints, warnings, undefined);
 }
 
 function comboLabelContext(options: ComboOptions, env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry): SolveCtx {
@@ -574,7 +599,7 @@ function layoutComboFramePass(
       // when it picks the same scales and this pass can finish as it stands.
       options = { ...options, [LINE_BAND_CLEARANCE]: measured, [FLOAT_BAND_CLEARANCE]: floatMeasured } as ComboOptions;
       if (next) {
-        domain = next.domain;
+        domain = { ...next.domain, options: domain.options };
         domainWarnings = next.warnings;
         warnings.length = 0;
         pushAll(warnings, domainWarnings);

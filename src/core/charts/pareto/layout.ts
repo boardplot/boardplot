@@ -628,7 +628,8 @@ export function layoutPareto(
     // authored subset keeps a number.
     const inner = withAuthoredFootnotes(comboOptions, [...footnotes, ...extra], (options as InternalFootnoteOptions).authoredFootnotes ?? options.footnotes);
     // The columns and the curve are derived data: a combo refusal names a pareto option it was handed, or nothing.
-    return hostedLayout(options, inner, () => layoutCombo(comboData, inner));
+    // The curve's cells and the key change between two runs: each run hands over its own data, so none reads the scales of another.
+    return hostedLayout(options, inner, () => layoutCombo({ ...comboData }, inner));
   };
 
   // A Pareto answers "WHICH causes". Past eight columns combo thins category
