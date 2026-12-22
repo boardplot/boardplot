@@ -288,12 +288,13 @@ function bullet(ctx: RecordContext): InteractionRecord[] {
     ] as const).filter(column => shown.includes(column.id));
     const led = printed.find(column => column.id === leads);
     const lead = leads === 'target' ? { value: target, valueLabel: head('target', 'targetColumn') }
-      : led ? { value: led.value, valueLabel: led.label } : { value };
+      : led ? { value: led.value, valueLabel: led.label }
+        : { value, valueLabel: options.columnOverrides?.actual?.label ?? bulletString(options, 'actualColumn') };
     // A comparison holds the actual value, the target and what lies between them, so it needs all of their columns.
     const compares = !(['actual', 'target', 'gap', 'share', 'delta'] as const).some(removed);
     return makeRecord(ctx, { categoryId: row.id }, lead.value, {
       label: row.label ?? row.id, anchor: mark.rect,
-      ...('valueLabel' in lead ? { valueLabel: lead.valueLabel } : {}),
+      valueLabel: lead.valueLabel,
       fields: [
         ...(removed('target') || leads === 'target' ? [] : [field('target', name, target)]),
         // With the comparison gone, a column that still prints its number keeps it here.

@@ -377,6 +377,16 @@ it('opens the card of the nearest category between two bars of a metric stack', 
   expect(at(a.x + a.w + gap * 0.6)).toEqual([second!.id]);
 });
 
+// The actual value of a bullet row was the only number on its card without a name.
+it('names the actual value on a bullet card by its column', () => {
+  const card = (options: object) => {
+    const { request, geometry } = build({ type: 'bullet', data: { rows: [{ id: 'o', label: 'Orders', value: 7863, target: 8410 }] }, options: { size: { width: 640 }, ...options } });
+    return labelCardContent(hoverModel(request, geometry).records[0]!).rows[1]!.text;
+  };
+  expect(card({})).toBe('Actual: 7,863');
+  expect(card({ columnOverrides: { actual: { label: 'Shipped' } } })).toBe('Shipped: 7,863');
+});
+
 // A host's extra facts must reach the card in their declared label, format and order, with no key dropped.
 it('lists cell details in the card through detailFields, then the undeclared keys', () => {
   const { request, geometry } = build({ type: 'column', data: {
