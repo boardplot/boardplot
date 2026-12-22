@@ -1653,7 +1653,7 @@ function likertBarOptions(options: LikertOptions, labelSize: number): BaseOption
 }
 
 /** Reuse only the drawing below an equivalent frame. The survey owns one set of rows and column tracks. */
-function surveyFootnoteRows(): BarRowsForFrame<Geometry<BarMarks, BarDerived>> {
+function surveyFootnoteRows(): BarRowsForFrame {
   type Drawing = Geometry<BarMarks, BarDerived>;
   type Entry = { frame: BarArea['frame']; plot: Rect; claims: ReturnType<OccupiedIndex['snapshot']>;
     rows: BarArea['catLines']; before: LintWarning[]; geometry: Drawing; warnings: LintWarning[] };

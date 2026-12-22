@@ -29,7 +29,7 @@ import { bandValueLabelUniformity, keepValuesWithoutAxis } from '../band/labels'
 import { stackParts, withoutShareAnnotations } from '../band/stacks';
 import { labelsToNodes } from '../../label/emit';
 import { inlineCategoryGroups } from '../../label/categoryGroups';
-import type { OccupiedIndex } from '../../label/occupied';
+import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { labelCtx, solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
 import { NormalizeError } from '../../normalize/shared';
 import type { RangeMark } from '../../rangeRules';
@@ -54,7 +54,6 @@ import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
 import { layoutSeats } from '../band/seatTrial';
-import { keepBandTotals } from '../band/valueNotes';
 import { textScaleOf } from '../../typeFloors';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
@@ -129,10 +128,11 @@ export type BarAnnotationPass = ((input: AnnotatePassInput, marks: BarMarks) => 
   /** The adapter reads only annotations supplied by the bar. */
   skipWhenEmpty?: boolean;
   /** One survey layout can fit the same rows with a different disclosure footer. */
-  footnoteRows?: BarRowsForFrame<Geometry<BarMarks, BarDerived>>;
+  footnoteRows?: BarRowsForFrame;
 };
-export type BarRowsForFrame<R> = (domain: BarDomain, area: BarArea, claims: OccupiedIndex, warnings: LintWarning[]) =>
-  { result: R } | { save: (result: R) => void };
+type BarGeometry = Geometry<BarMarks, BarDerived>;
+export type BarRowsForFrame = (domain: BarDomain, area: BarArea, claims: OccupiedIndex, warnings: LintWarning[]) =>
+  { result: BarGeometry } | { save: (result: BarGeometry) => void };
 
 export type BarNaturalMinimum = (width: number, height: number, drawMinimum: () => number | undefined) => number | undefined;
 
@@ -172,13 +172,13 @@ export function layoutBarRows(
     : undefined;
   const next = retry?.next;
   if (retry) delete retry.next;
-  const geo = next && sameContent(next.options, options) ? next.geometry : keepBandTotals(options, layout);
+  const geo = next && sameContent(next.options, options) ? next.geometry : layout(options);
   const natural = geo.sizing?.naturalHeight;
   if (checkNaturalHeight && natural !== undefined && natural < geo.size.height) {
     // a shorter row layout may need a disclosure that the tall layout did not.
     const drawMinimum = () => {
       const shorter = { ...options, size: { width: geo.size.width, height: natural } };
-      const geometry = keepBandTotals(shorter, layout);
+      const geometry = layout(shorter);
       if (retry) retry.next = { options: shorter, geometry };
       return geometry.sizing?.minHeight;
     };
@@ -200,17 +200,7 @@ function barOptionsForLayout(options: BarOptions, dropped: LintWarning[]): BarOp
 export function stackedBarPlotHeight(data: ChartData, options: BarOptions, features: BarRowFeatures, annotationPass: BarAnnotationPass): number {
   options = barOptionsForLayout(options, []);
   refuseSignColor(data, options);
-  return keepBandTotals(options, next => layoutStandardBar(data, next, features, annotationPass, barPlotWithNotes)).plot.h;
-}
-
-function barPlotWithNotes(_domain: BarDomain, area: BarArea, _scene: BarMarkGeometry, solved: SolveResult, annotated: AnnotatePassResult) {
-  return {
-    plot: area.plot,
-    labels: [...solved.placed, ...annotated.labels],
-    frame: area.frame.frame,
-    scene: area.frame.nodes,
-    a11y: {},
-  };
+  return layoutStandardBar(data, options, features, annotationPass).plot.h;
 }
 
 function layoutBarSized(
@@ -255,15 +245,16 @@ function layoutBarVariant(
 ): Geometry<BarMarks, BarDerived> {
   refuseSignColor(data, options);
   if (options.variant === 'tornado' || options.variant === 'football-field') return (features.intervals ?? refuseRowIntervals)(data, options, options.variant);
-  const draw = (next: BarOptions) => layoutStandardBar(data, next, features, annotationPass, assembleBarGeometry, annotationPass?.footnoteRows);
-  let geometry = draw(options);
+  const draw = (next: BarOptions) => layoutStandardBar(data, next, features, annotationPass, annotationPass?.footnoteRows);
+  let draft = draw(options);
   // The parts a value label lists beside its number print only where they cost the chart no label.
   // First the hidden labels drop them, then all.
-  const dropped = listedParts({ options, variant: options.variant ?? 'grouped' }) ? geometry.labels.filter(({ hidden }) => hidden).map(({ id }) => id) : [];
+  const dropped = listedParts({ options, variant: options.variant ?? 'grouped' }) ? draft.labels.filter(({ hidden }) => hidden).map(({ id }) => id) : [];
   if (dropped.length) for (const alone of [new Set(dropped), 'all']) {
     const next = draw({ ...options, [NUMBER_ALONE]: alone } as BarOptions);
-    if (losesLabel(next, geometry)) geometry = next;
+    if (losesLabel(next, draft)) draft = next;
   }
+  const geometry = draft.finish();
   if (options.currentValue !== undefined) {
     geometry.warnings.push({
       code: 'current-value-ignored',
@@ -538,26 +529,40 @@ const SEAT_ROOM = Symbol('seatRoom');
 /** Air around a label beside the bars: the gap to its arm, and the clearance to the next text. */
 const SEAT_GAP = 16;
 
-function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>(
+/** A bar whose labels are seated: a trial compares it, and only the one that is kept becomes a geometry. */
+type BarDraft = Pick<BarGeometry, 'labels' | 'legend' | 'scene' | 'plot'> & { finish: () => BarGeometry };
+
+/** The data, the paints and the frame, which a trial with other room for the bars takes over. */
+interface BarStart { prepared: ReturnType<typeof prepareBar>; framed: ReturnType<typeof solveBarFrame>; warnings: LintWarning[] }
+
+function startBar(data: ChartData, options: BarOptions, features: BarRowFeatures, annotationPass: BarAnnotationPass | undefined): BarStart {
+  const warnings: LintWarning[] = [];
+  const reuseData = annotationPass === undefined || (annotationPass.skipWhenEmpty === true && !options.annotations?.length && !options.averageMarker);
+  const prepared = prepareBar(data, options, warnings, reuseData, features.topN);
+  return { prepared, framed: solveBarFrame(prepared.domain, prepared.paints, warnings), warnings };
+}
+
+function layoutStandardBar(
   data: ChartData,
   options: BarOptions,
   features: BarRowFeatures,
   annotationPass: BarAnnotationPass | undefined,
-  finish: (...parts: Parameters<typeof assembleBarGeometry>) => R,
-  rowsForFrame?: BarRowsForFrame<R>,
-): R {
-  const warnings: LintWarning[] = [];
-  const reuseData = annotationPass === undefined || (annotationPass.skipWhenEmpty === true && !options.annotations?.length && !options.averageMarker);
-  const { domain, paints } = prepareBar(data, options, warnings, reuseData, features.topN);
-  const framed = solveBarFrame(domain, paints, warnings);
-  const occupied = framed.claims;
+  rowsForFrame?: BarRowsForFrame,
+  start = startBar(data, options, features, annotationPass),
+): BarDraft {
+  const { prepared: { paints }, framed } = start;
+  const again = (changed: object, from?: BarStart) => layoutStandardBar(data, { ...options, ...changed } as BarOptions, features, annotationPass, undefined, from);
+  const warnings = [...start.warnings];
+  const domain: BarDomain = { ...start.prepared.domain, options };
+  const occupied = createOccupiedIndex({ x: 0, y: 0, w: domain.size.width, h: domain.size.height }, 'short-label-pass');
+  framed.claims.copyTo!(occupied);
   const area = barPlotArea(domain, framed.frame, warnings, features);
   const inline = !area.groupLabels && labelOn(options, 'category') && !(options as { [NO_NAME_COLUMN]?: boolean })[NO_NAME_COLUMN]
     ? inlineCategoryGroups(data, domain.cats) : undefined;
-  if (inline) return layoutStandardBar(inline, options, features, annotationPass, finish, rowsForFrame);
+  if (inline) return layoutStandardBar(inline, options, features, annotationPass, rowsForFrame);
   // The cut row names go to the notes once; the note moves the plot, so the chart refits.
   if (area.cutNotes.length > 0 && (options as { [CUT_NOTES]?: string[] })[CUT_NOTES] === undefined) {
-    return layoutStandardBar(data, { ...options, [CUT_NOTES]: area.cutNotes } as BarOptions, features, annotationPass, finish, rowsForFrame);
+    return layoutStandardBar(data, { ...options, [CUT_NOTES]: area.cutNotes } as BarOptions, features, annotationPass, rowsForFrame);
   }
   // A caller that keeps the bar only when its rows fit (STOP_IF_TOO_TALL) learns it now, before the marks and labels cost anything.
   if ((options as { [STOP_IF_TOO_TALL]?: boolean })[STOP_IF_TOO_TALL] === true
@@ -566,7 +571,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
     || (annotationPass !== undefined && !annotationPass.skipWhenEmpty);
   const rows = rowsForFrame && !needsAnnotationPass && !domain.localAnns.length && domain.running.size === 0
     ? rowsForFrame(domain, area, occupied, warnings) : undefined;
-  if (rows && 'result' in rows) return rows.result;
+  if (rows && 'result' in rows) return { ...rows.result, finish: () => rows.result };
   const scene = layoutBarMarks(domain, paints, area, needsAnnotationPass);
   const local = layoutBarLocalAnnotations(domain, area, warnings, features.indicator);
   pushAll(scene.nodes, local.nodes);
@@ -594,7 +599,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const toDateRoomH = toDateRoom(area.band.bandwidth);
   if (toDate.size > 0 && solved.placed.some((l) => (l.kind === 'grandTotal' || l.kind === 'point') && toDate.has(l.owner.categoryId ?? '')
     && (l.hidden !== undefined || l.rect.h > toDateRoomH))) {
-    return layoutStandardBar(data, { ...options, [PARTIAL_KEY]: true } as BarOptions, features, annotationPass, finish);
+    return again({ [PARTIAL_KEY]: true });
   }
   applyValueAxisTitleInk(solved.placed);
   // A reference value reads muted, apart from the bar's own value.
@@ -610,11 +615,10 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const room = (options as { [RIGHT_ROOM]?: number; [CAGR_TRIES]?: number; [BAND_PAD]?: number; [BAND_TRIES]?: number; [SEAT_ROOM]?: true });
   if (annotated.legDeficit > 0.5 && !annotationPass && (room[CAGR_TRIES] ?? 0) < 3
     && (room[RIGHT_ROOM] === undefined || room[CAGR_TRIES] !== undefined)) {
-    return layoutStandardBar(data, {
-      ...options,
+    return again({
       [RIGHT_ROOM]: (room[RIGHT_ROOM] ?? (cagrInset(domain) ? CAGR_INSET_ROOM : CAGR_ROOM)) + Math.ceil(annotated.legDeficit) + 2,
       [CAGR_TRIES]: (room[CAGR_TRIES] ?? 0) + 1,
-    } as BarOptions, features, annotationPass, finish);
+    }, start);
   }
   // Room reserved right of the plot for a CAGR arm that is not drawn
   // (its label found no seat) goes back to the plot, in one more layout.
@@ -622,36 +626,38 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const cagrHidden = cagrs.length > 0 && cagrs.every((placed) => annotated.labels.some((label) => label.id === placed.labelId && label.hidden));
   // Type steps: a hidden CAGR label first gets one more layout with wider room, then the room goes back.
   if (!annotationPass && cagrHidden && room[RIGHT_ROOM] !== 0 && (room[CAGR_TRIES] ?? 0) < 3 && cagrInset(domain)) {
-    const wider = layoutStandardBar(data, { ...options, [RIGHT_ROOM]: (room[RIGHT_ROOM] ?? CAGR_INSET_ROOM) + 24, [CAGR_TRIES]: 3 } as BarOptions, features, annotationPass, finish);
-    if (!wider.refused && wider.labels.some((label) => cagrs.some((placed) => placed.labelId === label.id) && !label.hidden)) return wider;
+    const wider = again({ [RIGHT_ROOM]: (room[RIGHT_ROOM] ?? CAGR_INSET_ROOM) + 24, [CAGR_TRIES]: 3 }, start);
+    if (wider.labels.some((label) => cagrs.some((placed) => placed.labelId === label.id) && !label.hidden)) return wider;
   }
   if (!annotationPass && room[RIGHT_ROOM] !== 0 && !room[SEAT_ROOM] && cagrHidden) {
-    return layoutStandardBar(data, { ...options, [RIGHT_ROOM]: 0, [CAGR_TRIES]: 3 } as BarOptions, features, annotationPass, finish);
+    return again({ [RIGHT_ROOM]: 0, [CAGR_TRIES]: 3 }, start);
   }
   if (annotated.bandNeed > 0 && (room[BAND_TRIES] ?? 0) < 2) {
-    return layoutStandardBar(data, {
-      ...options,
-      [BAND_PAD]: (room[BAND_PAD] ?? 0) + Math.ceil(annotated.bandNeed),
-      [BAND_TRIES]: (room[BAND_TRIES] ?? 0) + 1,
-    } as BarOptions, features, annotationPass, finish);
+    return again({ [BAND_PAD]: (room[BAND_PAD] ?? 0) + Math.ceil(annotated.bandNeed), [BAND_TRIES]: (room[BAND_TRIES] ?? 0) + 1 }, start);
   }
   pushAll(warnings, annotated.warnings);
-  const result = finish(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
+  const result: BarDraft = {
+    labels: [...solved.placed, ...annotated.labels], legend: area.frame.legend, scene: area.frame.nodes, plot: area.plot,
+    finish: () => {
+      const geometry = assembleBarGeometry(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
+      rows?.save(geometry);
+      return geometry;
+    },
+  };
   // The word "Net" and the key a range brings give way where their room would cost a label or the chart.
   const tooTall = (at: BarDomain, rows: BarArea) => standardBarSizing(at, rows, rows.catLines).minHeight > at.size.height + SIZE_TOLERANCE;
   if (!(PLAIN_FORM in options) && (rangeKeyed(domain) || domain.cats.some((_, ci) => namesNet(domain, ci)))
     && (tooTall(domain, area) || result.labels.some(({ hidden }) => hidden))) {
-    const plain = layoutStandardBar(data, { ...options, [PLAIN_FORM]: true } as BarOptions, features, annotationPass, finish);
+    const plain = again({ [PLAIN_FORM]: true });
     if (tooTall(domain, area) || losesLabel(plain, result)) return plain;
   }
   // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
   const [reference, second] = domain.refSeries;
   if (reference && !second && !(TICK_VALUE_ONLY in options) && (numberAlone(options) === 'all' || !listedParts(domain)) && !(options.labels && Array.isArray(options.labels.tick))
     && area.frame.legend?.items.some(({ id }) => id === reference.id) && result.labels.some(({ kind, hidden }) => kind === 'tick' && hidden)) {
-    const short = layoutStandardBar(data, { ...options, [TICK_VALUE_ONLY]: true } as BarOptions, features, annotationPass, finish);
+    const short = again({ [TICK_VALUE_ONLY]: true }, start);
     if (losesLabel(short, result) && !losesLabel(result, short)) return short;
   }
-  rows?.save(result);
   // A bracket, a difference, a callout or a note without a seat beside the bars gets the width it lacks, once, as long as the names
   // and bars keep the share a plot keeps beside its key. The room stays only where it draws one more label and costs none.
   const seated = annotationPass || room[SEAT_ROOM] ? [] : annotated.placed.filter(({ kind }) => kind === 'cagr' || kind === 'diff' || kind === 'callout' || kind === 'note');
@@ -663,8 +669,8 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const beside = Math.max(0, ...seatless.filter((label) => !isArm(label)).map(({ rect }) => rect.w + SEAT_GAP));
   const wanted = Math.max(reserved, arms > 0 ? CAGR_ROOM : 0) + arms + beside;
   const seatRoom = Math.max(reserved, Math.floor(Math.min(wanted, area.frame.plot.w - SIDE_KEY_PLOT_SHARE * size.width)));
-  const roomier = layoutStandardBar(data, { ...options, [RIGHT_ROOM]: seatRoom, [CAGR_TRIES]: 3, [SEAT_ROOM]: true } as BarOptions, features, annotationPass, finish);
-  return !roomier.refused && losesLabel(roomier, result) && !losesLabel(result, roomier) ? roomier : result;
+  const roomier = again({ [RIGHT_ROOM]: seatRoom, [CAGR_TRIES]: 3, [SEAT_ROOM]: true }, start);
+  return losesLabel(roomier, result) && !losesLabel(result, roomier) ? roomier : result;
 }
 
 /** Natural rows retain the two category lines even when the current frame thins them. */
