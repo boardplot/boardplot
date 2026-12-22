@@ -177,6 +177,10 @@ describe('a warning-only option leaves an old spec drawing', () => {
     expect(found('combo', [23, fill], 'line')).toEqual(['/data/series/1/values/1/fill']);
     expect(found('combo', [23, fill], 'column')).toEqual([]);
     expect(found('column', [23, fill])).toEqual([]);
+    // A reference series takes one colour too, on every type that draws one beside its marks.
+    for (const type of ['column', 'bar', 'combo', 'mekko', 'variance'])
+      expect(draw({ type, data: { categories: ['a', 'b'], series: [{ id: 's', values: [20, 30] }, { id: 't', role: 'reference', values: [23, fill] }] }, options: type === 'variance' ? { variant: 'absolute', variance: { vs: 't' } } : {} })
+        .warnings.filter((warning) => warning.code === 'option-ignored').map((warning) => (warning as { path?: string }).path), type).toEqual(['/data/series/1/values/1/fill']);
   });
 
   // A caller that sends `annotations: []` to a type that draws none got "annotations is retired and ignored" and a patch for a list that holds nothing.

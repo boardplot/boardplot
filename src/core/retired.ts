@@ -401,19 +401,22 @@ function unreadLabelKind(type: string, options: Record<string, unknown>): LintWa
   }];
 }
 
-/** One warning for the fill of single values on the marks that take one colour per series. */
+/** One warning for the fill of single values on the marks that take one colour per series, a reference series among them. */
 function unreadCellFill(type: string, chart: unknown, variant: unknown): LintWarning[] {
-  const series = ['line', 'slope', 'funnel', 'waffle', 'combo'].includes(type) || (type === 'bar' && variant === 'tornado') ? readAt(chart, ['data', 'series']) : undefined;
+  const whole = ['line', 'slope', 'funnel', 'waffle'].includes(type) || (type === 'bar' && variant === 'tornado');
+  const series = whole || ['column', 'bar', 'combo', 'mekko', 'variance'].includes(type) ? readAt(chart, ['data', 'series']) : undefined;
   if (!Array.isArray(series)) return [];
   for (const [index, item] of series.entries()) {
-    if (!isRecord(item) || !Array.isArray(item.values) || (type === 'combo' && (item.kind ?? 'column') === 'column')) continue;
+    if (!isRecord(item) || !Array.isArray(item.values)) continue;
+    const reference = !whole && item.role === 'reference';
+    if (!whole && !reference && (type !== 'combo' || (item.kind ?? 'column') === 'column')) continue;
     const at = item.values.findIndex(cell => isRecord(cell) && (cell.fill ?? (isRecord(cell.value) && cell.value.fill)));
     if (at < 0) continue;
     const field = ['data', 'series', index, 'values', at, ...(isRecord(item.values[at].value) ? ['value'] : []), 'fill'];
     return [{
       code: 'option-ignored', severity: 'warn', field,
-      message: `${field.join('.')} has no effect: a ${type === 'combo' ? 'combo line' : type === 'bar' ? 'tornado' : type} does not colour a single value.`,
-      suggest: `Remove the fill${type === 'slope' && variant === 'diverging' ? '' : ', or set data.series[].fill to colour the whole series'}.`,
+      message: `${field.join('.')} has no effect: a ${reference ? 'reference series' : type === 'combo' ? 'combo line' : type === 'bar' ? 'tornado' : type} does not colour a single value.`,
+      suggest: `Remove the fill${(type === 'slope' && variant === 'diverging') || (reference && type !== 'column' && type !== 'combo') ? '' : ', or set data.series[].fill to colour the whole series'}.`,
     }];
   }
   return [];
