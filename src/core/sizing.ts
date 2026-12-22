@@ -1355,6 +1355,7 @@ export const FORCE_COMPACT = Symbol('boardplot.forceCompact');
  * above it, so the layout draws the form a narrower width draws (the bullet's card rows, the heatmap's
  * wrapped row names, the status board's heads wrapped in their columns, the waterfall's step values
  * thinned, the grid's one-column card form, the waffle's panels in fewer columns). Only these types read it.
+ * A bar reads it before a height refusal: the gap between its rows closes.
  */
 export const NARROW_FORM = Symbol('boardplot.narrowForm');
 export const NARROW_FORM_TYPES: ReadonlySet<string> = new Set(['bullet', 'grid', 'heatmap', 'status', 'waffle', 'waterfall']);

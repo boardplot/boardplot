@@ -1787,8 +1787,9 @@ describe('type steps toward the reader floor before a size refusal', () => {
   });
 
   it('keeps the refusal when the author sets the text size or the refusal', () => {
-    expect(run(half({ textScale: 1 })).refused).toBe(true);
-    expect(run(half({ textSize: 18 })).refused).toBe(true);
+    // bandFraction holds the gap between the groups, which would close otherwise.
+    expect(run(half({ textScale: 1, bandFraction: 0.7 })).refused).toBe(true);
+    expect(run(half({ textSize: 18, bandFraction: 0.7 })).refused).toBe(true);
     expect(run(half({ belowMinimum: 'refuse' })).refused).toBe(true);
   });
 
@@ -2059,4 +2060,24 @@ it('drops the category title when it would hide a label, and keeps an empty titl
   const empty = draw({ title: '' });
   if (empty.refused) throw new Error('refused');
   expect(empty.labels.filter(label => label.hidden).length).toBe(plain.labels.filter(label => label.hidden).length);
+});
+
+// Four groups of three labelled bars were refused on the slide-16x9 preset while the space between the groups stood empty.
+it('closes the gap between the groups of a bar chart before it refuses a low canvas', () => {
+  const request = (height: number, extra: object = {}) => ({ type: 'bar', data: {
+    categories: ['Germany', 'France', 'Italy', 'Spain'].map(label => ({ id: label, label })),
+    series: ['2023', '2024', '2025'].map((label, i) => ({ id: label, label, values: [120, 98, 76, 54].map(value => value + 7 * i) })),
+  }, options: { title: 'Revenue grew across the period', target: 'slide', size: { width: 720, height }, ...extra } }) as never;
+  const drawn = layoutResolvedRequest(resolveChartRequest(request(405)));
+  expect(drawn.refused || drawn.labels.filter(({ kind, hidden }) => kind === 'point' && !hidden).length).toBe(12);
+  expect(measure(request(405)).refused).toBeUndefined();
+  // The refusal names the height the closed form draws at.
+  const floor = canDraw(request(300)).minimum!.height;
+  expect([floor < 405, canDraw(request(floor)).ok]).toEqual([true, true]);
+  expect(canDraw(request(405, { bandFraction: 0.7 })).ok).toBe(false);
+  // A target band gives up the row over the plot for its name and bounds.
+  for (const id of ['plan-corridor', 'tolerance-band']) {
+    const { data, options, annotations } = getFixtures('bar').find((fixture) => fixture.id === id)!;
+    expect(canDraw({ type: 'bar', data, annotations, options: { ...options, size: { width: 340, height: 220 } } } as never).ok, id).toBe(true);
+  }
 });

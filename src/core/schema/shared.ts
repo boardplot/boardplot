@@ -1514,7 +1514,7 @@ export const baseOptionsSchema = z.object({
     .never({ error: refusedKeyError('*', 'transpose') })
     .optional()
     .describe("Refused on every type: orientation is chosen by picking the chart type ('bar' vs 'column')."),
-  bandFraction: z.number().gt(0).lte(1).optional().describe('Fraction of a category band occupied by its mark, greater than zero and at most one; default is chart-specific, commonly 0.7.'),
+  bandFraction: z.number().gt(0).lte(1).optional().describe('Fraction of a category band occupied by its mark, greater than zero and at most one; default is chart-specific, commonly 0.7. A bar without it closes the gap up to 0.9 before a fixed height is refused.'),
   highlight: z.union([idSchema, z.array(idSchema).describe('Data ids to highlight together.')]).optional().describe('One or more data ids selected for chart-specific visual emphasis. Selected marks take color.focus, and color.highlight on a theme that sets no focus. On a single-series bar, column or dot chart the named categories take it and every other mark steps back to color.neutralLight, the rest role. A series fill or colorRole outranks both colours; scenario marks keep their pattern and signColor its good/bad colours, and unhighlighted scenario marks keep their scenario colour. A highlight with no visible mark (null, or a zero bar or column) recedes nothing. On a line the named series take it at 2.6px and the others step through muted tints toward ink, with a swatch on each end label. On an unstacked area with several series the first named series is the one that is filled.'),
   story: z
     .strictObject({

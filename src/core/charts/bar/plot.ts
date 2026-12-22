@@ -46,7 +46,7 @@ import { keyLook } from '../band/keyLook';
 import { referenceLabelText, SHARE_ROW_SWATCH, stackTotalText } from './labels';
 import { textScaleOf } from '../../typeFloors';
 import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
-import { HARD_MINIMUM } from '../../sizing';
+import { HARD_MINIMUM, NARROW_FORM } from '../../sizing';
 import { maxOf, pushAll } from '../../arrays';
 
 /** Whether a drawn range brings its key, as on column. A grid panel leaves it to the grid. */
@@ -340,7 +340,9 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const capW = nameTrack ?? (namesAbove ? plot0.w : Math.max(24, plot0.w * 0.28));
   const categoryTitle = planCategoryTitle(options, tickFont, measure, plot0.w, warnings);
   // A target line or band from the shared pass seats its name and bounds above the plot as a local line does.
-  const annPad = (domain.localAnns.length > 0 || domain.passAnns.some((ann) => valueLineHasTargetExtras(ann) || (ann.kind === 'band' && (ann.style === 'corridor' || ann.style === 'tolerance'))) ? 26 : 8)
+  // Before a height refusal (NARROW_FORM) a band gives that row up.
+  const bandRow = !(options as { [NARROW_FORM]?: true })[NARROW_FORM];
+  const annPad = (domain.localAnns.length > 0 || domain.passAnns.some((ann) => valueLineHasTargetExtras(ann) || (bandRow && ann.kind === 'band' && (ann.style === 'corridor' || ann.style === 'tolerance'))) ? 26 : 8)
     + (categoryTitle?.bandHeight ?? 0);
   // The title of a drawn value axis sits in its tick row, or under it (barPlotArea).
   const axisTitle = options.valueAxis?.show && axisTitleAllowed(options.labels)
@@ -437,7 +439,12 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     // Fixed rows never stretch; a shorter canvas (a grid panel) packs them.
     h: fixedRowsH === undefined ? availH - bandPad : Math.min(availH - bandPad, fixedRowsH),
   };
-  const bandFraction = options.bandFraction ?? fixedRow?.fraction ?? 0.7;
+  const groupedH = variant === 'grouped' && labelOn(options, 'point')
+    ? dataSeries.length * measure('0', labelFont).height + Math.max(0, dataSeries.length - 1) * 4 : 0;
+  const share = options.bandFraction ?? fixedRow?.fraction ?? 0.7;
+  // Before a height refusal (NARROW_FORM) the gap between the rows closes, as little as the labelled bars need, to a tenth of the row.
+  const tightest = (options as { [NARROW_FORM]?: true })[NARROW_FORM] && options.bandFraction === undefined && !fixedRow && !namesAbove ? 0.9 : share;
+  const bandFraction = Math.min(tightest, Math.max(share, Math.max(segmentFloor, groupedH) * steps / plot.h));
   const band = namesAbove ? compactBand(cats.length, plot, nameBlock, (fixedRow?.step ?? plot.h / steps) * bandFraction, LIVE_NAME_ROW_GAP, gapAfter, true)
     : bandScale(cats.length, [plot.y, plot.y + plot.h], {
     paddingInner: 1 - bandFraction, paddingOuter: (1 - bandFraction) / 2, gapAfter,
@@ -583,8 +590,6 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     }));
       if (inside) scale = exact;
   }
-  const groupedH = variant === 'grouped' && labelOn(options, 'point')
-    ? dataSeries.length * measure('0', labelFont).height + Math.max(0, dataSeries.length - 1) * 4 : 0;
   return {
     frame, tickFont, labelFont, strongFont,
     // Grouped value labels print in the emphasis weight, so a value inside a
@@ -595,7 +600,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     ...(categoryTitle ? { categoryTitle: categoryTitle.request(plot0.x, plot0.y, 'start', groups?.width) } : {}),
     ...(axisTitle ? { axisTitleAt: { x: titleEnd ?? plot.x + plot.w, y: plot.y + plot.h + 6 + (titleRow ? tickRowH + 2 : 0) } } : {}),
     ...(fixedRowsH === undefined ? {} : { fixedRowsH }),
-    segmentStep: Math.ceil(nameSpace + Math.max(segmentBar, groupedH) / bandFraction),
-    segmentMinStep: namesAbove ? Math.ceil(nameSpace + Math.max(COMPACT_MIN_BAR, segmentFloor)) : Math.ceil(Math.max(segmentFloor, groupedH) / bandFraction),
+    segmentStep: Math.ceil(nameSpace + Math.max(segmentBar, groupedH) / share),
+    segmentMinStep: namesAbove ? Math.ceil(nameSpace + Math.max(COMPACT_MIN_BAR, segmentFloor)) : Math.ceil(Math.max(segmentFloor, groupedH) / tightest),
   };
 }

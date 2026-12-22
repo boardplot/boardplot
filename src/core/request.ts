@@ -411,13 +411,17 @@ function marginBelowRequest(request: ResolvedChartRequest, result: LayoutResult)
 /**
  * The last step before a width refusal: a type whose form for this width has a floor above it draws
  * the form a narrower width draws, so a chart that draws at a width draws at every wider width.
+ * A bar refused on its height closes the gap between its rows.
  * Every drawn chart keeps its layout; a grid panel keeps its form for the grid.
  */
 function narrowerForm(request: ResolvedChartRequest, result: LayoutResult, layout: (asked: ResolvedChartRequest) => LayoutResult): LayoutResult | undefined {
   const need = result.refused && result.warnings[0]?.code === 'size-below-floor' ? result.warnings[0].expected?.minimum as Size | undefined : undefined;
-  if (!need || need.width <= result.size.width || !NARROW_FORM_TYPES.has(request.type) || panelTypeClass(request.options) !== undefined) return undefined;
+  const bar = request.type === 'bar';
+  if (!need || panelTypeClass(request.options) !== undefined || (need.width > result.size.width ? !NARROW_FORM_TYPES.has(request.type)
+    : !bar || !request.fixed.height || (request.options as RequestOptions).belowMinimum === 'refuse')) return undefined;
   const narrow = layout({ ...request, options: { ...request.options, [NARROW_FORM]: true } as RequestOptions });
-  return narrow.refused ? undefined : drawnBy(narrow, 'narrowerForm');
+  // A bar refused with its rows closed up too names the height that form needs.
+  return narrow.refused && !(bar && narrow.warnings[0]?.code === 'size-below-floor') ? undefined : drawnBy(narrow, 'narrowerForm');
 }
 
 /** Which of render's later steps drew a result; it survives the copies render and the request cache make. */
