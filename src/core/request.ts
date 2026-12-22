@@ -1037,10 +1037,10 @@ function stackPaletteWarnings(type: string, data: unknown, options: RequestOptio
       suggest: 'Set theme.overrides.color.treemap, or set options.palette or a fill on each group.',
     }];
   }
-  if (type !== 'column' || color?.series === undefined || color.stack !== undefined ||
+  if (color?.series === undefined || color.stack !== undefined ||
     !geometry.scene.some(node => 'fill' in node && node.fill && 'theme' in node.fill && node.fill.theme?.kind === 'stack-ramp')) return [];
   return [{ code: 'stack-palette-used', severity: 'warn',
-    message: 'Stacked columns use color.stack for plain series. The color.series override does not set that ramp.',
+    message: 'Stacked columns and bars use color.stack for plain series. The color.series override does not set that ramp.',
     suggest: 'Set theme.overrides.color.stack, or set options.palette or a fill on each series.',
   }];
 }
