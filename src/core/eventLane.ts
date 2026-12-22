@@ -727,7 +727,7 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
 }
 
 /** The key entries: the numbered events in time order. */
-function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; glyph: boolean; dates: boolean; dense: number }, title?: string): EventKeyInput | undefined {
+function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; glyph: boolean; dates: boolean; dense: number }, title?: string, nameOf = laneForm() ? shownTitle : plainTitle): EventKeyInput | undefined {
   const { detail, group, glyph, dates, dense } = form;
   if (plan.keyed.length === 0) return undefined;
   return {
@@ -738,7 +738,7 @@ function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; glyph
       ...(dates && ev.date ? { date: ev.date } : {}),
       ...(group && ev.group ? { group: ev.group } : {}),
       ...(glyph && ev.group && ev.glyph ? { glyph: ev.glyph } : {}),
-      title: laneForm() ? shownTitle(ev) : plainTitle(ev),
+      title: nameOf(ev),
       reading: eventReading(ev.reading),
       ...(detail && ev.detail.length ? { detail: ev.detail.join(' · ') } : {}),
     })),
@@ -997,8 +997,9 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   // An automatic height grows to the canvas whose plot band holds the full key at its floor; the frame around the band keeps its height.
   if (fullBand !== undefined) recordPartNeed(framed.frame.frame, Math.ceil((s.size.height - fullBand) / (1 - KEY_BAND_FLOOR) - 1e-6));
   if (form && !pinned && plan.keyed.length) {
-    // The kind names and the clear rings add their height to an automatic canvas, not to the plot's cost.
-    const plainKey = group ? undefined : keyInput(plan, { detail, group, glyph: false, dates, dense }, input.events?.keyTitle);
+    // The kind names, an authored line break and the clear rings add their height to an automatic canvas, not to the plot's cost.
+    const plainKey = group && !plan.keyed.some((ev) => ev.title.includes('\n')) ? undefined
+      : keyInput(plan, { detail, group, glyph: group && kinds !== 'none', dates, dense }, input.events?.keyTitle, plainTitle);
     const plainH = plainKey ? s.solve(eventKeyBand({ ...plainKey, even: true }, s.theme, s.measure, eventLegendItems(plan.keyed, true, s.language), lean ? 'none' : 'all'), []).frame.plot.h : framed.frame.plot.h;
     recordFreedChrome(framed.frame.frame, LANE_ROOM, framed.frame.plot.h - plainH - (plan.strip.h - 2 * f.ringR - 5));
   }
