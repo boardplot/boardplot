@@ -962,7 +962,7 @@ export function columnPlotArea(
   const axisTitleBand = valueAxisTitleBand(axisTitle, theme, measure, headerRows);
   if (!stair && options.categoryLabels !== 'staircase' && ['fit', 'wrap', 'font-down', 'stride'].includes(catPlan().step)
     && !options.annotations?.some(annotation => annotation.kind === 'cagr' || annotation.kind === 'event' || bracketsOverColumns(annotation, domain))
-    && ![CAGR_PAD, VALUE_LINE_RESERVE, TICK_LABEL_RESERVE, BAND_PAD].some(marker => marker in options)) {
+    && ![CAGR_PAD, BAND_PAD].some(marker => marker in options)) {
     fixedPlotChrome(frame);
     const chrome = plotChromeFloor.get(frame.frame);
     if (chrome !== undefined) {

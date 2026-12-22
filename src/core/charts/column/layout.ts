@@ -72,7 +72,7 @@ import { brokenAxisEnds, drawnExtent } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
 import type { EmittedLane } from '../../eventLane';
-import { plotChromeFloor, POINTED_NOTES, type InternalFootnoteOptions } from '../../frame';
+import { plotChromeFloor, searchChromeFloor, POINTED_NOTES, type InternalFootnoteOptions } from '../../frame';
 import { nextStaircase, STAIRCASE, probeStaircasePadding, runStaircase, seatStaircase, settleStaircase, staircaseNameSeats, staircaseShortOnHeight, staircaseState, STAIRCASE_MAX_PAD, type StaircaseOutcome } from '../../label/staircase';
 import type { Theme } from '../../types/theme';
 import { pushAll } from '../../arrays';
@@ -777,6 +777,7 @@ function layoutColumnSettled(
   // Every re-layout settles them again, as each later pass (CAGR pad, value-line reserve, notes) moves the plot.
   let pass!: ColumnPass;
   let minimumChrome = Infinity;
+  let reserved = false;
   let first = true;
   const run = (next: AnomalyColumnOptions, probeAxis = false): AnomalyColumnOptions => {
     // Only the staircase padding or fallback flag changes between these draws.
@@ -803,6 +804,7 @@ function layoutColumnSettled(
       return pass.staircase;
     };
     const settled = settleStaircase(next, draw, draw(next));
+    reserved ||= VALUE_LINE_RESERVE in next || TICK_LABEL_RESERVE in next;
     minimumChrome = Math.min(minimumChrome, plotChromeFloor.get(pass.frame) ?? NaN);
     return settled;
   };
@@ -899,8 +901,8 @@ function layoutColumnSettled(
   }
   recordFreedChrome(pass.frame, 'seat-room', -seatRoom);
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
-  if (Number.isFinite(minimumChrome)) plotChromeFloor.set(pass.frame, minimumChrome);
-  else plotChromeFloor.delete(pass.frame);
+  plotChromeFloor.delete(pass.frame);
+  if (Number.isFinite(minimumChrome)) (reserved ? searchChromeFloor : plotChromeFloor).set(pass.frame, minimumChrome);
   return pass;
 }
 
