@@ -3,6 +3,7 @@
  * charts need predictable, testable mappings, not a d3 replacement.
  */
 
+import type { Annotation } from './types/annotations';
 import type { LintWarning } from './types/scene';
 
 /** Authored bounds can widen a value domain, but cannot clip its data or required baseline. */
@@ -397,19 +398,46 @@ export function brokenLinearScale(
     return interpolate(offset, gapStart, gapEnd, axisBreak.from, axisBreak.to);
   };
   scale.ticks = (targetCount = 5) => {
-    const total = normalizeTickCount(targetCount);
-    const lowerTarget = Math.max(1, Math.round(total * (lowerDomain / retainedDomain)));
-    const upperTarget = Math.max(1, Math.round(total * (upperDomain / retainedDomain)));
+    // One scale draws both parts, so they share one step; a part shorter than the step takes a finer one.
+    const step = niceStep(retainedDomain / normalizeTickCount(targetCount));
     const epsilon = Math.max(1, Math.abs(d1 - d0)) * 1e-12;
     const lower = linearScale([d0, axisBreak.from], [0, 1])
-      .ticks(lowerTarget)
+      .ticks(Math.ceil(lowerDomain / step - 1e-9))
       .filter((value) => value < axisBreak.from - epsilon);
     const upper = linearScale([axisBreak.to, d1], [0, 1])
-      .ticks(upperTarget)
+      .ticks(Math.ceil(upperDomain / step - 1e-9))
       .filter((value) => value > axisBreak.to + epsilon);
     return [...new Set([...lower, ...upper])].sort((a, b) => a - b);
   };
   return scale;
+}
+
+/**
+ * The ends of a value axis with a break, close to the drawn values. `domain` was rounded on the whole range, and a step
+ * of that range can take half of what the break leaves. `room` is the label room below and above the values, as a share
+ * of the drawn range. A `shown` axis ends on a step of the drawn range; an `authored` end stays. A tolerance band
+ * keeps the whole axis, and every number an annotation stands at stays on it.
+ */
+export function brokenAxisEnds(
+  [d0, d1]: [number, number], values: readonly number[], { from, to }: LinearBreak, room: readonly [number, number], shown: boolean,
+  authored: { min?: number; max?: number } | undefined, annotations: readonly Annotation[],
+): [number, number] {
+  if (annotations.some((a) => a.kind === 'valueLine' && a.tolerance !== undefined)) return [d0, d1];
+  const numbers = (part: unknown): number[] => typeof part === 'number' ? [part] : part && typeof part === 'object' ? Object.values(part).flatMap(numbers) : [];
+  let [lo, hi] = [0, 0];
+  for (const value of [...values, ...numbers(annotations)]) if (value >= d0 && value <= d1) { lo = Math.min(lo, value); hi = Math.max(hi, value); }
+  if (lo > from || hi < to) return [d0, d1];
+  const drawn = from - lo + hi - to;
+  const end = (value: number, share: number, snap: typeof snapUp) => {
+    let step = niceStep(drawn / 5);
+    if (!shown) return value + share * drawn;
+    while (Math.abs(snap(value + share * drawn, step) - value) > (Math.abs(share) + 0.15) * drawn) step = previousNiceStep(step);
+    return snap(value + share * drawn, step);
+  };
+  return [
+    authored?.min === undefined ? Math.max(d0, end(lo, -room[0], snapDown)) : d0,
+    authored?.max === undefined ? Math.min(d1, end(hi, room[1], snapUp)) : d1,
+  ];
 }
 
 /** Return the reason a requested straight break cannot be applied. */

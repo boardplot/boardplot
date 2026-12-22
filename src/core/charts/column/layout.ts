@@ -66,8 +66,9 @@ import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type Compu
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
-import { layoutSeats, losesLabel } from '../band/seatTrial';
+import { layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
 import { disclosuresShown } from '../../notes';
+import { brokenAxisEnds } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
 import type { EmittedLane } from '../../eventLane';
@@ -1207,6 +1208,10 @@ function layoutColumnPass(
     axisProbe!.prepared = { domain, paints, warnings: warnings.slice(0, preparedWarnings) };
     throw AXIS_FALLBACK;
   };
+  if (domain.activeBreak && !domain.stepTicks && triesSeat(options)) {
+    const whole = domain.wholeAxis ??= [domain.dLo, domain.dHi];
+    [domain.dLo, domain.dHi] = brokenAxisEnds(whole, domain.axisValues, domain.activeBreak, [0.08, 0.08], domain.va.show === true, domain.va, domain.annList);
+  }
   const { size, theme } = domain;
   // Grouped values cannot return after the solver. Stacks have late digit seats;
   // ratio badges, running periods and staircase retries can change what counts.
@@ -1249,6 +1254,7 @@ function layoutColumnPass(
   if (inline) return layoutColumnPass(inline, options, keepEachValue);
   if (domain.activeBreak && domain.variant !== 'grouped' && stackBreakReversesOrder(area.y, domain.stacks)) {
     domain.activeBreak = undefined;
+    if (domain.wholeAxis) [domain.dLo, domain.dHi] = domain.wholeAxis;
     // The frame has no break note; only the plot's total row and scale change.
     delete framed.frame.frame.plotMinHeight;
     plotChromeFloor.delete(framed.frame.frame);

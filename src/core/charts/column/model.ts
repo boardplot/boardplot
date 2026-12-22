@@ -170,6 +170,10 @@ export interface ColumnDomain extends ColumnEnv {
   negBotP: number[];
   dLo: number;
   dHi: number;
+  /** Every value the axis draws a mark or a line for. */
+  axisValues: readonly number[];
+  /** The ends of the axis without its break, once the break moved them to the drawn values. */
+  wholeAxis?: [number, number];
   /** The ticks of an authored `valueAxis.tickStep`; the domain spans them exactly. */
   stepTicks?: number[];
   meanValue: number | undefined;

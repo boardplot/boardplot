@@ -8,6 +8,7 @@ import { stringFields } from '../../strings';
 import { BAND_PAD } from '../../annotateParts';
 import { valueLineHasTargetExtras } from '../../annotateFields';
 import { drawnToleranceBands, toleranceLegendKeys } from '../../valueLineDomain';
+import { triesSeat } from '../band/seatTrial';
 import { axisTitleAllowed, planCategoryTitle, planValueAxisTitle, tickRowTitleEnd, valueAxisTitleText, valueAxisUnit } from '../../axis';
 import { authoredNotes, cappedItems, frameTextOptions, normalizeLegendOption, plotHeightAfter, shareUnitOptions, solveFrame, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
 import type { Rect } from '../../geometry';
@@ -21,7 +22,7 @@ import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialLege
 import { axisBreakInvalid } from '../../axisBreakInvalid';
 import { axisBreakHeightOrderWarning } from '../../axisBreakOrder';
 import { breakStyleRefusal, stackBreakReversesOrder } from '../band/breakOrder';
-import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, brokenLinearScale, invalidLinearBreakReason, linearScale, niceDomain, type LinearBreak } from '../../scale';
+import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, brokenAxisEnds, brokenLinearScale, invalidLinearBreakReason, linearScale, niceDomain, type LinearBreak } from '../../scale';
 import { resolveSize } from '../../normalize/shared';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import { hiddenKey } from '../../hiddenSeries';
@@ -471,7 +472,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     });
     const said: LintWarning[] = [];
     const stepped = applyTickStep(nice, shownTickStep(options.valueAxis?.tickStep, options.valueAxis?.show === true, said), said);
-    return { nice, stepped, said };
+    return { nice, stepped, said, fN };
   };
   let axis = axisOf(lo, hi);
   const dataAxis = axis;
@@ -514,6 +515,13 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   if (activeBreak && variant !== 'grouped' && stackBreakReversesOrder(brokenLinearScale([dLo, dHi], [plot.x, plot.x + plot.w], activeBreak), domain.stacks)) {
     warnings.push(axisBreakHeightOrderWarning());
     activeBreak = undefined;
+  }
+  const { fN } = axis;
+  // The panels of a shared scale keep the end of that scale.
+  if (activeBreak && !stepTicks && fN !== undefined && triesSeat(options)) {
+    // The label room is a share of the whole plot, so of the drawn values it is a larger one.
+    const room = [fN, fP].map((share) => share / Math.max(0.3, 1 - fP - fN)) as [number, number];
+    [dLo, dHi] = brokenAxisEnds([dLo, dHi], [lo, hi, ...domain.rendered], activeBreak, room, options.valueAxis?.show === true, options.valueAxis, options.annotations ?? []);
   }
   const x = activeBreak
     ? brokenLinearScale([dLo, dHi], [plot.x, plot.x + plot.w], activeBreak)

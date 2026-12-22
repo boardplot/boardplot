@@ -1034,6 +1034,19 @@ describe('chart layout edge cases', () => {
     for (const text of ['800', '820']) expect(side(geometry.labels.find((label: any) => label.text === text && !label.hidden))).toBeGreaterThan(0);
   });
 
+  // The axis was rounded before the break cut it, so half of the plot stood empty over the longest mark, with steps of 200 and 500 on one scale.
+  it.each(['column', 'bar'])('ends a broken axis close to the largest value (%s)', (type) => {
+    const spec = (show: boolean) => layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['A', 'B', 'C', 'D', 'E'], series: [{ id: 's', label: 'Sales', values: [5200, 310, 280, 190, 120] }] },
+      options: { valueAxis: { show, break: { from: 400, to: 5000 } }, size: { width: 560 } } } as never)) as any;
+    for (const show of [false, true]) {
+      const { marks, plot, labels, warnings } = spec(show);
+      const [rect] = type === 'column' ? [marks.bars[0].rect] : [marks.rows[0].bars[0].rect];
+      expect(type === 'column' ? rect.h / plot.h : rect.w / plot.w).toBeGreaterThan(0.75);
+      expect(labels.filter((label: any) => !label.hidden && label.text === '5,200').length).toBe(1);
+      expect(warnings.map((warning: any) => warning.code)).not.toContain('ink-envelope');
+    }
+  });
+
   // A leader that passed a number was cut into strokes that floated between the value and its column, or bent over the next column.
   it('draws the leader of a lifted value whole and straight over its own column', () => {
     const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], series: [
