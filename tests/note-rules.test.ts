@@ -104,8 +104,12 @@ describe('note rules', () => {
     expect(drawn.some(label => label.owner.annotationId === 'note')).toBe(true);
   });
 
-  // A set height that had room for the plain names was refused with a unit in a row name or a comparison bracket.
+  // A callout under a heatmap left no room for its neighbour's status mark, so one of the two disappeared, and a set
+  // height that had room for the plain names was refused with a unit in a row name or a comparison bracket.
   it.each([
+    ['a status mark beside it', 12, 3, 11, 1, { width: 760 }, undefined, [
+      { kind: 'callout', id: 'a', at: { categoryId: 'Nov', seriesId: 'North' }, text: 'Launch', status: 'bad' },
+      { kind: 'callout', id: 'b', at: { categoryId: 'Sep', seriesId: 'North' }, text: 'Price rise in spring' }]],
     ['a unit in a row name', 7, 7, 11.1, 1, { width: 730, height: 260 }, '€k', [
       { kind: 'callout', id: 'a', at: { categoryId: 'May', seriesId: 'South' }, text: 'Price rise in spring' }]],
     ['a comparison bracket', 8, 3, 101, 7, { width: 420, height: 200 }, undefined, [

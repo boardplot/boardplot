@@ -177,7 +177,7 @@ const BUBBLE_MAX = 72;
 const VALUE_OVERHANG = 1.5;
 /** A bubble matrix laid out turned: categories as rows, series as columns (internal pass flag). */
 const TURNED = Symbol('heatmapTurned');
-/** Set on the second layout of a value matrix whose set height is too low for the names in its notes and the units in its row names. */
+/** Set where the names in a value matrix's notes cost a note, a value or the set height: 1 keeps the names short, 2 also seats status marks and icons closer. */
 const SHORT_NOTES = Symbol('heatmapShortNotes');
 /**
  * The heatmap's options as an adapter lays it out. `heatKey` is the colour
@@ -191,7 +191,7 @@ export type HeatmapLayoutOptions = HeatmapOptions & {
   /** The end of a row's label that is never cut, by row id: the cohort size (rowLabelBand). */
   rowSuffix?: Record<Id, string>;
   [TURNED]?: true;
-  [SHORT_NOTES]?: true;
+  [SHORT_NOTES]?: 1 | 2;
 };
 
 export function layoutHeatmap(
@@ -712,7 +712,10 @@ export function layoutHeatmap(
   // The value matrix prints its numbers where they fit without a note beside it.
   const holdsValues = notes.length > 0 && valueStyle && cellLabelsOn && printsAll(cellsIn(space));
   // Where a set height has no room for the names, the leader runs to the cell and the row's name stands left of the note.
-  const shortNotes = options[SHORT_NOTES] === true;
+  const noteForm = options[SHORT_NOTES] ?? 0, shortNotes = noteForm > 0;
+  const glyphRoomOf = (a: Annotation) => ('icon' in a && a.icon) || ('status' in a && a.status) ? 29 : 0;
+  const shorterNotes = () => valueStyle && noteForm < (notes.some(glyphRoomOf) ? 2 : 1)
+    ? layoutHeatmap(data, { ...options, [SHORT_NOTES]: noteForm === 0 ? 1 : 2 }, undefined, triedLeadCallout, [], compactKey) : undefined;
   const noteSize = (a: Annotation, width = plot0.w, maxLines?: number) => {
     const ref = 'at' in a ? a.at : undefined;
     const ci = cols.findIndex(c => c.id === (typeof ref === 'string' ? ref : ref && 'categoryId' in ref ? ref.categoryId : undefined));
@@ -723,7 +726,7 @@ export function layoutHeatmap(
     if (cellLabelsOn && row && (!valueStyle || shortNotes || holdsValues) && (plot0.w - rowBandW - ROW_BAND_GAP) / cols.length > measure(shownFor(value, pctMatrix, null, row), labelFont).width + 6) {
       body = body.replace(/:\s*\n\$\{value\}$/, '');
     }
-    const glyphRoom = ('icon' in a && a.icon) || ('status' in a && a.status) ? 29 : 0;
+    const glyphRoom = glyphRoomOf(a);
     const source = `${'headline' in a && a.headline !== undefined ? `${a.headline}\n` : ''}${body}`.replace(/\$\{value\}/g, displayFor(value, pctMatrix, null, row));
     const wrapped = wrapText(source, { ...labelFont, weight: emphasisWeight(theme) }, Math.max(1, width - glyphRoom), maxLines ?? Math.max(1, source.length), measure);
     const lines = wrapped.lines;
@@ -826,10 +829,12 @@ export function layoutHeatmap(
       const ci = cols.findIndex(c => typeof ref === 'object' && ref !== null && 'categoryId' in ref && c.id === ref.categoryId);
       return ci < 0 ? undefined : colCenter(ci);
     };
+    const markRoom = (a: Annotation) => (noteForm === 2 ? 0 : glyphRoomOf(a));
     const span = (a: Annotation, [lo, hi] = seatBounds.get(a.id!) ?? [gridX, plot0.x + plot0.w]) => {
-      const w = noteSizes.get(a.id!)!.w, cx = centreOf(a);
-      const x = cx === undefined ? lo : Math.max(lo, Math.min(cx - w / 2, hi - w));
-      return [x, x + w] as const;
+      // A status mark or icon stands left of the text, which keeps the caret.
+      const w = noteSizes.get(a.id!)!.w, cx = centreOf(a), mark = markRoom(a);
+      const x = cx === undefined ? lo + mark : Math.max(lo + mark, Math.min(cx - w / 2, hi - w));
+      return [x - mark, x + w] as const;
     };
     const seriesOfNote = (a: Annotation) => { const ref = 'at' in a ? a.at : undefined; return typeof ref === 'object' && ref !== null && 'seriesId' in ref ? ref.seriesId : undefined; };
     // A note may move along its row, away from a neighbour, while it still spans its caret.
@@ -842,7 +847,7 @@ export function layoutHeatmap(
         bounds = cx < bx ? [bounds[0], Math.min(bounds[1], b0 - 12)] : [Math.max(bounds[0], b1 + 12), bounds[1]];
       }
       const [x0, x1] = span(a, bounds);
-      return x0 >= bounds[0] - 1e-6 && x1 <= bounds[1] + 1e-6 && x0 <= cx - 4 && x1 >= cx + 4 ? bounds : undefined;
+      return x0 >= bounds[0] - 1e-6 && x1 <= bounds[1] + 1e-6 && x0 + markRoom(a) <= cx - 4 && x1 >= cx + 4 ? bounds : undefined;
     };
     for (const a of belowNotes) {
       let bounds: readonly [number, number] | undefined;
@@ -1184,8 +1189,10 @@ export function layoutHeatmap(
   const printValues = fitted.every((values) => values.every((value, ci) => value === null || value.fits || constantCol[ci]));
   const minimumRowsH = rows.length * Math.max(minRowH, maxOf(plainLines.map((label) => label.h))) + (rows.length - 1) * CELL_GAP;
   // An open height grows to hold the notes instead.
-  if (valueStyle && notes.length > 0 && !shortNotes && fixedHeightCanvas(options) && (gridH < minimumRowsH || (holdsValues && !printValues))) {
-    return layoutHeatmap(data, { ...options, [SHORT_NOTES]: true }, undefined, triedLeadCallout, [], compactKey);
+  const pinned = fixedHeightCanvas(options);
+  if (notes.length > 0 && pinned && (gridH < minimumRowsH || (!shortNotes && holdsValues && !printValues))) {
+    const shorter = shorterNotes();
+    if (shorter) return shorter;
   }
   // The value matrix suppresses every cell number when one misses. Its disclosure restarts layout,
   // so the discarded frame needs only those values in row order, before it builds any cells.
@@ -1554,6 +1561,10 @@ export function layoutHeatmap(
   });
   const failedSideNotes = sideNotes.filter(a => annResult.labels.some(l => l.owner.annotationId === a.id && l.hidden !== undefined));
   if (failedSideNotes.length) return layoutHeatmap(data, options, bracketGutter, triedLeadCallout, [...forceRows, ...failedSideNotes.map(a => a.id!)], compactKey);
+  if ((pinned || gridH >= minimumRowsH) && rowNotes.some(a => annResult.labels.some(l => l.owner.annotationId === a.id && l.hidden !== undefined))) {
+    const shorter = shorterNotes();
+    if (shorter) return shorter;
+  }
   pushAll(warnings, annResult.warnings);
   // A row note names its cell; a leader around other rows would look like another outline.
   for (const a of rowNotes) {
