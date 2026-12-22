@@ -1054,7 +1054,6 @@ export function layoutBullet(
     const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH: size.height - availH, rowsH: rows.length * naturalRowH });
     if (grow !== undefined) return layoutBullet(data, { ...options, size: { width: size.width, height: grow } });
   }
-  const capsuleX = stacked ? plot.x + plot.w - capsuleColW : plot.x + plot.w + CAPSULE_GAP;
 
   // ---- rows band scale (needed before the value font / label headroom) ----
   // Rows pressed below their natural pitch keep the target values' air and
@@ -1570,7 +1569,8 @@ export function layoutBullet(
           {
             slot: 'rowEnd',
             rect: {
-              x: capsuleX,
+              // Under the bars the gap ends with the value above it; beside them it starts one column.
+              x: stacked ? plot.x + plot.w - tsize.width : plot.x + plot.w + CAPSULE_GAP,
               y: stacked ? rowY + bw + 3 : rowCenter - tsize.height / 2,
               w: tsize.width,
               h: tsize.height,
