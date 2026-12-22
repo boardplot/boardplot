@@ -53,9 +53,9 @@ export function layoutBar(data: ChartData, options: BarOptions = {}, annotationP
   return layoutBarRows(data, options, barFeatures, annotationPass, checkNaturalHeight);
 }
 
-function warnRangeBarIgnoredRanking(
+function warnRangeBarIgnoredOptions(
   mode: 'football-field' | 'tornado',
-  options: { topN?: unknown; sort?: { segments?: string } },
+  options: BarOptions,
   warnings: LintWarning[],
   categoryCount: number,
 ): void {
@@ -86,6 +86,16 @@ function warnRangeBarIgnoredRanking(
       severity: 'warn',
       message: `${mode} has no stacked segments; sort.segments '${options.sort.segments}' was ignored`,
       suggest: "drop sort.segments, or use variant 'stacked' / 'grouped'",
+    });
+  }
+  if (options.netLine !== undefined || options.averageMarker !== undefined || options.connectors !== undefined || options.grandTotalLabels !== undefined) {
+    warnings.push({
+      code: `${mode}-option-ignored`,
+      severity: 'warn',
+      ...(mode === 'tornado'
+        ? { message: 'stack/total connector options do not apply to tornado swings',
+            suggest: 'remove netLine/averageMarker/connectors/grandTotalLabels; one-at-a-time swings do not sum' }
+        : { message: 'stack/total connector options do not apply to football-field ranges' }),
     });
   }
 }
@@ -889,41 +899,12 @@ function layoutRows(
         lines: [labelText],
         typeRole: 'label', font: strongFont,
         priority: PRIORITY.valueLine,
-        candidates: [
-          {
-            slot: 'aboveLine',
-            rect: {
-              x: currentX - labelSize.width / 2,
-              y: plot.y - labelSize.height - 6 + labelDrop,
-              w: labelSize.width,
-              h: labelSize.height,
-            },
-            penalty: 0,
-            needsBacking: mode === 'football-field',
-          },
-          {
-            slot: 'aboveLineLeft',
-            rect: {
-              x: currentX - labelSize.width - 4,
-              y: plot.y - labelSize.height - 6 + labelDrop,
-              w: labelSize.width,
-              h: labelSize.height,
-            },
-            penalty: 1,
-            needsBacking: mode === 'football-field',
-          },
-          {
-            slot: 'aboveLineRight',
-            rect: {
-              x: currentX + 4,
-              y: plot.y - labelSize.height - 6 + labelDrop,
-              w: labelSize.width,
-              h: labelSize.height,
-            },
-            penalty: 2,
-            needsBacking: mode === 'football-field',
-          },
-        ],
+        candidates: ([['aboveLine', -labelSize.width / 2], ['aboveLineLeft', -labelSize.width - 4], ['aboveLineRight', 4]] as const).map(([slot, dx], penalty) => ({
+          slot,
+          rect: { x: currentX + dx, y: plot.y - labelSize.height - 6 + labelDrop, w: labelSize.width, h: labelSize.height },
+          penalty,
+          needsBacking: mode === 'football-field',
+        })),
       });
     }
     annotations.push({
@@ -1117,19 +1098,7 @@ function planFootballField(
   cats = order.map((index) => cats[index]!);
   cells = order.map((index) => cells[index]!);
 
-  warnRangeBarIgnoredRanking('football-field', options, warnings, data.categories.length);
-  if (
-    options.netLine !== undefined ||
-    options.averageMarker !== undefined ||
-    options.connectors !== undefined ||
-    options.grandTotalLabels !== undefined
-  ) {
-    warnings.push({
-      code: 'football-field-option-ignored',
-      severity: 'warn',
-      message: 'stack/total connector options do not apply to football-field ranges',
-    });
-  }
+  warnRangeBarIgnoredOptions('football-field', options, warnings, data.categories.length);
 
   const current =
     options.currentValue === undefined
@@ -1322,22 +1291,17 @@ function planTornado(
       `tornado.low and tornado.high must name different series; both name '${cases.low}'`, undefined, undefined, ['options', 'tornado'],
     );
   }
-  const lowSeries = dataSeries.find((series) => series.id === cases.low);
-  const highSeries = dataSeries.find((series) => series.id === cases.high);
-  if (!lowSeries) {
+  const caseSeries = (role: 'low' | 'high') => {
+    const series = dataSeries.find(({ id }) => id === cases[role]);
+    if (series) return series;
     throw new NormalizeError(
       'tornado-case-unknown',
-      'options.tornado.low',
-      `tornado.low '${cases.low}' is not a data-role series; got ${dataSeries.map((s) => s.id).join(', ')}`, undefined, undefined, ['options', 'tornado', 'low'],
+      `options.tornado.${role}`,
+      `tornado.${role} '${cases[role]}' is not a data-role series; got ${dataSeries.map((s) => s.id).join(', ')}`, undefined, undefined, ['options', 'tornado', role],
     );
-  }
-  if (!highSeries) {
-    throw new NormalizeError(
-      'tornado-case-unknown',
-      'options.tornado.high',
-      `tornado.high '${cases.high}' is not a data-role series; got ${dataSeries.map((s) => s.id).join(', ')}`, undefined, undefined, ['options', 'tornado', 'high'],
-    );
-  }
+  };
+  const lowSeries = caseSeries('low');
+  const highSeries = caseSeries('high');
 
   if (options.annotations && options.annotations.length > 0) {
     warnings.push({
@@ -1363,20 +1327,7 @@ function planTornado(
    * inventing judgment. So the palette sets the tornado's hue and the two tints
    * say "same driver, two cases".
    */
-  warnRangeBarIgnoredRanking('tornado', options, warnings, data.categories.length);
-  if (
-    options.netLine !== undefined ||
-    options.averageMarker !== undefined ||
-    options.connectors !== undefined ||
-    options.grandTotalLabels !== undefined
-  ) {
-    warnings.push({
-      code: 'tornado-option-ignored',
-      severity: 'warn',
-      message: 'stack/total connector options do not apply to tornado swings',
-      suggest: 'remove netLine/averageMarker/connectors/grandTotalLabels; one-at-a-time swings do not sum',
-    });
-  }
+  warnRangeBarIgnoredOptions('tornado', options, warnings, data.categories.length);
   if (options.currentValue !== undefined) {
     warnings.push({
       code: 'tornado-current-value-ignored',
@@ -1432,24 +1383,9 @@ function planTornado(
     );
   }
 
-  // Order: swing magnitude descending (the tornado silhouette), tie broken by
-  // the larger single-sided excursion from base, then by sheet index. Fully
-  // deterministic — no comparator may fall through to engine sort order.
-  //
-  // The ORDER is cut on the RAW swing, and deliberately so — the bump chart's
-  // rule ("the cut is made at the precision the reader can see", line/layout.ts:626)
-  // does not transfer to this chart unchanged. On a bump chart the ranked quantity is
-  // only ever a printed number at a point, so a difference the label does not
-  // show is one the reader has no access to. On a tornado the swing IS the bar
-  // length: a 0.022 bar next to a 0.002 bar is ten times longer on the canvas
-  // no matter what the two labels round to. Ranking those equal would put a
-  // visibly shorter bar above a visibly longer one — the silhouette, which is
-  // the whole point of the exhibit, would stop being monotone.
-  //
-  // So the geometry stays faithful and the DISCLOSURE carries the rest: where
-  // two neighbouring rows print the same swing, the exhibit's own numbers
-  // cannot justify which is above the other, and the reader checking the labels
-  // against the model gets told so instead of being left to ask.
+  // Swing descending, then the larger excursion from base, then the sheet index, so no comparison falls through to
+  // the engine's sort order. The raw swing ranks, not the printed one: it is the bar's length, so equal print would
+  // put a shorter bar over a longer one. The tie disclosure below says where the printed numbers do not show the rank.
   const ordered = [...derivedRows].sort((a, b) => {
     if (b.swing !== a.swing) return b.swing - a.swing;
     const aFar = Math.max(Math.abs(a.low - base.value), Math.abs(a.high - base.value));
@@ -1473,13 +1409,7 @@ function planTornado(
       ties.push({ rank: start + 1, categoryIds: members.map((row) => row.cat.id) });
       warnings.push({
         code: 'tornado-swing-tie',
-        // INFO, not warn, and the distinction is load-bearing. `bump-rank-tie`
-        // is a warn because there the entities genuinely SHARE a rank and one
-        // is drawn on top of another. Here the ranking is correct and the bars
-        // are faithful — what the reader cannot do is read the margin off the
-        // page. That is a disclosure about printed precision, the same class as
-        // `likert-rounding-drift`, and it must not scold an exhibit whose only
-        // fault is that two of its drivers are genuinely close.
+        // Info: the ranking and the bars are right, only the printed precision hides the margin.
         severity: 'info',
         message: `${members.map((row) => `'${row.cat.label ?? row.cat.id}'`).join(', ')} all print swing ${formatDifference(fmt, members[0]!.swing)}, so the printed numbers do not say why they are ranked ${start + 1} to ${end} in that order; the bars are drawn at their exact swings and the order follows those`,
         suggest:
@@ -1527,8 +1457,6 @@ function planTornado(
     pattern: 'hatch45',
   });
   const caseSeriesId = (role: 'low' | 'high'): Id => (role === 'low' ? lowSeries.id : highSeries.id);
-  const caseValue = (row: DerivedRow, role: 'low' | 'high'): number =>
-    role === 'low' ? row.low : row.high;
 
   const rows: PlannedRow[] = ordered.map((row) => {
     const cat = row.cat;
@@ -1541,23 +1469,11 @@ function planTornado(
       seriesId: caseSeriesId(role),
       nodeId: `tornadoPiece:${caseSeriesId(role)}:${cat.id}`,
       part: 'tornadoPiece',
-      // EMPHASIS MUST NOT OVERWRITE A CHANNEL THAT IS CARRYING MEANING.
-      //
-      // A `highlight` fill on BOTH pieces would destroy the case identity of
-      // the one row the author chose to emphasise, while the legend this
-      // variant makes MANDATORY still says the two tones are the low case and
-      // the high case. On a highlighted inverse driver that erases the headline
-      // insight itself.
-      //
-      // The bar engine already draws this line: :1769 only lets `highlight`
-      // take the fill when `dataSeries.length === 1`, i.e. when no series
-      // identity is at stake. A tornado always has two NAMED case series, so
-      // emphasis rides a channel the legend does not use — a highlight ring
-      // around both pieces of the row, case tones intact.
+      // A highlight is a ring, not a fill: the legend keys the two fills as the low and the high case.
       paint: highlights.has(cat.id)
         ? ({ ...casePaint(role), stroke: { token: 'focus' }, strokeWidth: strokeToken(ctx.theme, 'mark') } as PiecePaint)
         : casePaint(role),
-      display: fmt(caseValue(row, role)),
+      display: fmt(row[role]),
     });
 
     let pieces: RowPiece[];
@@ -1581,20 +1497,8 @@ function planTornado(
         piece('high', base.value, row.high, 'high'),
       ];
     } else {
-      // Base outside the swing: paint the swing where it is, DETACHED from the
-      // spine. Stretching the bar back to base would paint the gap between
-      // base and the nearer case as if it were swing, overstating sensitivity.
-      //
-      // ON-CANVAS TRACE. The bar covers the whole low-to-high interval, so a
-      // SOLID case fill would claim that the entire span belongs to one case
-      // while the value label at the other end says otherwise: the legend
-      // would describe a span it does not encode. "The bar does not touch the
-      // spine" is no cue that the model fails to reproduce its own base case
-      // on an exhibit where NO bar touches it. So the same-side bar is
-      // hatched, the degenerate-data glyph (cohort's n.m. cell,
-      // theme.pattern.hatchAngle), and the hatch gets its own legend row
-      // below. One stroke keys the fill correctly and puts the trace on the
-      // exhibit, where a CLI warning is not.
+      // Base outside the swing: the bar stands where the swing is, detached from the spine. Stretched to the base it
+      // would overstate the swing. The hatch, keyed in the legend, says the span is not one case's distance from the base.
       const farRole: 'low' | 'high' =
         Math.abs(row.low - base.value) > Math.abs(row.high - base.value) ? 'low' : 'high';
       pieces = [{ ...piece(farRole, lo, hi, 'span'), paint: detachedPaint(farRole) }];
@@ -1632,24 +1536,17 @@ function planTornado(
               recordOwner: { categoryId: cat.id },
             },
           ]
-        : [
-            {
-              id: `tornadoLow:${lowSeries.id}:${cat.id}`,
-              owner: { seriesId: lowSeries.id, categoryId: cat.id },
-              value: row.low,
-              side: row.low < row.high ? 'low' : 'high',
-              fields: ['low'],
+        : (['low', 'high'] as const).map((role) => {
+            const { id } = role === 'low' ? lowSeries : highSeries;
+            return {
+              id: `tornado${role === 'low' ? 'Low' : 'High'}:${id}:${cat.id}`,
+              owner: { seriesId: id, categoryId: cat.id },
+              value: row[role],
+              side: row[role] === lo ? 'low' : 'high',
+              fields: [role],
               recordOwner: { categoryId: cat.id },
-            },
-            {
-              id: `tornadoHigh:${highSeries.id}:${cat.id}`,
-              owner: { seriesId: highSeries.id, categoryId: cat.id },
-              value: row.high,
-              side: row.high > row.low ? 'high' : 'low',
-              fields: ['high'],
-              recordOwner: { categoryId: cat.id },
-            },
-          ];
+            };
+          });
 
     return {
       cat,
@@ -1707,21 +1604,8 @@ function planTornado(
     });
   }
 
-
-  // THE ONE NUMBER EVERY BAR IS MEASURED FROM.
-  //
-  // `baseValue.label` is authorable free text. It was printed on the spine,
-  // never checked, and then handed to the annotation as its `computedText` — so
-  // `claims/index.ts` compared the author's string against itself, found no
-  // override, and certified an authored number as engine-derived. An exhibit
-  // reading "Base case 250" over bars drawn off 110 verified clean and exit 0.
-  //
-  // Two changes, matching the two halves of the house precedent: the annotation
-  // now carries the ENGINE's string as `computedText` (so the receipt records
-  // `authored-override` and puts the engine's answer in `inputs`), and an
-  // authored label that states a DIFFERENT number is warned about — waterfall's
-  // `derived-mismatch` and likert's `likert-base-declared-mismatch` do exactly
-  // this for authored numbers that duplicate derived ones.
+  // Every bar is measured from the base. The annotation carries the engine's text as `computedText`, so an authored
+  // label is recorded as an override, and one that states a different number is warned about.
   const spineComputedText = stringFields(options.strings!.baseCase!, { value: fmt(base.value) });
   if (base.label !== undefined && base.label !== spineComputedText) {
     const engineNumber = fmt(base.value);
