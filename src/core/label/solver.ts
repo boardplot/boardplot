@@ -568,8 +568,9 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   for (;;) {
     const attempt = first ?? freshIndex();
     first = undefined;
-    const result = solveLabelPass({ ...seats, requests: seats.requests.map(req => dropped.has(req.id)
-      ? { ...req, redundant: true, suppressedAs: 'density' as const } : req) }, attempt, ctx);
+    // A left-out value reports the seats it asked for, before ownership limits them.
+    const result = solveLabelPass({ ...seats, requests: seats.requests.map((req, i) => dropped.has(req.id)
+      ? { ...requests[i]!, redundant: true, suppressedAs: 'density' as const } : req) }, attempt, ctx);
     const placedById = new Map(result.placed.map(label => [label.id, label]));
     let retry = false;
     for (const row of rows) {
