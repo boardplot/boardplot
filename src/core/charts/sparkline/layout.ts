@@ -56,6 +56,8 @@ export function sparkStyle(theme: Theme, style: SparklineStyle): SparklineStyle 
 const LABEL_GAP = 4;
 const COLUMN_INNER = 0.28;
 const COLUMN_OUTER = 0.08;
+const sparkBands = (n: number, plot: Rect) =>
+  bandScale(n, [plot.x, plot.x + plot.w], { paddingInner: COLUMN_INNER, paddingOuter: COLUMN_OUTER });
 
 export function lastObservedIndex(values: readonly (number | null)[]): number | undefined {
   for (let index = values.length - 1; index >= 0; index--) {
@@ -218,7 +220,7 @@ export function plotSparkline(input: {
 
   const columns: SparklinePlot['columns'] = [];
   if (input.shape === 'column' && n > 0) {
-    const bands = bandScale(n, [plot.x, plot.x + plot.w], { paddingInner: COLUMN_INNER, paddingOuter: COLUMN_OUTER });
+    const bands = sparkBands(n, plot);
     const zeroY = yAt(0);
     values.forEach((value, index) => {
       if (value === null) return;
@@ -242,7 +244,7 @@ export function plotSparkline(input: {
   if (observed.length > 0) {
     const foot = input.shape !== 'line' ? yAt(Math.max(domain.min, Math.min(0, domain.max))) : plot.y + plot.h;
     const bands = input.shape === 'column' && n > 0
-      ? bandScale(n, [plot.x, plot.x + plot.w], { paddingInner: COLUMN_INNER, paddingOuter: COLUMN_OUTER }) : undefined;
+      ? sparkBands(n, plot) : undefined;
     values.forEach((value, index) => {
       if (value !== null) return;
       const x = bands ? bands.position(index) + bands.bandwidth / 2 : xAt(index);
@@ -455,24 +457,6 @@ export function emitKpiSpark(
   const last = card.periods?.at(-1);
   const periodH = first || last ? font.size * 1.3 : 0;
   const lineBox = periodH ? { ...rect, h: Math.max(0, rect.h - kpiSparkPeriodRowHeight(theme)) } : rect;
-  const periodY = rect.y + rect.h - periodH;
-  for (const [id, text, align] of [['spark:period:first', first, 'start'], ['spark:period:last', last, 'end']] as const) {
-    if (!text || (id === 'spark:period:last' && values.length < 2)) continue;
-    const width = measure(text, font).width;
-    requests.push({
-      id,
-      kind: 'point',
-      pad: 0,
-      role: 'category',
-      typeRole: 'axis',
-      owner: { seriesId: 'spark', segmentId: id === 'spark:period:first' ? 'sparkFirst' : 'sparkLast' },
-      text,
-      lines: [text],
-      font,
-      priority: PRIORITY.endpoint,
-      candidates: [{ slot: 'end', rect: { x: align === 'start' ? rect.x : rect.x + rect.w - width, y: periodY, w: width, h: periodH }, penalty: 0 }],
-    });
-  }
   // A theme that draws no wash draws an area spark as a line, and a line
   // keeps its min-max range. A theme with `surface.sparkAreaBase: 'min'`
   // keeps that range under the wash too.
@@ -487,6 +471,35 @@ export function emitKpiSpark(
     lastText,
     font,
     measure,
+  });
+  const periodY = rect.y + rect.h - periodH;
+  const names = [
+    { id: 'spark:period:first', segmentId: 'sparkFirst', text: first, index: 0 },
+    { id: 'spark:period:last', segmentId: 'sparkLast', text: values.length < 2 ? undefined : last, index: values.length - 1 },
+  ].flatMap(({ text, ...name }) => (text ? [{ ...name, text, width: measure(text, font).width }] : []));
+  // The names stand under the marks, not under the end value beside them: centred on
+  // the first and the last column, or at the two ends of a line, inside the card.
+  const bands = kind === 'column' ? sparkBands(values.length, plot.plot) : undefined;
+  const right = rect.x + rect.w - (plot.label ? plot.label.w + LABEL_GAP : 0);
+  const underMarks = names.map(({ index, width }) => Math.max(rect.x, Math.min(rect.x + rect.w - width,
+    bands ? bands.position(index) + (bands.bandwidth - width) / 2 : index === 0 ? rect.x : right - width)));
+  // Two names that would meet there keep the two edges of the card.
+  const meet = names.length === 2 && underMarks[0]! + names[0]!.width + font.size > underMarks[1]!;
+  names.forEach(({ id, segmentId, text, index, width }, i) => {
+    const x = !meet ? underMarks[i]! : index === 0 ? rect.x : rect.x + rect.w - width;
+    requests.push({
+      id,
+      kind: 'point',
+      pad: 0,
+      role: 'category',
+      typeRole: 'axis',
+      owner: { seriesId: 'spark', segmentId },
+      text,
+      lines: [text],
+      font,
+      priority: PRIORITY.endpoint,
+      candidates: [{ slot: 'end', rect: { x, y: periodY, w: width, h: periodH }, penalty: 0 }],
+    });
   });
   const owner = { seriesId: 'spark' };
   const markNodes = emitSparklineMarks({
