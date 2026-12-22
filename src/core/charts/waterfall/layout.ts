@@ -827,6 +827,8 @@ function layoutHorizontalWaterfall(
       text: name ? label.title ?? label.text : label.text,
       ...(label.shows ? { shows: label.shows } : {}),
       lines: name ? name.lines : label.lines,
+      // The names stand flush right at the axis, so the lines of a wrapped name do too.
+      ...(label.kind === 'category' && (name ? name.lines : label.lines).length > 1 ? { align: 'end' as const } : {}),
       ...(name?.title !== undefined ? { title: name.title } : !name && label.title !== undefined ? { title: label.title } : {}),
       font: fontForLabel(label),
       priority: label.priority,
