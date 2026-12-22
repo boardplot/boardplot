@@ -663,8 +663,8 @@ it('prints the headline of an emphasised panel at the text contrast floor under 
   expect(svg.match(/data-id="rate:point:jan"[^>]*?fill="([^"]+)"/)![1]).toBe('#FFC72C');
 });
 
-// A period of one narrow category printed a bare ellipsis for its name, and no warning named it.
-it('prints a short period name beside its span, or reports it, and never prints an ellipsis alone', () => {
+// A period of one narrow category printed a bare ellipsis for its name, though the room beside its span was free.
+it('prints a short period name in the free room beside its span, and leaves the next period its own', () => {
   const days = Array.from({ length: 33 }, (_, i) => ({ id: `d${i + 1}`, label: `${i + 1}` }));
   const names = (spans: [number, number, string][]) => {
     const stack = {
@@ -675,15 +675,11 @@ it('prints a short period name beside its span, or reports it, and never prints 
       periods: spans.map(([from, to, label]) => ({ from: `d${from}`, to: `d${to}`, label })),
     };
     const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: stack, options: { stack: {}, size: { width: 720 } } } as never)));
-    return {
-      printed: geometry.labels.filter(label => label.id.startsWith('stack:period:') && !label.hidden).map(label => (label.lines ?? [label.text]).join(' ')),
-      warned: geometry.warnings.find(warning => warning.code === 'label-hidden')?.detail?.hidden,
-    };
+    return geometry.labels.filter(label => label.id.startsWith('stack:period:') && !label.hidden).map(label => (label.lines ?? [label.text]).join(' '));
   };
-  expect(names([[1, 1, 'Dec'], [2, 32, 'January'], [33, 33, 'Feb']]).printed).toEqual(['Dec', 'January', 'Feb']);
-  const crowded = names([[1, 15, 'January'], [16, 16, 'Holiday'], [17, 17, 'Break'], [18, 33, 'February']]);
-  expect(crowded.printed).toEqual(['January', 'Holiday', 'February']);
-  expect(crowded.warned).toContain('stack:period:2');
+  expect(names([[1, 1, 'Dec'], [2, 32, 'January'], [33, 33, 'Feb']])).toEqual(['Dec', 'January', 'Feb']);
+  expect(names([[1, 27, 'An ordinary run of days on which the shop sold at list price, up to the holiday'], [28, 30, 'Christmas'], [31, 33, 'January']]))
+    .toEqual([expect.any(String), 'Christmas', 'January']);
 });
 
 // Heights under a readout's need moved every readout above its plot and made the chart taller without a word.

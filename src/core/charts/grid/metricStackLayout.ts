@@ -594,7 +594,21 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     // On the period axis every label is muted and plain, set 5 px after its tick.
     const bold = !periodAxis && (data.windows ? [data.windows.base, data.windows.compare].some(w => w.from === period.from && w.to === period.to) : indexes.every(i => computed.mature.includes(i)));
     const f = { ...keyFont, weight: bold ? 700 : keyFont.weight };
-    return { ...textBox(period.label, f, indexes.length * step - (periodAxis ? 7 : 4)), indexes, bold, font: f };
+    const width = indexes.length * step - (periodAxis ? 7 : 4);
+    return { ...textBox(period.label, f, width), x: plotX + indexes[0]! * step + (periodAxis ? 5 : 2),
+      cut: wrapText(period.label, f, width, Number.MAX_SAFE_INTEGER, measure).truncated, indexes, bold, font: f };
+  });
+  // A name cut by its span prints in full where the free room holds it: over a rule left to the name before it,
+  // and past the last span to the canvas edge. It never enters the span of the next period.
+  periodBoxes?.forEach((box, i) => {
+    if (!box.cut) return;
+    const next = periodBoxes[i + 1], before = periodBoxes[i - 1];
+    const right = next ? next.x - 6 : size.width - 2;
+    const left = periodAxis ? box.x : before ? before.x + before.w + 6 : 2;
+    const label = data.periods![i]!.label;
+    if (wrapText(label, box.font, right - left, Number.MAX_SAFE_INTEGER, measure).truncated) return;
+    Object.assign(box, textBox(label, box.font, right - left));
+    box.x = Math.min(box.x, right - box.w);
   });
   let axisHeight = periodAxis ? PERIOD_TICK_TOP + maxOf(periodBoxes!.map(b=>b.h)) + (compactReadout ? 4 : 10)
     : (compactReadout ? 8 : 12) + categoryHeight + (periodBoxes ? 10 + maxOf(periodBoxes.map(b=>b.h)) : 0) + (compactReadout ? 4 : 10);
@@ -880,11 +894,14 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
           || options.focus?.owner.categoryId === data.categories[ci]!.id || options.labelPlacements?.[valueId(ci)] !== undefined
           || ci === latest,
         valueId, options.labelDensity) : undefined;
-    const seatX=(x:number,text:string)=>{ if(!look) return x; const w=measure(text,valueFont).width; return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
+    const seatX=(x:number,text:string,number=text)=>{ const w=measure(text,valueFont).width;
+      // The mark of the last column hangs into the free room at its right, so the number keeps its seat beside a taller column.
+      if(!look) return x>plotX+plotW-step ? Math.min(x+(w-measure(number,valueFont).width)/2,Math.max(x,size.width-w/2)) : x;
+      return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
     // The latest column value moves clear of a taller neighbour under it, at most one line step, as on a column chart.
-    const liftedSeat=(ci:number,text:string)=>{
+    const liftedSeat=(ci:number,text:string,x:number)=>{
       const h=heightOf(valueFont),reach=(measure(text,valueFont).width+barWidth)/2+2,natural=py(p.values[ci]!)-labelGap-h;
-      const lifted=Math.min(...p.values.flatMap((v,j)=>j!==ci&&visible(j)&&Math.abs(j-ci)*step<reach?[py(v!)-2.5-h]:[]));
+      const lifted=Math.min(...p.values.flatMap((v,j)=>j!==ci&&visible(j)&&Math.abs(categoryX(j)-x)<reach?[py(v!)-2.5-h]:[]));
       return lifted<natural&&natural-lifted<=h+4?lifted:undefined;
     };
     // A latest value off the thinned rhythm sits one column from its neighbour's; that neighbour yields where they collide.
@@ -942,7 +959,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
         emit({t:'circle',id:`${p.panel.id}:point:${category.id}`,cx:x,cy:top,r:4.5,fill:provisional?{token:'background'}:color,...(provisional?{stroke:muted,strokeWidth:strokeToken(theme, 'mark')}:{}),owner:cellOwner,part:provisional?'provisionalPoint':'point'},ci);
         occupied.claim({x:x-4.5,y:top-4.5,w:9,h:9},'mark',cellOwner,'point');
       }
-      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,look?undefined:p.panel.type==='line'?top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined:ci===latest?liftedSeat(ci,labelText):undefined);
+      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText,val),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,look?undefined:p.panel.type==='line'?top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined:ci===latest?liftedSeat(ci,labelText,seatX(x,labelText,val)):undefined);
       if(look&&valued(ci))plated.add(`${p.panel.id}:value:${category.id}`);
       // A line point value ranks as on the line chart: the latest is its endpoint, the others interior, so 'minimal' keeps the latest.
       const valueRequest=requests.at(-1);
@@ -973,13 +990,13 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   if(periodAxis) data.periods!.forEach((period,i)=>{
     const box=periodBoxes![i]!,x=plotX+box.indexes[0]!*step;
     scene.push({t:'line',id:`stack:period:tick:${i}`,x1:x+0.5,x2:x+0.5,y1:lastBaseline,y2:lastBaseline+PERIOD_TICK_TOP+heightOf(box.font),stroke:{token:'axis'},width:strokeToken(theme, 'rule'),owner:{},part:'periodTick'});
-    put(`stack:period:${i}`,period.label,box.font,{x:x+5,y:lastBaseline+PERIOD_TICK_TOP,w:box.w,h:box.h},{categoryId:period.from},muted,'secondary','category',box.lines);
+    put(`stack:period:${i}`,period.label,box.font,{x:box.x,y:lastBaseline+PERIOD_TICK_TOP,w:box.w,h:box.h},{categoryId:period.from},muted,'secondary','category',box.lines);
   });
   else data.periods?.forEach((period,i)=>{
     const box=periodBoxes![i]!,{indexes,bold,font:f}=box;
     const x=plotX+indexes[0]!*step,y=axisY+categoryHeight+8;
     // A rule over each period; the readout windows take a heavier ink rule and a bold label.
-    put(`stack:period:${i}`,period.label,f,{x:x+2,y:y+4,w:box.w,h:box.h},{categoryId:period.from},bold?{token:'ink'}:muted,'secondary','category',box.lines);
+    put(`stack:period:${i}`,period.label,f,{x:box.x,y:y+4,w:box.w,h:box.h},{categoryId:period.from},bold?{token:'ink'}:muted,'secondary','category',box.lines);
     scene.push({t:'line',id:`stack:period:rule:${i}`,x1:x+1.5,x2:x+indexes.length*step-1.5,y1:y,y2:y,stroke:bold?{token:'ink'}:{token:'grid'},width:strokeToken(theme, bold ? 'data' : 'rule'),owner:{},part:'periodRule'});
   });
   for(const request of requests) if(yielding.has(request.id)) request.priority=PRIORITY.interior;
