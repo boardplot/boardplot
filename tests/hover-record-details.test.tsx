@@ -847,6 +847,12 @@ describe('default card rows', () => {
     expect(labelCardContent(marker).rows.slice(2).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
   });
 
+  // A bar mekko printed "Share: 100.0% of 12.5%".
+  it('prints no share on a bar mekko, whose column holds one segment', () => {
+    expect(card({ type: 'mekko', data: { categories: ['A', 'B'], series: [{ id: 'm', label: 'Margin', values: [12.5, 8] }, { id: 'w', label: 'Revenue', values: [40, 60] }] },
+      options: { variant: 'bar', widthSeriesId: 'w', unit: '%', size: { width: 640, height: 360 } } }, 'A', 'm').map(row => row[0])).toEqual(['A', 'Margin:']);
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },

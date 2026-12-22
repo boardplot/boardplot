@@ -362,14 +362,16 @@ function pie(ctx: RecordContext): InteractionRecord[] {
   });
 }
 
-function mekkoShare(value: InteractionValue, total100: number | undefined, values: { value: InteractionValue; isPct: boolean }[], mode: string, isPct: boolean): NonNullable<InteractionRecord['share']> {
+function mekkoShare(value: InteractionValue, total100: number | undefined, values: { value: InteractionValue; isPct: boolean }[], mode: string, isPct: boolean): InteractionRecord['share'] {
+  // The one segment of a bar mekko's column is no part of a whole.
+  if (mode === 'bar') return undefined;
   const basis = total100 ?? values.reduce((sum, item) => sum + (!item.isPct && typeof item.value.raw === 'number' ? item.value.raw : 0), 0);
   if (mode === 'percent' && isPct) return {
     numerator: value, denominator: numericValue(100, '%'), percent: numericValue(typeof value.raw === 'number' ? value.raw : null, '%'),
   };
   const total = mode === 'percent' ? basis : values.reduce((sum, item) => sum + (typeof item.value.raw === 'number' ? item.value.raw : 0), 0);
   return { numerator: value, denominator: derivedValue(total, value.unit, value.format), percent:
-    typeof value.raw === 'number' && total !== 0 ? derivedPercent(mode === 'bar' ? 100 : value.raw / total * 100) : unavailable('Nonzero composition basis required') };
+    typeof value.raw === 'number' && total !== 0 ? derivedPercent(value.raw / total * 100) : unavailable('Nonzero composition basis required') };
 }
 
 function mekko(ctx: RecordContext): InteractionRecord[] {
@@ -409,7 +411,7 @@ function mekko(ctx: RecordContext): InteractionRecord[] {
       label: `${columnLabel} / ${seriesLabel}`, categoryLabel: columnLabel, seriesLabel,
       ...(!category ? { members } : {}), fields: category ? source.details(column.categoryId, segment.seriesId) : [],
       anchor: segment.rect, scenario: source.series.find(series => series.id === segment.seriesId)?.scenario,
-      share: !category && [...pooled.values()].some(v => v === null)
+      share: mode !== 'bar' && !category && [...pooled.values()].some(v => v === null)
         ? { numerator: value, denominator: unavailable('Incomplete composition'), percent: unavailable('Incomplete composition') }
         : mekkoShare(value, category ? category.total100 : pooledBasis, activeSeries.map(series => ({ value: category ? source.cell(column.categoryId, series.id) : numericValue(pooled.get(series.id)), isPct: Boolean(category && source.isPercent(column.categoryId, segment.seriesId)) })), mode, Boolean(category && source.isPercent(column.categoryId, segment.seriesId))),
     }), activeSeries.length);
