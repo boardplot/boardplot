@@ -703,6 +703,21 @@ export function layoutHeatmap(
   const baseGutter = (bracketGutter ?? 0) + (bubble && options.bubble?.track ? TRACK_ROOM : 0);
   const space = plot0.w - rowBandW - ROW_BAND_GAP - baseGutter;
   const sideWrapWidth = Math.max(1, space * 0.15 / 1.15 - CALLOUT_SEAT);
+  /** The names a note's text does not already lead or end with. */
+  const unnamed = (names: string[], body: string) => names.filter(name => {
+    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return !new RegExp(`(?:^|[^\\p{L}\\p{N}])${literal}(?:\\s*:|$)`, 'u').test(body);
+  });
+  // The leader of a side note on the value matrix ends at the grid's edge, so a note on an inner cell names its column.
+  const authoredText = new Map<Id, string | undefined>();
+  if (valueStyle) for (const a of notes) {
+    const ref = 'at' in a ? a.at : undefined;
+    if (typeof ref === 'string' || !ref || !('categoryId' in ref) || !ref.seriesId || !('text' in a) || ('arrow' in a && a.arrow)) continue;
+    const col = cols.find(c => c.id === ref.categoryId), body = a.text ?? '${value}';
+    if (!col || col === ('preferSide' in a && a.preferSide === 'left' ? cols[0] : cols.at(-1)) || !body.trim() || !unnamed([col.label], body).length) continue;
+    authoredText.set(a.id!, a.text);
+    a.text = `${col.label}: ${body}`;
+  }
   const sideSizes = new Map(notes.map(a => [a.id!, noteSize(a, sideWrapWidth, 2)]));
   let sideNotes = notes.filter(a => !forceRows.includes(a.id!) && (!('preferSide' in a) || (a.preferSide !== 'above' && a.preferSide !== 'below')));
   const sideWidth = (side: 'left' | 'right') => Math.max(0, maxOf(sideNotes.filter(a => ('preferSide' in a && a.preferSide === 'left') === (side === 'left')).map(a => sideSizes.get(a.id!)!.sideW)));
@@ -721,14 +736,12 @@ export function layoutHeatmap(
     const ref = 'at' in a ? a.at : undefined;
     if (typeof ref === 'string' || !ref || !('categoryId' in ref) || !ref.seriesId || !('text' in a)) continue;
     const row = rows.find(r => r.id === ref.seriesId), col = cols.find(c => c.id === ref.categoryId);
+    if (authoredText.has(a.id!)) a.text = authoredText.get(a.id!)!;
     // The value matrix keeps the authored line breaks.
     const body = valueStyle ? (a.text ?? '${value}').replace(/[ \t]*\n[ \t]*/g, '\n') : (a.text ?? '${value}').replace(/\s*\n\s*/g, ' ');
     // Right under its own row a note needs no row name, and the generated story callout names its column itself ("Aug low").
     const underOwnRow = valueStyle && row === rows.at(-1) && !isAbove(a);
-    const names = [...(underOwnRow ? [] : [row?.label ?? ref.seriesId]), ...(a.id!.startsWith('lead:') ? [] : [col?.label ?? ref.categoryId])].filter(name => {
-      const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      return !new RegExp(`(?:^|[^\\p{L}\\p{N}])${literal}(?:\\s*:|$)`, 'u').test(body);
-    });
+    const names = unnamed([...(underOwnRow ? [] : [row?.label ?? ref.seriesId]), ...(a.id!.startsWith('lead:') ? [] : [col?.label ?? ref.categoryId])], body);
     // Two notes under the grid for one row take the name on a line of its own, so each stays narrow enough to stand at its caret.
     const shared = valueStyle && !isAbove(a) && rowNotes.some(b => b !== a && !isAbove(b) && 'at' in b && typeof b.at === 'object' && 'seriesId' in b.at && b.at.seriesId === ref.seriesId);
     a.text = names.length ? `${names.join(' · ')}:${shared ? '\n' : ' '}${body}` : body;
@@ -1582,7 +1595,7 @@ export function layoutHeatmap(
       delete label.leader;
     }
   }
-  // A side note on the value matrix takes a short leader from its cell's edge.
+  // A side note on the value matrix takes a short leader from the grid's edge, so it crosses no other value.
   if (valueStyle) for (const a of sideNotes) {
     const label = annResult.labels.find(l => l.owner.annotationId === a.id && !l.hidden);
     const ref = 'at' in a ? a.at : undefined;
@@ -1591,10 +1604,10 @@ export function layoutHeatmap(
     if (!cell) continue;
     const y = round2(cell.y + cell.h / 2);
     const right = label.rect.x >= cell.x + cell.w;
-    const x1 = round2(right ? cell.x + cell.w : cell.x);
+    const x1 = round2(right ? gridX + gridW : gridX);
     const x2 = round2(right ? label.rect.x - 4 : label.rect.x + label.rect.w + 4);
     if (Math.abs(x2 - x1) >= 4 && label.rect.y <= y && label.rect.y + label.rect.h >= y) {
-      label.leader = { d: `M${x1} ${y}H${x2}`, curved: false };
+      label.leader = { d: `M${x1} ${y}L${x2} ${y}`, curved: false };
       label.halo = false;
     }
   }

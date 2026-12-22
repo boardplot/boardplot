@@ -74,6 +74,20 @@ describe('note rules', () => {
     expect(textOf('East')).toBe('Apr: Carrier strike');
   });
 
+  // The line of a callout beside a heatmap ran through the values between its cell and the edge and outlined every value in those columns.
+  it('ends the line of a side callout at the edge of the heatmap and names the column', () => {
+    const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+    const series = ['North', 'South', 'East'].map((label, ri) => ({ id: label, label, values: categories.map((_, ci) => 11 + ri * 3 + ci) }));
+    const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories, series }, options: { title: 'Return rate', size: { width: 960 } },
+      annotations: [{ kind: 'callout', id: 'note', at: { categoryId: 'Apr', seriesId: 'South' }, text: 'Carrier strike' }] } as never)));
+    const note = geo.labels.find(label => label.owner.annotationId === 'note')!;
+    expect(note.text).toBe('Apr: Carrier strike');
+    const values = geo.labels.filter(label => label.kind === 'point' && !label.hidden);
+    expect(values).toHaveLength(18);
+    expect(leaderPieces(note.leader!.d).filter(([a, b]) => values.some(value => segmentHitsRect(a!, b!, value.rect)))).toEqual([]);
+    expect(values.filter(value => value.halo)).toEqual([]);
+  });
+
   // A heatmap callout on a printed cell lost its ${value} and the words before it with no word to the author.
   it('says so when a callout leaves ${value} to the mark that prints it', () => {
     const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories: ['a', 'b'], series: [{ id: 's', label: 'S', values: [1.5, -2.8] }] },
