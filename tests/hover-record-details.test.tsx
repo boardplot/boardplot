@@ -826,6 +826,18 @@ describe('default card rows', () => {
     expect(accessibleDataTable(records).rows[0]!.cells[0]!.text).toBe('On track');
   });
 
+  // A cohort card listed the engine's field names, "period: 0" and "denominator: 1,200 count", in every language.
+  it('reads a cohort cell in chart words', () => {
+    const read = (options: object) => {
+      const { request, geometry } = build({ type: 'cohort', data: { cohorts: [{ id: 'jan', label: 'Jan', active: [1200, 648, 500] }, { id: 'feb', label: 'Feb', active: [1000, 520] }] },
+        options: { size: { width: 720, height: 360 }, ...options } });
+      return labelCardContent(hoverModel(request, geometry).records.find(record => record.target.owner.seriesId === 'jan' && String(record.label).endsWith('2'))!, request.locale?.language).rows.slice(2).map(row => row.text);
+    };
+    expect(read({})).toEqual(['Period: 2', 'Active: 500', 'Denominator: 1,200', 'Cohort size: 1,200', 'Basis: cohort size']);
+    expect(read({ locale: { language: 'de', decimal: ',' } })).toEqual(['Periode: 2', 'Aktiv: 500', 'Nenner: 1.200', 'Kohortengröße: 1.200', 'Basis: Kohortengröße']);
+    expect(read({ basis: 'previous' })).toEqual(['Period: 2', 'Active: 500', 'Denominator: 648', 'Cohort size: 1,200', 'Basis: previous active count']);
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
