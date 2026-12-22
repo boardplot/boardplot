@@ -305,6 +305,20 @@ describe('chart layout edge cases', () => {
     expect(Math.abs(dataPlot('area') / dataPlot('line') - 1)).toBeLessThanOrEqual(0.02);
   });
 
+  // A slope's bracket ended 8 px under its run, as long as the arrow head, so the head stuck to the corner without a shaft.
+  it('the ends of a slope growth bracket are 18 px long, and stay as they were where the canvas edge takes the room', () => {
+    const ends = (options: Record<string, unknown>) => {
+      const geometry = layoutFixture('slope', 'single-series-cagr', options);
+      const label = geometry.labels.find((l: { id: string }) => l.id === 'annotation:cagr-1');
+      const arm = geometry.scene.find((n: { id: string }) => n.id === 'ann:cagr-1:arm:0');
+      const head = geometry.scene.find((n: { id: string }) => n.id === 'ann:cagr-1:arrowHead:1');
+      const [start, run] = [...arm.d.matchAll(/[ML]\S+ ([\d.]+)/g)].map((point) => Number(point[1]));
+      return { start: Math.round(start! - run!), arrow: Math.round(Number(/^M\S+ ([\d.]+)/.exec(head.d)![1]) - run!), onCanvas: label.rect.y >= 0 };
+    };
+    expect(ends({})).toEqual({ start: 18, arrow: 18, onCanvas: true });
+    expect(ends({ title: undefined, subtitle: undefined, unit: undefined, margin: { top: 0 } })).toEqual({ start: 8, arrow: 8, onCanvas: true });
+  });
+
   // A callout seat was measured in the regular face while variance, slope and waterfall drew it bold,
   // so the text ran past its seat and covered the neighbouring label (a minus sign lost under it).
   it('a callout seat holds the text as it is drawn', () => {
