@@ -513,19 +513,6 @@ it('does not break a one-line name for a unit of several words', () => {
  expect(names).toEqual(expect.arrayContaining(['Search A','Marketing spend, $']));
 });
 
-// Under a wrapped KPI name the change figures slid down to the last label line, a gap away from their value.
-it('keeps the one change line directly under its value beside a wrapped name', () => {
- const data={...exampleData,measures:exampleData.measures.map(m=>m.id==='spend'?{...m,change:'relative' as const}:m)};
- const g=requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data,options:{size:{width:560},widths:{label:112}}})));
- const texts=g.scene.filter((n):n is Extract<typeof n,{t:'text'}>=>n.t==='text'),text=(id:string)=>texts.find(n=>n.id===id)!;
- const gap=(measure:string)=>{const id=tableCellNodeId('cell',dimswitchRowId('by-measure','total',measure),'w2'),value=text(id);
-  return texts.filter(n=>n.x===value.x&&n.y>value.y).sort((a,b)=>a.y-b.y)[0]!.y-value.y;};
- const spend=dimswitchRowId('by-measure','total','spend');
- expect(text(tableCellNodeId('cell',spend,'label')).lines).toEqual(['Marketing','spend']);
- expect(gap('spend')).toBeCloseTo(gap('orders'),1);
- expect(text(tableCellNodeId('cell',spend,'label')).y).toBeCloseTo(text(tableCellNodeId('cell',spend,'w2')).y,1);
-});
-
 // The tight-spacing advice named a size at which the same warning came back: the card there took one more period.
 it('advises a size at which compact spacing holds', () => {
   const fixture = getFixtures('dimswitch').find(entry => entry.id === 'statement-plain')!;

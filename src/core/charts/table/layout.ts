@@ -2042,7 +2042,7 @@ function prepareTableCandidate(
     }
     const drawnAlign = sectionLabel ? 'start' : align;
     const textTop = lines.length > 1
-      ? (stacked ? blockTop : ry + (rh - lines.length * font.size * 1.2) / 2)
+      ? (stacked ? textY : ry + (rh - lines.length * font.size * 1.2) / 2)
       : textY;
     // A 'strong' column carries the header's weight down its cells; a glyph
     // never does, and a total row already sets its own.
