@@ -36,7 +36,7 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, spliceAnnotationNodes, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
-import { DIGIT_SEAT, heightOmitted, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
+import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
@@ -1032,7 +1032,7 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
     };
     const besidePlot = options.anomaly !== undefined || (lineLabelModes(options, options.variant ?? 'line', geometry.marks.series.length).series === 'end'
       && geometry.labels.some((label) => label.kind === 'series' && label.hidden === undefined));
-    if (besidePlot && lost(geometry) > 0) {
+    if (besidePlot && !(ONE_FORM in options) && lost(geometry) > 0) {
       relaid({ [OWN_END_AIR]: true }, (next) => lost(next) < lost(geometry));
     }
     const { theme, size } = env;
@@ -1105,6 +1105,8 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   // A value the note line names is taken off the chart after this pass (markNotedLabels): it counts as hidden.
   const hidden = geometry.labels.some((label) => label.kind === 'point' && label.hidden && label.owner.seriesId !== undefined);
   if (options.valueAxis?.show === undefined && ticks < 3 && hidden) redraw({ valueAxis: { ...options.valueAxis, show: true } });
+  // A card that only lends its height shows no labels.
+  if (ONE_FORM in options) return geometry;
   return withLabelRoom(options, geometry, layoutWith, (now, asked) => draw.movedBy.get(now)!.some((moves) => moves(asked)));
 }
 
