@@ -1456,6 +1456,18 @@ it('keeps a drawn bar or dot tolerance band whole inside the value axis', () => 
   expect(codes(outer)).toContain('axis-break-invalid');
 });
 
+// With an anomaly rule the column chart draws once more, and that draw lost the room of the band: it ended at 88 while the key said 102.
+it('keeps the headroom of a column tolerance band beside an anomaly rule', () => {
+  const drawn = (options: object) => {
+    const { scene } = layoutColumn({ categories: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Orders', values: [79, 57, 71, 52, 58, 53] }] } as never,
+      { annotations: [{ kind: 'valueLine', value: 82, tolerance: 20 }], size: { width: 720, height: 420 }, ...options } as never) as unknown as { scene: { part?: string; owner?: { categoryId?: string }; rect?: { h: number } }[] };
+    // The band's height in units, from the bar of 79.
+    return scene.find((node) => node.part === 'band')!.rect!.h / scene.find((node) => node.owner?.categoryId === 'a' && node.rect)!.rect!.h * 79;
+  };
+  expect(drawn({})).toBeCloseTo(40, 6);
+  expect(drawn({ anomaly: { method: 'threshold', low: 40, high: 77, label: 'House rule' } })).toBeCloseTo(40, 6);
+});
+
 // A tolerance band says nothing about itself: the key of a column, bar or dot chart names it after its line and prints its bounds. The band then prints no bounds, and a key that only the band brought does not repeat the name of the one series.
 it('names a tolerance band and its bounds in the key of a column, bar or dot chart', () => {
   const data = { categories: ['north', 'south', 'west'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Sales', values: [45, 55, 60] }] };
