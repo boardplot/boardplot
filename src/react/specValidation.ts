@@ -33,8 +33,11 @@ import { BoardplotSpecError } from '../core/doc/specError';
 import { publishSpecValidator } from './specHandover';
 import type { HoverOption } from './useHover';
 import { pushAll } from '../core/arrays';
+import { registerDeferredLoader } from '../core/deferred';
 import { caseInsensitiveValue } from '../core/inputConversion';
 import { mergeLocale } from '../core/normalize/optionShapes';
+
+registerDeferredLoader('spec-details', () => import('../core/specDetails').then((module) => module.linkSpecDetails()));
 
 /** Serializable BoardplotChart props beside the spec itself. */
 export interface BoardplotSpecSettings extends ContainerSizeOptions {
@@ -108,25 +111,10 @@ export function beginSpecParse(input: unknown, chart?: string): SpecParse {
   };
 
   const selection = guarded(() => selectChart(spec, chart));
-  // `finish` settles once. Validation appends its findings to the selected
-  // envelope, so a second call on the same parse (React Strict Mode runs a
-  // memo twice) must hand back the first outcome, not judge the chart again
-  // and double every diagnostic.
-  let settled: { value: ParsedChartSpec } | { thrown: unknown } | undefined;
   return {
     source: spec,
     types: referencedChartTypes(selection.selected.type, selection.selected.data, staticCanonical),
-    finish: () => {
-      if (!settled) {
-        try {
-          settled = { value: guarded(() => validateSelection(selection)) };
-        } catch (thrown) {
-          settled = { thrown };
-        }
-      }
-      if ('thrown' in settled) throw settled.thrown;
-      return settled.value;
-    },
+    finish: () => guarded(() => validateSelection(selection)),
   };
 }
 
@@ -166,7 +154,10 @@ function selectChart(spec: unknown, chart?: string): Selection {
   return { doc, envelope, selected };
 }
 
-function validateSelection({ doc, envelope, selected }: Selection): ParsedChartSpec {
+function validateSelection({ doc, envelope: read, selected }: Selection): ParsedChartSpec {
+  // Validation appends its findings, so each call gets its own lists: React Strict Mode runs a memo
+  // twice, and a refused spec is judged again once the words of its refusal are here.
+  const envelope = { ...read, errors: [...read.errors], warnings: [...read.warnings] };
   const validated = validateChartInput(doc, selected, envelope);
   if (!validated) throw new DocumentSchemaError(envelope.errors);
   const type = validated.definition.type;

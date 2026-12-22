@@ -2,7 +2,7 @@
 import '../core/charts';
 import { getChartDefinition, listCharts } from '../core/registry';
 import { describeField, describeSchema, describeTheme, describeType, matchingFieldPaths, topLevelFields } from '../core/discovery';
-import { unsupportedSuggestion } from '../core/doc/chartValidation';
+import { unsupportedSuggestion } from '../core/doc/chartRefusal';
 import { designCardTypes } from '../core/catalog';
 import { InputError, ok, type VerbResult } from './result';
 

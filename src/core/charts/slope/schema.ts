@@ -3,7 +3,6 @@
 import * as z from 'zod';
 import { columnOverridesOption } from '../../schema/generatedColumnOptions';
 import { DIVERGING_COLUMN_OVERRIDES_REFUSAL } from './slopeSizing';
-import { TYPE_REFUSED_REASONS } from '../../schema/capabilityReasons';
 import {
   colorRoleField,
   addCategorySeriesIdIssues,
@@ -11,6 +10,7 @@ import {
   detailCellSchema,
   idSchema,
   refusedBaseOptions,
+  refusedKeyError,
   valueKindSchema,
   scenarioField,
   formatExample,
@@ -60,11 +60,11 @@ export const slopeOptionsSchema = baseOptionsSchema
     // design. The line chart's split options would be parsed away with a
     // generic unknown-option warning; refusing them says why.
     seriesLabels: z
-      .never({ error: TYPE_REFUSED_REASONS.slope!.seriesLabels! })
+      .never({ error: refusedKeyError('slope', 'seriesLabels') })
       .optional()
       .describe('Refused: a slope keeps its own end labels, name and value at both ends; labels.series sets their parts.'),
     valueLabels: z
-      .never({ error: TYPE_REFUSED_REASONS.slope!.valueLabels! })
+      .never({ error: refusedKeyError('slope', 'valueLabels') })
       .optional()
       .describe('Refused: a slope keeps its own end labels, name and value at both ends; labels.series sets their parts.'),
     // The bound is NOT declared here. `z.number().gt(0).lt(1)` answers a percent

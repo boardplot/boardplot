@@ -9,6 +9,7 @@ import { getChart, getChartSchemas, registerChartSchemas } from '../core/registr
 import type { Id } from '../core/types/cell';
 import type { Annotation } from '../core/types/annotations';
 import { withAnnotationOrigins } from '../core/annotationOrigin';
+import { DeferredCoreError, type DeferredName } from '../core/deferred';
 import type { DocumentFinding } from '../core/doc/diagnostics';
 import type { Geometry, LintWarning } from '../core/types/scene';
 import type { BaseOptions, RenderTarget } from '../core/types/options';
@@ -16,6 +17,7 @@ import { resolveSize } from '../core/normalize/shared';
 import type { ThemeRef } from '../core/types/theme';
 import type { TableData } from '../core/types/table';
 import { createChartComponent, type ChartProps } from './createChartComponent';
+import { useDeferredModule, useDeferredRevision } from './deferredCore';
 import { ChunkFailureContext, EmptyPlaceholder, LoadingPlaceholder, type EmptyProps, type RefusalProps } from './SizePlaceholder';
 import type { PreparedChart } from './prepared';
 import type { PreparedTable } from './preparedTable';
@@ -332,19 +334,30 @@ function useSpecErrorReport(channel: SpecErrorChannel, errors: readonly Document
   }, [channel, key, listening]);
 }
 
-function specResult<T>(validator: SpecValidator, read: () => T): { value?: T; errors?: readonly DocumentFinding[] } {
+/** What a read of the spec gave: a value, its errors, or the module it has to wait for (a refusal's words, the theme checks). */
+interface SpecResult<T> { value?: T; errors?: readonly DocumentFinding[]; needs?: DeferredName }
+
+function specResult<T>(validator: SpecValidator, read: () => T): SpecResult<T> {
   try { return { value: read() }; }
   catch (error) {
+    if (error instanceof DeferredCoreError) return { needs: error.module };
     if (!(error instanceof validator.BoardplotSpecError)) throw error;
     return { errors: error.errors };
   }
+}
+
+/** `read` once per `deps`, and once more for each module that the read had to wait for. */
+function useSpecRead<T>(read: () => SpecResult<T> | undefined, deps: readonly unknown[]): SpecResult<T> | undefined {
+  const revision = useDeferredRevision();
+  const first = useMemo(read, deps);
+  return useMemo(() => (first?.needs ? read() : first), [first, first?.needs && revision]);
 }
 
 /**
  * BoardplotChart takes no chart name, so the parse's advice to pass one cannot
  * be followed here; the card says what the component takes instead.
  */
-function oneChart<T>(result: { value?: T; errors?: readonly DocumentFinding[] }): typeof result {
+function oneChart<T>(result: SpecResult<T>): SpecResult<T> {
   return result.errors ? { errors: result.errors.map((error) => error.code !== 'chart-selection-required' ? error : {
     ...error,
     message: 'BoardplotChart draws one chart, and this document holds several.',
@@ -394,21 +407,23 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
   // schema chunks judge it. Both halves refuse with the same diagnostics the
   // one-pass parse produced.
   // Only rows that are still mapping hold the parse back; any spec without rows is judged as sent.
-  const parse = useMemo(() => (validator && !(withRows && spec === undefined) ? oneChart(specResult(validator, () => validator.beginSpecParse(spec))) : undefined), [validator, spec, withRows]);
+  const parse = useSpecRead(() => (validator && !(withRows && spec === undefined) ? oneChart(specResult(validator, () => validator.beginSpecParse(spec))) : undefined), [validator, spec, withRows]);
   const schemas = useChartSchemas(parse?.value?.types);
-  const parsed = useMemo((): { value?: ParsedChartSpec; errors?: readonly DocumentFinding[] } | undefined => {
+  const parsed = useSpecRead<ParsedChartSpec>(() => {
     if (parse?.errors) return { errors: parse.errors };
     if (!parse?.value || !validator || !schemas.ready) return undefined;
     return specResult(validator, () => parse.value!.finish());
   }, [parse, validator, schemas.ready]);
-  const settings = useMemo(() => validator && specResult(validator, () => validator.specSettings({ size, fit, fallbackSize, theme, target, hover })),
+  const settings = useSpecRead(() => validator && specResult(validator, () => validator.specSettings({ size, fit, fallbackSize, theme, target, hover })),
     [validator, size, fit, fallbackSize, theme, target, hover]);
+  const needs = parse?.needs ?? parsed?.needs ?? settings?.needs;
+  const needsFailure = useDeferredModule(needs);
   const dataTable = useDataTable(Boolean(parsed?.value?.request.options?.a11y?.table));
   // A prepared chart for these props draws from the prepared value until the chart of its type can take its place in one step.
   const firstFrame = usePreparedFirstFrame(authored, props, frame);
   const engine = useChartEngine(firstFrame ? parsed?.value?.request.type : undefined);
   const waiting = firstFrame ?? <LoadingPlaceholder {...frame} />;
-  const errors = !parsed || !settings ? undefined
+  const errors = !parsed || !settings || needs ? undefined
     : settings.errors ?? (parsed.errors && mapped.rewrite ? mapped.rewrite([...parsed.errors]) : parsed.errors);
   // A spec that fails only on an empty data collection is an empty chart: the host hears onEmpty and no error card shows.
   const empty = errors?.length && errors.every((error) => error.code === 'empty-data');
@@ -416,11 +431,12 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
     : mapped.refusal ? [mapped.refusal]
     : failure !== undefined ? chunkFailure('chart validation chunk', failure)
     : schemas.failure !== undefined ? chunkFailure(`'${schemas.failedType}' chart schema`, schemas.failure)
+    : needsFailure !== undefined ? chunkFailure('chart validation chunk', needsFailure)
     : empty ? undefined : errors;
   // Nothing while a chunk loads or while SpecChart decides; it reports the engine's card and the drawn chart itself.
   useSpecErrorReport(channel, card ?? (empty ? NO_ERRORS : undefined), listening);
   if (card) return <SpecErrorCard errors={card} {...frame} />;
-  if (!parsed || !settings) return waiting;
+  if (!parsed || !settings || needs) return waiting;
   if (empty) return <EmptyPlaceholder {...frame} onEmpty={props.onEmpty} />;
   if (dataTable.waiting || (firstFrame && !engine.ready && engine.failure === undefined)) return waiting;
   return <ChunkFailureContext.Provider value={setMissing}><DataTableContext.Provider value={dataTable.module}><SpecChart {...props} parsed={parsed.value!} channel={channel} listening={listening} missing={missing} rewriteWarnings={mapped.rewriteWarnings} drawn={firstFrame !== undefined} /></DataTableContext.Provider></ChunkFailureContext.Provider>;
