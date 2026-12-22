@@ -257,7 +257,7 @@ Defaults are the `bridge` preset.
 | surface.shortfallCap | string |  | `'outline'`, `'solid'` |  | How an integrated variance chart draws a cap that ends past the actual's edge, the stretch of the reference the actual does not reach. 'outline' (the default) draws it as an outline in its good or bad colour, so the solid shape ends at the actual. 'solid' fills it, the look before. A cap over the actual column, a beat, stays solid either way. |
 | surface.panelShadow | string |  |  | `'0 1px 2px rgba(11,27,58,0.10), 0 6px 20px rgba(11,27,58,0.08)'` | CSS box-shadow of the notes popover a React chart opens, in the documented grammar (`0 1px 2px rgba(...)` style). Absent draws no shadow. |
 | stroke | object |  |  |  | Line weights in px by role. Every absent key takes the default value. |
-| stroke.seam | number |  |  |  | The page-colour seam between touching segments of a stack. Absent means 0.5. |
+| stroke.seam | number |  |  |  | The page-colour seam between touching segments of a stack and between the columns of a bar mekko. Absent means 0.5. |
 | stroke.hair | number |  |  |  | Gridlines, table row rules, separators between fills and borders. Absent means 0.75. |
 | stroke.rule | number |  |  |  | Axes, zero lines, dividers, leaders, connectors and reference lines. Absent means 1. |
 | stroke.mark | number |  |  |  | Outlines, hollow markers, targets and rings. Absent means 1.5. |

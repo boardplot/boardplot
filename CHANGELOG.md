@@ -18,6 +18,31 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
 
+### Mekko
+
+- Mekko with `variant: 'bar'`: a thin line in the page colour divides the touching columns. The theme key `stroke.seam` sets its width, 0.5 px by default and at least 0.25 px. No option removes the line. `theme: { overrides: { stroke: { seam: 0.25 } } }` gives the thinnest line and also thins the lines between stack segments.
+- Mekko: the pooled Others column has no outline. There is no option to bring back the outline.
+- Mekko with a 100% stack: the notes list names a stack with a missing part, such as "Europe: shares of known parts only." The note prints under the chart only where `notes.show` contains `disclosure`.
+- Mekko: the unit of the totals stands on the first column that has room for it. Before, a narrow first column could lose the unit and every second total.
+- Mekko: long column names stand on tiers over the column heads, and the names over a percent mekko may take two lines. A column name that finds no room gives the warning `label-hidden`. Before, it could disappear without a warning.
+- Mekko with a 100% stack: a column without room for its total drops only that total. Before, one narrow column could remove every second total.
+
+### Pie
+
+- Pie: the arrow of a comparison looks like the other annotation arrows and follows `marks.arrow`. Before, its head was a 5 px speck. To bring back the small head, set `theme: { overrides: { marks: { arrow: { style: 'compact' } } } }`. This patch also changes all other annotation arrows.
+- Pie: a highlighted slice takes `color.focus`, or `color.highlight` where the theme sets no focus colour. A second highlighted slice takes the mark ink or a series colour that stands apart. Fills that you set and a `palette` ramp keep their colours. Before, the slice took the first series colour. To bring that colour back, set `color.focus` to it in `theme.overrides`. This also changes other highlighted marks.
+- Pie and doughnut: a comparison label stands clear of its arc by the same gap at every angle. Before, the arc could cross a long label.
+- Pie: on a narrow card with automatic height, long slice names wrap to a third line where the circle radius would fall under 36 px, and the card grows taller. Before, the radius could shrink to 20 px.
+
+### Funnel
+
+- Funnel with `variant: 'rows'`: the segment numbers of a column are flush right, each with its swatch directly beside it. Before, their digits did not line up. There is no option to bring back the old alignment.
+- Funnel with `variant: 'centered'`: the stage above a missing value keeps its width, with one series or several. Before, it narrowed to a point, as if the next stage were zero.
+
+### Treemap
+
+- Treemap with `variant: 'circle'` and the legend at the left: the total takes its own row above the circle. Before, it printed across the circle.
+
 ### Likert
 
 - Likert: on a dark page, both sides fade from the strongest answer to the mildest. Before, a mild "Disagree" could stand out more than "Strongly disagree". There is no option to bring back the old shades.
@@ -246,6 +271,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Butterfly: a series that neither `options.a` nor `options.b` names now gives the info warning `butterfly-extra-series`.
 - The `vs-not-reference` warning now says that the values of the `variance.vs` series also count in the total that is compared with it. This applies with `variance.of: 'total'`, the default. The warning carries a `fix` that adds `role: 'reference'`.
 - Butterfly, slope, dumbbell and Likert: a chart under 576 px wide gives the warning `column-needs-width` when you ask for a difference, change, gap or base column. The warning names the option and the width. A chart on its default settings stays silent.
+- Funnel and slope: a series with `role: 'reference'` that the chart does not draw gives the info warning `reference-ignored`, which names the series.
 
 ### Python
 
