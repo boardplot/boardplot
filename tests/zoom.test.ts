@@ -37,6 +37,18 @@ describe('zoom', () => {
     expect(view.data.series[0]!.values.slice(0, 2)).toEqual([31, 29]);
   });
 
+  // Dates sent as plain strings or as ids draw a date axis, so the zoom must read them too: it did nothing and the browser zoomed the page.
+  it.each([['plain strings', (date: string) => date], ['ids', (date: string) => ({ id: date })]])('zooms dates given as %s', (_, category) => {
+    const dated = daily(400, () => 1);
+    const spec = { ...dated, data: { ...dated.data, categories: days(400).map<unknown>(category) } } as unknown as ZoomSpec;
+    const axis = zoomAxis(spec)!;
+    expect(axis).toEqual(zoomAxis(dated));
+    const range = zoomBy(axis, axis.extent, 0.1, 0.5);
+    expect(zoomSpec(spec, axis, range, null, {}).options).toEqual(zoomSpec(dated, axis, range, null, {}).options);
+    const month = { unit: 'month', step: 1 } as const;
+    expect(zoomSpec(spec, axis, axis.extent, month, { aggregate: 'sum' })).toEqual(zoomSpec(dated, axis, axis.extent, month, { aggregate: 'sum' }));
+  });
+
   // Without an aggregation rule the metric must not change: the zoom changes only the range.
   it('draws no buckets without an aggregation', () => {
     const axis = zoomAxis(daily(366 * 3))!;
