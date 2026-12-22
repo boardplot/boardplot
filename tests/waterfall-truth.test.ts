@@ -947,3 +947,15 @@ it('keeps the order of the segments of a stacked total under a requested break',
   const labels = printed(byPart([1818, 768, 277], [[12, 113, 130], [84, 109, 37], [-138, -77, -108], [102, 51, 101]], [1878, 964, 437]), { variant: 'horizontal', title: 'Bridge by line', valueAxis: { break: 'auto' }, size: { width: 420 } });
   expect(['s', 't'].map((id) => labels.get(`segment:${id}:p0`)?.text)).toEqual(['1,818', '1,878']);
 });
+
+// A German bridge printed "net −8" on a step whose segments change sign.
+it('takes the word before a net step value from the string table', () => {
+  const data = { items: [{ id: 'open', type: 'total', value: 60 }, { id: 'step', segments: [{ id: 'plus', value: 25 }, { id: 'minus', value: -33 }] }, { id: 'close', type: 'total' }] };
+  const stepValue = (options: object) => {
+    const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data, options } as never));
+    return chart.refused ? undefined : chart.labels.find((label) => label.id === 'sum:step')?.text;
+  };
+  expect(stepValue({})).toBe('net −8');
+  expect(stepValue({ locale: 'de' })).toBe('netto −8');
+  expect(stepValue({ strings: { net: 'Saldo' } })).toBe('Saldo −8');
+});

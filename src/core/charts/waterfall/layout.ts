@@ -2167,7 +2167,9 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const own = valueMeta?.format ? { fmt: levelFormatterFromExample(valueMeta.format, options.locale?.language), fmtSigned: signedFormatterFromExample(valueMeta.format, options.locale?.language) } : { fmt, fmtSigned };
     const valueBase = isTotal ? own.fmt(itemValue) : own.fmtSigned(itemValue);
     const net = mixed && !isTotal;
-    const itemBase = net ? `net ${valueBase}` : valueBase;
+    const builtInNet = localeStrings(options.locale?.language).net;
+    const netWord = options.strings?.net ?? builtInNet;
+    const itemBase = net ? `${netWord === builtInNet ? netWord.toLowerCase() : netWord} ${valueBase}` : valueBase;
     const text = typeof valueMeta?.valueLabel === 'string' ? valueMeta.valueLabel.replace(/\$\{value\}/g, itemBase) : itemBase;
     const valueShows = shownValue(valueBase, valueMeta?.valueLabel);
     if (valuesOff || !valueShows) undrawnShown.push({ owner: stepOwner, shows: { value: valueBase } });
