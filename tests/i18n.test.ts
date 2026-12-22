@@ -84,7 +84,7 @@ describe('locale numbers and dates', () => {
   });
 
   // A German Gantt that starts mid-week printed an empty first cell before 'KW 46', because 'KW 45' missed the clipped cell.
-  it.each([[560, 'W45 | W46'], [960, 'KW 45 | KW 46']])('names the clipped first week of a German Gantt at %i px', (width, weeks) => {
+  it.each([[520, 'W45 | W46'], [960, 'KW 45 | KW 46']])('names the clipped first week of a German Gantt at %i px', (width, weeks) => {
     const data = { rows: [{ id: 'a', label: 'Plan', items: [{ id: 'build', kind: 'bar', label: 'Build', start: '2026-11-04', end: '2026-12-28' },
       { id: 'live', kind: 'milestone', label: 'Go live', start: '2026-11-19' }] }] };
     expect(texts(layout('gantt', { data }, { size: { width }, locale: { language: 'de-DE' }, calendar: { span: 'data' } }))).toContain(weeks);
