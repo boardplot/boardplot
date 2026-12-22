@@ -189,6 +189,9 @@ const NAME_ROW = Symbol('nameRow');
 /** Internal option: a difference runs as the growth bracket over the columns, set by the second pass. */
 const DIFF_OVER_COLUMNS = Symbol('diffOverColumns');
 
+/** By category, the seat outside a column that is too short for its actual, and how far the Δ then moves out (integrated). */
+type OutsideTotals = Map<Id, { seat: SlotCandidate; shift: number }>;
+
 function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnings: LintWarning[], shareTexts: boolean) {
   // ---- normalize ----
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
@@ -480,6 +483,7 @@ export function layoutVariance(
   } = values;
   const integratedExtreme: Id[] = [];
   const zeroRequests: LabelRequest[] = [];
+  const outsideTotals: OutsideTotals = new Map();
   const refScenario = refSeries.scenario;
   // A scenario word in the key or a note is the code alone
   // (AC, PY, PL, FC). A reference series without a scenario keeps its label.
@@ -1330,13 +1334,17 @@ export function layoutVariance(
           ...(pattern ? { insidePattern: pattern, insideFill: effectiveFill(paintColor(theme, insidePaint), pattern, theme) } : {}),
         });
       }
-      // A column too short to hold it: level with the actual's edge, left of
-      // the column, where no Δ prints.
-      candidates.push({
-        slot: 'leftOfAcEdge',
-        rect: { x: bx - 4 - tsize.width, y: acEdgeY - tsize.height / 2, w: tsize.width, h: tsize.height },
-        penalty: 1 + fallback,
-      });
+      // A column too short to hold it: over the cap, next to the column, with the Δ one row further out. A hollow
+      // cap tall enough holds the value at the actual's edge. Below zero the Δ keeps its seat and the value takes
+      // the free side over the baseline: under the Δ stands the name row.
+      if (candidates.length === 0 && tsize.width <= bw) {
+        const inHollow = capRect !== null && capIsShortfall(ci) && capRect.h >= tsize.height + 8 && tsize.width + 8 <= bw;
+        const top = inHollow && !above ? acEdgeY + tsize.height + 8 : inHollow ? acEdgeY : Math.min(barRect.y, capRect?.y ?? barRect.y);
+        outsideTotals.set(c.id, {
+          seat: { slot: 'aboveCap', rect: { x: cx - tsize.width / 2, y: top - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 0 },
+          shift: inHollow || !above ? 0 : -(tsize.height + 4),
+        });
+      }
       labelRequests.push(positionBarLabel({
         id: `total:${c.id}`,
         kind: 'total',
@@ -1523,7 +1531,7 @@ export function layoutVariance(
     labelPad: 2,
   });
   const solved: SolveResult & { stranded?: LabelRequest[] } = mode === 'integrated'
-    ? solveVarianceLabels(labelRequests, occupied, solveCtx, liftSeats)
+    ? solveWithOutsideTotals(labelRequests, outsideTotals, occupied, solveCtx, liftSeats)
     : solveLabels(labelRequests, occupied, solveCtx);
   // A name wider than its column can meet a neighbour's column or value beside the zero line. Then all names take one row under the plot.
   // An automatic height that would seat the names at its aspect comes first: the chart grows to it.
@@ -1642,7 +1650,8 @@ export function layoutVariance(
   pushAll(warnings, annResult.warnings);
   if (zeroRequests.length > 0) {
     // A 0 without a seat is only a warning, and none raises the floor below: a zero never changes the size, which can cost another value.
-    const zeros = solveLabels(zeroRequests, occupied, solveCtx);
+    const outside = new Set(solved.placed.flatMap((label) => outsideTotal(label) ? label.owner.categoryId! : []));
+    const zeros = solveLabels(zeroRequests.map((request) => beyondTotal(request, outsideTotals, outside)), occupied, solveCtx);
     pushAll(solved.placed, zeros.placed.filter((label) => label.hidden === undefined));
     pushAll(solved.decisions, zeros.decisions);
     pushAll(warnings, zeros.warnings);
@@ -1674,7 +1683,8 @@ export function layoutVariance(
 
   // The narrowest plot in which the printed values still read (waterfall/bandFloor.ts).
   const zeroIds = new Set(zeroRequests.map((request) => request.id));
-  const sizing = bandFloorSizing('variance', size, plot, zeroIds.size > 0 ? allLabels.filter((label) => !zeroIds.has(label.id)) : allLabels, [...marks.bars, ...marks.pins].map((mark) => ({
+  const floorLabels = allLabels.filter((label) => !zeroIds.has(label.id) && !outsideTotal(label));
+  const sizing = bandFloorSizing('variance', size, plot, floorLabels, [...marks.bars, ...marks.pins].map((mark) => ({
     bar: mark.rect, labelIds: [`total:${mark.categoryId}`, `point:${mark.categoryId}`],
   })), options);
   // The to-date words never raise the floor: below it the hatch key names the period.
@@ -1797,4 +1807,52 @@ function solveVarianceLabels(requests: LabelRequest[], occupied: OccupiedIndex, 
     decisions: solved.decisions.map(decision => seated.has(decision.labelId) ? decided.get(decision.labelId) ?? decision : decision),
     warnings: solved.warnings.filter(warning => warning.code !== 'label-hidden' || !seated.has(String(warning.detail?.labelId))),
   };
+}
+
+/** Whether the label is an actual printed outside its short column. */
+const outsideTotal = (label: PlacedLabel): boolean => label.kind === 'total' && label.hidden === undefined && label.slot === 'aboveCap';
+
+/** The label's seats in a chart whose `offered` categories print the actual outside: its own seat, or a Δ's seats past it. */
+function beyondTotal(request: LabelRequest, outside: OutsideTotals, offered: ReadonlySet<Id>): LabelRequest {
+  const id = request.owner.categoryId;
+  const at = id !== undefined && offered.has(id) ? outside.get(id) : undefined;
+  if (!at || (request.kind !== 'total' && request.kind !== 'point')) return request;
+  return { ...request, candidates: request.kind === 'total' ? [at.seat]
+    : request.candidates.map((seat) => ({ ...seat, rect: { ...seat.rect, y: seat.rect.y + at.shift } })) };
+}
+
+/**
+ * Solve the labels, then offer an actual that its column is too short to hold the seat outside the column.
+ * The seat is kept only where every label of the first solve still prints: a column that costs one gives
+ * its seat up. Such a value raises no size floor (the caller leaves it out), so it never changes the size.
+ */
+function solveWithOutsideTotals(requests: LabelRequest[], outside: OutsideTotals, occupied: OccupiedIndex, ctx: SolveCtx, lift: (request: LabelRequest) => SlotCandidate[]): ReturnType<typeof solveVarianceLabels> {
+  if (outside.size === 0) return solveVarianceLabels(requests, occupied, ctx, lift);
+  const before = occupied.snapshot();
+  const copyClaims = (claims: typeof before, to: OccupiedIndex) => { for (const c of claims) to.claim(c.rect, c.kind, c.owner, c.part, c.polygon); };
+  const solve = (offered: ReadonlySet<Id>) => {
+    const index = createOccupiedIndex(ctx.plot);
+    index.tickColumns = occupied.tickColumns;
+    copyClaims(before, index);
+    return { index, ...solveVarianceLabels(requests.map((request) => beyondTotal(request, outside, offered)), index, ctx, lift) };
+  };
+  const first = solve(new Set());
+  const printed = first.placed.filter((label) => label.hidden === undefined);
+  const offered = new Set(first.placed.flatMap((label) => label.kind === 'total' && label.hidden === 'collision' && outside.has(label.owner.categoryId!) ? label.owner.categoryId! : []));
+  let kept = first;
+  while (offered.size > 0) {
+    const next = solve(offered);
+    const seated = new Set(next.placed.filter((label) => label.hidden === undefined).map((label) => label.id));
+    const lost = printed.filter((label) => !seated.has(label.id));
+    // A total whose seat outside is blocked leaves its Δ in its own seat.
+    const blocked = [...offered].filter((id) => !seated.has(`total:${id}`));
+    if (lost.length === 0 && blocked.length === 0) {
+      kept = next;
+      break;
+    }
+    const given = [...blocked, ...lost.map((label) => label.owner.categoryId!)].filter((id) => offered.delete(id));
+    if (given.length === 0) offered.clear();
+  }
+  copyClaims(kept.index.snapshot().slice(before.length), occupied);
+  return kept;
 }

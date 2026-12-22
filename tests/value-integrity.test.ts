@@ -558,3 +558,16 @@ it('gives an integrated column growth figure wherever the received reference is 
   expect(growth(0)).toEqual(['n.m.', true]);
   expect(growth(-0.4)).toEqual(['n.m.', true]);
 });
+
+// One large month made the other columns too short for their value, and an integrated chart dropped every one of those actuals.
+it('prints the actual of a short integrated column outside it, under its variance', () => {
+  const geometry = getChart('variance')!.layout({
+    categories: ['jan', 'feb', 'mar', 'apr'].map((id) => ({ id, label: id })),
+    series: [{ id: 'ac', label: 'Actual', values: [52, 48, 961, -60] }, { id: 'pl', label: 'Plan', role: 'reference', values: [50, 52, 58, -55] }],
+  }, { variant: 'integrated', variance: { vs: 'pl' }, title: 'T', size: { width: 480, height: 300 } } as never) as any;
+  const at = (id: string) => geometry.labels.find((label: any) => label.id === id && label.hidden === undefined);
+  expect(['jan', 'feb', 'mar', 'apr'].map((id) => at(`total:${id}`)?.text)).toEqual(['52', '48', '961', '−60']);
+  for (const id of ['jan', 'feb']) expect(at(`point:${id}`).rect.y + at(`point:${id}`).rect.h).toBeLessThanOrEqual(at(`total:${id}`).rect.y);
+  // Below zero the variance hangs under the column, so the actual stands over the baseline.
+  expect(at('point:apr').rect.y).toBeGreaterThan(at('total:apr').rect.y + at('total:apr').rect.h);
+});
