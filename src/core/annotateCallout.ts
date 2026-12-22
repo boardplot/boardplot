@@ -173,13 +173,24 @@ export function valueEdgeToward(value: Rect, text: Rect): Point {
   };
 }
 
-/** Whether a drawn leader crosses a label already on the page. */
-export function leaderCrossesLabel(d: string, occupied: OccupiedIndex): boolean {
-  return leaderPieces(d, 32).some(([a, b]) => {
-    const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
-    const crosses = (claim: OccupiedClaim) => claim.kind === 'label' && segmentHitsRect(a, b, claim.rect);
-    return occupied.some(rect, 0, crosses);
-  });
+/**
+ * Whether a drawn leader runs through the text of a label already on the page: over at least half a line
+ * of it, without the air over and under the glyphs. A leader that only cuts a corner passes the text.
+ * With `anchor`, the value printed at that mark does not count: the leader starts at its edge.
+ */
+export function leaderCrossesLabel(d: string, occupied: OccupiedIndex, anchor?: OwnerRef): boolean {
+  const covered = new Map<OccupiedClaim, number>();
+  for (const [a, b] of leaderPieces(d, 32)) {
+    const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+    for (const claim of occupied.hitsWhich(box, 0)) {
+      const { x, y, w, h } = claim.rect;
+      if (claim.kind !== 'label' || !segmentHitsRect(a, b, { x, y: y + h * 0.11, w, h: h * 0.78 }) || (anchor && printsAnchor(claim, anchor))) continue;
+      const run = (covered.get(claim) ?? 0) + Math.hypot(b.x - a.x, b.y - a.y);
+      if (run >= h / 2) return true;
+      covered.set(claim, run);
+    }
+  }
+  return false;
 }
 
 /**

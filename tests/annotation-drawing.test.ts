@@ -6,6 +6,8 @@ import { layoutLine } from '../src/core/charts/line/layout';
 import { render } from '../src/cli/render';
 import '../src/core/charts';
 import { getChartDefinition } from '../src/core/registry';
+import { segmentHitsRect } from '../src/core/geometry';
+import { leaderPieces } from '../src/core/label/solver';
 import { layoutPie } from '../src/core/charts/pie/layout';
 
 const columns = {
@@ -424,4 +426,18 @@ it('a callout in a grid tier seats at 360 px, wrapped over its column', async ()
     { kind: 'callout', id: 'a', at: { categoryId: 'c0', seriesId: 's' }, text: 'Supplier switch delayed launches' },
     { kind: 'note', id: 'b', at: { categoryId: 'c1', seriesId: 's' }, text: 'Demand returned after launch' }] } } as never, return: ['svg'] }).body as { warnings?: { code: string }[] };
   expect((pair.warnings ?? []).map((warning) => warning.code)).not.toContain('label-hidden');
+});
+
+// A callout with a headline on the last period drew its leader through the name and value at the end of a line.
+it('a callout with a headline takes a seat whose leader runs through no other label', () => {
+  const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
+  const geometry = getChartDefinition('combo')!.layout({ categories: categories.map((id) => ({ id, label: id })), series: [
+    { id: 'a', label: 'Volume', values: [40, 44, 47, 52, 55, 61, 66, 72] },
+    { id: 'b', label: 'Gross margin', kind: 'line', values: [60, 62, 65, 68, 70, 75, 80, 85] },
+    { id: 'c', label: 'Cost', kind: 'line', values: [50, 52, 55, 58, 60, 65, 70, 73] },
+  ] } as never, { title: 'Volume and cost', labels: { point: ['series', 'absolute'] }, valueLabels: 'ends', size: { width: 640, unit: 'px' },
+    annotations: [{ kind: 'callout', id: 'peak', at: 'Aug', text: 'Peak season demand', headline: 'Record' }] } as never) as ReturnType<typeof layoutColumn>;
+  const pieces = leaderPieces(geometry.labels.find((label) => label.id === 'annotation:peak')!.leader!.d, 32);
+  const named = geometry.labels.find((label) => label.text === 'Gross margin 85')!;
+  expect(pieces.some(([a, b]) => segmentHitsRect(a, b, named.rect))).toBe(false);
 });

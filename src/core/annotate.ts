@@ -2085,21 +2085,27 @@ function calloutLabel(
   const freeSize = glyph
     ? { w: glyph.radius * 2 + 7 + w, h: Math.max(glyph.radius * 2, h) }
     : { w, h };
-  const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h);
-  if (free) {
-    // A free spot straight over or under its anchor (a pie
-    // callout over its slice) leads from above or below.
-    all.push({
-      ...mk(
-        'freeSpot',
-        glyph ? free.x + glyph.radius * 2 + 7 : free.x,
-        glyph ? free.y + (freeSize.h - h) / 2 : free.y,
-        99,
-        true,
-      ),
-      leaderVertical: true,
-    });
-  }
+  // A free spot straight over or under its anchor (a pie
+  // callout over its slice) leads from above or below.
+  const freeSeat = (spot: Point): SlotCandidate => ({
+    ...mk(
+      'freeSpot',
+      glyph ? spot.x + glyph.radius * 2 + 7 : spot.x,
+      glyph ? spot.y + (freeSize.h - h) / 2 : spot.y,
+      99,
+      true,
+    ),
+    leaderVertical: true,
+  });
+  // Whether the leader a seat draws runs through a label of another mark; undefined for a seat that draws none.
+  // Columns route a straight leader around the labels after the solve (clearStraightLeaders).
+  const crosses = (candidate: SlotCandidate): boolean | undefined => {
+    const chip = glyph?.placements.get(candidate.slot);
+    const leader = chip ? calloutGlyphLeader(chip.chipCenter, chip.anchor, glyph!.radius) : leaderFor(candidate);
+    return leader && !(input.calloutColumnStack && !leader.curved) && leaderCrossesLabel(leader.d, input.occupied, at.owner);
+  };
+  const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h, (spot) => (kind !== 'callout' && kind !== 'note') || crosses(freeSeat(spot)) === false);
+  if (free) all.push(freeSeat(free));
   // A text wider than the room around its point wraps to 2 to 4 lines at a measured width,
   // after every one-line seat and the free spot, so a callout that drew before draws the same.
   if ((kind === 'callout' || kind === 'note') && !glyph && head.arrow !== true && head.headline === undefined && !input.gridCallouts) {
@@ -2149,10 +2155,15 @@ function calloutLabel(
       seat('aboveRightWrap', Math.min(wRight + gap * 2, input.plot.x + input.plot.w - ww), wTop - hh - gap, 3.2, true);
       seat('belowLeftWrap', Math.max(input.plot.x, wLeft - ww - gap * 2), wBottom + gap, 3.3, true);
       seat('belowRightWrap', Math.min(wRight + gap * 2, input.plot.x + input.plot.w - ww), wBottom + gap, 3.4, true);
-      const spot = input.calloutLeavesRow ? findFreeSpot(input.occupied, input.plot, at, ww, hh) : null;
+      const spot = input.calloutLeavesRow ? findFreeSpot(input.occupied, input.plot, at, ww, hh, () => true) : null;
       if (spot) seat('freeSpotWrap', spot.x, spot.y, 50, true);
     }
     all.push(...wrappedSeats.sort((a, b) => a.penalty - b.penalty));
+  }
+  // No line crosses text: a seat whose leader runs through a label comes after every seat whose leader is clear.
+  if (kind === 'callout' || kind === 'note') {
+    const crossing = new Set(all.filter(crosses));
+    all = [...all.filter((candidate) => !crossing.has(candidate)), ...crossing];
   }
   // On a row chart a seat whose middle lies nearer another row than its own reads as the text of that row.
   if (reach !== undefined) {
@@ -2629,7 +2640,8 @@ function calloutGlyphNodes(
  * Deterministic nearest-free-rect scan: spiral over a coarse grid from the
  * anchor outward, return the first spot where a w×h rect fits fully inside
  * the plot without hitting any claim, with a line label's air to every
- * label where the plot has such a spot. Null when the plot is truly packed.
+ * label where the plot has such a spot, and a leader that is `clear` before all.
+ * Null when the plot is truly packed.
  */
 function findFreeSpot(
   occupied: OccupiedIndex,
@@ -2637,6 +2649,7 @@ function findFreeSpot(
   at: { x: number; y: number },
   w: number,
   h: number,
+  clear: (spot: Point) => boolean,
 ): { x: number; y: number } | null {
   const STEP = 22;
   const candidates: { x: number; y: number; d2: number }[] = [];
@@ -2651,13 +2664,17 @@ function findFreeSpot(
   // Closer to another label than a line label keeps, the two read as one ("Record month 190"):
   // a spot with that air comes first, and a crowded plot still takes the nearest free one.
   let nearest: { x: number; y: number } | null = null;
+  let roomy: { x: number; y: number } | null = null;
   for (const c of candidates.slice(0, 400)) {
     const rect = { x: c.x, y: c.y, w, h };
     if (occupied.hits(rect, 3)) continue;
-    if (!occupied.hitsWhich(rect, LINE_LABEL_AIR).some((claim) => claim.kind === 'label')) return { x: c.x, y: c.y };
-    nearest ??= { x: c.x, y: c.y };
+    const spot = { x: c.x, y: c.y };
+    nearest ??= spot;
+    if (occupied.hitsWhich(rect, LINE_LABEL_AIR).some((claim) => claim.kind === 'label')) continue;
+    if (clear(spot)) return spot;
+    roomy ??= spot;
   }
-  return nearest;
+  return roomy ?? nearest;
 }
 
 function formatYears(years: number): string {
