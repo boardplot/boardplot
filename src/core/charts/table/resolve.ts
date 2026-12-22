@@ -44,6 +44,7 @@ import {
   defaultSetSpec,
 } from '../../formatSpec';
 import { NormalizeError, resolveHighlight, resolveSubtitle } from '../../normalize/shared';
+import { namesWord } from '../../seriesIdentity';
 import { resolveTheme } from '../../theme';
 import { localeStrings } from '../../strings';
 import { chartString } from '../../strings/table';
@@ -260,11 +261,14 @@ function cellRoundsToZero(value: number, spec: NumberFormatSpec): boolean {
 const floatNoise = (a: number, b: number): number => 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 export function columnHeaderAffix(column: {
+  label: string;
   scenario?: string;
   unitLabel?: string;
   partial?: true;
 }): string {
-  const affix = [column.scenario, column.unitLabel].filter(Boolean).join(', ');
+  // A label that already names its code ("Apr PY") does not repeat it.
+  const scenario = column.scenario && namesWord(column.label, column.scenario) ? undefined : column.scenario;
+  const affix = [scenario, column.unitLabel].filter(Boolean).join(', ');
   // The partial-aggregate note names the column it is about.
   return `${affix ? ` (${affix})` : ''}${column.partial ? ` ${PARTIAL_MARKER}` : ''}`;
 }

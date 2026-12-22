@@ -213,10 +213,15 @@ export function collectSeriesIdentities(layout: (data: unknown, options: any) =>
  * A break in the name, authored or wrapped, matches any break in the text.
  */
 export function textNames(node: SceneNode, name: string): boolean {
-  if (node.t !== 'text' || !name.trim()) return false;
+  return node.t === 'text' && namesWord(node.lines.join(' '), name);
+}
+
+/** Whether a text holds a name as whole words. */
+export function namesWord(text: string, name: string): boolean {
+  if (!name.trim()) return false;
   const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const word = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
-  return word.test(node.lines.join(' '));
+  return word.test(text);
 }
 
 /** A key or direct name maps a series to its marks; prose alone does not. */

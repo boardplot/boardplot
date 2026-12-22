@@ -2097,3 +2097,8 @@ const scenarioHeads = () => render({ spec: { type: 'table', data: {
 it('counts a column head as the explanation of its scenario', () => {
   expect(scenarioHeads().warnings.map((warning) => warning.code)).not.toContain('scenario-unexplained');
 });
+
+// A column labelled "PY" printed "PY (PY)".
+it('does not repeat a scenario code that the column label already holds', () => {
+  expect(scenarioHeads().svg.match(/[^>]*\((?:PL|PY)\)/gi)).toEqual(['BUDGET (PL)']);
+});
