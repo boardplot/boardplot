@@ -627,7 +627,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `notes-left-out` | warn | yes | core/frameText.ts |
 | `observed-display-too-small` | warn |  | react/useDisplayWarnings.ts |
 | `option-deprecated` | warn | yes | core/retired.ts, core/theme.ts |
-| `option-ignored` | info, warn | yes | bar, bartable, bullet, choropleth, cohort, core/frame.ts, core/retired.ts, diagram, dimswitch, gantt, grid, heatmap, line, waterfall |
+| `option-ignored` | info, warn | yes | bar, bartable, bullet, choropleth, cohort, combo, core/frame.ts, core/retired.ts, diagram, dimswitch, gantt, grid, heatmap, line, waterfall |
 | `others-shade-unavailable` | info |  | core/paintWarnings.ts |
 | `others-too-strong` | warn |  | core/themeRules.ts |
 | `out-is-symlink` | error |  | cli/render.ts |

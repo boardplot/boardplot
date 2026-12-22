@@ -56,7 +56,7 @@ One form; its chart ID is `pareto`.
 | axisTitles.primary | string |  |  | Title over the left value axis. |
 | totalScale | boolean |  |  | Scale the left axis to the total: 100% on the right sits level with the total on the left, so the curve starts at the top of the first column and each column reads against the curve. Default: on when a vital few reaches the threshold and no valueAxis.min or max is set; off for a flat distribution, whose columns would shrink to a sliver. false caps the column axis on the columns alone and the curve rides its own 0-100% scale. |
 
-Plus the [shared options](options.md). This type does not accept `detailFields`, `valueAxis.tickStep`, `valueAxis.log`, `valueAxis.reverse`, `valueAxis.break`, `highlight`, `hatchStrength`, `rounding`. This type ignores `rowLabels`, `categoryAxis`, `secondaryAxis`, `sort` with an `option-ignored` warning.
+Plus the [shared options](options.md). This type does not accept `detailFields`, `valueAxis.tickStep`, `valueAxis.log`, `valueAxis.reverse`, `valueAxis.break`, `highlight`, `hatchStrength`, `rounding`. This type ignores `rowLabels`, `categoryAxis`, `secondaryAxis`, `sort`, `valueAxis.percent` with an `option-ignored` warning.
 
 ## Annotations
 

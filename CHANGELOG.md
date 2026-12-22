@@ -39,6 +39,22 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Combo and Pareto
 
+- Combo: where the chart has one reference series and the key names it, every value of that series can print the number alone, as on column. This happens where a value with its name is wider than the gap between two columns. To keep the name, set `labels: { tick: ["absolute", "series"] }`.
+- Combo and Pareto: an axis title in the colour of its series has the text contrast of the series names. Before, a title in a light line or bar colour was hard to read. There is no option to bring back the old title colour.
+- Combo: forecast columns and columns of a partial period draw their stripes on a tint of the series colour. This matches column and bar charts, in the plot and in the key. Before, the stripes stood on the page colour. There is no option to bring back the old fill.
+- Combo: a `valueLine` with `value: 'mean'` leaves out categories without a column value. Before, such a category counted as 0.
+- Combo: a reference series with `kind: 'line'` and `axis: 'secondary'` draws on the scale of the right axis. Before, it was drawn against the left axis. Where no line or area series uses the right scale, the reference stays on the left scale and warns `secondary-axis-ignored`. A reference series of columns cannot use the right axis and warns `dual-axis`.
+- Combo: the growth of the columns from `dualAxis.growth` runs between complete stack totals and names that span. Before, it could compare a full total with a total that lacks a part.
+- Combo: the category names stay in one row under a line, area or reference that runs lower than the columns. Before, it ran through the names, so single names moved down or disappeared.
+- Column and combo: a reference value follows the `label` of its cell. `label: false` prints no value, and an authored text prints as written, with `${value}` as the plain value. Before, `label: false` still printed the value, and the value and the name replaced an authored text.
+- Combo: `lineStyle` `dashed` or `dotted` on a reference series warns `option-ignored`. It has no effect there, and before no warning said so. `referenceStyle: 'line'` draws dashed reference marks.
+- Column and combo: a plan or other reference value no longer stands beside the neighbour's column where a better place is free. On a combo, a reference value on a column takes the ink that reads on the fill.
+- Combo: a chart with one column series prints a column value inside its column when a plan mark stands above the column and the column has a free place. Before, the value stood over the mark and read as the plan value.
+- Combo and Pareto: where a line crosses the top of a column, the column value can stand inside its column. Before, it moved two rows up, past the line. Over the first bar of a Pareto it lifts only as far as the curve needs.
+- Combo and Pareto: a line value that does not fit right over its point stands close over it where there is room. Before, it jumped a whole text row up.
+- Combo and Pareto: a line value no longer stands under the axis among the category names. Before, a low first share on a Pareto could take the place of the first category name.
+- Combo and Pareto: a growth bracket for the columns ends at the columns where the chart has room. Before, its arrow could stop above the line over them and read as the growth of the line. The arrowhead of a growth bracket or a far difference ends above the value of its column and does not cover it.
+- Combo: a stack total stays over its stack where a line runs close above it. The top segment then prints its own value where it fits. Before, the total stood inside the top segment and read as its value.
 - Combo: a `diff` or `delta` between two columns that are not neighbours runs as the bracket over the columns, as on a column chart. Before, it was often not drawn. `placement: "label"` keeps the arrow between the columns.
 - Combo: a computed change stays out of the tick labels of the value axes where it can.
 - Combo: a `diff` or `delta` between two points of a percent line prints in percentage points, such as `+3pp`, also when the columns use another unit. Before, it printed `+3`. The tighter form of a narrow chart can still print the number without `pp` when the unit has no room.
@@ -428,6 +444,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+- `valueAxis.percent` now warns `option-ignored` on bar, bullet, combo, dot, Pareto, scatter and variance charts, where it never had an effect.
 - Table and KPI: the new warning `spark-columns-thin` reports sparkline columns under 1 px wide. Its fix sets `kind` to `'line'`. In React, `onWarnings` of a table receives it too. Before, only the command line reported it on a table. The drawing does not change.
 - `unit-not-shown` also warns when a unit is set only on data series and no text prints it. This covers a single chart whose series all share one `data.series[].unit` and the data series of a grid panel. The fix sets `options.unit`. The picture does not change.
 - `options.axisTitles.primary` on a chart without a value axis warns `option-ignored`. Where the chart can draw the axis, the fix sets `valueAxis.show: true`. Before, the title disappeared without a warning.

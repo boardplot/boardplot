@@ -540,7 +540,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | ID | Chart | Kind | Use case |
 |---|---|---|---|
 | revenue-units-secondary | combo.dual-axis | example | Revenue columns and a units-sold line on separate scales, every value labelled |
-| margin-line-own-scale | combo.dual-axis | example | Revenue columns with the EBITDA margin % line on its own scale, no right ticks |
+| margin-line-own-scale | combo.dual-axis | example | Revenue columns with the EBITDA margin % line on its own scale |
 | line-labels-extremes | combo.dual-axis | example | Order columns with a conversion line labelled at its ends, its low and its high |
 | line-labels-none | combo.dual-axis | example | Revenue columns with a units line read off its own tick axis, no point labels |
 | revenue-units-separate-scales | combo.dual-axis | example | Revenue columns and a units-sold line with separate value axes |
@@ -572,6 +572,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | option-window-last-8 | combo.dual-axis | example | Sixteen weeks of revenue and conversion, the last eight drawn (window.last) |
 | option-anomaly-line | combo.dual-axis | example | Revenue columns with the average order value judged by column's anomaly rule |
 | secondary-domain-format | combo.dual-axis | example | A secondary axis pinned to 0 to 60 with one-decimal ticks |
+| secondary-axis-hidden | combo.dual-axis | example | Both value axes hidden, with a value at every column and every point |
 | capacity-ruler-quarters | combo.overlay | example | A percentage ruler in four steps of 25 |
 | order-value-threshold-corridor | combo.dual-axis | example | Authored anomaly bounds with a named rule instead of the MAD corridor |
 | order-value-strict-k | combo.dual-axis | example | The MAD rule with a stricter k of 5 |

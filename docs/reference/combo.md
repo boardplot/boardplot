@@ -77,7 +77,7 @@ A `cell` is a number, null or a value object; see [Value cell](options.md#value-
 | series[].format | string |  | Format-by-example for this series values, for example 1,234 or 1.2%. |
 | series[].kind | string |  | Geometry for this series: column by default, or an overlaid line or area. One of `'column'`, `'line'`, `'area'`. |
 | series[].axis | string |  | Default 'primary'. A line or area with 'secondary' draws on a second value scale and warns dual-axis. Columns and series in a combo with a percentage ruler stay on the primary scale. One of `'primary'`, `'secondary'`. |
-| series[].lineStyle | string |  | Stroke pattern of a line or area series. Dashed and dotted lines on actual data draw with warning dash-on-actual-data. Set scenario FC for a forecast, PL for a plan, or role reference for a context line. One of `'solid'`, `'dashed'`, `'dotted'`. |
+| series[].lineStyle | string |  | Stroke pattern of a line or area series. Dashed and dotted lines on actual data draw with warning dash-on-actual-data. Set scenario FC for a forecast or PL for a plan. A reference series takes its marks from options.referenceStyle, where 'line' is dashed. One of `'solid'`, `'dashed'`, `'dotted'`. |
 | series[].marker | string |  | Point symbol; none suppresses point markers. One of `'circle'`, `'square'`, `'triangle'`, `'diamond'`, `'none'`. |
 | series[].smooth | boolean |  | Use monotone interpolation when true or linear interpolation when false; omission inherits chart interpolation. |
 | series[].interpolateGaps | boolean |  | true draws the line across a missing cell; false breaks it there, so no line suggests a value that is not there. Default false. |
@@ -137,7 +137,7 @@ A `cell` is a number, null or a value object; see [Value cell](options.md#value-
 | events.groups[].glyph | string | `'dot'`, `'triangle'`, `'diamond'`, `'square'` |  | Shape that marks the kind without colour; default by group order: dot, triangle, diamond, square. |
 | events.keyTitle | string |  |  | Heading printed over the event key. |
 
-Plus the [shared options](options.md). This type does not accept `valueAxis.log`, `valueAxis.reverse`, `valueAxis.break`. This type ignores `rowLabels`, `sort`, `topN` with an `option-ignored` warning.
+Plus the [shared options](options.md). This type does not accept `valueAxis.log`, `valueAxis.reverse`, `valueAxis.break`. This type ignores `rowLabels`, `sort`, `topN`, `valueAxis.percent` with an `option-ignored` warning.
 
 ## Annotations
 
@@ -161,7 +161,7 @@ An annotation anchor is a category or item id string, or an object with category
 
 ## Overlay or dual axis
 
-A line or area series with `axis: 'secondary'` draws a second value scale and warns `dual-axis` (the `combo.dual-axis` variant). Column series always use the primary scale. When a percentage ruler is set, all series use the primary scale and Boardplot warns if a series requested the secondary scale. Revenue columns with a rolling-average line on one scale are `combo.overlay` (fixture `option-reference-line`). Revenue columns with a units line on its own scale are `combo.dual-axis` (fixture `revenue-units-secondary`).
+A line or area series with `axis: 'secondary'` draws a second value scale and warns `dual-axis` (the `combo.dual-axis` variant). Column series always use the primary scale. A reference series with `kind: 'line'` and `axis: 'secondary'` draws its marks on that second scale; without a line or area on it, the reference stays on the primary scale and Boardplot warns. When a percentage ruler is set, all series use the primary scale and Boardplot warns if a series requested the secondary scale. Revenue columns with a rolling-average line on one scale are `combo.overlay` (fixture `option-reference-line`). Revenue columns with a units line on its own scale are `combo.dual-axis` (fixture `revenue-units-secondary`).
 
 ## Value labels and reference labels
 
@@ -179,7 +179,7 @@ Below the floor a render is refused with `size-below-floor` and the pixels it ne
 | ID | Kind | Use case |
 |---|---|---|
 | revenue-units-secondary | example | Revenue columns and a units-sold line on separate scales, every value labelled |
-| margin-line-own-scale | example | Revenue columns with the EBITDA margin % line on its own scale, no right ticks |
+| margin-line-own-scale | example | Revenue columns with the EBITDA margin % line on its own scale |
 | line-labels-extremes | example | Order columns with a conversion line labelled at its ends, its low and its high |
 | line-labels-none | example | Revenue columns with a units line read off its own tick axis, no point labels |
 | revenue-units-separate-scales | example | Revenue columns and a units-sold line with separate value axes |
@@ -211,6 +211,7 @@ Below the floor a render is refused with `size-below-floor` and the pixels it ne
 | option-window-last-8 | example | Sixteen weeks of revenue and conversion, the last eight drawn (window.last) |
 | option-anomaly-line | example | Revenue columns with the average order value judged by column's anomaly rule |
 | secondary-domain-format | example | A secondary axis pinned to 0 to 60 with one-decimal ticks |
+| secondary-axis-hidden | example | Both value axes hidden, with a value at every column and every point |
 | capacity-ruler-quarters | example | A percentage ruler in four steps of 25 |
 | order-value-threshold-corridor | example | Authored anomaly bounds with a named rule instead of the MAD corridor |
 | order-value-strict-k | example | The MAD rule with a stricter k of 5 |
