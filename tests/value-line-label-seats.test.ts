@@ -385,3 +385,11 @@ it('keeps the end names beside a filled gap', () => {
   expect(names).toEqual(['Urban', 'Rural']);
   expect(lost).toEqual([]);
 });
+
+// Two lines that end on one value gave both names a leader from one point, the leaders met, and a key replaced every name.
+it('stacks the names of two lines that end on one value in the order the lines arrive', () => {
+  const { names, geometry } = endNames([[10, 14, 13, 18, 20, 24], [30, 27, 29, 26, 25, 24]]);
+  expect(names).toEqual(['Urban 24', 'Rural 24']);
+  const y = (id: string) => geometry.labels.find((l) => l.id === `series:${id}`)!.rect.y;
+  expect(y('b')).toBeLessThan(y('a'));
+});
