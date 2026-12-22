@@ -1150,6 +1150,19 @@ it.each([['at an open height', undefined], ['at a fixed height', 345]])('prints 
   expect(deltas.filter((label) => label.hidden)).toEqual([]);
 });
 
+// The grown tiers left the column one text row short, so all twelve column values disappeared from a card.
+it('keeps the column values under variance tiers on a card', () => {
+  const data = { categories: Array.from({ length: 12 }, (_, index) => ({ id: `2023-${String(index + 1).padStart(2, '0')}` })), series: [
+    { id: 'ac', label: 'Actual', values: [1200, 1223, 1142, 1173, 1295, 1232, 1407, 1446, 1531, 1448, 1348, 1467] },
+    { id: 'py', label: 'Last year', scenario: 'PY', role: 'reference', values: [1155, 1390, 1064, 1029, 1144, 1191, 1599, 1407, 1608, 1614, 1168, 1410] }] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    { id: 'rel', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' } } },
+    { id: 'abs', type: 'variance', data, options: { variant: 'absolute', variance: { vs: 'py' } } },
+    { id: 'c', type: 'column', data },
+  ] }, options: { title: 'Revenue against last year', unit: '$k', size: { width: 480 } } } as never)) as Geometry;
+  expect(geometry.labels.filter((label) => label.id.startsWith('c/point:') && !label.hidden).length).toBeGreaterThanOrEqual(9);
+});
+
 // Four bar panels side by side cut "Consumer electronics" while each kept an empty margin on both sides.
 it('gives the side margins of bar panels to their row names before it cuts one', () => {
   const categories = ['Consumer electronics', 'Home appliances', 'Fashion', 'Groceries'].map((label, index) => ({ id: `c${index}`, label }));
