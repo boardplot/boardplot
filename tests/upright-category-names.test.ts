@@ -112,3 +112,11 @@ it.each(['waterfall', 'variance'])('slanted names leave the baseline of a %s who
   expect((body.warnings as { code: string }[]).map((warning) => warning.code)).toContain('category-labels-rotated');
   expect(/<[^>]*data-part="baseline"[^>]*>/.exec(body.svg)![0].match(/M/g)?.length ?? 1).toBe(1);
 });
+
+// At some narrow widths a bridge printed every second step name and lost the closing total, although all eight fit upright beside a slightly narrower plot.
+it('a bridge names every step where the names fit upright in the plot a slanted row would leave', () => {
+  const names = ['EBIT 2024', 'Price', 'Volume', 'Mix', 'Materials', 'Labour', 'FX', 'EBIT 2025'];
+  const items = names.map((label, i) => (i % 7 === 0 ? { id: id(label), label, type: 'total', ...(i ? {} : { value: 412 }) } : { id: id(label), label, type: 'delta', value: [64, 38, -21, -47, -33, 12][i - 1] }));
+  const body = render({ spec: { type: 'waterfall', data: { items }, options: { variant: 'vertical' } }, format: 'svg', target: 'report', width: '338px' }).body as any;
+  expect((body.warnings as { code: string }[]).map((warning) => warning.code)).not.toContain('category-stride');
+});

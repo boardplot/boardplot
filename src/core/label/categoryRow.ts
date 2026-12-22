@@ -1697,8 +1697,8 @@ export function rotatedLeftOverhang(plan: CategoryRowPlan, centers: readonly num
 /**
  * The room a rotated first name takes from the left of a banded plot. The plot
  * yields it only where the row planned in the narrower plot still turns its
- * names (45° or -90°), so they draw. Elsewhere the room would stand for a name
- * the narrower row does not draw: the plot keeps its width and the row plans
+ * names (45° or -90°), or names more categories upright than the full width
+ * does without a turn. Elsewhere the plot keeps its width and the row plans
  * upright.
  */
 export function yieldToRotatedName<B extends { center(index: number): number }>(
@@ -1710,9 +1710,11 @@ export function yieldToRotatedName<B extends { center(index: number): number }>(
   if (overhang <= 0) return { plan, band, x0, width };
   const narrowed = bandAt(x0 + overhang, width - overhang);
   const narrowPlan = planAt(narrowed);
-  return narrowPlan.rotation !== 0
-    ? { plan: narrowPlan, band: narrowed, x0: x0 + overhang, width: width - overhang }
-    : { plan: planAt(band, false), band, x0, width };
+  const upright = narrowPlan.rotation === 0 ? planAt(band, false) : undefined;
+  const drawn = (p: CategoryRowPlan) => p.keep.filter(Boolean).length;
+  return upright && drawn(upright) >= drawn(narrowPlan)
+    ? { plan: upright, band, x0, width }
+    : { plan: narrowPlan, band: narrowed, x0: x0 + overhang, width: width - overhang };
 }
 
 /**
