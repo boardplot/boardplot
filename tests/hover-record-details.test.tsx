@@ -387,6 +387,20 @@ it('names the actual value on a bullet card by its column', () => {
   expect(card({ columnOverrides: { actual: { label: 'Shipped' } } })).toBe('Shipped: 7,863');
 });
 
+// The two halves of a split neutral answer read as two series, so the card listed the answer twice under internal ids.
+it('lists the split neutral answer of a Likert chart once', () => {
+  const { request, geometry } = build({ type: 'likert', data: { scale: [{ id: 'd', label: 'Disagree' }, { id: 'n', label: 'Neutral', role: 'neutral' }, { id: 'a', label: 'Agree' }],
+    items: [{ id: 'q', label: 'Q', values: [100, 200, 300] }] }, options: { values: 'counts', size: { width: 720 } } });
+  const model = hoverModel(request, geometry);
+  const halves = model.records.filter(record => record.target.owner.seriesId?.startsWith('likert:n:'));
+  expect(halves).toHaveLength(2);
+  for (const nodeId of halves[0]!.nodeIds) {
+    const hit = hoverTargets(model, request, { nodeId });
+    expect(hit).toHaveLength(1);
+    expect(labelCardContent(hit[0]!).rows.slice(0, 2).map(row => row.text)).toEqual(['Q / Neutral', 'Responses: 200']);
+  }
+});
+
 // A host's extra facts must reach the card in their declared label, format and order, with no key dropped.
 it('lists cell details in the card through detailFields, then the undeclared keys', () => {
   const { request, geometry } = build({ type: 'column', data: {
