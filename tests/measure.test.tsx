@@ -69,6 +69,16 @@ describe('shared request measurement', () => {
       expect(pinned.geometry?.size).toEqual({ width, height });
     }
   });
+  // A pinned height named the width of the form that was tried, 46 to 68 px above the width the table draws at.
+  it('names the narrowest table width that draws at a pinned height, at every asked width', () => {
+    const columns = Array.from({ length: 14 }, (_, i) => ({ id: `c${i}`, kind: 'value' as const, label: `Metric ${i}`, format: '$1,234' }));
+    const data = { columns: [{ id: 'name', kind: 'rowLabel' as const, label: 'Channel name' }, ...columns],
+      rows: Array.from({ length: 6 }, (_, r) => ({ id: `r${r}`, label: `Channel number ${r}`, cells: Object.fromEntries(columns.map((c, i) => [c.id, 123456 + r * i])) })) };
+    const at = (width: number) => measure({ type: 'table', data, options: { size: { width, height: 200 } } });
+    const { minWidth } = at(900);
+    for (const width of [600, 720, minWidth - 1]) expect(at(width).refused!.warnings[0]!.expected!.minimum).toEqual({ width: minWidth, height: 200 });
+    expect(at(minWidth).refused).toBeUndefined();
+  });
   // Prevents withholding a repair from exposing a floor height that still refuses to draw.
   it('keeps the drawing floor valid when no complete size patch is known', () => {
     const fixture = getFixtures('diagram').find(f => f.id === 'four-child-start-arrow')!;

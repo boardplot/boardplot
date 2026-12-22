@@ -624,6 +624,8 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   const own = request.options as RequestOptions;
   const def = getChart(request.type);
   const table = request.type === 'table' || request.type === 'dimswitch';
+  // A pinned height holds at every width the search tries.
+  const sizeAt = (width: number) => (request.fixed.height ? { width, height: request.size.height } : { width });
   const sizeNeed = (probe: LayoutResult) => (probe.refused && probe.warnings[0]?.code === 'size-below-floor'
     ? (probe.warnings[0].expected?.minimum as Size | undefined)?.width ?? probe.sizing?.minWidth : undefined);
   const read = (probe: LayoutResult, draws: boolean): WidthProbe => ({ draws, floor: draws ? probe.sizing?.minWidth : sizeNeed(probe), result: probe });
@@ -677,10 +679,10 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
     if (gate) return gate;
     // The asked width is the layout render made.
     const asked = width === request.size.width ? request
-      : { ...request, size: { ...request.size, width }, options: { ...request.options, size: { width } } as RequestOptions };
+      : { ...request, size: { ...request.size, width }, options: { ...request.options, size: sizeAt(width) } as RequestOptions };
     const base = probeOptions(asked.options);
     const options = acceptance ? { ...base, [WIDTH_PROBE]: TABLE_WIDTH_TEST } : base;
-    const first = asked === request ? layoutAt(request.options as RequestOptions) : known && !tableRuns ? alone(asked)
+    const first = asked === request ? layoutAt(request.options as RequestOptions) : (known || request.fixed.height) && !tableRuns ? alone(asked)
       : layoutAt(options);
     if (!isRefused(first)) return read(first, true);
     // Each smaller text class has its own registry memo. A plain table can use its
@@ -705,7 +707,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   const full = cached(refusedAt((width) => {
     const drawn = any(width);
     if (!drawn.draws || (drawn.result as Geometry).mode !== 'compact' || own.mode === 'compact') return drawn;
-    const probe = layoutAt({ ...request.options, belowMinimum: 'refuse', size: { width }, [WIDTH_PROBE]: request.type } as RequestOptions);
+    const probe = layoutAt({ ...request.options, belowMinimum: 'refuse', size: sizeAt(width), [WIDTH_PROBE]: request.type } as RequestOptions);
     return { draws: false, floor: sizeNeed(probe), result: drawn.result };
   }));
   return { full, any, accepts };
@@ -810,14 +812,14 @@ const TYPE_CLASS_STEPS = [720, WIDE_CANVAS_MIN_WIDTH] as const;
  */
 function drawnAdvice(request: ResolvedChartRequest, result: LayoutResult, layoutAt: LayoutCall<any, any, any>): LayoutResult {
   if (!result.refused) return result;
-  const tableRuns = request.type === 'table' ? new Map<string, LayoutCall<any, any, any>>() : undefined;
+  const tableRuns = request.type === 'table' && !request.fixed.height ? new Map<string, LayoutCall<any, any, any>>() : undefined;
   let found: ReturnType<typeof advisedWidth>;
   try {
     found = advisedWidth(request, result, () => widthProbers(request, layoutAt, refusalProbes(request, result), false, tableRuns), tableRuns);
   } finally {
     for (const run of tableRuns?.values() ?? []) run.finish();
   }
-  const advised = advisedRefusal(result, found);
+  const advised = advisedRefusal(result, found, request.fixed.height);
   // The advice keeps the asked size and names a wider width, so the smaller-class attempt advice made holds for it too.
   const step = classSteps.get(result);
   if (step && advised !== result) classSteps.set(advised, step);
@@ -944,9 +946,12 @@ function tableClassRun(asked: ResolvedChartRequest, tableRuns?: Map<string, Layo
 }
 
 /** A size refusal that names the width `advisedWidth` found, and the height drawn there. */
-function advisedRefusal(result: LayoutResult, found: { width: number; probe: LayoutResult } | undefined): LayoutResult {
+function advisedRefusal(result: LayoutResult, found: { width: number; probe: LayoutResult } | undefined, pinnedHeight: boolean): LayoutResult {
   if (!found || !result.refused) return result;
   const { width, probe: drawn } = found;
+  // Found at the pinned height: the refusal keeps the pair it was asked for, at the width that draws.
+  if (pinnedHeight) return { ...result, warnings: [
+    sizeRefusal(result.type, result.title, result.size, { ...result.sizing, minWidth: width, minHeight: 0 }).warnings[0]!, ...result.warnings.slice(1)] };
   const height = Math.max(Math.ceil(drawn.size.height), Math.ceil(result.sizing.minHeight));
   const advice = sizeRefusal(result.type, result.title, result.size, { ...result.sizing, minWidth: width, minHeight: height }).warnings[0]!;
   const warning = {
@@ -958,13 +963,17 @@ function advisedRefusal(result: LayoutResult, found: { width: number; probe: Lay
   return { ...result, warnings: [warning, ...result.warnings.slice(1)] };
 }
 
-/** The width an open-height size refusal names: where the request draws from, searched up from the width the layout named. */
+/**
+ * The width a size refusal names at an open height, and for a table at a pinned one too: where the request
+ * draws from, searched up from the width the layout named. At a pinned height only a narrower width counts.
+ */
 function advisedWidth(request: ResolvedChartRequest, result: LayoutResult, probers: () => ReturnType<typeof widthProbers>, tableRuns?: Map<string, LayoutCall<any, any, any>>): { width: number; probe: LayoutResult } | undefined {
   const finding = result.refused ? result.warnings[0] : undefined;
   const need = finding?.code === 'size-below-floor' ? finding.expected?.minimum as Size | undefined : undefined;
-  if (!result.refused || !need || request.fixed.height || need.width <= result.size.width) return undefined;
-  // Drawn in the next smaller type class at the asked width: there is nothing to advise.
   const table = request.type === 'table';
+  if (!result.refused || !need || (request.fixed.height && !table) || need.width <= result.size.width) return undefined;
+  // Drawn in the next smaller type class at the asked width: there is nothing to advise.
+  // The quick width trials read no height, so at a pinned one every trial is a whole layout.
   const tryClass = (asked: ResolvedChartRequest) => {
     const run = tableClassRun(asked, tableRuns);
     try {
@@ -972,10 +981,11 @@ function advisedWidth(request: ResolvedChartRequest, result: LayoutResult, probe
       return isRefused(probe) ? probe : run(asked.options);
     } finally { if (!tableRuns) run.finish(); }
   };
-  const step = table ? withTableWidthHint(() => smallerClass(request, result, tryClass)) : { value: smallerClass(request, result) };
+  const step = table && !request.fixed.height ? withTableWidthHint(() => smallerClass(request, result, tryClass)) : { value: smallerClass(request, result) };
   if (step.value) return undefined;
   const { any, accepts } = probers();
-  return drawsFrom(any, need.width, Math.floor(result.size.width), Infinity, true, step.width, accepts);
+  const found = drawsFrom(any, need.width, Math.floor(result.size.width), Infinity, true, step.width, accepts);
+  return found && request.fixed.height && found.width > need.width ? undefined : found;
 }
 
 /** Grid children use the registered layout directly, so request diagnostics walk their authored input here. */
@@ -1307,13 +1317,15 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
   // minHeight, is not the minimum width. The minimum width is the one `drawsFrom` finds for the full
   // chart, searched from the asked width or that floor, whichever is wider. The pair grows to the
   // height drawn there, so the size a refusal names draws too.
+  // At a pinned height a table's floor above is the width of the spacing that was tried, and tighter cells
+  // can draw narrower: its minimum width is then the narrowest one that draws at that height.
   const staticMinWidth = def === undefined ? 0 : declaredSizing(def, request.options).minWidth;
   // The search shares its probes with render advice and with earlier measures of the same request at other widths.
   const probers = widthProbers(request, layoutAt, openWidth ? openWidthProbes(request, verify) : undefined, verify);
   let fullFrom = Infinity;
-  if (openWidth) {
+  if (openWidth || (request.type === 'table' && sizing.minWidth > staticMinWidth && (sizeRepair || !isRefused(result)))) {
     const full = drawsFrom(probers.full, Math.max(request.size.width, sizing.minWidth), staticMinWidth - 1);
-    if (full) {
+    if (full && (openWidth || full.width < sizing.minWidth)) {
       fullFrom = full.width;
       // The pinned height that draws from `from` at a width; a pinned frame can name a taller one.
       const pinned = (width: number, from: number): number => {
@@ -1334,7 +1346,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
   // Keep the width-specific height lazy. A caller that does not read it needs no extra layouts.
   const atWidth = Math.max(request.size.width, sizing.minWidth);
   // The one width a size refusal at an open height names, as render names it.
-  const advised = openWidth ? advisedWidth(request, result, () => probers) : undefined;
+  const advised = openWidth || sizeRepair ? advisedWidth(request, result, () => probers) : undefined;
   let atHeight: number | undefined;
   // The compact floor is reported only where this spec draws: the least height that draws at the
   // compact width, which the compact refusal there names. A spec that draws nowhere at that width
@@ -1391,7 +1403,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
   // All measurement fields and repair advice describe the verified floor. A canvas below the full
   // floor that falls back to compact keeps the size compact needs, which the layout named (the
   // `belowMinimum: 'compact'` contract): the full floor is not the size the host must give.
-  let updated = result.refused ? advised ? advisedRefusal(result, advised) as RefusedLayout : sizeRefusal(result.type, result.title, result.size, sizing) : undefined;
+  let updated = result.refused ? advised ? advisedRefusal(result, advised, request.fixed.height) as RefusedLayout : sizeRefusal(result.type, result.title, result.size, sizing) : undefined;
   const compactNeed = sizeRepair && !advised && def !== undefined && compactFallbackApplies(def, request.options, request.data) && !fitsSize(result.size, sizing)
     ? result.warnings[0]!.expected?.minimum as Size | undefined : undefined;
   if (compactNeed) {
