@@ -10,7 +10,7 @@ import { authoredDecimals, shareDecimals } from '../../formatPrecision';
  * Planning reads the phase 2 struct only, never the OccupiedIndex.
  */
 
-import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import { PRIORITY, valueLabelGap, type LabelRequest, type SlotCandidate } from '../../label/solver';
 import { rectsOverlap, type Rect } from '../../geometry';
 import { seatsPastBlockers, stackSegmentCandidates } from '../../label/slots';
 import { categoryLineAlign } from '../../label/categoryRow';
@@ -397,7 +397,7 @@ function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top
  * as every other column does; it never swaps them across the axis.
  * A date or numeric name: centred on the column, one row, no stagger slots.
  */
-function categoryLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top: number; bot: number }): void {
+function categoryLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top: number; bot: number }, totals: readonly LabelRequest[]): void {
   const { area } = ctx;
   const { catPlan, dateNumericTicks } = area;
   const c = ctx.domain.cats[ci]!;
@@ -413,7 +413,7 @@ function categoryLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { 
   const tierUp = Math.max(0, (pack?.row[ci] ?? 0) - 1) * ((pack?.tierH ?? 0) + area.widthLineH + UPPER_TIER_GAP);
   const candidates: SlotCandidate[] = area.catsOnTop
     ? (pack?.row[ci] ?? 0) >= 1
-      ? [{ ...packed('aboveTier', upperY - tierUp, 0), ...upperLeader(ctx, ci, info.w, edges) }]
+      ? [{ ...packed('aboveTier', upperY - tierUp, 0), ...upperLeader(ctx, ci, info.w, edges, totals) }]
       : [at('aboveColumn', aboveY, 0), ...(dateNumericTicks ? [] : [at('aboveColumnShifted', aboveY - catPlan.rowHeight, 1)])]
     : pack
       ? (pack.row[ci] === 1 ? [{ ...packed('belowShifted', area.catRowY + info.h + 2, 0), ...tierLeader(ctx, ci, info.w, edges) }] : [packed('below', area.catRowY, 0), packed('belowShifted', area.catRowY + info.h + 2, 1)])
@@ -462,7 +462,7 @@ function nameBlock(ctx: LabelCtx, ci: number): { info: MekkoArea['catPlan']['inf
  * leader down to the top of its column's total, on a line that no
  * first-tier name covers; with no such line the name draws without one.
  */
-function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; bot: number }): Pick<SlotCandidate, 'leaderFrom' | 'leaderVertical' | 'leaderLineHeight'> {
+function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; bot: number }, totals: readonly LabelRequest[]): Pick<SlotCandidate, 'leaderFrom' | 'leaderVertical' | 'leaderLineHeight'> {
   const { area, domain } = ctx;
   const pack = area.namePack!;
   const left = pack.left[ci]!;
@@ -479,8 +479,11 @@ function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number;
   });
   const clear = (x: number) => first.every((name) => x < name.left - 3 || x > name.right + 3);
   const centre = Math.max(lo, Math.min(hi, (area.xEdge[ci]! + area.xEdge[ci + 1]!) / 2));
-  const xs = [centre, ...Array.from({ length: Math.floor(hi - lo) + 1 }, (_, k) => lo + k).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))];
-  const x = xs.find(clear);
+  const xs = [centre, ...Array.from({ length: Math.floor((hi - lo) * 2) + 1 }, (_, k) => lo + k / 2).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))];
+  // Of the clear lines, the nearest one that keeps 2 px from the totals of the neighbours, or else the most air.
+  const foreign = totals.filter((r) => r.owner.categoryId !== domain.cats[ci]!.id);
+  const air = (at: number) => Math.min(2, ...foreign.map((r) => totalAir(r, at)));
+  const x = xs.filter(clear).sort((a, b) => air(b) - air(a))[0];
   if (x === undefined) return {};
   return { leaderFrom: { x, y: edges.top - (area.showTotals ? area.totalH + 3 : 1) }, leaderVertical: true, leaderLineHeight: lineBox(area.catPlan.font) };
 }
@@ -508,6 +511,46 @@ function tierLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; 
   const hangs = edges.bot > area.y0 + 0.5;
   const y = (hangs && area.showTotals ? edges.bot + area.totalH + 2 : Math.max(edges.bot, area.y0)) + 4;
   return y < area.catRowY ? { leaderFrom: { x, y }, leaderVertical: true } : {};
+}
+
+/**
+ * Percent: the totals share one row. Those that clear each other all keep a seat; else every second one from
+ * the end does and takes it first, and the others print where room is left. Returns the totals that keep a seat.
+ */
+function seatTotals({ env, area, requests }: LabelCtx): LabelRequest[] {
+  const totals = requests.filter((r) => r.kind === 'total');
+  const gap = valueLabelGap(env.size.width, area.strongFont.size);
+  const clear = (row: LabelRequest[]) => row.every((r, i) => i === 0 || !rectsOverlap(row[i - 1]!.candidates[0]!.rect, r.candidates[0]!.rect, gap));
+  if (clear(totals)) return totals;
+  const second = totals.filter((_, i) => (totals.length - 1 - i) % 2 === 0);
+  if (!clear(second)) return [];
+  // Before a highlighted total of the others.
+  for (const r of second) r.priority += PRIORITY.highlightBonus + 1;
+  return second;
+}
+
+/** The air between a leader at `x` and a total; negative where the leader ends on it. */
+const totalAir = (r: LabelRequest, x: number): number => {
+  const { rect } = r.candidates[0]!;
+  return Math.max(rect.x - x, x - rect.x - rect.w);
+};
+
+/**
+ * Percent: the leaders of the upper names end on the row of totals. A total without a seat of its own that is wider
+ * than its column and stands under a neighbour's leader, or without a name beside one, would read as the neighbour's: it is left out.
+ * Beside an annotation they all are, since its label takes a free seat in that row.
+ */
+function dropForeignTotals({ env, area, domain, requests }: LabelCtx, seated: readonly LabelRequest[]): void {
+  const leaders = requests.flatMap((r) => (r.kind === 'category' && r.candidates[0]?.leaderFrom ? [{ id: r.owner.categoryId, x: r.candidates[0].leaderFrom.x }] : []));
+  for (const r of requests) {
+    if (r.kind !== 'total' || seated.includes(r)) continue;
+    const ci = domain.cats.findIndex((c) => c.id === r.owner.categoryId);
+    const air = area.unnamed.includes(ci) ? area.totalH : 2;
+    const foreign = r.candidates[0]!.rect.w > colW(area, ci) && leaders.some(({ id, x }) => id !== r.owner.categoryId && totalAir(r, x) < air);
+    if (foreign || env.options.annotations?.length) {
+      Object.assign(r, { redundant: true, suppressedAs: 'density' });
+    }
+  }
 }
 
 /** Phase 3: segment labels, then per column its total (bold) and its category name. */
@@ -556,12 +599,11 @@ export function planMekkoLabels(
   const printed = totalsUnit && area.showTotals ? domain.cats.flatMap((c, ci) =>
     (visible(ci) && !domain.invalidAt(ci) && !domain.incomplete.has(c.id) && !domain.wholeUnknown.has(c.id) ? [ci] : [])) : [];
   const unitCol = printed.find((ci) => env.measure(totalText(ctx, ci, totalsUnit), area.strongFont).width + 4 <= colW(area, ci) + (gutterColumn(area, ci) ? area.gutter : 0)) ?? printed[0];
-  domain.cats.forEach((_c, ci) => {
-    const visibleCol = visible(ci);
-    const edges = { top: y(Math.max(domain.posTop[ci]!, 0)), bot: Math.max(y0, y(Math.min(0, domain.negBot[ci]!))) };
-    if (area.showTotals) totalLabel(ctx, ci, visibleCol, edges, ci === unitCol ? totalsUnit : undefined);
-    if (area.showCats) categoryLabel(ctx, ci, visibleCol, edges);
-  });
+  const edges = domain.cats.map((_, ci) => ({ top: y(Math.max(domain.posTop[ci]!, 0)), bot: Math.max(y0, y(Math.min(0, domain.negBot[ci]!))) }));
+  if (area.showTotals) domain.cats.forEach((_, ci) => totalLabel(ctx, ci, visible(ci), edges[ci]!, ci === unitCol ? totalsUnit : undefined));
+  const seated = area.catsOnTop ? seatTotals(ctx) : [];
+  if (area.showCats) domain.cats.forEach((_, ci) => categoryLabel(ctx, ci, visible(ci), edges[ci]!, seated));
+  if (area.catsOnTop) dropForeignTotals(ctx, seated);
   if (hasLabelPosition(env.options)) for (let i = 0; i < ctx.requests.length; i++) {
     const request = ctx.requests[i]!;
     const first = request.candidates[0];

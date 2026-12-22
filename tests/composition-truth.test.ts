@@ -330,6 +330,39 @@ describe('line and mekko fail closed visibly', () => {
     expect(geometry.labels.flatMap((label) => (label.kind === 'total' && !label.hidden ? [label.text] : [])).sort()).toEqual(['1.9', '13.9', '6.5 USD bn', '9.7']);
   });
 
+  // One tail column without room for its total took the totals of all columns with it.
+  it('keeps the totals of the wide percent mekko columns beside a narrow tail', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['us', 'de', 'fr', 'es', 'be', 'at', 'pt', 'ie'].map((id) => ({ id })),
+      series: [{ id: 'a', values: [2400, 420, 140, 60, 24, 18, 12, 9] }, { id: 'b', values: [2200, 480, 180, 70, 36, 24, 18, 11] }],
+    }, { size: { width: 720 } });
+    expect(geometry.labels.flatMap((label) => (label.kind === 'total' && !label.hidden ? [label.text] : []))).toEqual(expect.arrayContaining(['4,600', '900', '320']));
+  });
+
+  // Belgium's total stood without a name under the leader of Austria, and read as Austria's.
+  it('prints no total of an unnamed percent mekko column beside the leaders of its neighbours', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['United States', 'Germany', 'France', 'Spain', 'Belgium', 'Austria', 'Portugal', 'Ireland'].map((id) => ({ id })),
+      series: [{ id: 'a', values: [2400, 420, 140, 60, 24, 18, 12, 9] }, { id: 'b', values: [1300, 300, 110, 40, 20, 14, 10, 7] }, { id: 'c', values: [900, 180, 70, 30, 16, 10, 8, 4] }],
+    }, { size: { width: 720 } });
+    const shown = (kind: string) => geometry.labels.flatMap((label) => (label.kind === kind && !label.hidden ? [label.owner.categoryId!] : []));
+    expect(shown('category')).toContain('Austria');
+    expect(shown('total').filter((id) => !shown('category').includes(id))).toEqual([]);
+    expect(shown('total')).toEqual(expect.arrayContaining(['United States', 'Germany', 'France']));
+  });
+
+  // More totals of the wide columns cost the narrow last column its total, and a comparison the seat of its label.
+  it('adds totals on a percent mekko only where the last total and the label of a comparison keep their seats', () => {
+    const shown = (names: string[], values: number[][], options: Record<string, unknown>) => layoutComposition('mekko', {
+      categories: names.map((id) => ({ id })), series: values.map((row, i) => ({ id: `s${i}`, values: row })),
+    }, options).labels.flatMap((label) => (label.hidden ? [] : [label.text]));
+    const five = ['United States', 'Germany', 'France', 'Spain', 'Belgium'];
+    expect(shown(five, [[2400, 420, 140, 60, 24], [2200, 480, 180, 70, 36]], { size: { width: 480 } })).toEqual(expect.arrayContaining(['60', '320', '900', '4,600']));
+    expect(shown([...five, 'Austria', 'Portugal', 'Ireland', 'Greece', 'Denmark'], [[52, 87, 160, 199, 238, 237, 276, 336, 404, 417], [57, 103, 176, 177, 304, 322, 341, 475, 474, 520]], {
+      size: { width: 720 }, annotations: [{ kind: 'diff', id: 'd', from: { categoryId: 'United States' }, to: { categoryId: 'Denmark' } }],
+    })).toEqual(expect.arrayContaining(['190', '937', '+760%']));
+  });
+
   // Names too long for their columns went missing without a warning, the widest column's first.
   it('names every percent mekko column over the heads, and warns about a bar mekko name without room', () => {
     const names = (geometry: Geometry) => geometry.labels.flatMap((label) => (label.kind === 'category' && !label.hidden ? [label.owner.categoryId] : []));
