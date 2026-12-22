@@ -251,6 +251,13 @@ describe('categoryAxis.dateTicks', () => {
     expect(row).toContain('Apr 2026 | May | Jun | Jul | Aug | Sep | Oct | 8 Nov');
   });
 
+  // Daily dates from 1 January named only every second month, because 'Jan 2026' touched 'Feb'.
+  it.each(['line', 'column', 'combo'])('drops only the month beside the year on a %s row of one year of days', (type) => {
+    const days = Array.from({ length: 350 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    const row = texts(layout(type, { data: { categories: days.map((id) => ({ id })), series: [{ id: 'v', label: 'Orders', values: days.map((_, i) => 100 + i) }] } }, { size: { width: 720 } }));
+    expect(row).toContain('Jan 2026 | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | 16 Dec');
+  });
+
   // Passes reuse the last month row; ids that hold spaces and newlines must not make two lists share it.
   it('keeps the month rows of two category lists apart', () => {
     const days = Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2024, 9, 25 + i)).toISOString().slice(0, 10));

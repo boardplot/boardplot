@@ -467,13 +467,13 @@ function strideAfterFontLadder<T>(
   const n = labels.length;
   // Only the two kept entries: fits() skips every hole, and a row of 100,000 dates no longer allocates one per check.
   const pair = twoKept;
-  const yieldToPins = (keep: boolean[]) => {
+  const yieldToPins = (keep: boolean[], pins = pinned) => {
     for (let i = 0; i < n; i++) {
-      if (!pinned[i] || !keep[i]) continue;
+      if (!pins[i] || !keep[i]) continue;
       for (const dir of [-1, 1]) {
         for (let j = i + dir; j >= 0 && j < n; j += dir) {
           if (!keep[j]) continue;
-          if (pinned[j] || fits(infos, pair(Math.min(i, j), Math.max(i, j)))) break;
+          if (pins[j] || fits(infos, pair(Math.min(i, j), Math.max(i, j)))) break;
           keep[j] = false;
         }
       }
@@ -506,7 +506,7 @@ function strideAfterFontLadder<T>(
   // as their origin and never add an off-step label. Elsewhere the last label
   // shows where it fits beside the nearest drawn name and never pushes it out,
   // which would break the step (thin only where names collide).
-  const attempt = (k: number, restartAtYears: boolean): T | undefined => {
+  const attempt = (k: number, restartAtYears: boolean, stay?: readonly boolean[]): T | undefined => {
     const from = (i: number) => fromEnd ? ordinal(n - 1) : (restartAtYears && restart[i]! >= 0 ? ordinal(restart[i]!) : 0);
     const onStride = (i: number) => (ordinal(i) - from(i)) % k === 0;
     const keep = labels.map((_, i) => (!fromEnd && pinned[i]!) || (onStride(i) && (requested?.[i] ?? true)));
@@ -520,7 +520,9 @@ function strideAfterFontLadder<T>(
       }
     }
     if (!fromEnd) yieldToPins(keep);
+    if (stay) yieldToPins(keep, stay);
     const shown = keep.filter(Boolean).length;
+    if (stay && shown < ticks - 2) return undefined;
     if (fromEnd && typeClassCap() === 'XS' && requested === undefined && shown < 2) return undefined;
     // A thinned date row keeps a calm rhythm: the first round stride that fits
     // with at most DATE_ROW_LABELS names, every tenth year rather than every fifth.
@@ -532,7 +534,7 @@ function strideAfterFontLadder<T>(
         {
           code: 'category-stride',
           severity: 'info',
-          message: k === 1 ? `category labels: showing ${shown} of ${ticks} — a name beside the last one gives way, as both do not fit at ${baseFont.size}px`
+          message: k === 1 ? `category labels: showing ${shown} of ${ticks} — a name beside a year or the last one gives way, as both do not fit at ${baseFont.size}px`
             : `category labels: showing every ${nth(k / each)} of ${ticks} (${shown} drawn) — the row does not fit all at ${baseFont.size}px`,
           suggest: 'widen the canvas or aggregate the periods to show every label',
         },
@@ -540,12 +542,15 @@ function strideAfterFontLadder<T>(
     });
   };
   // One period beside the always-shown last label ("Nov" beside "8 Nov") gives way before the whole row thins.
-  const nearly = calendar && !fromEnd && minStride <= each ? attempt(1, false) : undefined;
+  const nearlyAll = calendar && !fromEnd && minStride <= each;
+  const nearly = nearlyAll ? attempt(1, false) : undefined;
   if (nearly) return nearly;
   for (const restartAtYears of !fromEnd && yearPins.some(Boolean) ? [true, false] : [false]) {
     for (const k of candidates) {
       const found = attempt(k, restartAtYears);
       if (!found) continue;
+      // Where every second period fits, the others print beside them too, when all but the one beside the year ("Feb" beside "Jan 2026") and the one beside the last date do.
+      if (nearlyAll && k === 2 * each) return attempt(1, false, labels.map((_, i) => pinned[i]! || ordinal(i) % k === 0)) ?? found;
       // A step that divides the row, so both ends sit on it, wins when it is
       // at most twice the smallest step that fits and still draws a middle name.
       if (!fromEnd && !dateStride && (requested === undefined || pinned[n - 1]) && !restartAtYears && (n - 1) % k !== 0) {
