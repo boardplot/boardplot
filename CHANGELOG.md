@@ -6,14 +6,20 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Column
 
+- Column: a growth bracket as short as its label keeps its line, and the label stands above it. Before, the line could be cut into two loose pieces.
+- Column: the percent of a difference keeps apart from the total beside it. Before, the two could read as one number.
 - Column: on a `stacked100` chart the `indicator100` mark draws on the side that `side` names. Before, a mark on the default left side was not drawn.
 
 ### Bar
 
+- Bar: a growth bracket, difference, callout or note that finds no place beside the bars makes the bars narrower. The names and bars keep at least 68% of the chart width. The bars keep their width where this does not help or costs another label.
 - Bar: a callout on a negative bar stands past the zero line in its own row. Before, it was squeezed beside the bar or dropped.
 
 ### Combo and Pareto
 
+- Combo: a `diff` or `delta` between two columns that are not neighbours runs as the bracket over the columns, as on a column chart. Before, it was often not drawn. `placement: "label"` keeps the arrow between the columns.
+- Combo: a computed change stays out of the tick labels of the value axes where it can.
+- Combo: a `diff` or `delta` between two points of a percent line prints in percentage points, such as `+3pp`, also when the columns use another unit. Before, it printed `+3`. The tighter form of a narrow chart can still print the number without `pp` when the unit has no room.
 - Pareto: at a fixed height, vertical names stack on two or three lines where that keeps the plot at its minimum height and cuts no name. Before, names on one line could take half of the chart.
 
 ### Line and area
@@ -229,6 +235,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Scatter
 
 - Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
+- Scatter: a difference arrow keeps clear of bubbles that are not part of the comparison when a value line lies between the two levels.
 
 ### Dot
 
@@ -260,6 +267,11 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Callouts and comments
 
 - Column and combo: an attainment fill is as wide as its column, and on a bar chart as thick as its bar. The part past the target is painted on the column or bar itself. A stacked chart keeps the wide fill behind its segments. There is no option to bring back the wide fill on other charts.
+- Column, combo and line: a `diff` between two neighbouring periods is drawn when its arrow has no room. On a column or combo chart it runs as the bracket over the two columns, unless the bracket costs another label. On a line chart the number can stand under the lower point. `placement: "label"` keeps the arrow.
+- Line and combo: a growth bracket that lacks room on a narrow card gets a higher band above the plot. Before, the bracket disappeared.
+- Column, line and combo: a longer bracket stands over a shorter one, whatever their order in `annotations`. Before, a growth bracket over the whole period could disappear.
+- Line and combo: in a card with a set height, a growth bracket no longer pushes out a difference or a value label. Two brackets from one column share their first leg.
+- Bar, column and combo: on a chart with one bar or column series, an anchor with only a category now draws like an anchor that also names the series. A difference on a bar chart then stands in the row of the shorter bar, and a delta or callout stands over the value of its column.
 - Column and combo: a target tolerance band that ends above the value axis is drawn whole. The plot gets lower where the space over it is too small. The band still ends at the top of the plot where it needs more than 40% of the plot height. It also ends there where the extra room would cost a label, and on a `stacked100` chart. An authored axis maximum also still ends the band.
 - Waterfall, pvm, variance, scatter, mekko and slope: a target tolerance band draws behind the marks. Before, it covered bars, points, lines and the target line. On a mekko chart the segments fill the plot, so only the target line shows.
 - Column, bar and dot: a target tolerance band shows on a highlighted category. Before, the highlight covered it.
@@ -292,6 +304,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Accessibility
 
 - In a chart that scrolls sideways, the arrow keys scroll to the mark that they reach. Before, the hover card could name a mark out of view. A linked chart in a `HoverGroup` does not scroll, and it shows no card for a mark out of view.
+- The reading of a two-line label, such as a series name with its growth rate on grouped bars, now gives the whole printed text. Before, it gave the name only.
 
 ### React
 
@@ -331,6 +344,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Warnings
 
+- A `diff` with `mode: "both"` and a `delta` with `mode: "relative"` or `"both"` now warn `diff-negative-base` when the base is negative, as a relative `diff` does. The drawing is the same.
 - A `valueLine` or `indicator100` with an unknown `axis` or `side` warns `annotation-value-unknown`, and the warning names the values that the field takes. The drawing is the same as before. On a scatter chart the warning points to `options.quadrants.x` for a vertical line.
 - Bullet, pvm, slope and waterfall compute no average for a value line. The warning `no-mean` and the reference now ask for a number in `value`.
 - Pie, scatter, combo and grid still refuse `options.variant`, and the advice now names the setting that draws the form, such as `options.doughnut` for a doughnut. Before, it only said to remove `variant`, or it pointed a grid to `stack`.
