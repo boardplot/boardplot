@@ -773,6 +773,12 @@ function panelCaptionBand(panel: GridPanelSpec, theme: ReturnType<typeof resolve
   return { nodes, claims };
 }
 
+/** The row names the bar panels of a grid cut. */
+function cutBarNames(geometry: Geometry<GridMarks, GridDerived>): number {
+  const bars = geometry.marks.panels.filter((panel) => panel.type === 'bar');
+  return geometry.labels.filter((label) => label.kind === 'category' && label.title !== undefined && bars.some((panel) => label.id.startsWith(`${panel.id}/`))).length;
+}
+
 /** How far the labels of a panel stand in its heading, or nearer to it than the text gap. */
 function headingClash(heads: Geometry['debug']['occupied'], labels: readonly PlacedLabel[]): number {
   let clash = 0;
@@ -919,6 +925,7 @@ function layoutLegacyGrid(
   options: GridLayoutOptions,
   data: GridInput,
   headPull?: number,
+  flush = false,
 ): LayoutResult<GridMarks, GridDerived> {
   const theme = themeForWidth(resolveTheme(options.theme), gridTypeClass(options));
   const measure = options.measure ?? defaultMeasurer;
@@ -960,8 +967,8 @@ function layoutLegacyGrid(
     const panelOptions = panel.options ?? {};
     // Facets: the grid's canvas margin and gutter are the panel's side margins; a
     // facet adds none of its own, so its plot spans the panel.
-    // A compact panel on a narrow card spends no width on side margins either.
-    const margin: Record<string, unknown> = { ...(facets ? { left: 0, right: 0, bottom: 0 } : compactPanelMode(panel, canvasWidth, options).mode ? { left: 0, right: 0 } : {}),
+    // A compact panel on a narrow card spends no width on side margins either, nor do bars whose names need it (`flush`).
+    const margin: Record<string, unknown> = { ...(facets ? { left: 0, right: 0, bottom: 0 } : flush || compactPanelMode(panel, canvasWidth, options).mode ? { left: 0, right: 0 } : {}),
       ...(isRecord(panelOptions.margin) ? panelOptions.margin : {}) };
     // Measured at the margins the panel is drawn with, so a heading that fits one line reserves one.
     const captionHeight = compactTiers ? 0 : measureCaptionBand({ ...panel, options: { ...panelOptions, margin } }, theme, measure, slotWidth);
@@ -999,6 +1006,12 @@ function layoutLegacyGrid(
     composeOptions as never,
   ) as LayoutResult<GridMarks, GridDerived>;
   if (geometry.refused) return geometry;
+  // Bars side by side give up the panels' side margins before they cut a row name, where no other label pays for it.
+  if (!flush && columns > 1 && form === 'panels' && cutBarNames(geometry) > 0) {
+    const wider = layoutLegacyGrid(normalized, options, data, headPull, true);
+    const hidden = new Set(geometry.labels.flatMap((label) => label.hidden ? [label.id] : []));
+    if (!wider.refused && cutBarNames(wider) < cutBarNames(geometry) && wider.labels.every((label) => !label.hidden || hidden.has(label.id))) return wider;
+  }
   if (sharedAxis) {
     // The shared axis hangs in the grid's left margin, so every plot of the row
     // keeps the same width (grid.facets); what the margin cannot hold
@@ -1098,7 +1111,7 @@ function layoutLegacyGrid(
     : geometry.sizing;
   // A canvas under its minimum height is refused, so its squashed plots need no second layout.
   if (headClash > 0.01 && !(sizing && geometry.size.height < sizing.minHeight)) {
-    const lowered = layoutLegacyGrid(normalized, options, data, pulled - headClash);
+    const lowered = layoutLegacyGrid(normalized, options, data, pulled - headClash, flush);
     // A pinned height too short for the lowered plots keeps them where they were.
     if (!lowered.refused) {
       if (!sizing || !lowered.sizing) return lowered;
