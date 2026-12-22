@@ -15,6 +15,7 @@ import { defaultSetSpec, formatterFromExample, formatWithSpec, seriesRasterForma
 
 import { sweepHide } from '../../collide';
 import { bareGridPlot } from '../heatmap/bareGrid';
+import { planHeadTiers, type HeadTiers } from '../heatmap/headTiers';
 import { matrixTracks, nameTrackRefusals, widthCapped, widthFloored } from '../heatmap/columnTracks';
 import { generatedIdWarnings, type ColumnOverride } from '../../schema/generatedColumns';
 import { frameTextOptions, legendRequired, normalizeLegendOption, solveFrame, type FrameInput, type LegendItemInput, authoredFootnoteCount } from '../../frame';
@@ -24,13 +25,14 @@ import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
 import { NormalizeError, resolveHighlight, resolveSize } from '../../normalize/shared';
-import { defaultMeasurer, type FontSpec } from '../../text';
+import { defaultMeasurer, wrapText, type FontSpec } from '../../text';
 import { strokeToken, canvasMargin, colorblindPaint, hatchGroundPaint, markRolePaint, paintColor, panelTypeClass, resolveSemanticPaletteTheme, semanticPalettePaint } from '../../theme';
 import type { ColorRole, Id, OwnerRef } from '../../types/cell';
 import type { BaseOptionsFor, LabelKind, LegendOptions } from '../../types/options';
 import type { LayoutResult, LintWarning, Paint, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import { rowDrivenHeight } from '../../rowCanvas';
+import type { FittedText } from '../../label/fitText';
 import { rowLabelBand } from '../../label/rowLabels';
 import { fittedLabel, gutterBudget, pinnedRowFont, stepDownFont } from '../../label/rowFit';
 import { FRAME_FIT_PROBE, heightOmitted, matrixWidths, NARROW_FORM, rowSizing, type FrameFitProbe } from '../../sizing';
@@ -392,21 +394,57 @@ const legendOptions = resolveLegendOptions(options, usedStates.length);
   const headerFits = columns.map((_, index) => headerWidths[index]! <= framePlot.w
     && (index === 0 || headerLeft[index]! >= headerLeft[index - 1]! + headerWidths[index - 1]! + 4)
     && (index === columns.length - 1 || headerLeft[index]! + headerWidths[index]! + 4 <= headerLeft[index + 1]!));
-  // Heads wrapped in their columns, as a narrower width draws them, where staggered heads set a floor above the width (NARROW_FORM).
-  let headerTiers = !calendarHeaders && !(options as { [NARROW_FORM]?: true })[NARROW_FORM] && headerFits.some(fits => !fits)
-    ? [2, 3].find(tiers => columns.every((_, index) => headerWidths[index]! <= framePlot.w
-      && (index < tiers || headerLeft[index]! >= headerLeft[index - tiers]! + headerWidths[index - tiers]! + 4))) ?? 1 : 1;
-  let staggerHeaders = headerTiers > 1;
-  let { labels: columnText } = rowLabelBand(columns.map((column, index) => ({ ...column,
-    label: calendarHeaders || staggerHeaders || headerFits[index] ? column.label : wrapHeader(column.label, columnTextCap, axisFont, measure),
+  // A row needs its name's height and the label gap. A fixed 28 px floor refused a 12-row board on a full slide,
+  // where a row name needs about 24 px. Cell text that must be read sets its own floor below (namedCellHeights).
+  // A board that cuts a row name keeps the 28 px floor: the lower one is for names that stay whole.
+  const rowFloorH = Math.max(rowText.some(text => text.title !== undefined) ? 28 : 0, maxOf(rowText.map(text => text.h + LABEL_PAD - CELL_GAP)));
+  const minimumRowsH = rows.length * rowFloorH + (rows.length - 1) * CELL_GAP;
+  const headsFit = (height: number) => !fixedHeight || height + COLUMN_GAP + minimumRowsH <= framePlot.h;
+  const wholeHead = (index: number) => ({ lines: [columns[index]!.label], w: headerWidths[index]!, h: axisLineH, font: axisFont });
+  // Heads that do not stand side by side wrap inside their own columns. Where a word is wider than its column they
+  // stand on two tiers, and step down a line each only where two tiers cannot hold every name whole.
+  const planHeads = (): (Omit<HeadTiers, 'infos'> & { labels: FittedText[]; tiers: number }) | undefined => {
+    const wrapped = columns.map((column, index) => {
+      if (headerFits[index]) return wholeHead(index);
+      const width = columnWidth(index) + CELL_GAP - 4;
+      const { lines, truncated } = wrapText(column.label, axisFont, width, 3, measure);
+      const w = maxOf(lines.map((line) => measure(line, axisFont).width));
+      return truncated || column.label.split(/\s+/).some((word) => measure(word, axisFont).width > width) ? undefined : { lines, w, h: lines.length * axisLineH, font: axisFont };
+    });
+    if (wrapped.every((head) => head !== undefined)) {
+      const height = maxOf(wrapped.map((head) => head.h));
+      if (headsFit(height)) return { labels: wrapped, xs: wrapped.map((head, index) => headerFits[index] ? headerLeft[index]! : headLeft(index, head.w)), lift: columns.map(() => 0), ticks: [], height, tiers: 1 };
+    }
+    // Tiers can set a floor above the width: there the heads take the form a narrower width draws (NARROW_FORM).
+    if ((options as { [NARROW_FORM]?: true })[NARROW_FORM]) return undefined;
+    const tiersOf = (oneLine: boolean) => planHeadTiers({ labels: columns.map((column) => column.label), font: axisFont, centers: columns.map((_, index) => columnCenter(index)), step: columnStep,
+      x0: framePlot.x, x1: framePlot.x + framePlot.w, measure, oneLine, seat: headLeft });
+    // Names on one line each win, unless breaking only the names that stand far off their columns seats those better.
+    const oneLine = tiersOf(true), broken = tiersOf(false);
+    const offPlace = (index: number) => Math.abs(oneLine!.xs[index]! - headLeft(index, headerWidths[index]!)) > columnStep / 4;
+    const breaksWell = !oneLine || broken?.infos.every((info, index) => info.lines.length === 1 || offPlace(index));
+    for (const tiers of breaksWell ? [broken, oneLine] : [oneLine, broken]) {
+      if (tiers && headsFit(tiers.height)) return { ...tiers, labels: tiers.infos.map((info) => ({ ...info, font: axisFont })), tiers: 2 };
+    }
+    const pitch = axisLineH + 2 * LABEL_PAD;
+    const steps = [2, 3].find(count => columns.every((_, index) => headerWidths[index]! <= framePlot.w
+      && (index < count || headerLeft[index]! >= headerLeft[index - count]! + headerWidths[index - count]! + 4)));
+    if (!steps || !headsFit(steps * pitch - 2 * LABEL_PAD)) return undefined;
+    return { labels: columns.map((_, index) => wholeHead(index)), xs: headerLeft, ticks: [], height: steps * pitch - 2 * LABEL_PAD, tiers: steps,
+      lift: columns.map((_, index) => (options.columnLabels === 'bottom' ? index % steps : steps - 1 - index % steps) * pitch) };
+  };
+  const heads = calendarHeaders || headerFits.every(Boolean) ? undefined : planHeads();
+  const headerTiers = heads?.tiers ?? 1;
+  let { labels: columnText } = heads ?? rowLabelBand(columns.map((column, index) => ({ ...column,
+    label: calendarHeaders || headerFits[index] ? column.label : wrapHeader(column.label, columnTextCap, axisFont, measure),
   })), axisFont, columnTextCap, 3, axisLineH, measure, { target: options.target, textScale: textScaleOf(options), typeRole: 'axis', shrink: axisStep });
-  columnText.forEach((text, index) => {
-    if (staggerHeaders || headerFits[index]) Object.assign(text, { lines: [columns[index]!.label], w: headerWidths[index]!, h: axisLineH, title: undefined });
+  if (!heads) columnText.forEach((text, index) => {
+    if (headerFits[index]) Object.assign(text, wholeHead(index), { title: undefined });
   });
   // A monthly head that fits on one line ('Jan 21') can need a coarser stride than the same head on
   // two lines ('Jan' over '21'): at a 13 px axis 'Jan 21' fits the 40 px cap, and the chart would lose
   // every second quarter head. The two-line form wins when it keeps a finer stride.
-  if (!staggerHeaders && columns.every(column => /^\d{4}-(0[1-9]|1[0-2])$/.test(column.id) && /\s/u.test(column.label))) {
+  if (!heads && columns.every(column => /^\d{4}-(0[1-9]|1[0-2])$/.test(column.id) && /\s/u.test(column.label))) {
     const month = columns.map(column => Number(column.id.slice(5, 7)));
     const strideFor = (widths: readonly number[]) => [1, 2, 3, 6, 12].find(stride => {
       const kept = columns.flatMap((_, index) => ((month[index]! - 1) % stride === 0 ? [index] : []));
@@ -419,19 +457,11 @@ const legendOptions = resolveLegendOptions(options, usedStates.length);
       headerFits.fill(false);
     }
   }
-  let columnLabelH =
-    Math.max(headerTiers, maxOf(columnText.map((text) => text.lines.length))) * axisLineH + (headerTiers - 1) * 2 * LABEL_PAD;
-  // A row needs its name's height and the label gap. A fixed 28 px floor refused a 12-row board on a full slide,
-  // where a row name needs about 24 px. Cell text that must be read sets its own floor below (namedCellHeights).
-  // A board that cuts a row name keeps the 28 px floor: the lower one is for names that stay whole.
-  const rowFloorH = Math.max(rowText.some(text => text.title !== undefined) ? 28 : 0, maxOf(rowText.map(text => text.h + LABEL_PAD - CELL_GAP)));
-  const minimumRowsH = rows.length * rowFloorH + (rows.length - 1) * CELL_GAP;
-  if (fixedHeight && columnLabelH + COLUMN_GAP + minimumRowsH > framePlot.h) {
+  let columnLabelH = heads?.height ?? Math.max(1, maxOf(columnText.map((text) => text.lines.length))) * axisLineH;
+  if (!heads && !headsFit(columnLabelH)) {
     // The two-line header form keeps accepted fixed frames drawable.
     columnText = rowLabelBand(columns, axisFont, Math.max(40, cellW - 2), 2, axisLineH, measure,
       { target: options.target, textScale: textScaleOf(options), typeRole: 'axis', shrink: axisStep }).labels;
-    headerTiers = 1;
-    staggerHeaders = false;
     headerFits.fill(false);
     columnLabelH = Math.max(1, maxOf(columnText.map(text => text.lines.length))) * axisLineH;
   }
@@ -500,7 +530,7 @@ const legendOptions = resolveLegendOptions(options, usedStates.length);
       return kept.every((index, k) => k === 0
         || columnCenter(kept[k - 1]!) + columnText[kept[k - 1]!]!.w / 2 + 4 <= columnCenter(index) - columnText[index]!.w / 2);
     });
-  const headerKeep = staggerHeaders ? columns.map(() => true) : monthlyKeep ?? sweepHide(
+  const headerKeep = heads ? columns.map(() => true) : monthlyKeep ?? sweepHide(
     columns.map((column, index) => ({
       start: columnCenter(index) - columnText[index]!.w / 2,
       size: columnText[index]!.w,
@@ -682,6 +712,12 @@ const legendOptions = resolveLegendOptions(options, usedStates.length);
   }
 
   if (labelOn('category')) {
+    // A head on the far tier reaches its column with a hairline tick.
+    for (const index of heads?.ticks ?? []) {
+      const x = columnCenter(index), lift = heads!.lift[index]!;
+      const [y1, y2] = columnPosition === 'top' ? [gridY - COLUMN_GAP - lift + 1, gridY - 2] : [gridY + gridH + 2, gridY + gridH + COLUMN_GAP + lift - 1];
+      scene.push({ t: 'line', id: `tierTick:${columns[index]!.id}`, x1: x, y1, x2: x, y2, stroke: { token: 'leader', tint: 0.5 }, width: strokeToken(theme, 'hair'), owner: { categoryId: columns[index]!.id }, part: 'gridline' });
+    }
     columns.forEach((column, index) => {
       const text = columnText[index]!;
       const kept = headerKeep[index]!;
@@ -690,15 +726,15 @@ const legendOptions = resolveLegendOptions(options, usedStates.length);
       const headAlign = headAlignOf(index);
       const y =
         columnPosition === 'top'
-          ? framePlot.y + (staggerHeaders ? (index % headerTiers) * (axisLineH + 2 * LABEL_PAD) : columnLabelH - text.h)
-          : gridY + gridH + COLUMN_GAP + (staggerHeaders ? (index % headerTiers) * (axisLineH + 2 * LABEL_PAD) : 0);
+          ? framePlot.y + columnLabelH - text.h - (heads?.lift[index] ?? 0)
+          : gridY + gridH + COLUMN_GAP + (heads?.lift[index] ?? 0);
       labelRequests.push({
         id: `category:${column.id}`,
         kind: 'category',
         owner: { categoryId: column.id },
         text: column.label,
         ...fittedLabel(text, axisFont),
-        ...(headAlign === 'left' ? { align: 'start' as const } : headAlign === 'right' ? { align: 'end' as const } : headAlign === 'center' ? { align: 'middle' as const } : {}),
+        ...(headAlign === 'left' ? { align: 'start' as const } : headAlign === 'right' ? { align: 'end' as const } : headAlign === 'center' || text.lines.length > 1 ? { align: 'middle' as const } : {}),
         font: axisFont,
         priority: kept
           ? PRIORITY.endpoint +
@@ -708,7 +744,7 @@ const legendOptions = resolveLegendOptions(options, usedStates.length);
           {
             slot: columnPosition,
             rect: {
-              x: staggerHeaders || headerFits[index] ? headerLeft[index]! : headLeft(index, text.w),
+              x: heads?.xs[index] ?? (headerFits[index] ? headerLeft[index]! : headLeft(index, text.w)),
               y,
               w: text.w,
               h: text.h,

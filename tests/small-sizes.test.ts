@@ -188,6 +188,32 @@ it('keeps every staggered column name centred over its tick', () => {
   }
 });
 
+// One long head used to step every head of a status board over two or three bare rows, which read as levels of a head.
+it('wraps the heads of a status board in one row, or joins two rows to their columns with ticks', () => {
+  const fixture = getFixtures('status').find(f => f.id === 'capability-assessment')!;
+  const at = (width: number) => {
+    const { size: _, ...options } = fixture.options as { size?: unknown };
+    const result = layoutResolvedRequest(resolveChartRequest({ type: 'status', data: fixture.data, options: { ...options, size: { width } } } as never));
+    if (result.refused) throw new Error(result.warnings[0]!.message);
+    const heads = result.labels.filter(label => label.kind === 'category');
+    expect(cutLabels(result)).toEqual([]);
+    return { bottoms: new Set(heads.map(head => Math.round(head.rect.y + head.rect.h))).size, ticks: result.scene.filter(node => node.id.startsWith('tierTick:')).length };
+  };
+  expect(at(480)).toEqual({ bottoms: 1, ticks: 0 });
+  expect(at(340)).toEqual({ bottoms: 2, ticks: 3 });
+});
+
+// Two rows of short heads broke 'Week 1' over two lines although each head fits on one.
+it('keeps short status heads on one line when they stand on two rows', () => {
+  const columns = Array.from({ length: 16 }, (_, i) => ({ id: `c${i}`, label: `Week ${i + 1}` }));
+  const fixture = getFixtures('status').find(f => f.id === 'capability-assessment')!;
+  const { rows, cells: [first] } = fixture.data as { rows: { id: string }[]; cells: { state: string }[] };
+  const cells = rows.flatMap(row => columns.map(column => ({ row: row.id, col: column.id, state: first!.state })));
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'status', data: { ...fixture.data, columns, cells }, options: { ...fixture.options, size: { width: 720 } } } as never));
+  if (result.refused) throw new Error(result.warnings[0]!.message);
+  expect(result.labels.filter(label => label.kind === 'category' && !label.hidden).map(label => label.lines.join('|')).sort()).toEqual(columns.map(column => column.label).sort());
+});
+
 // A side callout seat was sized from a bold wrap of its text while the callout wraps in the regular weight, so the drawn text
 // could be wider than its seat: the callout fell under the grid, and a 405 px card that drew at 540 px was refused at 560 px.
 it('keeps a matrix callout beside the grid at a wider width with the same height', () => {
