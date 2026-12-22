@@ -265,6 +265,11 @@ function assertGeometry(type: string, geometry: Geometry, theme: Theme, fixtureI
 }
 
 describe('every public chart', () => {
+  // Code that reads the public `retired[].at` breaks when an internal rule stands in that list.
+  it('lists only retired settings with a path under retired', () => {
+    for (const { type } of listCharts()) for (const setting of getChartDefinition(type)!.retired ?? []) expect(setting.at, type).toBeTypeOf('string');
+  });
+
   it('is discovered from a populated registry and has a fixture', () => {
     expect(allCases.length).toBeGreaterThan(0);
     const types = [...new Set(allCases.map((entry) => entry.type))];

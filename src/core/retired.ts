@@ -47,15 +47,25 @@ export interface VariantRule {
     variant?: string;
     /** The authored type name, which can be an alias. */
     name: unknown;
-  }, ignore: (on: string, ...settings: string[]) => void) => void;
+  }, /** Drops the settings that are there, named by their path in the options, and warns for each. */
+  ignore: (on: string, ...settings: string[]) => void) => void;
 }
 
 /** type -> the settings of that type alone, kept in its folder and linked by its core and its schemas. */
-const OWN_SETTINGS = new Map<string, readonly (RetiredSetting | VariantRule)[]>();
+const OWN_SETTINGS = new Map<string, readonly RetiredSetting[]>();
 
 /** Called by the registry when a chart's core or schemas register: the type's own retired settings join the shared ones. */
-export function linkRetiredSettings(type: string, settings: readonly (RetiredSetting | VariantRule)[] | undefined): void {
+export function linkRetiredSettings(type: string, settings: readonly RetiredSetting[] | undefined): void {
   if (settings) OWN_SETTINGS.set(type, settings);
+}
+
+/** type -> the settings only some of its variants draw. */
+const VARIANT_RULES = new Map<string, VariantRule>();
+
+/** Adds the variant rule of a type beside its own retired settings and returns those alone: a chart definition is public and lists no rule. */
+export function withVariantRule(type: string, rule: VariantRule, settings?: readonly RetiredSetting[]): readonly RetiredSetting[] | undefined {
+  VARIANT_RULES.set(type, rule);
+  return settings;
 }
 
 /** A shared row may list several places that share the rest of the row. */
@@ -234,11 +244,9 @@ export function ignoreChartSettings<C extends { options?: unknown; data?: unknow
     const refused = isRecord(value) && path === 'valueAxis' && schemaRefusedKeys(type).valueAxis.some((key) => value[key] !== undefined);
     if (types.includes(type) && value !== undefined && !refused) ignore(field, 'warn', type, does);
   }
-  const rules = (OWN_SETTINGS.get(type) ?? []).filter((entry): entry is VariantRule => 'drop' in entry);
-  // Most requests carry none of these settings: leave before any table is read.
+  // Most requests carry none of these settings, so each block reads its table only for a setting that is there.
   const currentOptions = readAt(next, ['options']) as Record<string, unknown>;
   const authored = Object.keys(currentOptions);
-  if (rules.length === 0 && !authored.some((key) => IGNORED_OPTION_KEYS.has(key) || key === 'valueAxis' || key === 'legend' || key === 'valueLabels')) return { chart: next as C, warnings };
   if (authored.some((key) => IGNORED_OPTION_KEYS.has(key))) {
     for (const key of schemaRefusedKeys(type).options) {
       if (IGNORED_OPTION_KEYS.has(key) && currentOptions[key] !== undefined) {
@@ -272,16 +280,19 @@ export function ignoreChartSettings<C extends { options?: unknown; data?: unknow
       warnings.push(valueLabelsIgnoredWarning(type, variant));
     }
   }
-  for (const { variants, drop } of rules) {
-    const options = readAt(next, ['options']) as Record<string, unknown>;
-    const variant = typeof options.variant === 'string' ? options.variant : undefined;
-    if (variant !== undefined && variants && !variants.includes(variant)) continue;
-    drop({ options, variant, name: readAt(chart, ['type']) }, (on, ...settings) => {
+  const rule = VARIANT_RULES.get(type);
+  const options = readAt(next, ['options']) as Record<string, unknown>;
+  const variant = typeof options.variant === 'string' ? options.variant : undefined;
+  if (rule && (variant === undefined || !rule.variants || rule.variants.includes(variant))) {
+    rule.drop({ options, variant, name: (chart as { type?: unknown }).type }, (on, ...settings) => {
       for (const setting of settings) {
-        const field = setting.split('.');
-        const value = readAt(next, field);
-        // An empty annotation list draws what no list draws and warns nothing. Root annotations enter the options later in the request.
-        if (value !== undefined && !(field.at(-1) === 'annotations' && Array.isArray(value) && value.length === 0)) ignore(field, 'warn', `${type} ${on}`);
+        const path = setting.split('.'), annotations = setting === 'annotations';
+        if (!annotations && options[path[0]!] === undefined) continue;
+        // Root annotations enter the options later in the request. An empty list draws what no list draws and warns nothing.
+        for (const field of annotations ? [['options', ...path], path] : [['options', ...path]]) {
+          const value = readAt(next, field);
+          if (value !== undefined && !(annotations && Array.isArray(value) && value.length === 0)) ignore(field, 'warn', `${type} ${on}`);
+        }
       }
     });
   }
@@ -305,7 +316,7 @@ export function retireChartSettings<C extends { options?: unknown; data?: unknow
     at: retiredWords.map(key => `options.strings.${key}`),
   } satisfies SharedRetiredSetting] : RETIRED_SETTINGS;
   for (const entry of [...settings, ...OWN_SETTINGS.get(type) ?? []]) {
-    if (!('at' in entry) || (entry.types && !entry.types.includes(type))) continue;
+    if (entry.types && !entry.types.includes(type)) continue;
     for (const path of [entry.at].flat()) for (const at of places(next, path.split('.')).reverse()) {
       const value = readAt(next, at);
       // An empty annotation list draws what no list draws: it goes without a warning.

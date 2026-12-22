@@ -36,7 +36,7 @@ import { DEFAULT_TARGET, resolveTargetSize, TARGET_SIZE, withDefaultTarget } fro
 import type { Category } from './types/data';
 import { presentationInfo } from './themeGeometry';
 import { chartRefusals, isRefused } from './schema/refusals';
-import { linkRetiredSettings, type RetiredSetting, type VariantRule } from './retired';
+import { linkRetiredSettings, type RetiredSetting } from './retired';
 import { rectsOverlap } from './geometry';
 import { isOwnMark } from './label/solver';
 import { cutLabels, reportLabelOmissions } from './label/omissions';
@@ -140,8 +140,8 @@ export interface ChartCore<
   aliases?: string[];
   /** Alias-specific values for existing options, applied before authored options. */
   aliasDefaults?: Record<string, Partial<O>>;
-  /** The retired settings of this type alone, and those only some of its variants draw (core/retired.ts holds the shared ones). */
-  retired?: readonly (RetiredSetting | VariantRule)[];
+  /** The retired settings of this type alone (core/retired.ts holds the shared ones). */
+  retired?: readonly RetiredSetting[];
   layout: LayoutFn<D, O, M, DV>;
   /** Prepares private chart data once for all size and note trials in this request. */
   prepareLayout?(data: D, options?: O): LayoutFn<D, O, M, DV>;
@@ -250,7 +250,7 @@ export interface ChartSchemas<D = unknown, O extends ChartOptions = BaseOptions>
   dataSchemaByOption?: Record<string, z.ZodType>;
   optionsSchema: z.ZodType<O>;
   /** The retired settings of this type alone, as on its core: validation reads them before the core loads. */
-  retired?: readonly (RetiredSetting | VariantRule)[];
+  retired?: readonly RetiredSetting[];
 }
 
 /** Options schemas installed by the built-in catalogue. Custom registries keep their own schema declarations. */

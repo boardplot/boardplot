@@ -1,13 +1,12 @@
-import type { RetiredSetting, VariantRule } from '../../retired';
+import { withVariantRule } from '../../retired';
 
 /** The retired settings of funnel: each is accepted for good and warns `option-deprecated` (see core/retired.ts). */
-export const retiredSettings: readonly (RetiredSetting | VariantRule)[] = [
-  { at: 'options.layout', to: 'options.variant' },
-  {
-    variants: ['rows', 'centered'],
-    drop({ variant }, ignore) {
-      if (variant === 'centered') ignore("variant 'centered'", 'options.worstDropCallout', 'options.bandFraction');
-      else ignore("variant 'rows'", 'options.totalCvr', 'options.stageShade');
-    },
+export const retiredSettings = withVariantRule('funnel', {
+  variants: ['rows', 'centered'],
+  drop({ variant }, ignore) {
+    if (variant === 'centered') ignore("variant 'centered'", 'worstDropCallout', 'bandFraction');
+    else ignore("variant 'rows'", 'totalCvr', 'stageShade');
   },
-];
+}, [
+  { at: 'options.layout', to: 'options.variant' },
+]);
