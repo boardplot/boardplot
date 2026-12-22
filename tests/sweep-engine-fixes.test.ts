@@ -965,6 +965,20 @@ describe('chart layout edge cases', () => {
     expect(scatter).toEqual(['point:a', 'point:b']);
   });
 
+  // The shorter column's value was lifted onto the seat of its taller neighbour or took it first, so one value of the pair was missing though there was room over it.
+  it.each([[['a', 'b']], [['b', 'a']]])('prints the value of the taller column of a pair under the lifted value of the shorter one (ids %j)', (ids) => {
+    const draw = (ids: string[], values: number[][]) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: {
+      categories: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'],
+      series: values.map((row, i) => ({ id: ids[i], label: `Part ${i + 1}`, values: row })),
+    }, options: { title: 'Orders by part', variant: 'grouped', size: { width: 320 } } } as never)) as any;
+    const geometry = draw(ids, [[95, 89, 107, 123, 99, 114], [94, 104, 95, 103, 111, -136]]);
+    const points = geometry.labels.filter((label: any) => label.kind === 'point');
+    expect(points.filter((label: any) => label.hidden).map((label: any) => label.text)).toEqual([]);
+    const at = (text: string) => points.find((label: any) => label.text === text);
+    expect(at('123').rect.y).toBeGreaterThanOrEqual(at('103').rect.y + at('103').rect.h);
+    expect(at('103').leader).toBeDefined();
+  });
+
   // A small compact card dropped the rebase note to keep its plot, so two undrawn series left no trace on the page or in the reading.
   it('lists the series a rebase leaves undrawn in the notes of a small compact card', () => {
     const spec = { type: 'line', data: {

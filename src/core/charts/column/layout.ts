@@ -36,7 +36,7 @@ import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { noTotal } from '../../stackAdds';
 import { emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
-import { segmentHitsRect, type Point, type Rect } from '../../geometry';
+import { rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geometry';
 import { leaderPath, linePath } from '../../svgPath';
 import { fmtPathNumber as fmt } from '../../curve';
 import { labelsToNodes } from '../../label/emit';
@@ -62,7 +62,7 @@ import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } fr
 import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
-import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TICK_LABEL_RESERVE } from './model';
+import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
@@ -75,7 +75,7 @@ import { plotChromeFloor, POINTED_NOTES, type InternalFootnoteOptions } from '..
 import { nextStaircase, STAIRCASE, probeStaircasePadding, runStaircase, seatStaircase, settleStaircase, staircaseNameSeats, staircaseShortOnHeight, staircaseState, STAIRCASE_MAX_PAD, type StaircaseOutcome } from '../../label/staircase';
 import type { Theme } from '../../types/theme';
 import { pushAll } from '../../arrays';
-import { freedChromeOf, partNeedOf, staticFrame } from '../../footer';
+import { freedChromeOf, partNeedOf, recordFreedChrome, staticFrame } from '../../footer';
 import { HOST_CLAIMS } from '../../claims/ids';
 
 /** Route straight leaders around printed boxes, or cut their blocked runs, with the shared gap. */
@@ -851,6 +851,28 @@ function layoutColumnSettled(
     minimumChrome = chrome;
   }
   const losesText = (before: ColumnPass) => losesLabel(before.geometry.labels, pass.geometry.labels);
+  // Two values of one category can want the same seat. Then the taller column's value seats first, with up to one row
+  // more over the plot for the lifted one, where every other label keeps its seat.
+  const values = options.variant === 'grouped' ? pass.geometry.labels.filter((label) => label.kind === 'point') : [];
+  if (values.some((lost) => lost.hidden === 'collision' && values.some((label) => !label.hidden && label.owner.categoryId === lost.owner.categoryId
+    && rectsOverlap(label.rect, lost.rect, 6)))) {
+    const before = pass, chrome = minimumChrome;
+    // A leader routed around a number, or cut by one.
+    const broken = ({ geometry }: ColumnPass) => geometry.labels.filter((label) => !label.hidden && label.leader && /L.*[LM]/.test(label.leader.d)).length;
+    const pad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+    for (const room of [0, 6, 18]) {
+      const next = run({ ...options, [TALLER_FIRST]: true, ...(room ? { [BAND_PAD]: pad + room } : {}) } as AnomalyColumnOptions);
+      minimumChrome = chrome;
+      if (!losesText(before) && losesLabel(pass.geometry.labels, before.geometry.labels) && broken(pass) <= broken(before)) {
+        const taken = before.geometry.plot.h - pass.geometry.plot.h;
+        recordFreedChrome(pass.geometry.frame, 'seat-room', -taken);
+        minimumChrome += taken;
+        options = next;
+        break;
+      }
+      pass = before;
+    }
+  }
   // A value may stand beside the anomaly rule's text, where that costs no other label its seat.
   if (pass.geometry.labels.some((label) => label.id === 'anomaly:rule')) {
     const before = pass;

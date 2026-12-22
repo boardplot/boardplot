@@ -48,6 +48,7 @@ import {
   type ColumnPaints,
   PY_TICK_LEAD,
   PLAN_TICK_REACH,
+  TALLER_FIRST,
 } from './model';
 import { composedTextRole } from '../../textRole';
 import { textScaleOf } from '../../typeFloors';
@@ -356,7 +357,7 @@ function pointRequests(
       typeRole: 'label', font: pointFont,
       priority,
       // Equal priorities seat left to right, not in id order ('s10' before 's9'), so a stagger alternates rows.
-      order: ci,
+      order: TALLER_FIRST in options ? ci + dataSeries.filter((x) => Math.abs(x.vals[ci]?.v ?? 0) > Math.abs(v)).length / dataSeries.length : ci,
       ...(protect ? { protect } : {}),
       ...(hl ? { emphasis: true } : {}),
       // Columns that touch (a histogram's bins) leave no air between them: a

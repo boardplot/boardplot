@@ -310,6 +310,9 @@ export const PANEL_KEYED = Symbol.for('boardplot.panelKeyed');
 /** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
 
+
+/** Within a category the taller column's value takes its seat first, so a value lifted clear of that column does not stand on it. */
+export const TALLER_FIRST = Symbol('tallerFirst');
 /** Set for the pass that holds only the width of the anomaly rule's text, not its whole row. */
 export const RULE_TEXT_ONLY = Symbol('ruleTextOnly');
 /** Set for the pass that says '(partial)' under the name of a 100% column that misses a part. */
