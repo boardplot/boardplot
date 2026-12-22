@@ -1521,7 +1521,8 @@ export function layoutHeatmap(
     if (norm.seriesId) {
       const cell = anchorCell.get(`${norm.categoryId}:${norm.seriesId}`);
       // The cell's own value label, when it was drawn: a note on it need not repeat it.
-      drawnLabels ??= new Map(solved.placed.filter((label) => !label.hidden).map((label) => [label.id, label]));
+      // Reversed, so that the first label of an id counts.
+      drawnLabels ??= new Map(solved.placed.filter((label) => !label.hidden).reverse().map((label) => [label.id, label]));
       const printed = drawnLabels.get(`point:${norm.seriesId}:${norm.categoryId}`);
       return cell && printed ? { ...cell, printed: { text: printed.text, box: cellBoxes.get(`${norm.categoryId}:${norm.seriesId}`)!, ...(printed.shows ? { shows: printed.shows } : {}) } } : cell ?? null;
     }
