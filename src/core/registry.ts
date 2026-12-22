@@ -897,7 +897,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
             detail: { labels: cuts.map(cut => cut.labelId) },
           }];
         }
-        reportLabelOmissions(geo, options, data);
+        if (!(options as { [PLAN_ONLY]?: boolean })[PLAN_ONLY]) reportLabelOmissions(geo, options, data);
         const sourceId = geo.frame?.sourceNodeId;
         const source = options?.source;
         // diagram and creative take no options.strings, so the author has no way to replace the word there.

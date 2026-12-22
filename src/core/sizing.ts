@@ -903,7 +903,8 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
       // Give them their own result, while the fixed evaluator keeps its frame.
       const fitted = fitOrRepair(definition, data, options, at);
       const owned = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY] && isPlanned(fitted);
-      const retained = (options as { [RETAIN_TABLE_RESULT]?: boolean })[RETAIN_TABLE_RESULT] === true;
+      // Only a table plan needs the deep copy: another chart's plan shares its payloads as its finished layout does.
+      const retained = memoKeys === undefined || (options as { [RETAIN_TABLE_RESULT]?: boolean })[RETAIN_TABLE_RESULT] === true;
       const selected = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY]
         ? materializeLayout(fitted, retained) : fitted;
       // A retained plan needs only the writable registry fields here. The public request makes the complete copy.
@@ -1533,6 +1534,8 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   // top key and the narrower card's mode. The host asked for the automatic key either way.
   if (AUTO_LEGEND in own) delete raw.mode;
   if (AUTO_LEGEND in own || ('legend' in raw && raw.legend === undefined)) raw.legend = 'auto';
+  // Only the height is read, so the passes that finish the drawing are left out. A table plans its own card.
+  if (definition.type !== 'table' && definition.type !== 'dimswitch') (raw as Record<symbol, unknown>)[PLAN_ONLY] = true;
   const scope = (options as { [CARD_HEIGHT_MEMO]?: CardHeightMemo })[CARD_HEIGHT_MEMO];
   const memo = scope?.active && scope.type === definition.type ? scope : undefined;
   // JSON, not String(): an authored legend is an object, often without a prototype.
