@@ -216,8 +216,7 @@ function withPanelNotes(first: LayoutResult<GridMarks, GridDerived>, data: GridI
   if (hidden.length === 0 || allQuiet(hidden)) return first;
   const buttonOff = frameTextOptions(options).footnotesOff || options.notes?.pointer === false;
   const second = buttonOff ? first : layoutGridOnce(data, { ...options, [PANEL_NOTES]: hidden } as GridLayoutOptions);
-  const fixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
-  const drawn = fixed && !seats(second, first.size.height) ? first : second;
+  const drawn = fixedGridHeight(options) && !seats(second, first.size.height) ? first : second;
   if (drawn.refused) return drawn;
   const notes = [...first.frame.noteList ?? [], ...(drawn === first ? hidden : hiddenPanelNotes(drawn))].map((note, i) => copyNote(note, { n: i + 1 }));
   return { ...drawn, frame: copyFrame(drawn.frame, { noteList: notes, ...(drawn === first && behindButton(first).length === 0 ? { notesButtonOff: true } : {}) }) };
@@ -317,6 +316,9 @@ function authoredPanelWarnings(geometry: LayoutResult<GridMarks, GridDerived>, d
   }) };
 }
 
+const chartPanel = (panel: { type: string }) => panel.type !== 'text' && panel.type !== 'legend';
+const fixedGridHeight = (options: GridLayoutOptions) => (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
+
 function layoutGridOnce(
   data: GridInput,
   options: GridLayoutOptions,
@@ -341,7 +343,7 @@ function layoutGridOnce(
     || heightOmitted(options.size);
   normalized.panels = normalized.panels.map((panel) => {
     let panelOptions = panel.options;
-    if (panel.type !== 'text' && panel.type !== 'legend') {
+    if (chartPanel(panel)) {
       const notes = panelOptions?.notes as GridLayoutOptions['notes'];
       if (show !== undefined && notes?.show === undefined) panelOptions = { ...panelOptions, notes: { ...notes, show } };
       // The grid's own footer lists what its panels hide (withPanelNotes).
@@ -362,7 +364,7 @@ function layoutGridOnce(
   if (options.sharedAxis !== 'category' && normalized.panels.length > 1) {
     normalized.panels = normalized.panels.map((panel) => {
       const childTitle = panel.options?.title;
-      if (panel.type === 'text' || panel.type === 'legend' || panel.title !== undefined || typeof childTitle !== 'string' || childTitle.trim().length === 0) return panel;
+      if (!chartPanel(panel) || panel.title !== undefined || typeof childTitle !== 'string' || childTitle.trim().length === 0) return panel;
       const { title: _title, ...childOptions } = panel.options!;
       return { ...panel, title: childTitle, options: childOptions };
     });
@@ -373,7 +375,7 @@ function layoutGridOnce(
   // superRefine uses for issue paths.
   const ordered = orderPanels(normalized.panels, options, authored);
   if (options.sharedScale === true) {
-    const charts = ordered.panels.filter((panel) => panel.type !== 'text' && panel.type !== 'legend');
+    const charts = ordered.panels.filter(chartPanel);
     const semantics = charts.map(panelScaleSemantics);
     const first = semantics[0];
     const matching =
@@ -396,7 +398,7 @@ function layoutGridOnce(
     && Math.abs(geometry.size.height - geometry.sizing.naturalHeight) > 1) {
     return layoutGrid(data, { ...options, size: { width: geometry.size.width, height: geometry.sizing.naturalHeight } });
   }
-  const floored = withCardFloor(authoredPanelWarnings(geometry, data, authoredOptions), ordered.panels.map((panel) => panel.type), options);
+  const floored = withCardFloor(authoredPanelWarnings(geometry, data, authoredOptions), ordered.panels, options);
   // What a panel states it does not print holds in the grid, under the panel's prefix.
   return floored.refused ? floored : withUnprintedClaims(floored, floored.marks.panels.flatMap((panel) =>
     panel.chart ? unprintedClaims(panel.chart.geometry).map((id) => `${panel.id}/${id}`) : []));
@@ -415,9 +417,10 @@ function withNoteRoom(
 ): LayoutResult<GridMarks, GridDerived> {
   const sizing = geometry.sizing;
   const open = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
+  if (!open || !sizing || geometry.refused) return geometry;
   const authored = panels.some((panel) => [...(panel.annotations ?? []), ...((panel.options as { annotations?: unknown[] } | undefined)?.annotations ?? [])]
     .some((annotation) => ['callout', 'note'].includes((annotation as { kind?: string }).kind ?? '')));
-  if (!open || !authored || !sizing || geometry.refused) return geometry;
+  if (!authored) return geometry;
   const hidden = (layout: LayoutResult<GridMarks, GridDerived>) => layout.refused ? [] : layout.labels.filter((label) => label.hidden === 'collision' && label.id.includes('/annotation:'));
   // The hidden texts are read from the drawing, so it needs its lowered plots (HEIGHT_PROBE).
   const { [HEIGHT_PROBE]: _probe, ...drawn } = options as GridLayoutOptions & { [HEIGHT_PROBE]?: true };
@@ -450,12 +453,9 @@ function withNoteRoom(
   return probe.refused || hidden(probe).length > 0 ? geometry : content(height);
 }
 
-/** The facet panels that drop category names for room (category-stride): a width loss, whatever the height. */
 /** Whether a layout at an authored height keeps it: the sizing pass refuses a height under minHeight. */
 const seats = (geometry: LayoutResult<GridMarks, GridDerived>, height: number) =>
   !geometry.refused && (geometry.sizing?.minHeight ?? 0) <= height;
-const strideLosses = (geometry: LayoutResult<GridMarks, GridDerived>): number => geometry.refused
-  ? Number.POSITIVE_INFINITY : geometry.warnings.filter((warning) => warning.code === 'category-stride').length;
 
 /**
  * A facet grid of more panels than a numeric `columns` count, on a card (under
@@ -477,31 +477,21 @@ function reflowed(
   data: GridInput,
 ): GridLayoutOptions {
   const columns = options.columns;
-  const width = resolveSize(options.size).width;
-  if (options.reflow === false || typeof columns !== 'number' || columns < 3 || panels.length <= columns
-    || !cardForm(width, options) || legacyGridForm(panels, options) !== 'facets') return options;
+  if (options.reflow === false || typeof columns !== 'number' || columns < 3 || panels.length <= columns) return options;
+  const size = resolveSize(options.size), width = size.width;
+  if (!cardForm(width, options) || legacyGridForm(panels, options) !== 'facets') return options;
   // An authored height must still seat the fewer columns' extra rows; a sizing probe's height is
   // not authored, so the automatic height grows to the reflowed grid instead.
-  const fixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
-  const height = fixed ? resolveSize(options.size).height : undefined;
+  const height = fixedGridHeight(options) ? size.height : undefined;
   const choose = () => {
-    const open = (count: number) => strideLosses(relayout({ ...options, [HEIGHT_PROBE]: true, columns: count, size: { width } } as GridLayoutOptions));
-    if (open(columns) === 0) return columns;
-    for (let fewer = columns - 1; fewer >= 2; fewer--) {
-      if (open(fewer) === 0 && (height === undefined || seats(relayout({ ...options, columns: fewer }), height))) return fewer;
+    for (let count = columns; count >= 2; count--) {
+      const probe = relayout({ ...options, [HEIGHT_PROBE]: true, columns: count, size: { width } } as GridLayoutOptions);
+      if (probe.refused || probe.warnings.some(w => w.code === 'category-stride')) continue;
+      if (count === columns || height === undefined || seats(relayout({ ...options, columns: count }), height)) return count;
     }
     return columns;
   };
-  // The request path injects its measurer, so the choices are kept per measurer.
-  const { measure } = options;
-  const key = `${width}:${height ?? 'auto'}:${layoutCacheKey(options)}:${JSON.stringify(data)}`;
-  let cache = REFLOW_CACHE.get(measure ?? DEFAULT_MEASURER);
-  if (!cache) REFLOW_CACHE.set(measure ?? DEFAULT_MEASURER, cache = new Map());
-  if (!cache.has(key)) {
-    if (cache.size >= REFLOW_CACHE_SIZE) cache.delete(cache.keys().next().value!);
-    cache.set(key, choose());
-  }
-  const chosen = cache.get(key)!;
+  const chosen = cachedSearch(REFLOW_CACHE, options, data, width, height, choose);
   return chosen === columns ? options : { ...options, columns: chosen };
 }
 
@@ -515,9 +505,8 @@ function layoutCacheKey(options: GridLayoutOptions): string {
 }
 
 /** The last reflow choices, by width, options and data (see reflowed). */
-const REFLOW_CACHE = new WeakMap<object, Map<string, number>>();
+const REFLOW_CACHE: SearchCache<number> = new WeakMap();
 const DEFAULT_MEASURER = {};
-const REFLOW_CACHE_SIZE = 64;
 
 /** Code of a panel warning that a segment value is not printed because its segment is too short. */
 const SLIVER_HIDDEN = 'sliver-labels-hidden';
@@ -546,8 +535,7 @@ function withSliverRoom(
   data: GridInput,
 ): LayoutResult<GridMarks, GridDerived> {
   const sizing = geometry.sizing;
-  const hides = sliversHidden;
-  if (!sizing || sizing.fit === 'content' || geometry.refused || !hides(geometry)) return geometry;
+  if (!sizing || sizing.fit === 'content' || geometry.refused || !sliversHidden(geometry)) return geometry;
   const columns = options.sharedAxis === 'category' || options.sharedAxis === undefined ? 1 : Math.max(1, Number(options.columns ?? 1));
   // One chart panel only: a search over several tiers lays out every tier per step (seconds on a phone card).
   if (columns > 1 || geometry.marks.panels.filter((panel) => panel.chart).length !== 1) return geometry;
@@ -556,43 +544,51 @@ function withSliverRoom(
   const { width, height } = geometry.size;
   const at = (h: number) => relayout({ ...options, size: { ...resolveSize(options.size), width, height: h } });
   const start = Math.max(height, sizing.naturalHeight);
-  const withNatural = (found: number | undefined) => (found === undefined ? geometry : { ...geometry, sizing: { ...sizing, naturalHeight: found } });
   // The sizing pass lays the same data out at many heights: one search per width, start, options and data.
   // The request path injects its measurer, so the results are kept per measurer.
-  const { measure } = options;
-  const key = `${width}:${start}:${layoutCacheKey(options)}:${JSON.stringify(data)}`;
-  let cache = SLIVER_ROOM_CACHE.get(measure ?? DEFAULT_MEASURER);
-  if (!cache) SLIVER_ROOM_CACHE.set(measure ?? DEFAULT_MEASURER, cache = new Map());
-  if (!cache.has(key)) {
-    if (cache.size >= SLIVER_ROOM_CACHE_SIZE) cache.delete(cache.keys().next().value!);
-    cache.set(key, sliverRoomHeight(start, height, at, hides));
-  }
-  return withNatural(cache.get(key));
+  const naturalHeight = cachedSearch(SLIVER_ROOM_CACHE, options, data, width, start, () => sliverRoomHeight(start, height, at));
+  return naturalHeight === undefined ? geometry : { ...geometry, sizing: { ...sizing, naturalHeight } };
 }
 
-/** The last sliver search results, by measurer, width, start height, options and data (see withSliverRoom). */
-const SLIVER_ROOM_CACHE = new WeakMap<object, Map<string, number | undefined>>();
-const SLIVER_ROOM_CACHE_SIZE = 64;
+type SearchCache<T> = WeakMap<object, Map<string, T>>;
+const SLIVER_ROOM_CACHE: SearchCache<number | undefined> = new WeakMap();
+
+/** Each search keeps its own choices per measurer. */
+function cachedSearch<T>(results: SearchCache<T>, options: GridLayoutOptions, data: GridInput, width: number, height: number | undefined, choose: () => T): T {
+  const key = `${width}:${height ?? 'auto'}:${layoutCacheKey(options)}:${JSON.stringify(data)}`;
+  const measure = options.measure ?? DEFAULT_MEASURER;
+  let cache = results.get(measure);
+  if (!cache) results.set(measure, cache = new Map());
+  return cachedChoice(cache, key, choose);
+}
+
+function cachedChoice<T>(cache: Map<string, T>, key: string | undefined, choose: () => T): T {
+  if (key === undefined) return choose();
+  if (!cache.has(key)) {
+    if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+    cache.set(key, choose());
+  }
+  return cache.get(key)!;
+}
 
 function sliverRoomHeight(
   start: number,
   height: number,
   at: (h: number) => LayoutResult<GridMarks, GridDerived>,
-  hides: (probe: LayoutResult<GridMarks, GridDerived>) => boolean,
 ): number | undefined {
   if (start !== height) {
     const probe = at(start);
-    if (probe.refused || !hides(probe)) return undefined;
+    if (probe.refused || !sliversHidden(probe)) return undefined;
   }
   // Binary search: the tallest height first, then halve the interval to SLIVER_ROOM_STEP px.
   let low = start;
   let high = Math.floor(start * SLIVER_ROOM_MAX);
   const top = at(high);
-  if (top.refused || hides(top)) return undefined;
+  if (top.refused || sliversHidden(top)) return undefined;
   while (high - low > SLIVER_ROOM_STEP) {
     const mid = Math.floor((low + high) / 2);
     const probe = at(mid);
-    if (!probe.refused && !hides(probe)) high = mid; else low = mid;
+    if (!probe.refused && !sliversHidden(probe)) high = mid; else low = mid;
   }
   return high;
 }
@@ -602,10 +598,10 @@ function sliverRoomHeight(
  * panel compacts by `density: 'compact'`, not by the grid's `mode: 'compact'`; a pie panel
  * under 240 px loses its labels and a slope panel its names. Such panels keep their full width floor.
  */
-const STANDALONE_COMPACT = new Set(['bullet', 'pie', 'slope']);
+const STANDALONE_COMPACT = new Set(['bullet', 'pie', 'slope', 'grid']);
 // The type's own sizing: a waffle declares its compact floor in its definition, not in chartSizing.
 // A nested grid's compact floor is only its fallback form (FALLBACK_COMPACT): it keeps its full panels.
-const panelCompacts = (type: string): boolean => !STANDALONE_COMPACT.has(type) && type !== 'grid'
+const panelCompacts = (type: string): boolean => !STANDALONE_COMPACT.has(type)
   && (getChart(type)?.sizing ?? chartSizing(type)).compactFloor !== undefined;
 
 /**
@@ -614,7 +610,7 @@ const panelCompacts = (type: string): boolean => !STANDALONE_COMPACT.has(type) &
  * inherit that floor instead of refusing the card.
  * Text and legend panels have no floor of their own.
  */
-function withCardFloor<M extends object, D extends object>(geometry: LayoutResult<M, D>, types: readonly string[], options: GridLayoutOptions): LayoutResult<M, D> {
+function withCardFloor<M extends object, D extends object>(geometry: LayoutResult<M, D>, panels: readonly GridPanelSpec[], options: GridLayoutOptions): LayoutResult<M, D> {
   if (geometry.refused) return geometry;
   const sizing = geometry.sizing;
   // The compact form (stackCompactPanels) draws down to the width its widest panel measures.
@@ -622,9 +618,8 @@ function withCardFloor<M extends object, D extends object>(geometry: LayoutResul
     const minWidth = Math.max(CARD_MIN_WIDTH, sizing.measuredMinWidth);
     return { ...geometry, sizing: { ...sizing, minWidth, comfortableWidth: Math.ceil(minWidth * 1.25) } };
   }
-  const charts = types.filter((type) => type !== 'text' && type !== 'legend');
-  if (!sizing || sizing.minWidth <= CARD_MIN_WIDTH || charts.length === 0
-    || !charts.every(panelCompacts)) return geometry;
+  if (!sizing || sizing.minWidth <= CARD_MIN_WIDTH || !panels.some(chartPanel)
+    || panels.some(panel => chartPanel(panel) && !panelCompacts(panel.type))) return geometry;
   return { ...geometry, sizing: { ...sizing, minWidth: CARD_MIN_WIDTH, measuredMinWidth: Math.min(sizing.measuredMinWidth, CARD_MIN_WIDTH), comfortableWidth: Math.ceil(CARD_MIN_WIDTH * 1.25) } };
 }
 
@@ -635,7 +630,7 @@ function withCardFloor<M extends object, D extends object>(geometry: LayoutResul
  * authored mode wins. Wider grids keep full panels.
  */
 function compactPanelMode(panel: GridPanelSpec, canvasWidth: number, options: GridLayoutOptions): { mode?: 'compact' } {
-  if (panel.type === 'text' || panel.type === 'legend' || panel.options?.mode !== undefined) return {};
+  if (!chartPanel(panel) || panel.options?.mode !== undefined) return {};
   return panelCompacts(panel.type) && cardForm(canvasWidth, options) ? { mode: 'compact' } : {};
 }
 
@@ -714,22 +709,14 @@ function orderPanels(
     return total;
   };
 
-  const keys = new Map(panels.map((panel, index) => [index, key(panel)] as const));
+  const keys = panels.map(key);
+  const unmeasured = keys.filter(value => value === null);
   const descending = order.endsWith('Desc');
-  const sorted = panels
-    .map((panel, index) => ({ panel, index }))
-    .sort((left, right) => {
-      const a = keys.get(left.index) ?? null;
-      const b = keys.get(right.index) ?? null;
-      if (a === null && b === null) return left.index - right.index;
-      if (a === null) return 1;
-      if (b === null) return -1;
-      if (a !== b) return descending ? b - a : a - b;
-      return left.index - right.index;
-    })
-    .map((entry) => entry.panel);
-
-  const unmeasured = panels.filter((_, index) => keys.get(index) === null);
+  const sorted = keys.map((_, i) => i).sort((i, j) => {
+    const a = keys[i]!, b = keys[j]!;
+    if (a === b) return i - j;
+    return a === null ? 1 : b === null ? -1 : descending ? b - a : a - b;
+  }).map(i => panels[i]!);
   const warnings: LintWarning[] =
     unmeasured.length === 0
       ? []
@@ -893,7 +880,7 @@ export function legacyGridForm(panels: readonly { type: string }[], options: Pic
   const category = (options.sharedAxis ?? 'category') === 'category';
   if (category && panels.length > 1) return 'tiers';
   const columns = category ? 1 : Math.max(1, Number(options.columns ?? 1));
-  return columns > 1 && panels.length > 1 && new Set(panels.map((panel) => panel.type)).size === 1
+  return columns > 1 && panels.length > 1 && panels.every(panel => panel.type === panels[0]!.type)
     && chartSizing(panels[0]!.type).fit === 'fill' ? 'facets' : 'panels';
 }
 
@@ -910,19 +897,13 @@ export function compactStacks(data: GridInput, options: GridLayoutOptions = {}):
   const { panels: placed, ...rest } = data as { panels?: unknown };
   const key = Array.isArray(placed) ? JSON.stringify([options.columns, options.rows, options.gutters, options.sharedAxis, rest,
     (placed as GridPanelSpec[]).map((panel) => [panel.type, panel.row, panel.column, panel.span, panel.align, (panel.options as { variant?: unknown } | undefined)?.variant])]) : undefined;
-  let answer = key === undefined ? undefined : COMPACT_STACKS.get(key);
-  if (answer === undefined) {
+  return cachedChoice(COMPACT_STACKS, key, () => {
     const { panels } = normalizeGridData(data);
     const authored = Array.isArray(options.columns) ? options.columns.length : options.columns
       ?? (options.rows ? Math.ceil(panels.length / options.rows.length) : Math.ceil(Math.sqrt(panels.length)));
-    answer = usesAuthoredLayout(panels, options) && gridShare(panels, options.sharedAxis) !== 'category'
+    return usesAuthoredLayout(panels, options) && gridShare(panels, options.sharedAxis) !== 'category'
       && Math.max(authored, ...panels.map((panel) => (panel.column ?? 0) + (panel.span?.columns ?? 1))) >= 2;
-    if (key !== undefined) {
-      if (COMPACT_STACKS.size >= 64) COMPACT_STACKS.delete(COMPACT_STACKS.keys().next().value!);
-      COMPACT_STACKS.set(key, answer);
-    }
-  }
-  return answer;
+  });
 }
 const COMPACT_STACKS = new Map<string, boolean>();
 
@@ -974,7 +955,8 @@ function layoutLegacyGrid(
     // Facets: the grid's canvas margin and gutter are the panel's side margins; a
     // facet adds none of its own, so its plot spans the panel.
     // A compact panel on a narrow card spends no width on side margins either, nor do bars whose names need it (`flush`).
-    const margin: Record<string, unknown> = { ...(facets ? { left: 0, right: 0, bottom: 0 } : flush || compactPanelMode(panel, canvasWidth, options).mode ? { left: 0, right: 0 } : {}),
+    const compactMode = compactPanelMode(panel, canvasWidth, options);
+    const margin: Record<string, unknown> = { ...(facets ? { left: 0, right: 0, bottom: 0 } : flush || compactMode.mode ? { left: 0, right: 0 } : {}),
       ...(isRecord(panelOptions.margin) ? panelOptions.margin : {}) };
     // Measured at the margins the panel is drawn with, so a heading that fits one line reserves one.
     const captionHeight = compactTiers ? 0 : measureCaptionBand({ ...panel, options: { ...panelOptions, margin } }, theme, measure, slotWidth);
@@ -994,7 +976,7 @@ function layoutLegacyGrid(
           ? { [KEEP_PANEL_LABEL_SELECTION]: true as const } : {}),
         ...(compactTiers && panelOptions.title === undefined && panelTitle ? { title: panelTitle } : {}),
         ...(options.palette !== undefined && panelOptions.palette === undefined ? { palette: options.palette } : {}),
-        ...compactPanelMode(panel, canvasWidth, options),
+        ...compactMode,
         margin: { ...margin, top: numeric(margin.top, firstRow && rowCaptionHeight > 0 ? ROW_CAPTION_TOP : headTop) + captionHeight + (firstRow ? rowCaptionHeight : 0) - pull },
       },
     };
@@ -1460,7 +1442,7 @@ function layoutAuthoredGrid(
   const baseColumnBands = trackBands(area.x, area.w, columnWeights, columnGaps, options.gutters?.columns !== undefined);
 
   const scaledPanels = resolveSharedYDomains(
-    rawPanels.filter((panel) => panel.type !== 'text' && panel.type !== 'legend'),
+    rawPanels.filter(chartPanel),
     options,
     repeatFacet,
     data,
@@ -1679,12 +1661,16 @@ function layoutAuthoredGrid(
     // plots after alignment, preserving the margins that alignment measured.
     const wrap = () => children.map(child => ({ child, geo: child.geometry }));
     const tierSlots = children.map(child => child.slot);
-    for (let pass = 0; pass < 3; pass++) {
-      balanceVarianceTierPlots(tierSlots, wrap(), naturalTierWeights, () => {
-        for (const child of children) child.geometry = child.relayout!(child.margin);
-        return wrap();
-      });
-    }
+    const balance = () => balanceVarianceTierPlots(tierSlots, wrap(), naturalTierWeights, () => {
+      for (const child of children) child.geometry = child.relayout!(child.margin);
+      return wrap();
+    });
+    const heightsOfRows = () => rowWeights.map((_, row) => tierSlots[provisional.findIndex(p => p.row === row)]!.h);
+    const resize = (heights: number[]) => children.forEach((child, index) => {
+      child.slot.h = heights[index]!;
+      child.geometry = child.relayout!(child.margin);
+    });
+    for (let pass = 0; pass < 3; pass++) balance();
     // Automatic tiers spend the canvas on visible content, like the compact
     // composition path. Empty child margins do not become extra tier gutters.
     const contentHeight = () => children.reduce((sum, child) => sum + occupiedBounds(child.geometry, measure).h, 0);
@@ -1697,12 +1683,8 @@ function layoutAuthoredGrid(
     if (packed && !typeStepsFirst && children.some((child, index) => child.slot.h + 0.5 < minimums[index]! && child.geometry.plot.h < (child.geometry.frame.plotMinHeight ?? 0))
       && minimums.reduce((sum, value) => sum + value, 0) <= available) {
       // The repair moves the tiers only: the grid still reports the size of the slots it asked for.
-      reportedRows = rowWeights.map((_, row) => tierSlots[provisional.findIndex(p => p.row === row)]!.h);
-      const heights = heightsHoldingMinimums(available, naturalTierWeights, minimums);
-      children.forEach((child, index) => {
-        child.slot.h = heights[index]!;
-        child.geometry = child.relayout!(child.margin);
-      });
+      reportedRows = heightsOfRows();
+      resize(heightsHoldingMinimums(available, naturalTierWeights, minimums));
     }
     if (packed && children.every(child => child.slot.h >= (child.geometry.sizing?.minHeight ?? 0))) {
       for (let pass = 0; pass < 8; pass++) {
@@ -1715,22 +1697,16 @@ function layoutAuthoredGrid(
             child.slot.h = previous[index]! + slack * naturalTierWeights[index]! / weight / 2 ** backoff;
             child.geometry = child.relayout!(child.margin);
           });
-          balanceVarianceTierPlots(tierSlots, wrap(), naturalTierWeights, () => {
-            for (const child of children) child.geometry = child.relayout!(child.margin);
-            return wrap();
-          });
+          balance();
           if (contentHeight() <= available) { accepted = true; break; }
         }
         if (!accepted) {
-          children.forEach((child, index) => {
-            child.slot.h = previous[index]!;
-            child.geometry = child.relayout!(child.margin);
-          });
+          resize(previous);
           break;
         }
       }
     }
-    rowWeights = rowWeights.map((_, row) => tierSlots[provisional.findIndex(p => p.row === row)]!.h);
+    rowWeights = heightsOfRows();
     sizedRows = reportedRows ?? rowWeights;
     sizingRows = sizedRows;
     // A packed tier takes the height its content needs, not its slot: the slots can add up to more
@@ -2114,7 +2090,7 @@ function stackNarrowReadouts(
   const anchored = options.anchors?.categories === 'column' || options.anchors?.categories === 'all';
   const columns = Array.isArray(options.columns) ? options.columns.length : typeof options.columns === 'number' ? options.columns : undefined;
   if (!anchored || columns === undefined || columns < 2 || !cardForm(width, options)) return { panels, options };
-  const chart = panels.find((panel) => panel.type !== 'text' && panel.type !== 'legend'
+  const chart = panels.find((panel) => chartPanel(panel)
     && (panel.column ?? 0) === 0 && panel.span?.columns === columns && (panel.span?.rows ?? 1) === 1);
   const categories = chart && isRecord(chart.data) && Array.isArray(chart.data.categories) ? chart.data.categories : [];
   if (!chart || categories.length !== columns) return { panels, options };
@@ -2178,7 +2154,7 @@ function stackCompactPanels(panels: GridPanelSpec[], options: GridLayoutOptions,
     options: { ...options, columns: 1, rows: undefined, gutters },
     // A chart panel takes the card's width as the same chart alone does: the grid's margin, not its own beside it.
     panels: panels.map((panel, index) => ({ ...panel, row: index, column: 0, span: undefined,
-      ...(panel.type === 'text' || panel.type === 'legend' ? {} : { options: { ...panel.options, margin: { left: 0, right: 0, ...(isRecord(panel.options?.margin) ? panel.options.margin : {}) } } }) })),
+      ...(!chartPanel(panel) ? {} : { options: { ...panel.options, margin: { left: 0, right: 0, ...(isRecord(panel.options?.margin) ? panel.options.margin : {}) } } }) })),
   };
 }
 
@@ -2201,7 +2177,7 @@ const READOUT_PLOT_SLOPE = 0.15;
  */
 function withReadoutPlotHeight(sizing: NonNullable<Geometry['sizing']>, size: { width: number; height: number }, children: AuthoredChild[]): NonNullable<Geometry['sizing']> {
   if (!children.some((child) => child.panel.type === 'text')) return sizing;
-  const charts = children.filter((child) => child.panel.type !== 'text' && child.panel.type !== 'legend' && child.geometry.sizing?.fit !== 'content');
+  const charts = children.filter((child) => chartPanel(child.panel) && child.geometry.sizing?.fit !== 'content');
   if (charts.length === 0) return sizing;
   const change = maxOf(charts.map((child) => {
     const plot = child.geometry.plot;
