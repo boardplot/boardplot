@@ -202,6 +202,16 @@ it('keeps names whole where a form with less gutter has the room', () => {
   }
 });
 
+// A name that moved onto the flow to stay whole covered the value of a flow.
+it.each([
+  [340, [['Gas', 'Manufacturing', 120], ['Gas', 'Households', 90], ['Wind', 'Telecommunications', 60], ['Wind', 'Households', 45], ['Solar', 'Transport', 50], ['Solar', 'Telecommunications', 25]], ['90', '60', '45', '25']],
+  [480, [['Subscriptions', 'Manufacturing', 112], ['Telecommunications', 'Administration', 42], ['Partnerships', 'Administration', 97], ['Partnerships', 'Operations', 38], ['Administration', 'Staff', 74], ['Engineering', 'Infrastructure', 16], ['Manufacturing', 'Staff', 47], ['Manufacturing', 'Cloud services', 19]], ['42', '97', '47']],
+] as const)('keeps the flow values beside long names at %i px', (width, rows, values) => {
+  const { labels } = draw({ links: rows.map(([source, target, value]) => ({ source, target, value })) }, { size: { width }, target: 'dashboard' });
+  const flows = labels.filter((label) => label.id.startsWith('flow:') && !label.hidden).map((label) => label.text);
+  expect(flows).toEqual(expect.arrayContaining([...values]));
+});
+
 // On a narrow card two stage headings ran into each other ("LandingOutcome") or one was dropped.
 it('keeps stage headings apart and drops none on a narrow card', () => {
   const definition = { links: [{ source: 'Search', target: 'Product page', value: 420 }, { source: 'Social', target: 'Home page', value: 260 }, { source: 'Product page', target: 'Purchase', value: 205 }, { source: 'Home page', target: 'Left the site', value: 385 }],
@@ -212,4 +222,15 @@ it('keeps stage headings apart and drops none on a narrow card', () => {
     expect(headings, `headings at ${width}`).toHaveLength(3);
     for (const i of [1, 2]) expect(headings[i]!.x - headings[i - 1]!.x - headings[i - 1]!.w, `gap at ${width}`).toBeGreaterThan(7.9);
   }
+});
+
+// Two node labels 2 px apart read as the lines of one label, although the column had free room below them.
+it('keeps stacked node labels apart where the column has room, and loses no label for it', async () => {
+  const { getFixtures } = await import('../src/fixtures');
+  const { data: budget, options } = getFixtures('sankey').find((item) => item.id === 'budget-departments')!;
+  const labels = (target: string, width: number) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'sankey', data: budget, options: { ...options, target, size: { width } } } as never))).labels;
+  const [admin, operations] = ['admin', 'operations'].map((id) => labels('report', 390).find((label) => label.id === `node:${id}`)!.rect);
+  expect(operations!.y - admin!.y - admin!.h).toBeGreaterThan(5);
+  // At 420 px on a slide the wider stack would push a label onto the 17 of the flow from Sales to Staff.
+  expect(labels('slide', 420).find((label) => label.id === 'flow:sales>staff')?.hidden).toBeFalsy();
 });
