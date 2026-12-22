@@ -1180,7 +1180,7 @@ The fixtures `x-time-daily`, `x-time-berlin-dst`, `x-time-uneven-sensors` and `x
 
 Set `options.categoryAxis.title` to a string such as `"Quarter"` to name the categories. Column, line and combo charts draw the title on one line below the category names, aligned with the right edge of the plot. Bar charts draw it above the row names. If the line does not fit, the chart omits the title and reports a warning.
 
-A line, column or combo chart takes `options.categoryAxis.dateTicks` (`years`, `quarters`, `months`, `weeks` or `days`) when every category has an ISO `date`. A short tick under the row marks the first category of each interval, and the labels name those intervals. On column and combo the tick stands at the middle of its band, and every column keeps its place. A category without a date, or categories not in date order (for example sorted by value), leave the option unused and warn `date-ticks-unsupported`. `categoryAxis.crossesBetween` is a line setting: column and combo ignore `false` and warn `cross-between-ignored`.
+A line, column or combo chart takes `options.categoryAxis.dateTicks` (`years`, `quarters`, `months`, `weeks` or `days`) when every category has an ISO `date`. A short tick under the row marks the first category of each interval, on a line or area chart also the last date, and the labels name those intervals. On column and combo the tick stands at the middle of its band, and every column keeps its place. A category without a date, or categories not in date order (for example sorted by value), leave the option unused and warn `date-ticks-unsupported`. `categoryAxis.crossesBetween` is a line setting: column and combo ignore `false` and warn `cross-between-ignored`.
 
 ## Themes
 

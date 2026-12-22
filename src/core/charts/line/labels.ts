@@ -1662,10 +1662,21 @@ export function placeCategoryLabels(input: {
   xOf: (categoryIndex: number) => number;
   plot: Rect;
   labelRequests: LabelRequest[];
+  /** On a date axis, where the frame's texts start and end: the first and last name centre on their points as far as there. */
+  inset?: { left: number; right: number };
 }): boolean {
   if (!input.show) return false;
   const rotated = input.plan.rotation !== 0;
   const bottom = input.plot.y + input.plot.h;
+  const { inset, plan: { keep, infos, x } } = input;
+  // An end name that stands off its point, and the words under it ("to date"), centre on the point where the inset has room.
+  const seats = (ci: number, rect: Rect): LabelRequest['candidates'] => {
+    const seat = { slot: 'below' as const, rect, penalty: 0 };
+    const centre = input.xOf(ci), left = centre - rect.w / 2;
+    const off = (ci === keep.indexOf(true) || ci === keep.lastIndexOf(true)) && Math.abs(x(ci) + infos[ci]!.w / 2 - centre) > 0.01;
+    return inset && off && left >= inset.left && left + rect.w <= inset.right
+      ? [{ ...seat, rect: { ...rect, x: left } }, { ...seat, penalty: 1 }] : [seat];
+  };
   input.cats.forEach((category, ci) => {
     const info = input.plan.infos[ci]!;
     input.labelRequests.push({
@@ -1682,10 +1693,12 @@ export function placeCategoryLabels(input: {
       ...(rotated ? { rotate: -45 } : {}),
       candidates: rotated
         ? [{ slot: 'below', rect: rotatedClaimRect(input.xOf(ci), bottom + Math.max(9, info.h * Math.SQRT1_2 / 2 + 6), info.h), penalty: 0 }]
-        : [{ slot: 'below', rect: { x: input.plan.x(ci), y: bottom + 6, w: info.w, h: info.h }, penalty: 0 }],
+        : seats(ci, { x: input.plan.x(ci), y: bottom + 6, w: info.w, h: info.h }),
     });
   });
-  pushAll(input.labelRequests, yearRowRequests(input.plan, bottom + 6));
+  const under = yearRowRequests(input.plan, bottom + 6);
+  input.plan.underRow?.items.forEach(({ index }, k) => { under[k]!.candidates = seats(index, under[k]!.candidates[0]!.rect); });
+  pushAll(input.labelRequests, under);
   return true;
 }
 

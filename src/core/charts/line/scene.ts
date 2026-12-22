@@ -105,14 +105,14 @@ export function layoutLineMarks(
     pushAll(nodes, axisResult.nodes);
     axes.push(axisResult.axis);
   }
-  // categoryAxis.dateTicks: a short tick under the plot at every interval, labelled or not.
+  // categoryAxis.dateTicks: a short tick under the plot at every interval, labelled or not, and at the last date.
   // Where the engine chose the tick row itself (a sampled line, or a long default day row switched to months),
   // ticks closer than MIN_TICK_GAP merge into a bar (months over a century), so only the labelled ones draw.
   const autoTicks = domain.autoSampled || options.categoryAxis?.dateTicks === undefined;
   const tickXs = autoTicks ? area.intervalTicks?.flatMap((tick, ci) => (tick ? [xOf(ci)] : [])) : undefined;
   const crowded = tickXs?.some((x, k) => k > 0 && Math.abs(x - tickXs[k - 1]!) < MIN_TICK_GAP) === true;
   area.intervalTicks?.forEach((tick, ci) => {
-    if (!tick || (crowded && !area.catPlan.keep[ci])) return;
+    if (!(tick || ci === cats.length - 1) || (crowded && !area.catPlan.keep[ci])) return;
     const x = xOf(ci);
     const top = plot.y + plot.h;
     nodes.push({ t: 'line', id: `axis:x:tick:${cats[ci]!.id}`, x1: x, y1: top, x2: x, y2: top + INTERVAL_TICK, stroke: { token: 'axis' }, width: strokeToken(theme, 'rule'), owner: { categoryId: cats[ci]!.id }, part: 'tick' });

@@ -15,6 +15,7 @@ import {
   authoredTimeStep, formatTimePattern, offsetChanges, offsetText, timeContextRow, timeLadder, timeReadingUnit, timeStepOutrunsPlot, timeTicks, timeTickText, type TimeStep,
 } from '../../timeAxis';
 import type { CategoryRowPlan } from '../../label/categoryRow';
+import type { OccupiedView } from '../../label/occupied';
 import { PRIORITY, type LabelRequest } from '../../label/solver';
 import type { FontSpec, TextMeasurer } from '../../text';
 import type { LintWarning } from '../../types/scene';
@@ -257,6 +258,9 @@ export function placeXTickLabels(input: {
   plotRight: number;
   /** The plot's left edge: a first tick label that pokes left of it may shift to start here when the value axis' bottom label holds its seat. */
   plotLeft: number;
+  /** Where the frame's texts start: the first tick label and the day or year under it centre as far as there, clear of the claims. */
+  inset: number;
+  claims: OccupiedView;
   labelRequests: LabelRequest[];
   /**
    * A running period's words under its readings, where no value carries them: in the tick row, else the day or
@@ -273,12 +277,12 @@ export function placeXTickLabels(input: {
   });
   let y = input.bottom;
   // The day or year under the first tick reads as one stack with that tick's label: both centred on the tick, or,
-  // where either centred label would poke left of the plot, both starting at its left edge.
+  // where either centred label has no room left of the plot, both starting at its left edge.
   const firstTick = plan.keep.indexOf(true);
   const under = firstTick >= 0 ? plan.context.find((item) => item.at === plan.values[firstTick]) : undefined;
   const firstX = under ? xOf(under.at) : 0;
-  const pokes = (w: number) => firstX - w / 2 < input.plotLeft - 0.5;
-  const startsAtPlot = under !== undefined && (pokes(plan.widths[firstTick]!) || pokes(under.w));
+  const cramped = (w: number, top: number) => firstX - w / 2 < input.inset || input.claims.hits({ x: firstX - w / 2, y: top, w, h: plan.lineH }, 2);
+  const startsAtPlot = under !== undefined && (cramped(plan.widths[firstTick]!, y) || cramped(under.w, y + plan.lineH + ROW_GAP));
   const first = under ? { at: under.at, x: (w: number) => startsAtPlot ? input.plotLeft : firstX - w / 2 } : undefined;
   if (plan.values.length) {
     plan.values.forEach((_, i) => {

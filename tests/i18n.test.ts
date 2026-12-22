@@ -280,6 +280,17 @@ describe('categoryAxis.dateTicks', () => {
     expect(geo.warnings.map((warning) => warning.code)).toContain('cross-between-ignored');
   });
 
+  // On a daily line the first name started at its tick, and the last date stood under the tick of the month before it.
+  it('centres the first and last name of a daily line on their points and ticks the last date', () => {
+    const days = Array.from({ length: 151 }, (_, i) => new Date(Date.UTC(2025, 3, 1 + i)).toISOString().slice(0, 10));
+    const geo = layout('line', { data: { categories: days, series: ['Stores', 'Online'].map((id, s) => ({ id, label: id, values: days.map((_, i) => 100 + i * (s + 1)) })) } }, { size: { width: 340 } });
+    for (const id of [days[0], days.at(-1)]) {
+      const tick = geo.scene.find((node) => node.id === `axis:x:tick:${id}`) as { x1: number } | undefined;
+      const { rect } = geo.labels.find((label) => label.id === `category:${id}` && !label.hidden)!;
+      expect(rect.x + rect.w / 2).toBeCloseTo(tick!.x1, 1);
+    }
+  });
+
   // A value-sorted row drew a quarter tick under almost every column and dropped a column name, with no warning.
   it('ignores dateTicks and warns on a column row that is not in date order', () => {
     const months = Array.from({ length: 24 }, (_, i) => `${2024 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}-01`);
