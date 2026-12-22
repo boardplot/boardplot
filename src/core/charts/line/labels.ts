@@ -60,6 +60,8 @@ export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
 /** The inline names stand in for end names that did not fit (layout.ts). */
 export const INLINE_FALLBACK = Symbol('lineInlineFallback');
+/** An inline name takes the nearest seat over or under its line, crossed or not (layout.ts). */
+export const CROSSED_IN_TURN = Symbol('lineCrossedInTurn');
 export const usesInlineFallback = (options: LineOptions): boolean => (options as LineOptions & { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true;
 export const usesEndLabelKey = (options: LineOptions): boolean => (options as LineOptions & { [END_LABEL_KEY]?: true | 'inline' | 'range' })[END_LABEL_KEY] !== undefined;
 /** A fan cut at its right edge runs on past its last reading: the key carries its last values. */
@@ -517,6 +519,8 @@ export function placeInlineSeriesLabels(input: {
   heroId?: Id | null;
   /** A name stands just over or under its line before it sits on it (the end-name fallback). */
   beside?: boolean;
+  /** A seat over or under the point that the line itself crosses keeps its turn. */
+  crossedInTurn?: boolean;
   /** The bold face of a focus series' name (lineFocusFont). */
   focusFont?: FontSpec;
 }): void {
@@ -565,16 +569,21 @@ export function placeInlineSeriesLabels(input: {
       return Math.min(edge, minOf(ys.filter((y) => above ? y < lineY : y > lineY).map((y) => above ? rect.y - y : y - rect.y - rect.h)));
     };
     const roomy: { cand: SlotCandidate; room: number; index: number }[] = [];
+    // A sloped line can run through the seat over or under its own point: such a seat comes last, and the line breaks around the name there.
+    const ownLine = input.beside ? undefined : preparePolyline(drawnStroke(mark.points, input.interpolationFor(series)));
+    const crossed: SlotCandidate[] = [];
     ordered.forEach((point, index) => {
       for (const [side, y] of [['over', point.y - input.labelH - 3], ['under', point.y + 3]] as const) {
         const rect = containedRect(input.plot, point.x, y, width, input.labelH);
         if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5) && (!input.beside || clear(rect))) {
           const cand = { slot: `inline:${side}:${point.categoryId}`, rect, penalty: input.beside ? index : ordered.length + index };
           if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y), index: roomy.length });
-          else beside.push(cand);
+          else if (!ownLine!.hits(rect, 1)) beside.push(cand);
+          else (input.crossedInTurn ? beside : crossed).push({ ...cand, penalty: cand.penalty + (input.crossedInTurn ? 0 : ordered.length), needsBacking: true });
         }
       }
     });
+    pushAll(beside, crossed);
     // The fallback names stand where their line has the most room to its neighbours.
     pushAll(beside, roomy.sort((a, b) => b.room - a.room || a.index - b.index).map(({ cand }, i) => ({ ...cand, penalty: i })));
     const overSeats = beside.length;

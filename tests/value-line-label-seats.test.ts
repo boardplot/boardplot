@@ -297,3 +297,20 @@ it('names the series a computed mean reads on a line chart with several series',
   // A name with no free seat gives way: the average itself still prints.
   expect(draw('Average revenue per user after discounts and refunds', {}, 320)).toBe('Average 14');
 });
+
+// A name printed over the bend of its own line: the letters crossed the line and hid its highest point.
+it('keeps an inline name off its own points where a seat beside the line is free', () => {
+  const series = [['North and services', [26, 41, 36, 47, 44, 56, null]], ['West and services', [38, 52, 41, 44, 51, 39, 47]], ['South', [36, 40, 34, 33, 30, 31, 27]], ['Central region', [68, 57, 69, 83, 82, 72, 81]]] as const;
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: { categories: Array.from({ length: 7 }, (_, i) => `P${i}`), series: series.map(([label, values], i) => ({ id: `s${i}`, label, values })) },
+    options: { title: 'Orders', seriesLabels: 'inline', size: { width: 320, height: 240 } },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  const name = geometry.labels.find((l) => l.id === 'series:s0')!;
+  expect(name.slot).toContain('inline:over:');
+  const { rect } = name;
+  const marks = geometry.scene.filter((node): node is Extract<SceneNode, { t: 'circle' }> => node.t === 'circle' && node.id.startsWith('marker:s0:'));
+  expect(marks).toHaveLength(6);
+  expect(marks.filter(({ cx, cy, r }) => cx + r > rect.x && cx - r < rect.x + rect.w && cy + r > rect.y && cy - r < rect.y + rect.h)).toEqual([]);
+});

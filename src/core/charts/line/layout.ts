@@ -57,7 +57,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
+import { END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, CROSSED_IN_TURN, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
 import type { LineAnomaly, LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
@@ -873,12 +873,21 @@ export function layoutLine(
   authoredOptions: import('../../types/options').LineOptions = {},
 ): Geometry<LineMarks, LineDerived> {
   const check = (authoredOptions as LineOptions & { [GRID_LINE_KEY_TRIAL]?: GridLineKeyTrial })[GRID_LINE_KEY_TRIAL];
-  if (!check) return drawLine(data, authoredOptions);
+  if (!check) return drawNamed(data, authoredOptions);
   const key: { geometry?: Geometry<LineMarks, LineDerived> } = {};
-  const geometry = drawLine(data, authoredOptions, key);
+  const geometry = drawNamed(data, authoredOptions, key);
   check.calls++;
   if (key.geometry !== geometry) check.same = false;
   return geometry;
+}
+
+/** An inline name that keeps off its own line may not cost another label its seat. */
+function drawNamed(data: LineChartData, options: import('../../types/options').LineOptions, gridKey?: { geometry?: Geometry<LineMarks, LineDerived> }): Geometry<LineMarks, LineDerived> {
+  const geometry = drawLine(data, options, gridKey);
+  if (options.seriesLabels !== 'inline' || !geometry.legend && !geometry.labels.some((label) => label.hidden && label.kind !== 'category')) return geometry;
+  const shown = new Set(geometry.labels.flatMap((label) => label.hidden ? [] : [label.id]));
+  const inTurn = drawLine(data, { ...options, [CROSSED_IN_TURN]: true } as typeof options);
+  return inTurn.labels.some((label) => !label.hidden && !shown.has(label.id)) ? inTurn : geometry;
 }
 
 function drawLine(data: LineChartData, authoredOptions: import('../../types/options').LineOptions,
