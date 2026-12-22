@@ -16,7 +16,7 @@ import { resolveSubtitle } from '../../normalize/shared';
 import { type FontSpec, type TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
 import type { Category } from '../../types/data';
-import type { LabelContent, LabelKind, SeriesLabelMode, ValueLabelMode } from '../../types/options';
+import type { LabelContent, SeriesLabelMode, ValueLabelMode } from '../../types/options';
 import type { LintWarning, Paint, PlacedLabel, SceneNode, ShownMark, ShownTexts } from '../../types/scene';
 import type { EndLabel, EndLabelSeed, NormSer } from './context';
 import type { LineMarks } from './layout';
@@ -29,15 +29,12 @@ import { partialKeyForced, saysToDate, toDateFits, toDateLabel } from '../../par
 import { chartString } from '../../strings';
 import { panelTypeClass } from '../../theme';
 import type { Theme } from '../../types/theme';
-import type { ComposeShows, LineArea, LineDomain, LineEnv, LinePaints, LineReserves, LineText } from './model';
+import type { ComposeShows, ComposeText, LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText, LineVariant } from './model';
 import { lineLabelModes } from './labelModes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { END_LABEL_KEY } from '../../grid/lineKeyTrial';
-import { clipRecordFor, type AxisClamp } from '../clamp';
+import { clipRecordFor } from '../clamp';
 
-type LineVariant = 'line' | 'area' | 'stacked-area' | 'stacked100-area';
-type ComposeText = (content: LabelContent, abs: number | null, pct: number | null, category: string, series: string, unitSuffix?: string, authoredPct?: boolean, source?: NormSer, categoryId?: Id) => string;
-type PrintsZero = (abs: number, authoredPct?: boolean, source?: NormSer) => boolean;
 type NameBlock = (text: string, seriesId?: Id) => { lines: string[]; w: number; h: number; title?: string; font?: FontSpec };
 
 const BUMP_NAME_MAX_FRACTION = 0.18;
@@ -220,27 +217,14 @@ function authoredCellText(override: string, value: {
  * still composed here, because the near-zero group joins the series that end
  * on the same printed zero.
  */
-function buildEndpointSeeds(input: {
-  endUnitSuffix: string;
-  /** The content of the printed values; its number parts decide the near-zero group's zero. */
-  valueContent: LabelContent;
-  drawnSeries: NormSer[];
-  cats: Category[];
-  lastIdxOf: Map<Id, number>;
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  rebased: boolean;
-  variant: LineVariant;
-  absOf: (series: NormSer, categoryIndex: number) => number | null;
-  composeText: ComposeText;
-  /** The values composeText prints, by record slot. */
-  composeShows?: ComposeShows;
-  printsZero: PrintsZero;
-  labelOnly: ReadonlySet<Id> | undefined;
-  /** stacked100-area categories whose shares are of the known parts only: not printed. */
-  sharesWithheld: ReadonlySet<Id>;
-}): EndLabelSeed[] {
-  const { endUnitSuffix, drawnSeries, cats, lastIdxOf, pv, rowOf, rebased, variant, absOf, composeText, printsZero, labelOnly } = input;
+type EndSeedInput = Pick<LineDomain, 'drawnSeries' | 'cats' | 'lastIdxOf' | 'pv' | 'rowOf' | 'rebased' | 'variant' | 'absOf' | 'labelOnly' | 'sharesWithheld'>
+  & Pick<LineText, 'composeText' | 'composeShows' | 'printsZero'> & {
+    /** The content of the printed values; its number parts decide the near-zero group's zero. */
+    valueContent: LabelContent;
+  };
+
+function buildEndpointSeeds(input: EndSeedInput, endUnitSuffix: string): EndLabelSeed[] {
+  const { drawnSeries, cats, lastIdxOf, pv, rowOf, rebased, variant, absOf, composeText, composeShows, printsZero, labelOnly } = input;
   const valueParts = input.valueContent.filter((part): part is 'absolute' | 'percent' => part === 'absolute' || part === 'percent');
   const seeds: EndLabelSeed[] = [];
   drawnSeries.forEach((series, dataIdx) => {
@@ -258,8 +242,8 @@ function buildEndpointSeeds(input: {
     const override = series.vals[ci]!.labelOverride;
     // An authored text prints the value where it says `${value}`, as authoredCellText fills it.
     const valueShows = typeof override === 'string'
-      ? override.includes('${value}') ? input.composeShows?.(variant === 'stacked100-area' ? ['percent'] : ['absolute'], abs, pct, '', '', endUnitSuffix, series.vals[ci]!.isPct, source, cats[ci]!.id) : undefined
-      : override === false ? undefined : input.composeShows?.(valueParts, abs, pct, cats[ci]!.label ?? cats[ci]!.id, '', endUnitSuffix, series.vals[ci]!.isPct, source, cats[ci]!.id);
+      ? override.includes('${value}') ? composeShows(variant === 'stacked100-area' ? ['percent'] : ['absolute'], abs, pct, '', '', endUnitSuffix, series.vals[ci]!.isPct, source, cats[ci]!.id) : undefined
+      : override === false ? undefined : composeShows(valueParts, abs, pct, cats[ci]!.label ?? cats[ci]!.id, '', endUnitSuffix, series.vals[ci]!.isPct, source, cats[ci]!.id);
     seeds.push({
       id: `series:${series.id}`,
       kind: 'series',
@@ -308,35 +292,12 @@ function wrappedLabels(seeds: EndLabelSeed[], textOf: (seed: EndLabelSeed) => st
   return labels.some((label) => label.lines.length > 1) ? labels : null;
 }
 
-export function prepareEndpointLabels(input: {
-  options: LineOptions;
+export function prepareEndpointLabels(input: EndSeedInput & Pick<LineEnv, 'isBump' | 'anyHighlight' | 'measure'> & Pick<LineDomain, 'options' | 'isArea'> & Pick<LineText, 'labelFont' | 'labelH'> & Pick<LinePaints, 'heroMode'> & {
   names: SeriesLabelMode;
-  valueContent: LabelContent;
   mergeEndValues?: boolean;
   /** What sits right of the last point: its value's half width or the latest-point ring, plus air. */
   endRoom: number;
-  labelOnly: ReadonlySet<Id> | undefined;
-  variant: LineVariant;
-  isBump: boolean;
-  isArea: boolean;
-  drawnSeries: NormSer[];
-  cats: Category[];
-  lastIdxOf: Map<Id, number>;
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  rebased: boolean;
-  absOf: (series: NormSer, categoryIndex: number) => number | null;
-  composeText: ComposeText;
-  /** The values composeText prints, by record slot. */
-  composeShows?: ComposeShows;
-  printsZero: PrintsZero;
-  heroMode: boolean;
-  anyHighlight: boolean;
   size: { width: number };
-  labelFont: FontSpec;
-  labelH: number;
-  measure: TextMeasurer;
-  sharesWithheld: ReadonlySet<Id>;
   /**
    * the width a rank ladder's two name columns share, measured
    * together: the canvas less the rank axis, the column air and the plot at
@@ -353,7 +314,7 @@ export function prepareEndpointLabels(input: {
 }): EndpointLabelPlan {
   const { options, isBump, isArea, size, labelFont, labelH, measure } = input;
   const endContent: LabelContent | null = input.names === 'end' ? ['series'] : null;
-  const built = endContent ? buildEndpointSeeds({ ...input, endUnitSuffix: endUnitSuffix(options, isBump || input.rebased) }) : [];
+  const built = endContent ? buildEndpointSeeds(input, endUnitSuffix(options, isBump || input.rebased)) : [];
   const nearZero = planNearZeroTails({
     seeds: built,
     endContent,
@@ -925,29 +886,16 @@ interface PointLabelCandidate extends PointLabelSeed {
   bandBot?: number;
 }
 
-interface PointLabelInput {
+/** What a point value's text is composed from. */
+type PointTextInput = Pick<LineDomain, 'cats' | 'variant' | 'rebased' | 'absOf' | 'sharesWithheld'>
+  & Pick<LineText, 'composeText' | 'composeEndText' | 'labelFont'> & Partial<Pick<LineText, 'composeShows' | 'composeEndShows'>>
+  & Pick<LineEnv, 'measure' | 'highlights'> & Partial<Pick<LineEnv, 'pointHighlights'>> & ReturnType<typeof valueUnit>;
+
+interface PointLabelInput extends PointTextInput {
   series: NormSer;
   row: (number | null)[];
-  cats: Category[];
-  variant: LineVariant;
-  rebased: boolean;
   content: LabelContent;
-  composeText: ComposeText;
-  composeEndText?: ComposeText;
-  /** The values composeText and composeEndText print, by record slot; without them the seeds carry no shown texts. */
-  composeShows?: ComposeShows;
-  composeEndShows?: ComposeShows;
-  absOf: (series: NormSer, categoryIndex: number) => number | null;
-  measure: TextMeasurer;
-  labelFont: FontSpec;
-  highlights: Set<Id>;
-  pointHighlights?: ReadonlySet<Id>;
   categoryIndices?: number[];
-  sharesWithheld: ReadonlySet<Id>;
-  /** The unit the last value of a series carries when nothing else prints it. */
-  endUnitSuffix: string;
-  /** Every value carries that unit, not only the last (a rank ladder). */
-  unitOnEvery?: boolean;
 }
 
 /** The drawn point indexes and their extrema, in category order. */
@@ -1017,8 +965,8 @@ function pointValueArgs(input: PointLabelInput, ci: number, last: number | undef
   const unitSuffix = input.unitOnEvery || ci === last ? input.endUnitSuffix : '';
   const end = ci === last;
   return {
-    composeText: end ? input.composeEndText ?? input.composeText : input.composeText,
-    composeShows: end ? input.composeEndShows ?? input.composeShows : input.composeShows,
+    composeText: end ? input.composeEndText : input.composeText,
+    composeShows: end ? input.composeEndShows : input.composeShows,
     values: [abs, pct, category.label ?? category.id, series.label, unitSuffix, cell.isPct, source, category.id],
   };
 }
@@ -1040,13 +988,7 @@ export interface PointWouldShows {
  * The label's own composer and arguments, its value part only. Nothing is
  * formatted until a reader asks: a layout runs several passes and keeps one.
  */
-export function pointWouldShows(input: Omit<PointLabelInput, 'series' | 'row' | 'content'> & {
-  drawnSeries: NormSer[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  /** The chart's number format (options.format). */
-  format: string | undefined;
-}): PointWouldShows {
+export function pointWouldShows(input: PointTextInput & Pick<LineDomain, 'drawnSeries' | 'pv' | 'rowOf'>): PointWouldShows {
   const any = input.composeShows !== undefined && input.drawnSeries.some((series) => series.vals.length > 0);
   const lastOf = new Map<NormSer, number | undefined>();
   const last = (series: NormSer, row: (number | null)[]) => {
@@ -1085,17 +1027,15 @@ export function pointWouldShows(input: Omit<PointLabelInput, 'series' | 'row' | 
   };
 }
 
-function buildPointCandidates(input: PointLabelInput & {
+/** Where a point value is drawn. */
+type PointSeatInput = Pick<LineDomain, 'cats' | 'variant' | 'isStacked' | 'cumTop' | 'cumBot'> & Pick<LineArea, 'xOf' | 'plot'> & Pick<LineMarkGeometry['rendered'], 'paintedAreaCats'> & {
+  y: LineArea['pointY'];
+  areaFillPaint: LinePaints['areaFill'];
+  paintCss: LinePaints['css'];
+};
+
+function buildPointCandidates(input: PointLabelInput & PointSeatInput & {
   dataIdx: number;
-  isStacked: boolean;
-  y: (value: number) => number;
-  cumTop: number[][];
-  cumBot: number[][];
-  xOf: (categoryIndex: number) => number;
-  plot: Rect;
-  paintedAreaCats: Map<Id, Set<number>>;
-  areaFillPaint: (series: NormSer, dataIdx: number) => Paint;
-  paintCss: (paint: Paint) => string;
   /** The points to label, chosen by the caller. */
   categoryIndices: number[];
 }): PointLabelCandidate[] {
@@ -1202,39 +1142,52 @@ function underFillSeats(input: { zeroY?: number; plot: Rect; ownQueries: readonl
   ];
 }
 
-function pushPointRequests(input: {
+type PointValueInput = Parameters<typeof pointLabelSelection>[0] & PointTextInput & PointSeatInput
+  & Pick<LineEnv, 'density'> & Pick<LineDomain, 'clamp' | 'interpolationFor'> & Pick<LineArea, 'step'> & Pick<LineText, 'labelH'> & Pick<LinePaints, 'markerExtent'> & {
+    /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
+    loneInPanel: boolean;
+    shapeSides: boolean;
+    drawnEdges: ReadonlyMap<Id, { runs: Point[][]; bottom?: Point[] }> | undefined;
+    labelRequests: LabelRequest[];
+    /** A series whose values the chart hides and names in the note line (a Rest series, labels.restSeries). */
+    restHidden: (series: NormSer) => boolean;
+    /** The series whose name stands at their line end; the others' last value may sit beside the point. */
+    endNamed: ReadonlySet<Id>;
+    pins?: Record<Id, string>;
+    warnings: LintWarning[];
+    /** Each forecast split: its x, on the last actual point, and that point's category. */
+    dividers: readonly { x: number; ci: number }[];
+    /**
+     * A rank chart: every value sits over its own point first, and the top
+     * rank's may use the band over the plot. `named` holds the
+     * points a name stands beside, `${seriesId}:${categoryIndex}`.
+     */
+    bump?: { headroom: number; named: ReadonlySet<string> };
+    /** The bold face of a focus series' values (lineFocusFont). */
+    focusFont?: FontSpec;
+    /** The running categories whose values print the to-date words under them (lineToDateIds). */
+    toDate: ToDateWords;
+  };
+
+function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
   /** The existing seat preferred by the shape of one plain line. */
   shapeSide?: ReadonlyMap<number, string>;
   continued?: boolean;
-  clamp?: AxisClamp;
   /** The selected point's painted marker extent, absent for unchanged points. */
   markerRadiusOf?: (categoryIndex: number) => number | undefined;
   candidates: PointLabelCandidate[];
   series: NormSer;
-  cats: Category[];
-  isStacked: boolean;
-  variant: LineVariant;
-  labelH: number;
-  step: number;
-  density: NonNullable<LineOptions['labelDensity']>;
-  plot: Rect;
-  labelFont: FontSpec;
-  labelRequests: LabelRequest[];
   /** The series' own drawn runs; a value never sits on them. */
   ownQueries: readonly PolylineQueries[];
   /** Every other drawn series' runs; a value is never nearer one of them than its own. */
   others: readonly (readonly Point[])[];
   otherQueries: readonly PolylineQueries[];
-  xOf: (categoryIndex: number) => number;
   /** The last value may also sit right of its point: no end name stands there. */
   besideLast: boolean;
-  /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
-  loneInPanel?: boolean;
   /** The author pinned the end name right of the last point. */
   nameBeside: boolean;
   /** A stacked series' band edges as drawn, top and bottom. */
   bandEdges?: { top: readonly Point[]; bottom: readonly Point[] };
-  bump?: { headroom: number; named?: ReadonlySet<string> };
   /** The series' plotted row, to find a category with no drawn neighbour. */
   row?: readonly (number | null)[];
   /** The categories a stacked series' band fill covers, to find where a band run starts and ends. */
@@ -1254,8 +1207,6 @@ function pushPointRequests(input: {
   namedEnd?: boolean;
   /** A Rest series of a stack: its values are hidden and named in the note line. */
   restHidden?: boolean;
-  /** The running categories whose values print the to-date words under them (lineToDateIds). */
-  toDate?: ToDateWords;
 }): void {
   // An authored `label: false` draws nothing, so it holds no room from a neighbour (a hidden
   // running week must not take the authored value of the last complete week with it).
@@ -1527,31 +1478,20 @@ function pushPointRequests(input: {
  * series with an authored valueLabels mode, cell labels supply text only.
  * Otherwise a string cell label also selects its point.
  */
-export function pointLabelSelection(input: {
-  cats: Category[];
-  /** Category ids emphasized on one plain data line. Explicit label suppression still wins. */
-  pointHighlights?: ReadonlySet<Id>;
+export function pointLabelSelection(input: Pick<LineDomain, 'cats' | 'labelOnly' | 'drawnSeries' | 'pv' | 'rowOf'> & Pick<LineText, 'contentOf'> & Partial<Pick<LineDomain, 'variant'> & Pick<LineEnv, 'pointHighlights'>> & {
   /** Series whose first value is already printed in the range key. */
   firstWithheld?: ReadonlySet<Id>;
   valueLabels: ValueLabelMode;
   /** The author set options.valueLabels, rather than using the default mode. */
   valueLabelsAuthored: boolean;
-  /** The series `seriesLabels: { only }` names; the others print no value either. */
-  labelOnly: ReadonlySet<Id> | undefined;
   /** Series whose last value the first series of its printed-zero group prints. */
   lastWithheld: ReadonlySet<Id>;
   /** Series whose last value text is carried by the key or its own end label. */
   lastCarried?: ReadonlySet<Id>;
-  contentOf: (kind: LabelKind, fallback: LabelContent) => LabelContent | null;
   /** The content of the printed values where labels.point does not set one. */
   valueContent: LabelContent;
-  drawnSeries: NormSer[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
   /** The points options.anomaly flagged: each prints its value in every mode, as a flagged column does. */
   flagged?: { seriesId: Id; at: ReadonlySet<number> };
-  /** A plain line ('line') prints no extra last-actual value at an AC/FC split. */
-  variant?: LineVariant;
 }): { series: NormSer; dataIdx: number; row: (number | null)[]; content: LabelContent; only: number[]; lastActual?: number }[] {
   const pointContent = input.contentOf('point', input.valueContent);
   const content = pointContent ?? input.valueContent;
@@ -1617,12 +1557,12 @@ export function pointLabelsFollowShape(env: LineEnv, domain: LineDomain): boolea
  * value, or a preferred side value, keeps PLOT_END_AIR to the plot edge.
  * A stacked value moves inward along its band instead and needs no room.
  */
-export function pointLabelEndRoom(input: Parameters<typeof pointLabelSelection>[0] & Omit<PointLabelInput, 'series' | 'row' | 'content' | 'categoryIndices'> & { isStacked: boolean;
-  shapeSides?: boolean;
-  shapeEnd?: boolean;
-  markerExtent?: LinePaints['markerExtent'];
+export function pointLabelEndRoom(input: Parameters<typeof pointLabelSelection>[0] & PointTextInput & Pick<LineDomain, 'isStacked'> & Pick<LinePaints, 'markerExtent'> & {
+  shapeSides: boolean;
+  shapeEnd: boolean;
   /** A continuous axis's last point stands at the plot end: its room counts the to-date words under the value. */
-  endToDate?: ToDateWords }): { left: number; right: number } {
+  endToDate?: ToDateWords;
+}): { left: number; right: number } {
   const room = { left: 0, right: 0 };
   const last = input.cats.length - 1;
   if (input.isStacked || last < 0) return room;
@@ -1631,7 +1571,7 @@ export function pointLabelEndRoom(input: Parameters<typeof pointLabelSelection>[
     for (const seed of pointLabelSeeds({ ...input, series: pick.series, row: pick.row, content: pick.content, categoryIndices })) {
       if (seed.suppressed) continue;
       const shape = input.shapeSides && pick.row.filter(value => value !== null).length > 1;
-      const sideGap = 7 + Math.max(0, (input.markerExtent?.(pick.series, pick.dataIdx, seed.ci)?.reach ?? 3) - 3);
+      const sideGap = 7 + Math.max(0, (input.markerExtent(pick.series, pick.dataIdx, seed.ci)?.reach ?? 3) - 3);
       if (seed.ci === 0) room.left = Math.max(room.left, (shape ? seed.w + sideGap : seed.w / 2) + PLOT_END_AIR);
       const words = seed.ci === last && input.endToDate?.ids.has(input.cats[last]!.id)
         ? toDateLabel(seed.text, input.labelFont, input.endToDate.words, input.endToDate.theme, input.endToDate.measure)?.size.width ?? seed.w : seed.w;
@@ -1642,7 +1582,7 @@ export function pointLabelEndRoom(input: Parameters<typeof pointLabelSelection>[
 }
 
 /** The width of each value the point pass prints, keyed `${seriesId}:${categoryIndex}`. */
-export function pointValueWidths(input: Parameters<typeof placePointValueLabels>[0]): Map<string, number> {
+export function pointValueWidths(input: PointValueInput): Map<string, number> {
   const widths = new Map<string, number>();
   for (const { series, row, content, only } of pointLabelSelection(input)) {
     for (const seed of pointLabelSeeds({ ...input, composeShows: undefined, composeEndShows: undefined, series, row, content, categoryIndices: only })) {
@@ -1652,60 +1592,7 @@ export function pointValueWidths(input: Parameters<typeof placePointValueLabels>
   return widths;
 }
 
-export function placePointValueLabels(input: Parameters<typeof pointLabelSelection>[0] & {
-  loneInPanel?: boolean;
-  shapeSides?: boolean;
-  clamp?: AxisClamp;
-  markerExtent?: LinePaints['markerExtent'];
-  drawnEdges?: ReadonlyMap<Id, { runs: Point[][]; bottom?: Point[] }>;
-  cats: Category[];
-  variant: LineVariant;
-  rebased: boolean;
-  composeText: ComposeText;
-  composeEndText?: ComposeText;
-  /** The values the composers print, by record slot: each value label states them (PointLabelInput). */
-  composeShows?: ComposeShows;
-  composeEndShows?: ComposeShows;
-  absOf: (series: NormSer, categoryIndex: number) => number | null;
-  measure: TextMeasurer;
-  labelFont: FontSpec;
-  highlights: Set<Id>;
-  isStacked: boolean;
-  y: (value: number) => number;
-  cumTop: number[][];
-  cumBot: number[][];
-  xOf: (categoryIndex: number) => number;
-  plot: Rect;
-  paintedAreaCats: Map<Id, Set<number>>;
-  areaFillPaint: (series: NormSer, dataIdx: number) => Paint;
-  paintCss: (paint: Paint) => string;
-  labelH: number;
-  step: number;
-  density: NonNullable<LineOptions['labelDensity']>;
-  labelRequests: LabelRequest[];
-  /** A series whose values the chart hides and names in the note line (a Rest series, labels.restSeries). */
-  restHidden?: (series: NormSer) => boolean;
-  interpolationFor: (series: NormSer) => LineInterpolation;
-  sharesWithheld: ReadonlySet<Id>;
-  endUnitSuffix: string;
-  unitOnEvery: boolean;
-  /** The series whose name stands at their line end; the others' last value may sit beside the point. */
-  endNamed: ReadonlySet<Id>;
-  pins?: Record<Id, string>;
-  warnings: LintWarning[];
-  /** Each forecast split: its x, on the last actual point, and that point's category. */
-  dividers: readonly { x: number; ci: number }[];
-  /**
-   * A rank chart: every value sits over its own point first, and the top
-   * rank's may use the band over the plot. `named` holds the
-   * points a name stands beside, `${seriesId}:${categoryIndex}`.
-   */
-  bump?: { headroom: number; named?: ReadonlySet<string> };
-  /** The bold face of a focus series' values (lineFocusFont). */
-  focusFont?: FontSpec;
-  /** The running categories whose values print the to-date words under them (lineToDateIds). */
-  toDate?: ToDateWords;
-}): void {
+export function placePointValueLabels(input: PointValueInput): void {
   const selected = pointLabelSelection(input);
   if (!selected.length) return;
   const lost = { sliver: [] as string[], thinned: [] as string[] };
@@ -1755,7 +1642,15 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
-    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd', ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), ...(input.variant === 'area' ? { zeroY: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
+    pushPointRequests({
+      ...input, labelFont: seriesFont, shapeSide, candidates, series, row, ownQueries, others, otherQueries, bandEdges, namedEnd, lost,
+      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined,
+      highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked,
+      besideLast: !input.endNamed.has(series.id), nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd',
+      topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, painted: input.isStacked ? input.paintedAreaCats.get(series.id) : undefined,
+      fillTo: input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? input.y(0) : undefined,
+      zeroY: input.variant === 'area' ? input.y(0) : undefined, restHidden: input.isStacked && input.restHidden(series),
+    });
     // The last actual's value is an extra the default adds where a seat is free;
     // with none it gives way quietly, as no default promised it.
     // An authored cell label is the author's, not the default's: it keeps its note.

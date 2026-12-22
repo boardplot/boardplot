@@ -161,7 +161,7 @@ export function planLineLabels(
     startLabels: reserves.startLabels, marks, cats, plot, size, leftMargin: area.leftMargin, outsideRankBand, endpointLeaderAnchors,
     labelRequests, labelFont: text.nameFont, highlights, warnings, valueWidth: (label) => valueWidths.get(`${label.s.id}:${label.ci}`) ?? 0,
   });
-  placeBumpTieLabels({ strings: domain.options.strings, bump: domain.bumpDerived, marks, outsideRankBand, labelRequests, font: text.tickFont, measure });
+  placeBumpTieLabels(domain.bumpDerived, marks, outsideRankBand, labelRequests, text.tickFont, measure, domain.options.strings);
   placePointValueLabels(valueInput);
   if (!isStacked) seatValuesOffGapGuides(domain, area, reserves.annList, labelRequests, labelH);
   // A value may sit on a fill where it clears that fill's edges by the solver's pad.
@@ -180,7 +180,7 @@ export function planLineLabels(
   // the fan's edge values are point values; valueLabels 'none' and labels.point false print none.
   if (domain.labelModes.values !== 'none' && text.contentOf('point', ['absolute']) !== null) addFanEdgeLabels(domain, area, marks, labelFont, labelH, labelRequests, measure);
   // A tie's shared value reads with its note at the shared point.
-  const tieShows = joinTieValues({ bump: domain.bumpDerived, labelRequests, font: text.tickFont, measure });
+  const tieShows = joinTieValues(domain.bumpDerived, labelRequests, text.tickFont, measure);
   const xPartial = xPartialWords(env, domain, area, reserves, lineToDateIds(env, domain, text));
   // A lone line puts its last value in the key when every seat is outside the canvas.
   // The trial's category row cannot move that value back onto the page.
@@ -198,7 +198,7 @@ export function planLineLabels(
       plot: { ...plot, h: plot.h + area.categoryTickGap - 6 }, labelRequests });
   if (scene) placeCategoryTitle(area.catPlan, plot.x + plot.w, plot.y + plot.h + area.categoryTickGap, labelRequests);
   return { labelRequests, ratioTierRequestState, endpointLeaderAnchors, catLabelsShown, xPartialGroups: xPartial.partial?.groups ?? [], endpointFallback: bounded?.fallback ?? false, endpointWiden: bounded?.widen ?? false,
-    wouldShow: pointWouldShows({ ...valueInput, format: domain.options.format }), tieShows };
+    wouldShow: pointWouldShows(valueInput), tieShows };
 }
 
 /**

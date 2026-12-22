@@ -46,7 +46,7 @@ export function layoutLineMarks(
   warnings: LintWarning[],
 ): LineMarkGeometry {
   const { theme, measure, highlights } = env;
-  const { options, drawnSeries, pv, rowOf, cats, isStacked, isArea, compositionInvalidAt, cumTop, cumBot, interpolationFor, dLo, dHi } = domain;
+  const { options, drawnSeries, pv, rowOf, cats, isStacked, isArea, cumTop, cumBot, dLo, dHi } = domain;
   const { plot, y, pointY, xOf } = area;
   const { tickFont, labelFont } = text;
   const nodes: SceneNode[] = [...area.frame.nodes];
@@ -140,49 +140,28 @@ export function layoutLineMarks(
   placeForecastHeaders(area.forecast, xOf, area.forecastPlot, area.forecastHeaderInPlot ? area.forecastPlot.y + 2 : area.forecastPlot.y - area.phaseHeaderHeight - area.forecastHeaderHeight, text.secondaryFont, measure, headerRequests, claims, options.strings!.forecastHeader!, forecastDividerAt(domain), actualHeader(domain));
   const baseY = dLo <= 0 && dHi >= 0 ? y(0) : plot.y + plot.h;
   const rendered = renderLineMarks({
-    theme,
+    ...env, ...domain, ...area, ...paints,
     language: options.locale?.language,
-    clamp: domain.clamp,
     strings: options.strings,
-    highlights: env.highlights,
-    drawnSeries, refSeries: domain.refSeries, pv, rowOf, cats, isStacked, isArea, compositionInvalidAt, y: pointY, cumTop, cumBot, xOf,
-    hasSuppressed100: domain.nmCats100.size > 0 || domain.naCats100.size > 0, baseY, plot,
-    range: domain.x?.range, xOfValue: area.xOfValue,
+    y: pointY,
+    hasSuppressed100: domain.nmCats100.size > 0 || domain.naCats100.size > 0, baseY,
+    range: domain.x?.range,
     // A stacked band's forecast overlay is a second cue (hatchStrength). Its
     // stripes are the page colour at 45% over the band's own fill (one solid colour, not an opacity), hair
     // weight, 9.6 px apart along x at the default strength; lower strengths spread and fade them.
     hatch: bandHatch(theme, options.hatchStrength),
     seriesPaint: paints.series,
     pointPaint: paints.point,
-    markerExtent: paints.markerExtent,
     areaFillPaint: paints.areaFill,
-    areaFilled: paints.areaFilled,
     // A plain line's forecast keeps its colour; the dashes, open markers and divider mark it.
     forecastLinePaint: (series, index) => isArea || domain.variant === 'line' ? paints.series(series, index) : forecastStroke(paints.series(series, index), theme,
       paints.seriesCrossesShadedBand(series)),
-    lineWidthOf: paints.lineWidthOf,
-    lineHollowOf: paints.lineHollowOf,
-    interpolationFor,
-    dashOf: paints.dashOf,
-    markerOf: paints.markerOf,
-    hollowAt: paints.hollowAt,
-    rebased: domain.rebased,
-    variant: domain.variant,
-    pctFmt: env.pctFmt,
-    shareTexts: domain.shareTexts,
-    authoredPctFmt: env.authoredPctFmt,
-    fmt: domain.fmt,
     seriesFmt: domain.valueSpec.forSeries,
-    absOf: domain.absOf,
-    bumpPointState: paints.bumpPointState,
     inlineNamesEnabled: reserves.endpoint.inlineNamesEnabled,
     ...(latestPointSeries === undefined ? {} : { latestPointSeries }),
-    ...(domain.bumpDerived ? { bump: domain.bumpDerived, bumpOmitted: domain.bumpOmitted } : {}),
-    nmCats100: domain.nmCats100,
-    naCats100: domain.naCats100,
+    bump: domain.bumpDerived,
     naGlyph: notApplicableGlyph(options.strings),
     labelFont,
-    measure,
     refPaintOf: paints.ref,
     nodes,
     occupied: claims,

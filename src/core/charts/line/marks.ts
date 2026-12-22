@@ -8,24 +8,22 @@ import { AREA_FILL_PART, PRIORITY, type LabelRequest } from '../../label/solver'
 import { isOthersFill, othersSeparation } from '../../markVisibility';
 import { linePath } from '../../svgPath';
 import { strokeToken, dashToken, markRolePaint, mixedPaint, seriesPaint as themeSeriesPaint } from '../../theme';
-import type { FontSpec, TextMeasurer } from '../../text';
+import type { FontSpec } from '../../text';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { Category, MarkerShape } from '../../types/data';
 import type { BaseOptions } from '../../types/options';
 import type { Theme } from '../../types/theme';
 import type { Paint, SceneNode } from '../../types/scene';
-import { clippedMarker, clippedValueState, clipRecordFor, type AxisClamp, type ClipRecord } from '../clamp';
+import { clippedMarker, clippedValueState, clipRecordFor, type ClipRecord } from '../clamp';
 import { renderBumpTies } from './bump';
 import type { NormSer } from './context';
-import type { LineArea, LineCanvas, LineDomain, LineEnv } from './model';
+import type { LineArea, LineCanvas, LineDomain, LineEnv, LinePaints } from './model';
 import type { ForecastBoundary } from './forecast';
 import type { BumpDerived, LineMarks, PhaseDerived } from './layout';
 import type { LineInterpolation, LinePhase } from './types';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { cutEdge, edgePath, mapEdge, rangeRuns, type LineRange, type RangeEdge } from './range';
 import { type AreaEdge, type AreaOutline, bandHatchPath, edgePolyline, forecastBoundaryX, forecastStart, lastActualIndex, layerWashes, markerPath, pathFor } from './shared';
-
-type LineVariant = 'line' | 'area' | 'stacked-area' | 'stacked100-area';
 
 interface Pt extends Point {
   ci: number;
@@ -590,66 +588,34 @@ function renderReferences(input: RenderLineMarksInput, claims: ClaimContext): Ma
   return ends;
 }
 
-interface RenderLineMarksInput {
+interface RenderLineMarksInput extends
+  Pick<LineEnv, 'theme' | 'highlights' | 'pctFmt' | 'authoredPctFmt' | 'measure'>,
+  Pick<LineDomain, 'clamp' | 'drawnSeries' | 'refSeries' | 'pv' | 'rowOf' | 'cats' | 'isStacked' | 'isArea' | 'compositionInvalidAt' | 'cumTop' | 'cumBot'
+    | 'interpolationFor' | 'rebased' | 'variant' | 'shareTexts' | 'fmt' | 'absOf' | 'bumpOmitted' | 'nmCats100' | 'naCats100'>,
+  Pick<LineArea, 'xOf' | 'xOfValue' | 'plot'>,
+  Pick<LinePaints, 'markerExtent' | 'areaFilled' | 'lineWidthOf' | 'lineHollowOf' | 'dashOf' | 'markerOf' | 'hollowAt' | 'bumpPointState'> {
   /** The chart language, for the words of hover and accessible values. */
   language?: string;
-  clamp?: AxisClamp;
   strings?: BaseOptions['strings'];
   range?: LineRange;
-  xOfValue?: (value: number) => number;
-  theme: Theme;
-  drawnSeries: NormSer[];
-  highlights: ReadonlySet<Id>;
-  refSeries: NormSer[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  cats: Category[];
-  isStacked: boolean;
-  isArea: boolean;
-  compositionInvalidAt: (categoryIndex: number) => boolean;
   y: (value: number) => number;
-  cumTop: number[][];
-  cumBot: number[][];
-  xOf: (categoryIndex: number) => number;
   hasSuppressed100: boolean;
   baseY: number;
-  plot: Rect;
   /** The theme's hatch pitch and line weight, for the stacked bands' forecast overlay. */
   hatch?: { gap: number; width: number; share: number };
   seriesPaint: (series: NormSer, dataIdx: number) => Paint;
   pointPaint: (series: NormSer, dataIdx: number, categoryIndex: number) => Paint;
-  markerExtent: (series: NormSer, dataIdx: number, categoryIndex: number) => { scale: number; reach: number } | undefined;
   forecastLinePaint: (series: NormSer, dataIdx: number) => Paint;
   areaFillPaint: (series: NormSer, dataIdx: number, forecast?: boolean) => Paint;
-  areaFilled: (series: NormSer) => boolean;
-  lineWidthOf: (series: NormSer) => number;
-  lineHollowOf: (series: NormSer) => boolean;
-  interpolationFor: (series: NormSer) => LineInterpolation;
-  dashOf: (series: NormSer, dataIdx: number) => number[] | undefined;
-  markerOf: (series: NormSer, dataIdx: number, categoryIndex: number) => MarkerShape;
-  hollowAt: (series: NormSer, categoryIndex: number) => boolean;
-  rebased: boolean;
-  variant: LineVariant;
-  pctFmt: (value: number) => string;
-  shareTexts: ReadonlyMap<string, string>;
-  authoredPctFmt: (value: number) => string;
   /** A series' own format example or unit rule. */
   seriesFmt: (series: NormSer) => (value: number) => string;
-  fmt: (value: number) => string;
-  absOf: (series: NormSer, categoryIndex: number) => number | null;
-  bumpPointState: (row: (number | null)[], categoryIndex: number) => { state: string } | Record<string, never>;
   inlineNamesEnabled: boolean;
   /** The series whose last observed point takes the highlight ring. */
   latestPointSeries?: ReadonlySet<Id>;
   bump?: BumpDerived;
-  /** Ranked entities bump.focus leaves undrawn: records only. */
-  bumpOmitted?: readonly NormSer[];
-  nmCats100: Set<Id>;
-  naCats100: Set<Id>;
   /** The drawn not-applicable glyph (notApplicableGlyph). */
   naGlyph: string;
   labelFont: FontSpec;
-  measure: TextMeasurer;
   refPaintOf: (series: NormSer) => Paint;
   nodes: SceneNode[];
   occupied: OccupiedIndex;
@@ -678,10 +644,10 @@ export function renderLineMarks(input: RenderLineMarksInput): RenderedLineMarks 
     pushAll(input.nodes, ink.filter(raised));
   }
   renderAreaSeparators(input, geometries, paintedAreaCats);
-  renderBumpTies(input.theme, { bump: input.bump, marks, nodes: input.nodes, occupied: input.occupied, language: input.language });
+  renderBumpTies(input, marks);
   // A focused bump keeps every ranked entity in its records (the data
   // table) at its rank, with no node drawn.
-  for (const series of input.bumpOmitted ?? []) {
+  for (const series of input.bumpOmitted) {
     const row = input.pv[input.rowOf.get(series)!]!;
     marks.series.push({ seriesId: series.id, points: row.flatMap((rank, ci) => (rank === null ? [] : [{ categoryId: input.cats[ci]!.id, x: input.xOf(ci), y: input.y(rank) }])) });
   }
