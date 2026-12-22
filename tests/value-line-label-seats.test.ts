@@ -347,3 +347,9 @@ it('drops only the values of a line that have no seat, and seats the lowest poin
   const spike = Array.from({ length: 51 }, (_, i) => (i === 20 ? 400 : Math.round(125 + 40 * Math.sin(i / 3))));
   expect(linePrints('all', spike, wide)).toEqual(expect.arrayContaining(['400', '125', String(spike[50])]));
 });
+
+// The peak at the plot's top and the low at the axis had no seat, and the line then printed neither, only its first and last value.
+it('prints the peak and the low of a line that labels its extremes', () => {
+  const day = Array.from({ length: 25 }, (_, i) => (i === 10 ? 98 : i === 15 ? 12 : 40 + (i % 3)));
+  for (const width of [360, 720]) expect(linePrints('extremes', day, { width, height: 320, unit: 'px' }), `${width}`).toEqual(expect.arrayContaining(['98', '12', '40']));
+});

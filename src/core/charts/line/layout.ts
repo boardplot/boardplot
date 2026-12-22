@@ -831,7 +831,8 @@ function assembleLineGeometry(input: LineAssembly): Geometry<LineMarks, LineDeri
  * keeps every value that fits, and each lost one carries its own warning.
  */
 function firstLastFallback(domain: LineDomain, requests: LabelRequest[], solved: SolveResult, warnings: LintWarning[]): LabelRequest[] | undefined {
-  if (domain.labelModes.values !== 'extremes') return undefined;
+  // The pass that keeps room for the peak and the low drops a value without a seat alone.
+  if (domain.labelModes.values !== 'extremes' || POINT_ROOM in domain.options) return undefined;
   const catIndex = new Map(domain.cats.map((category, index) => [category.id, index] as const));
   const series = new Map(domain.drawnSeries.map((s) => [s.id, s] as const));
   const endsOf = (id: Id): (number | undefined)[] => {
@@ -1010,7 +1011,7 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
  * The pass with that room stands only where it prints more and costs no label.
  */
 function withPointRoom(data: LineChartData, options: LineOptions, geometry: Geometry<LineMarks, LineDerived>): Geometry<LineMarks, LineDerived> {
-  if (options.valueLabels !== 'all') return geometry;
+  if (options.variant === 'bump' || (options.valueLabels !== 'all' && options.valueLabels !== 'extremes')) return geometry;
   const hidden = new Set(geometry.labels.flatMap((label) => label.kind === 'point' && label.hidden ? [`${label.owner.seriesId}:${label.owner.categoryId}`] : []));
   if (hidden.size === 0 || !geometry.marks.series.some((series) => {
     const ys = series.points.map((point) => point.y);
