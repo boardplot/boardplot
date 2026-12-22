@@ -617,33 +617,14 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // A labelled layout varies height, row pitch and lanes at one fixed width.
   // The footer and plot still run at every height, including numbered milestone keys.
   const prepared = plan && measure === defaultMeasurer ? { ...plan, frameMeasurements: {} } : plan;
-  const autoHeight = heightOmitted(options.size);
-  const openHeight = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
-  // The rows of an open height settle at the same height from every start height, so one call chooses once.
-  type Trial = { data: GanttData; options: GanttOptions; flags: FlagPass; natural: number; full?: GanttOptions; countable: boolean };
-  const scope = (options as { [CARD_HEIGHT_MEMO]?: object })[CARD_HEIGHT_MEMO];
-  const widthOptions = { ...options, size: { width: resolveSize(options.size).width } };
-  const trials = scope && openHeight && measure === defaultMeasurer
-    ? requestMemo(scope, JSON.stringify(['settled-gantt-flags', staticFrame.pinned, staticFrame.live, staticFrame.countable,
-      layoutStepKey(), currentSmallValues(), formatScopeKey(options)]), () => [] as Trial[]) : undefined;
-  const known = trials?.find(trial => trial.data === data && sameContent(trial.options, widthOptions));
-  // The final size must hold the rows the comparison settled at.
-  const hold = (retry: Geometry<GanttMarks, GanttDerived>, natural: number) => {
-    if (!retry.refused) retry.sizing!.naturalHeight = Math.max(retry.sizing!.naturalHeight, natural);
-    return retry;
-  };
-  if (known) {
-    const chosen = hold(layoutGanttPass(data, options, prepared, new Set(), autoHeight, known.flags), known.natural);
-    if (known.full) fullCardOptions.set(data, known.full);
-    staticFrame.countable = known.countable;
-    return chosen;
-  }
   const first = layoutGanttPass(data, options, prepared);
   if (options.labels === false || options.labels?.item === false) return first;
   // This open-height probe reads only width acceptance, not the repaired labels or height.
   if ((options as { [ACCEPTANCE_PROBE]?: boolean })[ACCEPTANCE_PROBE]
     && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && first.size.width >= first.sizing!.minWidth) return first;
   if (!unreadItems(first, options).size) return first;
+  const { env } = prepared ?? prepareGantt(data, options);
+  const autoHeight = heightOmitted(options.size);
   // A constrained canvas must not lose a bar name or another full label to make room for flags.
   const dropped = (before: Geometry<GanttMarks, GanttDerived>, after: Geometry<GanttMarks, GanttDerived>): PlacedLabel[] => {
     const kept = new Map(after.labels.filter(label => !label.hidden).map(label => [label.id, label.text]));
@@ -660,8 +641,9 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
     }
     return geo;
   };
+  const openHeight = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
   // A custom measurer can change between calls, so keep its original draw order.
-  let before = openHeight && isCachedTextMeasurer(measure) ? settle(first, { rows: new Set() }) : undefined;
+  let before = openHeight && isCachedTextMeasurer(env.measure) ? settle(first, { rows: new Set() }) : undefined;
   if (before?.refused) before = undefined;
   // The rows to retry are those that lose a name at the height the chart settles at.
   const lost = unreadItems(before ?? first, options);
@@ -672,36 +654,48 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // It draws at the settled height first: most retries end there.
   const base = before ?? (openHeight ? settle(first, { rows: new Set() }) : first);
   const unread = unreadItems(base, options).size;
+  // The final size must hold the rows the comparison settled at.
+  const hold = (retry: Geometry<GanttMarks, GanttDerived>, natural: number) => {
+    if (!retry.refused) retry.sizing!.naturalHeight = Math.max(retry.sizing!.naturalHeight, natural);
+    return retry;
+  };
+  // Every start height of one call that settles at the same height takes the same choice.
+  type Trial = { data: GanttData; options: GanttOptions; flags?: FlagPass; natural: number; full?: GanttOptions; countable: boolean };
+  const scope = (options as { [CARD_HEIGHT_MEMO]?: object })[CARD_HEIGHT_MEMO];
   const inLane = (geo: Geometry<GanttMarks, GanttDerived>) => geo.labels.some(label => !label.hidden && label.slot?.endsWith('Lane'));
   const laned = inLane(first);
-  // Whether the comparison starts at the height the rows take, where every form can grow.
-  const settled = base.size.height > first.size.height + 0.5;
-  // A tall start height can squeeze a form that needs more, and one too low for the lane reads other seats: neither chooses for the call.
-  const remember = (flags: FlagPass, natural: number) => {
-    if (!base.refused && (settled || autoHeight) && inLane(base) === laned) trials?.push({ data, options: widthOptions, flags, natural, full: fullCardOptions.get(data), countable: staticFrame.countable });
-  };
+  const settledOptions = { ...options, size: base.size };
+  const trials = scope && openHeight && !base.refused && env.measure === defaultMeasurer
+    ? requestMemo(scope, JSON.stringify(['settled-gantt-flags', [...flagRows], laned, staticFrame.pinned, staticFrame.live, staticFrame.countable,
+      layoutStepKey(), currentSmallValues(), formatScopeKey(options)]), () => [] as Trial[]) : undefined;
+  const known = trials?.find(trial => trial.data === data && sameContent(trial.options, settledOptions));
+  if (known) {
+    const chosen = known.flags ? hold(layoutGanttPass(data, options, prepared, new Set(), autoHeight, known.flags), known.natural) : first;
+    if (known.full) fullCardOptions.set(data, known.full);
+    staticFrame.countable = known.countable;
+    return chosen;
+  }
   let lostRows = new Set<Id | undefined>();
   let retryLaned = false;
   let left = Infinity;
   // Where every taller form costs one name, the form that prints the most names stands.
   let most: { left: number; take: () => Geometry<GanttMarks, GanttDerived> } | undefined;
   const attempt = (flags: FlagPass): Geometry<GanttMarks, GanttDerived> | undefined => {
-    const early = settled ? undefined : layoutGanttPass(data, options, prepared, new Set(), autoHeight, flags);
+    const early = base.size.height > first.size.height + 0.5 ? undefined : layoutGanttPass(data, options, prepared, new Set(), autoHeight, flags);
     const after = openHeight ? settle(early ?? layoutGanttPass(data, { ...options, size: base.size }, prepared, new Set(), true, flags), flags) : early!;
     const lostLabels = after.refused ? [] : dropped(base, after);
     lostRows = new Set(lostLabels.map(label => label.owner.categoryId));
     retryLaned = !after.refused && inLane(after);
     left = after.refused ? Infinity : unreadItems(after, options).size;
     if (left >= unread) return undefined;
-    const { naturalHeight } = after.sizing!;
-    const full = fullCardOptions.get(data);
-    const { countable } = staticFrame;
+    const trial: Trial = { data, options: settledOptions, flags, natural: after.sizing!.naturalHeight, full: fullCardOptions.get(data), countable: staticFrame.countable };
     const take = () => {
-      if (full) fullCardOptions.set(data, full);
-      staticFrame.countable = countable;
-      remember(flags, naturalHeight);
+      if (trial.full) fullCardOptions.set(data, trial.full);
+      staticFrame.countable = trial.countable;
+      // First, because the form taken last is the choice of this call.
+      trials?.unshift(trial);
       // The sizing code reads only the height from a start height that is too low, so the settled draw answers it.
-      return openHeight ? hold(early ?? after, naturalHeight) : early!;
+      return openHeight ? hold(early ?? after, trial.natural) : early!;
     };
     if (!lostRows.size) return take();
     if (openHeight && left < (most?.left ?? unread) && lostLabels.every(label => label.kind === 'item')) most = { left, take };
@@ -730,6 +724,6 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // Without taller rows a label away from its diamond can still get a leader.
   const led = openHeight && !cost ? undefined : attempt({ rows: flagRows, pitch: new Map(), flat: true });
   if (most && !(led && left <= most.left)) return most.take();
-  if (!led) remember({ rows: new Set() }, 0);
+  if (!led) trials?.push({ data, options: settledOptions, natural: 0, full: fullCardOptions.get(data), countable: staticFrame.countable });
   return led ?? first;
 }
