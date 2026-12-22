@@ -669,8 +669,11 @@ export function layoutHeatmap(
     const held = rows.flatMap((r) => r.cells[ci]!.v ?? []);
     return held.length >= 2 && held.every((v) => v === held[0]);
   });
-  const printsAll = (width: (ci: number) => number) => rows.every((r) => measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), floorFont, measure, width, Infinity, 4)
-    .every((value, ci) => value === null || value.fits || constantCol[ci]));
+  /** The value widths of each row at the label floor, measured once. */
+  const valueWidths: number[][] = [];
+  const printsAll = (width: (ci: number) => number) => rows.every((r, ri) => (valueWidths[ri] ??=
+    measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), floorFont, measure, () => Infinity, Infinity).map((value) => value?.size.width ?? -Infinity))
+    .every((w, ci) => w + 4 <= width(ci) || constantCol[ci]));
   const tracksIn = (room: number) => (turned ? undefined : matrixTracks(cols.map((c) => c.id), room, CELL_GAP, (id) => overrides[id]?.width, () => COLUMN_KEEP));
   /** The width of each column where the grid gets this room. */
   const cellsIn = (room: number) => { const tracks = tracksIn(room); return (ci: number) => tracks?.widths[ci] ?? (room - (cols.length - 1) * CELL_GAP) / cols.length; };
@@ -1511,13 +1514,15 @@ export function layoutHeatmap(
 
   // ---- annotation pass: {categoryId, seriesId} → cell center;
   //      categoryId alone → column top center (value = column mean) ----
+  let drawnLabels: Map<Id, PlacedLabel> | undefined;
   const resolve = (ref: AnchorRef): AnchorResolution | null => {
     const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
     if (!('categoryId' in norm)) return null;
     if (norm.seriesId) {
       const cell = anchorCell.get(`${norm.categoryId}:${norm.seriesId}`);
       // The cell's own value label, when it was drawn: a note on it need not repeat it.
-      const printed = solved.placed.find((label) => label.id === `point:${norm.seriesId}:${norm.categoryId}` && !label.hidden);
+      drawnLabels ??= new Map(solved.placed.filter((label) => !label.hidden).map((label) => [label.id, label]));
+      const printed = drawnLabels.get(`point:${norm.seriesId}:${norm.categoryId}`);
       return cell && printed ? { ...cell, printed: { text: printed.text, box: cellBoxes.get(`${norm.categoryId}:${norm.seriesId}`)!, ...(printed.shows ? { shows: printed.shows } : {}) } } : cell ?? null;
     }
     const ci = cols.findIndex((c) => c.id === norm.categoryId);
