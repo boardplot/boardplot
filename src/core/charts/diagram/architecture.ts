@@ -1,7 +1,7 @@
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { rectLineDistance, type Point, type Rect, type Size } from '../../geometry';
 import { NormalizeError } from '../../normalize/shared';
-import { fitText } from '../../label/fitText';
+import { fitText, lineBox } from '../../label/fitText';
 import { compileIcon } from '../../icons';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramEdge, DiagramGroup, DiagramLane, DiagramNode, DiagramOptions } from '../../types/diagram';
@@ -699,7 +699,7 @@ function measureNodeText(node: DiagramNode, width: number, env: Env): NodeText |
   const { name, text, measure, options, u } = env;
   const inner = width - 4 * u - (node.icon ? 3.5 * u : 0) - lockWidth(node, u);
   if (inner < 1) return undefined;
-  const lineH = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2);
+  const lineH = (font: FontSpec) => lineBox(font);
   const lead = fitText(node.label, name, inner, 3, measure, { target: options.target, typeRole: 'label' });
   if (lead.title !== undefined) return undefined;
   const second = node.secondaryLabel ? fitText(node.secondaryLabel, text, inner, 2, measure, { target: options.target, typeRole: 'label' }) : undefined;
@@ -712,7 +712,7 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
   const { plot, u, title, measure } = env;
   const lanesFlow = arrangement.lanes !== undefined;
   const pad = 2.5 * u;
-  const titleH = title.size * (title.lineHeight ?? 1.2);
+  const titleH = lineBox(title);
   // A zone title centred on its frame keeps 2 px above the nodes, also where the unit is small.
   const laneZoneGap = Math.max(0, titleH / 2 + 2 - 2 * u);
   const innerGap = 2 * GAP_HALF;
@@ -824,7 +824,7 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
       // A label without a seat beside the loop makes it reach deeper, as a gutter grows for any other edge.
       const loop = env.data.edges.filter((edge) => selfLoop(edge) && own.some((cell) => cell.r1 === r && cell.node.id === edge.source.nodeId));
       for (const edge of loop) geometry.loopReach.set(edge.id, gap(`loop:${edge.id}`, LOOP_REACH * u));
-      if (loop.length > 0) cursor += Math.max(...loop.map((edge) => geometry.loopReach.get(edge.id)!)) + PITCH + (loop.some((edge) => edge.label) ? env.text.size * (env.text.lineHeight ?? 1.2) + TEXT_CLEARANCE + 1 : 0);
+      if (loop.length > 0) cursor += Math.max(...loop.map((edge) => geometry.loopReach.get(edge.id)!)) + PITCH + (loop.some((edge) => edge.label) ? lineBox(env.text) + TEXT_CLEARANCE + 1 : 0);
       if (lane && r === lane.r1) {
         const laneBox = geometry.lanes.at(-1)!;
         cursor += 2 * u;
@@ -926,7 +926,7 @@ function placePolicy(geometry: Geometry, env: Env): number | undefined {
   const group = data.groups.find((item) => item.kind === 'policy');
   if (!group) return 0;
   const items = data.nodes.filter((node) => node.groupId === group.id);
-  const titleH = title.size * (title.lineHeight ?? 1.2);
+  const titleH = lineBox(title);
   const pad = 2 * u;
   const inner = plot.w - 2 * pad;
   const wide = (node: DiagramNode) => measure(node.label, name).width + (node.icon ? 3.5 * u : 0);
@@ -995,7 +995,7 @@ function laneZones(geometry: Geometry, env: Env, clearance: number): void {
     const x1 = Math.max(...rects.map((rect) => rect.x + rect.w)) + 1.5 * u;
     const y1 = Math.max(...rects.map((rect) => rect.y + rect.h)) + 1.5 * u;
     const bounds = qRect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-    const height = title.size * (title.lineHeight ?? 1.2);
+    const height = lineBox(title);
     const width = measure(group.title, title).width;
     const titleBox = qRect({ x: x0 + 2 * u - 4, y: y0 - height / 2, w: width + 8, h: height });
     geometry.labelClaims.push(titleBox);
@@ -1739,7 +1739,7 @@ function edgeLabelBlocks(edge: DiagramEdge, env: Env): LabelBlock[] {
   const cached = cache.get(edge.id);
   if (cached) return cached;
   const { text, measure } = env;
-  const lineH = text.size * (text.lineHeight ?? 1.2);
+  const lineH = lineBox(text);
   const one = Math.ceil(measure(edge.label!, text).width) + 1;
   const two = wrapText(edge.label!, text, Math.ceil(one * 0.6), 2, measure);
   // A callout on this edge sits at the end of its label, inside the same seat.
@@ -2028,7 +2028,7 @@ function placeChannels(
   const otherLabels = [...labels.values()];
   const claims = [...blockers, ...otherLabels.map((box) => spacedLabel(box, env.u))];
   const plot = { ...env.plot, x: geometry.labelLeft, w: env.plot.x + env.plot.w - geometry.labelLeft };
-  const lineH = text.size * (text.lineHeight ?? 1.2);
+  const lineH = lineBox(text);
   for (const channel of data.channels) {
     const crossing = (gap: Gap, points: readonly Point[]): number[] => {
       const hits: number[] = [];

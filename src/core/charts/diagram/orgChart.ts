@@ -5,8 +5,9 @@ import type { OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
 import type { PresetLayout } from './presets';
-import { gapSpread, qRect } from './primitives';
+import { bareNode, emptyPreset, gapSpread, qRect } from './primitives';
 import { maxOf, minOf } from '../../arrays';
+import { lineBox } from '../../label/fitText';
 
 /**
  * The compact org chart: a root, its divisions and their
@@ -88,9 +89,8 @@ export function orgChartEligible(data: NormalizedDiagram, options: DiagramOption
 export function plainTree(data: NormalizedDiagram, icons: boolean, maxDepth: number, functions = false): boolean {
   if (data.groups.length > 0 || data.lanes.length > 0) return false;
   if (data.nodes.length < 2 || data.edges.length !== data.nodes.length - 1) return false;
-  const plainNode = (node: DiagramNode) => !node.position && !node.ports?.length && !node.size && !node.minSize
-    && !node.caption && !node.badge && (functions ? !node.secondaryLabel?.includes('\n') : !node.secondaryLabel) && !node.groupId && !node.laneId
-    && (icons || !node.icon) && !node.label.includes('\n') && (node.shape.kind === 'roundedRect' || node.shape.kind === 'rectangle');
+  const plainNode = (node: DiagramNode) => bareNode(node) && !node.caption && (functions ? !node.secondaryLabel?.includes('\n') : !node.secondaryLabel) && !node.groupId && !node.laneId
+    && (icons || !node.icon) && (node.shape.kind === 'roundedRect' || node.shape.kind === 'rectangle');
   if (!data.nodes.every(plainNode)) return false;
   if (!data.edges.every((edge) => !edge.dash && !edge.label && !edge.waypoints?.length && !edge.arrowStart && !edge.arrowEnd
     && !edge.source.portId && !edge.target.portId && (edge.routing === undefined || edge.routing === 'orthogonal'))) return false;
@@ -144,9 +144,8 @@ export function layoutOrgChart(
 ): OrgChartLayout | undefined {
   const levels = levelsOf(data)!;
   const root = data.nodes.find((node) => levels.get(node.id) === 0)!;
-  const kidsOf = (id: string) => childrenOf(data, id);
-  const branches = kidsOf(root.id);
-  const leaves = new Map(branches.map((branch) => [branch.id, kidsOf(branch.id)]));
+  const branches = childrenOf(data, root.id);
+  const leaves = new Map(branches.map((branch) => [branch.id, childrenOf(data, branch.id)]));
   // Leaves step one size down where the report target's 13 px floor leaves room.
   const leafFont: FontSpec = { ...labelFont, size: labelFont.size > 13 ? labelFont.size - 1 : labelFont.size };
   const functions = data.nodes.some((node) => node.secondaryLabel);
@@ -175,14 +174,13 @@ export function layoutOrgChart(
   const maxNeed = (nodes: DiagramNode[], mode: OrgChartMode) => Math.max(0, maxOf(nodes.map((node) => need(node, mode))));
   const allLeaves = [...leaves.values()].flat();
   const wide = plot.w >= 160 * u;
-  const lineFloor = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2) + 2 * u;
+  const lineFloor = (font: FontSpec) => lineBox(font) + 2 * u;
   /** The height of each level. A level with a function line, or with a name wider than its box, grows by one line. */
   const heightsFor = (mode: OrgChartMode, widths?: [number, number]) => {
     const base = mode === 'tree' ? (wide ? [8.8, 8, 6.8] : [8, 7.6, 6.4]) : mode === 'stacked' ? [7.2, 6.8, 5.8] : [6.8, 6.8, 5.6];
-    const lineH = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2);
     const extra = (nodes: DiagramNode[], font: FontSpec, width: number | undefined, line = oneLine) => (twoLines && width !== undefined
-      && nodes.some((node) => need(node, mode) - text(node) + line(node) > width) ? lineH(font) : 0);
-    const second = (nodes: DiagramNode[], width?: number) => (nodes.some((node) => node.secondaryLabel) ? lineH(leafFont) + 0.5 * u + extra(nodes, leafFont, width, functionLine) : 0);
+      && nodes.some((node) => need(node, mode) - text(node) + line(node) > width) ? lineBox(font) : 0);
+    const second = (nodes: DiagramNode[], width?: number) => (nodes.some((node) => node.secondaryLabel) ? lineBox(leafFont) + 0.5 * u + extra(nodes, leafFont, width, functionLine) : 0);
     return [Math.max(base[0]! * u, lineFloor(labelFont)) + second([root]), second(branches, widths?.[0]) + Math.max(base[1]! * u, lineFloor(labelFont)) + extra(branches, labelFont, widths?.[0]),
       second(allLeaves, widths?.[1]) + Math.max(base[2]! * u, lineFloor(leafFont)) + extra(allLeaves, leafFont, widths?.[1])];
   };
@@ -207,11 +205,12 @@ export function layoutOrgChart(
     if (leafW >= maxNeed(allLeaves, 'tree') && branchW >= maxNeed(branches, 'tree')) {
       mode = 'tree';
       const [h0, h1, h2] = heightsFor(mode, [branchW, leafW]);
-      const natural = (wide ? [7.2, 5.2] : [7.2, 4.8]).map((value) => value * u);
+      // Without leaves their row and its gap are 0.
+      const natural = [7.2, allLeaves.length === 0 ? 0 : wide ? 5.2 : 4.8].map((value) => value * u);
       const bodies = h0! + h1! + (allLeaves.length > 0 ? h2! : 0);
-      const spread = gapSpread(fixedHeight, plot.h, bodies + natural[0]! + (allLeaves.length > 0 ? natural[1]! : 0), natural[0]! + (allLeaves.length > 0 ? natural[1]! : 0));
+      const spread = gapSpread(fixedHeight, plot.h, bodies + natural[0]! + natural[1]!, natural[0]! + natural[1]!);
       const [gap0, gap1] = natural.map((value) => value * spread);
-      height = bodies + gap0! + (allLeaves.length > 0 ? gap1! : 0);
+      height = bodies + gap0! + gap1!;
       const top = plot.y + Math.max(0, (plot.h - height) / 2);
       const rootW = Math.min(plot.w, Math.max(rootNeed, Math.min(1.29 * branchW, 0.36 * plot.w)));
       const span = columns.reduce((sum, value) => sum + value, 0) + (branches.length - 1) * columnGap;
@@ -266,11 +265,9 @@ export function layoutOrgChart(
       branches.forEach((branch, index) => {
         const x = plot.x + index * (column + columnGap);
         put(branch.id, { x, y: top + h0! + gap0, w: column, h: h1! });
-        const branchRect = rects.get(branch.id)!;
-        leaves.get(branch.id)!.forEach((kid, kidIndex) => {
-          const leaf = { x: x + 3.6 * u, y: branchRect.y + h1! + first + kidIndex * pitch, w: column - 3.6 * u, h: h2! };
-          put(kid.id, leaf);
-        });
+        const branchY = rects.get(branch.id)!.y;
+        leaves.get(branch.id)!.forEach((kid, kidIndex) =>
+          put(kid.id, { x: x + 3.6 * u, y: branchY + h1! + first + kidIndex * pitch, w: column - 3.6 * u, h: h2! }));
       });
       for (const edge of data.edges) {
         const parent = rects.get(edge.source.nodeId)!;
@@ -345,16 +342,6 @@ export function layoutOrgChart(
     labelBoxes,
     icons,
     ...(functions ? { secondaryFont: leafFont } : {}),
-    preset: {
-      nodeRects: rects,
-      readingOrder,
-      edges: [...data.edges],
-      syntheticEdgeIds: [],
-      groups: [],
-      lanes: [],
-      decorationScene: [],
-      decorationClaims: [],
-      contentTopReserves: new Map(),
-    },
+    preset: { ...emptyPreset(data), nodeRects: rects, readingOrder },
   };
 }

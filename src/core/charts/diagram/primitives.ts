@@ -1,6 +1,6 @@
-import { compileIcon } from '../../icons';
+import { compileIcon, type IconName } from '../../icons';
 import { boundsOf, inflate, type Point, type Rect } from '../../geometry';
-import { resolveSurface, strokeToken, dashToken, contrastInkPaint, markRolePaint, paintColor, seriesPaint as themeSeriesPaint } from '../../theme';
+import { resolveSurface, strokeToken, dashToken, contrastInkPaint, markRolePaint, seriesPaint as themeSeriesPaint } from '../../theme';
 import type { OwnerRef } from '../../types/cell';
 import type {
   DiagramNode,
@@ -9,7 +9,10 @@ import type {
 } from '../../types/diagram';
 import type { Paint, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
+import { pushAll } from '../../arrays';
 import { diagramSceneId } from './ids';
+import type { NormalizedDiagram } from './model';
+import type { PresetLayout } from './presets';
 
 export const q = (value: number): number => Math.round(value * 2) / 2;
 /** The room a boxed diagram label leaves beside its text, in all on the two sides. A box sized for a text adds it. */
@@ -34,9 +37,43 @@ export const edgeOwner = (id: string): OwnerRef => ({ segmentId: id });
 export const groupOwner = (id: string): OwnerRef => ({ seriesId: id });
 export const laneOwner = (id: string): OwnerRef => ({ categoryId: id });
 
+/** A layout with no node placed yet. */
+export const emptyPreset = (data: NormalizedDiagram): PresetLayout => ({
+  nodeRects: new Map(),
+  readingOrder: data.nodes.map((node) => node.id),
+  edges: [...data.edges],
+  syntheticEdgeIds: [],
+  groups: [],
+  lanes: [],
+  decorationScene: [],
+  decorationClaims: [],
+  contentTopReserves: new Map(),
+});
+
+/** A one-line node with nothing authored that a compact layout would have to honour. */
+export const bareNode = (node: DiagramNode): boolean =>
+  !node.position && !node.ports?.length && !node.size && !node.minSize && !node.badge && !node.label.includes('\n');
+
+export const laneMembers = (data: NormalizedDiagram): Map<string, DiagramNode[]> =>
+  new Map(data.lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id)]));
+
+/** Draws a phase header and claims its box. */
+export function drawLaneHeader(result: PresetLayout, laneId: string, d: string, box: Rect, fill: Paint): void {
+  const lane = { owner: laneOwner(laneId), part: 'diagramLaneHeader' };
+  result.decorationScene.push({ t: 'path', id: diagramSceneId('lane', laneId, 'header'), d, fill, ...lane });
+  result.decorationClaims.push({ rect: box, ...lane });
+}
+
+/** Draws the dashed divider at the left of a phase and claims it. */
+export function drawLanePartition(result: PresetLayout, theme: Theme, laneId: string, x: number, top: number, bottom: number): void {
+  const lane = { owner: laneOwner(laneId), part: 'diagramLanePartition' };
+  result.decorationScene.push({ t: 'line', id: diagramSceneId('lane', laneId, 'partition'), x1: x, y1: top, x2: x, y2: bottom,
+    stroke: { token: 'grid' }, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference'), ...lane });
+  result.decorationClaims.push({ rect: segmentBounds({ x, y: top }, { x, y: bottom }, 1), ...lane });
+}
+
 export interface DiagramPalette {
   paint(role: DiagramVisualRole | undefined, paletteKey?: string): Paint;
-  css(role: DiagramVisualRole | undefined, paletteKey?: string): string;
   /** A lane header's fill: the calm phase fill unless the lane's colour means something. */
   lane(role: DiagramVisualRole | undefined, paletteKey?: string): Paint;
   /** The paint of a filled shape, a node, a lane header or a badge: good, bad and warn take their fill twins. */
@@ -44,7 +81,6 @@ export interface DiagramPalette {
 }
 
 export function createDiagramPalette(
-  theme: Theme,
   keys: readonly string[],
   paletteName?: string,
   sharedKeys: ReadonlySet<string> = new Set(),
@@ -75,13 +111,9 @@ export function createDiagramPalette(
         return { token: 'warn' };
       case 'category':
         return themeSeriesPaint(ranks.get(paletteKey ?? '') ?? 0, paletteName);
-      case 'primary':
       default:
         return paletteName === undefined ? { token: 'series-1' } : themeSeriesPaint(0, paletteName);
     }
-  };
-  const css = (role: DiagramVisualRole | undefined, paletteKey?: string): string => {
-    return paintColor(theme, resolveDiagramPaint(role, paletteKey));
   };
   // Phases in a row are one sequence, so their chevrons take one fill: the
   // primary washed toward the card, dark ink on it in light and light ink in
@@ -101,7 +133,7 @@ export function createDiagramPalette(
     (role ?? 'primary') === 'primary' || (role === 'category' && !sharedKeys.has(paletteKey ?? ''))
       ? phase
       : fill(role, paletteKey);
-  return { paint: resolveDiagramPaint, css, lane, fill };
+  return { paint: resolveDiagramPaint, lane, fill };
 }
 
 /** The structural roles a theme's `marks.nodeFill: 'panel'` draws on the background. */
@@ -114,14 +146,6 @@ export function nodeFillPaint(node: DiagramNode, palette: DiagramPalette, theme?
   // Only the accent node is filled when the theme draws the others on the panel.
   if (theme?.marks?.nodeFill === 'panel' && PANEL_ROLES.has(node.role ?? 'primary')) return { token: 'background' };
   return palette.fill(node.role, node.paletteKey);
-}
-
-export function nodeFillCss(
-  node: DiagramNode,
-  palette: DiagramPalette,
-  theme: Theme,
-): string {
-  return paintColor(theme, nodeFillPaint(node, palette, theme));
 }
 
 /**
@@ -191,8 +215,11 @@ export function nodeShapeScene(
     display: { value: node.label, state: node.kind },
   };
 
+  const box = (radius?: number) => out.push({ t: 'rect', ...common, rect, fill, stroke, strokeWidth: ringWidth, ...(radius === undefined ? {} : { radius: q(radius) }) });
+  const outline = (d: string, dash?: number[]) => out.push({ t: 'path', ...common, d, fill, stroke, width: ringWidth, ...(dash ? { dash } : {}) });
+
   switch (node.shape.kind) {
-    case 'circle': {
+    case 'circle':
       out.push({
         t: 'circle',
         ...common,
@@ -204,22 +231,13 @@ export function nodeShapeScene(
         strokeWidth: ringWidth,
       });
       break;
-    }
     case 'pill':
-      out.push({ t: 'rect', ...common, rect, fill, stroke, strokeWidth: ringWidth, radius: q(rect.h / 2) });
+      box(rect.h / 2);
       break;
     case 'roundedRect':
       if (node.kind === 'painPoint' && node.role === undefined && !org?.plainShape) {
         const radius = q(node.shape.radius ?? nodeRadius(theme));
-        out.push({
-          t: 'path',
-          ...common,
-          d: roundedRectPath(rect, radius),
-          fill,
-          stroke,
-          width: ringWidth,
-          dash: dashToken(theme, 'reference'),
-        });
+        outline(roundedRectPath(rect, radius), dashToken(theme, 'reference'));
         out.push({
           t: 'line',
           id: diagramSceneId('node', node.id, 'accent'),
@@ -233,47 +251,22 @@ export function nodeShapeScene(
           owner,
           part: 'diagramPainAccent',
         });
-      } else {
-        out.push({
-          t: 'rect',
-          ...common,
-          rect,
-          fill,
-          stroke,
-          strokeWidth: ringWidth,
-          radius: q(node.shape.radius ?? nodeRadius(theme)),
-        });
-      }
+      } else box(node.shape.radius ?? nodeRadius(theme));
       break;
     case 'store':
-      out.push({ t: 'path', ...common, d: org?.d ?? storePath(rect, q(Math.min(rect.h / 4, 2 * theme.space.labelPad))), fill, stroke, width: ringWidth });
+      outline(org?.d ?? storePath(rect, q(Math.min(rect.h / 4, 2 * theme.space.labelPad))));
       break;
-    case 'chevron': {
-      const tip = q(Math.min(rect.w * (node.shape.tip ?? 0.16), rect.h));
-      out.push({
-        t: 'path',
-        ...common,
-        d: org?.d ?? chevronPath(rect, tip),
-        fill,
-        stroke,
-        width: ringWidth,
-      });
+    case 'chevron':
+      outline(org?.d ?? chevronPath(rect, q(Math.min(rect.w * (node.shape.tip ?? 0.16), rect.h))));
       break;
-    }
     case 'roof': {
       const apex = node.shape.apex ?? 0.5;
       const inset = node.shape.eaveInset ?? 0;
-      out.push({
-        t: 'path',
-        ...common,
-        d:
-          `M${q(rect.x + inset * rect.w)} ${q(rect.y + rect.h)}` +
-          `L${q(rect.x + apex * rect.w)} ${q(rect.y)}` +
-          `L${q(rect.x + rect.w - inset * rect.w)} ${q(rect.y + rect.h)}Z`,
-        fill,
-        stroke,
-        width: ringWidth,
-      });
+      outline(
+        `M${q(rect.x + inset * rect.w)} ${q(rect.y + rect.h)}` +
+        `L${q(rect.x + apex * rect.w)} ${q(rect.y)}` +
+        `L${q(rect.x + rect.w - inset * rect.w)} ${q(rect.y + rect.h)}Z`,
+      );
       break;
     }
     case 'text':
@@ -282,14 +275,11 @@ export function nodeShapeScene(
         ...common,
         rect,
         fill: { token: 'background' },
-        owner,
         part: 'diagramTextReserve',
       });
       break;
-    case 'icon':
-    case 'rectangle':
     default:
-      out.push({ t: 'rect', ...common, rect, fill, stroke, strokeWidth: ringWidth });
+      box();
   }
 
   const icon = node.icon ?? (node.shape.kind === 'icon' ? node.shape.name : undefined);
@@ -303,7 +293,7 @@ export function nodeShapeScene(
         2.5 * lineHeight,
       ),
     );
-    const box: Rect = org?.iconBox ? qRect(org.iconBox) : {
+    const iconBox: Rect = org?.iconBox ? qRect(org.iconBox) : {
       x: q(rect.x + (rect.w - size) / 2),
       y: q(
         centredCircle
@@ -313,37 +303,61 @@ export function nodeShapeScene(
       w: size,
       h: size,
     };
-    const width = strokeToken(theme, 'rule');
-    const iconInk = contrastInkPaint(fill);
-    compileIcon(icon, box).forEach((primitive, index) => {
-      const primitiveId = diagramSceneId('icon', node.id, String(index));
-      if (primitive.kind === 'circle') {
-        out.push({
-          t: 'circle',
-          id: primitiveId,
-          cx: primitive.cx,
-          cy: primitive.cy,
-          r: primitive.r,
-          fill,
-          stroke: iconInk, strokeWidth: strokeToken(theme, 'rule'),
-          owner,
-          part: 'diagramIcon',
-        });
-      } else {
-        out.push({
-          t: 'path',
-          id: primitiveId,
-          d: primitive.d,
-          stroke: iconInk,
-          width,
-          lineCap: 'round',
-          owner,
-          part: 'diagramIcon',
-        });
-      }
-    });
+    pushAll(out, iconScene(icon, iconBox, 'icon', node.id, contrastInkPaint(fill), strokeToken(theme, 'rule'), owner, fill));
   }
   return out;
+}
+
+/** The strokes of an icon in its box. Its circles take the `fill`. */
+export function iconScene(icon: IconName, box: Rect, namespace: string, id: string, stroke: Paint, width: number, owner: OwnerRef, fill?: Paint): SceneNode[] {
+  return compileIcon(icon, box).map((primitive, index) => {
+    const common = { id: diagramSceneId(namespace, id, String(index)), stroke, owner, part: 'diagramIcon' };
+    return (primitive.kind === 'circle'
+      ? { t: 'circle', ...common, cx: primitive.cx, cy: primitive.cy, r: primitive.r, ...(fill ? { fill } : {}), strokeWidth: width }
+      : { t: 'path', ...common, d: primitive.d, width, lineCap: 'round' }) as SceneNode;
+  });
+}
+
+/** Whether a point stands in a box or on its edge. */
+export const pointInRect = (point: Point, rect: Rect): boolean =>
+  point.x >= rect.x && point.x <= rect.x + rect.w && point.y >= rect.y && point.y <= rect.y + rect.h;
+
+/** A min-heap: `before` is a strict order, so equal costs leave it in one order too. */
+export class MinHeap<T> {
+  private readonly items: T[] = [];
+  constructor(private readonly before: (a: T, b: T) => boolean) {}
+
+  get size(): number { return this.items.length; }
+
+  push(item: T): void {
+    const items = this.items;
+    items.push(item);
+    for (let index = items.length - 1; index > 0;) {
+      const parent = (index - 1) >> 1;
+      if (!this.before(items[index]!, items[parent]!)) break;
+      [items[index], items[parent]] = [items[parent]!, items[index]!];
+      index = parent;
+    }
+  }
+
+  pop(): T {
+    const items = this.items;
+    const top = items[0]!;
+    const tail = items.pop()!;
+    if (items.length > 0) {
+      items[0] = tail;
+      for (let index = 0;;) {
+        const left = 2 * index + 1;
+        let least = index;
+        if (left < items.length && this.before(items[left]!, items[least]!)) least = left;
+        if (left + 1 < items.length && this.before(items[left + 1]!, items[least]!)) least = left + 1;
+        if (least === index) break;
+        [items[index], items[least]] = [items[least]!, items[index]!];
+        index = least;
+      }
+    }
+    return top;
+  }
 }
 
 /** A cylinder: the body with both curved ends, then the rim of the top. */
@@ -387,10 +401,6 @@ export function polylinePath(points: readonly Point[]): string {
   return points.map((point, index) => `${index === 0 ? 'M' : 'L'}${q(point.x)} ${q(point.y)}`).join('');
 }
 
-export function pointBounds(points: readonly Point[]): Rect {
-  return boundsOf(points.map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 })));
-}
-
 export function segmentBounds(from: Point, to: Point, strokeWidth: number): Rect {
   return inflate(
     {
@@ -404,5 +414,5 @@ export function segmentBounds(from: Point, to: Point, strokeWidth: number): Rect
 }
 
 export function pathBounds(points: readonly Point[], strokeWidth = 0): Rect {
-  return inflate(pointBounds(points), strokeWidth / 2);
+  return inflate(boundsOf(points.map(({ x, y }) => ({ x, y, w: 0, h: 0 }))), strokeWidth / 2);
 }
