@@ -45,7 +45,7 @@ import { hiddenValueLineReserve, VALUE_LINE_RESERVE } from '../../annotateParts'
 import { formatAutomaticPercent, PERCENTAGE_POINTS } from '../../format';
 import { defaultSetSpec, engineFormatterFromExample, engineNumberSpec, exampleSpec, formatterFromExample, formatWithSpec, joinedChangeSpec, parseFormatExample, percentChangeSpec, roundedNumber, signedFormatterFromExample, specUnitKind, type NumberFormatSpec } from '../../formatSpec';
 import { boxGap, cleanDiff, cleanFloat, cleanSum, type Rect } from '../../geometry';
-import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
+import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { DEFAULT_TARGET, resolveTargetSize, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
 import { categoryLineAlign, planCategoryRow, rotatedNameRect, yearRowRequests, yieldToRotatedName } from '../../label/categoryRow';
@@ -1029,6 +1029,22 @@ export function layoutVariance(
       ? { pattern, hatchGround: hatchGroundPaint(fill) }
       : {};
     const hl = highlights.has(c.id);
+    const boost = hl ? PRIORITY.highlightBonus : 0;
+    /** The label of this category's change `d`, before its priority and its seats. */
+    const changeLabel = (d: number, slot: 'cmp0.delta' | 'cmp0.percent', font: FontSpec, override?: string) => {
+      const relative = slot === 'cmp0.percent';
+      const claimText = relative ? pctSigned(d, ci) : absolute(d, ci, true);
+      const shows = changeShows(claimText, slot, override);
+      const text = override?.replace(/\$\{value\}/g, claimText) ?? claimText;
+      const words = toDateIds.has(c.id) ? toDateLabel(text, font, toDate, theme, measure) : undefined;
+      const request: Omit<LabelRequest, 'priority' | 'candidates'> = {
+        id: `point:${c.id}`, claimIds: [`var:${relative ? 'pct' : 'abs'}:${c.id}`], claimText,
+        kind: 'point', owner, valueRow: true, text, ...(shows ? { shows } : {}), lines: words?.lines ?? [text], ...words?.request, font,
+        // A highlighted value passes the minimal density gate, also under an authored low priority.
+        ...(hl ? { keepWhenDense: true as const } : {}),
+      };
+      return { words, size: words?.size ?? measure(text, font), request };
+    };
     anchorTopY[ci] = null;
     visBottomY[ci] = y0;
 
@@ -1104,32 +1120,14 @@ export function layoutVariance(
       visBottomY[ci] = Math.max(y0, yv + pin.r);
 
       if (!kindShown('point')) return;
-      let text = pctSigned(d, ci);
-      const shows = changeShows(text, 'cmp0.percent', mv.labelOverride);
-      if (typeof mv.labelOverride === 'string') text = mv.labelOverride.replace(/\$\{value\}/g, text);
       if (mv.labelOverride === false) return;
-      // The growth value prints bold in its pin's tone; a neutral pin keeps the ink.
-      const words = toDateIds.has(c.id) ? toDateLabel(text, strongFont, toDate, theme, measure) : undefined;
-      const tsize = words?.size ?? measure(text, strongFont);
       // seriesTextPaint darkens the tone only where it reads under 4.5:1 as text.
       if (tone !== 'neutral') pinInk.set(`point:${c.id}`, seriesTextPaint(paint));
+      // The growth value prints bold in its pin's tone; a neutral pin keeps the ink.
+      const { size: tsize, request } = changeLabel(d, 'cmp0.percent', strongFont, mv.labelOverride);
       labelRequests.push({
-        id: `point:${c.id}`,
-        claimIds: [`var:${mode === 'relative' ? 'pct' : 'abs'}:${c.id}`],
-        claimText: mode === 'relative' ? pctSigned(d, ci) : absolute(d, ci, true),
-        kind: 'point',
-        owner,
-        valueRow: true,
-        text,
-        ...(shows ? { shows } : {}),
-        lines: words?.lines ?? [text],
-        ...words?.request,
-        font: strongFont,
-        priority:
-          (mv.priority ?? PRIORITY.endpoint + Math.min(99, Math.abs(d))) +
-          (hl ? PRIORITY.highlightBonus : 0),
-        // A highlighted value passes the minimal density gate, also under an authored low priority.
-        ...(hl ? { keepWhenDense: true as const } : {}),
+        ...request,
+        priority: (mv.priority ?? PRIORITY.endpoint + Math.min(99, Math.abs(d))) + boost,
         candidates: relativePointCandidates(cx, yv, y0, tsize, d < 0, pin.r, isVarianceTier(options), !isVarianceTier(options) || isSingleVarianceTier(options)),
       });
       return;
@@ -1167,29 +1165,12 @@ export function layoutVariance(
       visBottomY[ci] = Math.max(y0, yv);
 
       if (!kindShown('point')) return;
-      let text = absolute(d, ci, true);
-      const shows = changeShows(text, 'cmp0.delta', mv.labelOverride);
-      if (typeof mv.labelOverride === 'string') text = mv.labelOverride.replace(/\$\{value\}/g, text);
       if (mv.labelOverride === false) return;
-      const words = toDateIds.has(c.id) ? toDateLabel(text, labelFont, toDate, theme, measure) : undefined;
-      const tsize = words?.size ?? measure(text, labelFont);
+      const { words, size: tsize, request } = changeLabel(d, 'cmp0.delta', labelFont, mv.labelOverride);
       labelRequests.push(positionBarLabel({
-        id: `point:${c.id}`,
-        claimIds: [`var:abs:${c.id}`],
-        claimText: absolute(d, ci, true),
-        kind: 'point',
-        owner,
-        valueRow: true,
-        text,
-        ...(shows ? { shows } : {}),
-        lines: words?.lines ?? [text],
-        ...words?.request,
-        font: labelFont,
+        ...request,
         // EVERY bar labeled: endpoint band keeps them through density=minimal
-        priority:
-          (mv.priority ?? PRIORITY.endpoint + Math.min(99, Math.abs(d))) +
-          (hl ? PRIORITY.highlightBonus : 0),
-        ...(hl ? { keepWhenDense: true as const } : {}),
+        priority: (mv.priority ?? PRIORITY.endpoint + Math.min(99, Math.abs(d))) + boost,
         // The muted words never sit inside the fill.
         candidates: deltaBarCandidates(rect, tsize, d < 0, toneCss(tone, mv.fill)).filter(candidate => !words || !candidate.insideFill).map(candidate => ({ ...candidate, ...(pattern && candidate.insideFill ? { insidePattern: pattern, insideFill: effectiveFill(toneCss(tone, mv.fill), pattern, theme) } : {}), insidePaint: mv.fill ? { css: mv.fill } : tone === 'neutral' ? { token: 'neutralMark' as const } : tonePaint(tone, undefined, true) })),
       }, options, {
@@ -1353,7 +1334,7 @@ export function layoutVariance(
         shows: { value: text, 'field:current': text },
         lines: [text],
         font: strongFont,
-        priority: PRIORITY.total + (hl ? PRIORITY.highlightBonus : 0),
+        priority: PRIORITY.total + boost,
         candidates: candidates.filter(candidate => candidate.rect.x >= bx && candidate.rect.x + candidate.rect.w <= bx + bw),
       }, options, {
         rect: barRect, size: tsize, orientation: 'vertical', endPositive: above, zero: ac === 0, edgeGap: 4, fallback: 'inside',
@@ -1372,28 +1353,14 @@ export function layoutVariance(
     // ink; the colour stays on the cap. One position, tall cap or thin.
     // An actual exactly on its reference has no cap: its 0 reads over the actual's edge, after every other label has its seat.
     if (d !== null && kindShown('point')) {
-      const text = absolute(d, ci, true);
-      const words = toDateIds.has(c.id) ? toDateLabel(text, labelFont, toDate, theme, measure) : undefined;
-      const tsize = words?.size ?? measure(text, labelFont);
+      const { size: tsize, request } = changeLabel(d, 'cmp0.delta', labelFont);
       const above = ac >= 0;
       const outerRect = capRect ?? barRect;
       const outerY = above ? outerRect.y : outerRect.y + outerRect.h;
       (capRect ? labelRequests : zeroRequests).push({
-        id: `point:${c.id}`,
-        claimIds: [`var:abs:${c.id}`],
-        claimText: absolute(d, ci, true),
-        kind: 'point',
-        owner,
-        valueRow: true,
-        text,
-        shows: { 'cmp0.delta': text },
-        lines: words?.lines ?? [text],
-        ...words?.request,
-        font: labelFont,
-        priority:
-          PRIORITY.interior + Math.min(99, Math.abs(d)) + (hl ? PRIORITY.highlightBonus : 0),
-        // A highlighted value passes the minimal density gate.
-        ...(hl ? { keepWhenDense: true as const } : {}),
+        ...request,
+        shows: { 'cmp0.delta': request.text },
+        priority: PRIORITY.interior + Math.min(99, Math.abs(d)) + boost,
         candidates: [0, 1].map((row) => ({
           slot: row === 0 ? (above ? 'aboveCap' : 'belowCap') : (above ? 'aboveCapShifted' : 'belowCapShifted'),
           rect: {
@@ -1828,12 +1795,10 @@ function beyondTotal(request: LabelRequest, outside: OutsideTotals, offered: Rea
  */
 function solveWithOutsideTotals(requests: LabelRequest[], outside: OutsideTotals, occupied: OccupiedIndex, ctx: SolveCtx, lift: (request: LabelRequest) => SlotCandidate[]): ReturnType<typeof solveVarianceLabels> {
   if (outside.size === 0) return solveVarianceLabels(requests, occupied, ctx, lift);
-  const before = occupied.snapshot();
-  const copyClaims = (claims: typeof before, to: OccupiedIndex) => { for (const c of claims) to.claim(c.rect, c.kind, c.owner, c.part, c.polygon); };
+  const claimed = occupied.snapshot().length;
   const solve = (offered: ReadonlySet<Id>) => {
     const index = createOccupiedIndex(ctx.plot);
-    index.tickColumns = occupied.tickColumns;
-    copyClaims(before, index);
+    commitClaims(index, occupied, true);
     return { index, ...solveVarianceLabels(requests.map((request) => beyondTotal(request, outside, offered)), index, ctx, lift) };
   };
   const first = solve(new Set());
@@ -1853,6 +1818,6 @@ function solveWithOutsideTotals(requests: LabelRequest[], outside: OutsideTotals
     const given = [...blocked, ...lost.map((label) => label.owner.categoryId!)].filter((id) => offered.delete(id));
     if (given.length === 0) offered.clear();
   }
-  copyClaims(kept.index.snapshot().slice(before.length), occupied);
+  for (const claim of kept.index.snapshot().slice(claimed)) occupied.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
   return kept;
 }
