@@ -23,6 +23,7 @@ import { formatWithSpec, levelFormatSpec, levelFormatterFromExample, percentChan
 import { boxGap, cleanFloat, rectsOverlap, type Rect } from '../../geometry';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelsToNodes } from '../../label/emit';
+import { missesLabel } from '../../label/lost';
 import {
   isDateNumericTickSequence,
   type TickBandDerived,
@@ -318,6 +319,11 @@ function oneSegmentShown(bars: WaterfallMarks['bars'], labels: readonly PlacedLa
   });
 }
 
+type Labelled = { labels: readonly PlacedLabel[] };
+const lost = ({ hidden }: PlacedLabel) => hidden !== undefined && hidden !== 'redundant';
+const hiddenCount = ({ labels }: Labelled) => labels.filter(lost).length;
+const isStepValue = ({ id }: { id: Id }) => id.startsWith('sum:');
+
 /** A host's `labels.point: false` (pvm): the bars stop printing their values, and the marks, hover and records keep them. */
 function pointValuesOff(options: WaterfallOptions): boolean {
   return (options as { labels?: { point?: false } }).labels?.point === false;
@@ -334,9 +340,7 @@ export function layoutWaterfall(
   data: WaterfallData,
   options: WaterfallOptions = {},
 ): Geometry<WaterfallMarks, WaterfallDerived> {
-  const withBands = () => widthsThatFit(options, (next) => layoutHorizontalWaterfall(data, next), (options.size as { height?: number } | undefined)?.height !== undefined, {
-    hidden: (geometry) => geometry.labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length,
-  })!;
+  const withBands = () => widthsThatFit(options, (next) => layoutHorizontalWaterfall(data, next), (options.size as { height?: number } | undefined)?.height !== undefined, { hidden: (geometry) => hiddenCount(geometry) })!;
   if (options.variant === 'horizontal') return options.columnOverrides === undefined ? layoutHorizontalWaterfall(data, options) : withBands();
   if (options.columnOverrides === undefined) return automaticWaterfall(data, options).geometry;
   // The bands never choose the variant: the choice runs without them, and only a horizontal result reads them.
@@ -370,7 +374,7 @@ function automaticWaterfall(
   // Upright, a stacked total can refuse the break, and the parts of the short steps then take the seats of the step values.
   // The step values come first.
   const stepsFirst = options.valueAxis?.break
-    && horizontal.labels.some((label) => label.id.startsWith('sum:') && label.hidden === undefined && hidden.has(label.id));
+    && horizontal.labels.some((label) => isStepValue(label) && label.hidden === undefined && hidden.has(label.id));
   const added = horizontal.warnings.some((warning) => warning.severity !== 'info' && !known.has(finding(warning)))
     || horizontal.labels.some((label) => label.hidden !== undefined && !hidden.has(label.id) && !(stepsFirst && label.id.startsWith('segment:')));
   if (added || horizontal.refused) return staysVertical;
@@ -411,16 +415,15 @@ function layoutVerticalWaterfall(
 ): Geometry<WaterfallMarks, WaterfallDerived> {
   let geometry = layoutVerticalSeats(data, options, false);
   // The room beside a closing mixed total narrows the steps. Where that costs step values, the chart keeps its width.
-  const stepValues = (chart: typeof geometry) => chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined).length;
-  if (data.items[data.items.length - 1]?.segments?.length && geometry.labels.some((label) => label.id.startsWith('sum:') && label.hidden === 'density')) {
+  const stepValues = ({ labels }: Labelled) => labels.filter((label) => isStepValue(label) && label.hidden === undefined).length;
+  if (data.items[data.items.length - 1]?.segments?.length && geometry.labels.some((label) => isStepValue(label) && label.hidden === 'density')) {
     const wide = layoutVerticalSeats(data, { ...options, [NO_CLOSING_ROOM]: true } as WaterfallOptions, false);
     if (stepValues(wide) > stepValues(geometry)) geometry = wide;
   }
-  // A net change on two lines needs a line more over the closing bar. Where that costs a label, it keeps to one line.
-  if (geometry.labels.some((label) => label.id.startsWith('net:')) && geometry.labels.some((label) => label.hidden !== undefined && label.hidden !== 'redundant')) {
+  // A net change on two lines takes the line over the closing bar that an annotation can need. Where that costs a label, it keeps to one line.
+  if (options.annotations?.length && geometry.labels.some((label) => label.id.startsWith('net:') && label.lines.length > 1 && !label.hidden) && hiddenCount(geometry) > 0) {
     const oneLine = layoutVerticalSeats(data, options, true);
-    const printed = new Set(geometry.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
-    if (oneLine.labels.some((label) => label.hidden === undefined && !printed.has(label.id))) return oneLine;
+    if (missesLabel(oneLine.labels, geometry.labels)) return oneLine;
   }
   return geometry;
 }
@@ -459,11 +462,10 @@ function layoutVerticalSeats(
   const prepared = isCachedTextMeasurer(options.measure ?? defaultMeasurer) ? prepare() : undefined;
   const lay = (band: number, enforceBreakOrder: boolean, raiseSteps?: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut, { raiseSteps, oneLineNet });
   let pass = lay(pad, !options.annotations?.length);
-  const hiddenCount = (geometry: Pick<BridgePass, 'labels'>) => geometry.labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length;
   // Two wide bracket labels can meet on the shared row, and the top row seats only one of them. Where
   // the brackets' own seats hide fewer labels, the bridge keeps those seats, as under bracketRow 'span'.
   if (options.bracketRow !== 'span' && options.annotations?.some((a) => a.kind === 'bracket')
-    && pass.labels.some((label) => label.id.startsWith('annotation:') && label.hidden !== undefined && label.hidden !== 'redundant')) {
+    && pass.labels.some((label) => label.id.startsWith('annotation:') && lost(label))) {
     const own = prepareWaterfall(data, { ...options, bracketRow: 'span' })(pad, !options.annotations.length);
     if (hiddenCount(own) < hiddenCount(pass)) return layoutVerticalSeats(data, { ...options, bracketRow: 'span' }, oneLineNet);
   }
@@ -478,8 +480,7 @@ function layoutVerticalSeats(
     else pass = next;
   }
   const cagr = growthArms(options, data);
-  const unseated = (geometry: Pick<BridgePass, 'labels'>) =>
-    geometry.labels.some((label) => label.id.startsWith('annotation:') && label.hidden === 'collision');
+  const unseated = ({ labels }: Labelled) => labels.some((label) => label.id.startsWith('annotation:') && label.hidden === 'collision');
   while (cagr && pad < 48 && (unseated(pass) || (pad < 18 && pass.annotationLegDeficit > 0))) {
     pad += 6;
     pass = lay(pad, false);
@@ -498,12 +499,10 @@ function layoutVerticalSeats(
   // draws no leader when it lands over its step. On a broken axis the bars stand 12 px
   // under the key, too close for the far seats that lead back to the step. The band
   // grows in 6 px steps until they open; a chart that gains no seat keeps its first pass.
-  const freeSeated = (geometry: Pick<BridgePass, 'labels'>) =>
-    geometry.labels.some((label) => label.id.startsWith('annotation:') && label.slot === 'freeSpot');
+  const freeSeated = ({ labels }: Labelled) => labels.some((label) => label.id.startsWith('annotation:') && label.slot === 'freeSpot');
   // A grown pass is kept only if every note stays drawn and it raises no new warning: the
   // shorter plot can hide a note that the first pass drew.
-  const noteHidden = (geometry: Pick<BridgePass, 'labels'>) =>
-    geometry.labels.some((label) => label.id.startsWith('annotation:') && label.hidden);
+  const noteHidden = ({ labels }: Labelled) => labels.some((label) => label.id.startsWith('annotation:') && label.hidden);
   if (!cagr && freeSeated(pass)) {
     const warned = pass.warnings?.length ?? 0;
     for (let grown = 6; grown <= 48; grown += 6) {
@@ -535,18 +534,20 @@ function layoutVerticalSeats(
   // the bars hides fewer, the total change keeps its arrow (placement 'label').
   if (hiddenCount(pass) > 0 && options.annotations?.some((a) => totalChangeBracket(a, data))) {
     const arrow = layoutVerticalSeats(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) }, oneLineNet);
-    if (hiddenCount(arrow) < hiddenCount(pass) && (unseated(pass) || !unseated(arrow as Pick<BridgePass, 'labels'>))) return arrow;
+    if (hiddenCount(arrow) < hiddenCount(pass) && (unseated(pass) || !unseated(arrow))) return arrow;
   }
   // One step value without a seat takes the row of step values with it. Two things give it one, and each is kept only
   // where it prints more labels and loses none:
   // - A broken axis keeps little headroom over the top bar: the bars stand lower by the few pixels the value lacks.
   // - A value too close to its neighbour's stands just clear of it, further out from its own bar (clearNeighbourValues).
-  if (pass.labels.some((label) => label.id.startsWith('sum:') && (label.hidden === 'collision' || label.hidden === 'density'))) {
-    const printed = pass.labels.filter((label) => label.hidden === undefined);
+  if (pass.labels.some((label) => isStepValue(label) && (label.hidden === 'collision' || label.hidden === 'density'))) {
+    // What a hidden annotation lacks is not known, so it tries every step.
+    let need = unseated(pass) ? 0 : pass.headroom;
     for (const room of [...(options.valueAxis?.break ? [2, 4, 6, 8, 10, 12, 14, 16] : []), 0]) {
+      if (room === 0 ? !pass.raisable : room < need) continue;
       const next = lay(pad + room, true, room === 0);
-      const seated = new Set(next.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
-      if (seated.size <= printed.length || next.minPlotW > Math.max(next.plotW, pass.minPlotW) || printed.some((label) => !seated.has(label.id))) continue;
+      if (!unseated(pass)) need = room + next.headroom;
+      if (next.minPlotW > Math.max(next.plotW, pass.minPlotW) || !missesLabel(next.labels, pass.labels) || missesLabel(pass.labels, next.labels)) continue;
       const geometry = withBridgeGap(next.finish());
       // The size floor reads the plot without this room: it never makes the chart taller or refuses it.
       const { plot } = geometry;
@@ -1021,9 +1022,10 @@ function automaticBreak(
 
 /**
  * Gives a step value that stands beside a neighbour's value on nearly the same height a first seat just clear of
- * it, further out from its own bar. The value nearest its bars settles first, so a staircase of values keeps its order.
+ * it, further out from its own bar, and returns those seats. The value nearest its bars settles first, so a staircase of values keeps its order.
  */
-function clearNeighbourValues(requests: LabelRequest[]): void {
+function clearNeighbourValues(requests: LabelRequest[]): SlotCandidate[] {
+  const raised: SlotCandidate[] = [];
   for (const slot of ['outsideTop', 'outsideBottom']) {
     const out = slot === 'outsideTop' ? -1 : 1;
     const settled: Rect[] = [];
@@ -1037,10 +1039,16 @@ function clearNeighbourValues(requests: LabelRequest[]): void {
           rect = { ...rect, y: out < 0 ? other.y - rect.h - 2 : other.y + other.h + 2 };
         }
       }
-      if (rect !== natural.rect && request.id.startsWith('sum:')) request.candidates = [{ ...natural, rect }, ...request.candidates];
-      settled.push(request.id.startsWith('sum:') ? rect : natural.rect);
+      const step = isStepValue(request);
+      if (step && rect !== natural.rect) {
+        const seat = { ...natural, rect };
+        raised.push(seat);
+        request.candidates = [seat, ...request.candidates];
+      }
+      settled.push(step ? rect : natural.rect);
     }
   }
+  return raised;
 }
 
 type BracketSteps = { i: number; j: number; sum: number; steps: { id: Id; value: number }[] };
@@ -1068,6 +1076,10 @@ interface BridgePass {
   /** The plot width, and the narrowest one in which the printed values still read. */
   plotW: number;
   minPlotW: number;
+  /** The room over the bars that seats every value one thinned row misses. Infinity where a bar or another label has the seat. */
+  headroom: number;
+  /** Whether a step value has a free seat clear of its neighbour's value (clearNeighbourValues). */
+  raisable: boolean;
   unsafeBreak?: boolean;
   bracketSlack?: number;
   repairBreak?: () => BridgePass;
@@ -2560,6 +2572,19 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     }
   }
 
+  // What the values without a seat lack: room over the bars, or a place clear of their neighbours.
+  const misses = [...(solved.rowMisses ?? []), ...rowValues.filter(({ id }) => solved.placed.some((label) => label.id === id && label.hidden === 'collision')).map(({ id }) => [id])];
+  // Marks and labels move down with the bars, so only the frame over a seat leaves it for more room.
+  const lack = ({ rect }: SlotCandidate): number => {
+    const room = Math.max(-rect.y, ...occupied.hitsWhich(rect, 2).filter((claim) => claim.kind !== 'mark' && claim.kind !== 'label' && claim.rect.y + claim.rect.h / 2 < rect.y + rect.h / 2)
+      .map((claim) => claim.rect.y + claim.rect.h + 2 - rect.y));
+    return room > 0 ? room : Infinity;
+  };
+  const headroom = minOf(misses.map((ids) => maxOf(ids.map((id) => minOf(labelRequests.find((request) => request.id === id)!.candidates
+    .filter((seat) => seat.insideFill === undefined).map(lack))))));
+  const raisable = misses.length > 0 && !seats.raiseSteps
+    && clearNeighbourValues(labelRequests.map((request) => ({ ...request }))).some((seat) => !occupied.hits(seat.rect, 2, (claim) => claim.kind === 'label'));
+
   // ---- annotations ----
   const totalsOrder = items.filter((it) => it.type !== 'delta');
   const resolve = (ref: AnchorRef): AnchorResolution | null => {
@@ -2734,7 +2759,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const onRow = bracketRowFree !== undefined && options.bracketRow !== 'span' && annResult.labels
     .filter((label) => bracketLabels.has(label.id) && label.hidden === undefined)
     .every((label) => label.rect.y + label.rect.h + 3 >= bracketRow! - 0.5);
-  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, plotW: plot.w, minPlotW, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
+  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, plotW: plot.w, minPlotW, headroom, raisable, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
     ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut, undefined, true, seats) } : {}) };
   }
 
@@ -2762,16 +2787,13 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       return Math.min(0.74, Math.max(base, segmentValueWidth / step));
     };
     // An end total whose two columns are too narrow for their values keeps the room of one value beside its outer column.
-    const pairRoom = (it: NormItem): number => {
-      const { mixed, drawSegments } = stepSegments.get(it) ?? {};
-      if (NO_CLOSING_ROOM in options || !mixed || !drawSegments || it.type === 'delta' || !categoryRow || options.labels === false || cases.length > 0 || options.bandFraction !== undefined) return 0;
-      const font = { family: theme.type.family, ...theme.type.label, size: Math.min(theme.type.label.size, secondaryType(theme).size) };
-      return Math.max(...drawSegments.map((seg) => measure(fmt(seg.value), font).width));
-    };
-    const closeRoom = pairRoom(items[items.length - 1]!);
-    const beside = (room: number, w: number) => 2 * room + 10 > 0.92 * w / (items.length + 0.1) ? room + 6 : 0;
+    const closing = items[items.length - 1]!;
+    const pair = stepSegments.get(closing);
+    const closingValue = !(NO_CLOSING_ROOM in options) && pair?.mixed && closing.type !== 'delta' && categoryRow && options.labels !== false && cases.length === 0 && options.bandFraction === undefined
+      ? Math.max(...pair.drawSegments.map((seg) => measure(fmt(seg.value), { family: theme.type.family, ...theme.type.label, size: Math.min(theme.type.label.size, secondaryType(theme).size) }).width)) : 0;
+    const closingRoom = (w: number) => 2 * closingValue + 10 > 0.92 * w / (items.length + 0.1) ? closingValue + 6 : 0;
     const bandFor = (x0: number, w: number) =>
-      bandScale(items.length, [x0, x0 + w - beside(closeRoom, w)], {
+      bandScale(items.length, [x0, x0 + w - closingRoom(w)], {
         paddingInner: 1 - fractionFor(w),
         paddingOuter: (1 - fractionFor(w)) / 2 + 0.05,
       });
