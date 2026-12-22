@@ -950,6 +950,8 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
 ): LayoutResult<M, DV> {
   const first = fitAt(definition, data, options, atSize);
   if (!first.refused) {
+    const { [CARD_HEIGHT_MEMO]: memo, [FIXED_SIZE_PROBE]: probe } = (options ?? {}) as { [CARD_HEIGHT_MEMO]?: CardHeightMemo; [FIXED_SIZE_PROBE]?: boolean };
+    if (memo && !probe) memo.fitted = first.size;
     const grown = grownForNotes(definition, data, options, first, forcedCompact(options), atSize);
     return grownForFurniture(definition, data, options, grown, forcedCompact(options), atSize);
   }
@@ -1458,8 +1460,10 @@ export interface CardHeightMemo {
   type: string;
   active: boolean;
   heights: Map<string, number | undefined>;
-  /** The canvas of the first form without its event lane. The other forms of the chart start there. */
+  /** The canvas of the first form without its event lane, before it grew for noted labels. The other forms of the chart start there. */
   first?: { width: number; height: number };
+  /** The canvas that the last fit of this call found before it grew. */
+  fitted?: { width: number; height: number };
   /** `tightAsked` when this call began. */
   tight?: number;
   references?: { data: unknown; options: ChartOptions; height: number | undefined; restore?: () => void }[];

@@ -832,11 +832,20 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     const chooseForm = (): LayoutResult<M, DV> => {
       let geo = drawForm(authored);
       const drawn = geo;
-      if (!geo.refused) card[CARD_HEIGHT_MEMO].first = { width: geo.size.width, height: geo.size.height - laneRoomOf(geo.frame) };
+      if (!geo.refused) {
+        const { fitted } = card[CARD_HEIGHT_MEMO], { width, height } = geo.size;
+        card[CARD_HEIGHT_MEMO].first = { width, height: (fitted?.width === width ? Math.min(fitted.height, height) : height) - laneRoomOf(geo.frame) };
+      }
       if (authored && ONE_FORM in authored && !geo.refused) return geo;
-      const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean): boolean => {
+      /** Draws a form and keeps it where it wins. Finding its own height takes ten drawings or more, so with an open height a form that
+       * only `widens` the plot is first drawn at the present height, and is dropped when it wins nothing there. */
+      const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean, widens = false): boolean => {
         // Most forms of a refused chart are refused too, and a probe says so without the search for the size to name.
         if (geo.refused && drawForm({ ...form, ...card, [FIXED_SIZE_PROBE]: true } as unknown as O).refused) return false;
+        if (widens && heightOmitted(form?.size, form?.target)) {
+          const probe = drawForm({ ...form, ...card, size: geo.size } as unknown as O);
+          if (!probe.refused && !wins(probe)) return false;
+        }
         const next = drawForm({ ...form, ...card } as unknown as O);
         if (next.refused || isRefused(next) || !wins(next)) return false;
         [geo, authored] = [next, form];
@@ -849,12 +858,12 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && labelsBesidePlot(geo, authored, def.type)) {
         const { labels } = geo;
         // A category row chooses its own names.
-        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => missesLabel(next.labels, labels, ({ hidden, kind }) => hidden === undefined && kind !== 'category'));
+        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => missesLabel(next.labels, labels, ({ hidden, kind }) => hidden === undefined && kind !== 'category'), true);
       }
       // The side margin below a bare plot gives way when it would hide a label.
       if (authored && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && lacksRoom(geo)
         && noRowUnderPlot(authored, (authored as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
-        take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, hidesFewer);
+        take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, hidesFewer, true);
       }
       const comparisonHost = COMPARISON_HOSTS[def.type], plain = authored, { annotations } = (authored ?? {}) as BaseOptions;
       if (comparisonHost && annotations?.length) {
@@ -876,12 +885,13 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       // The title gives way when it would refuse the chart or hide a label, itself included.
       if (authored?.categoryAxis?.title && hiddenLabels(geo) > 0) {
         const { title: _title, ...axis } = authored.categoryAxis;
-        // The first form and the wider cards draw the title too, so their heights do not hold here.
-        card[CARD_HEIGHT_MEMO].heights.clear();
-        delete card[CARD_HEIGHT_MEMO].first;
+        // The first form and the wider cards draw the title too, so their heights do not hold here, and the new ones do not hold with it.
+        const memo = card[CARD_HEIGHT_MEMO], { heights } = memo;
+        memo.heights = new Map();
+        delete memo.first;
         if (take({ ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O, hidesFewer)) {
           geo.warnings = [...geo.warnings, categoryTitleDropped()];
-        }
+        } else memo.heights = heights;
       }
       return geo;
     };

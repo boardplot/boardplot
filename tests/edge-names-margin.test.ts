@@ -228,6 +228,13 @@ it('gives up the margin right of the plot where it would cost a value or a label
   expect(card.labels.filter((label) => label.kind === 'point' && !label.hidden)).toHaveLength(24);
 });
 
+// That form looked for its height from a card that already held the room for noted labels and added that room again: 566 px instead of 466.
+it('does not grow a card a second time for the form with more room beside the plot', () => {
+  const { data, options, annotations } = getFixtures('combo').find((f) => f.id === 'order-value-threshold-corridor')!;
+  const card = getChart('combo')!.layout(data, { ...options, annotations, size: { width: 380 } } as never) as ReturnType<typeof layoutColumn>;
+  expect(card.size.height).toBeLessThan(500);
+});
+
 // Titles of two charts of one width started up to 20 px apart, so a report of several charts did not line up.
 it('starts every title at one x per width', () => {
   const titled = [['column', 'plan-ticks-delta-callout'], ['pareto', 'authored-rest'], ['bullet', 'two-sided-spend'], ['kpi', 'churn-card'], ['sparkline', 'orders-nine-months']] as const;
