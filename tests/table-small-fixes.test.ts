@@ -2172,3 +2172,14 @@ it('hangs the word of an incomplete total right of the figures, and keeps the ro
   expect(Math.abs((q3! - q2!) - (q2! - q1!))).toBeLessThanOrEqual(1);
   expect(Math.abs((q4! - q3!) - (q3! - q2!))).toBeLessThanOrEqual(1);
 });
+
+// The end dot of a sparkline in a table cell stood 2 px from the value beside it.
+it('keeps 4 px between the end dot of a sparkline and its value', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'kpi-trend-sparkline')!;
+  for (const theme of ['standard', { preset: 'standard', overrides: { marks: { sparkEnd: 'ring' } } }]) {
+    const { scene } = layout('table', fixture.data, { ...fixture.options, theme, size: { width: 720 } });
+    const dots = scene.flatMap((node) => node.t === 'circle' && node.part === 'tableSparkDot' ? [node.cx + node.r + (node.strokeWidth ?? 0) / 2] : []);
+    const values = scene.flatMap((node) => node.t === 'text' && node.part === 'tableSparkLast' ? [node.x - defaultMeasurer(node.lines[0]!, node.font).width] : []);
+    expect(Math.min(...values) - Math.max(...dots)).toBeGreaterThanOrEqual(4 - 1e-6);
+  }
+});
