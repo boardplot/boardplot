@@ -4,11 +4,11 @@ import { defaultMeasurer } from './text';
 import { needsSeriesKey, scatterGroupIdentities, scatterGroupNameIsDrawn } from './seriesIdentity';
 import { typeDocLints } from './lint/type';
 import { compactOptions } from './compact';
-import { FOOTNOTE_REFS, LEGEND_HEIGHT, UNIT_LINE, unitMissing, unitPrinted, type LegendBudget } from './frame';
+import { FOOTNOTE_REFS, LEGEND_HEIGHT, stringsIn, UNIT_LINE, unitMissing, unitPrinted, unitUnprinted, type LegendBudget } from './frame';
 import { furnitureBudget } from './aspect';
 import { resolveSubtitle } from './normalize/shared';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
-import { CARD_CLASS_WIDTH, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, hostlessHeight, prepareFitLayout, requestFloor, type FitLayout } from './sizing';
+import { CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, heightOmitted, hostlessHeight, prepareFitLayout, requestFloor, type CardHeightMemo, type FitLayout } from './sizing';
 import { panelTypeClass, resolveTheme } from './theme';
 import type { ChartData } from './types/data';
 import type { ColumnOptions, LabelKind } from './types/options';
@@ -165,6 +165,22 @@ function unitLineMeasure(data: unknown, options?: Pick<import('./types/options')
   return names.length > 0 && names.length <= 2 && names.every(Boolean) ? names.join(` ${chartString(options, 'and')} `) : '';
 }
 
+/** Whether no other text of a drawing with a unit line carries the unit, its hidden labels included. */
+const linePrintsUnitAlone = (options: ChartOptions | undefined, geo: Geometry<object, object>): boolean =>
+  unitUnprinted(options as Record<string, unknown>, { refused: geo.warnings.some((warning) => warning.severity === 'error'), texts: () => [[
+    ...geo.scene.flatMap((node) => node.t === 'text' && !node.id.startsWith('frame:subtitle') ? [node.lines.join(' ')] : []),
+    ...geo.labels.map((label) => label.text),
+  ].join('|')] });
+
+/** Whether a grid of column facets with an open height has a unit that no text of its author carries. */
+function namesNoUnit(data: unknown, options: ChartOptions | undefined): boolean {
+  const { unit: _unit, theme: _theme, strings: _strings, ...texts } = (options ?? {}) as Record<string, unknown>;
+  const { panels } = data as { panels?: { type?: string }[] };
+  return panelTypeClass(options) === undefined && (texts.legend === undefined || texts.legend === 'auto') && heightOmitted(options?.size, options?.target) && texts.sharedAxis === 'none'
+    && Array.isArray(panels) && panels.every((panel) => panel?.type === 'column')
+    && unitUnprinted(options as Record<string, unknown>, { texts: () => [stringsIn([texts, data]).join('|')] });
+}
+
 /**
  * Ask each chart's existing builder for its keys, preserving required
  * explanations; then the unit line: a chart that prints its declared
@@ -208,11 +224,19 @@ export function prepareLegendLayout<D, O extends ChartOptions, M extends object,
     if (automatic && (options as { [LEGEND_HEIGHT]?: LegendBudget })?.[LEGEND_HEIGHT] === undefined) {
       options = Object.assign({} as O, options, { [LEGEND_HEIGHT]: { height: 'auto', names } });
     }
-    let result = layoutWithKeys(definition, data, options, baseline, candidate);
-    if (!result.refused && panelTypeClass(options) === undefined && unitMissing(options as Record<string, unknown>, result)) {
+    const lined = () => {
       unitBaseline ??= prepareFitLayout(definition, data, origins);
       unitCandidate ??= prepareFitLayout(definition, data, origins);
-      const withLine = layoutWithKeys(definition, data, Object.assign({} as O, options, { [UNIT_LINE]: unitLineMeasure(data, options) }), unitBaseline, unitCandidate);
+      return layoutWithKeys(definition, data, Object.assign({} as O, options, { [UNIT_LINE]: unitLineMeasure(data, options) }), unitBaseline, unitCandidate);
+    };
+    // Where no text can name the unit, the drawing without the line would only show that the line is needed.
+    const early = definition.type === 'grid' && namesNoUnit(data, options) ? lined() : undefined;
+    // The drawing without the line also measures the wider card. Where the first drawing did not, that measurement is still owed.
+    const cards = (options as { [CARD_HEIGHT_MEMO]?: CardHeightMemo } | undefined)?.[CARD_HEIGHT_MEMO]?.heights;
+    let result = early && !early.refused && (!cards || cards.size > 0 || early.size.width >= CARD_CLASS_WIDTH) && linePrintsUnitAlone(options, early) ? early
+      : layoutWithKeys(definition, data, options, baseline, candidate);
+    if (result !== early && !result.refused && panelTypeClass(options) === undefined && unitMissing(options as Record<string, unknown>, result)) {
+      const withLine = early ?? lined();
       if (!withLine.refused) result = withLine;
     }
     if (!result.refused && result.legend && panelTypeClass(options) === undefined
