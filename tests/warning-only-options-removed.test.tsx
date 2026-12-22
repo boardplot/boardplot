@@ -154,6 +154,19 @@ describe('a warning-only option leaves an old spec drawing', () => {
     expect(warning!.fix).toBeUndefined();
   });
 
+  // labels.point: false on a stack (labels.segment on a group) kept every number and said nothing.
+  it('names the word that turns the values of a column or bar off, and the fix turns them off', () => {
+    const data = { categories: ['a', 'b'], series: [{ id: 's', values: [31, 42] }, { id: 't', values: [23, 34] }] };
+    for (const type of ['column', 'bar']) for (const [variant, wrong, right] of [['stacked', 'point', 'segment'], ['grouped', 'segment', 'point']] as const) {
+      const spec = { type, data, options: { variant, labels: { [wrong]: false } } };
+      const warning = draw(spec).warnings.find((candidate) => candidate.code === 'option-ignored')!;
+      expect(warning.fix).toEqual([{ op: 'remove', path: `/options/labels/${wrong}` }, { op: 'add', path: `/options/labels/${right}`, value: false }]);
+      const fixed = draw({ ...spec, options: { variant, labels: { [right]: false } } });
+      expect(fixed.warnings.some((candidate) => candidate.code === 'option-ignored')).toBe(false);
+      expect([draw(spec).svg.includes('>31<'), fixed.svg.includes('>31<')]).toEqual([true, false]);
+    }
+  });
+
   // A caller that sends `annotations: []` to a type that draws none got "annotations is retired and ignored" and a patch for a list that holds nothing.
   it('an empty annotations list on a type that draws none warns nothing, at the root and in the options', () => {
     const table = fixture('table', 'steering-monthly');
