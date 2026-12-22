@@ -1096,17 +1096,23 @@ function layoutLegacyGrid(
   const sizing = rowChange.length > 0 && Math.abs(change) > 0.5 && geometry.sizing
     ? { ...geometry.sizing, naturalHeight: Math.max(geometry.sizing.minHeight, Math.ceil(geometry.size.height + change)) }
     : geometry.sizing;
-  if (headClash > 0.01) {
+  // A canvas under its minimum height is refused, so its squashed plots need no second layout.
+  if (headClash > 0.01 && !(sizing && geometry.size.height < sizing.minHeight)) {
     const lowered = layoutLegacyGrid(normalized, options, data, pulled - headClash);
     // A pinned height too short for the lowered plots keeps them where they were.
     if (!lowered.refused) {
       if (!sizing || !lowered.sizing) return lowered;
       // An automatic height grows by the room each row took. A canvas under the natural height is a probe, whose
       // squashed plots stack their labels higher: it names the plain height, and the next layout measures there.
-      const probe = geometry.size.height + 1 < sizing.naturalHeight;
-      const naturalHeight = sizing.naturalHeight + (probe ? 0 : Math.ceil(rowCount * headClash));
+      // Rows that need no change settled at this height, whatever floor the sizing names.
+      const plain = rowChange.length > 0 && Math.abs(change) <= 0.5 ? geometry.size.height : sizing.naturalHeight;
+      const probe = geometry.size.height + 1 < plain;
+      // Lower plots can also push an end value into a key row: the height then holds that row too.
+      const naturalHeight = probe ? plain : Math.max(plain + Math.ceil(rowCount * headClash), lowered.sizing.minHeight);
       if (naturalHeight > geometry.size.height) slotDemandHeight.add(lowered.frame);
-      return { ...lowered, sizing: { ...(probe ? sizing : lowered.sizing), naturalHeight } };
+      // A canvas that holds the plain minimum is drawn, so the lowered plots do not ask for more than it has.
+      const minHeight = Math.min((probe ? sizing : lowered.sizing).minHeight, geometry.size.height);
+      return { ...lowered, sizing: { ...(probe ? sizing : lowered.sizing), naturalHeight, minHeight } };
     }
   }
   return {

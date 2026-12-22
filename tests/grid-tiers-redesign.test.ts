@@ -1126,3 +1126,10 @@ it('keeps a key row clear of the facet heading', () => {
   const heading = geometry.debug.occupied.find((claim) => claim.kind !== 'legend' && claim.rect.x === key.x && claim.rect.y < key.y && claim.rect.y > key.y - 24)!.rect;
   expect(key.y - heading.y - heading.h).toBeGreaterThanOrEqual(2);
 });
+
+// Plots lowered under wrapped headings ended the height search early, so a narrow card was shorter than a wider one.
+it('keeps a narrow card of headed facets at least as tall as a wider one', () => {
+  const reflow = getFixtures('grid').find((f) => f.id === 'nine-regions-reflow')!;
+  const height = (width: number) => (layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: reflow.data, options: { ...reflow.options, size: { width } } } as never)) as Geometry).size.height;
+  expect(Math.min(height(370), height(380))).toBeGreaterThanOrEqual(height(480));
+});

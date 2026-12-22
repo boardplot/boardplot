@@ -1080,7 +1080,15 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
       const natural = fitOnce(definition, data, { ...options, size: { width: next.size.width } } as O, holdsCompact && automatic, atSize);
       if (!isRefused(natural)) return natural;
     }
-    if (!isRefused(next)) return next;
+    if (!next.refused) {
+      // Rows on one scale can ask for more than the floor that draws them, as in the search for the content height.
+      const natural = next.sizing!.naturalHeight;
+      if (automatic && definition.type === 'grid' && slotDemandHeight.has(next.frame) && natural > next.size.height) {
+        const taller = fitOnce(definition, data, { ...options, size: { width: next.size.width, height: natural } } as O, holdsCompact, atSize);
+        if (!isRefused(taller)) return taller;
+      }
+      return next;
+    }
   }
   if (REPAIR_PROBE_TYPES.has(definition.type) && floor.minWidth > received.width) {
     // A width repair must draw after the host pins both sides, including its notes.
