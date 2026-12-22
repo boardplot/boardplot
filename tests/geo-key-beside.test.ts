@@ -145,3 +145,52 @@ describe('choropleth lookup keys', () => {
     expect(tall.derived.mapFrame.h).toBeGreaterThanOrEqual(at(false, open.size.height).derived.mapFrame.h);
   });
 });
+
+// The longer list pushed the joint highest value off the map and into the bare count.
+it('a region with a label on the map keeps its value in the picture when the list grows', () => {
+  const fixture = getFixtures('choropleth').find((item) => item.id === 'us-margin-versus-target')!;
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth', data: fixture.data, options: { ...fixture.options, size: { width: 800, height: 450 } },
+  } as never)));
+  expect(map.labels.find((label) => label.id === 'small-members:more')?.text).toMatch(/^and \d+ more$/);
+  const drawn = new Set(map.labels.filter((label) => !label.hidden).map((label) => label.owner.categoryId));
+  expect(['AK', 'NC', 'MN', 'CA', 'VA', 'HI'].filter((code) => !drawn.has(`US-${code}`))).toEqual([]);
+});
+
+// A larger map took the room of the list, so values that the smaller map printed were only counted.
+it.each([['us-margin-by-state', 720, 480, 51], ['us-margin-versus-target', 720, 480, 42], ['us-margin-wide-slot', 800, 450, 36]])(
+  '%s at %i x %i px: a larger map costs no value', (id, width, height, values) => {
+    const fixture = getFixtures('choropleth').find((item) => item.id === id)!;
+    const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'choropleth', data: fixture.data, options: { ...fixture.options, target: undefined, size: { width, height } } } as never)));
+    expect(map.labels.filter((label) => !label.hidden && label.owner.categoryId && /\d/.test(label.text)).length).toBeGreaterThanOrEqual(values);
+  });
+
+// A marker without room on the map turned the value table into a list that prints 9 of the 20 values.
+it('keeps the automatic value table of a map that leaves a marker out', () => {
+  const values = { AK: -4333, AL: -993, AZ: -3438, CA: -1110, DE: 4127, GA: -3928, IN: 1594, LA: null, MD: 1767, ME: -88, MS: -1664, NC: 725, NY: -831, OH: -1859, OR: 2620, SD: -2098, TN: -4170, UT: null, VA: -4336, WA: -3158 };
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth',
+    data: {
+      pack: 'us-states', regions: Object.entries(values).map(([code, value]) => ({ id: `US-${code}`, value, ...(value === null ? { state: code === 'LA' ? 'na' : 'suppressed' } : {}) })),
+      overlays: ['DE', 'SD', 'AL', 'IN', 'MD'].map((code) => ({ id: code, at: { region: `US-${code}` }, glyph: { kind: 'marker' }, label: 'Site' })),
+    },
+    options: { title: 'Sites by state', subtitle: { measure: 'Change against plan', period: '2025', unit: 'points' }, scale: { kind: 'sequential' }, regionValues: false, footnotes: ['Regions without a value did not report.'], size: { width: 637, height: 420 } },
+  } as never)));
+  expect(map.labels.filter((label) => label.id.startsWith('value-table-value:') && !label.hidden)).toHaveLength(20);
+});
+
+// On a slide, the list left out most of the unlabelled regions without a word, or held every region
+// and shrank the map to a thumbnail.
+it.each([
+  ['europe-inflation', 960, 0], ['us-margin-wide-slot', 960, 0], ['us-margin-by-state', 960, 0], ['us-margin-versus-target', 888, 1],
+])('%s at %i px: the list names or counts every region without a label', (id, width, counted) => {
+  const fixture = getFixtures('choropleth').find((item) => item.id === id)!;
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth', data: fixture.data, options: { ...fixture.options, target: 'slide', size: { width, height: Math.round(width * 0.5625) } },
+  } as never)));
+  const hidden = map.labels.filter((label) => label.hidden).length;
+  const more = map.labels.find((label) => label.id === 'small-members:more')?.text;
+  expect(more).toBe(counted ? `and ${hidden} more` : undefined);
+  if (!counted) expect(hidden).toBe(0);
+  expect((map.derived as { mapFrame: { h: number } }).mapFrame.h).toBeGreaterThan(150);
+});
