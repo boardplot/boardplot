@@ -58,6 +58,7 @@ import {
   secondaryType,
   strokeToken,
   cardMargin,
+  labelEdgeAir,
 } from '../../theme';
 import type { Theme, TypeRoleName } from '../../types/theme';
 import type { AnchorRef, Annotation } from '../../types/annotations';
@@ -1213,7 +1214,7 @@ export function layoutBullet(
         format: (v) => formatWithSpec(v, chartSpec ? engineNumberSpec(chartSpec) : axisRuleSpec!),
         theme,
         measure,
-        canvasWidth: size.width,
+        canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0),
       },
       occupied,
     );

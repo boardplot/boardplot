@@ -5,6 +5,7 @@
  * draw order. Label planning reads the phase 2 struct and no index.
  */
 
+import { maxOf } from '../../arrays';
 import type { ValueAxisTitle } from '../../axis';
 import type { NumberFormatSpec } from '../../formatSpec';
 import type { FrameResult } from '../../frame';
@@ -19,7 +20,7 @@ import type { Annotation } from '../../types/annotations';
 import type { Direction, Id, Scenario } from '../../types/cell';
 import type { Category } from '../../types/data';
 import type { LabelContent, LabelDensity, ValueAxisOptions } from '../../types/options';
-import type { AxisGeometry, Paint, PlacedAnnotation, SceneNode } from '../../types/scene';
+import type { AxisGeometry, Paint, PlacedAnnotation, PlacedLabel, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import type { StackExtents } from '../band/stacks';
 import type { AnomalyModel } from './anomaly';
@@ -306,11 +307,15 @@ export { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H } from './anomaly';
  */
 export const PANEL_KEYED = Symbol.for('boardplot.panelKeyed');
 
-/**
- * The right margin a hidden integrated PY tick
- * label of the last column needs; the column is laid out again with it.
- */
+/** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
+
+const LAST_KINDS: ReadonlySet<PlacedLabel['kind']> = new Set(['tick', 'grandTotal', 'annotation']);
+
+/** How far the last category's drawn reference values, totals and ranges pass `end`, the frame margin; negative where they end before it. */
+export const lastTickOverflow = (labels: readonly PlacedLabel[], lastId: Id | undefined, end: number): number =>
+  Math.ceil(maxOf(labels.flatMap((label) =>
+    LAST_KINDS.has(label.kind) && label.hidden === undefined && label.owner.categoryId === lastId ? [label.rect.x + label.rect.w - end] : [])));
 
 /** Most a plan tick behind its column reaches past each side. */
 export const PLAN_TICK_REACH = 4;

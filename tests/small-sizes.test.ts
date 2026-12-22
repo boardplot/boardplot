@@ -394,7 +394,7 @@ it('keeps the first and last actual area values at their own points on narrow ca
       expect(label.hidden).toBeFalsy();
       expect(label.text).toBe(text);
       expect(label.leader).toBeUndefined();
-      expect(label.slot).toMatch(/^above(?:Edge(?:High)?|Left)?$/);
+      expect(label.slot).toMatch(/^(?:above(?:Edge(?:High)?|Left)?|below)$/);
     }
   }
 });

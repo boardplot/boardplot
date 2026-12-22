@@ -66,6 +66,7 @@ import { comboBandFraction, primaryLineMean, secondaryPrimaryRange } from './dom
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
+import { TICK_LABEL_RESERVE } from '../column/model';
 import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
@@ -855,7 +856,8 @@ export function comboPlotArea(
     topPad += h + 8;
   }
   const lineLabelReserve = (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0;
-  const rightReserve = rightAxisReserve + Math.max(gutters.last + growthReserve + anomalyReserve, lineLabelReserve);
+  const rightReserve = rightAxisReserve + Math.max(gutters.last + growthReserve + anomalyReserve, lineLabelReserve)
+    + ((options as { [TICK_LABEL_RESERVE]?: number })[TICK_LABEL_RESERVE] ?? 0);
   let plotX0 = frame.plot.x + (showPrimaryAxis ? leftAxisReserve : 0) + gutters.first;
   const plotWidth = Math.max(10, axisW - rightReserve - gutters.first);
   let plotW0 = plotWidth;

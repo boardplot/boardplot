@@ -66,3 +66,11 @@ it("lists only the washes under legend 'auto' when the line ends name the series
   expect(texts('series').sort()).toEqual(['Budget', 'Cost']);
   expect(texts('legendLabel')).toEqual(['Cost above Budget', 'Cost below Budget']);
 });
+
+// A long caption took the first circle of a size key with it and left the second circle on the next row.
+it('keeps the circles of a size key together where its caption is too long for one row', () => {
+  const fixture = getFixtures('scatter').find((entry) => entry.id === 'story-use-case-matrix')!;
+  const { body } = render({ spec: { type: 'scatter', data: fixture.data, options: { ...(fixture.options as object), size: { width: 320 } } }, return: ['svg'] }) as unknown as { body: { svg: string } };
+  const rows = [...body.svg.matchAll(/data-part="legendLabel"[^>]* y="([\d.]+)"/g)].map((match) => match[1]);
+  expect(rows.at(-1)).toBe(rows.at(-2));
+});

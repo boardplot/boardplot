@@ -13,7 +13,7 @@ import { categoryBreakGlyph, layoutValueAxis } from '../../axis';
 import { type Rect } from '../../geometry';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { CROSSABLE_RULE_PART } from '../../label/solver';
-import { strokeToken, dashToken } from '../../theme';
+import { labelEdgeAir, strokeToken, dashToken } from '../../theme';
 import type { OwnerRef } from '../../types/cell';
 import type { SceneNode } from '../../types/scene';
 import { groupedOffsets } from '../band/groups';
@@ -233,7 +233,7 @@ export function layoutBarMarks(domain: BarDomain, paints: BarPaints, area: BarAr
         ...domain.axisFmt,
         theme,
         measure,
-        canvasWidth: size.width,
+        canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0),
       },
       claims,
     );

@@ -79,6 +79,7 @@ import {
   effectiveFill,
   hatchGroundPaint,
   markRolePaint,
+  labelEdgeAir,
   mutedMarkPaint,
   paintColor,
   panelTypeClass,
@@ -1527,6 +1528,7 @@ export function layoutVariance(
   const valueLinePercentLevels = (!percentDifferences && options.unit === '%') || mode === 'relative'
     || integratedPercent;
   const annResult = !options.annotations?.length && measure === defaultMeasurer ? emptyAnnotatePass() : runAnnotatePass({
+    labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0),
     annotations: options.annotations ?? [],
     resolve: resolveAnchor,
     defaultSpan:
@@ -1559,8 +1561,8 @@ export function layoutVariance(
     const separate = integratedPercent && references.every((label, i) => references.every((other, j) => i === j
       || Math.abs(label.rect.y - other.rect.y) >= 2 * Math.max(label.rect.h, other.rect.h) + SERIES_VALUE_GAP));
     const reserve = separate && references.some(label => label.hidden === 'collision')
-      ? maxOf(references.map(label => hiddenValueLineReserve([{ ...label, hidden: 'collision' }], text => measure(text, strongFont).width, size.width)))
-      : hiddenValueLineReserve(labels, text => measure(text, strongFont).width, size.width);
+      ? maxOf(references.map(label => hiddenValueLineReserve([{ ...label, hidden: 'collision' }], text => measure(text, strongFont).width, size.width, labelEdgeAir(theme, options, size.width, 4))))
+      : hiddenValueLineReserve(labels, text => measure(text, strongFont).width, size.width, labelEdgeAir(theme, options, size.width, 4));
     if (reserve > 0) return layoutVariance(data, { ...options, [VALUE_LINE_RESERVE]: reserve } as VarianceOptions);
   }
   pushAll(warnings, annResult.warnings);

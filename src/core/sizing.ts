@@ -1,7 +1,7 @@
 import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMemo, withPlanInputs } from './layoutPlan';
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
-import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
+import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, OWN_EDGE_AIR, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
 import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { localeStrings, singleStops } from './strings';
@@ -1530,7 +1530,7 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   if (memo?.heights.has(key)) return memo.heights.get(key);
   const layout = getChart(definition.type)?.layout ?? ((d: D, o: O) => fitLayout(definition, d, o));
   if (memo) (raw as Record<symbol, unknown>)[CARD_HEIGHT_MEMO] = memo;
-  if (NO_BARE_ROOM in own) (raw as Record<symbol, unknown>)[NO_BARE_ROOM] = true;
+  for (const kept of [NO_BARE_ROOM, OWN_EDGE_AIR]) if (kept in own) (raw as Record<symbol, unknown>)[kept] = true;
   let height: number | undefined;
   try {
     // The 480 px reference lays out in its own class, not in the class a flipped card is forced into.

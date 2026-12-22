@@ -333,8 +333,8 @@ describe('design advice fixes', () => {
     options: { title: 'Market A leads revenue', unit: '€m' },
   }, 'design-bar-many'));
 
-  // A legend over two plain lines: the end-label fix must still name both lines.
-  it('design-line-direct-labels', () => applyAdvice(fixtureSpec('line', 'dense-20-categories-all-labels'), 'design-line-direct-labels'));
+  // A legend over two plain lines: the end-label fix must still name both lines, at a width with room for them beside the twenty periods.
+  it('design-line-direct-labels', () => applyAdvice(fixtureSpec('line', 'dense-20-categories-all-labels'), 'design-line-direct-labels', 800));
 
   // Every point of twenty periods labelled: dropping valueLabels must clear it.
   it('design-line-label-points', () => applyAdvice(fixtureSpec('line', 'dense-20-categories-all-labels'), 'design-line-label-points'));

@@ -25,7 +25,7 @@ import { round2 } from '../../geometry';
 import { linearScale, seatRoom } from '../../scale';
 import { logScale, logSpecFormat, logTickTiers } from '../logAxis';
 import { defaultMeasurer, measureText, type FontSpec, type TextMeasurer } from '../../text';
-import { strokeToken, dashToken, canvasMargin, emphasisWeight, secondaryFont, textSides } from '../../theme';
+import { strokeToken, dashToken, canvasMargin, labelEdgeAir, emphasisWeight, secondaryFont, textSides } from '../../theme';
 import { X_PARTIAL_ROW, planXTicks, timeZoneNote, xTickRowPlan, type XTickPlan } from './xTicks';
 import { NATURAL_BAND_STEP, plotFloorRows } from '../../sizing';
 import type { Annotation } from '../../types/annotations';
@@ -46,7 +46,7 @@ import { lineFrameFootnotes } from './footnotes';
 import { gapFillPaint } from './difference';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
 import { withUnit } from '../../unitJoin';
-import { defaultValueContent, endUnitSuffix, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelEndRoom, pointLabelSelection, prepareEndpointLabels, usesEndLabelKey, valueUnit, pointLabelsFollowShape } from './labels';
+import { defaultValueContent, endUnitSuffix, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, END_NAME_AIR, END_VALUE_ROOM, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelEndRoom, pointLabelSelection, prepareEndpointLabels, usesEndLabelKey, valueUnit, pointLabelsFollowShape } from './labels';
 import { latestRingReach } from './marks';
 import { forecastBoundaryX } from './shared';
 import { rangeRuns } from './range';
@@ -133,12 +133,12 @@ export function lineReserves(env: LineEnv, domain: LineDomain, paints: LinePaint
       contentOf: text.contentOf, drawnSeries, pv, rowOf, cats, rebased, composeText, composeEndText: text.composeEndText, absOf, measure, labelFont, highlights,
       sharesWithheld: domain.sharesWithheld, ...valueUnit(options, isBump, rebased), isStacked: domain.isStacked, flagged: flaggedPoints(domain), pointHighlights: env.pointHighlights,
       ...(domain.x ? { endToDate: { ids: lineToDateIds(env, domain, text), words: options.strings?.toDate ?? chartString(options, 'toDate'), theme: env.theme, measure } } : {}) });
-    // The fan's edge values print beside its last point in their own set: the room counts their texts as it counts a last value.
+    // The fan's edge values print right of its last point (addFanEdgeLabels) in their own set: the room holds their texts.
     const fanEdge = domain.fan && !fanEdgeInKey(domain) && labelModes.values !== 'none' && text.contentOf('point', ['absolute']) !== null
       ? outerFanEdge(domain, domain.fan.bands.map((band) => ({ low: band.low.id, high: band.high.id }))) : undefined;
     if (fanEdge && fanEdge.ci === cats.length - 1) {
       const fanText = domain.fanFmt ?? domain.fmt;
-      room.right = Math.max(room.right, Math.max(measure(fanText(fanEdge.low), labelFont).width, measure(fanText(fanEdge.high), labelFont).width) / 2 + PLOT_END_AIR);
+      room.right = Math.max(room.right, Math.max(measure(fanText(fanEdge.low), labelFont).width, measure(fanText(fanEdge.high), labelFont).width) + 6);
     }
     // Area labels fit inside their bands; their width does not inset the data.
     if (isArea) room.left = room.right = 0;
@@ -223,11 +223,12 @@ export function lineReserves(env: LineEnv, domain: LineDomain, paints: LinePaint
     annList = [...annList, { kind: 'indicator100', side: 'left', id: 'indicator100-auto', priority: PRIORITY.endpoint }];
   }
   // indicator100 text sits outside the plot: tick at ±6, text 8px beyond it
-  // (annotate.ts geometry), so the gutter needs text width + 14, +2 breathing.
-  const indicatorW = measure('100%', text.tickFont).width + 16;
+  // (annotate.ts geometry), so the gutter needs text width + 14 and its air to the canvas edge.
+  const indicatorW = (side: 'left' | 'right') => measure('100%', text.tickFont).width + 14 + labelEdgeAir(env.theme, options, size.width, 2, side);
   const lastId = cats[cats.length - 1]?.id;
   return {
-    endpoint,
+    // The end names keep END_NAME_AIR in the choice of their form, and end at the frame margin.
+    endpoint: endpoint.endReserve > 0 && !(OWN_END_AIR in options) ? { ...endpoint, endReserve: endpoint.endReserve - END_NAME_AIR + labelEdgeAir(env.theme, options, size.width, END_NAME_AIR) } : endpoint,
     keyValues,
     keyShows,
     categoryEndRoom,
@@ -236,9 +237,9 @@ export function lineReserves(env: LineEnv, domain: LineDomain, paints: LinePaint
     startReserve,
     annList,
     namesAtPlotEdge: isBump || domain.x?.range?.cut.hi === true || annList.some((a) => a.kind === 'band' && (a.divider === 'end' || a.divider === 'both') && a.to === lastId),
-    indicatorLeftReserve: annList.some((a) => a.kind === 'indicator100' && (a.side ?? 'left') === 'left') ? indicatorW : 0,
-    indicatorRightReserve: annList.some((a) => a.kind === 'indicator100' && a.side === 'right') ? indicatorW : 0,
-    referenceBands: planReferenceBandColumn(options.referenceBands, size.width, text.tickFont, measure),
+    indicatorLeftReserve: annList.some((a) => a.kind === 'indicator100' && (a.side ?? 'left') === 'left') ? indicatorW('left') : 0,
+    indicatorRightReserve: annList.some((a) => a.kind === 'indicator100' && a.side === 'right') ? indicatorW('right') : 0,
+    referenceBands: planReferenceBandColumn(options.referenceBands, size.width, text.tickFont, measure, labelEdgeAir(env.theme, options, size.width, 4)),
   };
 }
 
@@ -440,11 +441,11 @@ export function solveLineFrame(
     bottom: ratioTierCanRender(options.ratioTier, cats, seriesNorm) ? 3 : tokenMargin.bottom,
     ...options.margin,
     left: authoredLeft,
-    right: ((options as { [GAP_BRACKET_RESERVE]?: number })[GAP_BRACKET_RESERVE] ?? 0) + Math.max(options.margin?.right ?? tokenMargin.right, reserves.endpoint.endReserve, reserves.indicatorRightReserve, reserves.referenceBands?.reserve ?? 0,
+    right: ((options as { [GAP_BRACKET_RESERVE]?: number })[GAP_BRACKET_RESERVE] ?? 0) + ((options as { [END_VALUE_ROOM]?: number })[END_VALUE_ROOM] ?? 0) + Math.max(options.margin?.right ?? tokenMargin.right, reserves.endpoint.endReserve, reserves.indicatorRightReserve, reserves.referenceBands?.reserve ?? 0,
       (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0,
       // The anomaly rules carry their numbers right of the plot, as on column.
       domain.anomaly
-        ? anomalyRuleReserve(anomalyRuleLines(theme, domain.anomaly.model, domain.anomaly.corridorShown, domain.anomaly, { token: 'warn' }, options.strings), text.labelFont, measure)
+        ? anomalyRuleReserve(anomalyRuleLines(theme, domain.anomaly.model, domain.anomaly.corridorShown, domain.anomaly, { token: 'warn' }, options.strings), text.labelFont, measure, OWN_END_AIR in options ? 4 : labelEdgeAir(theme, options, size.width, 4))
         : 0),
   };
   // The room of the end labels belongs to the plot; the key and the notes span the frame, as the title does.
@@ -722,10 +723,10 @@ function categoryNameRow(env: LineEnv, domain: LineDomain, text: LineText, room:
   }
   if (domain.isArea && !crossesBetween && catPlan.rotation === 0) {
     // Reserve space outside the plot for half of each edge label. The
-    // data still end on the plot edges, and centred labels stay on canvas.
+    // data still end on the plot edges, and centred labels stay inside the frame margin.
     for (let pass = 0; pass < 3 && n > 0; pass++) {
-      const left = Math.max(0, catPlan.infos[0]!.w / 2 + 2 - categoryPlotX);
-      const right = Math.max(0, catPlan.infos[n - 1]!.w / 2 + 2 - (env.size.width - categoryPlotX - categoryPlotWidth));
+      const left = Math.max(0, catPlan.infos[0]!.w / 2 + labelEdgeAir(env.theme, options, env.size.width, 2, 'left') - categoryPlotX);
+      const right = Math.max(0, catPlan.infos[n - 1]!.w / 2 + labelEdgeAir(env.theme, options, env.size.width, 2) - (env.size.width - categoryPlotX - categoryPlotWidth));
       if (left + right < 0.01) break;
       categoryOverhang += left;
       categoryRightOverhang += right;

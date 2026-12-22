@@ -16,7 +16,7 @@ import type { Annotation } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import { joinTieValues, placeBumpStartLabels, placeBumpTieLabels } from './bump';
-import { bumpNamesMuted, defaultValueContent, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, placeCategoryLabels, placeEndpointLabels, placeInlineSeriesLabels, placePointValueLabels, pointWouldShows, pointValueWidths, usesEndLabelKey, usesInlineFallback, usesWideEndLabels, valueUnit, pointLabelsFollowShape, type PointWouldShows } from './labels';
+import { END_NAME_AIR, OWN_END_AIR, bumpNamesMuted, defaultValueContent, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, placeCategoryLabels, placeEndpointLabels, placeInlineSeriesLabels, placePointValueLabels, pointWouldShows, pointValueWidths, usesEndLabelKey, usesInlineFallback, usesWideEndLabels, valueUnit, pointLabelsFollowShape, type PointWouldShows } from './labels';
 import { placeXTickLabels } from './xTicks';
 import { outerFanEdge } from './fan';
 import { restValuesHidden } from '../../restLabels';
@@ -24,7 +24,7 @@ import { forecastBoundaryX, shadesFills } from './shared';
 import { chartString } from '../../strings';
 import { disclosuresShown } from '../../notes';
 import { saysToDate } from '../../partialPeriod';
-import { effectiveFill, emphasisWeight, panelTypeClass } from '../../theme';
+import { effectiveFill, emphasisWeight, labelEdgeAir, panelTypeClass } from '../../theme';
 import type { LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
 import { pushAll } from '../../arrays';
 
@@ -107,7 +107,8 @@ export function planLineLabels(
   const { endLabels, endSwatchReserve, endpointSwatches, columnGap } = reserves.endpoint;
   const merged = new Set<Id>();
   const namesMuted = bumpNamesMuted(env, domain.options);
-  const bounded = !isBump && !isArea && !domain.fan ? { lineHeight: labelH, fallback: false, wide: usesWideEndLabels(domain.options), widen: false } : undefined;
+  const bounded = !isBump && !isArea && !domain.fan ? { lineHeight: labelH, fallback: false, wide: usesWideEndLabels(domain.options), widen: false,
+    edgeAir: OWN_END_AIR in domain.options ? END_NAME_AIR : labelEdgeAir(env.theme, domain.options, size.width, END_NAME_AIR) } : undefined;
   const endpointLeaderAnchors = placeEndpointLabels({
     endLabels, endSwatchReserve, endpointSwatches,
     // The names start just past the line ends, or past the plot edge (reserves.namesAtPlotEdge).

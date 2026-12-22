@@ -61,6 +61,7 @@ import { unitPrinted, frameTextOptions, normalizeLegendOption, solveFrame, fixed
 import { defaultMeasurer, type FontSpec } from '../../text';
 import {
   canvasMargin,
+  labelEdgeAir,
   colorRolePaints,
   markRolePaint,
   recedingSeriesId,
@@ -760,7 +761,7 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   const gridOn = options.valueAxis?.gridlines ?? variant !== 'lollipop';
   if (axisShown) {
     const spec = percentAxis ? valueSpec.percentSpec : valueSpec.spec;
-    const axis = { scale: x, plot, orient: 'x' as const, gridlines: gridOn, theme, measure, canvasWidth: size.width };
+    const axis = { scale: x, plot, orient: 'x' as const, gridlines: gridOn, theme, measure, canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0) };
     const axisResult = layoutValueAxis(
       {
         ...axis,

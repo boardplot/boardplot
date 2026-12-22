@@ -6,7 +6,7 @@ import { sk, stackParts } from '../band/stacks';
 import { chartString } from '../../strings/combo';
 import { withSegmentSeams } from '../../markVisibility';
 import { withLocaleStrings } from '../../strings';
-import { emphasisWeight, secondaryFont, strokeToken } from '../../theme';
+import { emphasisWeight, keepsRightMargin, labelEdgeAir, secondaryFont, strokeToken } from '../../theme';
 import { structureCount } from '../../structureCounts';
 /**
  * Combo chart (registry type 'combo') — column + line/area over
@@ -74,6 +74,7 @@ import type { ComboOptions } from '../../types/options';
 import { DEFER_DENSITY_NOTES, authoredNotes, POINTED_NOTES, withAuthoredFootnotes, type FrameWidthMeasurements, type InternalFootnoteOptions } from '../../frame';
 import type { EmittedLane } from '../../eventLane';
 import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, anomalyReceipt, columnCorridorPaint, lineAnomalyFurniture, seatFlaggedValues } from '../column/anomaly';
+import { lastTickOverflow, TICK_LABEL_RESERVE } from '../column/model';
 import type { AnomalyDerived } from '../column/types';
 import type { LineAnomaly } from '../line/model';
 import { fillShadingKinds, fillShadings, regroundOnShadings, withoutEvents } from '../line/shared';
@@ -730,6 +731,15 @@ function layoutComboFramePass(
   if (!(VALUE_LINE_RESERVE in options)) {
     const reserve = hiddenValueLineReserve(annotated.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
     if (reserve > 0) return layoutComboPass(data, { ...options, [VALUE_LINE_RESERVE]: reserve } as ComboOptions, gutterOverride);
+  }
+  // A reference value beside the last column that passes the frame margin gets the room to end there, unless a label would lose its seat for it.
+  if (!(TICK_LABEL_RESERVE in options) && !keepsRightMargin(options)) {
+    const reserve = lastTickOverflow(solved.placed, domain.cats.at(-1)?.id, size.width - labelEdgeAir(env.theme, options, size.width, 2));
+    if (reserve > 0) {
+      const reserved = layoutComboPass(data, { ...options, [TICK_LABEL_RESERVE]: reserve } as ComboOptions, gutterOverride);
+      const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length;
+      if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) return reserved;
+    }
   }
   pushAll(warnings, annotated.warnings);
   // A tick gives way to the value-line label drawn on it, and only then.

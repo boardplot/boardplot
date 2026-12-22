@@ -43,7 +43,7 @@ import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialLege
 import { prepareRatioTier, ratioTierCanRender, ratioTierMetrics } from '../../ratioTier';
 import { bandScale, brokenLinearScale, linearScale, seatRoom } from '../../scale';
 import { defaultMeasurer, type FontSpec } from '../../text';
-import { canvasMargin, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
+import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
 import type { Annotation } from '../../types/annotations';
 import { percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
@@ -307,10 +307,10 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
   // The width is reserved HERE, before the frame is solved, so the label fits
   // by construction instead of being drawn wherever it lands.
   const anomalyRuleLabelWidth = anomaly?.usable
-    ? anomalyRuleReserve(anomalyRuleLines(theme, anomaly, corridorShown, { statFmt, corridorFmt: domain.corridorFmt }, { token: 'warn' }, options.strings), { family: theme.type.family, ...theme.type.label }, measure)
+    ? anomalyRuleReserve(anomalyRuleLines(theme, anomaly, corridorShown, { statFmt, corridorFmt: domain.corridorFmt }, { token: 'warn' }, options.strings), { family: theme.type.family, ...theme.type.label }, measure, labelEdgeAir(theme, options, size.width, 4))
     : 0;
   const decorationRight = Math.max(
-    netLineOn ? measure(netLineName(domain.dataSeries, netLineSeries, domain.stacks, options.strings), decorationFont).width + 12 : 0,
+    netLineOn ? measure(netLineName(domain.dataSeries, netLineSeries, domain.stacks, options.strings), decorationFont).width + 4 + labelEdgeAir(theme, options, size.width, 8) : 0,
     anomalyRuleLabelWidth,
   );
   // The token margin is the base; the stacked100 indicator gutter and
@@ -320,12 +320,14 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
   // Right-edge series names take their own room from the band (columnBand), so a
   // stacked100 chart that prints them keeps the token margin, not its 56 px gutter too.
   const edgeNamesRight = options.seriesLabels?.at !== 'left-edge' && rightEdgeSeriesLabels(domain).length > 0;
+  const marks = domain.annList.filter((a) => a.kind === 'indicator100');
+  const markRight = marks.some((a) => a.side === 'right')
+    ? 14 + measure('100%', { family: theme.type.family, ...theme.type.axis }).width + labelEdgeAir(theme, options, size.width, 0) : 0;
   // A 100% mark on the left alone leaves the right side its plain margin (indicatorLeftReserve).
-  const indicatorRight = variant === 'stacked100' && !edgeNamesRight
-    && !(domain.annList.some((a) => a.kind === 'indicator100') && domain.annList.every((a) => a.kind !== 'indicator100' || a.side !== 'right'));
+  const plainRight = edgeNamesRight || (marks.length > 0 && markRight === 0);
   const margin = {
     ...tokenMargin,
-    right: Math.max(indicatorRight ? 56 : tokenMargin.right, decorationRight),
+    right: Math.max(variant === 'stacked100' && !plainRight ? 56 : tokenMargin.right, markRight, decorationRight),
     bottom: ratioTierCanRender(options.ratioTier, domain.cats, domain.seriesNorm) ? 3 : tokenMargin.bottom,
     ...options.margin,
   };
@@ -340,8 +342,9 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
     if (options.margin?.right === undefined) margin.right = Math.max(decorationRight, Math.min(margin.right, gutter));
   }
   // a hidden valueLine label's margin wins over an authored one, which would hide it again.
-  margin.right = Math.max(margin.right, (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0,
-    (options as { [TICK_LABEL_RESERVE]?: number })[TICK_LABEL_RESERVE] ?? 0);
+  const tickRoom = (options as { [TICK_LABEL_RESERVE]?: number })[TICK_LABEL_RESERVE] ?? 0;
+  margin.right = Math.max(margin.right, (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0);
+  margin.right = keepsRightMargin(options) ? Math.max(margin.right, tickRoom) : margin.right + tickRoom;
   const legend = columnLegend(domain, paints, warnings) ?? bandKeyRow(domain, paints, eventKey);
   return { margin, legend, narrowGutters };
 }

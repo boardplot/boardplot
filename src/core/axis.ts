@@ -50,18 +50,20 @@ export interface ValueAxisInput {
   keepEndTicks?: boolean;
   /** A scale whose top tick is the point of the axis (a Pareto total = 100%): thinning keeps it, on a coarser regular step. */
   keepTopTick?: boolean;
-  /** Canvas width, for an x axis: an end label centred past it anchors inward. */
+  /** Where the labels of an x axis must end, the frame margin (labelEdgeAir): an end label centred past it anchors inward. */
+  labelEnd?: number;
+  /** Canvas width, for an x axis: the end label's limit where the move to `labelEnd` would drop a tick. */
   canvasWidth?: number;
 }
 
-/** Centre bottom labels unless an end label would leave the canvas or hit an existing claim. */
-export function valueAxisTickLabelX(plot: Rect, font: FontSpec, occupied: OccupiedIndex, canvasWidth = Infinity, mirrored = false) {
+/** Centre bottom labels unless an end label would pass `labelEnd`, leave the canvas on the left or hit an existing claim. */
+export function valueAxisTickLabelX(plot: Rect, font: FontSpec, occupied: OccupiedIndex, labelEnd = Infinity, mirrored = false) {
   return (pos: number, width: number, index: number, count: number): number => {
     const centred = pos - width / 2;
     const end = count > 1 && (index === 0 || index === count - 1);
     if (!end) return centred;
     const box = { x: centred, y: plot.y + plot.h + 6, w: width, h: font.size * (font.lineHeight ?? 1.2) };
-    const inside = centred >= 0 && centred + width <= canvasWidth;
+    const inside = centred >= 0 && centred + width <= labelEnd;
     return inside && occupied.hitsWhich(box, 0).length === 0 ? centred : tickLabelX(pos, width, mirrored ? count - 1 - index : index, count, true);
   };
 }
@@ -307,8 +309,16 @@ export function layoutValueAxis(input: ValueAxisInput, occupied: OccupiedIndex):
     : input.format;
   // An axis that runs right to left (a mirrored butterfly pane) has its first tick at the right.
   const mirrored = requestedTicks.length > 1 && scale(requestedTicks[0]!) > scale(requestedTicks[requestedTicks.length - 1]!);
-  const labelX = valueAxisTickLabelX(plot, font, occupied, input.canvasWidth, mirrored);
-  const ticks = thinAxisTicks(requestedTicks, scale, orient, formatTick, font, measure, labelX, input.keepEndTicks === true, input.keepTopTick === true);
+  const seated = (labelEnd?: number) => {
+    const labelX = valueAxisTickLabelX(plot, font, occupied, labelEnd, mirrored);
+    return { labelX, ticks: thinAxisTicks(requestedTicks, scale, orient, formatTick, font, measure, labelX, input.keepEndTicks === true, input.keepTopTick === true) };
+  };
+  let { labelX, ticks } = seated(input.labelEnd);
+  // An end label that takes its neighbour's room by moving inward keeps its centre while it stays on the canvas.
+  if (input.canvasWidth !== undefined && ticks.length < requestedTicks.length) {
+    const centred = seated(input.canvasWidth);
+    if (centred.ticks.length > ticks.length) ({ labelX, ticks } = centred);
+  }
 
   for (const t of ticks) {
     const pos = scale(t);

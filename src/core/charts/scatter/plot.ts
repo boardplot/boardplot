@@ -22,7 +22,7 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { linearScale } from '../../scale';
 import { logScale, logSpecFormat, logTickTiers } from './logAxis';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
-import { canvasMargin, colorRolePaints, mutedMarkPaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, textSides } from '../../theme';
+import { canvasMargin, colorRolePaints, labelEdgeAir, mutedMarkPaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, textSides } from '../../theme';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import type { Id } from '../../types/cell';
 import type { LegendOptions } from '../../types/options';
@@ -189,7 +189,7 @@ export function scatterPaints(
 /**
  * Width a value-line label needs right of the plot, where the annotation pass
  * prints it: its text as annotate.ts writes it, in the label font, plus the
- * 4px gap to the plot and 4px of air. Without it a label wider than the
+ * 4px gap to the plot and its air to the canvas edge. Without it a label wider than the
  * canvas margin was hidden while its line was drawn.
  */
 function valueLineLabelRight(env: ScatterEnv, domain: ScatterDomain): number {
@@ -204,7 +204,7 @@ function valueLineLabelRight(env: ScatterEnv, domain: ScatterDomain): number {
     const ann = domain.annotations[line.index]!;
     if (ann.kind !== 'valueLine' || ann.label === false || (ann.side ?? 'right') !== 'right') continue;
     const text = ann.label ?? (line.isMean ? `Ø ${meanFmt(line.value)}` : fmt(line.value));
-    if (text) width = Math.max(width, env.measure(text, font).width + 8);
+    if (text) width = Math.max(width, env.measure(text, font).width + 4 + labelEdgeAir(env.theme, env.options, env.size.width, 4));
   }
   return width;
 }

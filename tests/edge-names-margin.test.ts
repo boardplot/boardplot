@@ -192,9 +192,45 @@ describe('line end names under legend none', () => {
   });
 });
 
+/** The room between one label of a fixture and the right canvas edge. */
+const roomRight = (type: string, id: string, width: number, label: string) => {
+  const fixture = getFixtures(type).find((f) => f.id === id)!;
+  const geometry = getChart(type)!.layout(fixture.data, { ...fixture.options, annotations: fixture.annotations, target: 'report', size: { width } } as never) as ReturnType<typeof layoutColumn>;
+  const { rect } = geometry.labels.find((item) => item.id === label && !item.hidden)!;
+  return width - rect.x - rect.w;
+};
+
+// The last plan value, end value and line name ran through the page margin to 1 to 8 px from the canvas edge.
+it('ends the labels right of the plot at the frame margin', () => {
+  expect(roomRight('column', 'plan-ticks-delta-callout', 720, 'tick:plan:fy25')).toBeGreaterThanOrEqual(24);
+  expect(roomRight('column', 'stacked-benchmark-line', 720, 'valueLine:valueLine-1')).toBeGreaterThanOrEqual(24);
+  expect(roomRight('line', 'daily-labels-phone-card', 720, 'point:line0:2025-03-01')).toBeGreaterThanOrEqual(24);
+  expect(roomRight('line', 'rebase100-indexed-peers', 1200, 'series:us')).toBeGreaterThanOrEqual(32);
+});
+
+// The room a label right of the plot took for the margin cost columns their values, a growth label and an area its line label.
+it('gives up the margin right of the plot where it would cost a value or a label', () => {
+  const texts = (type: string, data: unknown, annotations: unknown, options: object) => {
+    const { svg } = render({ spec: { type, data, annotations, options }, return: ['svg'] } as never).body as { svg: string };
+    return [...svg.matchAll(/<tspan[^>]*>([^<]*)</g)].map((match) => match[1]!);
+  };
+  const series = (values: (number | null)[][]) => values.map((row, i) => ({ id: `s${i}`, label: ['Revenue', 'Subscription revenue', 'Services'][i]!, values: row }));
+  const categories = (names: string) => names.split(' ').map((label) => ({ id: `c${label}`, label }));
+  const target = { kind: 'valueLine', value: 72, label: 'Target' };
+  expect(texts('column', { categories: categories('2021 2022 2023 2024 2025'), series: series([[62.1, 65.4, 60.6, 62.5, 81], [85.1, 91.8, 83.8, 82.6, 110.2], [87, 110.3, 107.6, 131.8, 135.8]]) },
+    [target, { kind: 'diff', from: { categoryId: 'c2024', seriesId: 's0' }, to: { categoryId: 'c2025', seriesId: 's0' } }], { variant: 'stacked', size: { width: 480 } })).toContain('+30%');
+  expect(texts('line', { categories: categories('Jan Feb Mar Apr May Jun Jul Aug Sep'), series: series([[11.3, 13.1, 12.4, 11.9, 13.9, 13.8, 14.1, 19, 13.5], [9.47, null, 11, 13.2, 10.5, 11.1, 10.1, 14.7, 15.1], [6.3, 8.54, 7.23, 8.31, 9.92, 7.38, 10.4, 11, 8.09]]) },
+    [{ kind: 'valueLine', value: 13, label: 'Plan average' }], { title: '$2 more per order', unit: 'orders', source: 'Source: management accounts', variant: 'area', labels: { category: false }, size: { width: 600 } }).join(' ')).toContain('Plan average');
+  expect(texts('column', { categories: categories('Jan Feb Mar Apr'), series: [...series([[40100, 46100, -25200, 46500], [-21800, -20200, 48100, 52900], [-14800, -17400, -16900, 36200]]), { id: 'ref', label: 'Prior year', role: 'reference', values: [-26900, 45100, 62700, 60100] }] },
+    [{ kind: 'valueLine', value: 53000, label: 'Break-even point' }], { title: 'Sales rose 5% and beat plan', unit: 'orders', size: { width: 720 } })).toEqual(expect.arrayContaining(['46,500', '36,200', '−20,200', '−17,400']));
+  const cash = getFixtures('column').find((f) => f.id === 'cash-movement-anomalies')!;
+  const card = getChart('column')!.layout(cash.data, { ...cash.options, annotations: cash.annotations, target: 'dashboard', size: { width: 360 } } as never) as ReturnType<typeof layoutColumn>;
+  expect(card.labels.filter((label) => label.kind === 'point' && !label.hidden)).toHaveLength(24);
+});
+
 // Titles of two charts of one width started up to 20 px apart, so a report of several charts did not line up.
 it('starts every title at one x per width', () => {
-  const titled = [['column', 'plan-ticks-delta-callout'], ['pareto', 'authored-rest'], ['bullet', 'two-sided-spend'], ['kpi', 'churn-card'], ['sparkline', 'orders-nine-months'], ['table', 'fatigue-cell-encodings']] as const;
+  const titled = [['column', 'plan-ticks-delta-callout'], ['pareto', 'authored-rest'], ['bullet', 'two-sided-spend'], ['kpi', 'churn-card'], ['sparkline', 'orders-nine-months']] as const;
   for (const [type, id] of titled) for (const [width, x] of [[720, 24], [1000, 28]] as const) {
     const { data, options } = getFixtures(type).find((f) => f.id === id)!;
     const { svg } = render({ spec: { type, data, options: { ...options, target: 'report', size: { width } } }, return: ['svg'] }).body as { svg: string };

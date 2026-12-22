@@ -1706,6 +1706,21 @@ export function textSides(theme: Theme, options: { margin?: Partial<Margin> }, w
   return { ...margin, left, right: Math.max(0, margin.right + margin.left - left), ...options.margin };
 }
 
+/** Internal option: the labels right of the plot keep their own air to the edge, because the frame margin would cost the chart a label. Authored JSON cannot set it. */
+export const OWN_EDGE_AIR = Symbol('ownEdgeAir');
+
+/** An authored right margin and a grid panel, whose grid aligns the plots, keep the plot and the label's own air to the edge. */
+export const keepsRightMargin = (options: { margin?: Partial<Margin> }): boolean =>
+  options.margin?.right !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options;
+
+/**
+ * The air between a label beside the plot and the canvas edge: the frame margin, so the label ends where the title
+ * and the source do. An authored margin and a grid panel keep the label's `own` air.
+ */
+export function labelEdgeAir(theme: Theme, options: { margin?: Partial<Margin> }, width: number, own: number, side: 'left' | 'right' = 'right'): number {
+  return options.margin?.[side] !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options ? own : Math.max(own, canvasMargin(theme, width)[side]);
+}
+
 /**
  * The canvas margin of a card type (bullet, creative, sparkline, table), which keeps its own text sizes on a
  * dashboard card under 400 px: its sides are those of the other cards there.

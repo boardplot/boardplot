@@ -49,7 +49,7 @@ import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { TEXT_ASCENT, isCachedTextMeasurer, type FontSpec } from '../../text';
-import { colorblindPaint, joinHatchPeers, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
+import { colorblindPaint, joinHatchPeers, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
 import type { AnchorRef } from '../../types/annotations';
 import { cellMeta, type Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -62,7 +62,7 @@ import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } fr
 import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatExtremeValue, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
-import { PY_TICK_LEAD, TICK_LABEL_RESERVE, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal } from './model';
+import { lastTickOverflow, PLAN_TICK_REACH, PY_TICK_LEAD, TICK_LABEL_RESERVE, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal } from './model';
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -352,6 +352,7 @@ function annotateColumn(
   }
   return runAnnotatePass({
     calloutColumnStack: true,
+    labelEnd: domain.size.width - labelEdgeAir(domain.theme, domain.options, domain.size.width, 0),
     spanBracket: (annotation) => bracketsOverColumns(annotation, domain),
     target: domain.options.target,
     // The growth bracket seats its label on its run.
@@ -809,13 +810,16 @@ function layoutColumnSettled(
   if (pass.valueLineReserve > 0) {
     options = run({ ...options, [VALUE_LINE_RESERVE]: pass.valueLineReserve } as AnomalyColumnOptions);
   }
-  // The last integrated PY tick label with no seat gets the margin it needs.
-  // Kept only where it seats more tick labels than it costs.
+  // The last column's reference value or total gets the room to end at the frame margin.
+  // Kept where no other label loses its seat for it; for a value that had no seat, only where more values print.
   if (pass.tickReserve > 0 && !(TICK_LABEL_RESERVE in options)) {
     const before = pass;
-    const hiddenTicks = (p: typeof pass) => p.geometry.labels.filter((label) => label.kind === 'tick' && label.hidden !== undefined).length;
+    const hidden = (ticks: boolean) => pass.geometry.labels.filter((label) => (label.kind === 'tick') === ticks && label.hidden !== undefined).length;
+    const [others, ticks] = [hidden(false), hidden(true)];
     const reserved = run({ ...options, [TICK_LABEL_RESERVE]: pass.tickReserve } as AnomalyColumnOptions);
-    if (hiddenTicks(pass) < hiddenTicks(before)) options = reserved;
+    // The columns move closer together for that room: a value pushed past the left margin lost its seat too.
+    if ((before.tickSeated ? hidden(true) <= ticks : hidden(true) < ticks) && (keepsRightMargin(options) || hidden(false) <= others
+      && pass.geometry.labels.every((label) => label.kind !== 'tick' || label.hidden !== undefined || label.rect.x >= pass.edgeAir))) options = reserved;
     else pass = before;
   }
   // A stacked100 plot ends at 100%, so a callout or note with no seat beside its column gets the room
@@ -1094,6 +1098,10 @@ interface ColumnPass {
   toleranceNeed: number;
   valueLineReserve: number;
   tickReserve: number;
+  /** The value the reserve is for has a seat already. */
+  tickSeated: boolean;
+  /** The air a value beside the plot keeps to the card edge. */
+  edgeAir: number;
   unseated: number;
   seatNeed: number;
   staircase?: StaircaseOutcome;
@@ -1368,21 +1376,23 @@ function layoutColumnPass(
   if (measuring) measuredColumnHeights.add(geometry);
   const categoryNotes = !area.showCatRow || (options as { [CATEGORY_NOTES]?: string[] })[CATEGORY_NOTES] ? [] : area.catPlan().cutNotes;
   // measured in the bold label font the valueLine text is drawn in.
-  const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width);
+  const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width, labelEdgeAir(domain.theme, options, size.width, 4));
   const lastCategory = domain.cats.at(-1);
-  const lastTick = domain.pyRef && lastCategory
-    ? geometry.labels.find((label) => label.id === `tick:${domain.pyRef!.id}:${lastCategory.id}` && (label.hidden === 'collision' || label.hidden === 'note'))
-    : undefined;
-  // How far the label, right of its tick, would reach past the canvas (2 px spare),
-  // never more than a third of the canvas.
-  const lastBar = lastTick && lastCategory ? area.band.position(domain.cats.length - 1) + area.band.bandwidth : 0;
-  const tickReserve = lastTick ? Math.max(0, Math.ceil(lastBar + PY_TICK_LEAD + domain.measure(lastTick.text, area.tickFont).width + 2 - size.width)) : 0;
+  const keepsRight = keepsRightMargin(options);
+  const lastTick = geometry.labels.find((label) => label.kind === 'tick' && label.owner.categoryId === lastCategory?.id && (!keepsRight || label.owner.seriesId === domain.pyRef?.id) && (label.hidden === 'collision' || label.hidden === 'note'));
+  // How far the label, right of its tick, reaches past the frame margin (past the canvas less 2 px
+  // where the margin is authored), never more than a third of the canvas.
+  const lastBar = area.band.position(domain.cats.length - 1) + area.band.bandwidth + (lastTick?.owner.seriesId === domain.pyRef?.id ? PY_TICK_LEAD : PLAN_TICK_REACH + 3);
+  const edgeAir = labelEdgeAir(domain.theme, options, size.width, 2);
+  const tickEnd = size.width - edgeAir;
+  const tickReserve = lastTick ? Math.max(0, Math.ceil(lastBar + domain.measure(lastTick.text, area.tickFont).width - tickEnd))
+    : keepsRight ? 0 : lastTickOverflow(geometry.labels, lastCategory?.id, tickEnd);
   // An authored callout or note that found no seat on a stacked100 chart, whose plot ends at 100% with nothing above it.
   const unseatedLabels = domain.variant === 'stacked100'
     ? annotated.placed.flatMap((entry) => (entry.kind === 'callout' || entry.kind === 'note') && entry.labelId !== undefined
       ? geometry.labels.filter((label) => label.id === entry.labelId && label.hidden !== undefined) : [])
     : [];
   const seatNeed = Math.ceil(maxOf(unseatedLabels.map((label) => label.rect.h))) + CALLOUT_SEAT_AIR;
-  const pass: ColumnPass = { geometry, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
+  const pass: ColumnPass = { geometry, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
   return pass;
 }

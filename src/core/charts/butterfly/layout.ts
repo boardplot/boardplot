@@ -1,5 +1,5 @@
 import { a11yDescription } from '../../a11yDescription';
-import { effectiveFill } from '../../theme';
+import { effectiveFill, labelEdgeAir } from '../../theme';
 import { positionBarLabel } from '../band/labelPosition';
 import { chartString } from '../../strings/butterfly';
 import { chartString as commonString } from '../../strings';
@@ -1136,7 +1136,7 @@ export function layoutButterfly(
         tickCount: 4,
         theme,
         measure,
-        canvasWidth: size.width,
+        canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, opts, size.width, 0),
       }, occupied);
       // Both axes number their nodes alike: tell the panes apart by id.
       const id = (name: string): string => `${name}:${side}`;
