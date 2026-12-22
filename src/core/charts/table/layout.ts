@@ -914,8 +914,10 @@ function prepareTableCandidate(
       if (affix > 0) {
         const end = wrap.lines[wrap.lines.length - 1]!, cut = end.lastIndexOf(' ');
         const unitFits = (line: string) => wrap.title === undefined && measure(line, font).width <= room - affix;
-        // The last word goes down to its unit where one more line is free.
-        if (!unitFits(end) && cut > 0 && wrap.lines.length < limit && unitFits(end.slice(cut + 1))) {
+        // The last word goes down to its unit where one more line is free. A name on one line is not
+        // broken for a unit of several words, which reads well on a line of its own.
+        const breaks = wrap.lines.length > 1 || !row.unitAffix!.includes(' ');
+        if (!unitFits(end) && breaks && cut > 0 && wrap.lines.length < limit && unitFits(end.slice(cut + 1))) {
           wrap.lines = [...wrap.lines.slice(0, -1), end.slice(0, cut), end.slice(cut + 1)];
         } else if (!unitFits(end)) {
           affixBelow.add(row.id);
