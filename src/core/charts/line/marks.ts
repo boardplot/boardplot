@@ -17,12 +17,13 @@ import type { Paint, SceneNode } from '../../types/scene';
 import { clippedMarker, clippedValueState, clipRecordFor, type AxisClamp, type ClipRecord } from '../clamp';
 import { renderBumpTies } from './bump';
 import type { NormSer } from './context';
+import type { LineArea, LineCanvas, LineDomain, LineEnv } from './model';
 import type { ForecastBoundary } from './forecast';
 import type { BumpDerived, LineMarks, PhaseDerived } from './layout';
 import type { LineInterpolation, LinePhase } from './types';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { cutEdge, edgePath, mapEdge, rangeRuns, type LineRange, type RangeEdge } from './range';
-import { bandHatchPath, edgePolyline, forecastBoundaryX, forecastStart, lastActualIndex, markerPath, pathFor, type AreaEdge, type AreaOutline } from './shared';
+import { type AreaEdge, type AreaOutline, bandHatchPath, edgePolyline, forecastBoundaryX, forecastStart, lastActualIndex, layerWashes, markerPath, pathFor } from './shared';
 
 type LineVariant = 'line' | 'area' | 'stacked-area' | 'stacked100-area';
 
@@ -815,65 +816,44 @@ function phasePaint(phase: LinePhase, index: number, paletteRamp: string[] | und
 /** A phase band spans the whole plot height, so it takes a paler wash than an area under the line (0.62). */
 const PHASE_BAND_TINT = 0.84;
 
-export function renderPhaseFills(theme: Theme, input: {
-  language?: string;
-  range?: LineRange;
-  xOfValue?: (value: number) => number;
-  phases: LinePhaseResolved | null;
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  cats: Category[];
-  xOf: (categoryIndex: number) => number;
-  y: (value: number) => number;
-  baseY: number;
-  plot: Rect;
-  phaseHeaderHeight: number;
-  paletteRamp: string[] | undefined;
-  palette: string | undefined;
-  fmt: (value: number) => string;
-  measure: TextMeasurer;
-  tickFont: FontSpec;
-  labelRequests: LabelRequest[];
-  occupied: OccupiedIndex;
-  nodes: SceneNode[];
-  marks: LineMarks;
-  analyticalSceneStart: number;
-  forecast: readonly ForecastBoundary[];
-}): PhaseDerived | undefined {
-  if (!input.phases) return undefined;
-  const phases = input.phases;
-  const row = input.pv[input.rowOf.get(phases.series)!]!;
+export function renderPhaseFills(env: LineEnv, domain: LineDomain, area: LineArea, tickFont: FontSpec, baseY: number, canvas: LineCanvas, labelRequests: LabelRequest[]): PhaseDerived | undefined {
+  const { theme, measure, paletteRamp } = env;
+  const { phases, pv, rowOf, cats, fmt, options } = domain;
+  const { xOf, xOfValue, y, forecastPlot: plot, forecast } = area;
+  const range = domain.x?.range;
+  if (!phases) return undefined;
+  const row = pv[rowOf.get(phases.series)!]!;
   // A cut range draws the wash on the line's clipped edge, out to the plot edges.
-  const ranged = input.range && input.xOfValue
-    ? rangePhaseSpans(phases, input.range, input.range.plotted[input.rowOf.get(phases.series)!]!, input.cats, input.xOfValue, input.y) : undefined;
-  const resolved = ranged ?? phaseBoundaries(phases, row, input.cats, input.xOf, input.y, input.forecast);
+  const ranged = range && xOfValue
+    ? rangePhaseSpans(phases, range, range.plotted[rowOf.get(phases.series)!]!, cats, xOfValue, y) : undefined;
+  const resolved = ranged ?? phaseBoundaries(phases, row, cats, xOf, y, forecast);
   const curvePoints = 'curvePoints' in resolved ? resolved.curvePoints : [];
   const drawn = ranged?.phases ?? phases.phases;
   // Where a phase name finds no seat over its wash, it may sit over the
   // phase's own readings in view: where it sits without the cut, then ending
   // at its last reading, then starting at its first.
-  const plain = ranged ? phaseBoundaries(phases, row, input.cats, input.xOf, input.y, input.forecast).boundaries : undefined;
+  const plain = ranged ? phaseBoundaries(phases, row, cats, xOf, y, forecast).boundaries : undefined;
   const fills: SceneNode[] = [];
   const boundaries: SceneNode[] = [];
   const phaseMarks: NonNullable<LineMarks['phases']> = [];
   // An area down to a broken axis floor reads as the value's size and
   // exaggerates it: where zero is off the plot, each phase is a pale band
   // across the plot height behind the line, and the line alone carries the values.
-  const zeroY = input.y(0);
-  const banded = zeroY < input.plot.y - 0.5 || zeroY > input.plot.y + input.plot.h + 0.5;
+  const zeroY = y(0);
+  const banded = zeroY < plot.y - 0.5 || zeroY > plot.y + plot.h + 0.5;
   drawn.forEach((phase, index) => {
     const start = resolved.boundaries[index]!;
     const end = resolved.boundaries[index + 1]!;
     if (banded) {
-      const bandPaint = phasePaint(phase, index, input.paletteRamp, input.palette);
-      fills.push({ t: 'path', id: `mark:phase:${phase.id}`, d: `M${fmtN(start.x)} ${fmtN(input.plot.y)}L${fmtN(end.x)} ${fmtN(input.plot.y)}L${fmtN(end.x)} ${fmtN(input.plot.y + input.plot.h)}L${fmtN(start.x)} ${fmtN(input.plot.y + input.plot.h)}Z`,
-        fill: 'tint' in bandPaint ? { ...bandPaint, tint: PHASE_BAND_TINT } : bandPaint, owner: { seriesId: phases.series.id, annotationId: phase.id }, part: 'phaseFill', display: { value: lineString({ locale: { language: input.language } }, 'phaseRange', { v1: phase.label, v2: input.fmt(start.value), v3: input.fmt(end.value) }) } });
+      const bandPaint = phasePaint(phase, index, paletteRamp, options.palette);
+      fills.push({ t: 'path', id: `mark:phase:${phase.id}`, d: `M${fmtN(start.x)} ${fmtN(plot.y)}L${fmtN(end.x)} ${fmtN(plot.y)}L${fmtN(end.x)} ${fmtN(plot.y + plot.h)}L${fmtN(start.x)} ${fmtN(plot.y + plot.h)}Z`,
+        fill: 'tint' in bandPaint ? { ...bandPaint, tint: PHASE_BAND_TINT } : bandPaint, owner: { seriesId: phases.series.id, annotationId: phase.id }, part: 'phaseFill', display: { value: lineString({ locale: options.locale }, 'phaseRange', { v1: phase.label, v2: fmt(start.value), v3: fmt(end.value) }) } });
     }
     const span = ranged?.spans[index];
     const top = span ? edgePath(span, linePath)
       : phases.interpolation === 'monotone' ? monotonePathBetween(curvePoints, start, end) : linePath([{ x: start.x, y: start.y }, ...curvePoints.filter((point) => point.x > start.x && point.x < end.x), { x: end.x, y: end.y }]);
     const nodeId = `mark:phase:${phase.id}`;
-    if (!banded) fills.push({ t: 'path', id: nodeId, d: `${top}L${fmtN(end.x)} ${fmtN(input.baseY)}L${fmtN(start.x)} ${fmtN(input.baseY)}Z`, fill: phasePaint(phase, index, input.paletteRamp, input.palette), stroke: { token: 'axis' }, width: strokeToken(theme, 'hair'), dash: dashToken(theme, 'reference'), owner: { seriesId: phases.series.id, annotationId: phase.id }, part: 'phaseFill', display: { value: lineString({ locale: { language: input.language } }, 'phaseRange', { v1: phase.label, v2: input.fmt(start.value), v3: input.fmt(end.value) }) } });
+    if (!banded) fills.push({ t: 'path', id: nodeId, d: `${top}L${fmtN(end.x)} ${fmtN(baseY)}L${fmtN(start.x)} ${fmtN(baseY)}Z`, fill: phasePaint(phase, index, paletteRamp, options.palette), stroke: { token: 'axis' }, width: strokeToken(theme, 'hair'), dash: dashToken(theme, 'reference'), owner: { seriesId: phases.series.id, annotationId: phase.id }, part: 'phaseFill', display: { value: lineString({ locale: options.locale }, 'phaseRange', { v1: phase.label, v2: fmt(start.value), v3: fmt(end.value) }) } });
     // A linear fill claims its outline, one convex quad per stretch, so the
     // series' last value can sit over its own point; a monotone
     // curve bulges past its chords and keeps the box.
@@ -884,32 +864,32 @@ export function renderPhaseFills(theme: Theme, input: {
     const tops = span ? edgePolyline({ ...span, mode: phases.interpolation }) : [start, ...curvePoints.filter((point) => point.x > start.x && point.x < end.x), end];
     if (banded) {
       // A band behind the line is ground, not a mark: labels may sit on it.
-    } else if ((!span && phases.interpolation === 'monotone') || tops.some((point) => point.y > input.baseY)) {
-      input.occupied.claim({ x: start.x, y: Math.min(start.y, end.y, input.baseY), w: Math.max(end.x - start.x, 1), h: Math.max(Math.max(start.y, end.y, input.baseY) - Math.min(start.y, end.y, input.baseY), 1) }, 'mark', owner);
+    } else if ((!span && phases.interpolation === 'monotone') || tops.some((point) => point.y > baseY)) {
+      canvas.occupied.claim({ x: start.x, y: Math.min(start.y, end.y, baseY), w: Math.max(end.x - start.x, 1), h: Math.max(Math.max(start.y, end.y, baseY) - Math.min(start.y, end.y, baseY), 1) }, 'mark', owner);
     } else {
       for (let i = 1; i < tops.length; i++) {
         const [a, b] = [tops[i - 1]!, tops[i]!];
-        const y = Math.min(a.y, b.y);
-        input.occupied.claim({ x: a.x, y, w: Math.max(b.x - a.x, 1), h: Math.max(input.baseY - y, 1) }, 'mark', owner, undefined,
-          [{ x: a.x, y: a.y }, { x: b.x, y: b.y }, { x: b.x, y: input.baseY }, { x: a.x, y: input.baseY }]);
+        const top = Math.min(a.y, b.y);
+        canvas.occupied.claim({ x: a.x, y: top, w: Math.max(b.x - a.x, 1), h: Math.max(baseY - top, 1) }, 'mark', owner, undefined,
+          [{ x: a.x, y: a.y }, { x: b.x, y: b.y }, { x: b.x, y: baseY }, { x: a.x, y: baseY }]);
       }
     }
     const labelId = `annotation:phase:${phase.id}`;
     const text = phase.label;
-    const measured = input.measure(text, input.tickFont);
-    const seatX = (from: number, to: number): number => Math.max(input.plot.x, Math.min((from + to) / 2 - measured.width / 2, input.plot.x + input.plot.w - measured.width));
+    const measured = measure(text, tickFont);
+    const seatX = (from: number, to: number): number => Math.max(plot.x, Math.min((from + to) / 2 - measured.width / 2, plot.x + plot.w - measured.width));
     const x = seatX(start.x, end.x);
     const own = plain ? phases.phases.findIndex((item) => item.id === phase.id) : -1;
     const fallbackXs = own < 0 ? [] : [...new Set([
       seatX(plain![own]!.x, plain![own + 1]!.x),
-      seatX(input.xOf(input.cats.findIndex((category) => category.id === phase.to)) - measured.width, input.xOf(input.cats.findIndex((category) => category.id === phase.to))),
-      seatX(input.xOf(input.cats.findIndex((category) => category.id === phase.from)), input.xOf(input.cats.findIndex((category) => category.id === phase.from)) + measured.width),
+      seatX(xOf(cats.findIndex((category) => category.id === phase.to)) - measured.width, xOf(cats.findIndex((category) => category.id === phase.to))),
+      seatX(xOf(cats.findIndex((category) => category.id === phase.from)), xOf(cats.findIndex((category) => category.id === phase.from)) + measured.width),
     ])].filter((at) => at !== x);
-    const headerTop = input.plot.y - input.phaseHeaderHeight;
+    const headerTop = plot.y - area.phaseHeaderHeight;
     // The authored phase name is a caption, not an annotation value.
-    input.labelRequests.push({ id: labelId, kind: 'annotation', role: 'caption', owner: { annotationId: phase.id }, text, lines: [text], typeRole: 'axis', font: input.tickFont,
+    labelRequests.push({ id: labelId, kind: 'annotation', role: 'caption', owner: { annotationId: phase.id }, text, lines: [text], typeRole: 'axis', font: tickFont,
       // A phase with no reading in view yields its name to the phases that have one.
-      fontStep: input.tickFont, priority: ranged?.outside.has(phase.id) ? PRIORITY.extreme - 1 : PRIORITY.extreme, candidates: [
+      fontStep: tickFont, priority: ranged?.outside.has(phase.id) ? PRIORITY.extreme - 1 : PRIORITY.extreme, candidates: [
       { slot: 'phaseTop', rect: { x, y: headerTop + 2, w: measured.width, h: measured.height }, penalty: 0 },
       { slot: 'phaseTopLower', rect: { x, y: headerTop + 2 + measured.height, w: measured.width, h: measured.height }, penalty: 1 },
       ...fallbackXs.map((at, k) => ({ slot: 'phaseTop', rect: { x: at, y: headerTop + 2, w: measured.width, h: measured.height }, penalty: 2 + k })),
@@ -917,20 +897,12 @@ export function renderPhaseFills(theme: Theme, input: {
     let boundaryNodeId: Id | undefined;
     if (index < drawn.length - 1) {
       boundaryNodeId = `phase-boundary:${phase.id}:${drawn[index + 1]!.id}`;
-      boundaries.push({ t: 'line', id: boundaryNodeId, x1: end.x, y1: input.plot.y, x2: end.x, y2: input.plot.y + input.plot.h, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference'), owner: { annotationId: drawn[index + 1]!.id }, part: 'phaseBoundary', display: { value: input.fmt(end.value) } });
-      input.occupied.claim({ x: end.x - 0.5, y: input.plot.y, w: 1, h: input.plot.h }, 'annotation', { annotationId: drawn[index + 1]!.id });
+      boundaries.push({ t: 'line', id: boundaryNodeId, x1: end.x, y1: plot.y, x2: end.x, y2: plot.y + plot.h, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference'), owner: { annotationId: drawn[index + 1]!.id }, part: 'phaseBoundary', display: { value: fmt(end.value) } });
+      canvas.occupied.claim({ x: end.x - 0.5, y: plot.y, w: 1, h: plot.h }, 'annotation', { annotationId: drawn[index + 1]!.id });
     }
     phaseMarks.push({ id: phase.id, nodeId, fromCategoryId: phase.from, toCategoryId: phase.to, x0: start.x, x1: end.x, y0: start.y, y1: end.y, labelId, ...(boundaryNodeId ? { boundaryNodeId } : {}) });
   });
-  input.marks.phases = phaseMarks;
-  const analytical = input.nodes.splice(input.analyticalSceneStart);
-  const areas = analytical.filter((node) => node.part === 'area');
-  const baseline = analytical.filter((node) => node.part === 'baseline');
-  const foreground = analytical.filter((node) => node.part !== 'area' && node.part !== 'baseline');
-  pushAll(input.nodes, fills);
-  pushAll(input.nodes, areas);
-  pushAll(input.nodes, baseline);
-  pushAll(input.nodes, boundaries);
-  pushAll(input.nodes, foreground);
+  canvas.marks.phases = phaseMarks;
+  layerWashes(canvas, fills, [], boundaries);
   return resolved.derived;
 }

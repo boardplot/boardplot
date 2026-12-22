@@ -321,6 +321,15 @@ export interface LineArea {
   categoryOrder: Map<Id, number>;
 }
 
+/** The scene that washes, phases and goals are drawn into, after the lines: its nodes and marks so far, and what they claim. */
+export interface LineCanvas {
+  nodes: SceneNode[];
+  occupied: OccupiedIndex;
+  marks: LineMarks;
+  /** The first node after the frame and the axes. */
+  analyticalSceneStart: number;
+}
+
 /** Phase 2 output. */
 export interface LineMarkGeometry {
   /** The whole scene so far, frame nodes first: the mark helpers splice by index into it. */

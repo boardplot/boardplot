@@ -496,9 +496,7 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
   const keyPaint = (s: NormSer, dataIdx: number): Paint =>
     areaFilled(s) && !themedArea(s) ? areaFill(s, dataIdx) : !isArea && s.scenario === 'FC' && domain.variant !== 'line'
       ? forecastStroke(series(s, dataIdx), theme, seriesCrossesShadedBand(s)) : series(s, dataIdx);
-  const { fanLadder, fanCentrePaint, fanPaints } = buildFanPaints({
-    fan: domain.fan, drawnSeries, seriesPaint: series, paintCss: css, theme, anyHighlight, highlights,
-  });
+  const { fanLadder, fanCentrePaint, fanPaints } = buildFanPaints(domain, env, series);
   // Third bump identity channel, and it only ever engages past
   // `rampLen * shapes` entities; the author's own `lineStyle` still wins.
   const dashOf = (s: NormSer, dataIdx: number): number[] | undefined =>

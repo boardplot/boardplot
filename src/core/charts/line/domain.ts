@@ -882,7 +882,7 @@ export function resolveLineDomain(data: LineChartData, input: LineOptions, env: 
   const bumpDerived = deriveBumpRanks({
     isBump, direction: bumpPrepared.bumpDirection, dataSeries, cats, pv, rowOf, fmt: valueSpec.fmt, format: options.format, warnings,
   });
-  const gapFillSeries = resolveGapFillSeries({ gapFill: options.gapFill, seriesById, warnings });
+  const gapFillSeries = resolveGapFillSeries(options.gapFill, seriesById, warnings);
   if (options.valueAxis?.log && gapFillSeries) {
     const [a, b] = gapFillSeries.map(interpolationFor);
     if (a !== b || a === 'monotone') throw new NormalizeError(
@@ -892,9 +892,7 @@ export function resolveLineDomain(data: LineChartData, input: LineOptions, env: 
       [{ op: 'remove', path: '/options/gapFill' }], ['options', 'gapFill'],
     );
   }
-  const fan = resolveFan({
-    spec: options.fan, seriesById, seriesNorm, cats, variant, isArea, rebase100: options.rebase100, gapFill: options.gapFill, pv, rowOf, warnings,
-  });
+  const fan = resolveFan({ options, seriesById, seriesNorm, cats, variant, isArea, pv, rowOf, warnings });
   if (options.valueAxis?.log && fan && interpolationFor(fan.of) === 'monotone') {
     throw new NormalizeError(
       'log-line-conflict', 'options.fan',
