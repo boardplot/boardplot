@@ -213,6 +213,7 @@ export function decomposePvm(
   let volume = 0;
   let mix = 0;
   const contributions: PvmContribution[] = [];
+  const none = { price: 0, priceLaspeyres: 0, joint: 0, volume: 0, mix: 0, new: 0, lost: 0 };
 
   for (const item of common) {
     const q0 = item.prior.qty;
@@ -233,46 +234,25 @@ export function decomposePvm(
     contributions.push({
       id: item.id,
       bucket: 'common',
+      ...none,
       price: itemPrice,
       priceLaspeyres: itemPriceL,
       joint: itemJoint,
       volume: itemVolume,
       mix: itemMix,
-      new: 0,
-      lost: 0,
     });
   }
 
   let newRevenue = 0;
   for (const item of fresh) {
     newRevenue += item.current.revenue;
-    contributions.push({
-      id: item.id,
-      bucket: 'new',
-      price: 0,
-      priceLaspeyres: 0,
-      joint: 0,
-      volume: 0,
-      mix: 0,
-      new: item.current.revenue,
-      lost: 0,
-    });
+    contributions.push({ id: item.id, bucket: 'new', ...none, new: item.current.revenue });
   }
 
   let lostRevenue = 0;
   for (const item of lost) {
     lostRevenue -= item.prior.revenue;
-    contributions.push({
-      id: item.id,
-      bucket: 'lost',
-      price: 0,
-      priceLaspeyres: 0,
-      joint: 0,
-      volume: 0,
-      mix: 0,
-      new: 0,
-      lost: -item.prior.revenue,
-    });
+    contributions.push({ id: item.id, bucket: 'lost', ...none, lost: -item.prior.revenue });
   }
 
   // Endpoints are computed from the SAME inputs the effects are computed from;
