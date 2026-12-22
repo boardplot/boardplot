@@ -1,4 +1,4 @@
-import { stringFields } from '../../strings';
+import { authoredStrings, stringFields } from '../../strings';
 /**
  * Standard bar phase 1, frame and scale: the legend and the frame, then the
  * category band, the plot rect, the value scale with its break, the row band
@@ -32,7 +32,7 @@ import { canvasMargin, labelEdgeAir, panelTypeClass, emphasisWeight, resolveThem
 import type { BarOptions, LegendOptions } from '../../types/options';
 import type { LintWarning } from '../../types/scene';
 import { groupedOffsets } from '../band/groups';
-import { knownPartsSharesNote, netLineName } from '../band/stacks';
+import { knownPartsNote, knownPartsSharesNote, netLineName } from '../band/stacks';
 import { breakAxisScale, referenceMarkerKey, stepFitsAxisBreak } from '../band/ticks';
 import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, INSIDE_MIN_H } from '../band/labels';
 import { partialNamedOnValues, textFor } from './domain';
@@ -45,7 +45,7 @@ import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
 import { referenceLabelText, SHARE_ROW_SWATCH } from './labels';
 import { textScaleOf } from '../../typeFloors';
-import { disclosureNote, disclosuresShown } from '../../notes';
+import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
 import { HARD_MINIMUM } from '../../sizing';
 import { maxOf, pushAll } from '../../arrays';
 
@@ -173,6 +173,15 @@ export function barPassText(domain: Pick<BarDomain, 'options' | 'valueSpec'>) {
   return { format: domain.options.format, locale: domain.options.locale?.language, levelSpec: domain.valueSpec.spec, strings: domain.options.strings };
 }
 
+/** A printed total that misses a part names it under the chart, as on column. Without totals the note stays in the notes list. */
+function incompleteStacksNote({ options, variant, cats, incompleteRows, dataSeries, grandTotalsOn }: BarDomain): string[] {
+  if (variant !== 'stacked' || incompleteRows.size === 0) return [];
+  if (grandTotalsOn && authoredStrings(options)?.incompleteStacks === undefined) return knownPartsNote(cats, incompleteRows, dataSeries, (s, ci) => s.cells[ci]!.v, options);
+  return [(grandTotalsOn ? caveatNote : disclosureNote)(stringFields(options.strings!.incompleteStacks!, {
+    categories: cappedItems(cats.filter(c => incompleteRows.has(c.id)).map(c => c.label ?? c.id), options).join(', '),
+  }))];
+}
+
 /** The frame (title, subtitle, legend, source measured FIRST); claims into its own index. */
 export function solveBarFrame(domain: BarDomain, paints: BarLegendPaints, warnings: LintWarning[]): { frame: FrameResult; claims: OccupiedIndex } {
   const { options, theme, size, measure, cats } = domain;
@@ -184,9 +193,7 @@ export function solveBarFrame(domain: BarDomain, paints: BarLegendPaints, warnin
       margin: { ...canvasMargin(theme, size.width), ...options.margin },
       ...frameTextOptions(shareUnitOptions('bar', options)),
       footnotes: [...partialFootnotes(cats, options.strings, domain.running, legend?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamedOnValues(domain)),
-        ...(domain.variant === 'stacked' && domain.incompleteRows.size ? [disclosureNote(stringFields(options.strings!.incompleteStacks!, {
-          categories: cappedItems(cats.filter(c => domain.incompleteRows.has(c.id)).map(c => c.label ?? c.id), options).join(', '),
-        }))] : []),
+        ...incompleteStacksNote(domain),
         ...(domain.variant === 'stacked100' ? knownPartsSharesNote(cats, domain.incompleteRows, options) : []),
         ...authoredNotes(options), ...((options as { [CUT_NOTES]?: string[] })[CUT_NOTES] ?? []), ...domain.shareNotes],
       legend,

@@ -13,6 +13,7 @@ import { periodSpanName } from '../../viewport';
  */
 
 import { warnIncompleteComposition } from '../../dataGaps';
+import { caveatNoteLine } from '../../frame';
 import { formatNonzeroWithSpec, specUnitKind, type NumberFormatSpec } from '../../formatSpec';
 import { SHARES_OF_ONE_WHOLE_FIX } from '../../stackAdds';
 import { defaultAnnotationId, type Annotation } from '../../types/annotations';
@@ -282,6 +283,19 @@ export function warnIncompleteStacks(
       ? 'their totals count the drawn parts only'
       : `these ${marks} contain the known parts only; missing components are not drawn`, every);
   }
+}
+
+/** A total that misses a part adds the known parts; the note names the parts it lacks. */
+export function knownPartsNote<S extends { label: string }>(
+  cats: readonly { id: Id; label?: string }[],
+  incomplete: ReadonlySet<Id>,
+  series: readonly S[],
+  valueOf: (s: S, ci: number) => number | null,
+  options: Pick<BaseOptions, 'notes' | 'strings'>,
+): string[] {
+  const words = options.strings!;
+  return caveatNoteLine(words.knownPartsTotals!, cats.flatMap((c, ci) => incomplete.has(c.id)
+    ? [`${c.label ?? c.id} ${words.without} ${series.filter((s) => valueOf(s, ci) === null).map((s) => s.label).join(` ${words.and} `)}`] : []), options);
 }
 
 /**

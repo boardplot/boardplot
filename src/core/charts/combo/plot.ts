@@ -15,7 +15,7 @@ import { measureValueAxisWidth, planCategoryTitle } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import type { Rect } from '../../geometry';
-import { authoredNotes, caveatNoteLine, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
+import { authoredNotes, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { PLOT_FLOOR_PX, plotFloorRows, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
 import { layoutStepKey } from '../../theme';
@@ -33,6 +33,7 @@ import { isDateNumericTickSequence, MONTH_START } from '../../label/tickRow';
 import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialKeyForced, partialLegendKeys, partialPattern, RUNNING_PERIOD_LEGEND_ID, saysToDate, toDateFits } from '../../partialPeriod';
 import { bandScale, linearScale } from '../../scale';
 import { scenarioFillPattern } from '../../scenarioPairs';
+import { knownPartsNote } from '../band/stacks';
 import { defaultMeasurer, wrapText, type FontSpec } from '../../text';
 import { defaultAnnotationId } from '../../types/annotations';
 import {
@@ -551,13 +552,8 @@ export function prepareComboFrame(env: ComboEnv, domain: ComboDomain, paints: Co
       ? { subtitle: resolveSubtitle(options.subtitle), unit: undefined } : {}),
     footnotes: [
       ...partialFootnotes(domain.cats, options.strings, domain.running, legend?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamedOnTotals(env, domain)), ...authoredNotes(frameOptions),
-      ...caveatNoteLine(options.strings!.knownPartsTotals!,
-        domain.columnsAdd && domain.incompleteCats.size > 0 && contentOf(domain, 'grandTotal', ['absolute']) !== null
-          ? domain.cats.flatMap((c, ci) => {
-            if (!domain.incompleteCats.has(c.id)) return [];
-            const missing = domain.columns.filter(s => s.vals[ci]!.v === null).map(s => s.label);
-            return [`${c.label ?? c.id} ${options.strings!.without} ${missing.join(` ${options.strings!.and} `)}`];
-          }) : [], options),
+      ...(domain.columnsAdd && contentOf(domain, 'grandTotal', ['absolute']) !== null
+        ? knownPartsNote(domain.cats, domain.incompleteCats, domain.columns, (s, ci) => s.vals[ci]!.v, options) : []),
       // The anomaly rule, stated on the exhibit (column prints it over the plot).
       ...(options.anomaly?.label ? [disclosureNote(options.anomaly.label)] : []),
       // The growth statements on a card, where the column beside the plot would cost it the width.

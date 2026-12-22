@@ -45,6 +45,7 @@ const draw = (type: string, data: unknown, options: Record<string, unknown>) =>
 it('prints the three caveats by default and hides them with notes.show [note]', () => {
   const examples = [
     { type: 'column', data: quarterStack, options: { variant: 'stacked' }, note: stackNote },
+    { type: 'bar', data: quarterStack, options: { variant: 'stacked' }, note: stackNote },
     { type: 'combo', data: { ...quarterStack, series: quarterStack.series.map(series => ({ ...series, kind: 'column' })) }, options: {}, note: stackNote },
     { type: 'line', data: quarterStack, options: { variant: 'stacked-area' }, note: 'Missing values at Q2: 0 used; totals partial.' },
     { type: 'scatter', data: { points: [{ id: 'a', x: 1, y: 20 }, { id: 'b', x: 2, y: 300 }] },
