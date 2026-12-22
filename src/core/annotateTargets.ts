@@ -12,7 +12,7 @@ import { chartString } from './strings/a11y-valueLineRecords';
 import { strokeToken, dashToken, signedFillPaint } from './theme';
 import type { TextMeasurer } from './text';
 import type { AnchorRef, Annotation } from './types/annotations';
-import type { Direction, Id, Scenario } from './types/cell';
+import type { Direction, Id, OwnerRef, Scenario } from './types/cell';
 import type {
   AnnotationDerivation,
   LintWarning,
@@ -53,7 +53,9 @@ export interface TargetScaleInput {
   /** On a continuous axis, where a band edge is an exact x: the slot of one drawn period, null at an x no period is drawn at. */
   resolvePeriodSlot?: (categoryId: Id) => CategoryBand | null;
   categoryIds?: Id[];
-  resolve(ref: AnchorRef): { value: number; noValue?: string } | null;
+  /** How wide a column (or how thick a bar) of the series is drawn, or of any series without one: an attainment fill takes it instead of the slot. Undefined on a stack: the fill shows beside it, so the segments keep their colours. */
+  columnSize?: (seriesId?: Id) => number | undefined;
+  resolve(ref: AnchorRef): { x: number; y: number; value: number; noValue?: string; owner: OwnerRef } | null;
   occupied: OccupiedIndex;
   theme: Theme;
   measure: TextMeasurer;
@@ -533,8 +535,10 @@ function placeAttainmentBand(
     if (!actual || actual.noValue !== undefined) continue;
     const band = ctx.input.resolveCategoryBand?.(categoryId);
     if (!band) continue;
-    const span = categorySpanRect(band, band, plot);
-    const rect = valueBandRect(span, actual.value, plan, mapper, plot);
+    const size = ctx.input.columnSize?.(actual.owner.seriesId);
+    const drawn = size === undefined ? band
+      : isCategoryAlongY(band) ? { y: actual.y - size / 2, h: size } : { x: actual.x - size / 2, w: size };
+    const rect = valueBandRect(categorySpanRect(drawn, drawn, plot), actual.value, plan, mapper, plot);
     if (!rect) continue;
     lastActual = actual.value;
     lastCategoryId = categoryId;

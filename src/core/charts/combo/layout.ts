@@ -226,6 +226,7 @@ function annotateCombo(
     partialCategories: partialIds(cats),
     // Category bands for the band annotation, as on column.
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.center(i), 'x'),
+    columnSize: (seriesId) => columns.length > 1 ? undefined : geometry.marks.columns.flatMap((column) => column.segments).find((segment) => !seriesId || segment.seriesId === seriesId)?.rect.w,
   });
 }
 
@@ -260,7 +261,7 @@ function assembleComboGeometry(input: {
   }
   const nodes = [...frame.nodes, ...geometry.nodes];
   // A band shades behind the marks, as on column.
-  spliceAnnotationNodes(nodes, annotated.nodes);
+  spliceAnnotationNodes(nodes, annotated.nodes, allLabels);
   // An area fill covers the shadings behind it: they draw through it, under the columns
   // (fillShadings), and a value on its own fill takes its ink against the mix it lies on.
   const lastFill = nodes.reduce((at, node, i) => (node.part === 'area' ? i : at), -1);

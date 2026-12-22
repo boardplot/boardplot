@@ -193,3 +193,39 @@ it('draws an authored 100% mark at its default side', () => {
     expect(geometry.scene.some((node) => node.part === 'indicator100')).toBe(true);
   }
 });
+
+// The plot cut a tolerance band that ends above the data, while the key and the hover card stated its full range.
+it('grows the value axis of column and combo to hold a tolerance band whole', () => {
+  const data = { categories: ['North', 'South'], series: [{ id: 's', label: 'Sales', values: [45, 55] }] };
+  for (const type of ['column', 'combo']) for (const value of [50, 'mean']) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [{ id: 'goal', kind: 'valueLine', value, tolerance: 25 }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const band = geometry.scene.find((node) => node.part === 'band' && node.t === 'rect') as { rect: { y: number; h: number } };
+    const column = geometry.scene.find((node) => node.owner.categoryId === 'South' && node.owner.seriesId === 's' && 'rect' in node) as { rect: { h: number } };
+    expect(band.rect.h, `${type} ${value}`).toBeCloseTo(column.rect.h * 50 / 55, 3);
+  }
+});
+
+// The attainment fill covered the whole category slot, so it read as a second, wider column behind the first.
+it('paints an attainment fill as wide as its column or bar, over it past the target', () => {
+  const data = { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'Orders', values: [80, 125] }] };
+  for (const [type, side] of [['column', ['x', 'w']], ['combo', ['x', 'w']], ['bar', ['y', 'h']]] as const) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [{ id: 'goal', kind: 'valueLine', value: 100, attainment: true }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    for (const category of ['Q1', 'Q2']) {
+      const at = (parts: string[]) => geometry.scene.findIndex((node) => node.owner.categoryId === category && parts.includes(node.part!));
+      const mark = at(['bar', 'segment']), fill = at(['attainment']);
+      const [drawn, painted] = [mark, fill].map((index) => (geometry.scene[index] as Extract<SceneNode, { t: 'rect' }>).rect);
+      for (const key of side) expect(painted![key], `${type} ${category}`).toBeCloseTo(drawn![key], 3);
+      expect(fill > mark, `${type} ${category}`).toBe(category === 'Q2');
+    }
+  }
+  // On a stack the fill shows on each side of the segments, above the target too.
+  const stack = { ...data, series: [...data.series, { id: 't', label: 'Returns', values: [10, 20] }] };
+  for (const [type, size] of [['column', 'w'], ['combo', 'w'], ['bar', 'h']] as const) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: stack, ...(type === 'combo' ? {} : { options: { variant: 'stacked' } }), annotations: [{ id: 'goal', kind: 'valueLine', value: 100, attainment: true }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const rect = (part: string) => (geometry.scene.find((node) => node.owner.categoryId === 'Q2' && node.part === part) as Extract<SceneNode, { t: 'rect' }>).rect;
+    expect(rect('attainment')[size], type).toBeGreaterThan(rect('segment')[size]);
+  }
+});

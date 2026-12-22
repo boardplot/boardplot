@@ -379,6 +379,7 @@ function annotateColumn(
     ...(domain.meanMissing ? { meanMissing: domain.meanMissing } : {}),
     meanSpan: domain.meanSpan,
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.center(i), 'x'),
+    columnSize: (seriesId) => variant !== 'grouped' && dataSeries.length > 1 ? undefined : scene.marks.bars.flatMap<{ seriesId?: Id; rect: Rect }>((bar) => bar.segments ?? [bar]).find((bar) => !seriesId || bar.seriesId === seriesId)?.rect.w,
     partialCategories: partialIds(cats),
   });
 }
@@ -480,7 +481,7 @@ function assembleColumnGeometry(
       raw: point.growthPct,
     },
   }));
-  spliceAnnotationNodes(nodes, annotated.nodes);
+  spliceAnnotationNodes(nodes, annotated.nodes, allLabels);
   const totalIds = new Set(domain.cats.filter((c) => c.role === 'total').map((c) => c.id));
   const bandLabelIds = new Set(
     annotated.placed.filter((ann) => ann.kind === 'band').map((ann) => ann.labelId),

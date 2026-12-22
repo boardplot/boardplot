@@ -328,6 +328,8 @@ export interface AnnotatePassInput {
   meanSpan?(scope: { from?: Id; to?: Id }): string | undefined;
   /** Category outer edges for inclusive background bands. */
   resolveCategoryBand?: (categoryId: Id) => CategoryBand | null;
+  /** The width of the drawn columns or the thickness of the drawn bars (TargetScaleInput). */
+  columnSize?: TargetScaleInput['columnSize'];
   /** Category bands that only drawings read: a box given by category wraps the band (charts with no resolveCategoryBand). */
   drawingCategoryBand?: (categoryId: Id) => CategoryBand | null;
   /**
