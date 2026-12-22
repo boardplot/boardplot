@@ -48,7 +48,7 @@ import type { RoundingAdjustment } from '../../shareRounding';
 import type { Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
-import { solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
+import { labelCtx, solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { TickBandDerived } from '../../label/tickRow';
 import type { AnchorRef } from '../../types/annotations';
 import type { Id } from '../../types/cell';
@@ -58,7 +58,7 @@ import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel } from '../..
 import { resolveMekkoDomain, resolveMekkoEnv } from './domain';
 import { columnTotalText, planMekkoLabels } from './labels';
 import { layoutMekkoMarks } from './marks';
-import { colCx, type MekkoArea, type MekkoDomain, type MekkoEnv, type MekkoMarkGeometry, type MekkoPaints } from './model';
+import { colCx, colW, type MekkoArea, type MekkoDomain, type MekkoEnv, type MekkoMarkGeometry, type MekkoPaints } from './model';
 import { kindSetting, MEKKO_NOT_DRAWN, mekkoPaints, mekkoPlotArea, solveMekkoFrame } from './plot';
 import { authoredNotes, withAuthoredFootnotes } from '../../frame';
 import { disclosureNote, disclosuresShown } from '../../notes';
@@ -186,7 +186,6 @@ function assembleMekkoGeometry(input: {
   const { env, domain, area, geometry, solved, annotated, warnings } = input;
   const { cats } = domain;
   const { frame, catPlan, showCats } = area;
-  const catFont = catPlan.font;
   const allLabels: PlacedLabel[] = [...solved.placed, ...annotated.labels];
   const nodes = [...frame.nodes, ...geometry.nodes];
   spliceAnnotationNodes(nodes, annotated.nodes);
@@ -194,7 +193,7 @@ function assembleMekkoGeometry(input: {
       l.kind === 'total' || l.kind === 'grandTotal'
         ? area.strongFont
         : l.kind === 'category'
-          ? catFont
+          ? catPlan.font
           : l.kind === 'annotation' || l.kind === 'valueLine'
             ? { ...area.labelFont, weight: emphasisWeight(env.theme) }
             : area.labelFont, nodes,
@@ -209,7 +208,6 @@ function assembleMekkoGeometry(input: {
   ];
   const paintWarningRules: PaintWarningRule[] = [];
   pushAll(warnings, rectSeriesAdjacentWarnings(nodes, input.paints.css, 'vertical', env.highlights, env.theme, { rules: paintWarningRules, before: warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss'].includes(warning.code)).length }));
-  const catTickMaxLines = catPlan.maxLines;
   // A column with no value, with shares only, or with shares of an unknown whole has no total: omitted, not a certified 0.
   const printedTotals: Record<Id, number> = Object.fromEntries(domain.cats.flatMap((c, ci) =>
     (domain.series.some((s) => s.vals[ci]!.v !== null) && !domain.unknownTotals.has(c.id) && !domain.wholeUnknown.has(c.id) ? [[c.id, domain.columnTotals[c.id]!]] : [])));
@@ -235,9 +233,9 @@ function assembleMekkoGeometry(input: {
         ? {
             tickBand: {
               reserved: area.categoryTickReserve,
-              measuredLines: catTickMaxLines,
-              lineHeight: catFont.size * 1.2,
-              extra: catPlan.rowHeight - catTickMaxLines * catFont.size * 1.2,
+              measuredLines: catPlan.maxLines,
+              lineHeight: catPlan.font.size * 1.2,
+              extra: catPlan.rowHeight - catPlan.maxLines * catPlan.font.size * 1.2,
               dateNumeric: area.dateNumericTicks,
               position: area.catsOnTop ? ('above' as const) : ('below' as const),
             },
@@ -259,20 +257,13 @@ function assembleMekkoGeometry(input: {
   };
 }
 
-/**
- * The notes a reader needs to name what the drawing cannot: columns too
- * narrow for their name, columns not drawn, and the members of the pooled
- * Others column. They depend on the column widths, so a first pass finds them
- * and a second lays the chart out with them; the widths do not move, since a
- * note only takes height.
- */
 /** Columns with no value or under 0.5 px wide share one explanation in the note and the key. */
 function notDrawnColumns(env: MekkoEnv, domain: MekkoDomain, area: MekkoArea): string[] {
   const missing: string[] = [];
   const negative: string[] = [];
   const narrow: string[] = [];
   domain.cats.forEach((c, ci) => {
-    const tooThin = area.xEdge[ci + 1]! - area.xEdge[ci]! < 0.5;
+    const tooThin = colW(area, ci) < 0.5;
     const name = c.label ?? c.id;
     if (domain.incomplete.has(c.id) && (tooThin || !domain.anyByCat[ci])) missing.push(name);
     else if (tooThin && !domain.invalidAt(ci)) {
@@ -287,9 +278,14 @@ function notDrawnColumns(env: MekkoEnv, domain: MekkoDomain, area: MekkoArea): s
   ];
 }
 
-function mekkoNotes(env: MekkoEnv, domain: MekkoDomain, area: MekkoArea): string[] {
-  const notes: string[] = [];
-  for (const text of notDrawnColumns(env, domain, area)) notes.push(disclosureNote(text));
+/**
+ * The notes a reader needs to name what the drawing cannot: columns not
+ * drawn, and the members of the pooled Others column. They depend on the
+ * column widths, so a first pass finds them and a second lays the chart out
+ * with them; the widths do not move, since a note only takes height.
+ */
+function mekkoNotes(env: MekkoEnv, domain: MekkoDomain, notDrawn: readonly string[]): string[] {
+  const notes = notDrawn.map(disclosureNote);
   // A column with no part at all is named above as not drawn.
   if (domain.mode === 'percent') notes.push(...knownPartsSharesNote(domain.cats.filter((_, ci) => domain.anyByCat[ci]), domain.incomplete, env.options));
   const others = domain.othersId === null ? undefined : domain.cats.find((c) => c.id === domain.othersId);
@@ -344,7 +340,7 @@ function layoutMekkoPass(
     return layoutMekkoPass(data, { ...options, [MEKKO_NOT_DRAWN]: notDrawn } as MekkoOptions, addNotes, named);
   }
   // Notes depend only on column widths; the discarded pass needs no marks, labels or annotations.
-  const notes = addNotes ? mekkoNotes(env, domain, area) : [];
+  const notes = addNotes ? mekkoNotes(env, domain, notDrawn) : [];
   if (notes.length > 0 && options.footnotes !== false) {
     const authored = (options as { authoredFootnotes?: string[] }).authoredFootnotes ?? options.footnotes;
     return layoutMekkoPass(data, withAuthoredFootnotes(options, [...authoredNotes(options), ...notes], authored), false, named);
@@ -357,18 +353,7 @@ function layoutMekkoPass(
   if (area.axisTitle) {
     requests.unshift(valueAxisTitleRequest(area.axisTitle, { x: frame.plot.x, y: frame.plot.y + 4 }, 'start', 'axis:y:title'));
   }
-  const solveCtx: SolveCtx = {
-    focus: options.focus,
-    density: env.density,
-    pins: options.labelPlacements ?? {},
-    labelOffsets: options.labelOffsets,
-    measure: env.measure,
-    plot: area.plot,
-    canvas: { x: 0, y: 0, w: size.width, h: size.height },
-    darkInk: env.theme.color.ink,
-    lightInk: env.theme.color.inkInverse,
-    labelPad: 2,
-  };
+  const solveCtx = labelCtx(env.theme, size, options, { measure: env.measure, plot: area.plot, labelPad: 2 });
   // Each total keeps its own seat and only one without a seat drops: a narrow tail never costs the wide columns theirs.
   const solved = solveLabels(requests, occupied, solveCtx);
   applyValueAxisTitleInk(solved.placed);

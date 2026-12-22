@@ -57,7 +57,8 @@ function stackColumn(
       vBot = negCursor + v;
       negCursor = vBot;
     }
-    out.segEdges.set(sk(s.id, c.id), { top: vTop, bot: vBot, v, abs: domain.absAt(s, ci) });
+    const abs = domain.absAt(s, ci);
+    out.segEdges.set(sk(s.id, c.id), { top: vTop, bot: vBot, v, abs });
     if (v === 0 || !visibleCol) continue;
     const sy = y(vTop);
     const rect: Rect = { x: bx, y: sy, w: bw, h: Math.max(y(vBot) - sy, 0.5) };
@@ -70,6 +71,8 @@ function stackColumn(
     // showed where one band ended. A patterned cell already carries its own
     // stroke and is left alone.
     const cellSep = cellPat || markOutlineOff(cellFill, env.theme) ? undefined : separationStroke(paints.css(cellFill), env.theme.color.background, env.theme);
+    const example = val.format ?? s.format;
+    const shareText = mode === 'percent' ? domain.shareTexts.get(`${c.id}\0${s.id}`) : undefined;
     // Its would-be text (display.shows) is stated by the label phase, only where no label request carries it.
     const node: Extract<SceneNode, { t: 'rect' }> = {
       t: 'rect',
@@ -82,8 +85,9 @@ function stackColumn(
       owner: { seriesId: s.id, categoryId: c.id },
       part: mode === 'bar' ? 'bar' : 'segment',
       display: {
-        value: (mode === 'percent' && env.options.rounding === 'sum-consistent' ? domain.shareTexts.get(`${c.id}\0${s.id}`) : undefined) ??
-          ((val.format ?? s.format) ? formatterFromExample((val.format ?? s.format)!, env.options.locale?.language)(mode === 'percent' || val.isPct ? v : domain.absAt(s, ci)!) : val.isPct ? (mode === 'unit' ? env.cellPctFmt : env.authoredPctFmt)(v) : mode === 'percent' ? domain.shareTexts.get(`${c.id}\0${s.id}`) ?? env.pctFmt(v) : (env.fmtFor?.(s.id) ?? env.fmt)(domain.absAt(s, ci)!)),
+        value: (env.options.rounding === 'sum-consistent' ? shareText : undefined) ??
+          (example ? formatterFromExample(example, env.options.locale?.language)(mode === 'percent' || val.isPct ? v : abs!)
+            : val.isPct ? env.cellPctFmt(v) : mode === 'percent' ? shareText ?? env.pctFmt(v) : (env.fmtFor?.(s.id) ?? env.fmt)(abs!)),
       },
     };
     out.nodes.push(node);
@@ -200,14 +204,14 @@ export function layoutMekkoMarks(
       });
     }
   });
-  // baseline (thin solid, always). The line is 1px of ink centred on y0;
-  // claiming more than the ink pushes bottom-segment labels out by a fraction
-  // (see insideCenterY).
-  nodes.push({ t: 'line', id: 'axis:baseline', x1: plot.x, y1: y0, x2: plot.x + plot.w, y2: y0, stroke: { token: 'axis' }, width: strokeToken(env.theme, 'rule'), owner: {}, part: 'baseline' });
+  const baseline = (id: string): SceneNode => ({ t: 'line', id, x1: plot.x, y1: y0, x2: plot.x + plot.w, y2: y0, stroke: { token: 'axis' }, width: strokeToken(env.theme, 'rule'), owner: {}, part: 'baseline' });
+  nodes.push(baseline('axis:baseline'));
+  // The line is 1px of ink centred on y0; claiming more than the ink pushes
+  // bottom-segment labels out by a fraction (see insideCenterY).
   claims.claim({ x: plot.x, y: y0 - 0.5, w: plot.w, h: 1 }, 'axis', {});
   domain.cats.forEach((_c, ci) => stackColumn(ci, { env, domain, area, paints }, geometry));
   // the baseline again ABOVE the cell fills, as column and bar draw it.
-  nodes.push({ t: 'line', id: 'axis:baseline:over', x1: plot.x, y1: y0, x2: plot.x + plot.w, y2: y0, stroke: { token: 'axis' }, width: strokeToken(env.theme, 'rule'), owner: {}, part: 'baseline' });
+  nodes.push(baseline('axis:baseline:over'));
   suppressedGlyphs(env, domain, area, nodes, claims);
   ridgeOutline(env, domain, area, geometry, warnings);
   // valueLine pre-claims (labels must never sit under the line), like column

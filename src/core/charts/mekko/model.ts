@@ -65,8 +65,7 @@ export interface MekkoEnv {
   /** A column width from the width series: the plain number format, never `options.format`, which is the plotted measure's. */
   widthFmt: (v: number) => string;
   pctFmt: (p: number) => string;
-  authoredPctFmt: (p: number) => string;
-  /** A percent cell of a unit stack: the percent format when authored, else the plain number precision with a % sign. */
+  /** An authored percent: the percent format when authored, else the plain number precision with a % sign. */
   cellPctFmt: (p: number) => string;
   highlights: ReadonlySet<Id>;
   density: LabelDensity;

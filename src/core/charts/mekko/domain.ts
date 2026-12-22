@@ -38,36 +38,40 @@ export function resolveMekkoEnv(options: MekkoOptions, warnings: LintWarning[], 
   const theme = chartTheme(options);
   const paletteRamp = chartPalette(theme, options.palette, warnings);
   const lang = options.locale?.language;
-  const percentExample = options.format && specUnitKind(parseFormatExample(options.format)) === 'percent';
-  const sharesOnly = percentExample && ((options.variant ?? 'stacked100') === 'stacked100' || options.valueAxis?.percent);
-  // An authored format holds every column's values and totals to one scale and one decimal count.
-  const printed = (data?.series ?? []).flatMap((series) => normalizedSeriesNumbers(series) ?? []);
-  const columns = printed.length > 0 ? data!.series.map((series) => normalizedSeriesNumbers(series) ?? []) : [];
-  const totals = (data?.categories ?? []).map((_, c) => columns.reduce((sum, values) => sum + (values[c] ?? 0), 0));
-  const totalSpec = options.format && !sharesOnly ? exampleSpec(options.format, lang, undefined, [...printed, ...totals]) : undefined;
+  const percentFmt = options.format && specUnitKind(parseFormatExample(options.format)) === 'percent' ? formatterFromExample(options.format, lang) : undefined;
+  const sharesOnly = percentFmt && ((options.variant ?? 'stacked100') === 'stacked100' || options.valueAxis?.percent);
+  /** The authored format of the amounts; it holds every column's values and totals to one scale and one decimal count. */
+  const authored = sharesOnly ? undefined : options.format;
+  const columns = (data?.series ?? []).map(numbersOf);
+  const amounts = [...columns.flat(), ...totalsOf(data, columns)];
   // The sets of the default rule; the width measure and the percent cells take them under an authored format too.
   const sets = mekkoRuleSets(options, data);
-  const rule = options.format && !sharesOnly ? undefined : sets;
   const byRule = (spec: NumberFormatSpec) => (v: number) => formatWithSpec(v, spec);
+  const totalSpec = authored ? exampleSpec(authored, lang, undefined, amounts) : undefined;
   return {
     options,
     theme,
     palette: paletteRamp ? options.palette : undefined,
     size: resolveSize(options.size),
     measure: options.measure ?? defaultMeasurer,
-    fmt: options.format && !sharesOnly ? formatterFromExample(options.format, lang, undefined, [...printed, ...totals]) : byRule(rule!.levels),
-    ...(rule ? { fmtFor: (seriesId: Id) => { const own = rule.series.get(seriesId); return own ? byRule(own) : byRule(rule.levels); }, levelSpec: rule.levels, pctCellSpec: rule.percent } : {}),
-    tickFmt: options.format && !sharesOnly ? engineFormatterFromExample(options.format, lang, undefined, [...printed, ...totals]) : byRule(rule!.levels),
-    totalFmt: totalSpec ? (v: number) => formatNonzeroWithSpec(v, totalSpec) : byRule(rule!.totals),
+    fmt: authored ? formatterFromExample(authored, lang, undefined, amounts) : byRule(sets.levels),
+    ...(authored ? {} : { fmtFor: (seriesId: Id) => byRule(sets.series.get(seriesId) ?? sets.levels), levelSpec: sets.levels, pctCellSpec: sets.percent }),
+    tickFmt: authored ? engineFormatterFromExample(authored, lang, undefined, amounts) : byRule(sets.levels),
+    totalFmt: totalSpec ? (v: number) => formatNonzeroWithSpec(v, totalSpec) : byRule(sets.totals),
     widthFmt: byRule(sets.width),
-    pctFmt: percentExample ? formatterFromExample(options.format!, lang) : (p: number) => formatShare(p, lang),
-    cellPctFmt: percentExample ? formatterFromExample(options.format!, lang) : byRule(sets.percent),
-    authoredPctFmt: percentExample ? formatterFromExample(options.format!, lang) : byRule(sets.percent),
+    pctFmt: percentFmt ?? ((p: number) => formatShare(p, lang)),
+    cellPctFmt: percentFmt ?? byRule(sets.percent),
     highlights: new Set(resolveHighlight(options.highlight)),
     density: options.labelDensity ?? 'smart',
     va: options.valueAxis ?? {},
   };
 }
+
+const numbersOf = (series: ChartData['series'][number]) => normalizedSeriesNumbers(series) ?? [];
+
+/** The sum of each category over `columns`, the numbers of some series. */
+const totalsOf = (data: ChartData | undefined, columns: readonly (readonly (number | null)[])[]) =>
+  (data?.categories ?? []).map((_, c) => columns.reduce((sum, values) => sum + (values[c] ?? 0), 0));
 
 /** The percent values of a series' `{ pct }` cells. */
 function seriesPercents(series: { values?: unknown }): number[] {
@@ -93,10 +97,8 @@ function mekkoRuleSets(options: MekkoOptions, data?: ChartData): { levels: Numbe
   const widthSeries = all.find((s) => s.id === options.widthSeriesId);
   const plotted = all.filter((s) => s !== widthSeries);
   const ownUnit = (s: (typeof all)[number]) => typeof s.unit === 'string' && s.unit !== options.unit;
-  const numbersOf = (s: (typeof all)[number]) => normalizedSeriesNumbers(s) ?? [];
   const chartSeries = plotted.filter((s) => !ownUnit(s));
-  const columns = plotted.map((s) => numbersOf(s));
-  const totals = (data?.categories ?? []).map((_, c) => columns.reduce((sum, values) => sum + (values[c] ?? 0), 0));
+  const totals = totalsOf(data, plotted.map(numbersOf));
   const totalsJoin = chartSeries.length === plotted.length;
   const levels = defaultSetSpec([...chartSeries.flatMap(numbersOf), ...(totalsJoin ? totals : [])], lang, options.unit);
   const series = new Map(plotted.filter(ownUnit).map((s) => [s.id, defaultSetSpec(numbersOf(s), lang, s.unit)] as const));
@@ -227,6 +229,8 @@ function valueFns(st: ValueState) {
   return { invalidAt, basisAt, absAt, plottedAt, weightAt };
 }
 
+type ValueFns = ReturnType<typeof valueFns>;
+
 /** Category sort (live reorder, by width weight), then topN: the n largest, the rest as 'Others' last. */
 function reorderCategories(
   st: ValueState,
@@ -242,12 +246,8 @@ function reorderCategories(
   const catSort = options.sort?.categories;
   if (catSort && catSort !== 'sheet') {
     const order = st.cats.map((_, i) => i);
-    if (catSort === 'reverse') order.reverse();
-    else {
-      const dir = catSort === 'asc' ? 1 : -1;
-      order.sort((a, b) => (weightAt(a) - weightAt(b)) * dir || a - b);
-    }
-    applyOrder(order);
+    const dir = catSort === 'asc' ? 1 : -1;
+    applyOrder(catSort === 'reverse' ? order.reverse() : order.sort((a, b) => (weightAt(a) - weightAt(b)) * dir || a - b));
   }
   const topN = options.topN;
   if (!topN || topN.n <= 0 || st.cats.length <= topN.n) return null;
@@ -306,7 +306,7 @@ function percentValidity(st: ValueState, warnings: LintWarning[]): void {
 }
 
 /** Totals, stack extents, weights and shares per column. */
-function mekkoStacks(st: ValueState, fns: ReturnType<typeof valueFns>, warnings: LintWarning[]) {
+function mekkoStacks(st: ValueState, fns: ValueFns, warnings: LintWarning[]) {
   const { plottedAt, absAt } = fns;
   const columnTotals: Record<Id, number> = emptyIdRecord();
   const posTop: number[] = [];
@@ -389,7 +389,10 @@ export function resolveMekkoDomain(data: ChartData, env: MekkoEnv, warnings: Lin
   // a mekko compares one competitor across markets, and a
   // per-column re-sort makes the highlighted competitor jump between rows.
   // Sorting stays an option. An 'others' series pins to the bottom.
-  const isOthersSeries = (s: NormSer): boolean => s.colorRole === 'others' || s.id.toLowerCase() === 'others';
+  const othersLast = (order: number[]): number[] => {
+    const isOthers = (si: number): boolean => st.series[si]!.colorRole === 'others' || st.series[si]!.id.toLowerCase() === 'others';
+    return [...order.filter((si) => !isOthers(si)), ...order.filter(isOthers)];
+  };
   const segSort = options.sort?.segments ?? 'sheet';
   // A percent stack's top edge is always 100%, so a ridge on the top series
   // is a flat line. With no authored segment sort, the ridge series stacks at
@@ -397,24 +400,16 @@ export function resolveMekkoDomain(data: ChartData, env: MekkoEnv, warnings: Lin
   // series last: the ridge then steps with the share.
   const ridgeAt = st.mode === 'percent' && options.sort?.segments === undefined && options.ridge !== undefined
     ? st.series.findIndex((s) => s.id === options.ridge) : -1;
-  const rest = st.series.map((_, si) => si).filter((si) => si !== ridgeAt);
-  const ridgeOrder = [ridgeAt, ...rest.filter((si) => !isOthersSeries(st.series[si]!)), ...rest.filter((si) => isOthersSeries(st.series[si]!))].reverse();
   const order: number[][] = st.cats.map((_, ci) => {
-    if (ridgeAt >= 0) return [...ridgeOrder];
     const idx = st.series.map((_, si) => si);
-    let ordered: number[];
-    if (segSort === 'sheet') ordered = idx;
-    else if (segSort === 'reverse') ordered = [...idx].reverse();
-    else {
+    if (ridgeAt >= 0) return [ridgeAt, ...othersLast(idx.filter((si) => si !== ridgeAt))].reverse();
+    if (segSort === 'reverse') idx.reverse();
+    else if (segSort !== 'sheet') {
       const dir = segSort === 'asc' ? 1 : -1;
-      ordered = [...idx].sort((a, b) => {
-        const va = fns.plottedAt(st.series[a]!, ci) ?? 0;
-        const vb = fns.plottedAt(st.series[b]!, ci) ?? 0;
-        return (vb - va) * dir || a - b;
-      });
+      const at = (si: number) => fns.plottedAt(st.series[si]!, ci) ?? 0;
+      idx.sort((a, b) => (at(b) - at(a)) * dir || a - b);
     }
-    return [...ordered.filter((si) => !isOthersSeries(st.series[si]!)),
-            ...ordered.filter((si) => isOthersSeries(st.series[si]!))];
+    return othersLast(idx);
   });
   const stacks = mekkoStacks(st, fns, warnings);
   // A column with a missing part has no known whole: its total, and its
@@ -436,19 +431,15 @@ export function resolveMekkoDomain(data: ChartData, env: MekkoEnv, warnings: Lin
   const rounded = options.rounding === 'sum-consistent' && st.mode !== 'bar'
     ? roundWholes(st.cats.flatMap((c, ci) => {
       if (fns.invalidAt(ci) || incomplete.has(c.id) || c.total100 !== undefined || st.series.some((s) => s.vals[ci]!.isPct)) return [];
-      const total = st.series.reduce((sum, s) => sum + (fns.absAt(s, ci) ?? 0), 0);
-      const parts = st.series.flatMap((s) => {
-        const share = st.mode === 'percent' ? fns.plottedAt(s, ci) : total !== 0 && fns.absAt(s, ci) !== null ? (fns.absAt(s, ci)! / total) * 100 : null;
+      const parts = computedShares(st, fns, ci).map(({ s, share }) => {
         const example = s.vals[ci]!.format ?? s.format;
-        return share === null ? [] : [{ id: s.id, name: s.label, share, ...(example ? { format: parseFormatExample(example) } : {}) }];
+        return { id: s.id, name: s.label, share, ...(example ? { format: parseFormatExample(example) } : {}) };
       });
       return [{ id: c.id, name: c.label ?? c.id, parts }];
     }), options.locale?.language, options.format && specUnitKind(parseFormatExample(options.format)) === 'percent' ? parseFormatExample(options.format) : undefined)
     : undefined;
   if (rounded) pushAll(warnings, rounded.warnings);
 
-  let dLo: number;
-  let dHi: number;
   // A drawn value line is part of the stated range (valueLineDomain.ts): it
   // seeds the extent, and an authored bound only WIDENS the domain below, so
   // the line is always visible rather than refused. That holds in percent mode
@@ -456,10 +447,8 @@ export function resolveMekkoDomain(data: ChartData, env: MekkoEnv, warnings: Lin
   const lineExtent = valueLineExtent(options.annotations);
   const loAll = Math.min(0, lineExtent?.lo ?? 0, minOf(stacks.negBot));
   const hiAll = Math.max(0, lineExtent?.hi ?? 0, maxOf(stacks.posTop));
-  if (st.mode === 'percent') {
-    dLo = Math.min(0, loAll);
-    dHi = Math.max(100, hiAll);
-  } else {
+  let [dLo, dHi] = [loAll, Math.max(100, hiAll)];
+  if (st.mode !== 'percent') {
     const lo2 = loAll < 0 ? loAll * 1.08 : 0; // label headroom below negatives
     let hi2 = hiAll > 0 ? hiAll * 1.08 : 0; // label headroom above positives
     if (lo2 === 0 && hi2 === 0) hi2 = 1;
@@ -472,7 +461,7 @@ export function resolveMekkoDomain(data: ChartData, env: MekkoEnv, warnings: Lin
     // of over 19%).
     if (st.mode === 'bar' && va.show !== true) [dLo, dHi] = loAll === 0 && hiAll === 0 ? [0, 1] : [loAll, hiAll];
   }
-  [dLo, dHi] = applyAxisBounds([dLo, dHi], [Math.min(loAll, 0), Math.max(hiAll, 0)], va, warnings);
+  [dLo, dHi] = applyAxisBounds([dLo, dHi], [loAll, hiAll], va, warnings);
   const stepped = applyTickStep([dLo, dHi], va.tickStep, warnings);
   [dLo, dHi] = stepped.domain;
 
@@ -520,42 +509,32 @@ export function resolveMekkoDomain(data: ChartData, env: MekkoEnv, warnings: Lin
 function shareLabels(
   rounded: Map<string, string> | undefined,
   options: MekkoOptions,
-  st: { mode: string; cats: { id: Id }[]; series: NormSer[] },
-  fns: { invalidAt: (ci: number) => boolean; absAt: (s: NormSer, ci: number) => number | null; plottedAt: (s: NormSer, ci: number) => number | null },
+  st: ValueState,
+  fns: ValueFns,
   incomplete: ReadonlySet<Id>,
 ): { shareTexts: Map<string, string>; shareDecimals: Map<Id, number> } {
   if (rounded) return { shareTexts: rounded, shareDecimals: new Map() };
   const authored = options.format ? parseFormatExample(options.format) : undefined;
   if (authored && specUnitKind(authored) === 'percent') return { shareTexts: new Map(), shareDecimals: new Map(st.cats.map((c) => [c.id, authored.decimals])) };
-  const columns = oneColumnPrecision(st, fns, incomplete, options.locale?.language);
-  return { shareTexts: columns.texts, shareDecimals: columns.decimals };
+  // The computed shares of one column print at the finest precision any of them needs, so APAC reads 27.7% beside 8.6% and not 28%.
+  const shareTexts = new Map<string, string>();
+  const shareDecimals = new Map<Id, number>();
+  if (st.mode !== 'bar') st.cats.forEach((c, ci) => {
+    if (fns.invalidAt(ci) || incomplete.has(c.id)) return;
+    const shares = computedShares(st, fns, ci);
+    const set = shareSetFormatter(shares.map((entry) => entry.share), options.locale?.language);
+    shareDecimals.set(c.id, set.decimals);
+    for (const { s, share } of shares) shareTexts.set(`${c.id}\0${s.id}`, set.format(share));
+  });
+  return { shareTexts, shareDecimals };
 }
 
-/**
- * The computed shares of one column print at one precision, the
- * finest any of them needs, so APAC reads 27.7% beside 8.6% and not 28%, and
- * the hover card agrees. An authored percent is the author's number.
- */
-function oneColumnPrecision(
-  st: { mode: string; cats: { id: Id }[]; series: NormSer[] },
-  fns: { invalidAt: (ci: number) => boolean; absAt: (s: NormSer, ci: number) => number | null; plottedAt: (s: NormSer, ci: number) => number | null },
-  incomplete: ReadonlySet<Id>,
-  locale: string | undefined,
-): { texts: Map<string, string>; decimals: Map<Id, number> } {
-  const texts = new Map<string, string>();
-  const decimals = new Map<Id, number>();
-  if (st.mode === 'bar') return { texts, decimals };
-  st.cats.forEach((c, ci) => {
-    if (fns.invalidAt(ci) || incomplete.has(c.id)) return;
-    const total = st.series.reduce((sum, s) => sum + (fns.absAt(s, ci) ?? 0), 0);
-    const shares = st.series.flatMap((s) => {
-      if (s.vals[ci]!.isPct) return [];
-      const share = st.mode === 'percent' ? fns.plottedAt(s, ci) : total !== 0 && fns.absAt(s, ci) !== null ? (fns.absAt(s, ci)! / total) * 100 : null;
-      return share === null ? [] : [{ id: s.id, share }];
-    });
-    const set = shareSetFormatter(shares.map((entry) => entry.share), locale);
-    decimals.set(c.id, set.decimals);
-    for (const { id, share } of shares) texts.set(`${c.id}\0${id}`, set.format(share));
+/** The shares of a column that the engine computes: an authored percent is the author's number. */
+function computedShares(st: ValueState, { absAt, plottedAt }: ValueFns, ci: number): { s: NormSer; share: number }[] {
+  const total = st.series.reduce((sum, s) => sum + (absAt(s, ci) ?? 0), 0);
+  return st.series.flatMap((s) => {
+    const amount = absAt(s, ci);
+    const share = s.vals[ci]!.isPct ? null : st.mode === 'percent' ? plottedAt(s, ci) : total !== 0 && amount !== null ? (amount / total) * 100 : null;
+    return share === null ? [] : [{ s, share }];
   });
-  return { texts, decimals };
 }
