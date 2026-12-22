@@ -37,7 +37,7 @@ import { defaultMeasurer, layoutText, measureText, twoLineWidth, type FontSpec, 
 import { hasCompleteTableWidths } from '../fontMetrics/injected';
 import { categoryCutLint } from './categoryWarnings';
 import type { CategoryTitle } from '../axis';
-import { cutWithTitle, fitText, type FittedText } from './fitText';
+import { cutWithTitle, distinctCut, fitText, type FittedText } from './fitText';
 import { footnoteMark } from '../footnoteMark';
 import type { LintWarning } from '../types/scene';
 import { PRIORITY, type LabelRequest } from './solver';
@@ -1104,6 +1104,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   const maxRotatedWidth = input.maxRotatedWidth ?? rotatedWidthCap(input.plotHeight, n * step, baseFont);
   const widthAt = (i: number): number => input.widths?.[i] ?? step;
   const suffixAt = (i: number): string => input.suffixes?.[i] ?? '';
+  /** The lines of a cut name; where its visible start also starts another name, the cut moves to the middle and the end that differs stays. */
+  const cutApart = (i: number, lines: string[], font: FontSpec, width: number): string[] => {
+    const last = distinctCut(labels[i]!, lines, labels, font, width, measure);
+    return last === undefined ? lines : [...lines.slice(0, -1), last];
+  };
   /** The mark goes on the last line after the fit, so no cut can eat it. */
   const withSuffix = (info: CategoryLabelInfo, i: number, font: FontSpec): CategoryLabelInfo => {
     const suffix = suffixAt(i);
@@ -1531,10 +1536,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
         if (stack > 1) {
           // The cut keeps every line the column holds; the last one ends in the ellipsis.
           const fitted = fitText(labels[i]!, font, cap, stack, measure);
-          return { ...info, lines: fitted.lines, w: Math.min(cap, fitted.w), h: fitted.h, truncated: true, ...(fitted.title !== undefined ? { title: fitted.title } : {}) };
+          const lines = cutApart(i, fitted.lines, font, cap);
+          return { ...info, lines, w: lines === fitted.lines ? Math.min(cap, fitted.w) : cap, h: fitted.h, truncated: true, ...(fitted.title !== undefined ? { title: fitted.title } : {}) };
         }
         const cut = cutWithTitle(info.lines[0]!, font, cap, measure);
-        return { ...info, lines: [cut.text], w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
+        return { ...info, lines: cutApart(i, [cut.text], font, cap), w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
       });
       return plan(font, infos, all, 'rotate', {
         rotation: 90,
@@ -1579,10 +1585,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
           const suffix = suffixAt(i) + mark;
           const reserve = suffix ? measure(suffix, font).width : 0;
           const bare = suffixAt(i) && info.lines[0]!.endsWith(suffixAt(i)) ? info.lines[0]!.slice(0, -suffixAt(i).length) : info.lines[0]!;
-          const cut = cutWithTitle(bare, font, Math.max(cap - reserve, 1), measure);
+          const room = Math.max(cap - reserve, 1);
+          const cut = cutWithTitle(bare, font, room, measure);
           cutNames.push(labels[i]!);
           if (mark) cutNotes.push(disclosureNote(`${mark.trim()} ${labels[i]!}.`));
-          return { ...info, lines: [`${cut.text}${suffix}`], w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
+          return { ...info, lines: [`${cutApart(i, [cut.text], font, room)[0]!}${suffix}`], w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
         });
         return plan(font, infos, all, 'rotate', {
           rotation: 45,
@@ -1632,7 +1639,12 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     return namesByFit(labels, single, baseFont, requested, pinned, input.priority, fits, plan, ownsItsRoom);
   }
   const cut = labels.filter((_, i) => last.infos[i]!.lines.some((line) => line.includes('…')));
-  return plan(last.font, last.infos, all, 'ellipsis', {
+  const infos = last.infos.map((info, i) => {
+    if (!info.truncated || suffixAt(i)) return info;
+    const lines = cutApart(i, info.lines, last.font, Math.max(widthAt(i) - padding, 1));
+    return { ...info, lines, w: Math.max(1, ...lines.map((line) => measure(line, last.font).width)) };
+  });
+  return plan(last.font, infos, all, 'ellipsis', {
     warnings: [
       {
         code: 'category-labels-truncated',

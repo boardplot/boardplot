@@ -120,3 +120,16 @@ it('a bridge names every step where the names fit upright in the plot a slanted 
   const body = render({ spec: { type: 'waterfall', data: { items }, options: { variant: 'vertical' } }, format: 'svg', target: 'report', width: '338px' }).body as any;
   expect((body.warnings as { code: string }[]).map((warning) => warning.code)).not.toContain('category-stride');
 });
+
+// Four campaigns that differ in their last word all printed 'Paid social campaign…' at 45°.
+it.each([['column', 480], ['combo', 720], ['pareto', 480], ['waterfall', 720]])('cut names of a %s at %i px that start alike keep the word that tells them apart', (type, width) => {
+  const names = ['North', 'South', 'East', 'West'].flatMap((region) => ['Paid social campaign', 'Paid search campaign', 'Affiliate partners', 'Newsletter readers'].map((name) => `${name} ${region}`));
+  const values = names.map((_, i) => 90 - 3 * i);
+  const data = type === 'pareto' ? { items: names.map((label, i) => ({ id: id(label), label, value: values[i]! })) }
+    : type === 'waterfall' ? { items: names.map((label, i) => ({ id: id(label), label, type: 'delta', value: values[i]! })) }
+    : { categories: names.map((label) => ({ id: id(label), label })), series: [{ id: 'a', label: 'Spend', values }] };
+  const svg = (render({ spec: { type, data, options: type === 'waterfall' ? { variant: 'vertical' } : {} }, format: 'svg', target: 'report', width: `${width}px`, height: '360px' }).body as any).svg as string;
+  const drawn = [...svg.matchAll(/>([^<>]*…[^<>]*)</g)].map((match) => match[1]!);
+  expect(drawn.length).toBeGreaterThan(3);
+  expect(new Set(drawn).size).toBe(drawn.length);
+});
