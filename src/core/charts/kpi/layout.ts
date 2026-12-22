@@ -1,5 +1,4 @@
 import { a11yDescription } from '../../a11yDescription';
-import { chartString } from '../../strings/kpi';
 import { chipPaints } from '../table/chips';
 import { eyebrowFont, figureRole } from '../cardRoles';
 import { structureCount } from '../../structureCounts';
@@ -271,6 +270,8 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     ...(mode === 'absolute' ? {} : { [`cmp${index}.percent`]: fmtPct(pct!, true) }),
     ...(mode === 'relative' ? {} : { [`cmp${index}.delta`]: fmtSigned(deltaAbs) }),
   });
+  /** Tone and caret carry the judgment; a hint beside the figure prints only as the author's own words. */
+  const lowerHint = options.strings?.lowerBetterHint ?? '';
   let deltaText: string | undefined;
   /** The signed figure before " vs …": the delta breaks there when it wraps. */
   let deltaBody: string | undefined;
@@ -332,7 +333,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
       state: refused ?? 'value',
       displayed: deltaText,
     }];
-    if (direction === 'lowerIsBetter') deltaText += chartString(options, 'lowerBetterHint');
+    if (direction === 'lowerIsBetter') deltaText += lowerHint;
   }
 
   if (data.compare) {
@@ -370,7 +371,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
         : mode === 'both'
           ? `${fmtPct(deltaPct!, true)} (${fmtSigned(deltaAbs)})`
           : fmtSigned(deltaAbs);
-      // The first comparison of a lower-is-better measure says so.
+      // The first comparison of a lower-is-better measure carries the authored hint.
       const firstLower = direction === 'lowerIsBetter'
         && data.compare!.findIndex((entry) => entry.direction === 'lowerIsBetter') === index;
       const displayed = `${body} ${label}`;
@@ -389,7 +390,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
       };
       comparisonVisuals.push({
         id: `compare-${index}`,
-        text: `${displayed}${firstLower ? chartString(options, 'lowerBetterHint') : ''}`,
+        text: `${displayed}${firstLower ? lowerHint : ''}`,
         body,
         label,
         caretDir: !carets || deltaAbs === 0 ? undefined : deltaAbs > 0 ? 'up' : 'down',
