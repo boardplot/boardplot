@@ -231,7 +231,8 @@ export function makeRecord(
     // A bare category anchor names every mark of the category; the layout read one series of it, or the total.
     if (placed?.anchorOwners?.length && !placed.anchorOwners.some(end => anchorReads(end, owner))) return [];
     const text = placed?.computedText ?? annotation.text ?? ('label' in annotation ? annotation.label || '' : '');
-    return printsInFull(ctx, placed, text) ? [] : [{ id, text }];
+    // A dropped annotation, or a drawn arrow, line or box, has nothing to say.
+    return !text || printsInFull(ctx, placed, text) ? [] : [{ id, text }];
   });
   return {
     id: targetId(target), target, value,

@@ -777,6 +777,12 @@ describe('default card rows', () => {
     expect(['A', 'C'].map(id => rank(data([42, null, 90]), {}, id))).toEqual(['2 of 3, highest first', '1 of 3, highest first']);
   });
 
+  // An empty line stood at the end of the card where the chart drops an annotation or draws an arrow without words.
+  it('adds no row for an annotation without text', () => {
+    expect(card({ type: 'column', data: { categories: ['A', 'B', 'C'], series: [{ id: 'x', label: 'X', values: [100, 105, 110] }] },
+      options: { annotations: [{ kind: 'cagr', from: 'A', to: 'C' }], size: { width: 640, height: 360 } } }, 'A')).toEqual([['A'], ['X:', '100', true]]);
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
