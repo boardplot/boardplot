@@ -244,6 +244,21 @@ it('warns when a line lies flat on the scale it shares with larger columns', () 
   ]);
 });
 
+// The gutter for a rule's label drew the chart again with the warning of an earlier, larger scale.
+it('measures a flat line on the drawn scale when a rule label takes a gutter', () => {
+  const categories = Array.from({ length: 6 }, (_, i) => ({ id: `q${i}` }));
+  const geometry = requireGeometry(layoutCombo({
+    categories,
+    series: [
+      { id: 'revenue', label: 'Revenue', kind: 'column', values: [50, 55, 48, 60, 58, 64] },
+      { id: 'plan', label: 'Plan', kind: 'line', values: [30, 32, 30, 32, 30, 32] },
+      { id: 'rate', label: 'Rate', kind: 'line', axis: 'secondary', unit: '%', values: [12, 14, 11, 15, 13, 16] },
+    ],
+  }, { size: { width: 340, height: 340 }, title: 'Revenue and plan', secondaryAxis: { acknowledge: true },
+    annotations: [{ kind: 'valueLine', id: 'even', value: 34, label: 'Break-even level' }] }));
+  expect(geometry.warnings.find((w) => w.code === 'line-flat-on-scale')?.message).toContain('spans 1.7%');
+});
+
 // A pinned secondary range no ladder step divides put ticks at 1.55 and 2.65, which the axis format printed as "1.6" and "2.7".
 it('puts pinned secondary ticks on values the axis format prints exactly', () => {
   const geometry = requireGeometry(layoutCombo({

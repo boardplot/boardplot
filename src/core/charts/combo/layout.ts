@@ -762,9 +762,10 @@ function layoutComboFramePass(
   if (gutters) return layoutComboPass(data, domain.options, gutters);
   // A right valueLine label with no seat on its line gets the gutter it needs, once.
   // Only right labels offer insideStart; a right gutter cannot seat a left one.
+  // This repeat starts from the data: the warning about a flat line then names the scale that is drawn.
   if (annotatedFirst && !(VALUE_LINE_RESERVE in options)) {
     const reserve = hiddenValueLineReserve(annotatedFirst.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
-    if (reserve > 0) return again({ [VALUE_LINE_RESERVE]: reserve });
+    if (reserve > 0) return redo({ [VALUE_LINE_RESERVE]: reserve });
   }
   flagDroppedEndpointLabels(solved);
   lowerLiftedValues(solved, geometry, occupied, solveCtx, area.labelFont.size);
@@ -784,7 +785,7 @@ function layoutComboFramePass(
   if (!(TICK_LABEL_RESERVE in options) && !keepsRightMargin(options)) {
     const reserve = lastTickOverflow(solved.placed, domain.cats.at(-1)?.id, size.width - labelEdgeAir(env.theme, options, size.width, 2));
     if (reserve > 0) {
-      const reserved = again({ [TICK_LABEL_RESERVE]: reserve });
+      const reserved = redo({ [TICK_LABEL_RESERVE]: reserve });
       const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length;
       if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) return reserved;
     }
