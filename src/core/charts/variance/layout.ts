@@ -182,6 +182,8 @@ function changeShows(text: string, slot: 'cmp0.delta' | 'cmp0.percent', override
 
 /** Internal option: px of one more value row over (above) or under (below) the columns, set by the second pass. */
 const LIFT_ROW = Symbol('liftRow');
+/** Internal option: a difference runs as the growth bracket over the columns, set by the second pass. */
+const DIFF_OVER_COLUMNS = Symbol('diffOverColumns');
 
 function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnings: LintWarning[], shareTexts: boolean) {
   // ---- normalize ----
@@ -1508,8 +1510,9 @@ export function layoutVariance(
     const ci = catIndex.get(norm.categoryId);
     if (ci === undefined) return null;
     const c = cats[ci]!;
-    const value = deltaOf(ci);
-    const top = anchorTopY[ci] ?? null;
+    // An integrated column shows the actual, so an annotation reads the actual at its edge; the cap is the change to the reference.
+    const value = mode === 'integrated' ? acArr[ci]! : deltaOf(ci);
+    const top = mode === 'integrated' && value !== null ? y(value) : anchorTopY[ci] ?? null;
     if (value === null || top === null) return null;
     return {
       x: band.center(ci),
@@ -1546,6 +1549,7 @@ export function layoutVariance(
     valueLinePercentLevels,
     valueLineUnit: percentDifferences ? PERCENTAGE_POINTS : integratedPercent ? '%' : undefined,
     solveCtx,
+    spanBracket: (annotation) => DIFF_OVER_COLUMNS in options && annotation.kind === 'diff',
     yScale: y,
     meanValue,
     partialCategories: partialIds(cats),
@@ -1564,6 +1568,12 @@ export function layoutVariance(
       ? maxOf(references.map(label => hiddenValueLineReserve([{ ...label, hidden: 'collision' }], text => measure(text, strongFont).width, size.width, labelEdgeAir(theme, options, size.width, 4))))
       : hiddenValueLineReserve(labels, text => measure(text, strongFont).width, size.width, labelEdgeAir(theme, options, size.width, 4));
     if (reserve > 0) return layoutVariance(data, { ...options, [VALUE_LINE_RESERVE]: reserve } as VarianceOptions);
+  }
+  // A difference whose arrow has no room for its number between the columns runs as the bracket over them.
+  const unseated = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.kind === 'annotation' && label.hidden !== undefined).length;
+  if (mode === 'integrated' && !(DIFF_OVER_COLUMNS in options) && unseated(annResult.labels) > 0) {
+    const over = layoutVariance(data, { ...options, [DIFF_OVER_COLUMNS]: true } as VarianceOptions);
+    if (unseated(over.labels) < unseated(annResult.labels)) return over;
   }
   pushAll(warnings, annResult.warnings);
 
