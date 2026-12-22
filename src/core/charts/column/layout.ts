@@ -79,7 +79,7 @@ import { freedChromeOf, partNeedOf, recordFreedChrome, staticFrame } from '../..
 import { HOST_CLAIMS } from '../../claims/ids';
 
 /** Route straight leaders around printed boxes, or cut their blocked runs, with the shared gap. */
-function clearStraightLeaders(labels: PlacedLabel[], theme: Theme): void {
+function clearStraightLeaders(labels: PlacedLabel[], bars: readonly { rect: Rect }[], theme: Theme): void {
   const visible = labels.filter((label) => !label.hidden);
   const pad = REFERENCE_LABEL_CLEARANCE + strokeToken(theme, 'rule') / 2 + 0.01;
   for (const label of visible) {
@@ -92,8 +92,18 @@ function clearStraightLeaders(labels: PlacedLabel[], theme: Theme): void {
     if (!match) continue;
     const [x, y, x2, y2] = match.slice(1).map(Number) as [number, number, number, number];
     const dx = x2 - x, dy = y2 - y;
-    // A straight rise that stands clear of the numbers beside it by two pixels stays whole: a cut would leave a stub.
-    if (dx === 0 && !visible.some((other) => other !== label && segmentHitsRect({ x, y }, { x: x2, y: y2 }, other.rect, 2 + strokeToken(theme, 'rule') / 2))) continue;
+    // A straight rise stays whole: a cut would leave strokes that float between the value and its column.
+    // Where a number touches the leader of a value, it moves aside over its own column.
+    if (dx === 0) {
+      const own = label.owner.annotationId === undefined && bars.find(({ rect }) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y - 2 && y <= rect.y + rect.h + 2);
+      const reach = own ? Math.min(own.rect.w, label.rect.w) / 2 - 1 : 0;
+      const clearAt = (at: number) => !visible.some((other) => other !== label && segmentHitsRect({ x: at, y }, { x: at, y: y2 }, other.rect, 1.5 + strokeToken(theme, 'rule') / 2));
+      const shift = Array.from({ length: Math.max(1, Math.floor(reach) * 2 + 1) }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2)).find((step) => clearAt(x + step));
+      if (shift !== undefined) {
+        if (shift !== 0) label.leader = { d: linePath([{ x: x + shift, y }, { x: x + shift, y: y2 }]), curved: false };
+        continue;
+      }
+    }
     const cuts: [number, number][] = [];
     for (const other of visible) {
       const r = other.rect;
@@ -498,7 +508,7 @@ function assembleColumnGeometry(
   if (allLabels.some((label) => !label.hidden && label.leader)) {
     for (const label of allLabels) if (label.kind === 'grandTotal' || label.kind === 'total') label.halo = true;
   }
-  clearStraightLeaders(allLabels, domain.theme);
+  clearStraightLeaders(allLabels, scene.bars, domain.theme);
   // A highlighted mark's value and name print in the emphasis weight and the full ink.
   for (const label of allLabels) {
     if ((label.kind === 'point' || label.kind === 'category') && label.owner.annotationId === undefined

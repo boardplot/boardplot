@@ -1034,6 +1034,21 @@ describe('chart layout edge cases', () => {
     for (const text of ['800', '820']) expect(side(geometry.labels.find((label: any) => label.text === text && !label.hidden))).toBeGreaterThan(0);
   });
 
+  // A leader that passed a number was cut into strokes that floated between the value and its column, or bent over the next column.
+  it('draws the leader of a lifted value whole and straight over its own column', () => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], series: [
+      { id: 'a', label: 'Orders', values: [50400, 8900, 11100, 700, 700, 5300, 300, 700, 400] }, { id: 'b', label: 'Returns', values: [52000, 12400, 15500, 268, 917, 5600, 217, 453, 458] },
+    ] }, options: { variant: 'grouped', valueLabels: 'all', labelDensity: 'full', size: { width: 395 } } } as never)) as any;
+    const led = geometry.labels.filter((label: any) => label.kind === 'point' && !label.hidden && label.leader);
+    expect(led.length).toBeGreaterThan(5);
+    for (const label of led) {
+      const column = geometry.marks.bars.find((bar: any) => bar.seriesId === label.owner.seriesId && bar.categoryId === label.owner.categoryId).rect;
+      const [x, , x2] = /^M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)$/.exec(label.leader.d)!.slice(1).map(Number) as number[];
+      expect(x2).toBe(x);
+      expect(x! > column.x && x! < column.x + column.w).toBe(true);
+    }
+  });
+
   // A small compact card dropped the rebase note to keep its plot, so two undrawn series left no trace on the page or in the reading.
   it('lists the series a rebase leaves undrawn in the notes of a small compact card', () => {
     const spec = { type: 'line', data: {
