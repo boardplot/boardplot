@@ -1533,3 +1533,18 @@ it('reads the actual in an annotation on an integrated variance chart', () => {
   expect(texts('integrated').sort()).toEqual(['+23%', '55']);
   expect(texts('absolute')).toContain('−300%');
 });
+
+
+// A comparison vanished, or the chart was refused, where the room for the other comparisons left too little: each case drew before the brackets took room of their own.
+it.each([
+  ['pareto', 640, undefined, [7200, 3800, 2400, 1600, 1200, 700], [{ kind: 'diff', from: 'y0', to: 'y5', mode: 'both' }], ['\u22126,500 (\u221290%)']],
+  ['column', 480, 300, [120, 132, 128, 141, 155], [{ kind: 'cagr' }, { kind: 'cagr', from: 'y2', to: 'y4' }, { kind: 'diff', from: 'y0', to: 'y4' }], ['+29%', 'Revenue 2022\u20132024: +10.0% p.a.']],
+  ['line', 640, undefined, [64, 58, 41, 37, 45, 52], [{ kind: 'cagr', from: { categoryId: 'y0', seriesId: 'a' }, to: { categoryId: 'y5', seriesId: 'a' } }, { kind: 'cagr', from: { categoryId: 'y3', seriesId: 'a' }, to: { categoryId: 'y5', seriesId: 'a' } }],
+    ['Revenue 2020\u20132025: \u22124.1% p.a.', 'Revenue 2023\u20132025: +18.5% p.a.']],
+] as const)('keeps the comparisons of a %s chart where they need more room than it has', (type, width, height, values, annotations, texts) => {
+  const categories = values.map((_, i) => ({ id: `y${i}`, label: `${2020 + i}`, date: `${2020 + i}-12-31` }));
+  const data = type === 'pareto' ? { items: categories.map(({ id, label }, i) => ({ id, label, value: values[i] })) }
+    : { categories, series: [{ id: 'a', label: 'Revenue', values }, { id: 'b', label: 'Costs', values: type === 'line' ? [70, 72, 69, 80, 84, 83] : [40, 42, 48, 51, 55] }] };
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type, data, options: { title: 'Revenue by year', size: { width, height }, annotations } } as never) as never));
+  expect(geometry.labels.filter(({ kind, hidden }) => kind === 'annotation' && !hidden).map(({ text }) => text)).toEqual(expect.arrayContaining([...texts]));
+});

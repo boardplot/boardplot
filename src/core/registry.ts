@@ -304,6 +304,9 @@ const dropsLabel = (than: LayoutResult<object, object>, of: Geometry<object, obj
   return !than.refused && than.labels.some(label => label.hidden === undefined && label.kind !== 'category' && !printed.has(label.id));
 };
 
+/** The chart types that draw their comparisons through the column, combo or line layout, by that layout. */
+const COMPARISON_HOSTS: Readonly<Record<string, 'column' | 'combo' | 'line' | undefined>> = { column: 'column', combo: 'combo', pareto: 'combo', line: 'line' };
+
 /** Types whose layout paints every good/bad pair from theme.color.colorblind under colorblindSafe. */
 const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['dimswitch', 'heatmap', 'kpi', 'status', 'table']);
 
@@ -829,23 +832,27 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         const plain = layoutWithFooter(data, { ...authored, [NO_BARE_ROOM]: true } as unknown as O);
         if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return plain;
       }
+      let chosen = geo;
+      const comparisonHost = COMPARISON_HOSTS[def.type];
+      if (comparisonHost) {
+        if (!geo.refused && comparisonHost !== 'line') {
+          // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.
+          const bracketed = bracketLostArrows((options as BaseOptions).annotations, geo.labels);
+          const over = bracketed && layoutWithFooter(data, { ...authored, annotations: bracketed } as O);
+          if (over && !over.refused && losesLabel(over, geo) && !losesLabel(geo, over)) chosen = over;
+        }
+        // The tightest form of the comparisons draws instead where it prints a label that this one loses, or where only that form fits the size.
+        const tight = inTightForm((options as BaseOptions | undefined)?.annotations, chosen, comparisonHost);
+        const tighter = tight && layoutWithFooter(data, { ...authored, annotations: tight } as O);
+        if (tighter && !tighter.refused && (chosen.refused || losesLabel(tighter, chosen))) chosen = tighter;
+      }
       if (options?.categoryAxis?.title) {
         // The title gives way when it would refuse the chart or hide a label, itself included.
         const { title: _title, ...axis } = options.categoryAxis;
         const plain = layoutWithFooter(data, { ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O);
-        if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
+        if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(chosen)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
       }
-      // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.
-      if (!geo.refused && (def.type === 'column' || def.type === 'combo')) {
-        const bracketed = bracketLostArrows((options as BaseOptions).annotations, geo.labels);
-        const over = bracketed && layoutWithFooter(data, { ...authored, annotations: bracketed } as O);
-        const best = over && !over.refused && losesLabel(over, geo) && !losesLabel(geo, over) ? over : geo;
-        // The tightest form of the comparisons draws instead where it prints a label that this one loses.
-        const tight = inTightForm((options as BaseOptions).annotations, best, def.type);
-        const tighter = tight && layoutWithFooter(data, { ...authored, annotations: tight } as O);
-        if (tighter && !tighter.refused && losesLabel(tighter, best)) return tighter;
-        if (best !== geo) return best;
-      }
+      if (chosen !== geo) return chosen;
       if (!geo.refused) {
         const cuts = cutLabels(geo);
         if (cuts.length && !geo.warnings.some(warning => warning.severity === 'error')) {
