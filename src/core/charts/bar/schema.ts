@@ -4,7 +4,7 @@ import * as z from 'zod';
 import { columnOverridesOption } from '../../schema/generatedColumnOptions';
 import { CONNECTOR_STYLE_DESCRIPTION } from '../seriesConnector';
 import { rangeCellSchema } from '../../range';
-import { refusalSuggest } from '../../schema/capabilityReasons';
+import { NO_BAR_RIBBONS } from '../../schema/barRibbons';
 import type { ChartData } from '../../types/data';
 import {
   colorRoleField,
@@ -69,7 +69,7 @@ export const barDataSchema = z
     addCategorySeriesIdIssues(ctx, data);
   }) as unknown as z.ZodType<ChartData>;
 
-const BAR_RIBBONS_REFUSED = refusalSuggest('bar', ['ribbons'])!;
+const BAR_RIBBONS_REFUSED = `Remove 'ribbons'; ${NO_BAR_RIBBONS}.`;
 
 export const barOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions('bar')).safeExtend({
   categoryAxis: baseOptionsSchema.shape.categoryAxis.unwrap().pick({ title: true }).optional().describe('A title above the category names.'),
