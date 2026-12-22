@@ -58,7 +58,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { END_LABEL_KEY, END_LABEL_WIDE, KEY_FIRST, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, CROSSED_IN_TURN, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
+import { bumpNamesMuted, CROSSED_IN_TURN, END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, type EndpointLabelStrategy, INLINE_FALLBACK, KEY_FIRST, lineToDateIds, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelsFollowShape, referenceNameRequests, seatsInTurn, usesEndLabelKey, usesInlineFallback } from './labels';
 import { lineLabelModes } from './labelModes';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
@@ -913,6 +913,8 @@ interface LineDraw {
   /** LineArea.movedBy of every pass since the last top-level one. */
   moved: LineArea['movedBy'][];
   movedBy: Map<LineGeometry, LineArea['movedBy'][]>;
+  /** In some pass the seats that a name's own line crosses would move a label in their turn: only then is the drawing with them another one. */
+  turned?: boolean;
 }
 
 /** Where the end names replace the key, the plot takes the key's row and an automatic height stays as it was with the key. */
@@ -923,23 +925,21 @@ function heldHeight(now: Geometry<LineMarks, LineDerived>, next: typeof now): ty
 
 /** An inline name that keeps off its own line, or end names kept off the key, may not cost another label its seat. */
 function drawNamed(data: LineChartData, options: import('../../types/options').LineOptions, gridKey?: GridKeyTrial): Geometry<LineMarks, LineDerived> {
-  const geometry = drawLine(data, options, gridKey);
+  const draw: LineDraw = { data, moved: [], movedBy: new Map() };
+  const geometry = drawLine(draw, options, gridKey);
   if (KEY_FIRST in geometry) {
-    const keyed = drawLine(data, { ...options, [KEY_FIRST]: true } as typeof options, gridKey);
+    const keyed = drawLine(draw, { ...options, [KEY_FIRST]: true } as typeof options, gridKey);
     const printed = wholeLabels(geometry, true);
     if ([...wholeLabels(keyed, true)].some((id) => !printed.has(id))) return keyed;
     return panelTypeClass(options) === undefined ? heldHeight(keyed, geometry) : geometry;
   }
-  if (options.seriesLabels !== 'inline' || !geometry.legend && !geometry.labels.some((label) => label.hidden && label.kind !== 'category')) return geometry;
+  if (!draw.turned || !geometry.legend && !geometry.labels.some((label) => label.hidden && label.kind !== 'category')) return geometry;
   const shown = new Set(geometry.labels.flatMap((label) => label.hidden ? [] : [label.id]));
-  const inTurn = drawLine(data, { ...options, [CROSSED_IN_TURN]: true } as typeof options);
+  const inTurn = drawLine(draw, { ...options, [CROSSED_IN_TURN]: true } as typeof options);
   return inTurn.labels.some((label) => !label.hidden && !shown.has(label.id)) ? inTurn : geometry;
 }
 
-function drawLine(data: LineChartData, authoredOptions: import('../../types/options').LineOptions,
-  gridKey?: GridKeyTrial,
-): LineGeometry {
-  const draw: LineDraw = { data, moved: [], movedBy: new Map() };
+function drawLine(draw: LineDraw, authoredOptions: import('../../types/options').LineOptions, gridKey?: GridKeyTrial): LineGeometry {
   /** One drawing of the line, and what its passes say about more room for its values. */
   const layoutWith = (options: LineOptions, key?: GridKeyTrial): LineGeometry => {
     draw.moved = [];
@@ -952,7 +952,7 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   let geometry = layoutWith(options, gridKey);
   // A computed mean names its series only where that costs no annotation its seat; otherwise it prints as short as it can.
   const shortenMeans = () => {
-    if ((options as { [PLAIN_MEAN]?: true })[PLAIN_MEAN] || data.series.length < 2
+    if ((options as { [PLAIN_MEAN]?: true })[PLAIN_MEAN] || draw.data.series.length < 2
       || !options.annotations?.some((a) => a.kind === 'valueLine' && a.label === undefined && typeof a.value !== 'number')
       || !geometry.labels.some((label) => label.hidden === 'collision' && label.owner.annotationId !== undefined)) return;
     options = { ...options, [PLAIN_MEAN]: true } as LineOptions;
@@ -1281,6 +1281,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   commitClaims(occupied, scene.claims, true);
   let plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings);
+  if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests);
   if (plan.endpointWiden) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
   if (plan.endpointFallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
@@ -1339,6 +1340,18 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     return { placed, decisions: [], warnings: [] };
   };
   let solved = solve(plan.labelRequests);
+  // A second solve starts from the frame and the marks again.
+  const freshIndex = (): OccupiedIndex => {
+    const index = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+    commitClaims(index, framed.claims, true);
+    commitClaims(index, scene.claims, true);
+    return index;
+  };
+  if (!draw.turned && options.seriesLabels === 'inline') {
+    const requests = seatsInTurn(plan.labelRequests);
+    draw.turned = requests !== plan.labelRequests && (joint || solveLabels(requests, freshIndex(), solveCtx).placed
+      .some((label, i) => label.slot !== solved.placed[i]!.slot || label.hidden !== solved.placed[i]!.hidden));
+  }
   if (!env.isBump && (!domain.isArea || domain.x?.range) && !domain.fan && !usesEndLabelKey(options) && reserves.endpoint.endLabels.some(end =>
     solved.placed.some(label => label.id === end.id && label.hidden === 'collision'))) {
     return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
@@ -1353,10 +1366,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   }
   const fallback = firstLastFallback(domain, plan.labelRequests, solved, warnings);
   if (fallback) {
-    // The second solve starts from the frame and the marks again.
-    occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-    commitClaims(occupied, framed.claims, true);
-    commitClaims(occupied, scene.claims, true);
+    occupied = freshIndex();
     plan = { ...plan, labelRequests: fallback };
     solved = solve(fallback);
   }

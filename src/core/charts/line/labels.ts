@@ -67,6 +67,14 @@ export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
 export const INLINE_FALLBACK = Symbol('lineInlineFallback');
 /** An inline name takes the nearest seat over or under its line, crossed or not (layout.ts). */
 export const CROSSED_IN_TURN = Symbol('lineCrossedInTurn');
+
+/** The requests with the seats that a name's own line crosses in their turn, not last; the same array where no name has one. */
+export function seatsInTurn(requests: LabelRequest[]): LabelRequest[] {
+  const turn = (seat: SlotCandidate) => (seat as { turn?: number }).turn ?? seat.penalty;
+  if (!requests.some(({ kind, candidates }) => kind === 'series' && candidates.some((seat) => 'turn' in seat))) return requests;
+  return requests.map((request) => request.kind !== 'series' ? request
+    : { ...request, candidates: request.candidates.map((seat) => ({ ...seat, penalty: turn(seat) })).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) });
+}
 export const usesInlineFallback = (options: LineOptions): boolean => (options as LineOptions & { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true;
 export const usesEndLabelKey = (options: LineOptions): boolean => (options as LineOptions & { [END_LABEL_KEY]?: true | 'inline' | 'range' })[END_LABEL_KEY] !== undefined;
 /** A fan cut at its right edge runs on past its last reading: the key carries its last values. */
@@ -524,8 +532,6 @@ export function placeInlineSeriesLabels(input: {
   heroId?: Id | null;
   /** A name stands just over or under its line before it sits on it (the end-name fallback). */
   beside?: boolean;
-  /** A seat over or under the point that the line itself crosses keeps its turn. */
-  crossedInTurn?: boolean;
   /** The bold face of a focus series' name (lineFocusFont). */
   focusFont?: FontSpec;
 }): void {
@@ -576,7 +582,7 @@ export function placeInlineSeriesLabels(input: {
     const roomy: { cand: SlotCandidate; room: number; index: number }[] = [];
     // A sloped line can run through the seat over or under its own point: such a seat comes last, and the line breaks around the name there.
     const ownLine = input.beside ? undefined : preparePolyline(drawnStroke(mark.points, input.interpolationFor(series)));
-    const crossed: SlotCandidate[] = [];
+    const crossed: (SlotCandidate & { turn: number })[] = [];
     ordered.forEach((point, index) => {
       for (const [side, y] of [['over', point.y - input.labelH - 3], ['under', point.y + 3]] as const) {
         const rect = containedRect(input.plot, point.x, y, width, input.labelH);
@@ -584,7 +590,7 @@ export function placeInlineSeriesLabels(input: {
           const cand = { slot: `inline:${side}:${point.categoryId}`, rect, penalty: input.beside ? index : ordered.length + index };
           if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y), index: roomy.length });
           else if (!ownLine!.hits(rect, 1)) beside.push(cand);
-          else (input.crossedInTurn ? beside : crossed).push({ ...cand, penalty: cand.penalty + (input.crossedInTurn ? 0 : ordered.length), needsBacking: true });
+          else crossed.push({ ...cand, penalty: cand.penalty + ordered.length, needsBacking: true, turn: cand.penalty });
         }
       }
     });

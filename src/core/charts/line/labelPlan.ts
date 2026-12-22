@@ -16,7 +16,7 @@ import type { Annotation } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import { joinTieValues, placeBumpStartLabels, placeBumpTieLabels } from './bump';
-import { bumpNamesMuted, CROSSED_IN_TURN, defaultValueContent, END_NAME_AIR, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, OWN_END_AIR, placeCategoryLabels, placeEndpointLabels, placeInlineSeriesLabels, placePointValueLabels, pointLabelsFollowShape, pointValueWidths, pointWouldShows, type PointWouldShows, usesEndLabelKey, usesInlineFallback, usesWideEndLabels, valueUnit, KEY_FIRST } from './labels';
+import { bumpNamesMuted, defaultValueContent, END_NAME_AIR, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, OWN_END_AIR, placeCategoryLabels, placeEndpointLabels, placeInlineSeriesLabels, placePointValueLabels, pointLabelsFollowShape, pointValueWidths, pointWouldShows, type PointWouldShows, usesEndLabelKey, usesInlineFallback, usesWideEndLabels, valueUnit, KEY_FIRST } from './labels';
 import { placeXTickLabels } from './xTicks';
 import { outerFanEdge } from './fan';
 import { restValuesHidden } from '../../restLabels';
@@ -95,7 +95,7 @@ export function planLineLabels(
   })];
   placeInlineSeriesLabels({
     enabled: inlineNamesEnabled, drawnSeries, marks, interpolationFor, categoryOrder, plot, measure, dividerXs,
-    labelFont: text.nameFont, labelH, labelRequests, highlights, heroId: paints.heroId, beside: usesInlineFallback(domain.options), crossedInTurn: (domain.options as { [CROSSED_IN_TURN]?: true })[CROSSED_IN_TURN] === true,
+    labelFont: text.nameFont, labelH, labelRequests, highlights, heroId: paints.heroId, beside: usesInlineFallback(domain.options),
     ...(focusName ? { focusFont: focusName } : {}),
   });
   // A name that cannot be placed inside the bump rank band is hidden by the
