@@ -1084,9 +1084,10 @@ function schemaIssueMessage(
   // described like one object, branch by branch.
   const types = expectedTypes(issue);
   if (typed.code === 'invalid_union' && isRecord(valueAtPath(data, path))) {
-    const primitives = [...new Set(schemaNodeAtPath(schema, path).flatMap(schemaBranches)
-      .flatMap(node => typeof node.type === 'string' && node.type !== 'object' ? [node.type] : []))];
-    return `expected ${[...primitives, objectShape(schema, data, path)].join(' | ')}; got ${receivedValue(valueAtPath(data, path))}`;
+    // JSON schema writes number | null as one node with a list of types.
+    const kinds = [...new Set(schemaNodeAtPath(schema, path).flatMap(schemaBranches).flatMap(node => node.type ?? []))];
+    const shapes = [...kinds.filter(kind => kind !== 'object'), ...(kinds.includes('object') || kinds.length === 0 ? [objectShape(schema, data, path)] : [])];
+    return `expected ${shapes.join(' | ')}; got ${receivedValue(valueAtPath(data, path))}`;
   }
   if ((typed.code === 'invalid_type' && typed.expected === 'object') || (typed.code === 'invalid_union' && types.length === 1 && types[0] === 'object')) {
     return `expected ${objectShape(schema, data, path)}; got ${receivedValue(valueAtPath(data, path))}`;

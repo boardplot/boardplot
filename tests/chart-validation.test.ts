@@ -663,6 +663,12 @@ describe('unknown data keys', () => {
     expect(errors(fractions, { valueKind: 'fraction' })[0]).toMatchObject({ path: '/options/valueKind', suggest: expect.stringContaining('data.series[].valueKind') });
   });
 
+  // An object for a number-or-null field answered "expected an object; got object".
+  it('names the types of a number-or-null field that gets an object', () => {
+    const { errors } = render({ spec: { type: 'pareto', data: { items: [{ id: 'a', label: 'A', value: { number: 1 } }, { id: 'b', label: 'B', value: 2 }] } } }).body as { errors: { path: string; message: string }[] };
+    expect(errors[0]).toMatchObject({ path: '/data/items/0/value', message: expect.stringContaining('expected number | null; got object') });
+  });
+
   // A record with fixed keys (status labels) and a computed column read as keyless or as every column kind, so the error named neither 'pending' nor 'calc'.
   it('lists the keys a fixed-key record and a tagged union branch take', () => {
     const errors = (column: object) => (render({ spec: { type: 'table', data: {
