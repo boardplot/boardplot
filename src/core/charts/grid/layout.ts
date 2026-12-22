@@ -1980,6 +1980,8 @@ function layoutAuthoredChild(
   const locale = mergeLocale(parentOptions.locale, (panelOptions.locale ?? undefined) as LocaleSpec | string | undefined);
   // `definition.type`: an alias such as `profile` lays out as its chart type.
   const anchored: PanelAnchoring = panelAnchoring(definition.type, panelOptions);
+  // Authored row weights set the height of the bars in them, as a bar chart alone fills its canvas.
+  const fill = definition.type === 'bar' && parentOptions.rows !== undefined && parentOptions.sharedAxis !== 'category';
   let recordOptions: object;
   const relayout = (margin: AuthoredChild['margin'], kpiValueSize?: number, headed = false): Geometry => {
     const captionPanel = compactTiers ? { ...panel, title: panelOptions.title === false ? undefined : authoredTitle } : panel;
@@ -2018,14 +2020,14 @@ function layoutAuthoredChild(
       measure,
       typeClass: gridTypeClass(parentOptions),
     };
-    let geometry = layoutChildChart(panel.data, resolvedOptions, definition.layout as (data: unknown, options: unknown) => LayoutResult, panel.id);
+    let geometry = layoutChildChart(panel.data, resolvedOptions, definition.layout as (data: unknown, options: unknown) => LayoutResult, panel.id, fill);
     if (geometry.refused) throw new GridChildRefusal(panel.id, geometry);
     const tierName = (geometry.derived as { tierName?: string }).tierName;
     if (compactTiers && panelOptions.title !== false && !captionPanel.title && tierName) {
       captionPanel.title = tierName;
       if (captionHeight() > resolvedOptions.margin.top) {
         resolvedOptions.margin.top = captionHeight();
-        geometry = layoutChildChart(panel.data, resolvedOptions, definition.layout as (data: unknown, options: unknown) => LayoutResult, panel.id);
+        geometry = layoutChildChart(panel.data, resolvedOptions, definition.layout as (data: unknown, options: unknown) => LayoutResult, panel.id, fill);
         if (geometry.refused) throw new GridChildRefusal(panel.id, geometry);
       }
     }
