@@ -42,11 +42,11 @@ export function funnelValueFormats(plotted: readonly Series[], cells: readonly (
 }
 
 interface FunnelNumbers extends Pick<FunnelDerived, 'stageTotals' | 'conversions' | 'worstDrop'> {
+  cells: Cell[][];
   /** values[si][ci]; null where the author left the cell empty. */
   values: (number | null)[][];
   /** Per stage, the sum of the values present: bar geometry only, never printed. */
   known: number[];
-  /** Steps out of a stage whose total is zero: no rate exists. */
   /** How many negative values were drawn as 0. */
   clamped: number;
   /** Per stage, the total the label prints: the data's own sum, a negative value included; null where a value is missing. */
@@ -75,8 +75,9 @@ export function deriveFunnel(
 ): FunnelNumbers {
   let clamped = 0;
   const raw: (number | null)[][] = plotted.map(() => []);
+  const cells = plotted.map((s, si) => normalizeSeriesValues(s as Series & { values: unknown }, stages, si, 'values', authored));
   const values = plotted.map((s, si) =>
-    normalizeSeriesValues(s as Series & { values: unknown }, stages, si, 'values', authored).map((cell, ci) => {
+    cells[si]!.map((cell, ci) => {
       const v = cellValue(cell);
       raw[si]![ci] = v;
       const owner = { seriesId: s.id, categoryId: stages[ci]!.id };
@@ -101,12 +102,12 @@ export function deriveFunnel(
   const stageTotals: Record<Id, number | null> = emptyIdRecord();
   const shownTotals: Record<Id, number | null> = emptyIdRecord();
   // A stage holding a value below zero: the label prints the data's total, and no conversion is measured to or from it.
-  const clampedStage = stages.map((_c, ci) => raw.some((row) => (row[ci] ?? 0) < 0));
+  const clampedStages = stages.map((_c, ci) => raw.some((row) => (row[ci] ?? 0) < 0));
   const known = stages.map((c, ci) => {
-    const cells = values.map((row) => row[ci] ?? null);
-    const sum = cells.reduce<number>((a, v) => a + (v ?? 0), 0);
-    stageTotals[c.id] = cells.includes(null) ? null : sum;
-    shownTotals[c.id] = cells.includes(null) ? null : raw.reduce((a, row) => a + row[ci]!, 0);
+    const stage = values.map((row) => row[ci] ?? null);
+    const sum = stage.reduce<number>((a, v) => a + (v ?? 0), 0);
+    stageTotals[c.id] = stage.includes(null) ? null : sum;
+    shownTotals[c.id] = stage.includes(null) ? null : raw.reduce((a, row) => a + row[ci]!, 0);
     return sum;
   });
   const locale = options.locale?.language;
@@ -118,7 +119,7 @@ export function deriveFunnel(
     const to = stages[ci + 1]!;
     const fromTotal = stageTotals[from.id] ?? null;
     const toTotal = stageTotals[to.id] ?? null;
-    if (fromTotal === null || toTotal === null || clampedStage[ci] || clampedStage[ci + 1]) continue;
+    if (fromTotal === null || toTotal === null || clampedStages[ci] || clampedStages[ci + 1]) continue;
     if (toTotal > fromTotal) {
       warnings.push({
         code: 'funnel-stage-increased',
@@ -142,7 +143,7 @@ export function deriveFunnel(
   for (const c of conversions) {
     if (c.rate <= 1 && (!worstDrop || c.rate < worstDrop.rate)) worstDrop = c;
   }
-  return { values, known, stageTotals, shownTotals, clampedStages: clampedStage, conversions, clamped, raster, ...(worstDrop ? { worstDrop } : {}) };
+  return { cells, values, known, stageTotals, shownTotals, clampedStages, conversions, clamped, raster, ...(worstDrop ? { worstDrop } : {}) };
 }
 
 /** What a stage with no known total prints: the theme's missing glyph, as the table and variance chart do. */
