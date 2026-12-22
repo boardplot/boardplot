@@ -48,7 +48,7 @@ import type {
   ChoroplethMarks,
   ChoroplethOptions,
 } from './types';
-import { buildGeoScale, geoLabelFont, quietLandPaint, ingestGeoRegions, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoPolarityCaption, geoScaleHints, KEY_BESIDE_GAIN } from '../geoScale';
+import { buildGeoScale, geoLabelFont, quietLandPaint, ingestGeoRegions, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoScaleHints, KEY_BESIDE_GAIN } from '../geoScale';
 import { compareText } from '../../text';
 import { geoOverlayDiameter, geoOverlayInFrame, geoOverlayLegend, renderGeoOverlays, reserveGeoOverlayGlyphs } from './overlays';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
@@ -552,8 +552,6 @@ function layoutMapPass(
     // A classed key labels its class joins on boundary ticks.
     classRanges: false,
     midpointLabel: options.scale?.kind === 'diverging' ? options.scale.midpointLabel : undefined,
-    // Which end is better; the band ranges say which class an edge joins.
-    caption: geoPolarityCaption(scale, options) ? `${geoPolarityCaption(scale, options)}.` : undefined,
     // A small region the data never names has nothing to list: the map does not label it either.
     smallIds: new Set([...smallIds].filter((id) => valuesById.has(id))), pack, values: valuesById, states: statesById, theme, measure, fmt, occupied, solveCtx,
     // One list title at every width, for small regions and dropped labels alike.

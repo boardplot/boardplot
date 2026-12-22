@@ -64,6 +64,26 @@ describe('tile map key column on a short canvas with overlays', () => {
   });
 });
 
+// The key judged the data in words that the author never chose.
+it('names the better side under the key only when the author sets the polarity', () => {
+  const fixture = getFixtures('choropleth').find((item) => item.id === 'eu-inflation')!;
+  const caption = (polarity?: string) => requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth', data: fixture.data, options: { ...fixture.options, scale: { kind: 'diverging', midpoint: 2, ...(polarity ? { polarity } : {}) } },
+  } as never))).labels.find((label) => label.id === 'legend-caption')?.text;
+  expect([caption(), caption('lowerIsBetter')]).toEqual([undefined, 'Lower is better.']);
+});
+
+// The map grew into the empty line under the key, its labels moved, and Washington lost its code.
+it('places every label the same with and without the direction line', () => {
+  const values = [null, 8.3, 17.4, -5.5, null, 4.6, 14.6, 12.8, -1.2, 4.2, -15.6, null, -8.2, null, 10.4, -13, -18.7, -5.4, 6.2, null, -13.8, -9.4, null, 17.6, 1.9];
+  const regions = 'AK AZ CA DE GA HI ID IL IN LA MA MI MN NC NE NJ NV NY OK PA TX VA WA WI WV'.split(' ').map((code, index) => ({ id: `US-${code}`, value: values[index]!, ...(code === 'MI' ? { state: 'suppressed' } : {}) }));
+  const labels = (polarity?: string) => requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth', data: { pack: 'us-states', regions },
+    options: { title: 'Values', keyTitle: 'An authored key title', labels: 'all', scale: { kind: 'diverging', midpoint: 0, ...(polarity ? { polarity } : {}) }, size: { width: 554, height: 398 } },
+  } as never))).labels.filter((label) => label.id !== 'legend-caption').map((label) => [label.id, label.text, label.hidden, label.rect]);
+  expect(labels()).toEqual(labels('higherIsBetter'));
+});
+
 describe('choropleth lookup keys', () => {
   const regions = [{ id: 'DE-BY', value: 80 }, { id: 'DE-NW', value: 70 }, { id: 'DE-BE', value: 60 }, { id: 'DE-HH', value: 50 }, { id: 'DE-HB', value: 40 }, { id: 'DE-SL', value: 30 }, { id: 'DE-TH', value: 20 }, { id: 'DE-ST', value: 10 }];
   const draw = (options: object) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'choropleth', data: { pack: 'de-states', regions }, options: { title: 'States', valueTable: 'side', size: { width: 960, height: 540 }, ...options } })));

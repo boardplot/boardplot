@@ -90,7 +90,7 @@ export const geoScaleSchema = (midpointLabel: boolean) => z.discriminatedUnion('
         .enum(['higherIsBetter', 'lowerIsBetter'])
         .optional()
         .describe(
-          'Which side of the midpoint is favorable; the diverging poles paint good/bad accordingly. Default higherIsBetter.',
+          'Which side of the midpoint is favorable; the diverging poles paint good/bad accordingly. Default higherIsBetter. A choropleth names the direction under its key when you set it.',
         ),
     })
     .strict().describe('Diverging scale with an explicit neutral midpoint.'),
