@@ -278,8 +278,8 @@ export function layoutChoropleth(data: ChoroplethData, options: ChoroplethOption
   });
 }
 
-// A secondary listed pass can stop when its key alone excludes every height its caller allows.
-const listedKeyTooTall = Symbol('listed-key-too-tall');
+// A secondary listed pass can stop when its key alone excludes every height its caller allows, or the map's width beside it.
+const listedKeyMisses = Symbol('listed-key-misses');
 const roomyMiss = Symbol('roomy-miss');
 interface FirstListedMove {
   inputs: object;
@@ -662,9 +662,13 @@ function layoutMapPass(
     ...(checkListedKey && !table && options.size !== undefined && !data.overlays?.length
       && (measure === defaultMeasurer || hasCompleteTableWidths(measure)) ? {
       checkHeight(minPlotH: number, mapPlot: Rect) {
+        // Longer lists only narrow the map, but for the smaller column gap past VALUE_TABLE_MAX_ROWS.
+        const listed = keyInput.smallIds.size;
+        if (pinnedHeight && (position === 'right' || position === 'left')
+          && mapPlot.w + (listed > VALUE_TABLE_MAX_ROWS ? 0 : listed * MAP_GAP / 2) < widthFloor) throw listedKeyMisses;
         const maxHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false ? Math.max(size.height, 1400) : size.height;
         const keyFloor = size.height - frameResult.plot.h + minPlotH;
-        if (keyFloor > maxHeight + 1) throw listedKeyTooTall;
+        if (keyFloor > maxHeight + 1) throw listedKeyMisses;
         // This list alone rules out the short drawing. If the key floor also
         // covers the map's largest minimum, the remaining height is exact.
         if (keyFloor > size.height + 1 && !pinnedHeight && pack.id === 'world' && labelPolicy.mode === 'all'
@@ -900,7 +904,7 @@ function layoutMapPass(
         if (winner.size.height === size.height && winner.sizing!.naturalHeight <= size.height
           && winner.labels.every(label => !label.hidden)) return winner;
       } catch (error) {
-        if (error !== listedKeyTooTall && error !== trial) throw error;
+        if (error !== listedKeyMisses && error !== trial) throw error;
       }
     }
   }
@@ -1241,7 +1245,7 @@ function layoutMapPass(
       try {
         next = layoutMapPass(data, options, ids, pass + 1, passes, omittedOverlays, noteTrial, trial);
       } catch (error) {
-        if (error === listedKeyTooTall) {
+        if (error === listedKeyMisses) {
           rejectedKey = key;
           continue;
         }
