@@ -487,6 +487,17 @@ describe('mechanical lints', () => {
       expect(drawn(type, { unit: '$m' }, { unitShown: true }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
     });
 
+    // The same unit on the series of a grid panel vanished in silence, in written panels and in repeated ones.
+    it('a unit set only on the series of a grid panel', () => {
+      const data = { categories: ['Q1', 'Q2'], series: [{ id: 'a', label: 'Sales', unit: '$m', values: [105, 98.7] }] };
+      const paths = (grid: object, options: object = {}) => (render({ spec: { type: 'grid', data: grid, options: { title: 'Sales held up', ...options } }, return: ['svg'] })
+        .body as { warnings: { code: string; path?: string }[] }).warnings.filter((warning) => warning.code === 'unit-not-shown').map((warning) => warning.path);
+      const panel = (id: string, options: object = {}) => ({ id, type: 'column', title: id, data, options });
+      expect(paths({ panels: [panel('north'), panel('south', { unitShown: true })] })).toEqual(['/data/panels/0/data/series/0/unit']);
+      expect(paths({ panels: [panel('north'), panel('south')] }, { subtitle: 'Sales, $m' })).toEqual([]);
+      expect(paths({ repeat: { dimension: 'region', values: ['north', 'south'] }, template: { type: 'column', data: { bySlice: { north: data, south: data } } } })).toHaveLength(2);
+    });
+
     it.each(['column', 'bar'])('a value-axis title on a hidden axis: %s', (type) => {
       const titled = { axisTitles: { primary: 'Revenue, €m' } };
       const hidden = drawn(type, {}, titled);

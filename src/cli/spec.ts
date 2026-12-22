@@ -468,6 +468,10 @@ function panelUnitLints(data: unknown, geo: Geometry, records: () => readonly In
       ...(warning.fix ? { fix: at(own, warning.fix) } : {}) }));
   // A repeat template that holds one chart document is checked once, at the template. Its bySlice form is not checked.
   const template = isRecord(data) && isRecord(data.template) && isRecord(data.template.data) && !('bySlice' in data.template.data) ? data.template : undefined;
+  // The series of a template: its one chart document's, or those of all its slices.
+  const source = isRecord(data) && isRecord(data.template) ? data.template.data : undefined;
+  const repeated = isRecord(source) && isRecord(source.bySlice)
+    ? { series: Object.values(source.bySlice).flatMap((slice) => (isRecord(slice) && Array.isArray(slice.series) ? slice.series : [])) } : source;
   // The template's records are those of the panels it made.
   const made = new Set(panels.filter((panel) => !authored?.some((item) => isRecord(item) && item.id === panel.id)).map((panel) => panel.id));
   const templateRecords = () => (records() ?? []).filter((record) => made.has(record.target.panel ?? ''));
@@ -480,8 +484,10 @@ function panelUnitLints(data: unknown, geo: Geometry, records: () => readonly In
     // subtitle and notes; never another panel's text.
     const scene = geo.scene.filter((node) => owns(node.id, panel.id) || !panels.some((other) => owns(node.id, other.id)));
     return [
-      ...unitNotShownLints(panel.chart.options as Record<string, unknown>, { type: child.type, scene, warnings: child.warnings })
-        .map((warning) => ({ ...warning, message: `[${panel.id}] ${warning.message}`, field: [...own, 'options', 'unit'] })),
+      ...unitNotShownLints(panel.chart.options as Record<string, unknown>, { type: child.type, scene, warnings: child.warnings }, index >= 0 ? (authored![index] as Record<string, unknown>).data : repeated)
+        .map(({ fix, ...warning }) => ({ ...warning, message: `[${panel.id}] ${warning.message}`, field: [...own, ...(index >= 0 ? warning.field! : ['options', 'unit'])],
+          // A panel prints options.unit only beside its subtitle's measure, so no patch of the unit alone helps.
+          ...(fix ? { suggest: "set the panel's options.unit and name the measure in its subtitle (subtitle: { measure: 'Revenue' }), or title the value axis with the unit; set unitShown: true when the host prints the unit beside the chart" } : {}) })),
       ...unitInFormatLints(panel.chart.options as Record<string, unknown>, own)
         .map((warning) => ({ ...warning, message: `[${panel.id}] ${warning.message}` })),
       // A panel's own formats: the panel's options and data, by their path in the grid.
