@@ -9,6 +9,20 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
 
+### Likert
+
+- Likert: on a dark page, both sides fade from the strongest answer to the mildest. Before, a mild "Disagree" could stand out more than "Strongly disagree". There is no option to bring back the old shades.
+- Likert: a zero answer no longer hides the neutral share. Likert and stacked bar: a segment of zero length no longer leaves a hairline.
+- Likert: with `legend: 'right'`, the net and base columns end left of the key. On a card with the key at the left, a statement above its bar starts right of the key.
+- Likert: a callout keeps clear of the net column, its head, the base column and the statements. A callout on an inner answer stands over its segment.
+- Likert and butterfly: comparisons from one row to the same other row share one bracket, with their texts under each other. The bars keep their width, and no value lies under the arrow of the bracket. On a wide butterfly with two comparisons on each side, all of them draw. Before, the pair on the left could disappear.
+
+### Butterfly and pyramid
+
+- Butterfly: a callout stands beside its own bar, on the row of that bar where there is room. Its leader keeps clear of other text where a free place allows it. A callout on the longest bar no longer disappears. Before, the callout of a right-hand bar could stand over the left side, with its line through a side head, a row name or a value.
+- Butterfly and pyramid: a bold callout no longer runs past the edge of a narrow card.
+- Pyramid: on a card under 480 px, every value prints beside a comparison bracket. The bracket text takes two lines where the brackets have room for that.
+
 ### Table
 
 - Table and DimSwitch: the unit of a wrapped row name stays behind its last word. It takes a line of its own only where it does not fit there. A name on one line is not broken for a unit of several words. Before, the unit of a wrapped name stood alone under the name. There is no option to bring back the old lines.
@@ -108,6 +122,9 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
 - Sparkline: a `reference` written as a fraction beside fraction data warns `percent-scale-suspect` with a fix. Before, the line drew at the foot of the chart without a warning.
+- Butterfly: a series that neither `options.a` nor `options.b` names now gives the info warning `butterfly-extra-series`.
+- The `vs-not-reference` warning now says that the values of the `variance.vs` series also count in the total that is compared with it. This applies with `variance.of: 'total'`, the default. The warning carries a `fix` that adds `role: 'reference'`.
+- Butterfly, slope, dumbbell and Likert: a chart under 576 px wide gives the warning `column-needs-width` when you ask for a difference, change, gap or base column. The warning names the option and the width. A chart on its default settings stays silent.
 
 ### Python
 

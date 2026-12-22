@@ -123,6 +123,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `bump-unit-ignored` | warn |  | line |
 | `bump-values-unnamed` | warn |  | line |
 | `bump-variant-conflict` | error |  | line |
+| `butterfly-extra-series` | info |  | butterfly |
 | `butterfly-negative` | warn |  | butterfly |
 | `butterfly-pane-scales` | info |  | butterfly |
 | `butterfly-side-slivers` | info |  | butterfly |
@@ -199,6 +200,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `column-heads-names-hidden` | warn |  | bartable |
 | `column-heads-sortable` | warn |  | react/TableChart.tsx |
 | `column-heads-unit-hidden` | warn |  | bartable |
+| `column-needs-width` | warn |  | core/charts/columnOverrides.ts |
 | `column-override-no-head` | warn |  | core/charts/columnOverrides.ts |
 | `column-stepped-to-bar` | info |  | column |
 | `column-visibility-ref-unknown` | warn |  | table |
@@ -1016,7 +1018,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `variance-legend-required` | warn |  | core/frame.ts |
 | `variance-sort-ignored` | warn | yes | variance |
 | `viewport-unordered` | error |  | column |
-| `vs-not-reference` | warn |  | variance |
+| `vs-not-reference` | warn | yes | variance |
 | `waffle-cells-small` | warn |  | waffle |
 | `waffle-group-color-legend` | error |  | waffle |
 | `waffle-group-color-one-series` | error |  | waffle |
