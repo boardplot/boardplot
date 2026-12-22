@@ -186,8 +186,8 @@ function assembleGanttGeometry(input: {
     // A span name that an event or today rule hid retries inside its mark, across the rule.
     if (label.hidden) return label.hidden === 'collision' && ((span.item.it.kind === 'chevron'
       && !span.row.items.some(item => item.it.kind === 'milestone')) || body.ruleClaims.length > 0);
-    // A name backed over a bar it is wider than spills past it: it retries for a seat beside the bar.
-    return spills(label, span.item.rect) || ganttSpanBlockers(span.row, { id: span.item.it.id, rect: label.rect })
+    // A name backed over a bar it is wider than spills past it: it retries for a seat beside the bar. So does a name left of the timeline, where it reads as a part of the row name.
+    return spills(label, span.item.rect) || label.rect.x < body.bodyX || ganttSpanBlockers(span.row, { id: span.item.it.id, rect: label.rect })
       .some(rect => rectsOverlap(label.rect, rect, 2)) || (!rectContains(span.item.rect, label.rect)
         && solved.placed.some(other => other !== label && !other.hidden && other.kind === 'item'
           && other.owner.categoryId === label.owner.categoryId
@@ -212,7 +212,7 @@ function assembleGanttGeometry(input: {
       canvas: { x: 0, y: 0, w: size.width, h: size.height }, darkInk: env.theme.color.ink, lightInk: env.theme.color.inkInverse, labelPad: LABEL_PAD,
     });
     // A hidden arrow name that still finds no seat stays hidden, and a backed name keeps its seat; neither undoes the other repairs.
-    const retried = new Set(solved.placed.filter(label => unsafe.has(label.id) && (label.hidden || spills(label, spans.get(label.owner.segmentId ?? '')!.item.rect))).map(label => label.id));
+    const retried = new Set(solved.placed.filter(label => unsafe.has(label.id) && (label.hidden || label.rect.x < body.bodyX || spills(label, spans.get(label.owner.segmentId ?? '')!.item.rect))).map(label => label.id));
     if (repair.placed.length === unsafe.size && repair.placed.every(label => !label.hidden || retried.has(label.id))) {
       const moved = new Map(repair.placed.filter(label => !label.hidden).map(label => [label.id, label]));
       solved = { ...solved, placed: solved.placed.map(label => moved.has(label.id) ? { ...label, halo: undefined, ...moved.get(label.id)!, hidden: undefined } : label),

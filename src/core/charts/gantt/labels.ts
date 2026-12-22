@@ -186,9 +186,11 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
   // In a row grown for flags a name over or under its bar reads better than one across its bar's end.
   const offBar = offCentre.map(overRules);
   const late = ctx.flagRows.has(it.rowId) ? [offBar, past] : [past, offBar];
-  const seats = clearOfLeader((fits
-    ? [inside, ...insideShape, ...slideCandidates, insideStart, insideEnd, right, left, ...late.flat()]
-    : [...[right, left].map(overRules), backed, ...late.flat()]).filter(clearOfMarks));
+  // Left of the timeline stand the row names and cells: in the repair pass a clear seat in the timeline comes before that one, and only a seat on a halo comes after it.
+  const insideSeats = [inside, ...insideShape, ...slideCandidates, insideStart, insideEnd];
+  const seats = clearOfLeader((ctx.crossRules && left.rect.x < ctx.body.bodyX
+    ? [...(fits ? insideSeats : []), overRules(right), ...offBar, overRules(left), ...(fits ? [] : [backed]), ...past]
+    : fits ? [...insideSeats, right, left, ...late.flat()] : [...[right, left].map(overRules), backed, ...late.flat()]).filter(clearOfMarks));
   ctx.requests.push({
     id: `item:${it.rowId}:${it.id}`,
     kind: 'item', typeRole: 'label',
