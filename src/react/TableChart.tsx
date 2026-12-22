@@ -3,6 +3,7 @@ import { inlineBold } from './ChartFooter';
 import { safeHref } from './safeHref';
 import type { EngineNoteMeta } from '../core/notes';
 import type { OptionsInput } from '../core/types/optionInput';
+import { maxOf } from '../core/arrays';
 import { hasPolarityBadge, isFigureCell, polarityBadgeInk } from '../core/charts/table/chips';
 import { chartString } from '../core/strings/table';
 import { belowTableViewportFloor, columnHeadText } from '../core/charts/table/widths';
@@ -1645,10 +1646,16 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // A bar scales to, and an arrow takes its angle from, the largest value
   // among the rows the grid draws, as the SVG and the arrow key count them:
   // a collapsed subtree's largest change does not set the angles.
-  const barMaxima = useMemo(
-    () => table && inCellBarMaxima(rows, columns),
-    [table, rows, columns],
-  );
+  // A centred column of status squares holds the em width of its widest mark, so
+  // every square starts at one edge.
+  const barMaxima = useMemo(() => {
+    const maxima = table && inCellBarMaxima(rows, columns);
+    const body = measured?.fonts.body;
+    if (maxima && body) for (const column of columns) if (column.statusMark === 'square' && column.align === 'center') {
+      maxima.set(column.id, 1 + maxOf(rows.map(({ cells: { [column.id]: cell } }) => cell?.state === 'value' ? width.measure(cell.displayed, body).width : 0)) / body.size);
+    }
+    return maxima;
+  }, [table, rows, columns, measured?.fonts.body, width.measure]);
   // The widest number of each bar column, so every bar of a column starts and scales alike, as the SVG reserves it.
   const barRooms = useMemo(() => {
     const bars = measured && theme ? columns.filter((column) => column.cellEncoding?.type === 'inCellBar') : [];
@@ -3547,7 +3554,8 @@ function CellContent({
     main = <span className="bp-chip bp-polarity-badge" style={{ color: resolvePaint(polarityBadgeInk(spark.theme, cell, column, row, spark.palette), spark.theme) }}>{cell.displayed}</span>;
   } else if (cell.kind === 'status' && cell.state === 'value' && column.statusMark === 'square') {
     main = (
-      <span className="bp-status-mark" data-status={typeof cell.raw === 'string' ? cell.raw : cell.displayed}>
+      <span className="bp-status-mark" data-status={typeof cell.raw === 'string' ? cell.raw : cell.displayed}
+        style={barMaximum > 0 ? { width: `${barMaximum.toFixed(3)}em` } : undefined}>
         <span className="bp-status-square" aria-hidden="true" />
         <span className="bp-status-text">{cell.displayed}</span>
       </span>

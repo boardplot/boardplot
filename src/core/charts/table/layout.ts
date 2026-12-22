@@ -1110,6 +1110,7 @@ function prepareTableCandidate(
   }
   const rowModel = rowsAt(options, widthPlan, size, plot);
   const { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headerFits, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
+  const squareGroups = new Map<Id, number>();
   const cutNotes = rowModel.cutNotes.map(disclosureNote).filter(note => !engineNotes.includes(note));
   if (!sizingOnly && cutNotes.length > 0) {
     engineNotes = [...engineNotes, ...cutNotes];
@@ -1801,7 +1802,34 @@ function prepareTableCandidate(
     return (kind !== 'member' && kind !== 'measure') || theme.table?.weights?.figures?.[kind] === undefined;
   }
 
-  /** A status track too narrow for the cut floor draws the tone square alone, centred, with the full label as its title. */
+  /** The status label a cell draws in its track, or null where only the square fits. */
+  function statusLabel(col: ResolvedColumn, displayed: string, w: number): ReturnType<typeof statusFit> {
+    const square = statusSquare(fonts.body.size);
+    const [font, own] = col.statusMark === 'square' ? [fonts.body, square.side + square.gap] : [fonts.chip, 2 * CHIP_PAD_X];
+    return statusFit(col, displayed, font, w - cellPadX - padEnd(col) - own, w - own);
+  }
+  /** The widest square and label a column draws. A centred column starts every square at that group's left edge. */
+  function squareGroup(col: ResolvedColumn, w: number): number {
+    let widest = squareGroups.get(col.id);
+    if (widest === undefined) {
+      const square = statusSquare(fonts.body.size);
+      widest = maxOf(rows.map((row) => {
+        const cell = row.cells[col.id];
+        const label = cell?.kind === 'status' && cell.state === 'value' ? statusLabel(col, cell.displayed, w) : null;
+        return label === null ? 0 : square.side + square.gap + measure(label.text, fonts.body).width;
+      }));
+      squareGroups.set(col.id, widest);
+    }
+    return widest;
+  }
+  /** Where a mark `markW` wide starts in its track, by the column's `align`. */
+  function statusX(col: ResolvedColumn, cx: number, w: number, markW: number): number {
+    const x = col.align === 'left' ? cx + cellPadX : col.align === 'right' ? cx + w - padEnd(col) - markW
+      : cx + (w - (col.statusMark === 'square' ? Math.max(markW, squareGroup(col, w)) : markW)) / 2;
+    return Math.round(Math.max(cx, Math.min(x, cx + w - markW)));
+  }
+
+  /** A status track too narrow for the cut floor draws the tone square alone, with the full label as its title. */
   function emitStatusMark(cell: ResolvedCell, row: ResolvedRow, col: ResolvedColumn, cx: number, w: number, ry: number, rh: number): void {
     const owner = { rowId: row.id, colId: col.id };
     const square = statusSquare(fonts.body.size);
@@ -1809,7 +1837,7 @@ function prepareTableCandidate(
     nodes.push({
       t: 'rect',
       id: tableCellNodeId('chip', row.id, col.id),
-      rect: { x: Math.round(cx + (w - side) / 2), y: Math.round(ry + (rh - side) / 2), w: side, h: side },
+      rect: { x: statusX(col, cx, w, side), y: Math.round(ry + (rh - side) / 2), w: side, h: side },
       fill: statusSquarePaint(cell.tone),
       owner,
       part: 'tableChip',
@@ -1906,15 +1934,15 @@ function prepareTableCandidate(
     const contentW = isSection ? tableW - (cx - gridX) - 2 * cellPadX : w - cellPadX - padEnd(col);
 
     if (cell.kind === 'status' && cell.state === 'value' && col.statusMark === 'square') {
-      // The quiet mark: a small tone square before the label in ink, centred as one group.
+      // The quiet mark: a small tone square before the label in ink.
       // A label wider than the track is cut there, as a text cell is, and keeps its full text as the title.
       const square = statusSquare(fonts.body.size);
-      const fit = statusFit(col, cell.displayed, fonts.body, w - cellPadX - padEnd(col) - square.side - square.gap, w - square.side - square.gap);
+      const fit = statusLabel(col, cell.displayed, w);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
       const groupW = square.side + square.gap + measure(label, fonts.body).width;
-      const markX = Math.round(cx + (w - groupW) / 2);
+      const markX = statusX(col, cx, w, groupW);
       nodes.push({
         t: 'rect',
         id: tableCellNodeId('chip', rowId, colId),
@@ -1941,14 +1969,14 @@ function prepareTableCandidate(
     }
     if (cell.kind === 'status' && cell.state === 'value') {
       // Publisher badge anatomy: bg-tone wash + ink-mixed tone text
-      const fit = statusFit(col, cell.displayed, fonts.chip, w - cellPadX - padEnd(col) - 2 * CHIP_PAD_X, w - 2 * CHIP_PAD_X);
+      const fit = statusLabel(col, cell.displayed, w);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
       const tw = measure(label, fonts.chip).width;
       const chipW = Math.round(tw + 2 * CHIP_PAD_X);
       const chipH = chipHeight(rh, fonts.chip.size);
-      const chipX = Math.round(cx + (w - chipW) / 2);
+      const chipX = statusX(col, cx, w, chipW);
       const chipY = Math.round(ry + (rh - chipH) / 2);
       const chip = chipPaints(theme, cell.tone, options.palette);
       nodes.push({

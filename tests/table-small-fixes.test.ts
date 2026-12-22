@@ -2134,3 +2134,19 @@ it('shares the room of a wide group heading among all columns under it', () => {
   const right = (text: string) => scene.filter((node): node is TextNode => node.t === 'text' && node.lines[0] === text).at(-1)!.x;
   expect(Math.abs(right('M3') - right('M2') - (right('M2') - right('M1')))).toBeLessThanOrEqual(1);
 });
+
+// Each status square stood at its own x, and `align` moved the head but not the marks.
+it('starts every status square of a column at one x and follows its align', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'table-status-square')!;
+  const marks = (align?: 'left' | 'right', mark = 'square') => {
+    const data = { ...fixture.data, columns: fixture.data.columns.map((column: any) => column.kind === 'status' ? { ...column, mark, ...(align && { align }) } : column) };
+    const { scene } = layout('table', data, { ...fixture.options, size: { width: 720 } });
+    const head = scene.find((node): node is TextNode => node.t === 'text' && node.part === 'tableHeader' && node.lines[0] === 'DELIVERY')!;
+    return { head: head.x, rects: scene.flatMap((node) => node.t === 'rect' && node.part === 'tableChip' ? [node.rect] : []) };
+  };
+  expect(new Set(marks().rects.map((rect) => rect.x)).size).toBe(1);
+  const left = marks('left');
+  expect(left.rects.every((rect) => Math.abs(rect.x - left.head) <= 1)).toBe(true);
+  const right = marks('right', 'chip');
+  expect(right.rects.every((rect) => Math.abs(rect.x + rect.w - right.head) <= 1)).toBe(true);
+});
