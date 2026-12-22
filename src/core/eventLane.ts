@@ -228,8 +228,8 @@ interface EventKeyEntry {
 
 interface EventKeyInput {
   entries: EventKeyEntry[];
-  /** The compact form: entries packed into as many columns as shorten the key. */
-  dense?: boolean;
+  /** Entries packed into as many columns as shorten the key, where every title sets in this many lines at most. */
+  dense?: number;
   title?: string;
 }
 
@@ -301,14 +301,24 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
   const build = (cols: number) => {
     const colW = (width - (cols - 1) * KEY_COL_GAP) / cols;
     const perCol = Math.ceil(n / cols);
-    const columns = Array.from({ length: cols }, (_, c) => {
+    const parts = Array.from({ length: cols }, (_, c) => {
       const entries = key.entries.slice(c * perCol, (c + 1) * perCol);
       const dateW = Math.max(0, maxOf(entries.map((e) => (e.date ? measure(e.date, f.note).width : 0))));
       const groupW = Math.max(0, maxOf(entries.map((e) => (e.group ? measure(e.group, f.noteBold).width + (e.glyph ? 11 * f.glyphS : 0) : 0))));
       const dateX = 2 * f.ringR + 5;
       const groupX = dateX + (dateW > 0 ? dateW + 8 : 0);
-      const textX = groupX + (groupW > 0 ? groupW + 8 : 0);
-      const textW = Math.max(40, colW - textX);
+      const textX = groupX + groupW + (entries.some((e) => e.group) ? 8 : 0);
+      return { entries, dateX, dateW, groupX, textX, need: textX + Math.max(0, maxOf(entries.map(titleWidth))) };
+    });
+    // Where a title of a packed key wraps in an even column, the columns that have air give it their room.
+    const spare = (width - (cols - 1) * KEY_COL_GAP - parts.reduce((sum, part) => sum + part.need, 0)) / cols;
+    const share = key.dense && spare >= 0 && parts.some((part) => part.need > colW);
+    let nextX = 0;
+    const columns = parts.map(({ entries, need, ...at }) => {
+      const x = nextX;
+      const w = share ? need + spare : colW;
+      nextX += w + KEY_COL_GAP;
+      const textW = Math.max(40, w - at.textX);
       let y = 0;
       const rows = entries.map((e) => {
         const titleW = titleWidth(e);
@@ -335,25 +345,23 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
         y += h + KEY_ENTRY_GAP;
         return row;
       });
-      return { rows, dateX, dateW, groupX, textX, h: Math.max(0, y - KEY_ENTRY_GAP) };
+      return { ...at, x, rows, h: Math.max(0, y - KEY_ENTRY_GAP) };
     });
     return { cols, colW, columns, h: titleH + Math.max(...columns.map((column) => column.h)) };
   };
-  // The compact key packs its entries into as few lines as the width allows: the column count
-  // with the lowest key, where every title still sets in two lines at most. Else one or two columns.
-  const packed = key.dense
-    ? Array.from({ length: Math.min(n, KEY_PACK_MAX) }, (_, i) => build(i + 1))
-      .filter((layout) => layout.colW >= KEY_PACK_COL_MIN && layout.columns.every((column) => column.rows.every((row) => row.titleLines.length <= 2)))
-      .reduce<ReturnType<typeof build> | undefined>((best, layout) => (best === undefined || layout.h < best.h ? layout : best), undefined)
-    : undefined;
-  const { colW, columns, h } = packed ?? build(n > 1 && (width >= 2 * KEY_COL_MIN + KEY_COL_GAP || key.entries.every((e) => oneLine(e) <= half)) ? 2 : 1);
+  // One or two columns. A dense key packs its entries into as few lines as the width allows: the column
+  // count with the lowest key. The compact key wraps a title for it, the full key keeps each on its line.
+  const plain = () => build(n > 1 && (width >= 2 * KEY_COL_MIN + KEY_COL_GAP || key.entries.every((e) => oneLine(e) <= half)) ? 2 : 1);
+  const { columns, h } = Array.from({ length: key.dense ? Math.min(n, KEY_PACK_MAX) : 0 }, (_, i) => build(i + 1))
+    .filter((layout) => layout.colW >= KEY_PACK_COL_MIN && layout.columns.every((column) => column.rows.every((row) => row.titleLines.length <= key.dense!)))
+    .reduce<ReturnType<typeof build> | undefined>((best, layout) => (best === undefined || layout.h < best.h ? layout : best), key.dense === 1 ? plain() : undefined) ?? plain();
   const draw = (top: number, nid: (part: string) => Id): SceneNode[] => {
     const nodes: SceneNode[] = [];
     const text = (x: number, y: number, lines: string[], font: FontSpec, ink: Paint, owner: OwnerRef, align: 'start' | 'middle' | 'end' = 'start', role: 'note' | 'value' = 'note', title?: string) =>
       nodes.push({ t: 'text', id: nid('eventKey'), x: r2(x), y: r2(y), lines, align, typeRole: font === f.num ? 'micro' : font === f.title ? 'axis' : 'footnote', font, ink, ...(title ? { title } : {}), owner, part: 'eventKey', role });
     if (key.title) text(x0, top, [key.title], f.noteBold, { token: 'inkMuted' }, {});
-    columns.forEach((column, c) => {
-      const cx0 = x0 + c * (colW + KEY_COL_GAP);
+    columns.forEach((column) => {
+      const cx0 = x0 + column.x;
       for (const row of column.rows) {
         const owner = { annotationId: row.e.id };
         const rowTop = top + titleH + row.y;
@@ -705,7 +713,7 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
 }
 
 /** The key entries: the numbered events in time order. */
-function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates: boolean; dense: boolean }, title?: string): EventKeyInput | undefined {
+function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates: boolean; dense: number }, title?: string): EventKeyInput | undefined {
   const { detail, group, dates, dense } = form;
   if (plan.keyed.length === 0) return undefined;
   return {
@@ -728,6 +736,8 @@ function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates
 const LANE_PLOT_FLOOR = 0.4;
 /** A plot under this height is a strip: the lane gives up its text blocks, then the key its dates (the compact plot floor of core/sizing). */
 const COMPACT_PLOT_FLOOR = 80;
+/** The plot height under which 'plot-under-min' warns: here a second line of the key row costs too much. */
+const LOW_PLOT = 120;
 /** The floor a frame band with a key is held to (the demoted floor: legend or notes of two lines and more). */
 const KEY_BAND_FLOOR = 0.5;
 
@@ -834,6 +844,9 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let detail = !s.compact;
   let group = !s.compact;
   let dates = true;
+  // The title lines of a packed key: the compact key packs, and so does a full key where the packed form then gives the plot its floor.
+  let dense = lean ? 2 : 0;
+  let mayPack = !lean;
   // The slanted leaders of spread rings take a little more height, which a short plot takes back first.
   let leaderRoom = true;
   // On a compact card the ring of a kind names its colour, so a kind's period bar needs no entry of its own beside the series.
@@ -850,7 +863,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   for (;;) {
     // Shortening the key leaves the events in the same rows on the same axis.
     if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom);
-    const key = keyInput(plan, { detail, group, dates, dense: lean }, s.options?.keyTitle);
+    const key = keyInput(plan, { detail, group, dates, dense }, s.options?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
     const keyBand = key && eventKeyBand(key, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, s.language), kinds);
@@ -874,12 +887,18 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
         dropped.push(drop);
         continue;
       }
+      if (mayPack) {
+        mayPack = false;
+        dense = 1;
+        continue;
+      }
     }
     // The compact form may not leave the plot under its floor: its key then shortens to "n title". Full mode keeps its own ladder
     // (rows, detail, kind labels): its size floor is measured with the full lane, and a pinned canvas that lacks room draws compact.
     if (knownHeight !== undefined) framed = drawKey();
     const canDropDates = key && dates && key.entries.some((entry) => entry.date);
-    const canDropKinds = lean && kinds !== 'none' && (keyBand?.legend?.length ?? 0) > 0 && !!framed.frame.legend?.items.some((item) => !item.id.startsWith('__event'));
+    const seriesKey = !!framed.frame.legend?.items.some((item) => !item.id.startsWith('__event'));
+    const canDropKinds = lean && kinds !== 'none' && (keyBand?.legend?.length ?? 0) > 0 && seriesKey;
     // A custom measurer can change on each call. Keep its original plot trial.
     const canDropRoom = leaderRoom && plan.strip.fan;
     if (canDropRoom || canDropDates || canDropKinds || !stableMetrics) {
@@ -888,7 +907,8 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
         : framed;
       dateAreaWarnings = [];
       const checked = s.area(shifted, dateAreaWarnings);
-      const short = s.axis(checked).plot.h < COMPACT_PLOT_FLOOR;
+      const plotH = s.axis(checked).plot.h;
+      const short = plotH < COMPACT_PLOT_FLOOR;
       if (short && canDropRoom) {
         leaderRoom = false;
         plan = undefined;

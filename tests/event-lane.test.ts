@@ -135,3 +135,60 @@ it('names the event kinds beside the series on a phone card', () => {
   expect(short.names).toEqual(['Orders', 'Cost']);
   expect(short.codes).toContain('event-lane-compact');
 });
+
+// On a short slide the event key took five rows in two columns and dropped its dates, and a row held for a value that no label draws flattened the lines.
+it('leaves a short plot its height beside nine events', () => {
+  const categories = Array.from({ length: 13 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}`, date: new Date(Date.UTC(2026, 5, 29 + 7 * i)).toISOString().slice(0, 10) }));
+  const draw = (type: 'column' | 'line', series: object[]) => (requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type, data: { categories, series },
+    annotations: Array.from({ length: 9 }, (_, i) => ({ kind: 'event', date: categories[i]!.date, label: `Change number ${i + 1}`, group: 'g' })),
+    options: { title: 'Weekly result', target: 'slide', valueAxis: { show: true }, events: { groups: [{ id: 'g', label: 'Change' }], placement: 'key' }, size: { width: 960, height: 400 } },
+  } as never))) as Geometry).scene;
+  const column = draw('column', [{ id: 'a', values: categories.map((_, i) => 60 + i) }]);
+  expect(new Set(column.flatMap((n) => (n.t === 'circle' && n.part === 'eventKey' ? [n.cx] : []))).size).toBe(3);
+  expect(column.some((n) => n.t === 'text' && n.part === 'eventKey' && n.lines[0] === '29 Jun')).toBe(true);
+  const line = draw('line', [{ id: 'a', label: 'Conversion rate', values: categories.map((_, i) => 2 + 0.05 * i) }, { id: 'b', label: 'Prior year', values: categories.map((_, i) => 2.1 + 0.035 * i) }]);
+  const ys = line.flatMap((n) => (n.t === 'path' && n.part === 'line' ? n.d.match(/-?[\d.]+/g)!.map(Number).filter((_, i) => i % 2) : []));
+  expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(60);
+});
+
+// Beside a series key, a packed key on a slide took a second key row, and the plot lost a quarter of its height.
+it('keeps the plot height of a combo slide with nine grouped events', () => {
+  const values = [62.1, 55.4, 51.2, 52.9, 54.3, 60.8, 57, 56.7, 61.5, 64.2, 70.4, 68.9, 31.2];
+  const categories = values.map((_, i) => ({ id: `w${i}`, label: `W${i + 27}`, date: new Date(Date.UTC(2026, 5, 29 + 7 * i)).toISOString().slice(0, 10) }));
+  const kinds = ['Out of stock', 'Launch', 'Price change', 'Promotion'];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories, series: [{ id: 'a', label: 'Revenue', kind: 'column', values }, { id: 'b', label: 'Prior year', kind: 'line', values: values.map((_, i) => 57 + (i % 5)) }] },
+    annotations: Array.from({ length: 9 }, (_, i) => ({ kind: 'event', date: categories[i]!.date, end: categories[i + 1]!.date, label: `Change number ${i + 1}`, group: `g${i % 4}` })),
+    options: { title: 'Weekly revenue', subtitle: 'Online revenue', target: 'slide', valueAxis: { show: true }, events: { groups: kinds.map((label, i) => ({ id: `g${i}`, label })), placement: 'key' }, size: { width: 960, height: 440 } },
+  } as never))) as Geometry;
+  expect(geometry.plot.h).toBeGreaterThan(100);
+});
+
+// Without its kind labels the key showed two kinds of the same tone with the same grey ring, whatever glyphs were set.
+it('keeps the glyph of each event kind in a key without kind labels', () => {
+  const categories = Array.from({ length: 12 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'column', data: { categories, series: [{ id: 'a', values: categories.map((_, i) => 60 + i) }] },
+    annotations: [{ kind: 'event', at: 'w2', label: 'Range minus 10%', group: 'price' }, { kind: 'event', at: 'w7', label: 'Weekend sale', group: 'promo' }],
+    options: { events: { groups: [{ id: 'price', label: 'Price change', glyph: 'triangle' }, { id: 'promo', label: 'Promotion', glyph: 'square' }] }, size: { width: 340 } },
+  } as never))) as Geometry;
+  expect(geometry.scene.flatMap((n) => (n.part === 'swatch' ? [n.t] : []))).toEqual(['path', 'rect']);
+  expect(geometry.scene.filter((n) => n.t === 'path' && n.part === 'eventKey')).toHaveLength(2);
+  expect(geometry.warnings.map((w) => w.code)).not.toContain('series-indistinguishable');
+});
+
+// Kind names in a key beside the plot narrow it after the rings had their places: rings stood off their weeks, and the last one fell away.
+it('keeps the rings over their periods beside a side key', () => {
+  const categories = Array.from({ length: 13 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'line', data: { categories, series: [{ id: 'a', label: 'Revenue', values: categories.map((_, i) => 50 + (7 * i) % 23) }] },
+    annotations: categories.map((category, i) => ({ kind: 'event', at: category.id, label: `Stock-out in core range ${i + 1}`, group: i % 2 ? 'out' : 'price' })),
+    options: { title: 'Weekly revenue', legend: { position: 'right' }, events: { groups: [{ id: 'price', label: 'Price change' }, { id: 'out', label: 'Out of stock', tone: 'bad' }] }, size: { width: 760, height: 340 } },
+  } as never))) as Geometry;
+  const rings = geometry.scene.flatMap((n) => (n.t === 'circle' && n.part === 'eventMarker' ? [n.cx] : []));
+  const weeks = geometry.axes!.find((axis) => axis.axis === 'x')!.ticks.map((tick) => tick.pos);
+  expect(rings).toHaveLength(13);
+  rings.forEach((x, i) => expect(Math.abs(x - weeks[i]!)).toBeLessThan(1));
+});

@@ -832,6 +832,9 @@ function forecastHeaderClear(domain: LineDomain, forecast: readonly ForecastBoun
   });
 }
 
+/** The plot height under which 'plot-under-min' warns: here a row held for no text costs the lines their shape. */
+const SHORT_PLOT = 120;
+
 function gridTopRoom(env: LineEnv, domain: LineDomain, reserves: LineReserves, text: LineText, plotH: number, markerExtent?: LinePaints['markerExtent']): number {
   if (domain.gridDataHi === undefined) return 0;
   const log = domain.options.valueAxis?.log === true || domain.options.valueAxis?.log === 'y';
@@ -855,9 +858,15 @@ function gridTopRoom(env: LineEnv, domain: LineDomain, reserves: LineReserves, t
     valueContent: defaultValueContent(domain.variant, labelModes.seriesValueContent), drawnSeries: domain.drawnSeries, pv: domain.pv, rowOf: domain.rowOf,
     flagged: flaggedPoints(domain), variant: domain.variant, cats: domain.cats, pointHighlights: env.pointHighlights,
   });
+  // On a short plot, line ends closer than a label carry their last values in the end labels: no seat over the line is due.
+  const last = domain.cats.length - 1;
+  const ends = plotH >= SHORT_PLOT || domain.isArea || domain.fan || log ? [] : reserves.endpoint.endLabels
+    .flatMap((label) => (label.ci === last && !label.shared && label.valueText ? [{ id: label.s.id, h: label.h, v: domain.pv[domain.rowOf.get(label.s)!]![last]! }] : []))
+    .sort((a, b) => a.v - b.v);
+  const joined = new Set(ends.some((end, i) => i > 0 && (end.v - ends[i - 1]!.v) / (domain.dHi - domain.dLo) * plotH < end.h) ? ends.map((end) => end.id) : []);
   for (const { series, dataIdx, row, only } of picks) {
     for (const ci of only) {
-      if (series.vals[ci]?.labelOverride === false) continue;
+      if (series.vals[ci]?.labelOverride === false || (ci === last && joined.has(series.id))) continue;
       const value = row[ci]!;
       const climbs = (row[ci - 1] ?? -Infinity) > value || (row[ci + 1] ?? -Infinity) > value;
       const markerExtra = Math.max(0, (markerExtent?.(series, dataIdx, ci)?.reach ?? 3) - 3);
