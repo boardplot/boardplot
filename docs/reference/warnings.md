@@ -270,6 +270,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `dimswitch-labels-only` | warn |  | dimswitch |
 | `dimswitch-measure-omitted` | warn |  | dimswitch |
 | `dimswitch-partial-note-off-frame` | warn |  | dimswitch |
+| `dimswitch-periods-omitted` | info |  | dimswitch |
 | `dimswitch-scale-unit` | warn |  | dimswitch |
 | `dimswitch-subtotal-footing` | warn |  | dimswitch |
 | `direction-ignored` | warn |  | heatmap |
