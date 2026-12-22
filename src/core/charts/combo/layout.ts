@@ -773,6 +773,13 @@ function layoutComboFramePass(
   // A second run drops an end-label gutter the solver left empty.
   const gutters = gutterOverride ? undefined : unusedEndpointGutters(area.gutters, solved, area.plot);
   if (gutters) return layoutComboPass(data, domain.options, gutters);
+  const again = (patch: object) => layoutComboFramePass(data, { ...options, ...patch }, gutterOverride, env, { ...domain, options: { ...domain.options, ...patch } }, paints, domainWarnings, frameSeed);
+  // A right valueLine label with no seat on its line gets the gutter it needs, once.
+  // Only right labels offer insideStart; a right gutter cannot seat a left one.
+  if (annotatedFirst && !(VALUE_LINE_RESERVE in options)) {
+    const reserve = hiddenValueLineReserve(annotatedFirst.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
+    if (reserve > 0) return again({ [VALUE_LINE_RESERVE]: reserve });
+  }
   flagDroppedEndpointLabels(solved);
   lowerLiftedValues(solved, geometry, occupied, solveCtx, area.labelFont.size);
   raiseStackTotals(solved, requests, domain, area, geometry, occupied, solveCtx);
@@ -787,13 +794,6 @@ function layoutComboFramePass(
   const annotated = annotatedFirst ?? annotateCombo(env, domain, area, geometry, occupied, solveCtx);
   // annotation rules arrive after value placement; larger values need their crossing halo too.
   for (const id of haloOverRules(solved.placed, occupied, new Set(['referenceLine', 'valueLine']))) crossed.add(id);
-  // A right valueLine label with no seat on its line gets the gutter it needs, once.
-  // Only right labels offer insideStart; a right gutter cannot seat a left one.
-  const again = (patch: object) => layoutComboFramePass(data, { ...options, ...patch }, gutterOverride, env, { ...domain, options: { ...domain.options, ...patch } }, paints, domainWarnings, frameSeed);
-  if (!(VALUE_LINE_RESERVE in options)) {
-    const reserve = hiddenValueLineReserve(annotated.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
-    if (reserve > 0) return again({ [VALUE_LINE_RESERVE]: reserve });
-  }
   // A reference value beside the last column that passes the frame margin gets the room to end there, unless a label would lose its seat for it.
   if (!(TICK_LABEL_RESERVE in options) && !keepsRightMargin(options)) {
     const reserve = lastTickOverflow(solved.placed, domain.cats.at(-1)?.id, size.width - labelEdgeAir(env.theme, options, size.width, 2));
