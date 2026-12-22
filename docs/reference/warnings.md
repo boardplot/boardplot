@@ -55,7 +55,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `band-from-ignored` | warn |  | bullet |
 | `band-key-ramp-unavailable` | warn |  | bullet |
 | `band-key-row-unavailable` | warn |  | bullet |
-| `band-lightness-insufficient` | warn |  | core/colorRecipes.ts |
+| `band-lightness-insufficient` | warn |  | core/paints/bullet.ts |
 | `band-magnitude` | warn |  | bullet |
 | `band-nonpositive` | warn |  | bullet |
 | `band-overlap` | warn |  | core/annotateTargets.ts |
@@ -142,7 +142,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `callout-arrow-no-room` | warn |  | core/annotateCallout.ts |
 | `callout-side-changed` | info |  | core/annotate.ts |
 | `cap-ignored` | warn | yes | heatmap |
-| `categories-are-dates` | warn |  | core/request.ts |
+| `categories-are-dates` | warn |  | line |
 | `category-font-stepped` | info |  | core/label/categoryRow.ts |
 | `category-labels-rotated` | info |  | core/label/categoryRow.ts |
 | `category-labels-truncated` | info, warn |  | core/label/categoryRow.ts, core/label/categoryWarnings.ts |
@@ -169,7 +169,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `clamp-value-line-conflict` | error |  | scatter |
 | `clamp-view-domain-conflict` | error |  | scatter |
 | `clamp-zone-conflict` | error |  | scatter |
-| `cli-error` | not stated at the site |  | core/doc/document.ts |
+| `cli-error` | not stated at the site |  | core/doc/documentRefusal.ts |
 | `cohort-above-base` | warn |  | cohort |
 | `cohort-average-support-truncated` | warn |  | cohort |
 | `cohort-average-unequal-support` | warn |  | cohort |
@@ -223,7 +223,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `cross-between-ignored` | info |  | core/intervalTicks.ts |
 | `css-var-fallback-used` | warn |  | core/colorVariables.ts |
 | `current-value-ignored` | warn |  | bar |
-| `dash-on-actual-data` | warn |  | core/request.ts |
+| `dash-on-actual-data` | warn |  | line |
 | `date-axis-unsupported` | warn |  | scatter |
 | `date-format-ambiguous` | warn |  | line, table |
 | `date-format-fiscal-year` | info |  | line, table |
@@ -293,7 +293,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `duplicate-row-id` | error |  | core/rows.ts, dimswitch, table |
 | `duplicate-toggle-id` | error |  | table |
 | `elapsed-without-today` | info |  | gantt |
-| `empty-data` | error |  | bar, box, bullet, butterfly, cohort, column, combo, core/charts/categorySeries.ts, core/doc/chartValidation.ts, core/grid/layoutGrid.ts, core/rangeRules.ts, core/request.ts, diagram, dimswitch, dot, funnel, gantt, heatmap, histogram, likert, line, mekko, pareto, pie, pvm, pyramid, sankey, scatter, slope, sparkline, status, tilemap, treemap, variance, waffle, waterfall |
+| `empty-data` | error |  | bar, box, bullet, butterfly, cohort, column, combo, core/charts/categorySeries.ts, core/doc/chartRefusal.ts, core/grid/layoutGrid.ts, core/rangeRules.ts, core/request.ts, diagram, dimswitch, dot, funnel, gantt, heatmap, histogram, likert, line, mekko, pareto, pie, pvm, pyramid, sankey, scatter, slope, sparkline, status, tilemap, treemap, variance, waffle, waterfall |
 | `event-date-unresolvable` | error |  | core/eventLane.ts |
 | `event-group-unknown` | warn |  | core/eventLane.ts |
 | `event-key-detail-omitted` | info |  | core/eventLane.ts |
@@ -323,7 +323,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `fan-rebase-conflict` | error |  | line |
 | `fan-series-reused` | error |  | line |
 | `fan-series-unknown` | error |  | line |
-| `fan-tint-exhausted` | error |  | core/colorRecipes.ts |
+| `fan-tint-exhausted` | error |  | core/paints/line.ts |
 | `fan-too-many-bands` | error |  | line |
 | `figures-need-heat` | warn |  | table |
 | `fill-separation` | warn |  | core/themeRules.ts |
@@ -415,7 +415,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `grid-legend-empty` | warn |  | core/grid/gridKey.ts, grid |
 | `grid-legend-redundant` | warn | yes | core/grid/gridKey.ts |
 | `grid-legend-required` | warn |  | core/grid/gridKey.ts |
-| `grid-panel-text-size` | error |  | core/registry.ts |
+| `grid-panel-text-size` | error |  | core/grid/gridRequest.ts |
 | `grid-panel-too-short` | error, warn |  | core/grid/layoutGrid.ts, grid |
 | `grid-rule-anchor` | error |  | grid |
 | `grid-rule-panel` | error |  | grid |
@@ -467,12 +467,12 @@ Every code a render, a measure or a React chart can return, read from the source
 | `integrated-variance-reference-ambiguous` | warn |  | column |
 | `internal-error` | not stated at the site |  | cli/result.ts |
 | `invalid` | not stated at the site |  | react/export/download.ts, react/export/frame.ts, react/export/lazy.ts, react/export/png.ts, react/export/useExport.ts |
-| `invalid-annotation` | error |  | core/doc/chartValidation.ts, core/normalize/fraction.ts |
+| `invalid-annotation` | error |  | core/doc/chartRefusal.ts, core/normalize/fraction.ts |
 | `invalid-argument` | error | yes | cli/describe.ts, cli/fixtures.ts, cli/main.ts, cli/render.ts, cli/rows.ts, cli/size.ts, cli/telemetry.ts, core/request.ts, core/rows.ts, mcp/server.ts, telemetry/feedback.ts |
 | `invalid-cell` | error |  | core/normalize/shared.ts |
 | `invalid-contract` | error |  | core/rows.ts, core/schema/namedColumns.ts |
 | `invalid-count` | error |  | dimswitch, kpi, sparkline |
-| `invalid-data` | error | yes | core/doc/chartValidation.ts, core/normalize/fraction.ts, core/rows.ts, core/schema/shared.ts, dimswitch, kpi, react/DimSwitchChart.tsx, status, table |
+| `invalid-data` | error | yes | core/doc/chartRefusal.ts, core/normalize/fraction.ts, core/rows.ts, core/schema/shared.ts, dimswitch, kpi, react/DimSwitchChart.tsx, status, table |
 | `invalid-date` | error |  | gantt |
 | `invalid-diagram-kind` | error |  | core/schema/diagramKind.ts |
 | `invalid-domain` | error |  | core/viewport.ts |
@@ -486,14 +486,14 @@ Every code a render, a measure or a React chart can return, read from the source
 | `invalid-json` | error |  | cli/rows.ts, cli/spec.ts |
 | `invalid-kind` | error |  | gantt |
 | `invalid-legend-panel` | error |  | grid |
-| `invalid-locale` | error |  | core/doc/themeObject.ts, core/request.ts |
+| `invalid-locale` | error |  | core/doc/rootContext.ts, core/request.ts |
 | `invalid-membership` | error |  | diagram |
-| `invalid-name` | not stated at the site |  | core/doc/document.ts |
+| `invalid-name` | not stated at the site |  | core/doc/documentRefusal.ts |
 | `invalid-number` | error |  | core/normalize/shared.ts, dimswitch, kpi |
 | `invalid-option` | error |  | butterfly, react/RefusalBoundary.tsx |
-| `invalid-options` | error | yes | bullet, choropleth, cohort, core/charts/clamp.ts, core/charts/geoScale.ts, core/charts/logAxis.ts, core/doc/chartValidation.ts, core/schema/refusals.ts, diagram, heatmap, line, react/TableChart.tsx, sparkline, status, table |
+| `invalid-options` | error | yes | bullet, choropleth, cohort, core/charts/clamp.ts, core/charts/geoScale.ts, core/charts/logAxis.ts, core/doc/chartRefusal.ts, core/schema/refusals.ts, diagram, heatmap, line, react/TableChart.tsx, sparkline, status, table |
 | `invalid-range` | error |  | core/rangeRules.ts, gantt |
-| `invalid-react-options` | not stated at the site |  | react/specValidation.ts |
+| `invalid-react-options` | not stated at the site |  | core/doc/schemaFindings.ts, react/specValidation.ts |
 | `invalid-roadmap` | error |  | diagram |
 | `invalid-root` | error |  | diagram |
 | `invalid-rows` | error |  | cli/rows.ts, core/rows.ts, core/schema/namedColumns.ts |
@@ -506,7 +506,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `invalid-text-panel` | error |  | grid |
 | `invalid-text-scale` | error |  | core/typeFloors.ts |
 | `invalid-text-size` | error |  | core/typeFloors.ts |
-| `invalid-theme` | error | yes | core/doc/themeObject.ts, core/themeValidate.ts |
+| `invalid-theme` | error | yes | core/doc/rootContext.ts, core/doc/themeObject.ts, core/themeValidate.ts |
 | `invalid-theme-override` | error | yes | core/theme.ts |
 | `invalid-value` | error |  | core/rows.ts, core/schema/namedColumns.ts |
 | `invalid-values` | error |  | core/normalize/shared.ts |
@@ -550,7 +550,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `likert-neutral-undeclared` | error |  | likert |
 | `likert-nonfinite-value` | error |  | likert |
 | `likert-percent-no-share-receipt` | info |  | likert |
-| `likert-ramp-invisible` | warn |  | core/paintWarnings.ts |
+| `likert-ramp-invisible` | warn |  | core/paintWarningRules.ts |
 | `likert-rounding-drift` | info |  | likert |
 | `likert-scale-too-long` | warn |  | likert |
 | `likert-scale-too-short` | error |  | likert |
@@ -564,9 +564,9 @@ Every code a render, a measure or a React chart can return, read from the source
 | `likert-values-arity` | error |  | likert |
 | `likert-values-mode-required` | error |  | likert |
 | `line-area-lead` | info |  | line |
-| `line-band-authored-contrast` | warn |  | core/colorRecipes.ts |
-| `line-band-contrast-exhausted` | error |  | core/colorRecipes.ts |
-| `line-band-hierarchy-exhausted` | error |  | core/colorRecipes.ts |
+| `line-band-authored-contrast` | warn |  | core/paints/line.ts |
+| `line-band-contrast-exhausted` | error |  | core/paints/line.ts |
+| `line-band-hierarchy-exhausted` | error |  | core/paints/line.ts |
 | `line-decimated` | info |  | line |
 | `line-emphasis-ignored` | warn |  | line |
 | `line-end-label-key` | info, warn |  | line |
@@ -679,7 +679,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `percent-unit-over-amounts` | warn | yes | mekko |
 | `phases-invalid` | error |  | line |
 | `pie-negative-value` | warn |  | pie |
-| `pie-ramp-crowded` | warn |  | core/paintWarnings.ts |
+| `pie-ramp-crowded` | warn |  | core/paints/pie.ts |
 | `pie-single-series` | warn |  | pie |
 | `pie-too-many-slices` | advice |  | core/lint/partner.ts, pie |
 | `pin-blocked` | warn |  | core/label/solver.ts |
@@ -804,7 +804,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `scatter-dense-paths` | info |  | scatter |
 | `scenario-unexplained` | info |  | core/lint/partner.ts |
 | `schema-hint-unusable` | warn |  | core/doc/document.ts |
-| `secondary-axis-ignored` | warn |  | combo, core/request.ts |
+| `secondary-axis-ignored` | warn |  | combo, line |
 | `segment-identity-mismatch` | warn |  | waterfall |
 | `segment-labels-hidden` | info |  | column |
 | `segment-share-mixed-signs` | warn |  | band |
@@ -964,13 +964,13 @@ Every code a render, a measure or a React chart can return, read from the source
 | `unknown-column` | error |  | status |
 | `unknown-connector-endpoint` | warn |  | waterfall |
 | `unknown-context-key` | warn |  | core/request.ts |
-| `unknown-field` | error | yes | cli/describe.ts, core/doc/document.ts |
+| `unknown-field` | error | yes | cli/describe.ts, core/doc/documentRefusal.ts |
 | `unknown-fixture` | error |  | cli/fixtures.ts |
 | `unknown-flag` | error |  | cli/flags.ts |
 | `unknown-geo-pack` | not stated at the site |  | core/geo/packs/registry.ts |
 | `unknown-icon` | error |  | core/icons.ts |
 | `unknown-label-pin` | warn |  | core/registry.ts |
-| `unknown-option` | not stated at the site | yes | core/doc/chartValidation.ts, core/schema/unknownKeyWords.ts |
+| `unknown-option` | not stated at the site | yes | core/doc/chartRefusal.ts, core/schema/unknownKeyWords.ts |
 | `unknown-palette` | warn | yes | core/theme.ts |
 | `unknown-ridge` | warn |  | mekko |
 | `unknown-row` | error |  | status |
@@ -979,7 +979,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `unknown-subverb` | error |  | cli/fonts.ts |
 | `unknown-theme` | error |  | core/theme.ts |
 | `unknown-tool` | error |  | mcp/server.ts |
-| `unknown-type` | error |  | cli/describe.ts, core/doc/chartValidation.ts, core/grid/layoutGrid.ts, core/request.ts, grid, index.ts |
+| `unknown-type` | error |  | cli/describe.ts, core/doc/chartRefusal.ts, core/grid/layoutGrid.ts, core/request.ts, grid, index.ts |
 | `unknown-verb` | error |  | cli/main.ts |
 | `unknown-width-series` | warn |  | mekko |
 | `unlabeled-units` | warn |  | core/lint/partner.ts |
