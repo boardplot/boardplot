@@ -4,6 +4,33 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ## Unreleased
 
+### Accessibility
+
+- In a chart that scrolls sideways, the arrow keys scroll to the mark that they reach. Before, the hover card could name a mark out of view. A linked chart in a `HoverGroup` does not scroll, and it shows no card for a mark out of view.
+
+### React
+
+- A chart with its own hover card content no longer logs a React style error in development.
+
+### Hover
+
+- Bar: the hover card of a sorted bar chart states a rank only on a chart with one data series. Equal values share a rank, and the Others bar has none. Before, a chart with several series stated a rank too.
+- The hover card adds no empty line for a growth rate that the chart drops, or for an arrow, line or box without words.
+- Likert: on a chart of counts, the hover card reads a count without the percent unit of its share, such as "Responses: 100".
+- Price-volume-mix: the hover card names the opening and closing totals with the period names on the axis. Before, it read "prior" or "current".
+- Scatter: the hover card names its numbers by the axis titles and the size key label, such as "Spend: 1,200" and "Stores: 80". It prints the y value once.
+- The hover card names the ends of a forecast range "Low", "High" and "Midpoint", in the chart's language. `options.strings` can replace each word.
+- Table: the sparkline card names the column with its unit and its sub label, such as "Sep ($M) · to 13 Sep". Before, it read only "Sep" beside a number without a unit.
+- Table: the hover card and the data records of a sparkline cell read its first and last value, such as "$40k → $60k". A row without values stays missing. Before, the cell read "Unavailable (no observation)".
+- Table: the hover card and the data records read an `n.m.` cell as "Not meaningful" and an `n/a` cell as "Not applicable". Before, they read "nm" and "na".
+- Choropleth and tilemap: the hover card and the data table read a progress marker as its percentage, such as "92%". Before, they read "0.92 fraction".
+- Pareto: the hover card of a point on the cumulative line names its number, such as "Cumulative share: 60%".
+- Slope: the hover card of a diverging slope names the negative side in the chart's language, such as "Negativ" in German.
+- Status and table: the hover card and the data table print the label of a state once, such as "On track". Before, they also printed the id of the state.
+- Cohort: the hover card of a cell uses words in the chart's language, such as "Active: 500", "Cohort size: 1,200" and "Basis: cohort size". Before, it showed internal field names.
+- Mekko: with `variant: 'bar'`, the hover card prints no share. Before, it read a share such as "100.0% of 12.5%" for a column that is no part of a whole.
+- Column and bar: when dated category groups cover the same periods, the title of the hover card names the period and the group, such as "April 2026, North". Before, two groups read the same date.
+
 ### CLI and MCP
 
 - `boardplot fonts build -o` creates a missing output folder. A path that it cannot write to is refused with `out-unwritable` and the cause, as in `render`.
