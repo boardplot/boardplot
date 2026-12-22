@@ -7,7 +7,7 @@
 import type { LintWarning, PaintWarningRule, ThemePaintSource } from './types/scene';
 import type { Theme } from './types/theme';
 
-type PaintKind = 'line-band' | 'line-context' | 'line-apart' | 'line-forecast' | 'fan-step' | 'bump-story' | 'bullet-band' | 'total-apart' | 'status-tone' | 'focus-ramp' | 'pie-ramp' | 'group-ramp' | 'quiet-land';
+type PaintKind = 'mix' | 'brighter-pole' | 'ribbon' | 'surface-floor' | 'gantt-row-tint' | 'table-ground' | 'table-ink' | 'page-side-ground' | 'line-band' | 'line-context' | 'line-apart' | 'line-forecast' | 'fan-step' | 'bump-story' | 'bullet-band' | 'total-apart' | 'status-tone' | 'focus-ramp' | 'pie-ramp' | 'group-ramp' | 'quiet-land';
 type WarningKind = 'line-band-authored-contrast' | 'bullet-band-lightness' | 'pie-ramp-crowded';
 
 export interface PaintRecipes {

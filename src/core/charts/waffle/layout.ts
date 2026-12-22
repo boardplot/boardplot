@@ -32,7 +32,7 @@ import { rowDrivenHeight } from '../../rowCanvas';
 import { TEXT_ASCENT, defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec } from '../../text';
 import { textRole } from '../../textRole';
 import { arrowHeadPath } from '../../svgPath';
-import { classStepWidth, strokeToken, dashToken, canvasMargin, contrastInkPaint, colorRolePaints, markRolePaint, mixedPaint, surfaceFloorPaint, panelTypeClass, resolveTheme, seriesPaint, spaceTokens, themeForWidth } from '../../theme';
+import { classStepWidth, strokeToken, dashToken, canvasMargin, contrastInkPaint, colorRolePaints, markRolePaint, mixedPaint, panelTypeClass, resolveTheme, seriesPaint, spaceTokens, themeForWidth } from '../../theme';
 import { DEFAULT_TARGET, kpiHeroSizesPx, panelHeroSizesPx, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { KPI_VALUE_SIZE, textScaleOf } from '../../typeFloors';
 import { cellMeta, cellValue, type Id } from '../../types/cell';
@@ -47,6 +47,7 @@ import { disclosureNote, engineNote } from '../../notes';
 import { localeStrings } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { arrowShaftEnd } from '../../annotationArrow';
+import { surfaceFloorPaint } from '../surfacePaints';
 
 /** The smallest cell side a panel still reads at, in px, and the largest one an unpinned chart draws. */
 const MIN_PITCH = 8;

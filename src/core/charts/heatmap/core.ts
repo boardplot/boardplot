@@ -9,6 +9,8 @@ import type { HeatmapOptions } from '../../types/options';
 import { yieldingWidths } from './columnTracks';
 import { layoutHeatmap, type HeatmapDerived, type HeatmapMarks } from './layout';
 import { retiredSettings } from './retired';
+import { withPaints } from '../../paintRecipes';
+import { tablePaints } from '../table/paintRecipes';
 
 export const heatmapCore: ChartCore<HeatmapData, HeatmapOptions, HeatmapMarks, HeatmapDerived> = {
   type: 'heatmap',
@@ -17,12 +19,12 @@ export const heatmapCore: ChartCore<HeatmapData, HeatmapOptions, HeatmapMarks, H
   title: 'Heatmap / matrix',
   summary: 'Row × column matrix — continuous or discrete color scale, in-cell values or Harvey balls',
   aliases: ['matrix'],
-  layout: (data, options) => {
+  layout: withPaints(tablePaints, (data, options) => {
     const prepared = prepareFractionData(data);
     const geo = layoutHeatmap(prepared, options);
     // The heatmap's last form is its narrow form (wrapped row names): the key beside the plot gives way only there.
     return (options as { [NARROW_FORM]?: true } | undefined)?.[NARROW_FORM] ? sideKeyGivesWay(options!, geo, (keyAbove) => layoutHeatmap(prepared, keyAbove)) : geo;
-  },
+  }),
   finishLayout: (layout) => yieldingWidths('heatmap', layout, (data) => data.categories.map((category) => (typeof category === 'object' ? category.id : category)), {
     head: (id) => `category:${id}`, cell: (label, id) => label.startsWith('point:') && label.endsWith(`:${id}`),
   }),

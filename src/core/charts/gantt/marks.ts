@@ -11,7 +11,7 @@ import type { Rect } from '../../geometry';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { separationStroke } from '../../markVisibility';
 import type { FontSpec } from '../../text';
-import { strokeToken, markRolePaint, markRoleToken, paintColor, surfaceFloorPaint, ganttRowPaint } from '../../theme';
+import { strokeToken, markRolePaint, markRoleToken, paintColor } from '../../theme';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, PlacedAnnotation, SceneNode } from '../../types/scene';
 import { dateFromDay, dayNum, floorTo, nextOf, type Unit } from './calendar';
@@ -20,6 +20,7 @@ import { GANTT_ROW_PITCH } from './domain';
 import type { GanttMarks } from './layout';
 import { laneTop, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv, type GanttPaints, type ItemPlace, type NormItem, type NormRow, type RowPlace } from './model';
 import { semanticPalettePaint } from '../../palettePaint';
+import { surfaceFloorPaint, ganttRowPaint } from '../surfacePaints';
 
 /** Phase 2 output. */
 export interface GanttMarkGeometry {

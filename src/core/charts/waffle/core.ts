@@ -7,6 +7,8 @@ import { layoutWaffle } from './layout';
 import { WAFFLE_SIZING } from './sizing';
 import type { WaffleDerived, WaffleMarks, WaffleOptions } from './types';
 import { retiredSettings } from './retired';
+import { withPaints } from '../../paintRecipes';
+import { surfacePaints } from '../surfacePaints';
 
 export const waffleCore: ChartCore<ChartData, WaffleOptions, WaffleMarks, WaffleDerived> = {
   type: 'waffle',
@@ -14,7 +16,7 @@ export const waffleCore: ChartCore<ChartData, WaffleOptions, WaffleMarks, Waffle
   sizing: WAFFLE_SIZING,
   title: 'Waffle',
   summary: 'Share of a whole as a grid of square cells, one panel per category: label, headline total and whole-cell segments (largest-remainder rounding), filled from the bottom left',
-  layout: (data, options) => layoutWaffle(prepareFractionData(data), options),
+  layout: withPaints(surfacePaints, (data, options) => layoutWaffle(prepareFractionData(data), options)),
   prepare: prepareFractionData,
   defaults: { grid: { rows: 10, columns: 10 }, fillFrom: 'bottom' },
   annotationKinds: [],

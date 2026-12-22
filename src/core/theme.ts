@@ -35,7 +35,7 @@ import { RETIRED_PALETTES, RETIRED_PRESETS, RETIRED_THEME_KEYS, retiredThemeKeyW
 import { themeColors } from './themeColors';
 import { DEFAULT_THEME } from './themeDefault';
 import { themeShape } from './normalize/optionShapes';
-import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './colorDistance';
+import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './colorDistance';
 
 /**
  * The structural theme checks below run only over a theme a caller PATCHED,
@@ -348,20 +348,6 @@ export function emphasisLabelTheme<T extends Pick<Theme, 'type'>>(theme: T): T {
 export function tableEmphasis(theme: Pick<Theme, 'type' | 'table'>): number {
   return theme.table?.weights?.emphasis ?? emphasisWeight(theme);
 }
-
-/**
- * A table ink by role: the authored `table.inks` key, else the text ink, or
- * `table.inks.secondary` (else the muted ink) for the roles that step back.
- * 'rule' is `table.ruleInk`, else 25% of the ink in the background.
- */
-export function tableInkColor(theme: Pick<Theme, 'color' | 'table'>, role: keyof NonNullable<ThemeTable['inks']> | 'rule'): string {
-  if (role === 'rule') return theme.table?.ruleInk ?? mixColors(theme.color.ink, theme.color.background, 0.25);
-  const ink = theme.table?.inks?.[role];
-  if (ink !== undefined) return ink;
-  if (role === 'secondary') return theme.color.inkMuted;
-  return SECONDARY_TABLE_ROLES.has(role) ? tableInkColor(theme, 'secondary') : theme.color.ink;
-}
-const SECONDARY_TABLE_ROLES: ReadonlySet<string> = new Set(['qualifier', 'operator', 'driver', 'toggle']);
 
 /** The weight of a structural heading such as a diagram pillar, phase or branch: semibold, never above the emphasis weight. */
 export function headingWeight(theme: Pick<Theme, 'type'>): number {
@@ -1341,56 +1327,6 @@ export function stampHatchLook(nodes: SceneNode[], strength: number | undefined)
   });
 }
 
-/**
- * A fill that separates from the page and the page-like surfaces it may lie
- * on without an outline: a pale status bar deepens toward the mark ink
- * until it clears the page floor on each of them; a fill that already does
- * stays as it is.
- */
-export function surfaceFloorPaint(base: Paint, surfaces: Paint[]): Paint {
-  return { token: 'css' in base ? 'background' : base.token, theme: { kind: 'surface-floor', base, surfaces } };
-}
-
-/**
- * A sankey ribbon carries its flow value, so it is a data mark: on a light page
- * it clears the mark floor (markVisibilityFloor). The alpha starts at the
- * theme's `surface.ribbonAlpha` and rises only as far as the floor needs, so
- * crossing ribbons still show through each other. A base that misses the floor
- * even when opaque draws opaque and warns as a series (series-invisible).
- * A dark page keeps `surface.ribbonAlpha`: its 3:1 floor needs ribbons of up to
- * 97% alpha, and those hide the node bar they leave and the ribbons they cross.
- */
-export function ribbonPaint(base: Paint): Paint {
-  return { token: 'css' in base ? 'background' : base.token, theme: { kind: 'ribbon', base } };
-}
-
-function ribbonColor(theme: Theme, source: Extract<ThemePaintSource, { kind: 'ribbon' }>): string {
-  const page = theme.color.background;
-  const base = compositeColor(paintColor(theme, source.base), page);
-  const rgb = parseColor(base);
-  if (!rgb) return base;
-  const hex = (value: number) => Math.round(value).toString(16).padStart(2, '0');
-  const translucent = (alpha: number) => `#${hex(rgb.r)}${hex(rgb.g)}${hex(rgb.b)}${hex(alpha)}`;
-  const start = Math.round(resolveSurface(theme).ribbonAlpha * 255);
-  if (darkPage(theme)) return translucent(start);
-  for (let alpha = start; alpha < 255; alpha++) {
-    if (contrastRatio(mixColors(base, page, alpha / 255), page) >= markVisibilityFloor(page)) return translucent(alpha);
-  }
-  return base;
-}
-
-function surfaceFloorColor(theme: Theme, base: string, surfaces: string[]): string {
-  const grounds = [theme.color.background, ...surfaces];
-  // A little over the floor, so the mark-visibility check never lands on the edge.
-  const floor = markVisibilityFloor(theme.color.background) + 0.05;
-  const markInk = paintTokenColor(theme, 'markInk');
-  for (let step = 0; step <= 50; step++) {
-    const fill = step === 0 ? base : mixColors(markInk, base, step / 50);
-    if (grounds.every((ground) => contrastRatio(fill, ground) >= floor)) return fill;
-  }
-  return markInk;
-}
-
 /** How much of the fill colour the ground under a hatch keeps at most. */
 const HATCH_GROUND_SHARE = 0.5;
 
@@ -1610,11 +1546,6 @@ function hatchStripeColor(theme: Theme, fill: string, stacked?: true): string {
  */
 export function separatedWashPaint(token: PaintToken, amount: number | 'surface-gap'): Paint {
   return { token, theme: { kind: 'visible-tint', base: { token }, amount, floor: FILL_SEPARATION_FLOOR } };
-}
-
-/** Gantt row and weekend shading resolves its tint in the active theme. */
-export function ganttRowPaint(key?: true): Paint {
-  return { token: 'others', theme: { kind: 'gantt-row-tint', ...(key ? { key } : {}) } };
 }
 
 /**
@@ -1961,21 +1892,6 @@ function scenarioSeriesColor(
   return base;
 }
 
-/**
- * The pole a stage ramp brightens toward: the page in light, ink in dark.
- * A dark theme's heatTop caps it. When the mixed base already sits at or above
- * that cap there is no room to brighten, so the ramp fades toward the page.
- */
-function brighterPole(theme: Theme, base?: string): string {
-  const { background, ink } = theme.color;
-  if ((oklabLightness(background) ?? 0) >= (oklabLightness(ink) ?? 0)) return background;
-  // heatTop falls back to the mark ink; with neither set the ink is no cap.
-  const heatTop = theme.color.heatTop ?? theme.color.markInk;
-  if (heatTop === undefined) return ink;
-  if (base === undefined) return heatTop;
-  return (oklabLightness(heatTop) ?? 0) > (oklabLightness(base) ?? 0) ? heatTop : background;
-}
-
 const SERIES_TEXT_COLORS = new WeakMap<Theme, WeakMap<ThemePaintSource, string>>();
 /**
  * Ground-text and quiet-land walks run once per theme and recipe object: the cells of one heat band share one ground and
@@ -2017,10 +1933,6 @@ function matrixRescued(theme: Theme, matrix: Paint[]): boolean {
 }
 
 function sourceColor(theme: Theme, source: ThemePaintSource): string {
-  if (source.kind === 'gantt-row-tint') {
-    const amount = Math.min(resolveSurface(theme).ganttRowTint, source.key ? 0.8 : 1);
-    return tint(paintTokenColor(theme, 'others'), amount, theme.color.background);
-  }
   if (source.kind === 'series-text') {
     let cache = SERIES_TEXT_COLORS.get(theme);
     const known = cache?.get(source);
@@ -2078,8 +1990,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     }
     return best;
   }
-  if (source.kind === 'brighter-pole') return brighterPole(theme);
-  if (source.kind === 'table-ground') return source.ground === 'section' ? theme.table?.grounds?.section ?? theme.color.background : cellGroundColor(theme, source.ground);
   if (source.kind === 'ground-text') {
     const ground = compositeColor(paintColor(theme, source.ground), theme.color.background);
     const near = paintColor(theme, source.near);
@@ -2088,11 +1998,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return (source.far === undefined ? undefined : seriesTextAlone(paintColor(theme, source.far), ground))
       ?? pickOnFillInk(ground, theme.color.ink, theme.color.inkInverse, onFillInks(theme.color));
   }
-  if (source.kind === 'page-side-ground') {
-    const color = compositeColor(paintColor(theme, source.ground), theme.color.background);
-    return parseColor(color) === null || farGround(theme, source.ground) !== undefined ? theme.color.background : color;
-  }
-  if (source.kind === 'table-ink') return tableInkColor(theme, source.role);
   if (source.kind === 'focus-apart') {
     const focus = paintTokenColor(theme, 'focus');
     return source.apartFrom.every((paint) => swatchApart(focus, paintColor(theme, paint))) ? focus : theme.color.ink;
@@ -2111,10 +2016,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return source.grounded
       ? groundedHatchColors(theme, fill, 'css' in source.base, hatchPeers(theme, source.peers), hatchGrounding(theme, source)).stripe
       : hatchStripeColor(theme, fill, source.stacked);
-  }
-  if (source.kind === 'ribbon') return ribbonColor(theme, source);
-  if (source.kind === 'surface-floor') {
-    return surfaceFloorColor(theme, paintColor(theme, source.base), source.surfaces.map((paint) => paintColor(theme, paint)));
   }
   if (source.kind === 'hatch-ground') {
     return groundedHatchColors(theme, paintColor(theme, source.base), 'css' in source.base, hatchPeers(theme, source.peers), hatchGrounding(theme, source)).ground;
@@ -2141,24 +2042,17 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return tint(paintTokenColor(theme, 'markInk'), amount, theme.color.background);
   }
   if (source.kind === 'mix') {
+    // Only a funnel stage mixes toward the brighter pole, and the funnel knows how far.
+    if ('theme' in source.to && source.to.theme?.kind === 'brighter-pole') return recipeColor(theme, source);
     const from = paintColor(theme, source.from);
-    if (!('theme' in source.to) || source.to.theme?.kind !== 'brighter-pole') {
-      const to = paintColor(theme, source.to);
-      if (source.pageFloor === undefined || theme.marks?.contrastEdge === true) return mixColors(from, to, source.weight);
-      // No outline carries a fill (fillEdgesOff): the wash steps back toward `from` until it reads.
-      for (let weight = source.weight; weight < 1; weight = Number((weight + 0.01).toFixed(2))) {
-        const mixed = mixColors(from, to, weight);
-        if (contrastRatio(mixed, theme.color.background) >= source.pageFloor) return mixed;
-      }
-      return from;
+    const to = paintColor(theme, source.to);
+    if (source.pageFloor === undefined || theme.marks?.contrastEdge === true) return mixColors(from, to, source.weight);
+    // No outline carries a fill (fillEdgesOff): the wash steps back toward `from` until it reads.
+    for (let weight = source.weight; weight < 1; weight = Number((weight + 0.01).toFixed(2))) {
+      const mixed = mixColors(from, to, weight);
+      if (contrastRatio(mixed, theme.color.background) >= source.pageFloor) return mixed;
     }
-    const to = brighterPole(theme, from);
-    if (to !== theme.color.background) return mixColors(from, to, source.weight);
-    const weight = stageWashWeight(theme, source.from, source.weight);
-    // No room toward the page for a base that clears the floor: its stages shade toward the ink
-    // instead, so each stays at or above the floor and apart.
-    if (weight === 'ink') return mixColors(from, theme.color.ink, source.weight);
-    return mixColors(from, to, weight);
+    return from;
   }
   if (source.kind === 'contrast-ink') {
     const fill = compositeColor(paintColor(theme, source.fill), theme.color.background);
@@ -2190,7 +2084,7 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
       );
 }
 
-const darkPage = (theme: Theme): boolean => contrastRatio(theme.color.background, '#FFFFFF') > contrastRatio(theme.color.background, '#000000');
+export const darkPage = (theme: Theme): boolean => contrastRatio(theme.color.background, '#FFFFFF') > contrastRatio(theme.color.background, '#000000');
 
 /** The wash of `base` on a dark page, from `amount` back toward the base, until it reads against the page as the same wash reads on white. */
 function washLikeLight(theme: Theme, base: string, amount: number): string {
@@ -2252,27 +2146,6 @@ export function visibleTintAmount(
     if (contrastRatio(tint(base, Math.max(0, a), background), background) >= floor) return Math.max(0, a);
   }
   return 0;
-}
-
-/** The widest wash a funnel stage takes toward its brighter pole (shadeStage). */
-export const STAGE_SHADE_MAX = 0.6;
-
-/**
- * A stage that fades toward the page keeps the mark floor on it. The visible-tint
- * walk pulls the widest wash back until it clears the floor, and every stage's
- * wash shrinks by the same factor, so the stages stay evenly apart and no two
- * share a fill. A dark theme drew its first stage at 2.35:1 on the card.
- */
-function stageWashWeight(theme: Theme, base: Paint, weight: number): number | 'ink' {
-  const reach = visibleTintAmount(theme, { kind: 'visible-tint', base, amount: STAGE_SHADE_MAX, floor: 'mark' });
-  if (reach >= STAGE_SHADE_MAX) return weight;
-  // Half the span or more toward the page keeps six stages apart after RGB rounding.
-  if (reach >= STAGE_SHADE_MAX / 2) return 1 - (1 - weight) * (reach / STAGE_SHADE_MAX);
-  // Too little room toward the page to keep the floor and the stages apart. A base that clears
-  // the floor turns toward the ink; a base under it has no legal stage at all and keeps its
-  // shading, so the stages stay apart.
-  const background = theme.color.background;
-  return contrastRatio(paintColor(theme, base), background) >= markVisibilityFloor(background) ? 'ink' : weight;
 }
 
 /** Build a computed theme paint while retaining enough recipe data for the dark pair. */
@@ -2748,32 +2621,4 @@ export function unsetRolesAsFallback<T>(paint: T, themes: readonly Theme[]): T {
     return out;
   };
   return walk(paint) as T;
-}
-
-/**
- * The grounds a judged cell and a size bar paint under `table.tones: 'fill'`
- * and a cell's `bar`, one answer for both table surfaces. A key the theme
- * leaves out washes its role toward the background.
- */
-export function cellGrounds(theme: Theme): { good: string; goodStrong: string; warn: string; bad: string; bar: string; barMuted: string } {
-  const { background } = theme.color;
-  const table = theme.table;
-  const wash = (color: string, weight: number) => mixColors(color, background, weight);
-  return {
-    good: table?.grounds?.good ?? wash(theme.color.goodFill ?? theme.color.good, 0.12),
-    goodStrong: table?.grounds?.goodStrong ?? wash(theme.color.goodFill ?? theme.color.good, 0.24),
-    warn: table?.grounds?.warn ?? wash(theme.color.warnFill ?? warnColor(theme), 0.18),
-    bad: table?.grounds?.bad ?? wash(theme.color.badFill ?? theme.color.bad, 0.18),
-    bar: table?.bar?.fill ?? wash(theme.color.ink, 0.085),
-    barMuted: table?.bar?.muted ?? wash(theme.color.inkMuted, 0.05),
-  };
-}
-
-type CellGroundRole = keyof ReturnType<typeof cellGrounds>;
-
-/** A cell ground as an opaque colour over the background, for a scene paint: an rgba() ground is laid over the page. */
-function cellGroundColor(theme: Theme, role: CellGroundRole): string {
-  const color = cellGrounds(theme)[role];
-  const alpha = /^rgba\([^)]*,\s*([0-9.]+)\s*\)$/i.exec(color.trim())?.[1];
-  return alpha === undefined ? color : mixColors(color, theme.color.background, Number(alpha));
 }

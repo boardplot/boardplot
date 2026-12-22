@@ -2,7 +2,6 @@ import { columnHeadText, tableDisplayFloor, tableFrameMode } from '../core/chart
 import { compositeColor, contrastRatio, mixColors } from '../core/color';
 import { isSafeSvgColor, resolvePaint } from '../core/svg/paint';
 import {
-  cellGrounds,
   colorblindTheme,
   tableEmphasis,
   farGround,
@@ -13,7 +12,6 @@ import {
   themeForWidth,
   warnColor,
   strokeToken,
-  tableInkColor,
 } from '../core/theme';
 import { tableInk } from '../core/charts/table/statement';
 import { checkedFontFamily, checkedMotionEasing } from '../core/themeRules';
@@ -44,6 +42,7 @@ import type { PresentationInfo } from '../core/types/sizing';
 import type { TableOptions } from '../core/types/table';
 import type { Theme } from '../core/types/theme';
 import type { Paint } from '../core/types/scene';
+import { cellGrounds, tableInkColor } from '../core/charts/table/paintRecipes';
 
 /** The same target-resolved faces drive track measurement, CSS and preparation. */
 export function tableRenderTheme(request: ResolvedChartRequest): Theme {

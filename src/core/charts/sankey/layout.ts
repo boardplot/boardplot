@@ -30,7 +30,7 @@ import { widthsThatFit } from '../../generatedWidths';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { spread1DResult } from '../../collide';
 import { defaultMeasurer, graphemes, type FontSpec, type TextMeasurer } from '../../text';
-import { canvasMargin, emphasisWeight, markRolePaint, panelTypeClass, resolveTheme, ribbonPaint, seriesPaint, themeForWidth } from '../../theme';
+import { canvasMargin, emphasisWeight, markRolePaint, panelTypeClass, resolveTheme, seriesPaint, themeForWidth } from '../../theme';
 import type { Id } from '../../types/cell';
 import type { Geometry, LintWarning, Paint, SceneNode, ShownTexts } from '../../types/scene';
 import { composedTextRole } from '../../textRole';
@@ -38,6 +38,7 @@ import { isOthersFill, othersSeparation } from '../../markVisibility';
 import { layer, orderColumns, placeNodes, ribbonPath, segmentBands, weightedCrossings, type NodeBox, type RibbonPiece } from './geometry';
 import { sankeyGraph, sankeyShareFormat, type GraphNode } from './normalize';
 import type { SankeyData, SankeyDerived, SankeyLinkDerived, SankeyMarks, SankeyNodeDerived, SankeyOptions } from './types';
+import { ribbonPaint } from './paintRecipes';
 
 /** Air between a node bar and its label. */
 const LABEL_GAP = 6;
