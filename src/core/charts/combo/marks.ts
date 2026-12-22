@@ -500,6 +500,7 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
     marks: { columns: [], lines: [], referenceTicks: [] },
     segEdges: new Map(),
     yieldingTicks: [],
+    valueLifts: new Map(),
     areaGrounds: [],
     segments: [],
     plans: [],

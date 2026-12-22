@@ -261,5 +261,7 @@ export interface ComboMarkGeometry {
   yieldingTicks: { labelId: Id; annotationId: Id; rect: Rect }[];
   /** The area fills as drawn, where another series' value may sit (label/areaGround.ts). */
   areaGrounds: AreaGround[];
+  /** Per line value: the seats close over its point, lowest first (lowerLiftedValues). */
+  valueLifts: Map<Id, () => SlotCandidate[]>;
 }
 

@@ -16,7 +16,9 @@ import { preparePolyline, type PolylineQueries } from '../../polyline';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import { seatValuesOnGround } from '../../label/areaGround';
 import { shadesFills } from '../line/shared';
-import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import { pointOwnership, readsAsOwnPoint } from '../../label/ownership';
+import type { OccupiedClaim, OccupiedIndex } from '../../label/occupied';
+import { isColumnPart, PRIORITY, sameOwner, valueLabelGap, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, Paint, PlacedLabel, ShownTexts } from '../../types/scene';
 import { isIncomplete } from '../../dataGaps';
@@ -54,7 +56,6 @@ const SHIFTED_TOTAL_GAP = 6;
 
 /** The air between a line point and the bottom of the value box above it. */
 export const ABOVE_POINT_GAP = 5;
-
 
 /** Segments shorter than this auto-hide their label (unless density=full). */
 const SLIVER_MIN_H = 8;
@@ -620,7 +621,7 @@ export function paretoCurveFitsWithoutGutters(env: ComboEnv, domain: ComboDomain
  * where the other lines leave more air there, and never nearer
  * another line than its own.
  */
-function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: Pick<ComboMarkGeometry, 'plans'>, requests: LabelRequest[], strokes: readonly PolylineQueries[], fills: readonly Rect[]): void {
+function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: Pick<ComboMarkGeometry, 'plans'> & Partial<Pick<ComboMarkGeometry, 'valueLifts'>>, requests: LabelRequest[], strokes: readonly PolylineQueries[], fills: readonly Rect[]): void {
   const { labelFont, frame } = area;
   const labelH = env.measure('0', labelFont).height;
   const mode = comboValueLabels(domain.options, domain.anatomy, domain.cats.length, domain.lineFloat !== undefined);
@@ -681,6 +682,9 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
       const slots = domain.columns.length > 0
         ? [...clear, ...clear.map((candidate) => ({ ...candidate, slot: `${candidate.slot}OnColumn`, penalty: candidate.penalty + 10, needsBacking: true, overColumns: true }))]
         : clear;
+      const lifts: SlotCandidate[] = [];
+      for (let dy = 0; dy < labelH + 4; dy += 2) lifts.push({ slot: 'aboveLifted', rect: { x: centeredX, y: aboveY - dy, w: size.width, h: labelH }, penalty: 0 });
+      geometry.valueLifts?.set(`point:${s.id}:${category.id}`, () => nearerOwnLine(clearOfStrokes(lifts, strokes), ownQueries, otherQueries));
       requests.push({
         id: `point:${s.id}:${category.id}`,
         kind: 'point',
@@ -695,6 +699,33 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
         candidates: withinOneFill(slots, fills),
       });
     }
+  }
+}
+
+/**
+ * A value the solver seated a whole row over its point comes down to the least lift that is free. It moves
+ * after every label has its seat, so no other label loses one.
+ */
+export function lowerLiftedValues(solved: SolveResult, geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx, fontSize: number): void {
+  const raised = solved.placed.filter((label) => label.hidden === undefined && !label.pinned && label.slot.startsWith('aboveShifted')
+    && geometry.valueLifts.has(label.id) && ctx.labelOffsets?.[label.id] === undefined);
+  if (raised.length === 0) return;
+  const model = pointOwnership(ctx.pointOwnership!);
+  for (const label of raised) {
+    const own = model.pointOf(label.owner.seriesId, label.owner.categoryId)!;
+    const gap = valueLabelGap(ctx.canvas!.w, fontSize) - 2;
+    const mine = (claim: OccupiedClaim) => claim.kind === 'label' && sameOwner(claim.owner, label.owner);
+    const blocks = (rect: Rect) => (claim: OccupiedClaim) => !mine(claim) && !(claim.kind === 'mark'
+      && (claim.owner.seriesId === label.owner.seriesId || label.slot.includes('OnColumn') && isColumnPart(claim.part) && rectContains(claim.rect, rect, 0)));
+    const seat = geometry.valueLifts.get(label.id)!().find(({ rect }) => readsAsOwnPoint(rect, own, model, fontSize)
+      && !occupied.some(rect, 2, blocks(rect))
+      && !occupied.some({ ...rect, x: rect.x - gap, w: rect.w + 2 * gap }, 2, (claim) => claim.kind === 'label' && !mine(claim)));
+    if (!seat) continue;
+    for (const claim of occupied.hitsWhich({ ...label.rect, h: own.y - label.rect.y }, 0)) if (mine(claim)) occupied.release!(claim);
+    occupied.claim(seat.rect, 'label', label.owner);
+    delete label.leader;
+    label.rect = seat.rect;
+    label.slot = label.slot.replace(/^aboveShifted/, seat.slot).replace(/Led$/, '');
   }
 }
 
