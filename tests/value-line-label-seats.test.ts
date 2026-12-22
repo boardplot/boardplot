@@ -298,6 +298,22 @@ it('names the series a computed mean reads on a line chart with several series',
   expect(draw('Average revenue per user after discounts and refunds', {}, 320)).toBe('Average 14');
 });
 
+const printedTexts = (series: Record<string, number[]>, options: object, annotations: object[] = []) => {
+  const values = Object.values(series);
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', annotations,
+    data: { categories: values[0]!.map((_, i) => String(2010 + i)), series: Object.entries(series).map(([id, row]) => ({ id, label: id, values: row })) },
+    options: { title: 'Example', ...options } } as never));
+  if (geometry.refused) throw new Error('refused');
+  return geometry.labels.filter((l) => !l.hidden && l.kind !== 'category' && l.kind !== 'tick').map((l) => l.lines.join(' '));
+};
+
+// The first pass set aside room for the longer average label, and the short label then found no seat: the dashed line had no text.
+it('prints the average of a chart that prints every value', () => {
+  const texts = printedTexts({ North: [50, 53, 52, 50, 55, 51, 46, 53, 49, 51, 58, 60], South: [72, 79, 63, 82, 66, 82, 79, 68, 72, 79, 78, 69] },
+    { variant: 'area', valueLabels: 'all', size: { width: 720 } }, [{ kind: 'valueLine', value: 'mean' }]);
+  expect(texts).toContain('Average 52.3');
+});
+
 // A name printed over the bend of its own line: the letters crossed the line and hid its highest point.
 it('keeps an inline name off its own points where a seat beside the line is free', () => {
   const series = [['North and services', [26, 41, 36, 47, 44, 56, null]], ['West and services', [38, 52, 41, 44, 51, 39, 47]], ['South', [36, 40, 34, 33, 30, 31, 27]], ['Central region', [68, 57, 69, 83, 82, 72, 81]]] as const;
