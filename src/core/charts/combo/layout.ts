@@ -321,6 +321,7 @@ function assembleComboGeometry(input: {
     // categories actually want and a host can shrink the canvas to it.
     sizing: bandSizing('combo', env.size, plot.w, band.step),
     plot,
+    ...(area.floorPlot ? { [PLOT_FLOOR_RECT]: area.floorPlot } : {}),
     ...(annotated.bandNeed > 0 ? { [BAND_PAD]: annotated.bandNeed } : {}),
     ...(annotated.toleranceNeed > 0 ? { [TOLERANCE_NEED]: annotated.toleranceNeed } : {}),
     ...lostBracketRoom(annotated),

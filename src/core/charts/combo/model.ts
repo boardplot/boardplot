@@ -193,6 +193,8 @@ export interface ComboArea {
   /** Top of the category row: under the lowest column and the total hanging under it. */
   catRowY: number;
   plot: Rect;
+  /** The plot that the size checks read, where the drawn one gives the lowest line value its room. */
+  floorPlot?: Rect;
   rightTickX: number;
   y: LinearScale;
   y0: number;
