@@ -635,8 +635,7 @@ const PROBE_COLUMN_AXIS = Symbol('probeColumnAxis');
 const AXIS_PROBE_INCONCLUSIVE = Symbol('axisProbeInconclusive');
 interface AxisProbe {
   checked: boolean;
-  otherAxis?: Pick<AxisProbe, 'prepared'> & Pick<ColumnStaircaseMemo, 'frame' | 'plotHeightAt'>;
-  prepared?: { domain: ColumnDomain; paints: ReturnType<typeof columnPaints>; warnings: LintWarning[] };
+  otherAxis?: Pick<ColumnStaircaseMemo, 'frame' | 'plotHeightAt'>;
 }
 
 const columnValue = (label: Pick<PlacedLabel, 'kind'>) => ['point', 'segment', 'grandTotal', 'total'].includes(label.kind);
@@ -781,14 +780,8 @@ function layoutColumnSettled(
   let first = true;
   const run = (next: AnomalyColumnOptions, probeAxis = false): AnomalyColumnOptions => {
     // Only the staircase padding or fallback flag changes between these draws.
-    const staircase: (ColumnStaircaseMemo & Pick<AxisProbe, 'prepared'>) | undefined = next.categoryLabels === 'staircase' ? {} : undefined;
-    const shared = first && PROBE_COLUMN_AXIS in next ? probe.otherAxis : undefined;
-    if (staircase && shared?.prepared) {
-      const { domain, paints, warnings } = shared.prepared;
-      staircase.prepared = { domain: { ...domain, options: next, va: next.valueAxis! }, paints, warnings };
-      staircase.frame = shared.frame;
-      staircase.plotHeightAt = shared.plotHeightAt;
-    }
+    const staircase: ColumnStaircaseMemo | undefined = next.categoryLabels !== 'staircase' ? undefined
+      : { ...(first && PROBE_COLUMN_AXIS in next ? probe.otherAxis : {}) };
     if (first && heightAxes && staircase && typeof next.size === 'object') {
       const search = columnHeightSearch.get(next.size);
       if (search && !axisTests.get(search)?.has(!!next.valueAxis?.show)) staircase.heightAxes = heightAxes;
@@ -1174,32 +1167,13 @@ function layoutColumnPass(
   keepEachValue: boolean,
   axisProbe?: AxisProbe,
   probeAxis = false,
-  staircaseInputs?: Pick<AxisProbe, 'prepared'> & ColumnStaircaseMemo,
+  staircaseInputs?: ColumnStaircaseMemo,
 ): ColumnPass | { retry: StaircaseOutcome } {
-  // The direct retry adds only the segment note consumed by the frame.
-  const retry = staircaseInputs?.prepared;
-  const lifts = zeroLifts.count;
-  const prepared = retry ?? axisProbe?.prepared;
-  if (axisProbe) axisProbe.prepared = undefined;
-  const warnings: LintWarning[] = prepared ? [...prepared.warnings] : [];
-  // A stacked axis retry retains the original option fields. A grouped
-  // domain may carry rewritten options from its data window.
-  const domain = retry ? { ...retry.domain, options }
-    : prepared ? { ...prepared.domain, options: prepared.domain.variant === 'stacked' ? options
-      : { ...prepared.domain.options, valueAxis: options.valueAxis }, va: options.valueAxis! }
-    : resolveColumnDomain(data, options, warnings);
-  const paints = prepared?.paints ?? columnPaints(domain, warnings);
-  // A live window or share plan can rewrite the options. Rebuild those cases
-  // so their private options are retained. A break can be dropped on one draw.
-  if (staircaseInputs && !retry && domain.options === options) {
-    staircaseInputs.prepared = { domain: { ...domain }, paints, warnings: [...warnings] };
-  }
-  const preparedWarnings = warnings.length;
-  const reusablePreparation = domain.options === options && !domain.activeBreak && zeroLifts.count === lifts;
-  const fallback = () => {
-    axisProbe!.prepared = { domain, paints, warnings: warnings.slice(0, preparedWarnings) };
-    throw AXIS_FALLBACK;
-  };
+  const warnings: LintWarning[] = [];
+  const domain = resolveColumnDomain(data, options, warnings);
+  const paints = columnPaints(domain, warnings);
+  // A live window or share plan rewrites the options, and a break can be dropped on one draw: such a chart measures each draw anew.
+  const staircaseMemo = domain.options === options && isCachedTextMeasurer(domain.measure) ? staircaseInputs : undefined;
   const whole = domain.wholeAxis ?? [domain.dLo, domain.dHi] as [number, number];
   // No tick reads the round low end of a hidden axis, and it left an empty strip under the category names.
   const bare = !domain.va.show && !domain.activeBreak && whole[0] < 0 && domain.va.min === undefined && !domain.anomaly;
@@ -1226,11 +1200,10 @@ function layoutColumnPass(
     // request to solve, so the completed pass would turn the axis on too.
     if (domain.dataSeries.slice(1).some(s => !domain.highlights.has(s.id) && domain.cats.some((c, ci) =>
       domain.plottedOf(s, ci) !== null && !off.has(`${s.id}|${c.id}`) && !domain.highlights.has(c.id)
-      && !domain.anomaly?.flagByCategory.has(c.id)))) fallback();
+      && !domain.anomaly?.flagByCategory.has(c.id)))) throw AXIS_FALLBACK;
   } : undefined;
   // The frame is the first claimer, so its index becomes the run's index.
   // The event lane sizes itself and the key with the frame and plot passes.
-  const staircaseMemo = staircaseInputs?.prepared && isCachedTextMeasurer(domain.measure) ? staircaseInputs : undefined;
   let areaWarningsAt = 0;
   const settled = settleEventLane({
     annotations: domain.annList, categories: domain.cats, events: options.events, language: options.locale?.language,
@@ -1262,15 +1235,12 @@ function layoutColumnPass(
   // The opening plain stack has the same data domain and colours whichever axis the
   // value labels choose. If its gutters are already narrow, adding the value axis cannot
   // narrow them again. The axis still gets its own column bands, wrapping and scale.
-  if (axisProbe && staircaseMemo?.heightAxes === 'auto' && staircaseInputs?.prepared && !domain.va.show
+  if (axisProbe && staircaseMemo?.heightAxes === 'auto' && !domain.va.show
     && domain.variant === 'stacked' && !domain.activeBreak && !domain.pyRef && !domain.refSeries.length
     && !domain.annList.length && !domain.anomaly && !domain.ribbonsOn && !domain.netLineOn
     && !domain.connectorsOn && !options.seriesLabels && !options.window && !options.viewDomain
     && !domain.cats.some(c => c.partial || c.footnote !== undefined)) {
-    axisProbe.otherAxis = { prepared: staircaseInputs.prepared,
-      ...(staircaseMemo.narrowGutters && staircaseMemo.plotHeightAt ? {
-        frame: staircaseMemo.frame, plotHeightAt: staircaseMemo.plotHeightAt,
-      } : {}) };
+    axisProbe.otherAxis = staircaseMemo.narrowGutters && staircaseMemo.plotHeightAt ? { frame: staircaseMemo.frame, plotHeightAt: staircaseMemo.plotHeightAt } : {};
   }
   rejectShortColumnMidpoint(domain, area, staircaseMemo);
   const testingAxis = PROBE_COLUMN_AXIS in options;
@@ -1300,10 +1270,7 @@ function layoutColumnPass(
     && !area.tier && !domain.annList.length && !domain.refSeries.length && !domain.anomaly
     && (options.categoryLabels !== 'staircase' || area.showCatRow) && !domain.cats.some(c => c.partial)
     && !options.labelPlacements && !options.labelOffsets;
-  const needAxis = () => {
-    if (axisProbe && reusablePreparation) fallback();
-    throw AXIS_FALLBACK;
-  };
+  const needAxis = () => { throw AXIS_FALLBACK; };
   // A missing part cannot link its segment to the total when every stack has
   // two drawn parts. One too-wide segment and one omitted total then require the axis.
   if (probeStack && area.band.bandwidth < INSIDE_MIN_W && options.categoryLabels !== 'staircase' && !domain.activeBreak
@@ -1394,7 +1361,7 @@ function layoutColumnPass(
   }
   if (probe) {
     axisProbe!.checked = true;
-    if (unnumberedColumn(data, options, { labels: solved.placed, marks: scene.marks })) fallback();
+    if (unnumberedColumn(data, options, { labels: solved.placed, marks: scene.marks })) throw AXIS_FALLBACK;
   }
   // Adjacency and its paint-rule positions precede the label warnings on a completed draw.
   const paintWarningRules: PaintWarningRule[] = [];

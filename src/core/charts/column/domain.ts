@@ -906,12 +906,15 @@ export function resolveColumnDomain(data: ChartData, options: AnomalyColumnOptio
   const size = resolveSize(options.size);
   const content: AnomalyColumnOptions & Record<symbol, unknown> = { ...options, size: undefined };
   for (const mark of PLACEMENT_MARKS) delete content[mark];
+  if (!options.averageMarker) delete content[VALUE_LINE_RESERVE];
+  // Only the 100% line of a shares axis reads whether the axis shows.
+  if (options.variant !== 'stacked100' && !options.valueAxis?.percent) content.valueAxis = { ...options.valueAxis, show: undefined };
   const format = JSON.stringify([size.width, layoutStepKey(), currentSmallValues(), formatScopeKey(options)]);
   const entries = requestMemo(data, 'column-domains', (): { content: object; format: string; domain: ColumnDomain; warnings: LintWarning[] }[] => []);
   const match = entries.find(entry => entry.format === format && sameContent(entry.content, content));
   if (match) {
     pushAll(warnings, match.warnings);
-    return { ...match.domain, size, options };
+    return { ...match.domain, size, options, va: options.valueAxis ?? {} };
   }
   const before = warnings.length;
   const domain = buildColumnDomain(data, options, warnings);
