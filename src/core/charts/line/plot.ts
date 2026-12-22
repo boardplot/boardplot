@@ -921,6 +921,8 @@ export function linePlotArea(
   // kinds, and reserving headroom for a bracket never drawn is dead space.
   const hasCagr = annList.some((a) => a.kind === 'cagr');
   const hasBracketBand = annList.some((a) => a.kind === 'band' && a.style === 'bracket');
+  // The row of the period arrows holds their names in the axis type (the room placeEraBracket asks for), so it grows with the type of a slide.
+  const bracketRow = hasBracketBand ? Math.max(30, measure('X', { family: theme.type.family, ...theme.type.axis }).height + 12) : 0;
   const phaseHeaderHeight = phases ? text.labelH + 8 : 0;
   const forecast = forecastBoundaries(drawnSeries, cats, annList, phases, domain.isStacked);
   const forecastHeaderHeight = forecast.some((boundary) => !boundary.labelled) ? measure(options.strings!.forecastHeader!, text.secondaryFont).height + 8 : 0;
@@ -962,7 +964,7 @@ export function linePlotArea(
   const topLast = top ? domain.lastIdxOf.get(top.id) ?? n - 1 : n - 1;
   const topFirst = top ? Math.max(0, domain.pv[domain.rowOf.get(top)!]!.findIndex((v) => v !== null && v !== undefined)) : 0;
   const valueCats = domain.labelModes.values === 'last' ? [topLast] : domain.labelModes.values === 'ends' ? [topFirst, topLast] : cats.map((_, ci) => ci);
-  const estPlotH = frame.plot.h - catPlan.rowHeight - 8 - (8 + forecastHeaderHeight + phaseHeaderHeight + (hasCagr ? 30 : 0) + (hasBracketBand ? 30 : 0));
+  const estPlotH = frame.plot.h - catPlan.rowHeight - 8 - (8 + forecastHeaderHeight + phaseHeaderHeight + (hasCagr ? 30 : 0) + bracketRow);
   const thinTop = top !== undefined && valueCats.some((ci) => {
     const value = domain.pv[domain.rowOf.get(top)!]![ci];
     const total = drawnSeries.reduce((sum, series) => sum + Math.abs(domain.pv[domain.rowOf.get(series)!]![ci] ?? 0), 0);
@@ -978,7 +980,7 @@ export function linePlotArea(
     && forecastHeaderClear(domain, forecast, xOf, plotX + plotW, measure, text.secondaryFont, options.strings!.forecastHeader!, actualHeader(domain),
       (dHi - dLo) * (forecastHeaderHeight + 4) / Math.max(1, estPlotH + forecastHeaderHeight),
       (dHi - dLo) * (text.labelH + 5) / Math.max(1, estPlotH + forecastHeaderHeight));
-  const headerRows = (forecastHeaderInPlot ? 0 : forecastHeaderHeight) + phaseHeaderHeight + (hasCagr ? 30 : 0) + (hasBracketBand ? 30 : 0) + topValueRow;
+  const headerRows = (forecastHeaderInPlot ? 0 : forecastHeaderHeight) + phaseHeaderHeight + (hasCagr ? 30 : 0) + bracketRow + topValueRow;
   const titleInRow = axisTitle !== undefined && titleSharesForecastRow(axisTitle, frame.plot.x, {
     forecastHeader: options.strings!.forecastHeader!, forecast, forecastHeaderHeight: forecastHeaderInPlot ? 0 : forecastHeaderHeight, phaseHeaderHeight, hasBracketBand, forecastAt: forecastDividerAt(domain), annList, cats, xOf, plotX, plotW, tickFont: text.tickFont, measure,
   });

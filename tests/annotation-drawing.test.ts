@@ -453,3 +453,14 @@ it('the icon of a callout stands at the end of its text that faces the mark', ()
   expect(label.leader).toBeDefined();
   expect(leaderPieces(label.leader!.d, 32).some(([a, b]) => segmentHitsRect(a, b, label.rect))).toBe(false);
 });
+
+// At slide type the row kept for period arrows was too low for their names, so the arrows fell into the plot and ran through the data.
+it('period arrows of a line chart stand above the plot at slide type', () => {
+  const { data, options, annotations } = getFixtures('line').find((fixture) => fixture.id === 'shared-recession-period-bands')!;
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', data, options: { ...options, target: 'slide', size: { width: 960, height: 540, unit: 'px' } }, annotations } as never));
+  if (geometry.refused) throw new Error('refused');
+  const arrows = geometry.scene.filter((node) => node.part === 'bandBracket') as { y1: number }[];
+  expect(arrows).toHaveLength(2);
+  const shade = geometry.scene.find((node) => node.part === 'band') as { rect: { y: number } };
+  for (const arrow of arrows) expect(arrow.y1).toBeLessThan(shade.rect.y);
+});
