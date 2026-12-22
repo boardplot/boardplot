@@ -88,6 +88,8 @@ describe('unknown option keys are refused on every type', () => {
   it('points options.width at options.size.width', () => {
     const tree: OptionKeyTree = { embed: { width: 0 }, size: { width: 0, height: 0 } };
     expect(wordUnknownKeys([{ path: ['width'], node: tree }], tree)[0]!.suggest).toBe("Remove 'width' here and set options.size.width instead.");
+    // options.size refuses a height alone, so the advice for height names the width as well.
+    expect(wordUnknownKeys([{ path: ['height'], node: tree }], tree)[0]!.suggest).toMatch(/set options\.size\.height instead\. options\.size needs a width too/);
   });
   it.each(types)('%s refuses an invented top-level key through CLI, MCP and the React spec path', (type) => {
     const fixture = getFixtures(type)[0]!;

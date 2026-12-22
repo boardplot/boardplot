@@ -176,7 +176,7 @@ export function unknownOptionMessage(dotted: string, nearest: { key: string; nea
 
 export function unknownKeySuggest(key: string, nearest: { key: string; near: boolean } | undefined, moved?: string): string {
   if (key === 'averageMarker' && moved === 'annotations') return "Remove 'averageMarker'; add { kind: 'valueLine', value: 'mean' } to annotations instead.";
-  if (moved) return `Remove '${key}' here and set options.${moved} instead.`;
+  if (moved) return `Remove '${key}' here and set options.${moved} instead.${moved === 'size.height' ? ' options.size needs a width too, such as { width: 720, height: 420 }.' : ''}`;
   if (nearest?.near) return `Rename '${key}' to '${nearest.key}'.`;
   return nearest ? `Remove '${key}'; this key is not supported here.` : `Remove '${key}'; this object takes no keys.`;
 }
