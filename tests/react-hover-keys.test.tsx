@@ -430,8 +430,6 @@ describe('keyboard access to table records', () => {
   // A host link in the card was unreachable by keyboard and a click on it fired the drill-down underneath.
   it('opens host card content on focus, lets Tab reach its link and Escape return to the stop', async () => {
     const onRecordClick = vi.fn();
-    // React reported a style error on each placement of the card: a shorthand beside its own longhand.
-    const errors = vi.spyOn(console, 'error');
     const column = fixture('column');
     const columnProps = { data: column.data, ...column.options as object, size } as unknown as ComponentProps<typeof ColumnChart>;
     await render(<ColumnChart {...columnProps} onRecordClick={onRecordClick} renderHoverContent={(record, { defaultContent }) =>
@@ -456,7 +454,19 @@ describe('keyboard access to table records', () => {
     press(link, 'Escape');
     expect(document.activeElement).toBe(stop);
     expect(document.querySelector('[data-bp-custom-card]')).toBeNull();
-    expect(errors).not.toHaveBeenCalled();
+  });
+
+  // React logged an error each time a measured card took its seat in the top layer: `inset` beside `left` and `top`.
+  it('places host card content in the top layer without a style error', async () => {
+    const errors = vi.spyOn(console, 'error');
+    const { data, options } = fixture('column');
+    HTMLElement.prototype.showPopover = () => {};
+    try {
+      await render(<ColumnChart {...{ data, ...options as object, size } as unknown as ComponentProps<typeof ColumnChart>} renderHoverContent={record => record.categoryLabel} />);
+      act(() => keyStop().focus());
+      expect(document.querySelector<HTMLElement>('[data-bp-custom-card]')!.style.visibility).toBe('');
+      expect(errors).not.toHaveBeenCalled();
+    } finally { Reflect.deleteProperty(HTMLElement.prototype, 'showPopover'); }
   });
 });
 
