@@ -59,8 +59,8 @@ const MIN_RIBBON_W = 24;
 /** A word longer than its line breaks with a hyphen, keeping this many letters on each side. */
 const BREAK_KEEP = 3;
 
-/** One node's label: one line ("Paid search 420"), or `names` name lines over a bold value line. */
-interface LabelText { lines: string[]; names: number; w: number; h: number }
+/** One node's label: one line ("Paid search 420"), or the name lines over a bold value line. */
+interface LabelText { lines: string[]; oneLine: boolean; w: number; h: number }
 
 export function layoutSankey(data: SankeyData, options: SankeyOptions = {}): Geometry<SankeyMarks, SankeyDerived> {
   if (options.columnOverrides === undefined) return layoutSankeyPass(data, options);
@@ -167,10 +167,10 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
   const labelAt = (node: GraphNode, width: number): LabelText => {
     const value = printsValue ? [valueOf(node).text] : [];
     const w = oneLineW(node);
-    if (w <= width) return { lines: [[node.label, ...value].join(' ')], names: 0, w, h: lineH };
+    if (w <= width) return { lines: [[node.label, ...value].join(' ')], oneLine: true, w, h: lineH };
     const names = wrapName(node.label, nameFont, width, measure);
     const lines = [...names, ...value];
-    return { lines, names: names.length, w: Math.max(...value.map((line) => textW(line, valueFont)), ...names.map((line) => textW(line, nameFont))), h: lineH * lines.length };
+    return { lines, oneLine: false, w: Math.max(...value.map((line) => textW(line, valueFont)), ...names.map((line) => textW(line, nameFont))), h: lineH * lines.length };
   };
   const widest = (widthOf: (node: GraphNode) => number) => realOrder.map((column) => Math.max(0, ...column.map((node) => widthOf(nodes[node]!))));
   const columnNeed = widest(minLabelW);
@@ -385,12 +385,13 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true
     if (node.t !== 'text') return [node];
     const tag = drawn.get(node.id);
     if (!tag) return [{ ...node, ink: { token: 'inkMuted' }, ...(node.part === 'axisTitle' ? { part: 'stageHeader', role: 'category' } : { halo: true, role: 'value' }) }];
-    const { left, names, lines, value, outside, rect } = tag;
+    const { left, oneLine, lines, value, outside, rect } = tag;
     const seated: typeof node = { ...node, ...(outside ? {} : { halo: true }), x: left ? rect.x + rect.w : rect.x, align: left ? 'end' : 'start' };
     if (!printsValue) return [{ ...seated, role: 'category' }];
-    if (names === 0) return [{ ...seated, runs: [{ text: `${tag.own.label} ` }, { text: value.text, weight: valueFont.weight }], role: composedTextRole(lines[0]!) }];
+    if (oneLine) return [{ ...seated, runs: [{ text: `${tag.own.label} ` }, { text: value.text, weight: valueFont.weight }], role: composedTextRole(lines[0]!) }];
     // The name lines print no value: the shown texts stay on the value line.
     const { display: _shows, ...nameNode } = seated;
+    const names = lines.length - 1;
     return [
       { ...nameNode, lines: lines.slice(0, names), role: 'category' },
       { ...seated, id: `${node.id}:value`, y: node.y + names * lineH, lines: [lines[names]!], font: valueFont, role: 'value' },

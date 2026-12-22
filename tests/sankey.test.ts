@@ -180,6 +180,14 @@ it('prints node names without values and keeps the marks hover values', () => {
   expect(geometry.labels.some((label) => label.id.startsWith('flow:'))).toBe(true);
 });
 
+// A blank name wraps to no line, and the chart then failed to draw at the widths where name and value need two lines.
+it('draws a node with an empty label at every width', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const links = ids.slice(1).map((target, i) => ({ source: ids[i]!, target, value: 12000 - i * 1500 }));
+  const nodes = ids.map((id) => ({ id, label: id === 'b' || id === 'd' ? '' : `Stage ${id}` }));
+  for (const width of [360, 450, 640]) expect(draw({ links, nodes }, { size: { width } }).labels.find((label) => label.id === 'node:b')!.hidden).toBeUndefined();
+});
+
 // One small link left no shared step, and the nodes printed "1.5004B" beside "400.4M".
 it('keeps one magnitude for the nodes when a small link fits no shared step', () => {
   // Default number rule: before "a 1,500M", "u 400.4M".
