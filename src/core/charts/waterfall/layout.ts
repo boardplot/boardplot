@@ -93,7 +93,7 @@ import type {
   ShownTexts,
 } from '../../types/scene';
 import { stackSegmentCandidates } from '../../label/slots';
-import { digitSeat, digitSeatEdge, segmentTooShort } from '../band/labels';
+import { breakParts, digitSeat, digitSeatEdge, segmentTooShort } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { fitText, lineBox } from '../../label/fitText';
 import { fitColumn, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
@@ -724,16 +724,19 @@ function layoutHorizontalWaterfall(
     const segmentInside: Partial<SlotCandidate> = segmentNode?.t === 'rect' && segmentNode.fill && segmentNode.pattern !== 'hollow'
       ? { insideFill: effectiveFill(paintColor(theme, segmentNode.fill), segmentNode.pattern, theme), insidePaint: segmentNode.fill, insidePattern: segmentNode.pattern }
       : { needsBacking: true };
+    const cut = segment && scene.find((node) => node.id === `mark:${label.owner.categoryId}:${segment.id}:break:cut`);
+    const parts = cut?.t === 'line' ? breakParts('horizontal', segment!.rect, { width: transformed.w, height: transformed.h }, (cut.x1 + cut.x2) / 2, [segment!.rect], false) ?? [] : [];
     const candidates: SlotCandidate[] =
       label.kind === 'category'
         ? [{ slot: 'left', rect: categoryRect, penalty: 0 }]
         : [
             // Case rows stand 1-2 px apart, so a value beside a shorter bar sits within the context pad of the longer one.
             { slot: 'outsideRight', rect: outsideRight, penalty: 0, ...(seriesId === undefined ? {} : { pad: 0 }) },
+            ...parts.map((part, index) => ({ slot: `insidePart${index}`, rect: { ...insideCenter, x: part.x + part.w / 2 - transformed.w / 2 }, penalty: index / 2, ...segmentInside })),
             // A value sits inside only with 4 px per side; wider, it would cross the bar's edge.
             ...(!box || transformed.w + 8 <= box.w ? [{ slot: 'insideCenter' as const, rect: insideCenter, penalty: 1, ...(segment ? segmentInside : { needsBacking: true }) }] : []),
             { slot: 'outsideLeft', rect: outsideLeft, penalty: 2 },
-          ].filter((candidate) => !segment || candidate.slot === 'insideCenter'
+          ].filter((candidate) => !segment || candidate.slot.startsWith('inside')
             || (!stackedRow && !siblings.some((other) => rectsOverlap(candidate.rect, other.rect))));
     const authoredPin = options.labelPlacements?.[label.id];
     const request: LabelRequest = {
@@ -1951,7 +1954,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const nextItem = nextCase ? caseItems[caseIndex + 1]![i] : i < items.length - 1 ? (caseIndex !== undefined ? caseItems[0]![i + 1] : items[i + 1]) : undefined;
         const nextSpan = nextItem && traversalExtrema[nextItem.id];
         const nextRect = nextSpan && { x: nextCase ? bx + bw + CASE_GAP : band.position(i + 1), y: y(nextSpan.max), w: bw, h: y(nextSpan.min) - y(nextSpan.max) };
-        const stacked = stackSegmentCandidates(rect, tsize, fits, effectiveFill(paintColor(theme, paint), pattern, theme), { tightLast: true, insidePaint: paint, insidePattern: pattern })
+        const stacked = stackSegmentCandidates(rect, tsize, fits, effectiveFill(paintColor(theme, paint), pattern, theme), { tightLast: true, insidePaint: paint, insidePattern: pattern,
+          parts: breakParts('vertical', rect, tsize, activeBreak ? y.break?.position : undefined, [rect], seg.value < 0) })
           .filter((candidate) => !candidate.slot.startsWith('outside')
             || (candidate.slot.startsWith('outsideRight') && (!nextRect || boxGap(candidate.rect, rect) < boxGap(candidate.rect, nextRect))));
         // On a vertical bridge a value whose line box

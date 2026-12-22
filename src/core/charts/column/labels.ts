@@ -19,7 +19,7 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, ShownTexts } from '../../types/scene';
-import { compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
+import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
@@ -506,7 +506,8 @@ export function planColumnValueLabels(
           rect,
           tsize,
           paints.inside(s, val, c, si),
-          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader },
+          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader,
+            parts: breakParts('vertical', rect, tsize, area.y.break?.position, scene.bars.filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) },
         )), rect, tsize, val.labelOverride === false || (sliver && !hl)),
       };
       // A sliver the note would name keeps its value when the digits fit the segment.

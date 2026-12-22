@@ -15,6 +15,7 @@ import { readerFloorPx } from '../../typeFloors';
  * digits.
  */
 
+import { barBreakCut } from '../../axis';
 import type { Rect } from '../../geometry';
 import type { FontSpec, TextMeasurer } from '../../text';
 import { PRIORITY, valueLabelGap, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
@@ -48,6 +49,8 @@ interface SegmentLabelOptions {
   fits?: boolean;
   /** No seat beside the column: the value prints inside its segment or not at all. */
   insideOnly?: boolean;
+  /** The parts a value-axis break leaves of the segment, in seat order (`breakParts`). */
+  parts?: readonly Rect[];
 }
 
 interface GroupedLabelPolicy {
@@ -110,7 +113,7 @@ export function fitsInside(rect: Rect, text: TextSize, room = INSIDE_ROOM): bool
   return rect.w >= Math.max(floor, text.width + room) && rect.h >= Math.max(INSIDE_MIN_H, text.height + room);
 }
 
-/** Air each side of a value stepped down into a bar segment, as a column's digit seat keeps. */
+/** Air each side of a value stepped down into a bar segment or beside a break, as a column's digit seat keeps. */
 const STEPPED_AIR = 2;
 
 /**
@@ -309,6 +312,9 @@ export function segmentLabelCandidates(
   const inside = insideCandidate(orientation, rect, textSize, fillCss, options.baseline);
   inside.insidePaint = options.insidePaint;
   inside.insidePattern = options.insidePattern;
+  const parts = options.parts?.map((part, index) => ({
+    ...inside, slot: `insidePart${index}`, rect: insideCandidate(orientation, part, textSize, fillCss).rect, penalty: index / 2, pad: 0,
+  })) ?? [];
   // Tight: the line box fits without the room, over the size floor. The
   // glyphs still read inside; a label wider or taller than its segment never
   // stays there (it would straddle the fill edge on a halo).
@@ -319,9 +325,36 @@ export function segmentLabelCandidates(
     options.leaderObstacles,
   );
   const outside = options.insideOnly ? [] : outsideCandidates(orientation, rect, textSize, leaderPosition, options.leaderObstacles);
+  if (parts.length > 0) return [...parts, ...outside];
   if (fits) return [inside, ...clearOfTicks(rect, textSize, inside, options.leaderObstacles), ...outside];
   if (!tight) return outside;
   return options.tightLast ? [...outside, tight] : [tight, ...outside];
+}
+
+/**
+ * The parts of a segment beside the cut of a value-axis break that hold its
+ * value, so the cut never takes the value's seat. The part away from zero
+ * comes first, and the one at zero where another segment of the series has no
+ * room there: the values of a series stand on one side of the break.
+ */
+export function breakParts(orientation: BandOrientation, rect: Rect, textSize: TextSize, position: number | undefined, series: readonly Rect[], negative: boolean): Rect[] | undefined {
+  if (position === undefined) return undefined;
+  const vertical = orientation === 'vertical';
+  const split = (segment: Rect): Rect[] | undefined => {
+    const [start, size] = vertical ? [segment.y, segment.h] : [segment.x, segment.w];
+    if (position <= start || position >= start + size) return undefined;
+    const cut = barBreakCut(segment, vertical ? 'y' : 'x', position, '', {}).rect;
+    const [from, to] = vertical ? [cut.y, cut.y + cut.h] : [cut.x, cut.x + cut.w];
+    const sides = vertical
+      ? [{ ...segment, h: from - start }, { ...segment, y: to, h: start + size - to }]
+      : [{ ...segment, x: to, w: start + size - to }, { ...segment, w: from - start }];
+    return negative ? sides.reverse() : sides;
+  };
+  const holds = (part: Rect) => part.w >= textSize.width + 2 * STEPPED_AIR && part.h >= textSize.height;
+  const parts = split(rect);
+  if (!parts) return undefined;
+  const outer = series.every((segment) => { const own = split(segment); return !own || holds(own[0]!); });
+  return (outer ? parts : parts.reverse()).filter(holds);
 }
 
 /**
