@@ -14,7 +14,7 @@
 <text data-id="frame:legendLabel:10" data-part="legendLabel" data-bp-role="category" x="427" y="704.06" text-anchor="start" font-size="12" font-weight="400" fill="#5B6B86"><tspan x="427" dy="0">Agree</tspan></text>
 <rect data-id="frame:swatch:11" data-part="swatch" x="473.50" y="693.76" width="12" height="12" fill="#5590F2"/>
 <text data-id="frame:legendLabel:12" data-part="legendLabel" data-bp-role="category" x="490.50" y="704.06" text-anchor="start" font-size="12" font-weight="400" fill="#5B6B86"><tspan x="490.50" dy="0">Strongly agree</tspan></text>
-<path data-id="axis:baseline" data-part="baseline" d="M605.97 83.2L605.97 117.63M605.97 136.98L605.97 203.42M605.97 222.77L605.97 289.2M605.97 308.55L605.97 374.99M605.97 394.34L605.97 460.78M605.97 480.13L605.97 546.56M605.97 565.91L605.97 632.35M605.97 651.7L605.97 683.7" fill="none" stroke="#0B1B3A" stroke-width="1" stroke-linejoin="round"/>
+<path data-id="axis:baseline" data-part="baseline" d="M605.97 83.2L605.97 117.63M605.97 134.51L605.97 203.42M605.97 220.3L605.97 289.2M605.97 306.08L605.97 374.99M605.97 391.87L605.97 460.78M605.97 477.66L605.97 546.56M605.97 563.44L605.97 632.35M605.97 649.23L605.97 683.7" fill="none" stroke="#0B1B3A" stroke-width="1" stroke-linejoin="round"/>
 <rect data-id="mark:purpose:likert:n:neg" data-part="segment" x="581.76" y="103.36" width="25.21" height="45.47" fill="#d5d9e5"/>
 <rect data-id="mark:purpose:likert:d" data-part="segment" x="562.39" y="103.36" width="19.37" height="45.47" fill="#e68f8c"/>
 <rect data-id="mark:purpose:likert:sd" data-part="segment" x="552.71" y="103.36" width="9.68" height="45.47" fill="#D6453F"/>

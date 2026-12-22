@@ -6,6 +6,26 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Column
 
+- Column: with `netLine: { connectors: false }`, the net ticks reach up to 4 px past each side of their column, where no value loses its place. Before, they were as wide as the column and hard to see. There is no option to bring back the shorter ticks.
+- Column: with a hidden value axis, a chart with values below zero ends its axis at the lowest column, and the columns use the room. Before, the axis ended at a round step and left an empty strip under the category names. To bring back the old end, set `valueAxis.min` to that step.
+- Column and bar: an axis with `valueAxis.break` ends close to the largest value, and both sides of the break share one tick step. Before, up to half of the plot could stay empty. An authored `min`, `max` or `tickStep` keeps its effect. To bring back a longer axis, set `valueAxis.max`.
+- Column, bar, mekko, combo and stacked area: two or more highlighted series take different steps of the accent colour, in the marks and in the key. A plain series beside them keeps apart from each step. Before, all highlighted series had one colour. To bring back one colour, set the same `fill` on each highlighted series.
+- Column: the category row can leave out the name of the column with the largest value or total. One label over that column then prints the name and the number, such as "W29 146". On a stacked chart, the number is the total. Before, a stacked chart could print the value of the largest segment there, which read as the value of the column.
+- Column: on a chart with one series, a highlighted column whose name the category row leaves out prints its name with its value over the column, where both have room.
+- Column and combo: a net total stands over its own column where the gaps are narrow. Before, it could stand over the next column and hide that column's total. It stays beside its tick where the new place would cost another label its place.
+- Column and combo: a crowded stack that prints every second total also prints the last, highest and first total where there is room. Such a total stands at the top of its column or on a leader above it. No other number gives way. A `labelPlacements` pin on a total that the row leaves out prints it when the place is free.
+- Column: a grouped chart prints both values of a pair where one can stand over the other. The value of the taller column takes the place, and the other value stands over its own column on a leader. The plot gives up to one text row for this, only where every other label keeps its place.
+- Column: in a dense chart, the last value stands over its own column and may use the margin right of the plot. Before, it could stand over a taller column before it, and that column often lost its number.
+- Column: a highlighted value beside a much taller column can rise clear of it on a leader. No other label loses its place.
+- Column: every column that falls short of its plan prints its value inside its end. Before, with a plan a few pixels over the column, the value floated high above or was left out.
+- Column: a flagged column beside the text of the anomaly rule keeps its value.
+- Column: the first reference value stands closer to its tick, so it no longer reads as one more axis number.
+- Column: the leader of a lifted value stays whole and straight over its own column. Before, it could break into short strokes or bend over the next column.
+- Column, bar and waterfall: a stacked value stands beside the axis break that cuts its segment. Before, it was left out.
+- Column, bar and combo: where no mark of a series has the series colour, the key shows the fill that most of its marks have. Before, the key showed a colour that no mark had.
+- Column and bar: a series with values only in the running period has a solid key. Only the key of the period is hatched.
+- Column and bar: a plain stack that draws with `color.stack` no longer warns `series-colour-repeated` or `series-invisible` for `color.series` colours that it does not use.
+- Column and bar: the part of a range that lies over its bar is visible, in light and dark themes. Before, only the part past the end of a default bar showed.
 - Column: a growth bracket as short as its label keeps its line, and the label stands above it. Before, the line could be cut into two loose pieces.
 - Column: the percent of a difference keeps apart from the total beside it. Before, the two could read as one number.
 - Column: a stacked chart with a growth rate and a very small last total keeps a normal automatic height. Before, it could grow by thousands of pixels.
@@ -46,6 +66,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Waterfall and bridges
 
+- Waterfall: the zero line stays whole under the digits of a thin segment at the bottom.
 - Waterfall, price-volume and variance: step names at 45° stand as far under the baseline as on a column chart. Before, the baseline broke into a dash at each name.
 - Waterfall: a narrow chart keeps every step name that fits upright. Before, at some widths it printed every second name and left the closing total without one.
 
