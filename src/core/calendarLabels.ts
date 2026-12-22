@@ -10,7 +10,7 @@
  * in a row under the days. Authored
  * labels always win, and nothing changes unless every category has a date.
  */
-import { DATE_TICK_STRIDES, planDateTicks, type DateTickInterval } from './dateFormat';
+import { DATE_TICK_STRIDES, planDateTicks, type DateTickInterval } from './dateTicks';
 import { dateNames } from './dateNames';
 import { wordLanguage } from './numberMarks';
 import { parseISODate, utcDate } from './isoDate';

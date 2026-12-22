@@ -12,7 +12,7 @@ import { BAND_PAD, GAP_BRACKET_RESERVE, VALUE_LINE_RESERVE } from '../../annotat
 import { AXIS_TITLE_GAP, measureValueAxisWidth, planCategoryTitle, planValueAxisTitle, valueAxisTitleBand, valueAxisTitleText, valueAxisUnit, type ValueAxisTitle } from '../../axis';
 import { authoredDateTicks, dayCategories, type CalendarInfo } from '../../calendarLabels';
 import { requestMemo } from '../../layoutPlan';
-import type { DateTickInterval } from '../../dateFormat';
+import type { DateTickInterval } from '../../dateTicks';
 import { formatAutomaticPercent, notApplicableGlyph, numberRange } from '../../format';
 import { percentCellsOnly } from '../../annotatePass';
 import { frameTextOptions, normalizeLegendOption, plotHeightAfter, shareUnitOptions, solveFrame, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
