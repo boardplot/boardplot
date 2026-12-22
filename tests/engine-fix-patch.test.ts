@@ -81,6 +81,8 @@ describe('root key fixes', () => {
       [{ version: 1, ...chart, options: { title: 'Revenue' } }, { title: 'Revenue' }],
       [{ ...chart, title: 'Revenue', unit: 'EUR m' }, { title: 'Revenue', unit: 'EUR m' }],
       [{ ...chart, options: { unit: 'EUR m' }, title: 'Revenue' }, { title: 'Revenue', unit: 'EUR m' }],
+      // The fix deleted the author's notes and settings, though options takes them.
+      [{ ...chart, footnotes: ['Without one-offs'], variant: 'stacked' }, { footnotes: ['Without one-offs'], variant: 'stacked' }],
     ] as const) {
       const refused = render({ spec, format: 'svg' }).body as any;
       expect(refused.ok).toBe(false);
