@@ -81,15 +81,15 @@ export const snap = (value: number): number => Math.round(value - 0.5) + 0.5;
 const snapUp = (value: number): number => Math.ceil(value) + 0.5;
 
 export function orgChartEligible(data: NormalizedDiagram, options: DiagramOptions): boolean {
-  return options.variant === 'hierarchy' && plainTree(data, true, 2);
+  return options.variant === 'hierarchy' && plainTree(data, true, 2, true);
 }
 
 /** A tree of plain nodes and plain edges, one parent each, at most `maxDepth` levels below the root. */
-export function plainTree(data: NormalizedDiagram, icons: boolean, maxDepth: number): boolean {
+export function plainTree(data: NormalizedDiagram, icons: boolean, maxDepth: number, functions = false): boolean {
   if (data.groups.length > 0 || data.lanes.length > 0) return false;
   if (data.nodes.length < 2 || data.edges.length !== data.nodes.length - 1) return false;
   const plainNode = (node: DiagramNode) => !node.position && !node.ports?.length && !node.size && !node.minSize
-    && !node.caption && !node.badge && !node.secondaryLabel && !node.groupId && !node.laneId
+    && !node.caption && !node.badge && (functions ? !node.secondaryLabel?.includes('\n') : !node.secondaryLabel) && !node.groupId && !node.laneId
     && (icons || !node.icon) && !node.label.includes('\n') && (node.shape.kind === 'roundedRect' || node.shape.kind === 'rectangle');
   if (!data.nodes.every(plainNode)) return false;
   if (!data.edges.every((edge) => !edge.dash && !edge.label && !edge.waypoints?.length && !edge.arrowStart && !edge.arrowEnd
@@ -137,7 +137,9 @@ export function layoutOrgChart(
   fixedHeight = false,
   /** The canvas height is a limit, whether or not the gaps spread to fill it. */
   pinned = fixedHeight,
-  /** Names below the root take two lines. */
+  /** The weight of the names in a chart with function lines (secondaryLabel). */
+  headWeight = labelFont.weight,
+  /** Names and function lines below the root take two lines. */
   twoLines = false,
 ): OrgChartLayout | undefined {
   const levels = levelsOf(data)!;
@@ -147,17 +149,21 @@ export function layoutOrgChart(
   const leaves = new Map(branches.map((branch) => [branch.id, kidsOf(branch.id)]));
   // Leaves step one size down where the report target's 13 px floor leaves room.
   const leafFont: FontSpec = { ...labelFont, size: labelFont.size > 13 ? labelFont.size - 1 : labelFont.size };
-  const fonts = new Map(data.nodes.map((node) => [node.id, levels.get(node.id) === 2 ? leafFont : labelFont]));
+  const functions = data.nodes.some((node) => node.secondaryLabel);
+  const fonts = new Map(data.nodes.map((node) => {
+    const font = levels.get(node.id) === 2 ? leafFont : labelFont;
+    return [node.id, functions ? { ...font, weight: headWeight } : font];
+  }));
   const oneLine = (node: DiagramNode) => measure(node.label, fonts.get(node.id)!).width;
-  const text = (node: DiagramNode) => {
-    const one = oneLine(node);
-    const font = fonts.get(node.id)!;
-    const words = node.label.split(/\s+/);
-    if (!twoLines || node.id === root.id) return one;
-    // The narrowest split that the label's own wrap keeps on two lines, and a pixel because the box snaps to the grid.
+  const functionLine = (node: DiagramNode) => (node.secondaryLabel ? measure(node.secondaryLabel, leafFont).width + 1 : 0);
+  /** The narrowest split that the label's own wrap keeps on two lines, and a pixel because the box snaps to the grid. */
+  const split = (label: string, font: FontSpec, one: number) => {
+    const words = label.split(/\s+/);
     return minOf([one, ...words.slice(1).map((_, at) => 1 + maxOf([words.slice(0, at + 1), words.slice(at + 1)].map((line) => measure(line.join(' '), font).width)))
-      .filter((width) => wrapNameText(node.label, font, width, 3, measure).lines.length <= 2)]);
+      .filter((width) => wrapNameText(label, font, width, 3, measure).lines.length <= 2)]);
   };
+  const text = (node: DiagramNode) => (!twoLines || node.id === root.id ? Math.max(oneLine(node), functionLine(node))
+    : Math.max(split(node.label, fonts.get(node.id)!, oneLine(node)), node.secondaryLabel ? split(node.secondaryLabel, leafFont, functionLine(node)) : 0));
   const icon = 4 * u;
   const iconLead = 6.8 * u;
   const padRight = u;
@@ -170,13 +176,15 @@ export function layoutOrgChart(
   const allLeaves = [...leaves.values()].flat();
   const wide = plot.w >= 160 * u;
   const lineFloor = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2) + 2 * u;
-  /** The height of each level. A level with a name wider than its box grows by one line. */
+  /** The height of each level. A level with a function line, or with a name wider than its box, grows by one line. */
   const heightsFor = (mode: OrgChartMode, widths?: [number, number]) => {
     const base = mode === 'tree' ? (wide ? [8.8, 8, 6.8] : [8, 7.6, 6.4]) : mode === 'stacked' ? [7.2, 6.8, 5.8] : [6.8, 6.8, 5.6];
-    const extra = (nodes: DiagramNode[], font: FontSpec, width: number | undefined) => (twoLines && width !== undefined
-      && nodes.some((node) => need(node, mode) - text(node) + oneLine(node) > width) ? font.size * (font.lineHeight ?? 1.2) : 0);
-    return [Math.max(base[0]! * u, lineFloor(labelFont)), Math.max(base[1]! * u, lineFloor(labelFont)) + extra(branches, labelFont, widths?.[0]),
-      Math.max(base[2]! * u, lineFloor(leafFont)) + extra(allLeaves, leafFont, widths?.[1])];
+    const lineH = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2);
+    const extra = (nodes: DiagramNode[], font: FontSpec, width: number | undefined, line = oneLine) => (twoLines && width !== undefined
+      && nodes.some((node) => need(node, mode) - text(node) + line(node) > width) ? lineH(font) : 0);
+    const second = (nodes: DiagramNode[], width?: number) => (nodes.some((node) => node.secondaryLabel) ? lineH(leafFont) + 0.5 * u + extra(nodes, leafFont, width, functionLine) : 0);
+    return [Math.max(base[0]! * u, lineFloor(labelFont)) + second([root]), second(branches, widths?.[0]) + Math.max(base[1]! * u, lineFloor(labelFont)) + extra(branches, labelFont, widths?.[0]),
+      second(allLeaves, widths?.[1]) + Math.max(base[2]! * u, lineFloor(leafFont)) + extra(allLeaves, leafFont, widths?.[1])];
   };
   if (rootNeed > plot.w) return undefined;
 
@@ -277,7 +285,11 @@ export function layoutOrgChart(
     }
   }
 
-  if (twoLines && (!mode || height > plot.h)) return undefined;
+  if (twoLines && (!mode || pinned && height > plot.h)) return undefined;
+  const wrapped = () => layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight, pinned, headWeight, true);
+  // Function lines wrap before the chart gives up its columns.
+  const columns = functions && !twoLines && !mode ? wrapped() : undefined;
+  if (columns) return columns;
   // An indented one-column outline for the narrowest cards.
   if (!mode && plot.w - 4 * u >= maxNeed(branches, 'outline') && plot.w - 8 * u >= maxNeed(allLeaves, 'outline')) {
     mode = 'outline';
@@ -303,8 +315,10 @@ export function layoutOrgChart(
   }
   // A set height that the one-line form overflows takes a lower form with names on two lines, where one fits.
   if (pinned && !twoLines && height > plot.h) {
-    const wrapped = layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight, pinned, true);
-    if (wrapped) return wrapped;
+    const lower = wrapped();
+    if (lower) return lower;
+    // The general layout holds more function lines in a set height.
+    if (functions) return undefined;
   }
   if (!mode) return undefined;
 
@@ -330,6 +344,7 @@ export function layoutOrgChart(
     fonts,
     labelBoxes,
     icons,
+    ...(functions ? { secondaryFont: leafFont } : {}),
     preset: {
       nodeRects: rects,
       readingOrder,

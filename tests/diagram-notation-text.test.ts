@@ -178,6 +178,29 @@ describe('org chart names', () => {
   });
 });
 
+describe('org chart functions', () => {
+  // Name and function stood apart in one weight, with the function on the lower box edge and every box in its own width.
+  it('sets the function directly below a bold name, in equal boxes per level', () => {
+    const shape = { kind: 'roundedRect' };
+    const people: [string, string, string][] = [['r', 'First Person', 'Chief executive'], ['a', 'Second Person', 'Finance'], ['b', 'Third Person', 'Marketing and sales'], ['a1', 'Fourth Person', 'Controlling'], ['b1', 'Fifth Person', 'Key accounts']];
+    const data = { nodes: people.map(([id, label, secondaryLabel]) => ({ id, kind: 'entity', shape, label, secondaryLabel })),
+      edges: [['r', 'a'], ['r', 'b'], ['a', 'a1'], ['b', 'b1']].map(([from, to]) => ({ id: `${from}-${to}`, source: { nodeId: from }, target: { nodeId: to } })) };
+    for (const width of [380, 720, 1200]) {
+      const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data, options: { variant: 'hierarchy', title: 'Team', size: { width } } } as never)) as any;
+      const box = (id: string) => geometry.marks.nodes.find((node: any) => node.id === id).rect;
+      expect([box('a').w, box('a1').w], `widths at ${width}`).toEqual([box('b').w, box('b1').w]);
+      for (const [id] of people) {
+        const [name, second] = ['node', 'secondary'].map((kind) => geometry.labels.find((label: any) => label.id === `${kind}-label:${id}`));
+        expect(second.rect.y - name.rect.y - name.rect.h, `${id} line gap at ${width}`).toBeLessThan(5);
+        expect(Math.abs(name.rect.y - box(id).y - (box(id).y + box(id).h - second.rect.y - second.rect.h)), `${id} centred at ${width}`).toBeLessThan(2);
+      }
+    }
+    const { svg } = render({ spec: { type: 'diagram', data, options: { variant: 'hierarchy', title: 'Team', size: { width: 720 } } }, format: 'svg', return: ['svg'] } as any).body as any;
+    const weight = (label: string) => Number(svg.match(new RegExp(`<text[^>]*font-weight="(\\d+)"[^>]*>(?:<tspan[^>]*>)?${label}<`))?.[1]);
+    expect(weight('Second Person')).toBeGreaterThan(weight('Finance'));
+  });
+});
+
 describe('issue tree questions', () => {
   // A tree with full questions was refused below 566 px, because no form wrapped its labels.
   it('wraps full questions on a phone card, and rows grow with their lines', () => {

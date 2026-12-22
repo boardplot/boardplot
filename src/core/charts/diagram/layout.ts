@@ -272,7 +272,7 @@ function layoutDiagramPass(
   // The compact org chart and issue tree lay out and route themselves.
   const org = architectureEligible(options) ? layoutArchitecture(data, options, plot, { name: stepFont, text: labelFont, title: laneFont, badge: badgeFont }, measure, u, diagramPalette, theme, badgeSizes,
       (rawOptions as { [ARCHITECTURE_PLANS]?: ArchitecturePlans })[ARCHITECTURE_PLANS])
-    : orgChartEligible(data, options) ? layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight && spreadGaps, fixedHeight)
+    : orgChartEligible(data, options) ? layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight && spreadGaps, fixedHeight, headingWeight(theme))
     : issueTreeEligible(data, options, wrapped) ? layoutIssueTreeCompact(data, plot, labelFont, measure, u, headingWeight(theme), wrapped)
     : journeyEligible(data, options) ? layoutJourneyCompact(data, options, plot, labelFont, axisFont, measure, u, diagramPalette, headingWeight(theme), fixedHeight && spreadGaps)
     : linearEligible(data, options) ? layoutLinearCompact(data, plot, stepFont, badgeFont, captionFont, measure, u, badgeText,
@@ -924,9 +924,10 @@ function addNodeLabels(
   const lineH = font.size * (font.lineHeight ?? 1.2);
   const secondaryFont = caption?.secondaryFont ?? font;
   const secondary = node.secondaryLabel ? fitText(node.secondaryLabel, secondaryFont, resolved.contentRect.w, 2, measure, { target: options.target, typeRole: 'label' }) : undefined;
-  const architecture = options.variant === 'architecture';
-  const secondaryHeight = (secondary?.lines.length ?? 0) * (architecture ? secondaryFont.size * (secondaryFont.lineHeight ?? 1.2) : lineH);
-  const secondaryGap = architecture ? 0.5 * u : u;
+  // The name and its second line stand as one block.
+  const joinedLines = options.variant === 'architecture' || caption?.secondaryFont !== undefined;
+  const secondaryHeight = (secondary?.lines.length ?? 0) * (joinedLines ? secondaryFont.size * (secondaryFont.lineHeight ?? 1.2) : lineH);
+  const secondaryGap = joinedLines ? 0.5 * u : u;
   const height = primary.lines.length * lineH;
   const secondaryFits = secondary && !secondary.title && height + secondaryHeight + secondaryGap <= resolved.contentRect.h;
   const primaryHeight = resolved.contentRect.h - (!external && secondaryFits ? secondaryHeight + secondaryGap : 0);
@@ -951,7 +952,7 @@ function addNodeLabels(
             slot: 'inside',
             rect: qRect({
               x: start ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - width) / 2,
-              y: architecture && secondaryFits ? blockTop : resolved.contentRect.y + (primaryHeight - blockHeight) / 2,
+              y: joinedLines && secondaryFits ? blockTop : resolved.contentRect.y + (primaryHeight - blockHeight) / 2,
               w: width,
               h: blockHeight,
             }),
@@ -1018,7 +1019,7 @@ function addNodeLabels(
           slot: 'inside-secondary',
           rect: qRect({
             x: caption?.secondaryFont ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - secondaryWidth) / 2,
-            y: architecture ? blockTop + height + secondaryGap : resolved.contentRect.y + resolved.contentRect.h - secondaryHeight,
+            y: joinedLines ? blockTop + height + secondaryGap : resolved.contentRect.y + resolved.contentRect.h - secondaryHeight,
             w: secondaryWidth,
             h: secondaryHeight,
           }),
