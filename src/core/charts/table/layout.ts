@@ -7,7 +7,7 @@ import { PLAN_ONLY, copyPlannedValue, deferLayout, isPlanned, materializeLayout,
 import { liftOrFallback } from '../tableFit';
 import { tableNeed, tableRung, type TableNeed, type TableRungChoice } from './need';
 import { chartTheme } from '../chartEnv';
-import { zeroLifts } from '../../formatPrecision';
+
 import { structureCount } from '../../structureCounts';
 import { chartString } from '../../strings/table';
 /**
@@ -25,7 +25,7 @@ import { disclosureNote } from '../../notes';
 import { authoredNotes, collectFrameClaims, frameTextOptions, legendOff, legendRequired, solveFrame } from '../../frame';
 import type { Margin, Rect, Size } from '../../geometry';
 import type { OccupiedClaim } from '../../label/occupied';
-import { parseFormatExample } from '../../formatSpec';
+
 import { resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, ellipsize, TEXT_ASCENT, WIDTH_SAFETY, type FontSpec, type TextMeasurer } from '../../text';
 import { composedTextRole } from '../../textRole';
@@ -51,14 +51,14 @@ import { tableCellKey, tableCellNodeId } from './cellKey';
 import { isCohortDensity, levelLadder, lineBoxAt, strongRow, strongRows } from './ladder';
 import { presetLanguage } from './presets';
 import {
-  CHIP_PAD_X, HINT_GAP, MARK_SIZE, kindFont, strongColumnFont,
+  CHIP_PAD_X, HINT_GAP, MARK_SIZE, kindFont,
   HEADING_CUT_MIN as CUT_MIN, SECTION_CHIP_GAP as BADGE_GAP,
-  ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, cellPadX as trackCellPadX, columnHeadFont, figureFont, inlineFont as ladderInlineFont, changeLineFont,
+  ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, CELL_PAD_X, columnHeadFont, figureFont, inlineFont, unitAffix, statusFace, usesTotalFace, changeLineFont,
   rowFont as ladderRowFont,
   STRONG_PARENTS,
 } from './tracks';
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
-import { qualifierFont, tableInk, tableRuleInk } from './statement';
+import { tableInk, tableRuleInk } from './statement';
 import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
 import { thinSparkColumns, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
@@ -69,7 +69,7 @@ import { fixedHeightCanvas, rowDrivenHeight, spareShare } from '../../rowCanvas'
 import { heightOmitted, rowSizing, VERIFY_ADVICE, WIDTH_PROBE, TABLE_WIDTH_TEST, SIZE_TOLERANCE, FIXED_SIZE_PROBE, FORCE_COMPACT, ACCEPTANCE_PROBE } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { textScaleOf } from '../../typeFloors';
-import { maxOf, minOf, pushAll } from '../../arrays';
+import { maxOf, pushAll } from '../../arrays';
 import { semanticPalettePaint } from '../../palettePaint';
 
 export interface TableMarks {
@@ -134,8 +134,8 @@ function cutCount(geometry: Geometry<TableMarks, TableDerived>): number {
  * gutter is a rung, taken where the table would otherwise refuse or cut a
  * text.
  */
-export function layoutTable(authoredData: TableData, options: TableOptions = {}, resolved = resolvedForSize(authoredData, options), preserveCompactFloor = false): Geometry<TableMarks, TableDerived> {
-  return prepareTableExecutor(authoredData, options, resolved).run(options, preserveCompactFloor);
+export function layoutTable(authoredData: TableData, options: TableOptions = {}): Geometry<TableMarks, TableDerived> {
+  return prepareTableExecutor(authoredData, options, resolvedForSize(authoredData, options)).run(options);
 }
 
 type PreparedCandidate = ReturnType<typeof prepareTableCandidate>;
@@ -477,14 +477,12 @@ function givesSectionAir(options: LayoutOptions): boolean {
 }
 
 function prepareTableCandidate(
-  authoredData: TableData, options: LayoutOptions, initialResolved: ReturnType<typeof resolveTable>,
+  data: TableData, options: LayoutOptions, resolved: ReturnType<typeof resolveTable>,
 ) {
   const tight = options[TIGHT_SPACING]?.columns === true;
   const tightRows = options[TIGHT_SPACING]?.rows === true;
   const sectionAirGiven = givesSectionAir(options);
   const measure = tableTextMeasure(options.measure ?? defaultMeasurer);
-  const data = authoredData;
-  const resolved = initialResolved;
   let warnings: LintWarning[] = [...resolved.warnings];
   const theme = resolveSemanticPaletteTheme(
     chartTheme(options),
@@ -492,7 +490,8 @@ function prepareTableCandidate(
     warnings,
   );
   // Reserve whole pixels so fractional rules keep the table tracks aligned.
-  const ruleSpace = Math.ceil(strokeToken(theme, 'hair'));
+  const hairline = strokeToken(theme, 'hair');
+  const ruleSpace = Math.ceil(hairline);
   // `table.section.rule`: a heavy rule in the text ink (twice the rule
   // stroke) under a section label, or the row hairline. It sits inside the
   // section row, which reserves its whole pixels.
@@ -500,7 +499,7 @@ function prepareTableCandidate(
   // `table.sectionPad`: the air above and below every section label; it replaces the row air and `spaceBefore`.
   const sectionPad = theme.table?.sectionPad;
   /** The quiet rule between body rows, under a column-group heading and down a column divider. */
-  const rowRuleWidth = theme.table?.ruleWidths?.row ?? strokeToken(theme, 'hair');
+  const rowRuleWidth = theme.table?.ruleWidths?.row ?? hairline;
   const sectionRuleWidth = heavySectionRule ? 2 * strokeToken(theme, 'rule') : rowRuleWidth;
   const sectionRuleSpace = Math.ceil(sectionRuleWidth);
   const table = resolved.table;
@@ -536,7 +535,7 @@ function prepareTableCandidate(
    */
   const figures = printsFigures(options.figures, cols);
   // A heat-only matrix (`figures: false`) keeps the quiet grid hairline: a visible rule would stripe its thin cells.
-  const rowRule: { paint: Paint; width: number } = figures ? { paint: tableRuleInk(), width: rowRuleWidth } : { paint: { token: 'grid' }, width: strokeToken(theme, 'hair') };
+  const rowRule: { paint: Paint; width: number } = figures ? { paint: tableRuleInk(), width: rowRuleWidth } : { paint: { token: 'grid' }, width: hairline };
   if (options.figures === false && figures) {
     warnings.push({
       code: 'figures-need-heat',
@@ -549,7 +548,7 @@ function prepareTableCandidate(
 
   // Horizontal cell air: the column-count default, or the px an author
   // names for a board with tighter tracks.
-  const initialCellPadX = cellPadStart(options.cellPadX) ?? trackCellPadX(cols.length);
+  const initialCellPadX = cellPadStart(options.cellPadX) ?? CELL_PAD_X;
   // A lane cut at fixed edges names them in one row above the grid.
   // `legend: 'none'` drops the row: a host that draws its own key
   // for the same scale would otherwise show two.
@@ -562,6 +561,7 @@ function prepareTableCandidate(
   const arrowEntries = keyless ? [] : arrowShapes;
   const authored = authoredNotes(options);
   const surface = resolveSurface(theme);
+  const chipRadius = presetLanguage(options.variant).squareChips ? 0 : surface.chipRadius;
   // ---- the level ladder ----
   // Every step is derived from `theme.type`, never written as a literal: a
   // level reads as one step down from its parent in size, weight and indent,
@@ -578,7 +578,7 @@ function prepareTableCandidate(
   const strong = strongRows(theme, table.rows, options[STRONG_PARENTS]);
   const widthViewBase = {
     columns: cols, rows, widthRows, fullRows, spacerTotal,
-    headLines: options[HEAD_LINES], subLines: options[SUB_LINES], headGlue: options[HEAD_LOOSE] !== true,
+    headLines: options[HEAD_LINES], headGlue: options[HEAD_LOOSE] !== true,
   };
   const preparedWidth = prepareTableWidthFit(table, theme, measure, options, widthViewBase);
   // Height settlement and width verification revisit the same horizontal tracks. Only a
@@ -609,6 +609,8 @@ function prepareTableCandidate(
   // Theme conventions for the ink: the section heading's colour, and
   // whether an ofWhich row whispers or keeps the text colour.
   const sectionInk = theme.table?.section?.ink;
+  /** A section heading in tracked capitals (`table.section.case`), whatever the column heads do. */
+  const sectionText = (text: string): string => theme.table?.section?.case === 'asis' ? text : text.toUpperCase();
   const ofWhichMuted = theme.table?.ofWhich !== 'ink';
   /**
    * The one place a row height is computed: the line box of the
@@ -616,10 +618,7 @@ function prepareTableCandidate(
    * closed above and below, so it carries both.
    */
   function rowHeight(row: ResolvedRow): number {
-    if (row.role === 'total' && row.kind !== 'result' && row.kind !== 'driver') {
-      // A total is closed above and below, so it carries both rules.
-      return ladder.totalPad * 2 + lineBox(fonts.total.size) + 2 * ruleSpace;
-    }
+    if (isTotalRow(row)) return ladder.totalPad * 2 + lineBox(fonts.total.size) + 2 * ruleSpace;
     if (row.role === 'section') {
       // A section after other rows opens a new block: `table.section.spaceBefore` of air
       // (default one body line box) above its label, inside the row so bands and grounds run on.
@@ -644,16 +643,16 @@ function prepareTableCandidate(
   function sectionNatural(): number {
     return (sectionPad?.top ?? levelPad(1, false)) + (sectionPad?.bottom ?? levelPad(1, false)) + ladder.sectionBox(fonts.section.size) + sectionRuleSpace;
   }
-  /** The id of the row-label column, where a row's note prints under its label. */
-  const labelColumnId = cols.find((col) => col.kind === 'rowLabel')?.id;
+  /** The row-label column, where a row's note prints under its label. */
+  const labelColumn = cols.find((col) => col.kind === 'rowLabel');
   /**
    * The note under a row's label. It is not a second word on the
    * label's line: "$k" sits under "Revenue (net)" on the ladder's inline
    * step, so the label column stops paying for both on one line.
    */
   function labelNoteOf(row: ResolvedRow): string | undefined {
-    if (labelColumnId === undefined || row.role === 'section') return undefined;
-    return row.cells[labelColumnId]?.note;
+    if (labelColumn === undefined || row.role === 'section') return undefined;
+    return row.cells[labelColumn.id]?.note;
   }
   /**
    * The lines a row prints inside its own cells and what they cost it: one
@@ -695,12 +694,24 @@ function prepareTableCandidate(
     inlineBlocks.set(row, block);
     return block;
   }
-  const inlineFont = (level: number, signed: boolean): FontSpec => ladderInlineFont(theme, ladder, level, signed);
-  /** The room a row's unit affix takes on its label's line. */
-  function affixRoom(row: ResolvedRow, font: FontSpec): number {
-    if (row.unitAffix === undefined || labelOnlyRow(row, expandedIds)) return 0;
-    return theme.table?.qualifier === undefined ? measure(` ${row.unitAffix}`, inlineFont(row.step, false)).width
-      : measure(row.unitAffix, qualifierFont(font, theme)).width + (theme.table.qualifier.gap ?? 4);
+  const noteFont = inlineFont(theme, ladder);
+  /** What shares a cell's line with its text: the indent, the unit behind a label, a section's status chip and a note beside a figure. */
+  function cellRoom(cell: ResolvedCell, row: ResolvedRow, col: ResolvedColumn) {
+    const font = cellFont(cell), isSection = row.role === 'section', isLabel = col.kind === 'rowLabel';
+    const track = colX.get(col.id)!;
+    const chipW = isSection && isLabel && row.badge !== undefined ? Math.round(measure(row.badge.text, fonts.chip).width + 2 * CHIP_PAD_X) : 0;
+    return {
+      font, isLabel, chipW,
+      // A section heading is drawn across the whole table on both surfaces, so it reads against the table's width
+      // and not against the row-label track, and one long heading does not set that track alone.
+      contentW: isSection ? tableW - (track.x - gridX) - 2 * cellPadX : track.w - cellPadX - padEnd(col),
+      // Depth adds indent. Opt-in outline marks reserve their gutter.
+      indent: isLabel ? rowIndent(indentStep(cell)) : 0,
+      unit: isLabel && row.unitAffix !== undefined && !(row.kind === 'member' && expandedIds.has(row.id))
+        ? unitAffix(row.unitAffix, font, font.style ? { ...noteFont, style: font.style } : noteFont, theme, measure) : undefined,
+      chipReserve: chipW === 0 ? 0 : chipW + BADGE_GAP,
+      noteW: cell.note && !isLabel && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0,
+    };
   }
 
   function noteStatusCut(col: ResolvedColumn, row: ResolvedRow, shown: string, full: string): void {
@@ -744,6 +755,11 @@ function prepareTableCandidate(
     }
     const fit = fits.get(label);
     return fit === undefined ? fitStatusLabel(label, font, room, trackRoom, measure) : fit;
+  }
+  /** The status label a cell draws in its track, or null where only the square fits. */
+  function statusLabel(col: ResolvedColumn, displayed: string): ReturnType<typeof statusFit> {
+    const face = statusFace(col, fonts), { w } = colX.get(col.id)!;
+    return statusFit(col, displayed, face.font, w - cellPadX - padEnd(col) - face.room, w - face.room);
   }
 
   // ---- geometry: header band + rows ----
@@ -880,34 +896,28 @@ function prepareTableCandidate(
   for (const row of rows) {
     // A section heading spans the table and wraps to two lines before its cut, so
     // "GROWTH FROM FIRST…" never prints beside free table width.
-    const sectionCell = row.role === 'section' && labelColumnId !== undefined ? row.cells[labelColumnId] : undefined;
-    if (labelColumnId !== undefined && sectionCell?.displayed) {
-      const font = cellFont(sectionCell);
-      const text = theme.table?.section?.case === 'asis' ? sectionCell.displayed : sectionCell.displayed.toUpperCase();
-      const badgeW = row.badge === undefined ? 0 : Math.round(measure(row.badge.text, fonts.chip).width + 2 * CHIP_PAD_X) + BADGE_GAP;
-      const room = tableW - (colX.get(labelColumnId)!.x - gridX) - 2 * cellPadX - rowIndent(indentStep(sectionCell)) - affixRoom(row, font) - badgeW;
+    const sectionCell = row.role === 'section' && labelColumn !== undefined ? row.cells[labelColumn.id] : undefined;
+    if (labelColumn !== undefined && sectionCell?.displayed) {
+      const { font, contentW, indent, chipReserve } = cellRoom(sectionCell, row, labelColumn);
+      const text = sectionText(sectionCell.displayed);
+      const room = contentW - indent - chipReserve;
       if (measure(text, font).width > room) {
         const wrap = fitText(text, font, Math.max(room, 20), 2, measure, { target: options.target, typeRole: 'label' });
-        const key = tableCellKey(row.id, labelColumnId);
+        const key = tableCellKey(row.id, labelColumn.id);
         wrappedLines.set(key, wrap.lines);
         if (wrap.title !== undefined) cutTitles.set(key, wrap.title);
         if (wrap.lines.length > 1) rowExtra.set(row.id, Math.ceil((wrap.lines.length - 1) * font.size * 1.2));
       }
     }
     for (const col of textColumns) {
-      const rowLabel = col.kind === 'rowLabel' && row.role !== 'section';
-      if (col.kind !== 'text' && !rowLabel) continue;
       const cell = row.cells[col.id];
-      if (!cell || !cell.displayed) continue;
-      const font = cellFont(cell);
-      const w = colX.get(col.id)!.w;
-      const indent = cell.kind === 'rowLabel' ? rowIndent(indentStep(cell)) : 0;
-      const room = w - cellPadX - padEnd(col) - indent
-        - (cell.note && cell.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
-      const affix = cell.kind === 'rowLabel' ? affixRoom(row, font) : 0;
+      if (!cell?.displayed || row.role === 'section') continue;
+      const { font, isLabel: rowLabel, contentW, indent, unit, noteW } = cellRoom(cell, row, col);
+      const room = contentW - indent - noteW;
+      const affix = unit?.width ?? 0;
       const textW = measure(cell.displayed, font).width;
       // A wrapping text cell keeps the author's line breaks, also where the whole text would fit on one line.
-      const authoredBreak = col.kind === 'text' && col.wrap === true && cell.displayed.includes('\n');
+      const authoredBreak = !rowLabel && col.wrap === true && cell.displayed.includes('\n');
       if (textW <= room - affix && !authoredBreak) continue;
       // The order before a cut: the name wraps with its unit behind the last
       // word, then the unit takes its own line under the name; the row grows
@@ -918,11 +928,10 @@ function prepareTableCandidate(
       const slack = rowLabel && !inlineBlock(row).lines.some((line) => line.label !== '') ? inlineBlock(row).extra : 0;
       const limit = options.rowLabelLines ?? 2;
       // A row label takes `rowLabelLines` and breaks after _ - / . too, so a long campaign name wraps.
-      const wrap = rowLabel
-        ? fitText(cell.displayed, font, Math.max(room, 20), limit, measure, { target: options.target, typeRole: 'label', breakAfter: true })
-        : fitText(cell.displayed, font, Math.max(room, 20), col.kind === 'text' && col.wrap ? Infinity : 2, measure, { target: options.target, typeRole: 'label' });
+      const wrap = fitText(cell.displayed, font, Math.max(room, 20), rowLabel ? limit : col.wrap ? Infinity : 2, measure,
+        { target: options.target, typeRole: 'label', ...(rowLabel ? { breakAfter: true } : {}) });
       let unitHead = 0;
-      if (affix > 0) {
+      if (unit !== undefined && affix > 0) {
         const end = wrap.lines[wrap.lines.length - 1]!, cut = end.lastIndexOf(' ');
         const unitFits = (line: string) => wrap.title === undefined && measure(line, font).width <= room - affix;
         // The last word goes down to its unit where one more line is free. A name on one line is not
@@ -932,7 +941,7 @@ function prepareTableCandidate(
           wrap.lines = [...wrap.lines.slice(0, -1), end.slice(0, cut), end.slice(cut + 1)];
         } else if (!unitFits(end)) {
           affixBelow.add(row.id);
-          unitHead = Math.ceil((theme.table?.qualifier === undefined ? inlineFont(row.step, false) : qualifierFont(font, theme)).size * 1.2);
+          unitHead = Math.ceil(unit.font.size * 1.2);
         }
       }
       const last = rowLabel && wrap.title !== undefined
@@ -946,20 +955,15 @@ function prepareTableCandidate(
       if (rowLabel && grow > 0) labelHead.set(row.id, grow);
     }
   }
-  const plannedCellText = new Map<string, ReturnType<typeof cellText>>();
+  /** The text of a row label or prose cell that draws on one line, cut last where it is too wide, and the title of a cut. */
+  const plannedCellText = new Map<string, { text: string; title?: string }>();
   let cuts = 0;
   for (const row of rows) for (const col of statusColumns) {
     const cell = row.cells[col.id];
-    if (!cell || col.kind === 'encoding' || (labelOnlyRow(row, expandedIds) && col.kind !== 'rowLabel')) continue;
-    const track = colX.get(col.id)!;
-    if (cell.kind === 'status' && cell.state === 'value') {
-      const square = col.statusMark === 'square' ? statusSquare(fonts.body.size) : undefined;
-      const reserve = square ? square.side + square.gap : 2 * CHIP_PAD_X;
-      const fit = statusFit(col, cell.displayed, square ? fonts.body : fonts.chip, track.w - cellPadX - padEnd(col) - reserve, track.w - reserve);
-      if (fit === null) noteStatusCut(col, row, '', cell.displayed);
-      else if (fit.title !== undefined) { noteStatusCut(col, row, fit.text, fit.title); cuts++; }
-      continue;
-    }
+    if (cell?.kind !== 'status' || cell.state !== 'value' || labelOnlyRow(row, expandedIds)) continue;
+    const fit = statusLabel(col, cell.displayed);
+    if (fit === null) noteStatusCut(col, row, '', cell.displayed);
+    else if (fit.title !== undefined) { noteStatusCut(col, row, fit.text, fit.title); cuts++; }
   }
   let cellsFitted = false;
   const plannedCuts = () => {
@@ -967,24 +971,16 @@ function prepareTableCandidate(
     cellsFitted = true;
     for (const row of rows) for (const col of textColumns) {
       const cell = row.cells[col.id];
-      const isSection = row.role === 'section';
-      if (!cell || col.kind === 'encoding' || (labelOnlyRow(row, expandedIds) && col.kind !== 'rowLabel')) continue;
-      const track = colX.get(col.id)!;
-      if (col.kind !== 'rowLabel' && col.kind !== 'text') continue;
-      const font = cellFont(cell);
-      const indent = cell.kind === 'rowLabel' ? rowIndent(indentStep(cell)) : 0;
-      const badge = isSection && col.kind === 'rowLabel' ? row.badge : undefined;
-      const badgeW = badge === undefined ? 0 : Math.round(measure(badge.text, fonts.chip).width + 2 * CHIP_PAD_X);
-      const affixFont = theme.table?.qualifier === undefined
-        ? { ...inlineFont(row.step, false), weight: theme.type.label.weight, ...(font.style ? { style: font.style } : {}) }
-        : qualifierFont(font, theme);
-      const affixWidth = col.kind === 'rowLabel' && row.unitAffix !== undefined && !(row.kind === 'member' && expandedIds.has(row.id))
-        ? theme.table?.qualifier === undefined ? measure(` ${row.unitAffix}`, affixFont).width : measure(row.unitAffix, affixFont).width + (theme.table.qualifier.gap ?? 4) : 0;
-      const contentW = isSection ? tableW - (track.x - gridX) - 2 * cellPadX : track.w - cellPadX - padEnd(col);
-      const maxW = contentW - indent - (badgeW === 0 ? 0 : badgeW + BADGE_GAP) - (affixBelow.has(row.id) ? 0 : affixWidth)
-        - (cell.note && col.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
+      if (!cell || (labelOnlyRow(row, expandedIds) && col.kind !== 'rowLabel')) continue;
       const key = tableCellKey(row.id, col.id);
-      const fit = cellText(cell, col.kind, isSection, font, maxW, wrappedLines.get(key), cutTitles.get(key), measure, theme.table?.section?.case);
+      const text = row.role === 'section' ? sectionText(cell.displayed) : cell.displayed, wrapped = wrappedLines.get(key), wrappedTitle = cutTitles.get(key);
+      let fit: { text: string; title?: string };
+      if (wrapped) fit = { text: wrapped[0] ?? text, ...(wrappedTitle === undefined ? {} : { title: wrappedTitle }) };
+      else {
+        const { font, contentW, indent, chipReserve, unit, noteW } = cellRoom(cell, row, col);
+        const maxW = contentW - indent - chipReserve - (affixBelow.has(row.id) ? 0 : unit?.width ?? 0) - noteW;
+        fit = measure(text, font).width > maxW ? cutWithTitle(text, font, Math.max(maxW, CUT_MIN), measure) : { text };
+      }
       plannedCellText.set(key, fit);
       if (fit.title !== undefined) cuts++;
     }
@@ -995,7 +991,7 @@ function prepareTableCandidate(
     const entry = ({ shown, full, rows: named }: { shown: string; full: string; rows: string[] }) => `${shown !== '' ? shown : named.join(', ')} = ${full}`;
     return cut ? [`${col.label}: ${[...cut.values()].map(entry).join('; ')}`] : [];
   });
-    return { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts, cutNotes };
+    return { padEnd, hangs: widthPlan.hangs, sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, noteFont, cellRoom, noteStatusCut, statusLabel, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts, cutNotes };
   }
   let previousRows: {
     x: number; y: number; width: number; canvasWidth: number; cellPadX: number; compact: boolean;
@@ -1042,13 +1038,12 @@ function prepareTableCandidate(
     return frameAt;
   }
   const preparedWarnings = warnings;
-  const liftedByFormatting = resolved !== initialResolved && resolved.lifted;
+
   return function executeCandidate(options: LayoutOptions, sizingOnly: boolean,
     wantsScene?: (probe: Geometry<TableMarks, TableDerived>) => boolean,
     widthOnlyOnMiss: boolean | 'regular-rung' = false,
   ): Geometry<TableMarks, TableDerived> {
-  // A retained formatting variant must still participate in the small-value fallback.
-  if (liftedByFormatting) zeroLifts.count++;
+
   // Views outlive the request's note registry. Every tableFootnotes entry is a
   // disclosure, including when this retained candidate skips view preparation.
   for (const note of tableNotes) disclosureNote(note);
@@ -1060,8 +1055,7 @@ function prepareTableCandidate(
   // warnings belong only to the final numeric frame.
   let warnings = [...preparedWarnings];
   let cellPadX = initialCellPadX;
-  const hangOf = (col: ResolvedColumn): number => widthPlan.widthMiss ? 0 : widthPlan.hangs.get(col.id) ?? 0;
-  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + hangOf(col);
+
   const margin = { ...cardMargin(theme, options.target, size.width), ...options.margin };
   let framePlan = frameAt(size, margin, cellPadX, engineNotes);
   let frame = framePlan.frame;
@@ -1094,7 +1088,7 @@ function prepareTableCandidate(
   // and 1/3px column anchors antialias into fake font-weight differences.
   const gridX = Math.round(plot.x);
   const gridY = Math.round(plot.y);
-  const { sizingMinimums, totalW, minimumW, fonts, columnHeaderText, cellFont, indentStep, rowIndent, operatorSlot, childCount } = widthPlan;
+  const { sizingMinimums, totalW, minimumW, fonts, columnHeaderText, cellFont, rowIndent, operatorSlot, childCount } = widthPlan;
   pushAll(warnings, widthPlan.warnings);
   function sizingProbe(sizing: ReturnType<typeof tableSizing>, marks: TableMarks, pad = cellPadX): Geometry<TableMarks, TableDerived> {
     const probe: Geometry<TableMarks, TableDerived> = {
@@ -1118,7 +1112,7 @@ function prepareTableCandidate(
     });
   }
   const rowModel = rowsAt(options, widthPlan, size, plot);
-  const { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
+  const { padEnd, hangs, sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, noteFont, cellRoom, noteStatusCut, statusLabel, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
   const squareGroups = new Map<Id, number>();
   const cutNotes = rowModel.cutNotes.map(disclosureNote).filter(note => !engineNotes.includes(note));
   if (!sizingOnly && cutNotes.length > 0) {
@@ -1185,7 +1179,7 @@ function prepareTableCandidate(
   if (widthPlan.wouldWrap.length > 0 && size.width - plot.w + sizingMinimums.reduce((a, b) => a + b, spacerTotal) > size.width) {
     if ((options as { [VERIFY_ADVICE]?: boolean })[VERIFY_ADVICE]) {
       const ids = new Set(widthPlan.wouldWrap.map(col => col.id));
-      const wrapped = { ...authoredData, columns: authoredData.columns.map(col => ids.has(col.id) ? { ...col, wrap: true } : col) };
+      const wrapped = { ...data, columns: data.columns.map(col => ids.has(col.id) ? { ...col, wrap: true } : col) };
       wrapFits = !missesFrame(layoutTable(wrapped, options), options);
     } else {
       wrapFits = widthPlan.wrapMinimumWidth === undefined || widthPlan.wrapMinimumWidth <= plot.w;
@@ -1243,30 +1237,18 @@ function prepareTableCandidate(
   warnings = [...plannedWarnings];
   const nodes: SceneNode[] = [...frame.nodes];
   plannedCuts();
-  const numericStats = new Map<
-    Id,
-    { min: number; max: number; maxAbs: number; textReserve: number; signed: boolean }
-  >();
+  const numericStats = new Map<Id, { maxAbs: number; textReserve: number }>();
   for (const col of cols) {
     if (col.kind !== 'value' && col.kind !== 'computed') continue;
-    const values: number[] = [];
+    let maxAbs = 0;
     let textReserve = 0;
     for (const row of rows) {
       const cell = row.cells[col.id];
       if (!cell) continue;
-      if (cell.state === 'value' && typeof cell.raw === 'number') values.push(cell.raw);
+      if (cell.state === 'value' && typeof cell.raw === 'number') maxAbs = Math.max(maxAbs, Math.abs(cell.raw));
       textReserve = Math.max(textReserve, measure(cell.displayed, figureFont(cellFont(cell), cellDrawsTabular(theme, col.kind, cell.displayed))).width);
     }
-    const signed =
-      (col.kind === 'computed' && !!col.polarity) ||
-      (col.format ? parseFormatExample(col.format).signed : false);
-    numericStats.set(col.id, {
-      min: values.length > 0 ? minOf(values) : 0,
-      max: values.length > 0 ? maxOf(values) : 0,
-      maxAbs: values.length > 0 ? maxOf(values.map((value) => Math.abs(value))) : 0,
-      textReserve,
-      signed,
-    });
+    numericStats.set(col.id, { maxAbs, textReserve });
   }
   const sparkDomains = sparklineDomains(cols, rows, theme, measure);
 
@@ -1299,38 +1281,35 @@ function prepareTableCandidate(
       // letter too wide.
       const spacedNote = groupHeadingNote(g.note);
       const faces = groupHeadingFaces(fonts.group);
-      const noteFont = faces.note;
       const measured = groupHeadingWidth(g, faces, measure);
       // SVG drops the note's leading space, so the note draws without it, one space further right.
       const note = spacedNote?.trimStart();
-      const noteOffset = measured.label + (note === undefined ? 0 : measured.note - measure(note, noteFont).width);
+      const noteOffset = measured.label + (note === undefined ? 0 : measured.note - measure(note, faces.note).width);
       const labelW = measured.label + measured.note;
       const spanStart = Math.round(first.x + cellPadX);
       const spanEnd = Math.round(last.x + last.w - cellPadX);
+      const pushHeading = (x: number, y: number, lines: string[], align: 'start' | 'middle' | 'end') => nodes.push({
+        t: 'text', typeRole: 'axis', id: `group:${g.id}`, x, y, lines, align, font: fonts.group, ink: tableInk('head'), owner: {}, part: 'tableGroupHeader',
+      });
+      const pushNote = (x: number, y: number, line: string | undefined, align: 'start' | 'middle' | 'end') => {
+        if (line !== undefined) nodes.push({ t: 'text', typeRole: 'footnote', id: `group-note:${g.id}`, x, y, lines: [line], align, font: faces.note, ink: tableInk('secondary'), owner: {}, part: 'tableGroupHeader' });
+      };
+      // 'span' rules the group's columns; 'label' underlines the heading's own text, from `x1` to `x2`.
+      const pushUnderline = (x1: number, x2: number) => nodes.push({
+        t: 'line', id: `group-rule:${g.id}`, x1: spanRule ? spanStart : x1, y1: bracketY, x2: spanRule ? spanEnd : x2, y2: bracketY,
+        stroke: tableRuleInk(), width: rowRuleWidth, owner: {}, part: 'tableGroupRule',
+      });
       const wrap = groupWraps.get(g.id);
       if (wrap !== undefined) {
         // The wrapped lines keep the alignment, each line on its own, inside the span.
         const align = groupAlign === 'left' ? 'start' : groupAlign === 'right' ? 'end' : 'middle';
         const anchorX = align === 'start' ? spanStart : align === 'end' ? spanEnd : cx;
-        nodes.push({
-          t: 'text', typeRole: 'axis', id: `group:${g.id}`, x: anchorX, y: labelY, lines: wrap.label, align,
-          font: fonts.group, ink: tableInk('head'), owner: {}, part: 'tableGroupHeader',
-        });
-        if (wrap.note !== undefined) {
-          nodes.push({
-            t: 'text', typeRole: 'footnote', id: `group-note:${g.id}`, x: anchorX, y: labelY + wrap.label.length * groupLineH,
-            lines: [wrap.note], align, font: noteFont, ink: tableInk('secondary'), owner: {}, part: 'tableGroupHeader',
-          });
-        }
+        pushHeading(anchorX, labelY, wrap.label, align);
+        pushNote(anchorX, labelY + wrap.label.length * groupLineH, wrap.note, align);
         const textW = Math.max(...wrap.label.map((line) => measure(line, fonts.group).width),
-          wrap.note === undefined ? 0 : measure(wrap.note, noteFont).width);
+          wrap.note === undefined ? 0 : measure(wrap.note, faces.note).width);
         const textStart = align === 'start' ? spanStart : align === 'end' ? Math.round(spanEnd - textW) : Math.round(cx - textW / 2);
-        nodes.push({
-          t: 'line', id: `group-rule:${g.id}`,
-          x1: spanRule ? spanStart : textStart, y1: bracketY,
-          x2: spanRule ? spanEnd : Math.round(textStart + textW), y2: bracketY,
-          stroke: tableRuleInk(), width: rowRuleWidth, owner: {}, part: 'tableGroupRule',
-        });
+        pushUnderline(textStart, Math.round(textStart + textW));
         headingFrom = first.x;
         headingEnd = spanEnd;
         continue;
@@ -1343,70 +1322,11 @@ function prepareTableCandidate(
         : groupAlign === 'right' ? Math.round(spanEnd - labelW) : Math.round(cx - labelW / 2);
       headingFrom = first.x;
       headingEnd = centred ? cx + labelW / 2 : startX + labelW;
-      if (!centred) {
-        nodes.push({
-          t: 'text', typeRole: 'axis', id: `group:${g.id}`, x: startX, y: labelY, lines: [label], align: 'start',
-          font: fonts.group, ink: tableInk('head'), owner: {}, part: 'tableGroupHeader',
-        });
-        if (note !== undefined) {
-          nodes.push({
-            t: 'text', typeRole: 'footnote', id: `group-note:${g.id}`, x: startX + noteOffset, y: labelY, lines: [note], align: 'start',
-            font: noteFont, ink: tableInk('secondary'), owner: {}, part: 'tableGroupHeader',
-          });
-        }
-      } else if (note === undefined) {
-        nodes.push({
-          t: 'text', typeRole: 'axis',
-          id: `group:${g.id}`,
-          x: cx,
-          y: labelY,
-          lines: [label],
-          align: 'middle',
-          font: fonts.group,
-          ink: tableInk('head'),
-          owner: {},
-          part: 'tableGroupHeader',
-        });
-      } else {
-        nodes.push({
-          t: 'text', typeRole: 'axis',
-          id: `group:${g.id}`,
-          x: startX,
-          y: labelY,
-          lines: [label],
-          align: 'start',
-          font: fonts.group,
-          ink: tableInk('head'),
-          owner: {},
-          part: 'tableGroupHeader',
-        });
-        nodes.push({
-          t: 'text', typeRole: 'footnote',
-          id: `group-note:${g.id}`,
-          x: startX + noteOffset,
-          y: labelY,
-          lines: [note],
-          align: 'start',
-          font: noteFont,
-          ink: tableInk('secondary'),
-          owner: {},
-          part: 'tableGroupHeader',
-        });
-      }
-      // 'span' rules the group's columns; 'label' underlines the heading's own text.
-      nodes.push({
-        t: 'line',
-        id: `group-rule:${g.id}`,
-        x1: spanRule ? spanStart : centred ? Math.round(cx - labelW / 2) : startX,
-        y1: bracketY,
-        // A heading wider than its block runs on, but the rule stops at the block's last column.
-        x2: spanRule ? spanEnd : centred ? Math.round(cx + labelW / 2) : Math.round(startX + labelW),
-        y2: bracketY,
-        stroke: tableRuleInk(),
-        width: rowRuleWidth,
-        owner: {},
-        part: 'tableGroupRule',
-      });
+      if (centred && note === undefined) pushHeading(cx, labelY, [label], 'middle');
+      else pushHeading(startX, labelY, [label], 'start');
+      pushNote(startX + noteOffset, labelY, note, 'start');
+      // A heading wider than its block runs on, but the rule over the span stops at the block's last column.
+      pushUnderline(startX, Math.round(centred ? cx + labelW / 2 : startX + labelW));
     }
   }
   // header labels anchor to the RULE (constant 7px gap above it), not the
@@ -1473,7 +1393,7 @@ function prepareTableCandidate(
     y2: headerRuleY,
     // `table.headRule: 'ink'` closes the head on the text ink.
     stroke: { token: theme.table?.headRule === 'ink' ? 'ink' : 'rule' },
-    width: theme.table?.ruleWidths?.head ?? strokeToken(theme, 'hair'),
+    width: theme.table?.ruleWidths?.head ?? hairline,
     owner: {},
     part: 'tableHeaderRule',
   });
@@ -1481,7 +1401,6 @@ function prepareTableCandidate(
   // first, from the group heading to the close rule, so a banded block reads
   // as one field of columns instead of five neighbours.
   const bodyBottom = rowY.size > 0 ? maxOf([...rowY.values()].map((r) => r.y + r.h)) : gridY + headerH;
-  /** The vertical hairline that opens a block: a column group or a band run. */
   /**
    * The gaps row spacers open. A divider stops at each and starts
    * again under it, as the grid draws it: a gap has no cell to carry a rule.
@@ -1492,6 +1411,7 @@ function prepareTableCandidate(
     const previous = rowY.get(rows[index - 1]!.id)!;
     spacerGaps.push({ from: previous.y + previous.h, to: rowY.get(row.id)!.y });
   });
+  /** The vertical hairline that opens a block: a column group or a band run. */
   const blockDivider = (id: string, columnId: Id, fromY = gridY): void => {
     const edge = colX.get(columnId)?.x;
     if (edge === undefined || edge <= gridX) return;
@@ -1638,14 +1558,14 @@ function prepareTableCandidate(
     // Three grounds: the total and the top-level groups
     // on the emphasis, the parents one level down on the lighter band,
     // everything under them and every section heading on the panel.
-    const ground = row.kind === 'member' ? (expandedIds.has(row.id) && groundMode !== 'none' ? 'band' : undefined) : row.kind === 'measure' || row.kind === 'detail' || row.kind === 'split' || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver' ? undefined : isTotal ? 'emphasis' : language.groupBand && groundShown(expandedIds.has(row.id)) ? grounds.get(row.id) : undefined;
+    const ground = row.kind === 'member' ? (expandedIds.has(row.id) && groundMode !== 'none' ? 'band' : undefined) : row.kind !== undefined && row.kind !== 'section' ? undefined : isTotal ? 'emphasis' : language.groupBand && groundShown(expandedIds.has(row.id)) ? grounds.get(row.id) : undefined;
     // The first body row sits on the head rule and takes no line of its own, as in the grid.
-    if (ri > 0 && row.kind === 'member') nodes.push(rule(`rule:member:${row.id}`, ry, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableMemberRule'));
-    else if (ri > 0 && row.divider) nodes.push(rule(`rule:divider:${row.id}`, ry, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableDividerRule'));
+    if (ri > 0 && row.kind === 'member') pushRule(`rule:member:${row.id}`, ry, 'tableMemberRule');
+    else if (ri > 0 && row.divider) pushRule(`rule:divider:${row.id}`, ry, 'tableDividerRule');
     const customGround = authoredGround(row, isTotal);
     // `table.grounds.section`: the section row's own ground, across the full row.
     if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: sectionGroundPaint, owner: { rowId: row.id }, part: 'tableSectionGround' });
-    if (row.kind === 'result' && theme.table?.resultRule !== 'none') nodes.push(rule(`rule:result:${row.id}`, ry, { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, strokeToken(theme, 'hair'), 'tableResultRule'));
+    if (row.kind === 'result' && theme.table?.resultRule !== 'none') pushRule(`rule:result:${row.id}`, ry, 'tableResultRule', { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, hairline);
     if (ground !== undefined && customGround === undefined && !(isTotal && totalGroundless)) {
       const part = isTotal ? 'tableTotalGround' : ground === 'emphasis' ? 'tableGroupGround' : 'tableGroupBand';
       nodes.push({
@@ -1754,35 +1674,36 @@ function prepareTableCandidate(
     if (closers.has(row.id)) {
       const finalRule = theme.table?.finalRule ?? 'double';
       if (finalRule === 'double') {
-        nodes.push(rule(`rule:final:${row.id}:1`, ry + rh - 2, { token: 'ink' }, strokeToken(theme, 'hair'), 'tableFinalRule'));
-        nodes.push(rule(`rule:final:${row.id}:2`, ry + rh, { token: 'ink' }, strokeToken(theme, 'hair'), 'tableFinalRule'));
-      } else if (finalRule === 'rule') nodes.push(rule(`rule:final:${row.id}`, ry + rh, { token: 'rule' }, strokeToken(theme, 'hair'), 'tableFinalRule'));
+        pushRule(`rule:final:${row.id}:1`, ry + rh - 2, 'tableFinalRule', { token: 'ink' }, hairline);
+        pushRule(`rule:final:${row.id}:2`, ry + rh, 'tableFinalRule', { token: 'ink' }, hairline);
+      } else if (finalRule === 'rule') pushRule(`rule:final:${row.id}`, ry + rh, 'tableFinalRule', { token: 'rule' }, hairline);
     } else if (next?.kind === 'result') {
       // The result owns its top rule, including an explicit none.
     } else if (spacedNext && next!.role === 'total') {
-      nodes.push(rule(`rule:pre-total:${next!.id}`, rowY.get(next!.id)!.y, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableTotalRule'));
-      if (isTotal) nodes.push(rule(`rule:total:${row.id}`, ry + rh, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableTotalRule'));
+      pushRule(`rule:pre-total:${next!.id}`, rowY.get(next!.id)!.y, 'tableTotalRule');
+      if (isTotal) pushRule(`rule:total:${row.id}`, ry + rh, 'tableTotalRule');
     } else if (spacedNext && !isTotal) {
       // no rule inside the gap
     } else if (isTotal && next) {
-      nodes.push(rule(`rule:total:${row.id}`, ry + rh, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableTotalRule'));
+      pushRule(`rule:total:${row.id}`, ry + rh, 'tableTotalRule');
     } else if (isLast) {
       // The close takes the theme's `table.closeRule`: the rule ink, the
       // row-hairline ink or none. A table that ends on its total keeps the
       // total's own rule under it, as the grid draws it on the total row.
       const close = isTotal ? 'rule' : theme.table?.closeRule ?? 'rule';
-      if (close !== 'none') nodes.push(rule('rule:close', ry + rh, close === 'grid' ? tableRuleInk() : { token: close }, close === 'grid' ? rowRuleWidth : strokeToken(theme, 'rule'), 'tableCloseRule'));
+      if (close === 'grid') pushRule('rule:close', ry + rh, 'tableCloseRule', tableRuleInk(), rowRuleWidth);
+      else if (close !== 'none') pushRule('rule:close', ry + rh, 'tableCloseRule', { token: close });
     } else if (next?.role === 'total') {
-      nodes.push(rule(`rule:pre-total:${next.id}`, ry + rh, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableTotalRule'));
+      pushRule(`rule:pre-total:${next.id}`, ry + rh, 'tableTotalRule');
     } else if (isSection && heavySectionRule) {
       // Drawn below, with the rule the row takes as the last row or before a total or a gap.
     } else if (isSection) {
-      nodes.push(rule(`rule:section:${row.id}`, ry + rh, theme.table?.headRule === 'ink' ? { token: 'ink' } : tableRuleInk(), rowRuleWidth, 'tableSectionRule'));
+      pushRule(`rule:section:${row.id}`, ry + rh, 'tableSectionRule', theme.table?.headRule === 'ink' ? { token: 'ink' } : tableRuleInk(), rowRuleWidth);
     } else if (next !== undefined && blockRuleAbove(row, next)) {
-      nodes.push(rule(`rule:block:${next.id}`, ry + rh, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableBlockRule'));
+      pushRule(`rule:block:${next.id}`, ry + rh, 'tableBlockRule');
       blockRuled.add(next.id);
     } else {
-      nodes.push(rule(`rule:row:${row.id}`, ry + rh, rowRule.paint, rowRule.width, 'tableRowRule'));
+      pushRule(`rule:row:${row.id}`, ry + rh, 'tableRowRule', rowRule.paint, rowRule.width);
     }
     // A section heading keeps its heavy rule wherever it sits, a collapsed last section too, as the grid draws it,
     // except where the theme draws no line there: the close under `closeRule: 'none'`, the top of a result row
@@ -1796,32 +1717,20 @@ function prepareTableCandidate(
     }
   });
 
-  function rule(id: string, atY: number, stroke: Paint, width: number, part: string): SceneNode {
+  /** A line across the row, in the rule ink unless it says otherwise. */
+  function pushRule(id: string, atY: number, part: string, stroke: Paint = { token: 'rule' }, width = strokeToken(theme, 'rule')): void {
     const yCrisp = Math.round(atY) + CRISP;
-    return { t: 'line', id, x1: rowX, y1: yCrisp, x2: rowX + rowW, y2: yCrisp, stroke, width, owner: {}, part };
+    nodes.push({ t: 'line', id, x1: rowX, y1: yCrisp, x2: rowX + rowW, y2: yCrisp, stroke, width, owner: {}, part });
   }
 
-  function usesTotalFace(kind: ResolvedRow['kind']): boolean {
-    if (kind === undefined) return true;
-    if (kind === 'subtotal' || kind === 'result' || kind === 'driver') return false;
-    return (kind !== 'member' && kind !== 'measure') || theme.table?.weights?.figures?.[kind] === undefined;
-  }
-
-  /** The status label a cell draws in its track, or null where only the square fits. */
-  function statusLabel(col: ResolvedColumn, displayed: string, w: number): ReturnType<typeof statusFit> {
-    const square = statusSquare(fonts.body.size);
-    const [font, own] = col.statusMark === 'square' ? [fonts.body, square.side + square.gap] : [fonts.chip, 2 * CHIP_PAD_X];
-    return statusFit(col, displayed, font, w - cellPadX - padEnd(col) - own, w - own);
-  }
   /** The widest square and label a column draws. A centred column starts every square at that group's left edge. */
-  function squareGroup(col: ResolvedColumn, w: number): number {
+  function squareGroup(col: ResolvedColumn): number {
     let widest = squareGroups.get(col.id);
     if (widest === undefined) {
-      const square = statusSquare(fonts.body.size);
       widest = maxOf(rows.map((row) => {
         const cell = row.cells[col.id];
-        const label = cell?.kind === 'status' && cell.state === 'value' ? statusLabel(col, cell.displayed, w) : null;
-        return label === null ? 0 : square.side + square.gap + measure(label.text, fonts.body).width;
+        const label = cell?.kind === 'status' && cell.state === 'value' ? statusLabel(col, cell.displayed) : null;
+        return label === null ? 0 : statusFace(col, fonts).room + measure(label.text, fonts.body).width;
       }));
       squareGroups.set(col.id, widest);
     }
@@ -1830,7 +1739,7 @@ function prepareTableCandidate(
   /** Where a mark `markW` wide starts in its track, by the column's `align`. */
   function statusX(col: ResolvedColumn, cx: number, w: number, markW: number): number {
     const x = col.align === 'left' ? cx + cellPadX : col.align === 'right' ? cx + w - padEnd(col) - markW
-      : cx + (w - (col.statusMark === 'square' ? Math.max(markW, squareGroup(col, w)) : markW)) / 2;
+      : cx + (w - (col.statusMark === 'square' ? Math.max(markW, squareGroup(col)) : markW)) / 2;
     return Math.round(Math.max(cx, Math.min(x, cx + w - markW)));
   }
 
@@ -1851,7 +1760,6 @@ function prepareTableCandidate(
     });
     noteStatusCut(col, row, '', cell.displayed);
   }
-  /** The theme's authored ground under a total or subtotal row. */
   /** The ground the theme authors for a subtotal or total row; a transparent one is no ground. */
   function authoredGround(row: ResolvedRow, isTotal: boolean): string | undefined {
     const css = row.kind === 'subtotal' ? theme.table?.grounds?.subtotal : isTotal ? theme.table?.grounds?.total : undefined;
@@ -1886,7 +1794,7 @@ function prepareTableCandidate(
     isSection: boolean,
   ) {
     const rowId = row.id, colId = col.id;
-    const font = cellFont(cell);
+    const { font, isLabel, contentW, indent, unit, chipW: badgeW, chipReserve } = cellRoom(cell, row, col);
     const owner = { rowId, colId };
     // An open period: no figure and no glyph, the band ground under it.
     if (cell.state === 'open') {
@@ -1933,93 +1841,45 @@ function prepareTableCandidate(
       ? blockTop + (valueBox - font.size * 1.2) / 2
       : ry + (rh - font.size * 1.2) / 2;
     const contentX = cx + cellPadX;
-    // A section heading is drawn across the whole table on both surfaces,
-    // so it reads against the table's width and not against the row-label
-    // track, and one long heading does not set that track alone.
-    const contentW = isSection ? tableW - (cx - gridX) - 2 * cellPadX : w - cellPadX - padEnd(col);
 
-    if (cell.kind === 'status' && cell.state === 'value' && col.statusMark === 'square') {
-      // The quiet mark: a small tone square before the label in ink.
-      // A label wider than the track is cut there, as a text cell is, and keeps its full text as the title.
-      const square = statusSquare(fonts.body.size);
-      const fit = statusLabel(col, cell.displayed, w);
-      if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
-      const { text: label, title } = fit;
-      if (title !== undefined) noteStatusCut(col, row, label, title);
-      const groupW = square.side + square.gap + measure(label, fonts.body).width;
-      const markX = statusX(col, cx, w, groupW);
-      nodes.push({
-        t: 'rect',
-        id: tableCellNodeId('chip', rowId, colId),
-        rect: { x: markX, y: Math.round(ry + (rh - square.side) / 2), w: square.side, h: square.side },
-        fill: statusSquarePaint(cell.tone),
-        owner,
-        part: 'tableChip',
-      });
-      nodes.push({
-        t: 'text', typeRole: 'label',
-        id: tableCellNodeId('cell', rowId, colId),
-        x: markX + square.side + square.gap,
-        y: ry + (rh - fonts.body.size * 1.2) / 2,
-        lines: [label],
-        align: 'start',
-        font: fonts.body,
-        ink: groundInk(textGround, { token: 'ink' }),
-        owner,
-        part: 'tableCell', role: 'category',
-        display: { state: cell.displayed },
-        ...(title === undefined ? {} : { title }),
-      });
-      return;
-    }
     if (cell.kind === 'status' && cell.state === 'value') {
-      // Publisher badge anatomy: bg-tone wash + ink-mixed tone text
-      const fit = statusLabel(col, cell.displayed, w);
+      // A label wider than the track is cut there, as a text cell is, and keeps its full text as the title.
+      const fit = statusLabel(col, cell.displayed);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
-      const tw = measure(label, fonts.chip).width;
-      const chipW = Math.round(tw + 2 * CHIP_PAD_X);
-      const chipH = chipHeight(rh, fonts.chip.size);
-      const chipX = statusX(col, cx, w, chipW);
-      const chipY = Math.round(ry + (rh - chipH) / 2);
+      const face = statusFace(col, fonts), markedW = measure(label, face.font).width + face.room;
+      const labelNode = { t: 'text' as const, typeRole: 'label' as const, id: tableCellNodeId('cell', rowId, colId), lines: [label], font: face.font, owner,
+        part: 'tableCell', role: 'category' as const, display: { state: cell.displayed }, ...(title === undefined ? {} : { title }) };
+      if (col.statusMark === 'square') {
+        // The quiet mark: a small tone square before the label in ink.
+        const { side } = statusSquare(face.font.size);
+        const markX = statusX(col, cx, w, markedW);
+        nodes.push(
+          { t: 'rect', id: tableCellNodeId('chip', rowId, colId), rect: { x: markX, y: Math.round(ry + (rh - side) / 2), w: side, h: side }, fill: statusSquarePaint(cell.tone), owner, part: 'tableChip' },
+          { ...labelNode, x: markX + face.room, y: ry + (rh - face.font.size * 1.2) / 2, align: 'start', ink: groundInk(textGround, { token: 'ink' }) });
+        return;
+      }
+      // Publisher badge anatomy: bg-tone wash + ink-mixed tone text
+      const chipW = Math.round(markedW), chipH = chipHeight(rh, face.font.size);
+      const chipX = statusX(col, cx, w, chipW), chipY = Math.round(ry + (rh - chipH) / 2);
       const chip = chipPaints(theme, cell.tone, options.palette);
-      nodes.push({
-        t: 'rect',
-        id: tableCellNodeId('chip', rowId, colId),
-        rect: { x: chipX, y: chipY, w: chipW, h: chipH },
-        fill: chip.fill,
-        // A status preset's chips are square; everywhere else they keep the
-        // theme's chip radius.
-        radius: language.squareChips ? 0 : surface.chipRadius,
-        owner,
-        part: 'tableChip',
-      });
-      nodes.push({
-        t: 'text', typeRole: 'label',
-        id: tableCellNodeId('cell', rowId, colId),
-        x: chipX + chipW / 2,
-        y: chipY + (chipH - fonts.chip.size * 1.2) / 2,
-        lines: [label],
-        align: 'middle',
-        font: fonts.chip,
-        ink: chip.ink,
-        owner,
-        part: 'tableCell', role: 'category',
-        display: { state: cell.displayed },
-        ...(title === undefined ? {} : { title }),
-      });
+      nodes.push(
+        // A status preset's chips are square; everywhere else they keep the theme's chip radius.
+        { t: 'rect', id: tableCellNodeId('chip', rowId, colId), rect: { x: chipX, y: chipY, w: chipW, h: chipH }, fill: chip.fill, radius: chipRadius, owner, part: 'tableChip' },
+        { ...labelNode, x: chipX + chipW / 2, y: chipY + (chipH - face.font.size * 1.2) / 2, align: 'middle', ink: chip.ink });
       return;
     }
 
-    // Depth adds indent. Opt-in outline marks reserve their gutter.
-    const indent = cell.kind === 'rowLabel' ? rowIndent(indentStep(cell)) : 0;
     const align = col.align === 'right' ? 'end' : col.align === 'center' ? 'middle' : 'start';
-    let tx = align === 'end' ? cx + w - padEnd(col) : align === 'middle' ? cx + w / 2 : contentX + indent;
+    const cellEnd = cx + w - padEnd(col);
+    /** Where the column's alignment seats the cell's text and every line under it. */
+    const anchorX = align === 'end' ? cellEnd : align === 'middle' ? cx + w / 2 : contentX + indent;
+    let tx = anchorX;
 
     // The outline mark: the one glyph in the table, and only where a row has
     // children. Minus open, plus closed — no rotation, no triangle.
-    const parentRow = cell.kind === 'rowLabel' && row.hasChildren;
+    const parentRow = isLabel && row.hasChildren;
     const expanded = parentRow && expandedIds.has(rowId);
     // Marks are opt-in; a table without them keeps the hint;
     // a row authored foldable: false has nothing to fold and takes none.
@@ -2051,37 +1911,24 @@ function prepareTableCandidate(
       });
     }
 
-    // a section heading's status chip after its text; the text is cut to leave it room.
-    const badge = isSection && col.kind === 'rowLabel' ? row.badge : undefined;
-    const badgeW = badge === undefined ? 0 : Math.round(measure(badge.text, fonts.chip).width + 2 * CHIP_PAD_X);
-    const badgeReserve = badgeW === 0 ? 0 : badgeW + BADGE_GAP;
-    // The unit a forced magnitude hoisted off this row's cells, on the label's own line after the
-    // label, drawn below.
-    const affixFont = theme.table?.qualifier === undefined
-      ? { ...inlineFont(row.step, false), weight: theme.type.label.weight, ...(font.style ? { style: font.style } : {}) }
-      : qualifierFont(font, theme);
-    const affixWidth = col.kind === 'rowLabel' && row.unitAffix !== undefined && !(row.kind === 'member' && expandedIds.has(row.id))
-      ? theme.table?.qualifier === undefined ? measure(` ${row.unitAffix}`, affixFont).width : measure(row.unitAffix!, affixFont).width + (theme.table.qualifier.gap ?? 4)
-      : 0;
+    // A section heading's status chip after its text; the text is cut to leave it room.
+    const badge = isSection && isLabel ? row.badge : undefined;
     // A unit on its own line under the label takes no room on the label's line.
-    const lineAffix = affixBelow.has(rowId) ? 0 : affixWidth;
-    const maxW = contentW - indent - badgeReserve - lineAffix
-      - (cell.note && col.kind !== 'rowLabel' && col.noteLine !== true ? measure(` ${cell.note}`, fonts.note).width : 0);
-    const key = tableCellKey(rowId, colId), wrappedCell = wrappedLines.get(key);
-    const { text, title: cutTitle } = plannedCellText.get(key) ?? cellText(
-      cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(key), measure, theme.table?.section?.case,
-    );
-    const lines = wrappedCell ?? [text];
+    const lineAffix = unit === undefined || affixBelow.has(rowId) ? 0 : unit.width;
+    const key = tableCellKey(rowId, colId);
+    const { text, title: cutTitle }: { text: string; title?: string } = plannedCellText.get(key) ?? { text: cell.displayed };
+    const lines = wrappedLines.get(key) ?? [text];
+    const lastLine = lines[lines.length - 1] ?? text;
     // The word of an incomplete total hangs right of the edge the column's figures share.
-    if (col.partialMark !== undefined && align === 'end' && hangOf(col) > 0 && text.endsWith(col.partialMark)) tx += measure(col.partialMark, font).width / WIDTH_SAFETY;
+    if (col.partialMark !== undefined && align === 'end' && hangs.has(colId) && text.endsWith(col.partialMark)) tx += measure(col.partialMark, font).width / WIDTH_SAFETY;
     // A section heading spans the table, and its text and chip align across it as one group, as
     // the grid's flex line aligns them: the chip follows the text's own end, never the
     // anchor of a right or centred text. The unit affix between them is part of the group.
-    const sectionLabel = isSection && col.kind === 'rowLabel';
+    const sectionLabel = isSection && isLabel;
     /** The widest drawn line of a heading; the unit follows the last one. */
     const headingW = () => Math.max(...lines.map((line, index) => measure(line, font).width / WIDTH_SAFETY + (index === lines.length - 1 ? lineAffix : 0)));
     if (sectionLabel && align !== 'start') {
-      const groupW = headingW() + badgeReserve;
+      const groupW = headingW() + chipReserve;
       const start = contentX + indent;
       tx = align === 'end' ? contentX + contentW - groupW : start + (contentX + contentW - start - groupW) / 2;
     }
@@ -2089,19 +1936,13 @@ function prepareTableCandidate(
     const textTop = lines.length > 1
       ? (stacked ? textY : ry + (rh - lines.length * font.size * 1.2) / 2)
       : textY;
-    // A 'strong' column carries the header's weight down its cells; a glyph
-    // never does, and a total row already sets its own.
-    // A muted column in a cohort grid is its unshaded baseline (the M0
-    // column): it prints at the body weight, not the grid's 500.
+    const lastLineY = textTop + (lines.length - 1) * font.size * 1.2;
+    // A glyph takes the body face. A muted column in a cohort grid is its unshaded baseline (the M0
+    // column): it prints at the body weight, not the grid's 500, except in a total row.
     let drawnFont: FontSpec = cell.state !== 'value'
       ? row.kind === 'driver' ? kindFont(fonts.body, 'driver', false, theme) : fonts.body
-      : isTotal && cell.kind !== 'rowLabel' && usesTotalFace(row.kind)
-        ? fonts.totalValue
-        : col.emphasis === 'strong'
-          ? strongColumnFont(font, col, cell, row.kind, theme)
-          : col.emphasis === 'muted' && isCohortDensity(density)
-            ? { ...font, weight: fonts.body.weight }
-            : font;
+      : col.emphasis === 'muted' && isCohortDensity(density) && !(isTotal && !isLabel && usesTotalFace(row.kind, theme))
+        ? { ...font, weight: fonts.body.weight } : font;
 
     const enc = col.cellEncoding;
     const box = { x: cx, y: ry, w, h: rh };
@@ -2109,7 +1950,7 @@ function prepareTableCandidate(
       cell,
       box,
       theme,
-      ...(options.palette === undefined ? {} : { palette: options.palette }),
+      palette: options.palette,
       // Without a polarity a change is neither good nor bad: its arrow takes the figure's ink.
       ...(enc?.type !== 'arrow' || (cell.tone === 'neutral' && col.polarity) ? {} : { toneInk: cell.tone === 'neutral' ? groundInk(textGround, tableInk('figure')) : toneInk(textGround, cell.tone) }),
       measure,
@@ -2154,7 +1995,7 @@ function prepareTableCandidate(
         t: 'rect',
         id: tableCellNodeId('badge', rowId, colId),
         rect: {
-          x: Math.round(cx + w - padEnd(col) - tw - 6),
+          x: Math.round(cellEnd - tw - 6),
           y: Math.round(textTop + (font.size * 1.2 - badgeH) / 2),
           w: Math.round(tw + 12),
           h: badgeH,
@@ -2164,31 +2005,23 @@ function prepareTableCandidate(
         owner,
         part: 'tableBadge',
       });
-      tx = cx + w - padEnd(col);
+      tx = cellEnd;
     }
 
-    // ink policy: empty-state glyphs whisper everywhere (never bold, never
-    // toned); a muted column and a level-4 row label whisper too;
-    // then de-emphasis; then judgment tone
-    const isGlyph = cell.state !== 'value';
-    const quiet =
-      col.emphasis === 'muted';
-    // A glyph, a muted column and a zero take the secondary ink (`table.inks.secondary`).
+    // Ink policy: a glyph, a muted column and a zero take the secondary ink (`table.inks.secondary`);
+    // then de-emphasis; then judgment tone.
     // A driver prints in the driver ink; one that `options.driverTones` allows takes the tone its figure earned (a neutral figure and the label keep the ink).
-    const driverToned = row.driverTone === true && cell.kind !== 'rowLabel' && cell.state === 'value' && cell.tone !== 'neutral';
+    const driverToned = row.driverTone === true && !isLabel && cell.state === 'value' && cell.tone !== 'neutral';
     const plainInk: Paint = row.kind === 'driver' && !driverToned ? tableInk('driver')
-      : cell.kind === 'rowLabel' && (row.kind === 'detail' || row.kind === 'split') ? tableInk('child')
-      : isGlyph
-      ? tableInk('secondary')
-      : quiet
-        ? tableInk('secondary')
+      : isLabel && (row.kind === 'detail' || row.kind === 'split') ? tableInk('child')
+      : cell.state !== 'value' || col.emphasis === 'muted' ? tableInk('secondary')
       : isSection && sectionInk !== undefined
         ? { token: sectionInk }
       : (encodingInk ??
         (cell.deEmphasized || (cell.relation === 'ofWhich' && ofWhichMuted)
           ? tableInk('secondary')
           : cell.tone === 'neutral'
-            ? cell.zero ? tableInk('secondary') : tableInk(cell.kind === 'rowLabel' ? 'label' : 'figure')
+            ? tableInk(cell.zero ? 'secondary' : isLabel ? 'label' : 'figure')
             : theme.table?.tones === 'fill' && (col.kind === 'value' || col.kind === 'computed') && !isTotal
               ? tableInk('figure')
               // A polarity badge's text sits on its chip, which the one colour per tone already reads on.
@@ -2198,7 +2031,7 @@ function prepareTableCandidate(
     // The matrix says its numbers through its grounds; the core columns
     // beside it and the closing row under it still print theirs.
     const printsFigure = figures || !heatColumn(col) || isTotal;
-    if (cell.kind === 'rowLabel' && row.operator !== undefined && operatorSlot > 0) nodes.push({
+    if (isLabel && row.operator !== undefined && operatorSlot > 0) nodes.push({
       t: 'text', id: `operator:${rowId}`, x: tx - operatorSlot, y: textTop, lines: [row.operator], align: 'start', font, ink: groundInk(textGround, tableInk('operator')), owner, part: 'tableOperator', typeRole: 'label', role: 'category',
     });
     if (printsFigure) nodes.push({
@@ -2227,16 +2060,16 @@ function prepareTableCandidate(
     // line's authored label on its baseline, a value column prints that
     // line's own cell. A signed change carries its judgment tone; a share or
     // a year-on-year reference whispers. No line is ever invented text.
-    if (inline.lines.length > 0 && (col.kind === 'rowLabel' || col.kind === 'value' || col.kind === 'computed')) {
+    const linesTop = blockTop + valueBox + head + ladder.inlineGap;
+    if (inline.lines.length > 0 && (isLabel || col.kind === 'value' || col.kind === 'computed')) {
       const base = inline.note === undefined ? 0 : 1;
-      let lineY = blockTop + valueBox + head + ladder.inlineGap + base * inline.box;
+      let lineY = linesTop + base * inline.box;
       for (const [index, line] of inline.lines.entries()) {
-        const baseLineFont = changeLineFont(theme, ladder, row.step, col.kind === 'rowLabel');
         const driverLine = row.kind === 'driver' || line.kind === 'driver';
-        const lineFont = driverLine && theme.table?.driver?.italic !== false ? { ...baseLineFont, style: 'italic' as const } : baseLineFont;
+        const lineFont = kindFont(changeLineFont(theme, ladder, row.step, isLabel), driverLine ? 'driver' : undefined, isLabel, theme);
         const lineCell = line.cells[colId];
         // A line's label stays inside its track: cut, never run into the figures.
-        const printed = col.kind === 'rowLabel'
+        const printed = isLabel
           ? ellipsize(line.label, lineFont, contentW - indent - inlineLabelIndent(theme), measure).text
           : (lineCell?.displayed ?? '');
         const y = lineY + (inline.box - lineFont.size * 1.2) / 2;
@@ -2247,12 +2080,11 @@ function prepareTableCandidate(
         if (inline.noteSlots.get(colId) === base + index) continue;
         if (!printed) continue;
         // A line takes the tone its cell carries: a signed change's judgement, or one the author or the compiler gave.
-        const toned = col.kind !== 'rowLabel' && lineCell?.state === 'value' && lineCell.tone !== 'neutral';
+        const toned = !isLabel && lineCell?.state === 'value' && lineCell.tone !== 'neutral';
         nodes.push({
           t: 'text', typeRole: 'label',
           id: tableCellNodeId('cellline', rowId, colId, line.id),
-          // A line sits under its figure: a column's alignment seats both.
-          x: col.kind === 'rowLabel' && align === 'start' ? contentX + indent + inlineLabelIndent(theme) : align === 'middle' ? cx + w / 2 : align === 'start' ? contentX + indent : cx + w - padEnd(col),
+          x: anchorX + (isLabel && align === 'start' ? inlineLabelIndent(theme) : 0),
           y,
           lines: [printed],
           align,
@@ -2261,8 +2093,8 @@ function prepareTableCandidate(
             : tableInk('secondary')),
           owner,
           part: 'tableCellLine',
-          ...(col.kind === 'rowLabel' ? { role: 'category' as const } : cellRole(col.kind, printed)),
-          ...(lineCell === undefined || lineCell.displayed === '' || col.kind === 'rowLabel'
+          ...cellRole(col.kind, printed),
+          ...(lineCell === undefined || lineCell.displayed === '' || isLabel
             ? {}
             : { display: lineCell.state === 'value' ? { value: lineCell.displayed } : { state: lineCell.displayed } }),
         });
@@ -2271,19 +2103,18 @@ function prepareTableCandidate(
 
     // The unit affix: "Revenue (net) $k". It is not a line of its own, so the
     // change lines under the label stay level with the ones under the values.
-    if (affixWidth > 0) {
+    if (unit !== undefined) {
       nodes.push({
         t: 'text', typeRole: 'label',
         id: `unit:${rowId}`,
         // Measured in the face the label is drawn in: a bolder label measured in the body face ran
         // into its unit ("marginof product sales"). Under the label, the unit starts its own line.
-        x: affixBelow.has(rowId) ? tx : tx + measure(lines[lines.length - 1] ?? text, drawnFont).width + Math.max(theme.table?.qualifier?.gap ?? 4, measure(' ', affixFont).width),
+        x: affixBelow.has(rowId) ? tx : tx + measure(lastLine, drawnFont).width + Math.max(theme.table?.qualifier?.gap ?? 4, measure(' ', unit.font).width),
         // baseline lock: the affix shares the label's baseline exactly
-        y: affixBelow.has(rowId) ? textTop + lines.length * font.size * 1.2
-          : textTop + (lines.length - 1) * font.size * 1.2 + (font.size - affixFont.size) * TEXT_ASCENT,
+        y: affixBelow.has(rowId) ? textTop + lines.length * font.size * 1.2 : lastLineY + (font.size - unit.font.size) * TEXT_ASCENT,
         lines: [row.unitAffix!],
         align: 'start',
-        font: affixFont,
+        font: unit.font,
         ink: groundInk(textGround, tableInk(row.kind === 'driver' ? 'driver' : 'qualifier')),
         owner,
         part: 'tableRowUnit',
@@ -2305,7 +2136,7 @@ function prepareTableCandidate(
       const chipY = Math.round(textTop + (lines.length * font.size * 1.2 - chipH) / 2);
       nodes.push({
         t: 'rect', id: `sectionbadge:${rowId}`, rect: { x: chipX, y: chipY, w: badgeW, h: chipH }, fill: chip.fill,
-        radius: language.squareChips ? 0 : surface.chipRadius, owner, part: 'tableSectionBadge',
+        radius: chipRadius, owner, part: 'tableSectionBadge',
       });
       nodes.push({
         t: 'text', typeRole: 'label', id: `sectionbadge-text:${rowId}`, x: chipX + badgeW / 2, y: chipY + (chipH - fonts.chip.size * 1.2) / 2,
@@ -2322,7 +2153,7 @@ function prepareTableCandidate(
       const count = childCount.get(rowId) ?? 0;
       if (noun !== undefined && count > 0) {
         const word = count === 1 ? noun.one : noun.other;
-        const hintX = tx + (badge !== undefined && lines.length > 1 ? headingW() : measure(lines[lines.length - 1] ?? text, font).width + lineAffix) + badgeReserve + HINT_GAP;
+        const hintX = tx + (badge !== undefined && lines.length > 1 ? headingW() : measure(lastLine, font).width + lineAffix) + chipReserve + HINT_GAP;
         // the label track pays for the hint at its natural width. A frame that squeezes the
         // track cuts the hint to the room the label cell has left, keeping the count ("· 2…"), and
         // leaves it out where not even that fits, so it never runs on into the next column.
@@ -2335,7 +2166,7 @@ function prepareTableCandidate(
           t: 'text', typeRole: 'label',
           id: `hint:${rowId}`,
           x: hintX,
-          y: textTop + (lines.length - 1) * font.size * 1.2 + (font.size - fonts.hint.size) * TEXT_ASCENT,
+          y: lastLineY + (font.size - fonts.hint.size) * TEXT_ASCENT,
           lines: [hint.text],
           ...(hint.title === undefined ? {} : { title: hint.title }),
           align: 'start',
@@ -2347,61 +2178,20 @@ function prepareTableCandidate(
       }
     }
 
-    const noteSlot = inline.noteSlots.get(colId);
-    if (cell.note && noteSlot !== undefined) {
-      // A second line under the figure, on the ladder's inline step in the
-      // muted ink, in the slot the lines left it.
-      const noteFont = theme.table?.inline === undefined ? inlineFont(row.step, false) : changeLineFont(theme, ladder, row.step);
-      nodes.push({
-        t: 'text', typeRole: 'footnote',
-        id: tableCellNodeId('note', rowId, colId),
-        x: align === 'end' ? cx + w - padEnd(col) : align === 'middle' ? cx + w / 2 : contentX + indent,
-        y: blockTop + valueBox + head + ladder.inlineGap + noteSlot * inline.box
-          + (inline.box - noteFont.size * 1.2) / 2,
-        lines: [cell.note],
-        align,
-        font: noteFont,
-        ink: groundInk(textGround, tableInk('secondary')),
-        owner,
-        part: 'tableCellNote',
-      });
-    } else if (cell.note && col.kind === 'rowLabel' && inline.note !== undefined) {
-      // Under the label, on the ladder's inline step. The lines a
-      // row prints start one box further down, so nothing collides.
-      const noteFont = inlineFont(row.step, false);
-      nodes.push({
-        t: 'text', typeRole: 'footnote',
-        id: tableCellNodeId('note', rowId, colId),
-        x: contentX + indent,
-        y: blockTop + valueBox + head + ladder.inlineGap + (inline.box - noteFont.size * 1.2) / 2,
-        lines: [cell.note],
-        align: 'start',
-        font: noteFont,
-        ink: groundInk(textGround, tableInk('secondary')),
-        owner,
-        part: 'tableCellNote',
-      });
-    } else if (cell.note) {
-      // A wrapped cell carries its note after the last line, on that line's baseline.
-      const lastLine = lines[lines.length - 1] ?? text;
-      const noteX =
-        align === 'end' ? tx - measure(lastLine, font).width - 4 : tx + measure(lastLine, font).width + 4;
-      // baseline lock: the note shares its host numeral's baseline exactly
-      const hostFont = drawnFont;
-      const noteY = textTop + (lines.length - 1) * font.size * 1.2 + (hostFont.size - fonts.note.size) * TEXT_ASCENT;
-      nodes.push({
-        t: 'text', typeRole: 'footnote',
-        id: tableCellNodeId('note', rowId, colId),
-        x: noteX,
-        y: noteY,
-        lines: [cell.note],
-        align: align === 'end' ? 'end' : 'start',
-        font: fonts.note,
-        ink: groundInk(textGround, tableInk('secondary')),
-        owner,
-        part: 'tableCellNote',
-      });
-    }
+    if (!cell.note) return;
+    // A row label's note takes the first line under it, and a `noteLine` column's note the slot the lines left it.
+    // Any other note follows the last line of its cell on that line's baseline.
+    const labelNote = isLabel && inline.note !== undefined;
+    const slot = labelNote ? 0 : inline.noteSlots.get(colId);
+    const own = slot === undefined ? fonts.note : labelNote || theme.table?.inline === undefined ? noteFont : changeLineFont(theme, ladder, row.step);
+    const at: { x: number; y: number; align: typeof align } = labelNote ? { x: contentX + indent, y: linesTop, align: 'start' }
+      : slot !== undefined ? { x: anchorX, y: linesTop + slot * inline.box, align }
+        : { x: align === 'end' ? tx - measure(lastLine, font).width - 4 : tx + measure(lastLine, font).width + 4, y: lastLineY, align: align === 'end' ? 'end' : 'start' };
+    nodes.push({
+      t: 'text', typeRole: 'footnote', id: tableCellNodeId('note', rowId, colId), ...at,
+      y: at.y + (slot === undefined ? (drawnFont.size - own.size) * TEXT_ASCENT : (inline.box - own.size * 1.2) / 2),
+      lines: [cell.note], font: own, ink: groundInk(textGround, tableInk('secondary')), owner, part: 'tableCellNote',
+    });
   }
 
   // ---- coarse claims (structure-proportional) ----
@@ -2417,12 +2207,6 @@ function prepareTableCandidate(
     occupied.push({ rect: { x: cx, y: gridY, w, h: tableH }, kind: 'mark', owner: { colId: col.id }, part: 'tableColumn' });
   }
 
-  const marks: TableMarks = {
-    table: { x: gridX, y: gridY, w: tableW, h: tableH },
-    headerBand: { x: gridX, y: gridY, w: tableW, h: headerH },
-    columns: cols.map((c) => ({ id: c.id, ...colX.get(c.id)! })),
-    rows: rows.map((r) => ({ id: r.id, ...rowY.get(r.id)! })),
-  };
 
   for (const [index, col] of table.columns.entries()) {
     if (col.encoding?.kind !== 'column') continue;
@@ -2439,25 +2223,7 @@ function prepareTableCandidate(
 
   // colorblindSafe swaps every good/bad paint the table drew.
   const scene = options.colorblindSafe === true ? colorblindRoles(nodes).value : nodes;
-
-
-  return {
-    type: 'table',
-    size,
-    sizing,
-    plot,
-    scene,
-    labels: [],
-    axes: [],
-    annotations: [],
-    frame: frame.frame,
-    marks,
-    derived: { table, computedCells: resolved.computedCells },
-    a11y: tableA11y(options, dataRows.length, cols.length),
-    warnings,
-    ...(paintWarningRules.length > 0 ? { paintWarningRules } : {}),
-    debug: { occupied, decisions: [] },
-  };
+  return { ...geometry, scene, warnings, paintWarningRules: paintWarningRules.length > 0 ? paintWarningRules : undefined, debug: { occupied, decisions: [] } };
   }, plannedCuts);
   }
   };
@@ -2492,27 +2258,6 @@ function fitStatusLabel(label: string, font: FontSpec, room: number, trackRoom: 
   return cut.text === '…' || cut.text === '' ? null : cut;
 }
 
-/**
- * The single-line text of a cell and the `<title>` of a cut: a
- * wrapped cell draws its lines, a row label or prose cell too wide for one
- * line is cut last with its full text kept.
- */
-function cellText(
-  cell: { displayed: string }, kind: string, isSection: boolean, font: FontSpec, maxW: number,
-  wrapped: string[] | undefined, wrappedTitle: string | undefined, measure: TextMeasurer, sectionCase?: 'upper' | 'asis',
-): { text: string; title?: string } {
-  const text = isSection && sectionCase !== 'asis' ? sectionText(cell.displayed) : cell.displayed;
-  if (wrapped) return { text: wrapped[0] ?? text, ...(wrappedTitle !== undefined ? { title: wrappedTitle } : {}) };
-  if ((kind === 'rowLabel' || kind === 'text') && measure(text, font).width > maxW) {
-    return cutWithTitle(text, font, Math.max(maxW, CUT_MIN), measure);
-  }
-  return { text };
-}
-
-/** A section heading keeps its tracked capitals whatever the column heads do. */
-function sectionText(s: string): string {
-  return s.toUpperCase();
-}
 
 function encodingSparklineNodes(
   col: ResolvedColumn,
@@ -2531,7 +2276,7 @@ function encodingSparklineNodes(
       cell: row.cells[col.id]!,
       box,
       theme,
-      ...(palette === undefined ? {} : { palette }),
+      palette,
       measure,
       nodeId: (suffix) => tableCellNodeId(suffix, row.id, col.id),
       owner: { rowId: row.id, colId: col.id },
