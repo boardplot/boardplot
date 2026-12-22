@@ -91,3 +91,14 @@ it('keeps the rings of neighbouring periods clear of each other', () => {
     }
   }
 });
+
+// Two authored lines of a label ran together into one sentence in the numbered key.
+it('keeps the line break of an event label in the key', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'line', data: { categories: ['jan', 'feb', 'mar'].map((id) => ({ id })), series: [{ id: 'a', values: [76, 96, 84] }] },
+    annotations: [{ kind: 'event', at: 'feb', label: 'Supply halted\nFreight costs reset', placement: 'key' }],
+    options: { title: 'Price per barrel', size: { width: 340 } },
+  } as never))) as Geometry;
+  const texts = geometry.scene.flatMap((n) => (n.t === 'text' && n.part === 'eventKey' ? [n.lines] : []));
+  expect(texts).toContainEqual(['Supply halted', 'Freight costs reset']);
+});

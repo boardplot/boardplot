@@ -76,7 +76,7 @@ const byTime = (a: LaneEvent, b: LaneEvent) => a.pos - b.pos || a.order - b.orde
 
 /** The title as the lane and the key set it: with a compact +N when more changes share the date. */
 const shownTitle = (ev: LaneEvent) => (ev.more > 0 ? `${ev.title} +${ev.more}` : ev.title);
-/** The one line a key or a marker request holds for an event. */
+/** The one line a marker request holds for an event. */
 const plainTitle = (ev: LaneEvent) => shownTitle(ev).replace(/\n/g, ' ');
 const detailLines = (detail: string | string[] | undefined): string[] => (detail === undefined ? [] : Array.isArray(detail) ? detail : [detail]);
 
@@ -292,8 +292,9 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
   // Two columns when the width holds two of 380px, or when every entry fits
   // one line of a half column (a titles-only key on a narrow canvas).
   const half = (width - KEY_COL_GAP) / 2;
+  const titleWidth = (e: EventKeyEntry) => maxOf(e.title.split('\n').map((line) => measure(line, f.title).width));
   const oneLine = (e: EventKeyEntry) => 2 * f.ringR + 5 + (e.date ? measure(e.date, f.note).width + 8 : 0)
-    + (e.group ? measure(e.group, f.noteBold).width + 11 * f.glyphS + 8 : 0) + measure(e.title, f.title).width
+    + (e.group ? measure(e.group, f.noteBold).width + 11 * f.glyphS + 8 : 0) + titleWidth(e)
     + (e.detail ? 6 + measure(e.detail, f.note).width : 0);
   const firstH = Math.max(f.titleLH, 2 * f.ringR + 1);
   const titleH = key.title ? f.noteLH + 2 : 0;
@@ -310,8 +311,9 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
       const textW = Math.max(40, colW - textX);
       let y = 0;
       const rows = entries.map((e) => {
-        const titleW = measure(e.title, f.title).width;
-        const titleLines = titleW <= textW ? [e.title] : wrapFootnote(e.title, f.title, textW, measure);
+        const titleW = titleWidth(e);
+        // An authored line break stays, and each line wraps on its own.
+        const titleLines = e.title.split('\n').flatMap((line) => (measure(line, f.title).width <= textW ? [line] : wrapFootnote(line, f.title, textW, measure)));
         let first = '';
         let rest = e.detail ?? '';
         if (rest && titleLines.length === 1) {
@@ -713,7 +715,7 @@ function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates
       paint: ev.paint,
       ...(dates && ev.date ? { date: ev.date } : {}),
       ...(group && ev.group ? { group: ev.group, ...(ev.glyph ? { glyph: ev.glyph } : {}) } : {}),
-      title: plainTitle(ev),
+      title: shownTitle(ev),
       reading: eventReading(ev.reading),
       ...(detail && ev.detail.length ? { detail: ev.detail.join(' · ') } : {}),
     })),
