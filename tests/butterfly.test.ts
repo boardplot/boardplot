@@ -198,3 +198,35 @@ it('keeps a bold pyramid callout inside a narrow card', () => {
   if (node?.t !== 'text') throw new Error('no callout');
   expect(node.x + Math.max(...node.lines.map((line) => measureText(line, node.font).width))).toBeLessThanOrEqual(g.size.width);
 });
+
+const drawnTexts = (type: string, data: object, options: object) => {
+  const g = layoutResolvedRequest(resolveChartRequest({ type, data, options } as never));
+  if (g.refused) throw new Error('refused');
+  return g.labels.filter((l) => l.id.startsWith('annotation:') && !l.hidden);
+};
+
+// The callout on the longest bar has no room beside its value: it disappeared although the space above the row was free.
+it('draws a callout on the longest bar of a butterfly', () => {
+  const data = { categories: ['North', 'South', 'East', 'West', 'Central'].map((id) => ({ id })),
+    series: [{ id: 'a', label: 'Online', values: [50, 60, 70, 80, 90] }, { id: 'b', label: 'Store', values: [90, 70, 60, 55, 40] }] };
+  for (const width of [480, 1200]) {
+    expect(drawnTexts('butterfly', data, { a: 'a', b: 'b', title: 'Online grows', size: { width },
+      annotations: [{ id: 'x', kind: 'callout', at: { categoryId: 'North', seriesId: 'b' }, text: 'Store closures in spring' }] }), `${width}`).toHaveLength(1);
+  }
+});
+
+// The callout of a right-hand bar stood over the left pane, with a line through a pane head, a row name and a value.
+it('seats a butterfly callout beside its own bar', () => {
+  const request = resolveChartRequest({ type: 'butterfly', data: {
+    categories: ['North', 'South', 'East', 'West', 'Central'].map((id) => ({ id })),
+    series: [{ id: 'a', label: 'Online', values: [50, 60, 70, 80, 90] }, { id: 'b', label: 'Store', values: [90, 70, 60, 55, 40] }],
+  }, options: { a: 'a', b: 'b', size: { width: 720 }, annotations: [
+    { id: 'd', kind: 'diff', from: { categoryId: 'North', seriesId: 'a' }, to: { categoryId: 'Central', seriesId: 'a' } },
+    { id: 'x', kind: 'callout', at: { categoryId: 'East', seriesId: 'b' }, text: 'Store closures in spring' },
+  ] } });
+  const g = layoutResolvedRequest(request);
+  if (g.refused) throw new Error('refused');
+  const callout = g.labels.find((l) => l.id === 'annotation:x')!, value = g.labels.find((l) => l.id === 'point:b:East')!;
+  expect(callout.rect.x).toBeGreaterThan(value.rect.x + value.rect.w);
+  expect(Math.abs(callout.rect.y + callout.rect.h / 2 - value.rect.y - value.rect.h / 2)).toBeLessThan(2);
+});
