@@ -32,7 +32,7 @@ import { stringsIn } from '../frame';
 import { authoredStrings } from '../strings';
 import { defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../text';
 import { lineBoxes } from '../textClip';
-import { optionKey } from '../layoutPlan';
+import { optionKey, PLAN_ONLY, UNPAINTED } from '../layoutPlan';
 import { layoutStepKey, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
 import type { GridData, GridPanel } from '../types/data';
 import type { ThemeRef } from '../types/theme';
@@ -373,6 +373,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         : {}),
       measure,
       typeClass: panelTypeClass(options) ?? typeWidthClass(resolveSize(options.size).width),
+      ...(PLAN_ONLY in options || UNPAINTED in options ? { [UNPAINTED]: true } : {}),
     };
     if (keyTrial && keyTrial !== 'check') {
       // Keep the caption margin from the equivalent draw. Build the options in their usual order.

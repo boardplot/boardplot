@@ -1,5 +1,5 @@
 import type { ParetoDerived } from './charts/pareto/layout';
-import { PLAN_ONLY } from './layoutPlan';
+import { PLAN_ONLY, UNPAINTED } from './layoutPlan';
 import { categoryTitleDropped } from './label/categoryWarnings';
 import { defaultMeasurer } from './text';
 /**
@@ -556,19 +556,24 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           if (text !== undefined) label.noteText ??= text;
         }
       }
-      // A pale fill keeps its colour; without equivalent text or bounding neighbours it takes a 3:1 edge.
-      fillEdges(geo, theme);
-      // A key swatch, or a segment on a highlighted row's tint, that would vanish into the fill it lies on keeps a hairline.
-      geo.scene = groundEdges(geo.scene, () => theme, false);
-      // For every chart type: no halo on a label that sits on a fill.
-      labelsOnFills(geo);
-      // Reference lines break around labels and keep contrast over fills.
-      referenceLineClearance(geo);
+      const painted = !(UNPAINTED in options);
+      if (painted) {
+        // A pale fill keeps its colour; without equivalent text or bounding neighbours it takes a 3:1 edge.
+        fillEdges(geo, theme);
+        // A key swatch, or a segment on a highlighted row's tint, that would vanish into the fill it lies on keeps a hairline.
+        geo.scene = groundEdges(geo.scene, () => theme, false);
+        // For every chart type: no halo on a label that sits on a fill.
+        labelsOnFills(geo);
+        // Reference lines break around labels and keep contrast over fills.
+        referenceLineClearance(geo);
+      }
       withoutOrphanAnnotationMarks(geo);
       withoutRepeatedAxisBreaks(geo);
-      geo.scene = casingUnderFills(geo.scene);
-      // Every hatch draws at options.hatchStrength, its key swatch like its marks.
-      geo.scene = stampHatchLook(geo.scene, (options as { hatchStrength?: number } | undefined)?.hatchStrength);
+      if (painted) {
+        geo.scene = casingUnderFills(geo.scene);
+        // Every hatch draws at options.hatchStrength, its key swatch like its marks.
+        geo.scene = stampHatchLook(geo.scene, (options as { hatchStrength?: number } | undefined)?.hatchStrength);
+      }
       const bandPairs = marksOnBands(geo.scene);
       if (bandPairs.length > 0) {
         geo.paintWarningRules = [...(geo.paintWarningRules ?? []), { kind: 'mark-lost-on-band', pairs: bandPairs, before: geo.warnings.length }];

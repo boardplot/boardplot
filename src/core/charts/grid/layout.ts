@@ -12,7 +12,7 @@ import { layoutMetricStack, type MetricStackDerived } from './metricStackLayout'
 import { structureCount } from '../../structureCounts';
 import { boundsOf, type Rect } from '../../geometry';
 import { fmtPathNumber as fmtN } from '../../curve';
-import { optionKey, requestMemo } from '../../layoutPlan';
+import { measuredPanel, optionKey, requestMemo } from '../../layoutPlan';
 import { frameTextOptions, normalizeLegendOption, slotDemandHeight, solveFrame, type FrameInput, type LegendItemInput } from '../../frame';
 import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from '../../grid/gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
@@ -3028,6 +3028,7 @@ function probePanelGeometry(
     valueAxis,
     measure: options.measure,
     typeClass: gridTypeClass(options),
+    ...measuredPanel(definition.type),
   }, definition.layout as (data: unknown, options: unknown) => LayoutResult, panel.id);
 }
 
