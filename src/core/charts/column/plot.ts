@@ -747,9 +747,13 @@ function columnBand(
     if (partial.length) {
       const words = { ...input, under: cats.map((c, ci) => input.under?.[ci] ?? (partial.includes(c) ? options.strings!.incomplete : undefined)) };
       const marked = planCategoryRow(words);
-      if (marked.rotation === plan.rotation && plan.keep.every((kept, ci) => !kept || (marked.keep[ci] && (plan.infos[ci]!.truncated || !marked.infos[ci]!.truncated)))) {
+      if (marked.rotation === plan.rotation && marked.stride <= plan.stride && plan.keep.every((kept, ci) => !kept || (marked.keep[ci] && (plan.infos[ci]!.truncated || !marked.infos[ci]!.truncated)))) {
         input = words;
         plan = marked;
+      }
+      // A thinned row brings back the name of such a column in place of the names it touches.
+      if (plan.rotation === 0 && words.under.some((text, ci) => text && !plan.underRow?.items.some(({ index }) => index === ci))) {
+        plan = { ...plan, ...plan.tell?.(words.under, (ci) => domain.highlights.has(cats[ci]!.id)) };
       }
     }
     if (!stair && memo?.heightAxes && b === width.band && rotate === undefined && !ticked && input.everyName
