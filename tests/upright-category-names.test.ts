@@ -133,3 +133,14 @@ it.each([['column', 480], ['combo', 720], ['pareto', 480], ['waterfall', 720]])(
   expect(drawn.length).toBeGreaterThan(3);
   expect(new Set(drawn).size).toBe(drawn.length);
 });
+
+// Vertical names of a slide pareto stood on one line each and pushed the plot under its floor, although their columns hold two lines.
+it('vertical names of a pareto stack in their columns before the plot falls under its floor', () => {
+  const names = ['Retail Company Group AB', 'Energy Company A', 'Machine Company Alpha', 'Freight Firm A', 'Health Co. A', 'Food Company', 'Media Co. AB', 'Logistics Co. A', 'Insurance Company A', 'Chemicals Company', 'Remaining smaller accounts'];
+  const items = names.map((label, i) => ({ id: id(label), label, value: [7200, 3800, 2400, 1600, 1200, 700, 600, 520, 450, 380, 350][i]! }));
+  const spec = { type: 'pareto', data: { items }, options: { title: 'Revenue concentration by account', subtitle: 'Revenue', unit: '$k', source: 'Billing extract' } };
+  const codes = ((render({ spec, format: 'svg', target: 'slide', width: '960px', height: '540px' }).body as any).warnings as { code: string }[]).map((warning) => warning.code);
+  expect(codes).toContain('category-labels-rotated');
+  expect(codes).not.toContain('category-labels-truncated');
+  expect(codes).not.toContain('plot-under-floor');
+});

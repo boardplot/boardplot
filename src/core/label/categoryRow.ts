@@ -197,6 +197,8 @@ export interface CategoryRowInput {
    * one line only, and stands inside its own column. Absent, rows turn 45°.
    */
   rotate90?: boolean;
+  /** Longest vertical name that leaves the plot its floor height (px). Names stack to stay within it where none is cut. */
+  verticalRoom?: number;
   /**
    * Names that are not an ordered row (a numbered sequence, periods, numeric ranges) keep one name per column:
    * where 45° has no room the row turns -90°, else it cuts with an ellipsis, and it never thins
@@ -1507,15 +1509,15 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   if (allowRotate && (input.rotate90 || everyName && !room45)) {
     // Vertical names stand side by side: the pitch holds one line and 2 px.
     const upright = rotateFonts.filter((font) => step >= font.size * (font.lineHeight ?? 1.2) + 2);
-    const cap = Math.max(VERTICAL_MIN_WIDTH, Math.floor((input.plotHeight ?? 0) * VERTICAL_HEIGHT_SHARE));
+    const most = Math.max(VERTICAL_MIN_WIDTH, Math.floor((input.plotHeight ?? 0) * VERTICAL_HEIGHT_SHARE));
     // A requested vertical row (pareto) stacks a long name's lines side by
     // side across its column, as many as the pitch holds up to three, before
     // it cuts the name: the column's width is room the cut would leave empty.
     const stackFor = (f: FontSpec) => input.rotate90 ? Math.max(1, Math.min(VERTICAL_MAX_LINES, Math.floor((step - 2) / (f.size * (f.lineHeight ?? 1.2))))) : 1;
     // Worked out once per font: the font search and the chosen font read the same lines.
     const verticalMemo = new Map<FontSpec, CategoryLabelInfo[]>();
-    const verticalAll = (f: FontSpec): CategoryLabelInfo[] => verticalMemo.get(f) ?? verticalMemo.set(f, verticalLines(f)).get(f)!;
-    const verticalLines = (f: FontSpec): CategoryLabelInfo[] => measureAll(f, 1).map((info, i) => {
+    const verticalAll = (f: FontSpec): CategoryLabelInfo[] => verticalMemo.get(f) ?? verticalMemo.set(f, verticalLines(f, most)).get(f)!;
+    const verticalLines = (f: FontSpec, cap: number): CategoryLabelInfo[] => measureAll(f, 1).map((info, i) => {
       if (info.w <= cap || stackFor(f) < 2) return info;
       const reserve = suffixAt(i) ? measure(suffixAt(i), f).width : 0;
       const room = Math.max(cap - reserve, 1);
@@ -1526,11 +1528,14 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
       }
       return info;
     });
-    const font = upright.find((f) => verticalAll(f).every((info) => info.w <= cap)) ?? upright[0];
+    const font = upright.find((f) => verticalAll(f).every((info) => info.w <= most)) ?? upright[0];
     if (font) {
+      const room = Math.floor(input.verticalRoom ?? most);
+      const short = room < most && room >= VERTICAL_MIN_WIDTH ? verticalLines(font, room) : undefined;
+      const [cap, names] = short?.every((info) => info.w <= room) ? [room, short] : [most, verticalAll(font)];
       const cutNames: string[] = [];
       const stack = stackFor(font);
-      const infos = verticalAll(font).map((info, i) => {
+      const infos = names.map((info, i) => {
         if (info.w <= cap) return info;
         cutNames.push(labels[i]!);
         if (stack > 1) {

@@ -16,7 +16,8 @@ import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import type { Rect } from '../../geometry';
 import { authoredNotes, caveatNoteLine, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
-import { plotFloorRows, sameContent } from '../../sizing';
+import { PLOT_FLOOR_PX, plotFloorRows, sameContent } from '../../sizing';
+import { DEFAULT_TARGET } from '../../target';
 import { layoutStepKey } from '../../theme';
 import { staticFrame } from '../../footer';
 import { requestMemo } from '../../layoutPlan';
@@ -892,7 +893,8 @@ export function comboPlotArea(
       // A ranked row (pareto) is not a timeline: its dates are not a calendar tick row.
       ...(chronological ? { reference: { x: frame.plot.x, width: frame.plot.w } } : { dates: undefined }),
       strideFromEnd: periodRow && chronological,
-      rotate90: (options as { [CATEGORY_ROW_VERTICAL]?: boolean })[CATEGORY_ROW_VERTICAL] === true,
+      ...((options as { [CATEGORY_ROW_VERTICAL]?: boolean })[CATEGORY_ROW_VERTICAL] === true
+        ? { rotate90: true, verticalRoom: frame.plot.h - topPad - 8 - PLOT_FLOOR_PX[options.target ?? DEFAULT_TARGET] } : {}),
       centers: cats.map((_, ci) => b.center(ci)),
       step: b.step,
       periods: periodRow,
