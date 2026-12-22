@@ -219,25 +219,3 @@ export function leadersOffAnchorValues(labels: readonly PlacedLabel[], anchors: 
     if (!blocked) label.leader = leader;
   }
 }
-
-/**
- * Text is always in front of a leader: each label that an annotation label's
- * leader (a callout's, for one) still crosses takes the halo, a gap in the
- * line around its glyphs. Runs over a chart's full label list, where its
- * value labels and its annotation labels meet. Returns the ids of the labels
- * whose leaders cross another label: the emitter paints those leaders before
- * every label, so no text lies under them.
- */
-export function haloLabelsUnderLeaders(labels: readonly PlacedLabel[]): Set<Id> {
-  const crossing = new Set<Id>();
-  for (const label of labels) {
-    if (label.kind !== 'annotation' || !label.leader || label.hidden) continue;
-    const pieces = leaderPieces(label.leader.d, 32);
-    for (const other of labels) {
-      if (other === label || other.hidden || !pieces.some(([a, b]) => segmentHitsRect(a, b, other.rect))) continue;
-      other.halo = true;
-      crossing.add(label.id);
-    }
-  }
-  return crossing;
-}
