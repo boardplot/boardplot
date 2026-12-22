@@ -399,6 +399,8 @@ describe('keyboard access to table records', () => {
   // A host link in the card was unreachable by keyboard and a click on it fired the drill-down underneath.
   it('opens host card content on focus, lets Tab reach its link and Escape return to the stop', async () => {
     const onRecordClick = vi.fn();
+    // React reported a style error on each placement of the card: a shorthand beside its own longhand.
+    const errors = vi.spyOn(console, 'error');
     const column = fixture('column');
     const columnProps = { data: column.data, ...column.options as object, size } as unknown as ComponentProps<typeof ColumnChart>;
     await render(<ColumnChart {...columnProps} onRecordClick={onRecordClick} renderHoverContent={(record, { defaultContent }) =>
@@ -423,6 +425,7 @@ describe('keyboard access to table records', () => {
     press(link, 'Escape');
     expect(document.activeElement).toBe(stop);
     expect(document.querySelector('[data-bp-custom-card]')).toBeNull();
+    expect(errors).not.toHaveBeenCalled();
   });
 });
 

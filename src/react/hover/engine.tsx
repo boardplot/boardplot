@@ -740,7 +740,7 @@ function showCard(node: HTMLDivElement | null): void { node?.showPopover?.(); }
 function cardStyle(rect: Rect, theme: Theme, offset: Point = { x: 0, y: 0 }, animation = 'bp-card-in', fixed = topLayer()): CSSProperties {
   const motion = interactionTokens(theme);
   const surface = cardSurface(theme);
-  return { position: fixed ? 'fixed' : 'absolute', margin: 0, inset: 'auto', border: 0, padding: 0,
+  return { position: fixed ? 'fixed' : 'absolute', margin: 0, right: 'auto', bottom: 'auto', border: 0, padding: 0,
     ...(fixed ? { left: 0, top: 0, translate: `${rect.x + offset.x}px ${rect.y + offset.y}px` }
       : { left: rect.x + offset.x, top: rect.y + offset.y }), width: rect.w,
     borderRadius: surface.radius, background: surface.fill,
