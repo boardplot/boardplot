@@ -77,6 +77,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line: a series with `role: 'reference'` draws its `lineStyle` `'solid'` or `'dotted'`, on the line and in the key. Without `lineStyle` it stays dashed. To keep the dashes on a series that sets another style, set `lineStyle: 'dashed'`.
 - Line: a time axis whose `xAxis.format` prints the year draws no year row under it. An axis with a tick label of your own keeps the row. There is no option to bring back the row beside a year format.
 - Area: a highlight on a stacked area is the only colour. The other layers take the grey ramp of stacked columns. `highlightMode: 'fade'`, a series `fill` and a `colorRole` keep their colours. To bring back the colour of a layer, set `fill` on that series.
+- Line: growth rates over nested or consecutive years each keep their own row, so none is lost. The brackets stack above the plot and the chart takes the height that they need. Before, only one of several `cagr` brackets over the same or nested years was drawn.
 - Line: with `valueLabels: 'all'` or `'extremes'`, a crowded line leaves out only the values that have no room. The highest and the lowest value get room inside the plot. A value never takes the place of a callout, an average label or a series name. Before, the line could print every second value, or only its first and last value.
 - Line: the label of a target marker (`targets`) also prints where the places next to its ring are taken. It moves inside the plot, or stands one line off the ring on a short leader. The automatic height does not change.
 - Line: the end names stay at their lines when a first or last value sits just over the axis line or at the top of the plot. That value gets room inside the plot. Before, one such value moved every end name to a key.
@@ -84,6 +85,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line: an end name that `labelPlacements` pins `besideEnd` stays there when its line stops early. The last value moves to the left of its point. Before, the value had no room and a key replaced every end name.
 - Line: with `seriesLabels: 'inline'`, a series name prefers a place that its own line does not run through. Where the name stands on the line, the line breaks around it. The name does not move where that would cost another label its place.
 - Line: `latestPoint` never rings a forecast or plan point. It rings the last actual point, as on a combo chart.
+- Line: the names of lines that end on one value stand at the line ends, in the order in which the lines arrive. Before, an exact tie moved every end name to a key.
+- Line: a highlighted line keeps the dashed bridge over its missing values. Before, the estimated stretch was drawn as a solid line.
 - Line: the arrows of a `band` with `style: "bracket"` stand above the plot at slide type sizes. Before, they could run through lines and points.
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
@@ -172,6 +175,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Heatmap and cohort: a highlighted column keeps its name when a narrow chart has no room for every column name.
 - Heatmap: the line of a callout beside the matrix ends at the edge of the matrix and no longer runs through the values. A callout on an inner cell names its column, such as "Apr: Carrier strike".
 - Heatmap: a bubble or Harvey matrix with many narrow columns draws every row name. Before, the second of two wrapped names could disappear.
+- Heatmap: a callout beside the matrix no longer costs it values, column names or size. Where a callout there would cost one of these, it stands under the matrix. Where a set height has no room for the cell names in the note, the line runs to the cell. The row name then stands left of the note.
+- Heatmap: two callouts on one row both print when one has a status mark or an icon. Before, the neighbour of the mark could disappear.
 
 ### Cohort
 
@@ -369,6 +374,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Callouts and comments
 
 - Column and combo: an attainment fill is as wide as its column, and on a bar chart as thick as its bar. The part past the target is painted on the column or bar itself. A stacked chart keeps the wide fill behind its segments. There is no option to bring back the wide fill on other charts.
+- Column, combo and line: where a growth rate, difference or value finds no place, the chart draws its comparisons in a tighter form. A growth rate stays on its bracket even when the bracket is short. Brackets follow the order of the annotation list, and a combo difference is an arrow between its columns. The chart takes this form only when it prints a label that the other form loses. This also lets some charts with a fixed height draw that were refused. A Pareto keeps the difference between two far columns.
 - Column, combo and line: a `diff` between two neighbouring periods is drawn when its arrow has no room. On a column or combo chart it runs as the bracket over the two columns, unless the bracket costs another label. On a line chart the number can stand under the lower point. `placement: "label"` keeps the arrow.
 - Line and combo: a growth bracket that lacks room on a narrow card gets a higher band above the plot. Before, the bracket disappeared.
 - Column, line and combo: a longer bracket stands over a shorter one, whatever their order in `annotations`. Before, a growth bracket over the whole period could disappear.
@@ -482,6 +488,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - `options.axisTitles.primary` on a chart without a value axis warns `option-ignored`. Where the chart can draw the axis, the fix sets `valueAxis.show: true`. Before, the title disappeared without a warning.
 - A scatter chart whose `options.axisFormat` is set no longer warns `unlabeled-units`.
 - `render` warns `scale-group-plot-height` when charts of one `scaleGroup.y` have the same height but different plot heights, so one value has two lengths. Unequal titles, category names or sources cause this.
+- Bar: a stacked bar that ignores a new `color.series` says so with the warning `stack-palette-used`. Stacked bars take their plain colours from `color.stack`, as stacked columns do.
 - Sparkline: a `reference` written as a fraction beside fraction data warns `percent-scale-suspect` with a fix. Before, the line drew at the foot of the chart without a warning.
 - Butterfly: a series that neither `options.a` nor `options.b` names now gives the info warning `butterfly-extra-series`.
 - The `vs-not-reference` warning now says that the values of the `variance.vs` series also count in the total that is compared with it. This applies with `variance.of: 'total'`, the default. The warning carries a `fix` that adds `role: 'reference'`.
