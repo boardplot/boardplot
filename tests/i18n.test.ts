@@ -90,6 +90,12 @@ describe('locale numbers and dates', () => {
     expect(texts(layout('gantt', { data }, { size: { width }, locale: { language: 'de-DE' }, calendar: { span: 'data' } }))).toContain(weeks);
   });
 
+  // Where 'W52' missed its cell and 'W1' fitted, a Gantt from November to January named only its last three weeks.
+  it('names weeks over the whole span of a Gantt where only the short names fit their cells', () => {
+    const data = { rows: [{ id: 'a', label: 'Plan', items: [{ id: 'build', kind: 'bar', start: '2026-11-04', end: '2027-01-20' }] }] };
+    expect(texts(layout('gantt', { data }, { size: { width: 440 } }))).toContain('W46 | W48 | W50 | W52 | W1 | W2 | W3');
+  });
+
   // A weekly table printed W01 2025 between W52 2025 and W02 2026 for the week that starts on 29 December 2025.
   it('writes the year of the ISO week beside a week number, and the calendar year beside a day or month', () => {
     const start = new Date(Date.UTC(2025, 11, 29));
