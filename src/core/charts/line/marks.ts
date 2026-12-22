@@ -671,8 +671,7 @@ export function renderLineMarks(input: RenderLineMarksInput): RenderedLineMarks 
     // Every area fill sits under every series stroke and marker, so the lead fill
     // hides no earlier line. Keep markers above their own stroke and casing.
     const fill = (node: SceneNode) => node.part === 'area' || node.part === 'forecastHatch';
-    const raised = (node: SceneNode) => highlight.has(node.owner.seriesId!) &&
-      (node.id.startsWith('mark:line:') || node.id.startsWith('casing:mark:line:') || node.part === 'marker');
+    const raised = (node: SceneNode) => highlight.has(node.owner.seriesId!) && !fill(node);
     pushAll(input.nodes, ink.filter(fill));
     pushAll(input.nodes, ink.filter(node => !fill(node) && !raised(node)));
     pushAll(input.nodes, ink.filter(raised));
