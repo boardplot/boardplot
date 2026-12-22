@@ -961,16 +961,25 @@ export function planColumnLabels(
 /**
  * Where the category row thins its names, the most extreme column
  * still says which period it is and what it holds, beside its end ("P36
- * -241"), so the outlier the reader's eye goes to is named.
+ * -241"), so the outlier the reader's eye goes to is named. On a stack that
+ * column is the one with the largest total, and the total above it holds the value.
  */
 function extremeNameRequest(domain: ColumnDomain, area: ColumnArea, scene: Pick<ColumnMarkGeometry, 'bars'>, requests: LabelRequest[]) {
-  // A date row thins its ticks by rhythm, and the period reads off it.
-  if (domain.options.labels === false || !area.showCatRow || area.catPlan().dateNumeric || area.catPlan().keep.every(Boolean)) return;
-  const extreme = scene.bars.reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
+  // A date row thins its ticks by rhythm, and the period reads off it. Every 100% stack is equally high.
+  if (domain.options.labels === false || !area.showCatRow || domain.variant === 'stacked100' || area.catPlan().dateNumeric || area.catPlan().keep.every(Boolean)) return;
+  const grouped = domain.variant === 'grouped';
+  const extreme = (grouped ? scene.bars : stackPlaces(domain, area, scene.bars))
+    .reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
   if (!extreme || area.catPlan().keep[extreme.ci]) return;
   const { c, s, ci, v } = extreme;
-  const content = domain.variant === 'grouped' ? contentOf(domain.options, 'point', ['absolute']) : null;
   const name = c.label ?? c.id;
+  if (!grouped) {
+    const label = extremeLabel(domain, area, extreme, name);
+    // The seat over the stack is its total's.
+    requests.push({ ...label, id: `extreme:${c.id}`, owner: { categoryId: c.id }, candidates: domain.gtContent ? label.candidates.slice(1) : label.candidates });
+    return;
+  }
+  const content = contentOf(domain.options, 'point', ['absolute']);
   const request = extremeLabel(domain, area, extreme, content ? name : `${name} ${domain.valueSpec.forSeries(s)(v)}`);
   requests.push(request);
 
@@ -981,6 +990,17 @@ function extremeNameRequest(domain: ColumnDomain, area: ColumnArea, scene: Pick<
   if (!chosenValueIndices(mode, s.vals.map(cell => cell.v)).has(ci)) return;
   const value = domain.absOf(s, ci);
   if (value !== null) return { extreme, id: request.id, value: cellValueFmt(domain, s, ci)(value) };
+}
+
+/** Each stack as one place: its total, and its box from the baseline to the end on the total's side. */
+function stackPlaces(domain: ColumnDomain, area: ColumnArea, bars: readonly BarPlace[]): BarPlace[] {
+  return domain.cats.flatMap((c, ci) => {
+    const part = bars.find((bar) => bar.ci === ci);
+    if (!part) return [];
+    const v = domain.stackTotals[c.id]!;
+    const end = area.y(v < 0 ? domain.negBotP[ci]! : domain.posTopP[ci]!);
+    return [{ ...part, v, rect: { ...part.rect, y: Math.min(end, area.y0), h: Math.abs(area.y0 - end) } }];
+  });
 }
 
 function extremeLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }: BarPlace, text: string): LabelRequest {

@@ -534,6 +534,17 @@ describe('chart layout edge cases', () => {
     expect(Array.from(body.svg.matchAll(/>([^<>]*\$260)<\//g), match => match[1])).toEqual(['Sun $260']);
   });
 
+  // The tallest stack printed its name with one segment's value ("W12 172") beside a total of 433.
+  it('names the stack with the largest total and prints no segment value beside the name', () => {
+    const week = (peak: number, single: number) => Array.from({ length: 20 }, (_, i) => (i === 11 ? peak : i === 4 ? single : 30 + (i % 7)));
+    const spec = { type: 'column', data: { categories: Array.from({ length: 20 }, (_, i) => `W${i + 1}`), series: [
+      { id: 'online', label: 'Online', values: week(165, 180) }, { id: 'stores', label: 'Stores', values: week(172, 1) }, { id: 'partners', label: 'Partners', values: week(96, 1) },
+    ] }, options: { variant: 'stacked', size: { width: 340 } } };
+    const labels = (layoutResolvedRequest(resolveChartRequest(spec as never)) as any).labels.filter((label: any) => !label.hidden);
+    expect(labels.filter((label: any) => label.id.startsWith('extreme:')).map((label: any) => label.text)).toEqual(['W12']);
+    expect(labels.find((label: any) => label.id === 'grandTotal:W12').text).toBe('433');
+  });
+
   // A grouped chart with thinned values needs no discarded label solve before it draws its axis.
   it('solves thinned grouped values only with the fallback axis', () => {
     const data = {
