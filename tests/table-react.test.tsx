@@ -1120,6 +1120,15 @@ describe('TableChart presentation mode', () => {
     expect(css).toMatch(/\.bp-table \.bp-footnotes\{[^}]*padding-inline:var\(--bp-note-indent,0\)[^}]*font-size:var\(--bp-foot-size\)/);
   });
 
+  // A text cell cut to its column's width gave the reader no way to read the rest.
+  it('keeps the full text of a text cell and a status cell in a title', () => {
+    const data: TableData = { columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'subject', kind: 'text', width: 110 }, { id: 'state', kind: 'status', width: 60 }, { id: 'long', kind: 'text', wrap: true }],
+      rows: [{ id: 'a', label: 'North', cells: { subject: 'Your quarterly plan offer ends tonight', state: 'off-track', long: 'A comment that wraps' } }] };
+    act(() => root.render(<TableChart data={data} size={{ width: 700 }} />));
+    expect([...container.querySelectorAll('[role="gridcell"] .bp-value')].map((cell) => cell.getAttribute('title')))
+      .toEqual(['Your quarterly plan offer ends tonight', 'off-track', null]);
+  });
+
   // Narrow row labels must wrap at spaces, ellipsize an oversized word, and keep the full label in a title.
   it('keeps whole words and full label titles in a narrow row header', () => {
     const label = 'South Coast';

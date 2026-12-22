@@ -3001,7 +3001,7 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
     >
       {column.kind !== 'encoding' && column.cellEncoding === undefined && cell.kind !== 'status'
         && cell.note === undefined && cell.href === undefined
-        ? <span className="bp-value">{cell.displayed}</span>
+        ? <span className="bp-value" title={fullText(cell, column)}>{cell.displayed}</span>
         : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} barRoom={barRoom} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
       {labelNote ? <span className="bp-note-spacer" aria-hidden="true" /> : null}
       {inlineLines({ row, column, visibility: inlineVisibility, noteLine: column.noteLine === true ? cell.note : undefined })}
@@ -3091,6 +3091,11 @@ function inlineLines({ row, column, visibility, noteLine }: {
 function cellTitle(lineTitle: string | undefined, cell: ResolvedCell): string | undefined {
   const parts = [lineTitle, cell.band?.label].filter((part): part is string => part !== undefined && part !== '');
   return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+/** The whole text of a cell that a narrow column can cut. A value column never cuts its figure. */
+function fullText(cell: ResolvedCell, column: ResolvedColumn): string | undefined {
+  return column.kind === 'rowLabel' || (column.kind === 'text' || column.kind === 'status') && !column.wrap ? cell.displayed || undefined : undefined;
 }
 
 /** The inline lines under one value as hover text: each line's label and figure. */
@@ -3586,7 +3591,7 @@ function CellContent({
     </>
   );
   const href = safeHref(cell.href);
-  const drawn = <span className="bp-value" title={column.kind === 'rowLabel' ? cell.displayed : undefined}>{href === undefined ? content : <a href={href} rel="noopener">{content}</a>}{after}</span>;
+  const drawn = <span className="bp-value" title={fullText(cell, column)}>{href === undefined ? content : <a href={href} rel="noopener">{content}</a>}{after}</span>;
   const value = mark === undefined || mark === null ? drawn : <span className="bp-label-line">{mark}{drawn}</span>;
   if (!underLabel) return value;
   return <>{value}<span className="bp-note-line">{cell.note}</span></>;
