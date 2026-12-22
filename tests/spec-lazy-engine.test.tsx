@@ -89,6 +89,27 @@ describe('BoardplotChart with engines on demand', { timeout: 60_000 }, () => {
     expect(markup).not.toContain('bp-table-grid');
   });
 
+  // A host that gave a drawn chart its first repeated spec or theme object saw the loading box, and the chart lost its zoom and legend choice.
+  it('keeps a drawn chart while the module its next spec needs loads', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const spec = demoSpec('column');
+    const wait = (done: () => boolean) => vi.waitFor(async () => {
+      await act(async () => { await new Promise(settled => setTimeout(settled, 10)); });
+      expect(done()).toBe(true);
+    }, 20_000);
+    await act(async () => { root.render(<BoardplotChart spec={spec} />); });
+    await wait(() => host.querySelector('svg') !== null);
+    const drawn = host.querySelector('svg');
+    const repeated = { version: 1, charts: [{ name: 'sales', ...spec, options: { ...spec.options, title: 'Next title' }, repeat: { dimension: 'region', values: ['North'] }, data: { bySlice: { North: spec.data } } }] };
+    await act(async () => { root.render(<BoardplotChart spec={repeated} />); });
+    expect(host.querySelector('[data-bp-loading]')).toBeNull();
+    await wait(() => host.textContent!.includes('Next title'));
+    expect(host.querySelector('svg')).toBe(drawn);
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+
   it('names a chunk that will not load, and draws once it does', async () => {
     tableChunk.missing = true;
     const host = document.createElement('div');

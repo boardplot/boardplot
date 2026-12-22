@@ -422,7 +422,6 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
   // A prepared chart for these props draws from the prepared value until the chart of its type can take its place in one step.
   const firstFrame = usePreparedFirstFrame(authored, props, frame);
   const engine = useChartEngine(firstFrame ? parsed?.value?.request.type : undefined);
-  const waiting = firstFrame ?? <LoadingPlaceholder {...frame} />;
   const errors = !parsed || !settings || needs ? undefined
     : settings.errors ?? (parsed.errors && mapped.rewrite ? mapped.rewrite([...parsed.errors]) : parsed.errors);
   // A spec that fails only on an empty data collection is an empty chart: the host hears onEmpty and no error card shows.
@@ -435,11 +434,17 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
     : empty ? undefined : errors;
   // Nothing while a chunk loads or while SpecChart decides; it reports the engine's card and the drawn chart itself.
   useSpecErrorReport(channel, card ?? (empty ? NO_ERRORS : undefined), listening);
+  // A drawn chart stays as it is while the module that its next spec needs loads: no loading box, and no new mount.
+  const drawn = useRef<ReactElement>(undefined);
+  let chart: ReactElement | undefined;
+  if (needs) chart = drawn.current;
+  else if (parsed?.value && settings?.value && !dataTable.waiting && (!firstFrame || engine.ready || engine.failure !== undefined)) {
+    chart = <ChunkFailureContext.Provider value={setMissing}><DataTableContext.Provider value={dataTable.module}><SpecChart {...props} parsed={parsed.value} channel={channel} listening={listening} missing={missing} rewriteWarnings={mapped.rewriteWarnings} drawn={firstFrame !== undefined} /></DataTableContext.Provider></ChunkFailureContext.Provider>;
+  }
+  useIsomorphicLayoutEffect(() => { drawn.current = card ? undefined : chart; });
   if (card) return <SpecErrorCard errors={card} {...frame} />;
-  if (!parsed || !settings || needs) return waiting;
   if (empty) return <EmptyPlaceholder {...frame} onEmpty={props.onEmpty} />;
-  if (dataTable.waiting || (firstFrame && !engine.ready && engine.failure === undefined)) return waiting;
-  return <ChunkFailureContext.Provider value={setMissing}><DataTableContext.Provider value={dataTable.module}><SpecChart {...props} parsed={parsed.value!} channel={channel} listening={listening} missing={missing} rewriteWarnings={mapped.rewriteWarnings} drawn={firstFrame !== undefined} /></DataTableContext.Provider></ChunkFailureContext.Provider>;
+  return chart ?? firstFrame ?? <LoadingPlaceholder {...frame} />;
 }
 
 function SpecChart({ parsed, channel, listening, missing, spec: _spec, theme, size, target, onWarnings, onSpecError: _onSpecError, prepared, rows: _rows, columns: _columns, onRowsReading: _onRowsReading, rewriteWarnings, onRowSelect, isRowSelectable, cellSelection, onCellSelectionChange, drawn, onHoverChange, ...host }: BoardplotChartProps & { parsed: ParsedChartSpec; channel: SpecErrorChannel; listening: boolean; missing: string | undefined; rewriteWarnings?: (warnings: LintWarning[]) => LintWarning[]; drawn: boolean }): ReactElement {
