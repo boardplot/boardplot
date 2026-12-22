@@ -12,6 +12,8 @@ import {
   themeForWidth,
   warnColor,
   strokeToken,
+  emphasisWeight,
+  resolveTheme,
 } from '../core/theme';
 import { tableInk } from '../core/charts/table/statement';
 import { checkedFontFamily, checkedMotionEasing } from '../core/themeRules';
@@ -27,7 +29,6 @@ import { footerParts, notesPanelLabel, notesPointer, shownNoteKinds, type Engine
 import { frameText } from '../core/frameText';
 import { plainText } from '../core/inlineBold';
 import { defaultMeasurer, type TextMeasurer } from '../core/text';
-import { emphasisWeight, resolveTheme } from '../core/theme';
 import { textScaleOf } from '../core/typeFloors';
 import { authoredNotes, unitUnprinted } from '../core/frame';
 import { omittedCompactNotes } from '../core/compact';
@@ -55,23 +56,6 @@ export function tableRenderTheme(request: ResolvedChartRequest): Theme {
 export function tablePresentation(request: ResolvedChartRequest, table: ResolvedTable): Pick<PresentationInfo, 'target' | 'minDisplayWidth'> {
   return tableDisplayFloor(table, tableRenderTheme(request), request.options as TableOptions, request.target, request.size.width,
     tableFrame(table, request.options as TableOptions));
-}
-
-interface TableStyleFeatures {
-  inCellBar: boolean;
-  rowHighlight: boolean;
-  anchorWash: boolean;
-  statement?: boolean;
-  /** A cohort density: a row grows to hold its inline lines and bars instead of cutting them at the fixed pitch. */
-  cohort?: boolean;
-  /** `rowLabelLines` above 2: the clamp and a deferred row's reserved height read their counts from the grid and the row, and every other grid keeps its stylesheet. */
-  manyLabelLines?: boolean;
-  /** The object form of `stickyLabels` is in use: its page head, head switch and section rules come with it, and a 0.27 table draws none of them. */
-  sticky?: boolean;
-  /** Options whose rules a table without them does not carry. */
-  extras?: TableGridExtras;
-  /** The rows marked `data-bp-strong-row` draw bold and with the air of a group head. Absent: the rows with children do. */
-  strongLevel?: boolean;
 }
 
 /** The table options that add their own rules to the stylesheet. Absent, the stylesheet is the one every other table draws with. */
@@ -103,6 +87,7 @@ const COHORT_GROWTH = '\n.bp-table-grid[data-bp-density^="cohort"] [role="row"]>
   + '\n.bp-table-grid[data-bp-density^="cohort"] [role="row"]:not(.bp-total)>[role="rowheader"] .bp-value{line-height:round(up,1.2em,1px);margin-block:calc((var(--bp-row-h) - round(up,1.2em,1px) - var(--bp-rule-top,var(--bp-stroke-hair)))/2)}'
   + '\n.bp-table-grid[data-bp-density^="cohort"] :is([data-bp-rowgroup="body"],[data-bp-row-page="0"])>.bp-rowwrap:first-child>[role="row"]>*,.bp-table-grid[data-bp-density^="cohort"] [role="row"][data-bp-spacer]:not(.bp-total)>*,.bp-table-grid[data-bp-density^="cohort"] .bp-rowwrap:has(>.bp-total)+.bp-rowwrap>[role="row"]>*{--bp-rule-top:0px}';
 
+/** `rowLabelLines` above 2: the clamp and a deferred row's reserved height read their counts from the grid and the row. */
 const MANY_LABEL_LINES = '\n.bp-table-grid[data-bp-label-lines]:not([data-bp-label-lines="1"]) [role="rowheader"] .bp-value{-webkit-line-clamp:var(--bp-label-lines)}'
   + '\n.bp-table-grid[data-bp-label-lines] [data-bp-defer-row]{contain-intrinsic-size:auto calc(var(--bp-label-size)*var(--bp-line-ratio) + 2*var(--bp-pad-anchor) + 1px + var(--bp-defer-lines,0)*(var(--bp-inline-box) + var(--bp-inline-gap)) + var(--bp-defer-label-lines,0)*round(up,calc(var(--bp-label-size)*var(--bp-line-ratio)),1px))}';
 
@@ -135,6 +120,7 @@ export function tableFrame(
     : undefined;
   const mode = tableFrameMode(options);
   const language = options.locale?.language;
+  const words = { ...localeStrings(language), ...options.strings };
   const markerNotes = mode === 'compact' ? omittedCompactNotes('table', options) : [];
   // A compact card names its notes at the title marker; the author's notes leave the footer.
   const authored = markerNotes.length > 0 ? [] : authoredNotes(options);
@@ -159,7 +145,7 @@ export function tableFrame(
     source: options.source,
     // The core line budget: notes.maxLines, else the target default, in wrapped lines of the React footer.
     notes: { ...options.notes, show: shownNoteKinds(options) as never }, notesShowAuthored: options.notes?.show !== undefined,
-    strings: { ...localeStrings(language), ...options.strings },
+    strings: words,
     footnotes: [
       ...tableFootnotes(table, rows, columns, language).map((note) => ({ text: note, meta: { kind: 'disclosure' as const } })),
       ...authored.map((note) => ({ text: note })),
@@ -171,7 +157,6 @@ export function tableFrame(
     // The React grid is a live surface: under 'info' its button lists every note the footer leaves off.
     policy: { pinned: false, live: true },
   });
-  const words = { ...localeStrings(language), ...options.strings };
   const { shown, panel } = footerParts(text.noteList, text.placement, shownNoteKinds(options), text.pointerOn);
   return {
     mode, title, subtitle: text.subtitle, source: text.sourceOff ? undefined : text.sourceText, padding,
@@ -191,13 +176,13 @@ export function tableFrame(
 
 /** The head paddings a theme sets, as stylesheet variable names and px. */
 function headPadVars(theme: Theme): [string, number][] {
-  const pads: [string, number | undefined][] = [
+  const pads = [
     ['head-pad-top', theme.table?.headPad?.top],
     ['head-pad-bottom', theme.table?.headPad?.bottom],
     ['group-pad-top', theme.table?.groupPad?.top],
     ['group-pad-bottom', theme.table?.groupPad?.bottom],
-  ];
-  return pads.filter((entry): entry is [string, number] => entry[1] !== undefined);
+  ] as const;
+  return pads.flatMap(([name, value]) => value === undefined ? [] : [[name, value]]);
 }
 
 /**
@@ -206,23 +191,19 @@ function headPadVars(theme: Theme): [string, number][] {
  * and a group heading 6 px over its line box and 2 px under its hairline.
  * The grid padded its heads with the row air and drew them 8 px taller.
  */
-function headPadRules(): string {
-  return '\n.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>*{padding-top:var(--bp-head-pad-top,0px);padding-bottom:var(--bp-head-pad-bottom,7px)}'
-    + '.bp-table-grid [data-bp-rowgroup="head"] .bp-groups>*{padding-top:var(--bp-group-pad-top,6px);padding-bottom:var(--bp-group-pad-bottom,2px)}'
-    // Cohort row pitches belong to the body. Target header faces,
-    // padding and wrapped lines set their own height, as in SVG layout.
-    // A head breaks at spaces only, as the SVG wraps it: a word a pixel wider in the browser runs into the cell air instead of splitting.
-    + '.bp-table-grid [data-bp-rowgroup="head"] [role="row"]>*{height:auto;white-space:normal;overflow-wrap:normal}'
-    // A hidden column keeps its cell in a zero-wide track, and a column that
-    // opens grows from zero. A label that wraps there breaks after every
-    // letter and stretches its whole head row; it stays on one line instead.
-    + '.bp-table-grid [role="row"]>:is([data-bp-hidden],[data-bp-opening]),.bp-table-grid [role="row"]>:is([data-bp-hidden],[data-bp-opening]) *{white-space:nowrap}'
-    + '.bp-table-grid .bp-head-label{min-width:0;max-width:calc(100% + var(--bp-header-tracking,0px));margin-inline-end:calc(-1*var(--bp-header-tracking,0px))}'
-    + '.bp-table-grid .bp-sort>span,.bp-table-grid .bp-head-sub{min-width:0;white-space:normal;overflow-wrap:break-word;text-overflow:clip}';
-}
+const HEAD_PAD_RULES = '\n.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>*{padding-top:var(--bp-head-pad-top,0px);padding-bottom:var(--bp-head-pad-bottom,7px)}'
+  + '.bp-table-grid [data-bp-rowgroup="head"] .bp-groups>*{padding-top:var(--bp-group-pad-top,6px);padding-bottom:var(--bp-group-pad-bottom,2px)}'
+  // Cohort row pitches belong to the body. Target header faces,
+  // padding and wrapped lines set their own height, as in SVG layout.
+  // A head breaks at spaces only, as the SVG wraps it: a word a pixel wider in the browser runs into the cell air instead of splitting.
+  + '.bp-table-grid [data-bp-rowgroup="head"] [role="row"]>*{height:auto;white-space:normal;overflow-wrap:normal}'
+  // A hidden column keeps its cell in a zero-wide track, and a column that
+  // opens grows from zero. A label that wraps there breaks after every
+  // letter and stretches its whole head row; it stays on one line instead.
+  + '.bp-table-grid [role="row"]>:is([data-bp-hidden],[data-bp-opening]),.bp-table-grid [role="row"]>:is([data-bp-hidden],[data-bp-opening]) *{white-space:nowrap}'
+  + '.bp-table-grid .bp-head-label{min-width:0;max-width:calc(100% + var(--bp-header-tracking,0px));margin-inline-end:calc(-1*var(--bp-header-tracking,0px))}'
+  + '.bp-table-grid .bp-sort>span,.bp-table-grid .bp-head-sub{min-width:0;white-space:normal;overflow-wrap:break-word;text-overflow:clip}';
 
-/** A report supplies paired variables; React uses the literal theme colors. */
-/** Full literal stylesheet shared by React and standalone table consumers. */
 /**
  * A cell tint (heat band or tone ground) as CSS background longhands: the
  * colour 1 px inside the padding box, clear of the rule above, the next row
@@ -238,10 +219,6 @@ export const insetTint = (color: string) => ({
 
 const insetTintCss = (color: string): string => Object.entries(insetTint(color))
   .map(([key, value]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}:${value}`).join(';');
-
-export function tableStylesheet(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, cohort = false, sticky = false, textScale = 1, palette?: string, manyLabelLines = false, extras?: TableGridExtras, strongLevel = false): string {
-  return renderTableStyle(theme, { inCellBar: true, rowHighlight: true, anchorWash: true, statement, cohort, sticky, manyLabelLines, extras, strongLevel }, target, textScale, palette);
-}
 
 /**
  * The rules of the `stickyLabels` object form, after the rules they refine. `head: 'page'` draws the head in a
@@ -267,13 +244,14 @@ const STICKY_RULES = `
 .bp-table-grid[data-bp-sticky-sections]:has([data-bp-rowgroup="body"]>.bp-section-scope:last-child>.bp-rowwrap:last-child>.bp-total){border-bottom:0}
 @media print{.bp-table-grid[data-bp-sticky-head="page"]>.bp-section-float{display:none}.bp-table-grid[data-bp-sticky-head="page"]>.bp-page-head{overflow:visible}.bp-table-grid[data-bp-sticky-head="page"] [data-bp-rowgroup]{width:100%!important}.bp-table-grid[data-bp-sticky-head]>.bp-page-head,.bp-table-grid[data-bp-sticky-head] [data-bp-rowgroup="head"],.bp-table-grid[data-bp-sticky-sections] [role="row"][data-role="section"]{position:static}}`;
 
-function renderTableStyle(
-  theme: Theme,
-  features: TableStyleFeatures = { inCellBar: false, rowHighlight: false, anchorWash: false },
-  target: RenderTarget = DEFAULT_TARGET,
-  textScale = 1,
-  palette?: string,
-): string {
+/**
+ * The table's stylesheet as one `<style>` element, in the literal colours of the theme. A flag adds the rules of an
+ * option in use, so every other grid keeps its stylesheet: `sticky` is the object form of `stickyLabels`,
+ * `strongLevel` draws the rows marked `data-bp-strong-row` bold and with the air of a group head (else the rows with children).
+ */
+export function tableStylesheet(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, cohort = false, sticky = false, textScale = 1, palette?: string, manyLabelLines = false, extras?: TableGridExtras, strongLevel = false): string {
+  const surface = resolveSurface(theme);
+  const totalGround = totalGroundColor(theme);
   const vars = [
     ['ink', theme.color.ink],
     ['ink-inverse', theme.color.inkInverse],
@@ -294,11 +272,9 @@ function renderTableStyle(
     ['background', theme.color.background],
     // Grounds and rules: the total band, the group band one step
     // lighter, and the structural rule the header, total and close share.
-    ['emphasis', mixColors(theme.color.neutral, theme.color.background, Math.min(1, resolveSurface(theme).bandTint * 2))],
-    ['column-band-strong', mixColors(theme.color.ink,
-      mixColors(theme.color.neutral, theme.color.background, Math.min(1, resolveSurface(theme).bandTint * 2)),
-      resolveSurface(theme).bandTint)],
-    ['band', mixColors(theme.color.neutral, theme.color.background, resolveSurface(theme).bandTint)],
+    ['emphasis', totalGround],
+    ['column-band-strong', mixColors(theme.color.ink, totalGround, surface.bandTint)],
+    ['band', mixColors(theme.color.neutral, theme.color.background, surface.bandTint)],
     ['rule', theme.color.rule ?? theme.color.axis],
     // The table's quiet rule and its secondary and toggle inks (`table.ruleInk`, `table.inks`).
     ['rule-row', tableInkColor(theme, 'rule')],
@@ -307,8 +283,7 @@ function renderTableStyle(
     ['tile-shadow', mixColors(theme.color.ink, theme.color.background, 0.12)],
   ] as const;
   const colorDeclarations = vars.map(([name, value]) => `--bp-${name}:${cssValue(checkedCssColor(value))}`);
-  // The status chip the SVG draws: a tone wash behind ink-mixed tone text
-  //, from colours the line above has already checked.
+  // The status chip the SVG draws: a tone wash behind ink-mixed tone text.
   const chipDeclarations = (['good', 'bad', 'warn', 'neutral'] as const).flatMap((tone) => {
     const chip = chipPaints(theme, tone, palette);
     return [`--bp-chip-${tone}-bg:${cssValue(checkedCssColor(resolvePaint(chip.fill, theme)))}`,
@@ -344,7 +319,6 @@ function renderTableStyle(
   const compact = levelLadder(theme, 'compact', target, textScale);
   const compactPads = `--bp-pad-step:0px;--bp-pad-anchor:${compact.pad(0, true)}px;--bp-pad-leaf:${compact.pad(1, false)}px;--bp-pad-deep:${compact.pad(3, false)}px;--bp-pad-total:${compact.totalPad}px`;
   const motion = interactionTokens(theme);
-  const surface = resolveSurface(theme);
   // The head face the SVG draws, and the ratio both surfaces take
   // its line box from: ceil(size x ratio), the micro-pixel off first.
   const headFace = tableFonts(theme, ladder).header;
@@ -352,10 +326,10 @@ function renderTableStyle(
   // `table.weights.blockFigure: 'row'`: a strong column's figures keep the weight of their row.
   const rowWeightBlock = theme.table?.weights?.blockFigure === 'row';
   // The rows with the air of a group head, and of those the bold ones: a driver keeps the label weight.
-  const strongRow = features.strongLevel ? '[data-bp-strong-row]' : '[data-has-children]';
-  const boldRow = features.strongLevel ? `${strongRow}:not(:where([data-bp-kind="driver"]))` : strongRow;
+  const strongRow = strongLevel ? '[data-bp-strong-row]' : '[data-has-children]';
+  const boldRow = strongLevel ? `${strongRow}:not(:where([data-bp-kind="driver"]))` : strongRow;
   // A cell of the bold level whose state is not a value (open, missing) keeps the label weight, as the SVG draws it.
-  const boldCell = features.strongLevel ? ':where(:not([data-state]),[data-state="value"])' : '*';
+  const boldCell = strongLevel ? ':where(:not([data-state]),[data-state="value"])' : '*';
   const headRatio = theme.table?.head?.lineHeight ?? LINE_RATIO;
   const sectionSpace = theme.table?.section?.spaceBefore ?? ladder.lineBox(ladder.label);
   const declarations = [
@@ -399,13 +373,7 @@ function renderTableStyle(
   // sit on the table element, so the prose readout column and the status
   // badges keep proportional figures.
   const figures = numericVariant('value', theme) ?? 'tabular-nums';
-  const featureStyles = renderFeatureStyles(theme, features);
-  const tableRules = renderTableConventions(theme, target, features.statement, textScale) + (features.cohort ? COHORT_GROWTH : '') + (features.manyLabelLines ? MANY_LABEL_LINES : '');
-  // A row draws every value at the ladder's role weight, as the SVG
-  // does (`rowFont`), not only the row header.
-  // A glyph keeps the body weight and a strong column uses emphasis, as there.
-  // A column head draws the header face's tracking, as the SVG does:
-  // the grid writes it with the size, and the width pass measures both.
+  const tableRules = renderTableConventions(theme, target, statement, textScale) + (cohort ? COHORT_GROWTH : '') + (manyLabelLines ? MANY_LABEL_LINES : '');
 
   return `<style>
 .bp-table{${declarations};margin:0;color:var(--bp-ink);background:var(--bp-background);font-family:var(--bp-font-family);font-size:var(--bp-label-size);line-height:var(--bp-label-line-height)}
@@ -505,7 +473,7 @@ figure.bp-table>.bp-col-toolbar{display:inline-flex;flex-wrap:wrap;gap:2px;paddi
 @media print{.bp-table .bp-tree-toggle,.bp-table .bp-col-toggle,figure.bp-table>.bp-col-toolbar,.bp-table .bp-sort svg{display:none!important}.bp-scroll,.bp-scroll:has(>[data-bp-sticky]){overflow:visible}.bp-table-grid{width:100%}.bp-table-grid [role="row"]{grid-template-columns:var(--bp-cols-print,var(--bp-cols))}.bp-table-grid .bp-children{max-height:none!important;opacity:1!important}}
 @keyframes bp-rows-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.bp-table[data-bp-mount="open"] .bp-children{animation:bp-rows-in var(--bp-motion-layout) var(--bp-motion-easing)}
 @keyframes bp-card-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.bp-interaction-card-slot{animation:none!important}.bp-table-grid [role="row"],.bp-table-grid [role="row"]>*,.bp-table-grid .bp-line,.bp-table-grid .bp-children,.bp-table .bp-tree-toggle,.bp-table .bp-col-toggle{transition:none}}${tableRules}${headPadRules()}${featureStyles}${features.sticky ? STICKY_RULES : ''}${optionRules(theme, features.extras)}
+@media (prefers-reduced-motion:reduce){.bp-interaction-card-slot{animation:none!important}.bp-table-grid [role="row"],.bp-table-grid [role="row"]>*,.bp-table-grid .bp-line,.bp-table-grid .bp-children,.bp-table .bp-tree-toggle,.bp-table .bp-col-toggle{transition:none}}${tableRules}${HEAD_PAD_RULES}${washRules(theme)}${sticky ? STICKY_RULES : ''}${optionRules(theme, extras)}
 </style>`;
 }
 
@@ -514,7 +482,7 @@ figure.bp-table>.bp-col-toolbar{display:inline-flex;flex-wrap:wrap;gap:2px;paddi
  * they replace. A theme without `table` gets only the open-period ground,
  * which no cell carries unless its data says so.
  */
-function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TARGET, statement = false, textScale = 1): string {
+function renderTableConventions(theme: Theme, target: RenderTarget, statement: boolean, textScale: number): string {
   const table = theme.table;
   const rules = [
     '.bp-table-grid [role="row"]>[data-state="open"]{background:var(--bp-band)}',
@@ -544,7 +512,7 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
     if (section.weight !== undefined) cell.push(`font-weight:${cssValue(String(section.weight))}`);
     if (section.tracking !== undefined) cell.push(`letter-spacing:${cssValue(`${section.tracking}em`)}`);
     if (section.ink !== undefined) {
-      cell.push(`color:${section.ink === 'ink' ? 'var(--bp-ink)' : section.ink === 'inkMeta' ? 'var(--bp-ink-meta,var(--bp-ink-muted))' : 'var(--bp-ink-muted)'}`);
+      cell.push(`color:${roleInk(section.ink)}`);
     }
     if (row.length > 0) rules.push(`.bp-table-grid [role="row"][data-role="section"]{${row.join(';')}}`);
     if (cell.length > 0) rules.push(`.bp-table-grid [role="row"][data-role="section"]>*{${cell.join(';')}}`);
@@ -555,14 +523,12 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
   const paint = (value: string) => cssValue(checkedCssColor(value));
   rules.push(`.bp-table{--bp-size-bar:${paint(paints.bar)};--bp-size-bar-muted:${paint(paints.barMuted)}}`);
   const bodyRow = '.bp-table-grid [data-bp-rowgroup="body"] [role="row"]';
-  const kinds = ['member', 'measure', 'subtotal', 'result'] as const;
-  for (const kind of kinds) {
-    if (!statement && (kind === 'subtotal' || kind === 'result')) continue;
-    const figures = table?.weights?.figures?.[kind] ?? (kind === 'subtotal' || kind === 'result' ? tableEmphasis(theme) : undefined);
-    const label = table?.weights?.[kind] ?? (kind === 'subtotal' || kind === 'result' ? tableEmphasis(theme) : undefined);
-    const statementKind = kind === 'subtotal' || kind === 'result' ? '[data-role]' : '';
-    if (figures !== undefined) rules.push(`${bodyRow}${statementKind}[data-bp-kind="${kind}"][data-bp-step]>[role="gridcell"]{font-weight:${figures}}`);
-    if (label !== undefined && (kind === 'subtotal' || kind === 'result')) rules.push(`${bodyRow}${statementKind}[data-bp-kind="${kind}"][data-bp-step]>[role="rowheader"]{font-weight:${label}}`);
+  for (const kind of statement ? ['member', 'measure', 'subtotal', 'result'] as const : ['member', 'measure'] as const) {
+    const summary = kind === 'subtotal' || kind === 'result';
+    const row = `${bodyRow}${summary ? '[data-role]' : ''}[data-bp-kind="${kind}"][data-bp-step]`;
+    const figures = table?.weights?.figures?.[kind] ?? (summary ? tableEmphasis(theme) : undefined);
+    if (figures !== undefined) rules.push(`${row}>[role="gridcell"]{font-weight:${figures}}`);
+    if (summary) rules.push(`${row}>[role="rowheader"]{font-weight:${table?.weights?.[kind] ?? tableEmphasis(theme)}}`);
   }
   let driverCellRule: string | undefined;
   if (statement) {
@@ -582,12 +548,11 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
   }
   // A row wash (highlight or anchor) paints over the authored ground, as on the SVG, so its row keeps the page's inks.
   const unwashed = ':not([data-highlight-tone]):not([data-anchor])';
-  // Match the neutral grounds painted by renderTableStyle, regardless of the series palette.
-  const surface = resolveSurface(theme);
-  const totalGround = mixColors(theme.color.neutral, theme.color.background, Math.min(1, surface.bandTint * 2));
+  // Match the neutral grounds painted by tableStylesheet, regardless of the series palette.
+  const totalGround = totalGroundColor(theme);
   for (const [selector, ground] of [
     [`${bodyRow}${unwashed}>[data-bp-band]`, { css: totalGround }],
-    [`${bodyRow}[data-bp-ground="emphasis"]${unwashed}>[data-bp-band]`, { css: mixColors(theme.color.ink, totalGround, surface.bandTint) }],
+    [`${bodyRow}[data-bp-ground="emphasis"]${unwashed}>[data-bp-band]`, { css: mixColors(theme.color.ink, totalGround, resolveSurface(theme).bandTint) }],
   ] as const) {
     const inks = farGroundInks(theme, ground, false);
     // A tone fill has its own ink and must not inherit the column band's ink.
@@ -738,6 +703,14 @@ function renderTableConventions(theme: Theme, target: RenderTarget = DEFAULT_TAR
   return `\n${rules.join('\n')}`;
 }
 
+/** The ink a theme names for a section row or the row-label head. */
+const roleInk = (ink: 'ink' | 'inkMeta' | 'inkMuted'): string =>
+  ink === 'ink' ? 'var(--bp-ink)' : ink === 'inkMeta' ? 'var(--bp-ink-meta,var(--bp-ink-muted))' : 'var(--bp-ink-muted)';
+
+/** The table's own ground of a total row: twice the band tint. */
+const totalGroundColor = (theme: Theme): string =>
+  mixColors(theme.color.neutral, theme.color.background, Math.min(1, resolveSurface(theme).bandTint * 2));
+
 /** Six class steps: a rule that must win over the row, kind and first-section rules above. */
 const GRID_OVER = '.bp-table-grid'.repeat(7);
 
@@ -775,7 +748,7 @@ function faceRules(theme: Theme): string[] {
     if (labelHead.size !== undefined || labelHead.lineHeight !== undefined) {
       face.push(`line-height:${box(labelHead.size === undefined ? 'var(--bp-header-size,var(--bp-head-size))' : px(labelHead.size), labelHead.lineHeight ?? table?.head?.lineHeight ?? LINE_RATIO)}`);
     }
-    if (labelHead.ink !== undefined) face.push(`color:${labelHead.ink === 'ink' ? 'var(--bp-ink)' : labelHead.ink === 'inkMeta' ? 'var(--bp-ink-meta,var(--bp-ink-muted))' : 'var(--bp-ink-muted)'}`);
+    if (labelHead.ink !== undefined) face.push(`color:${roleInk(labelHead.ink)}`);
     if (face.length > 0) rules.push(`.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>[data-bp-label-head]{${face.join(';')}}`);
     // On the last head line: the cell carries no spacer line, and its label sits on the sub-label line.
     rules.push('.bp-table-grid [data-bp-rowgroup="head"] .bp-columns>[data-bp-label-head="last"]{justify-content:flex-end}');
@@ -844,51 +817,31 @@ function optionRules(theme: Theme, extras: TableGridExtras | undefined): string 
   return rules.length === 0 ? '' : `\n${rules.join('\n')}`;
 }
 
-function renderFeatureStyles(
-  theme: Theme,
-  features: TableStyleFeatures,
-): string {
-  const styles: string[] = [];
+/** The row washes (pointer, anchor, highlight) and the paints of an in-cell bar. */
+function washRules(theme: Theme): string {
   const { anchorTint, rowTint } = resolveSurface(theme);
-  // The row under the pointer: the ink at the zebra weight over the
-  // background (6% by default), a wash a reader sees on every theme. The
-  // anchor wash below is not the hover wash: at 3% of a theme's neutral it
-  // is not visible on a theme whose neutral is close to its background.
-  const hoverWash = cssValue(checkedCssColor(mixColors(theme.color.ink, theme.color.background, 1 - rowTint)));
-  styles.push(
-    `.bp-table{--bp-hover-wash:${hoverWash}}`,
-    `@media (hover:hover){.bp-table-grid [data-bp-rowgroup="body"] [role="row"]:hover>*{background:var(--bp-hover-wash)}}`,
-  );
-  if (features.anchorWash) {
-    const anchorWash = cssValue(checkedCssColor(mixColors(theme.color.neutral, theme.color.background, 1 - anchorTint)));
-    styles.push(
-      `.bp-table{--bp-anchor-wash:${anchorWash}}`,
-      `.bp-table-grid [role="row"][data-anchor]>*{background:var(--bp-anchor-wash)}`,
-    );
-  }
-  if (features.rowHighlight) {
-    const rowTint = resolveSurface(theme).rowTint;
-    const toneWeight = 1 - rowTint;
-    const wash = (tone: string) => cssValue(checkedCssColor(mixColors(tone, theme.color.background, toneWeight)));
-    // The highlighted row takes the focus colour where the theme sets one.
-    const focusEdge = theme.color.focus === undefined ? 'var(--bp-highlight)' : cssValue(checkedCssColor(theme.color.focus));
-    styles.push(
-      `.bp-table{--bp-row-highlight-wash:${wash(theme.color.focus ?? theme.color.highlight)};--bp-row-good-wash:${wash(theme.color.goodFill ?? theme.color.good)};--bp-row-bad-wash:${wash(theme.color.badFill ?? theme.color.bad)};--bp-row-warn-wash:${wash(theme.color.warnFill ?? warnColor(theme))}}`,
-      `.bp-table-grid [data-highlight-tone="highlight"]>*{background:var(--bp-row-highlight-wash)}.bp-table-grid [data-highlight-tone="good"]>*{background:var(--bp-row-good-wash)}.bp-table-grid [data-highlight-tone="bad"]>*{background:var(--bp-row-bad-wash)}.bp-table-grid [data-highlight-tone="warn"]>*{background:var(--bp-row-warn-wash)}`,
-      `.bp-table-grid [data-highlight-tone="highlight"]>:first-child{box-shadow:inset 3px 0 ${focusEdge}}.bp-table-grid [data-highlight-tone="good"]>:first-child{box-shadow:inset 3px 0 var(--bp-good)}.bp-table-grid [data-highlight-tone="bad"]>:first-child{box-shadow:inset 3px 0 var(--bp-bad)}.bp-table-grid [data-highlight-tone="warn"]>:first-child{box-shadow:inset 3px 0 var(--bp-warn)}`,
-    );
-  }
-  if (features.inCellBar) {
-    const barWeight = 0.45;
-    const barPaint = (fallback: string) =>
-      cssValue(checkedCssColor(mixColors(fallback, theme.color.background, barWeight)));
-    styles.push(
-      // The bar is a large fill: the focus and the bad fill, as in the SVG.
-      `.bp-table{--bp-bar-positive:${barPaint(theme.color.focus ?? theme.color.highlight)};--bp-bar-negative:${barPaint(theme.color.badFill ?? theme.color.bad)}}`,
-      `.bp-table-grid [data-encoding="inCellBar"]>.bp-value{align-self:stretch}.bp-table-grid .bp-in-cell-bar{display:grid;column-gap:.5em;align-items:center}.bp-table-grid .bp-in-cell-track{display:block;height:.62em}.bp-table-grid .bp-in-cell-fill{display:block;height:100%;background:var(--bp-bar-positive)}.bp-table-grid .bp-in-cell-bar[data-bar-sign="negative"] .bp-in-cell-fill{background:var(--bp-bar-negative)}.bp-table-grid .bp-in-cell-value{text-align:right}`,
-    );
-  }
-  return styles.length === 0 ? '' : `\n${styles.join('\n')}`;
+  const color = theme.color;
+  const mix = (paint: string, weight: number) => cssValue(checkedCssColor(mixColors(paint, color.background, weight)));
+  const wash = (tone: string) => mix(tone, 1 - rowTint);
+  const focus = color.focus ?? color.highlight, bad = color.badFill ?? color.bad;
+  // The highlighted row takes the focus colour where the theme sets one.
+  const focusEdge = color.focus === undefined ? 'var(--bp-highlight)' : cssValue(checkedCssColor(color.focus));
+  const tones = [['highlight', focusEdge], ['good', 'var(--bp-good)'], ['bad', 'var(--bp-bad)'], ['warn', 'var(--bp-warn)']] as const;
+  return [
+    '',
+    // The row under the pointer: the ink at the zebra weight over the background (6% by default), a wash a
+    // reader sees on every theme. The anchor's 3% of the neutral is not visible where the neutral is close to the background.
+    `.bp-table{--bp-hover-wash:${wash(color.ink)}}`,
+    '@media (hover:hover){.bp-table-grid [data-bp-rowgroup="body"] [role="row"]:hover>*{background:var(--bp-hover-wash)}}',
+    `.bp-table{--bp-anchor-wash:${mix(color.neutral, 1 - anchorTint)}}`,
+    '.bp-table-grid [role="row"][data-anchor]>*{background:var(--bp-anchor-wash)}',
+    `.bp-table{--bp-row-highlight-wash:${wash(focus)};--bp-row-good-wash:${wash(color.goodFill ?? color.good)};--bp-row-bad-wash:${wash(bad)};--bp-row-warn-wash:${wash(color.warnFill ?? warnColor(theme))}}`,
+    tones.map(([tone]) => `.bp-table-grid [data-highlight-tone="${tone}"]>*{background:var(--bp-row-${tone}-wash)}`).join(''),
+    tones.map(([tone, edge]) => `.bp-table-grid [data-highlight-tone="${tone}"]>:first-child{box-shadow:inset 3px 0 ${edge}}`).join(''),
+    // The bar is a large fill: the focus and the bad fill, as in the SVG.
+    `.bp-table{--bp-bar-positive:${mix(focus, 0.45)};--bp-bar-negative:${mix(bad, 0.45)}}`,
+    '.bp-table-grid [data-encoding="inCellBar"]>.bp-value{align-self:stretch}.bp-table-grid .bp-in-cell-bar{display:grid;column-gap:.5em;align-items:center}.bp-table-grid .bp-in-cell-track{display:block;height:.62em}.bp-table-grid .bp-in-cell-fill{display:block;height:100%;background:var(--bp-bar-positive)}.bp-table-grid .bp-in-cell-bar[data-bar-sign="negative"] .bp-in-cell-fill{background:var(--bp-bar-negative)}.bp-table-grid .bp-in-cell-value{text-align:right}',
+  ].join('\n');
 }
 
 /** The cell's reading roles on its actual ground, shared by heat cells and stylesheet grounds. */
