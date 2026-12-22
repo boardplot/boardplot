@@ -1,4 +1,5 @@
-import { emphasisWeight, strokeToken } from '../../theme';
+import { arrowLook } from '../../annotationArrow';
+import { emphasisWeight } from '../../theme';
 import type { Theme } from '../../types/theme';
 /**
  * Pie and doughnut comparisons. A CAGR or difference between
@@ -13,13 +14,15 @@ import type { ArmDrawPass } from '../../annotateArms';
 import type { ComparisonLayout } from '../../annotateLinks';
 import type { Rect } from '../../geometry';
 import { PRIORITY, type SlotCandidate } from '../../label/solver';
-import { arrowShaftEnd } from '../../annotationArrow';
-import { arrowHeadPath } from '../../svgPath';
 import { computedTextRole } from '../../textRole';
 import type { Id } from '../../types/cell';
 import type { AnnotationDerivation, PlacedAnnotation, PlacedLabel, SceneNode } from '../../types/scene';
 
-/** Arc distance outside the ring, tick inset into a slice (degrees), label gap, stroke and arrow. */
+/**
+ * Arc distance outside the ring, tick inset into a slice (degrees), label gap, and the head's size in the compact style.
+ * The slice labels stand close outside the arc, so it has no room for the shaft and the tip gap of the arrow standard:
+ * its head sits on the arc's end.
+ */
 const ARC_GAP = 8;
 const END_INSET_DEG = 30;
 const LABEL_GAP = 4;
@@ -70,6 +73,7 @@ const f = (n: number): string => String(Math.round(n * 100) / 100);
  */
 export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number; r: number; outer: number }, slices: PieSliceArc[]): ComparisonLayout {
   const plans: ArcPlan[] = [];
+  const look = arrowLook(theme, { size: ARC_ARROW });
   const draw = (
     pass: ArmDrawPass, a: AnchorResolution, b: AnchorResolution, text: string,
     id: string, kind: 'cagr' | 'diff', computed: string, derivation?: AnnotationDerivation,
@@ -100,8 +104,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     const rim0 = polar(from.scx, from.scy, ring.r + 2, startDeg);
     const tip = polar(to.scx, to.scy, ring.r + 2, endDeg);
     const inward = Math.atan2(tip.y - p1.y, tip.x - p1.x);
-    const shaft = arrowShaftEnd(ARC_ARROW, strokeToken(theme, 'rule'));
-    const shaftEnd = { x: tip.x - Math.cos(inward) * shaft, y: tip.y - Math.sin(inward) * shaft };
+    const shaftEnd = { x: tip.x - Math.cos(inward) * look.shaftEnd, y: tip.y - Math.sin(inward) * look.shaftEnd };
     const d = `M${f(rim0.x)} ${f(rim0.y)}L${f(p0.x)} ${f(p0.y)}` +
       `A${f(R)} ${f(R)} 0 ${span > 180 ? 1 : 0} ${dir === 1 ? 1 : 0} ${f(p1.x)} ${f(p1.y)}` +
       `L${f(shaftEnd.x)} ${f(shaftEnd.y)}`;
@@ -131,7 +134,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
       const p = polar(ring.cx, ring.cy, R, at(t));
       input.occupied.claim({ x: p.x - 3, y: p.y - 3, w: 6, h: 6 }, 'annotation', { annotationId: id }, 'arc');
     }
-    plans.push({ annotation, d, head: arrowHeadPath(tip, inward, ARC_ARROW) });
+    plans.push({ annotation, d, head: look.head(tip, inward) });
   };
   return {
     draw,
@@ -144,7 +147,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
         const pathId = `ann:${annotation.id}:bracket`;
         const headId = `ann:${annotation.id}:comparisonHead`;
         nodes.push(
-          { t: 'path', id: pathId, d, stroke: { token: 'ink' }, width: strokeToken(theme, 'rule'), owner, part: 'bracket' },
+          { t: 'path', id: pathId, d, stroke: { token: 'ink' }, width: look.stroke, owner, part: 'bracket' },
           { t: 'path', id: headId, d: head, fill: { token: 'ink' }, owner, part: 'arrowHead' },
         );
         annotation.nodeIds.push(pathId, headId);
