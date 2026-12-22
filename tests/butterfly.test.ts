@@ -252,3 +252,10 @@ it('draws the comparisons of two neighbouring pyramid bands on a narrow card', (
     groups: [{ id: 'a', label: '2010', values: [500, 796, 1065, 1283, 1432, 1497, 1474, 1363, 1175, 927] }, { id: 'b', label: '2024', values: [500, 825, 1121, 1362, 1525, 1597, 1571, 1450, 1243, 970] }] },
   { title: 'T', size: { width: 340 }, annotations: [{ id: 'c0', kind: 'diff', ...at(1) }, { id: 'c1', kind: 'diff', ...at(2) }] })).toHaveLength(2);
 });
+
+// The room for the right pair moved the panes, and the left pair then ran past the plot and disappeared on a wide chart.
+it('draws two comparisons on each side of a wide butterfly', () => {
+  const on = (seriesId: string) => ({ from: { categoryId: '2019', seriesId }, to: { categoryId: '2020', seriesId } });
+  expect(drawnTexts('butterfly', { categories: [{ id: '2019' }, { id: '2020' }], series: [{ id: 'a', label: 'Online', values: [20, 37] }, { id: 'b', label: 'Store', values: [53, 70] }] },
+    { a: 'a', b: 'b', title: 'T', unit: '$m', size: { width: 1200 }, annotations: ['a', 'b'].flatMap((s) => (['diff', 'cagr'] as const).map((kind) => ({ id: s + kind, kind, ...on(s) }))) })).toHaveLength(4);
+});

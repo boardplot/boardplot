@@ -1,5 +1,6 @@
 /** Likert comparisons use response shares, independently of their drawing direction. */
 import { marginBracketLayout } from '../../annotateLinks';
+import { maxOf } from '../../arrays';
 import { unionRect } from '../../geometry';
 import { TOTAL_PART } from '../../label/solver';
 import type { PlacedLabel } from '../../types/scene';
@@ -10,8 +11,8 @@ import type { Furnished, LikertData, LikertDerived } from './layout';
 /** Gap between the plot's right edge and the brackets. */
 export const BRACKET_CLEAR = 8;
 
-/** The last layout's brackets: `need().right` is how far they reached right of their start. */
-export interface BracketHolder { need?: () => { right: number } }
+/** The brackets by plot height, since a layout also tries heights it does not keep: `need().right` is how far they reached right of their start. */
+export type BracketHolder = Map<number, { need: () => { right: number } }>;
 
 /**
  * A CAGR or difference sits as a bracket in the room right of
@@ -25,8 +26,10 @@ export function likertAnnotationPass(
   data: LikertData, shares: LikertDerived['shares'], net: LikertDerived['net'], format = '0%', holder?: BracketHolder, furnish?: (on: Furnished) => void,
 ): BarAnnotationPass {
   return (input, marks) => {
-    const brackets = marginBracketLayout(input.theme, { right: input.plot.x + input.plot.w + BRACKET_CLEAR }, { wrapLead: true });
-    if (holder) holder.need = brackets.need;
+    // On a narrow plot the nets reach past its edge: the brackets start right of them.
+    const netEdge = input.occupied.hitsWhich({ x: 0, y: input.plot.y, w: Infinity, h: input.plot.h }).map(({ part, rect }) => (part === TOTAL_PART ? rect.x + rect.w : 0));
+    const brackets = marginBracketLayout(input.theme, { right: maxOf([input.plot.x + input.plot.w, ...netEdge]) + BRACKET_CLEAR }, { wrapLead: true });
+    holder?.set(input.plot.h, brackets);
     if (furnish && input.annotations.length > 0) {
       const { occupied } = input;
       const claims = occupied.hitsWhich({ x: 0, y: 0, w: Infinity, h: Infinity });

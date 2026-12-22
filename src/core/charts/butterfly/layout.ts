@@ -133,6 +133,8 @@ export function layoutButterfly(
     differenceFormat?: string;
     /** Width kept free at each outer edge for the comparison brackets; set by the second pass. */
     bracketRoom?: { left: number; right: number };
+    /** A side gave its bracket up: no side takes room again. */
+    roomSettled?: boolean;
     /** False for a caller that is not a row type (the pyramid): it keeps its canvas. */
     rowDriven?: boolean;
     /**
@@ -1282,14 +1284,15 @@ export function layoutButterfly(
       delete label.leader;
     });
   }
-  // A bracket that runs past the plot takes its width from the bars, once.
+  // A bracket that runs past the plot takes its width from the bars, once a side.
   const reach = brackets.need();
   const over = {
     left: reach.left > 0 && outerEdge.left - BRACKET_CLEAR - reach.left < plot.x - 0.5,
     right: reach.right > 0 && outerEdge.right + BRACKET_CLEAR + reach.right > plot.x + plot.w + 0.5,
   };
-  if (!comparison?.bracketRoom && (over.left || over.right)) {
-    const bracketRoom = { left: over.left ? reach.left + BRACKET_CLEAR : 0, right: over.right ? reach.right + BRACKET_CLEAR : 0 };
+  // Room on one side moves the panes, so the other side can run past the plot only then.
+  if (!comparison?.roomSettled && ((over.left && room.left === 0) || (over.right && room.right === 0))) {
+    const bracketRoom = { left: room.left || (over.left ? reach.left + BRACKET_CLEAR : 0), right: room.right || (over.right ? reach.right + BRACKET_CLEAR : 0) };
     return layoutButterfly(data, options, { ...comparison, bracketRoom });
   }
   // A comparison that went to the note list keeps no room: the bars take it back.
@@ -1297,7 +1300,7 @@ export function layoutButterfly(
   const rightBracket = annResult.labels.some(label => !label.hidden && label.rect.x >= centerX1);
   if ((room.left > 0 && !leftBracket) || (room.right > 0 && !rightBracket)) {
     const bracketRoom = { left: leftBracket ? room.left : 0, right: rightBracket ? room.right : 0 };
-    return layoutButterfly(data, options, { ...comparison, bracketRoom });
+    return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
   }
 
   // ---- emit ----
@@ -1314,7 +1317,7 @@ export function layoutButterfly(
     const left = leftBracket && room.left >= short, right = rightBracket && room.right >= short;
     const bracketRoom = left && (!right || room.left <= room.right) ? { left: 0, right: room.right }
       : right ? { left: room.left, right: 0 } : { left: 0, right: 0 };
-    return layoutButterfly(data, options, { ...comparison, bracketRoom });
+    return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
   }
   pushAll(nodes, annResult.nodes);
   pushAll(nodes, labelsToNodes(theme, allLabels, (l) =>

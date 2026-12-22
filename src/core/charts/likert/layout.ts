@@ -1025,7 +1025,7 @@ export function layoutLikert(
       geo = layoutWith(rows);
     }
   }
-  const reach = brackets.need?.().right ?? 0;
+  const reach = brackets.get(geo.plot.h)?.need().right ?? 0;
   if (comparing && reach > 0) {
     rightRoom = Math.ceil(reach + BRACKET_CLEAR);
     geo = layoutWith(rows);

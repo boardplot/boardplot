@@ -104,3 +104,17 @@ it('likert options fade toward the page on both sides of a dark ramp', () => {
     for (const side of [seen.slice(0, half), seen.slice(half + 1).reverse()]) expect(side, `${id} ${preset}`).toEqual([...side].sort((a, b) => b - a));
   }
 });
+
+// Two brackets over the same two waves stood side by side on a card, so the bars shrank to stubs and an arrowhead covered a net value.
+it('likert comparisons of the same two waves share one bracket beside the net values', () => {
+  const fixture = getFixtures('likert').find((item) => item.id === 'dated-survey-comparison')!;
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'likert', data: fixture.data, options: { ...(fixture.options as object), size: { width: 340 } } } as never));
+  if (result.refused) throw new Error('refused');
+  expect(result.scene.filter((node) => node.part === 'bracket')).toHaveLength(1);
+  const [growth, gap] = ['growth', 'gap'].map((id) => result.labels.find((label) => label.id === `annotation:${id}`)!);
+  expect([growth!.hidden, gap!.hidden]).toEqual([undefined, undefined]);
+  expect(gap!.rect.y).toBeGreaterThanOrEqual(growth!.rect.y + growth!.rect.h);
+  const nets = result.labels.filter((label) => label.kind === 'grandTotal').map((label) => label.rect.x + label.rect.w);
+  const arrow = result.scene.find((node) => node.part === 'bracket') as { d: string };
+  expect(Number(/^M([\d.]+)/.exec(arrow.d)![1])).toBeGreaterThan(Math.max(...nets));
+});
