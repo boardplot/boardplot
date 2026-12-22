@@ -1232,6 +1232,20 @@ it('keeps a computed change out of the tick column of the right axis', () => {
   expect(change.rect.x + change.rect.w).toBeLessThan(Math.min(...ticks));
 });
 
+// A value line between the two levels blocked every free place, and the arrow ran through a bubble of no part in the comparison.
+it('draws a difference on a scatter beside the bubbles when a value line lies between its levels', () => {
+  const points = [[10, 20], [18, 35], [26, 30], [34, 55], [42, 60]].map(([x, y], i) => ({ id: `p${i}`, label: `Unit ${i}`, x, y, size: 20 + i * 10 }));
+  for (const width of [480, 720]) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: { points }, options: { title: 'T', size: { width },
+      annotations: [{ kind: 'valueLine', value: 40, label: 'Target' }, { kind: 'diff', from: { pointId: 'p0' }, to: { pointId: 'p4' }, mode: 'absolute' }] } } as never) as never));
+    const arrow = geometry.scene.find((node) => node.part === 'diffArrow') as { x1: number } | undefined;
+    const label = geometry.labels.find((l) => l.id.startsWith('annotation:'))!;
+    const bubbles = (geometry.scene as { t: string; cx: number; r: number; owner?: { pointId?: string } }[]).filter((node) => node.t === 'circle' && node.owner?.pointId);
+    expect(bubbles, `${width}`).toHaveLength(5);
+    expect([label.hidden, bubbles.some(({ cx, r }) => Math.abs(cx - arrow!.x1) < r)], `${width}`).toEqual([undefined, false]);
+  }
+});
+
 // A target line on bar or dot must honour its category span as column does: a band only over the named row and behind the marks, line and gridlines, and the warnings column gives for the same target.
 it('draws a bar or dot target band on its row behind the marks, with the warnings of column', () => {
   const data = { categories: ['north', 'east', 'south'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'Sales', values: [120, 99, 90] }] };

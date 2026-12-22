@@ -682,10 +682,12 @@ function drawVerticalLevelDiff(
     Math.min(a.x, b.x) - gap,
     input.plot.x + input.plot.w - 8,
   ];
+  // A value line spans the plot: crossing it is unavoidable, as on the horizontal arrow. Where the values
+  // still wait for their seats, a strip that looks free may be the seat of one.
   const stripFree = (sx: number) =>
     input.occupied.hitsWhich(
       { x: sx - 3, y: Math.min(y0, y1), w: 6, h: Math.max(Math.abs(y1 - y0), 1) }, 2,
-    ).every((claim) => [a, b].some((anchor) =>
+    ).every((claim) => (claim.part === 'referenceLine' && !input.labelRequests) || [a, b].some((anchor) =>
       anchor.lineAnchored && Math.abs(sx - anchor.x) < 0.5 &&
       claim.kind === 'mark' && !claim.polygon && claim.owner.seriesId === anchor.owner.seriesId &&
       anchor.x >= claim.rect.x - 2 && anchor.x <= claim.rect.x + claim.rect.w + 2 &&
@@ -723,6 +725,8 @@ function drawVerticalLevelDiff(
 
   const { font, tsize } = measureArmLabel(input, text);
   const midY = (y0 + y1) / 2;
+  // A value line at the arrow's middle takes both seats there: the label then stands on that line.
+  const line = input.labelRequests ? undefined : input.occupied.hitsWhich({ x: x - 3, y: midY - tsize.height / 2, w: 6, h: tsize.height }, 2).find(({ part }) => part === 'referenceLine');
   labelRequests.push({
     id: `annotation:${annId}`,
     kind: 'annotation',
@@ -744,6 +748,7 @@ function drawVerticalLevelDiff(
         { slot: 'aboveRight', rect: { x, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 5 },
         ...(x - tsize.width < input.plot.x ? [] : [{ slot: 'aboveValue', rect: { x: x - tsize.width, y: Math.min(y0, y1) - tsize.height * 2 - 10, w: tsize.width, h: tsize.height }, penalty: 6 }]),
       ] : []),
+      ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ slot: i === 0 ? 'rightOverLine' : 'leftOverLine', rect: { x: left, y: line.rect.y - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: 7 + i, needsBacking: true })) : []),
     ].map((seat) => (input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
       ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty),
   });
