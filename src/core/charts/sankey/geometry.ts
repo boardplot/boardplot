@@ -28,6 +28,22 @@ export interface FlowLink {
   first: number;
 }
 
+/** Per node, the links that enter it and the links that leave it. */
+function linksPerNode(nodes: readonly unknown[], links: readonly FlowLink[]): Record<'into' | 'outOf', FlowLink[][]> {
+  const into = nodes.map((): FlowLink[] => []);
+  const outOf = nodes.map((): FlowLink[] => []);
+  for (const link of links) { into[link.target]!.push(link); outOf[link.source]!.push(link); }
+  return { into, outOf };
+}
+
+/** Where a node's links on one side pull it: the value-weighted mean of `at` over their other ends. Undefined without a link there. */
+function pull(near: readonly FlowLink[], end: 'source' | 'target', at: (node: number) => number): number | undefined {
+  let weight = 0;
+  let sum = 0;
+  for (const link of near) { sum += link.value * at(link[end]); weight += link.value; }
+  return weight === 0 ? undefined : sum / weight;
+}
+
 /** Barycentre rounds; each round is one sweep forward and one back. */
 const ORDER_ROUNDS = 4;
 /** Relaxation rounds of the vertical positions; each round runs back, then forward. */
@@ -128,9 +144,7 @@ export function orderColumns(nodes: readonly FlowNode[], segments: readonly Flow
     .sort((a, b) => Number(a.node.other ?? false) - Number(b.node.other ?? false)
       || Number(a.node.virtual ?? false) - Number(b.node.virtual ?? false) || a.node.first - b.node.first || a.index - b.index)
     .forEach(({ node, index }) => start[node.column]!.push(index));
-  const into = nodes.map(() => [] as FlowLink[]);
-  const outOf = nodes.map(() => [] as FlowLink[]);
-  for (const segment of segments) { into[segment.target]!.push(segment); outOf[segment.source]!.push(segment); }
+  const { into, outOf } = linksPerNode(nodes, segments);
   const rank = new Array<number>(nodes.length).fill(0);
   const size = (node: number) => Math.max(1, current[nodes[node]!.column]!.length);
   const relative = (node: number) => (rank[node]! + 0.5) / size(node);
@@ -142,16 +156,9 @@ export function orderColumns(nodes: readonly FlowNode[], segments: readonly Flow
   const sweep = (column: number[], forward: boolean): number[] => {
     const centre = new Map<number, number>();
     for (const node of column) {
-      const near = forward ? into[node]! : outOf[node]!;
-      let weight = 0;
-      let sum = 0;
-      for (const segment of near) {
-        sum += segment.value * relative(forward ? segment.source : segment.target);
-        weight += segment.value;
-      }
       // 'data' fixes the real nodes where they stand; a node with no neighbour on this side stays too.
-      const fixed = (mode === 'data' && !nodes[node]!.virtual) || weight === 0;
-      centre.set(node, fixed ? relative(node) : sum / weight);
+      const fixed = mode === 'data' && !nodes[node]!.virtual;
+      centre.set(node, (fixed ? undefined : forward ? pull(into[node]!, 'source', relative) : pull(outOf[node]!, 'target', relative)) ?? relative(node));
     }
     return [...column].sort((a, b) => Number(nodes[a]!.other ?? false) - Number(nodes[b]!.other ?? false)
       || centre.get(a)! - centre.get(b)! || rank[a]! - rank[b]! || nodes[a]!.first - nodes[b]!.first || a - b);
@@ -202,6 +209,8 @@ export function weightedCrossings(order: readonly (readonly number[])[], segment
 /** A node's drawn box: top and bottom in px, from the top of the plot. */
 export interface NodeBox { y0: number; y1: number }
 
+const centreOf = (boxes: readonly NodeBox[]) => (node: number) => (boxes[node]!.y0 + boxes[node]!.y1) / 2;
+
 /**
  * Node heights and positions in a plot `height` px tall. One scale for all
  * columns (value × k px): the busiest column fills the height with `gap`
@@ -223,10 +232,8 @@ export function placeNodes(order: readonly (readonly number[])[], nodes: readonl
       y = boxes[node]!.y1 + gap;
     }
   });
-  const into = nodes.map(() => [] as FlowLink[]);
-  const outOf = nodes.map(() => [] as FlowLink[]);
-  for (const segment of segments) { into[segment.target]!.push(segment); outOf[segment.source]!.push(segment); }
-  const centre = (node: number) => (boxes[node]!.y0 + boxes[node]!.y1) / 2;
+  const { into, outOf } = linksPerNode(nodes, segments);
+  const centre = centreOf(boxes);
   const settle = (column: readonly number[]) => {
     // Top down keeps the gap; bottom up keeps the column inside the plot.
     let y = 0;
@@ -249,16 +256,10 @@ export function placeNodes(order: readonly (readonly number[])[], nodes: readonl
     for (const backward of [true, false]) {
       for (const column of backward ? [...order].reverse() : order) {
         for (const node of column) {
-          const near = backward ? outOf[node]! : into[node]!;
-          let weight = 0;
-          let sum = 0;
-          for (const segment of near) {
-            sum += segment.value * centre(backward ? segment.target : segment.source);
-            weight += segment.value;
-          }
-          if (weight === 0) continue;
+          const to = backward ? pull(outOf[node]!, 'target', centre) : pull(into[node]!, 'source', centre);
+          if (to === undefined) continue;
           // Half a step per round: a full step overshoots between two neighbours.
-          const dy = (sum / weight - centre(node)) * 0.5;
+          const dy = (to - centre(node)) * 0.5;
           boxes[node] = { y0: boxes[node]!.y0 + dy, y1: boxes[node]!.y1 + dy };
         }
         settle(column);
@@ -268,8 +269,8 @@ export function placeNodes(order: readonly (readonly number[])[], nodes: readonl
   return { boxes, scale: k };
 }
 
-/** A segment's two ends: the top of its band at the source and at the target, and its thickness. */
-export interface SegmentBand { sy: number; ty: number; w: number }
+/** A segment's two ends: the top of its band at the source and at the target. */
+export interface SegmentBand { sy: number; ty: number }
 
 /**
  * Where each segment leaves its source and enters its target. Outgoing
@@ -278,18 +279,14 @@ export interface SegmentBand { sy: number; ty: number; w: number }
  * ribbons cross at a node.
  */
 export function segmentBands(segments: readonly FlowLink[], boxes: readonly NodeBox[], scale: number): SegmentBand[] {
-  const centre = (node: number) => (boxes[node]!.y0 + boxes[node]!.y1) / 2;
-  const bands: SegmentBand[] = segments.map((segment) => ({ sy: 0, ty: 0, w: segment.value * scale }));
-  for (const end of ['source', 'target'] as const) {
-    const other = end === 'source' ? 'target' : 'source';
-    const groups = new Map<number, number[]>();
-    segments.forEach((segment, i) => { groups.set(segment[end], [...groups.get(segment[end]) ?? [], i]); });
-    for (const [node, list] of groups) {
-      let y = boxes[node]!.y0;
-      for (const i of [...list].sort((a, b) => centre(segments[a]![other]) - centre(segments[b]![other]) || segments[a]!.first - segments[b]!.first || a - b)) {
-        if (end === 'source') bands[i]!.sy = y; else bands[i]!.ty = y;
-        y += bands[i]!.w;
-      }
+  const centre = centreOf(boxes);
+  const bands: SegmentBand[] = segments.map(() => ({ sy: 0, ty: 0 }));
+  for (const [end, other, edge] of [['source', 'target', 'sy'], ['target', 'source', 'ty']] as const) {
+    const next = boxes.map((box) => box.y0);
+    for (const i of segments.map((_, i) => i).sort((a, b) => centre(segments[a]![other]) - centre(segments[b]![other]) || segments[a]!.first - segments[b]!.first || a - b)) {
+      const { [end]: node, value } = segments[i]!;
+      bands[i]![edge] = next[node]!;
+      next[node]! += value * scale;
     }
   }
   return bands;
