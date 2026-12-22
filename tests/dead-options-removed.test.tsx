@@ -113,6 +113,12 @@ describe('a removed option keeps an old spec drawing', () => {
     expect(describeField('table', 'focus')).toMatchObject({ refused: expect.stringMatching(/^Ignored on 'table'/) });
   });
 
+  // A percent axis on these charts changed nothing and said nothing.
+  it.each(['bar', 'bullet', 'combo', 'dot', 'pareto', 'scatter', 'variance'])('accepted with nothing to draw: valueAxis.percent on a %s', (type) => {
+    const clean = fixture(type);
+    dropsTheKey({ ...clean, options: { ...clean.options, valueAxis: {} } }, { ...clean, options: { ...clean.options, valueAxis: { percent: true } } }, 'option-ignored', '/options/valueAxis/percent');
+  });
+
   // An authored automatic value table on a map of more than 20 regions drew no table and said nothing.
   it('warned by the layout: an automatic value table over the region limit', () => {
     const clean = fixture('choropleth', 'us-margin-by-state');
