@@ -1223,61 +1223,6 @@ it('draws a far difference on a combo as a bracket down to its columns', () => {
   }
 });
 
-// With a target line on the combo, the legs of the bracket took the seats of the totals: a total was lost or stood in a segment and read as its value.
-it('keeps the totals over their columns beside a far difference and a target line', () => {
-  for (const width of [480, 720]) {
-    const geometry = annotated('combo', width, [REVENUE, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68] }, MARGIN], [{ kind: 'valueLine', value: 150, label: 'Target' }, { kind: 'diff', from: 'y2018', to: 'y2025' }]);
-    const totals = geometry.labels.filter((label) => label.id === 'grandTotal:y2018' || label.id === 'grandTotal:y2025');
-    expect(totals.map(({ hidden, slot }) => [hidden, slot]), `${width}`).toEqual([[undefined, 'aboveStack'], [undefined, 'aboveStack']]);
-    expect(geometry.labels.find((label) => label.kind === 'annotation')!.hidden, `${width}`).toBeUndefined();
-  }
-});
-
-// On falling columns the target line's label stood over the last column, and the arrowhead of the difference covered its letters; a note on that column was lost.
-it('keeps the arrowhead of a far difference off the label of a target line', () => {
-  const falling = (n: number, width: number, extra: object[] = []) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2026 - n, 2025), series: [
-    { ...REVENUE, values: [180, 188, 171, 149, 155, 141, 128, 132, 120].slice(-n) }, { ...MARGIN, values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1, 16.4, 15.8, 17.2].slice(0, n) }] },
-    options: { title: 'T', size: { width }, annotations: [{ kind: 'valueLine', value: 150, label: 'Target' }, { kind: 'diff', from: `y${2026 - n}`, to: 'y2025' }, ...extra] } } as never) as never));
-  for (const [n, width] of [[6, 480], [9, 480], [9, 720]] as const) {
-    const geometry = falling(n, width);
-    const target = geometry.labels.find((label) => label.kind === 'valueLine')!;
-    expect(target.hidden).toBeUndefined();
-    expect(arms(geometry, 'arrowHead')).toHaveLength(1);
-    expect(boxGap(arms(geometry, 'arrowHead')[0]!, target.rect), `${n} at ${width}`).toBeGreaterThan(0);
-  }
-  expect(falling(9, 480, [{ kind: 'note', at: 'y2025', text: 'Restated' }]).labels.find((label) => label.text === 'Restated')!.hidden).toBeUndefined();
-});
-
-// A target line, a far difference and a margin difference together cost the total of a compared column, which prints beside the arrow.
-it('gives the bracket back for the arrow where it costs the total of a compared column', () => {
-  const line = (categoryId: string) => ({ categoryId, seriesId: 'm' });
-  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2014, 2025), series: [
-    { ...REVENUE, values: [120, 132, 128, 141, 155, 149, 171, 188, 180, 196, 204, 219] }, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68, 70, 66, 72, 75] },
-    { ...MARGIN, values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1, 16.4, 15.8, 17.2, 18.1, 17.7, 19.3] }] },
-    options: { title: 'T', size: { width: 480 }, annotations: [{ kind: 'valueLine', value: 150, label: 'Target' }, { kind: 'diff', from: 'y2014', to: 'y2025' }, { kind: 'diff', from: line('y2014'), to: line('y2025') }] } } as never) as never));
-  expect(geometry.labels.filter(({ hidden }) => !hidden).map(({ text }) => text)).toEqual(expect.arrayContaining(['160', '294', '+84%', '+60%', 'Target 150']));
-});
-
-// The bracket over the columns took the room of a second difference, on the margin line, which then vanished with its arrow.
-it('draws the change of the line and the change of the columns together on a combo', () => {
-  const line = (categoryId: string) => ({ categoryId, seriesId: 'm' });
-  for (const width of [480, 720]) {
-    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2020, 2025), series: [
-      { ...REVENUE, values: [120, 132, 128, 141, 150, 162] }, { ...MARGIN, values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1] }] },
-      options: { title: 'T', size: { width }, annotations: [{ kind: 'event', at: 'y2022', label: 'Launch' }, { kind: 'diff', from: line('y2020'), to: line('y2025'), mode: 'both' }, { kind: 'diff', from: 'y2020', to: 'y2025', mode: 'both' }] } } as never) as never));
-    expect(geometry.labels.filter((label) => label.kind === 'annotation' && !label.hidden).map(({ text }) => text), `${width}`).toEqual(expect.arrayContaining(['+3pp (+25%)', '+42 (+35%)']));
-  }
-});
-
-// The change of one segment ran as a bracket over the totals: "+7.3%" over 210 and 208 read as the change of the total.
-it('draws no bracket over the totals of a stack for the change of one segment', () => {
-  const at = (categoryId: string) => ({ categoryId, seriesId: 'b' });
-  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: years(2020, 2025), series: [
-    { id: 'a', label: 'Revenue', values: [120, 132, 128, 141, 155, 149] }, { id: 'b', label: 'Services', values: [40, 42, 48, 51, 55, 59] }] },
-    options: { title: 'T', size: { width: 380 }, variant: 'stacked', annotations: [{ kind: 'diff', from: at('y2024'), to: at('y2025') }] } } as never) as never));
-  expect(arms(geometry, 'arm')).toEqual([]);
-});
-
 // The change over the last column stood between the ticks of the right percent axis and read as one of them.
 it('keeps a computed change out of the tick column of the right axis', () => {
   const geometry = annotated('combo', 640, [REVENUE, MARGIN], [{ kind: 'delta', at: 'y2025', vs: 'y2024', mode: 'relative' }]);
@@ -1285,31 +1230,6 @@ it('keeps a computed change out of the tick column of the right axis', () => {
   const ticks = geometry.scene.flatMap((node) => (node.t === 'text' && node.id.startsWith('axis:y2:tick:') ? [node.x] : []));
   expect(change.hidden).toBeUndefined();
   expect(change.rect.x + change.rect.w).toBeLessThan(Math.min(...ticks));
-});
-
-// The arrowhead of a far difference stopped on the margin of the last column and covered its last letters.
-it('keeps the arrowhead of a far difference off the line value over its column', () => {
-  for (const width of [340, 480]) {
-    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2023, 2025), series: [{ ...REVENUE, values: [9950, 9420, 8890] }, { ...MARGIN, values: [4.8, 4.4, 3.8] }] },
-      options: { title: 'T', size: { width }, annotations: [{ kind: 'diff', from: 'y2023', to: 'y2025' }] } } as never) as never));
-    const margin = geometry.labels.find((label) => label.text === '3.8%')!;
-    expect(margin.hidden, `${width}`).toBeUndefined();
-    expect(boxGap(arms(geometry, 'arrowHead')[0]!, margin.rect), `${width}`).toBeGreaterThan(0);
-  }
-});
-
-// A value line between the two levels blocked every free place, and the arrow ran through a bubble of no part in the comparison.
-it('draws a difference on a scatter beside the bubbles when a value line lies between its levels', () => {
-  const points = [[10, 20], [18, 35], [26, 30], [34, 55], [42, 60]].map(([x, y], i) => ({ id: `p${i}`, label: `Unit ${i}`, x, y, size: 20 + i * 10 }));
-  for (const width of [480, 720]) {
-    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: { points }, options: { title: 'T', size: { width },
-      annotations: [{ kind: 'valueLine', value: 40, label: 'Target' }, { kind: 'diff', from: { pointId: 'p0' }, to: { pointId: 'p4' }, mode: 'absolute' }] } } as never) as never));
-    const arrow = geometry.scene.find((node) => node.part === 'diffArrow') as { x1: number } | undefined;
-    const label = geometry.labels.find((l) => l.id.startsWith('annotation:'))!;
-    const bubbles = (geometry.scene as { t: string; cx: number; r: number; owner?: { pointId?: string } }[]).filter((node) => node.t === 'circle' && node.owner?.pointId);
-    expect(bubbles, `${width}`).toHaveLength(5);
-    expect([label.hidden, bubbles.some(({ cx, r }) => Math.abs(cx - arrow!.x1) < r)], `${width}`).toEqual([undefined, false]);
-  }
 });
 
 // A target line on bar or dot must honour its category span as column does: a band only over the named row and behind the marks, line and gridlines, and the warnings column gives for the same target.

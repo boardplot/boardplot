@@ -62,7 +62,7 @@ import type {
   ShownTexts,
 } from './types/scene';
 import type { Theme } from './types/theme';
-import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms } from './annotateParts';
+import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms, tightForm } from './annotateParts';
 import { SHARES_OF_ONE_WHOLE_FIX } from './stackAdds';
 import { maxOf, pushAll } from './arrays';
 
@@ -356,8 +356,12 @@ export interface AnnotatePassInput {
    * reported via legDeficit.
    */
   annotationBandReserved?: boolean;
+  /** The tick column of a second value axis: a computed number keeps out of it where it can, a value of the chart may stand in it. */
+  secondTickColumn?: Rect;
   /** Optional chart-specific maximum for automatic callout/note leaders, in text widths. */
   calloutLeaderWidths?: number;
+  /** Rows only: brackets, differences and callouts inside another span take their room first. A bar sets it where the list order lost one. */
+  innerFirst?: true;
   /**
    * Bar rows: the row pitch, in px. A callout or note whose one-line seats
    * are blocked first wraps beside its bar (up to three lines). A seat's
@@ -720,6 +724,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
       id,
       nid: (part: string) => `ann:${id}:${part}:${run.seq++}`,
       priority: ann.priority ?? (ann.kind === 'diff' ? PRIORITY.grandTotal : undefined),
+      ...(points && !own && input.percentLevels !== true && tightForm(input.annotations) ? { spareUnit: PERCENTAGE_POINTS } : {}),
       addLegDeficit: (pixels) => {
         run.legDeficit = Math.max(run.legDeficit, pixels);
       },
@@ -736,7 +741,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     }
   };
   // A chart that seats its values together with its value lines: a difference over the columns waits for them, so its legs end over the values.
-  const overValues = (n: number) => input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true;
+  const overValues = (n: number) => !tightForm(input.annotations) && input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true;
   for (const n of order) if (!overValues(n)) place(input.annotations[n]!, n);
   // The other labels keep off the two columns that such a difference runs down to.
   const legs = order.filter(overValues).flatMap((n) => spanEnds(input, input.annotations[n]!));
@@ -763,14 +768,16 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
  */
 function armOrder(input: AnnotatePassInput): number[] {
   const order = input.annotations.map((_, n) => n);
-  if (input.valueAxis === 'horizontal' || input.comparisonLayout) return order;
+  if (input.comparisonLayout || tightForm(input.annotations)) return order;
+  const rows = input.valueAxis === 'horizontal';
+  if (rows && !input.innerFirst) return order;
   const spans = new Map<number, [number, number]>();
   input.annotations.forEach((ann, n) => {
-    if (ann.kind !== 'cagr' && !input.spanBracket?.(ann)) return;
+    if (ann.kind !== 'cagr' && !input.spanBracket?.(ann) && !(rows && (ann.kind === 'diff' || ann.kind === 'callout'))) return;
     const [from, to] = ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to]
-      : ann.kind === 'delta' ? [ann.vs, ann.at] : ann.kind === 'diff' ? [ann.from, ann.to] : [];
+      : ann.kind === 'delta' ? [ann.vs, ann.at] : ann.kind === 'diff' ? [ann.from, ann.to] : ann.kind === 'callout' ? [ann.at, ann.at] : [];
     const [a, b] = [from, to].map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
-    if (a && b) spans.set(n, [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
+    if (a && b) spans.set(n, rows ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
   });
   const sorted = new Set<number>();
   const take = (n: number): void => {
@@ -2134,7 +2141,12 @@ function calloutLabel(
     const from = rowRight;
     const to = Math.min(left - gap * 2, ...rowLabels.filter((claim) => claim.rect.x + claim.rect.w <= left + 1).map((claim) => claim.rect.x - gap));
     const wrapBeside = (slot: string, room: number, penalty: number) => {
-      if (room >= w || room < lineH * 4) return [];
+      if (room >= w) {
+        // The one-line seat beside the bar lies under the row's own label: the text starts past that label, on its row.
+        const rect = { x: slot === 'rightWrap' ? from : to - w, y: sideY - h / 2, w, h };
+        return all.some((seat) => Math.abs(seat.rect.x - rect.x) < 1 && seat.rect.y === rect.y) ? [] : [{ slot, rect, penalty }];
+      }
+      if (room < lineH * 4) return [];
       const pieces = lines.map((line) => wrapText(line, font, room, 3, input.measure));
       const wrapped = pieces.flatMap((piece) => piece.lines);
       if (pieces.some((piece) => piece.truncated) || wrapped.length < 2 || wrapped.length > 3) return [];
@@ -2403,10 +2415,10 @@ function solveRequests(input: AnnotatePassInput, run: AnnotateRun, labelRequests
   // A bare number in the tick column of a value axis reads as a tick: such a seat comes last, unless
   // the chart's values are solved here too, as the seat inside the plot would cost one of them.
   // Beside its own arrow the number may reach in up to its middle.
-  const { tickColumns = [] } = input.occupied;
+  const tickColumns = [...input.occupied.tickColumns ?? [], ...input.secondTickColumn ? [input.secondTickColumn] : []];
   const readsAsTick = ({ rect, leaderFrom }: SlotCandidate) => tickColumns.some((column) =>
     rectsOverlap(column, leaderFrom ? rect : { x: rect.x + rect.w / 2, y: rect.y, w: 0, h: rect.h }));
-  if (chart.length === 0) for (const request of labelRequests) {
+  if (chart.length === 0 && !tightForm(input.annotations)) for (const request of labelRequests) {
     if (request.role !== 'value' || !request.candidates.some(readsAsTick)) continue;
     request.candidates = request.candidates.map((seat) => (readsAsTick(seat) ? { ...seat, penalty: seat.penalty + 100 } : seat))
       .sort((p, q) => p.penalty - q.penalty);

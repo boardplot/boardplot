@@ -228,6 +228,7 @@ function annotateCombo(
     ...(domain.columnsAdd ? {} : { meanMissing: NO_STACK_MEAN }),
     meanSpan: domain.meanSpan,
     partialCategories: partialIds(cats),
+    ...(area.rightAxisReserve > 0 ? { secondTickColumn: { x: area.rightTickX, y: plot.y, w: area.rightAxisReserve, h: plot.h } } : {}),
     // Category bands for the band annotation, as on column.
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.center(i), 'x'),
     // A ruler ends at its total, and an authored maximum ends the axis.
