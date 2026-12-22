@@ -288,10 +288,13 @@ function drawLiftedCagrArm(
   const spanX1 = rightAnchor.x;
   const look = armLook(input.theme);
   // The text of a shorter bracket under this one has no box yet: a leg stops above the seat it takes on its run.
-  const seats = pass.labelRequests.flatMap(({ candidates }) => candidates.filter(({ slot }) => slot === 'onArm').map(({ rect }) => rect));
+  // Two brackets from one column share the start leg, which breaks around that text instead.
+  const sharedStart = (id: Id | undefined) => input.occupied.some({ x: a.x, y: input.plot.y, w: 0, h: input.plot.h }, 1, ({ owner, part, rect }) =>
+    part === 'leg' && owner.annotationId === id && Math.abs(rect.x + rect.w / 2 - a.x) < 1);
   const topAt = (x: number, anchor: AnchorResolution) => Math.min(
     laneTop(input.occupied, input.plot.y, x, anchor.y, anchor.owner, input.laneCeiling),
-    ...seats.filter((r) => x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map((r) => r.y),
+    ...pass.labelRequests.filter(({ owner }) => anchor === b || !sharedStart(owner.annotationId))
+      .flatMap(({ candidates }) => candidates.filter(({ slot, rect: r }) => slot === 'onArm' && x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map(({ rect }) => rect.y)),
   );
   const startY = topAt(spanX0, leftAnchor);
   const endY = topAt(spanX1, rightAnchor);

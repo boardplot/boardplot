@@ -93,15 +93,16 @@ export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult,
   return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
 }
 
-/** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it. */
-export function withBracketRoom<G extends object>(geometry: G, layout: (pad: number) => G): G {
+/** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it or another label pays for it. */
+export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G, layout: (pad: number) => G): G {
   const room = (g: G) => (g as { [BRACKET_ROOM]?: number })[BRACKET_ROOM] ?? 0;
   let next = geometry;
   for (let round = 0, pad = 0; round < 3 && room(next) > 0; round++) {
     pad += Math.ceil(room(next)) + 2;
     next = layout(pad);
   }
-  const kept = room(next) > 0 ? geometry : next;
+  const drawn = new Set(next.labels.filter(({ hidden }) => !hidden).map(({ id }) => id));
+  const kept = room(next) > 0 || geometry.labels.some(({ id, hidden }) => !hidden && !drawn.has(id)) ? geometry : next;
   delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
   return kept;
 }

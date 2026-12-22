@@ -1176,6 +1176,15 @@ it('gives a growth bracket on a narrow line the room it lacks', () => {
   for (const width of [280, 340, 460]) expect(card(width).labels.find((label) => label.kind === 'annotation')!.hidden, String(width)).toBeUndefined();
 });
 
+// The room a growth bracket gets in a small card must not push out a label that already draws.
+it.each([['line', 'two-series-level-diff', 200], ['column', 'series-cagr-product-b-named', 400]] as const)('draws every label of a %s card beside its growth bracket (%s)', (type, id, width) => {
+  const fixture = getFixtures(type).find((f) => f.id === id)!;
+  const card = (annotations: unknown) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type, data: fixture.data,
+    options: { ...fixture.options, target: 'dashboard', size: { width, height: 300 } }, annotations } as never) as never));
+  const labels = card(fixture.annotations).labels.filter(({ hidden }) => !hidden).map(({ text }) => text);
+  expect(labels).toEqual(expect.arrayContaining(type === 'line' ? ['+103'] : ['18', '19', '21', '2014–2019: +5.77% p.a.', '2014–2022: +6.9% p.a.']));
+});
+
 // The overall growth bracket was lost when the list named it before a shorter one, and at narrow widths in either order.
 it.each(['column', 'combo'])('nests two growth brackets on %s whatever their list order', (type) => {
   const overall = { kind: 'cagr', id: 'overall' };
