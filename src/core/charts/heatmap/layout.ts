@@ -1073,10 +1073,12 @@ export function layoutHeatmap(
       outlines.push({ id: nodeId, rect: { x: gridX, y: gridY + ri * rowStep, w: gridW, h: cellH }, owner: rowOwner(r), part: 'rowTint' });
       return;
     }
+    // The wash starts 8 px before the row names, so no name touches its edge.
+    const left = Math.max(0, plot0.x - 8);
     nodes.push({
       t: 'rect',
       id: nodeId,
-      rect: { x: plot0.x, y: gridY + ri * rowStep - 2, w: rowBandW + ROW_BAND_GAP + gridW, h: cellH + 4 },
+      rect: { x: left, y: gridY + ri * rowStep - 2, w: plot0.x - left + rowBandW + ROW_BAND_GAP + gridW, h: cellH + 4 },
       fill: highlightWash,
       owner: { seriesId: r.id },
       part: 'rowTint',

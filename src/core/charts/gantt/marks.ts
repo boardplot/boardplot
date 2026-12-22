@@ -149,12 +149,14 @@ function backgroundLayers(ctx: MarkCtx, domain: GanttDomain): { elapsed: PlacedA
   const elapsed: PlacedAnnotation[] = [];
   // Gantt row shading uses its own wash and leaves table zebra shading unchanged.
   if (options.rowTint) {
+    // The wash starts 8 px before the row names, so no name touches its edge.
+    const left = Math.max(0, body.inner.x - 8);
     rows.forEach((r, i) => {
       if (i % 2 !== 1) return;
       nodes.push({
         t: 'rect',
         id: `rowTint:${r.id}`,
-        rect: { x: body.inner.x, y: band.rowY[i]!, w: body.rowsRight - body.inner.x, h: band.stacked ? band.rowY[i + 1]! - band.rowY[i]! : band.rowHs[i]! },
+        rect: { x: left, y: band.rowY[i]!, w: body.rowsRight - left, h: band.stacked ? band.rowY[i + 1]! - band.rowY[i]! : band.rowHs[i]! },
         fill: ganttRowPaint(),
         owner: { categoryId: r.id },
         part: 'rowTint',
