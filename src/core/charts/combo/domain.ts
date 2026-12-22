@@ -755,6 +755,11 @@ function comboAnomalyModel(
 
 /** Internal: the second run of a combo whose default-hidden value axis left a column total without a seat. */
 export const TOTALS_AXIS = Symbol('boardplot.comboTotalsAxis');
+/** Internal: how the reference values take their seats where the default ones cost another label its seat (layoutCombo). */
+export type ReferenceSeats = 'yield' | 'named';
+export const REFERENCE_SEATS = Symbol('boardplot.comboReferenceSeats');
+/** Internal: the ids of the reference values that rank after the column values in the second run. */
+export const REFERENCE_YIELDS = Symbol('boardplot.comboReferenceYields');
 /** Pareto's 100% maps to the grand total, including a non-tick domain end. */
 export const SECONDARY_FULL_DOMAIN = Symbol('boardplot.secondaryFullDomain');
 /** Measured column-label clearance, as a share of the drawn scale height. */

@@ -12,7 +12,7 @@ import type { Rect } from '../../geometry';
 import { notApplicableGlyph, numberRange } from '../../format';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import type { OccupiedIndex } from '../../label/occupied';
-import { REFERENCE_MARKER_R } from '../band/ticks';
+import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
 import { PRIORITY, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { DataRange } from '../../rangeRules';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
@@ -864,7 +864,7 @@ export function planColumnTotals(
 export function planColumnLabels(
   domain: ColumnDomain,
   area: ColumnArea,
-  scene: Pick<ColumnMarkGeometry, 'bars' | 'planEnds' | 'netLineEnd'>,
+  scene: Pick<ColumnMarkGeometry, 'bars' | 'planEnds' | 'netLineEnd'> & { marks?: Pick<ColumnMarkGeometry['marks'], 'referenceTicks'> },
   requests: LabelRequest[],
   warnings: LintWarning[],
   onOmittedTotal?: () => void,
@@ -921,7 +921,7 @@ export function planColumnLabels(
         typeRole: 'label', font: tickFont,
         // A plain reference value takes the seat the column values leave.
         priority: integrated ? PRIORITY.valueLine : PRIORITY.interior - 1,
-        candidates: [
+        candidates: ownReferenceFirst([
           // A dot sits mid-column: its value goes beside the dot first, clear of its ring.
           ...(domain.refStyle === 'marker' ? [
             { slot: 'rightOfMarker', rect: box(band.center(ci) + REFERENCE_MARKER_R + 4, ry - size.height / 2, size), penalty: 0 },
@@ -939,7 +939,7 @@ export function planColumnLabels(
         ].filter((candidate) => {
           const mid = candidate.rect.x + candidate.rect.w / 2;
           return (ci === 0 || mid >= bx - band.step + band.bandwidth) && (ci === cats.length - 1 || mid <= bx + band.step);
-        }),
+        }), { seriesId: s.id, categoryId: c.id }, scene.marks?.referenceTicks ?? []),
       });
     });
   }

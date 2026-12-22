@@ -2,7 +2,7 @@ import './helpers/link-core';
 import { expect, it } from 'vitest';
 import '../src/core/charts';
 import { layoutCombo } from '../src/core/charts/combo/layout';
-import { round2, } from '../src/core/geometry';
+import { boxGap, round2, type Rect } from '../src/core/geometry';
 import { requireGeometry } from '../src/core/sizing';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { renderSvg } from '../src/core/svg/renderSvg';
@@ -403,4 +403,38 @@ it('keeps the segment values of a fixed height where a line dips below zero', ()
     options: { size: { width: 400, height: 240 } },
   } as never)));
   expect(geometry.labels.find((label) => label.id === 'segment:retail:Q3')!.hidden).toBeUndefined();
+});
+
+// A maximum the data passes ended the dual axis at the data maximum: ticks 226.00, 100.67, −24.67 without a zero, cut at the canvas edge.
+it('draws a dual axis as without the bound when the data passes valueAxis.max', () => {
+  const draw = (valueAxis?: { max: number }) => requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['a', 'b', 'c'].map((id) => ({ id, label: id })), series: [
+      { id: 'sales', label: 'Sales', values: [150, -63, 226] },
+      { id: 'visits', label: 'Visits', kind: 'line', axis: 'secondary', values: [88, 80, 141] },
+    ] },
+    options: { size: { width: 480 }, valueAxis },
+  } as never)));
+  const passed = draw({ max: 200 });
+  expect(passed.axes).toEqual(draw().axes);
+  expect(passed.axes[1]!.ticks.map((tick) => tick.at)).toContain(0);
+  expect(passed.warnings.find((warning) => warning.code === 'value-axis-max-ignored')?.fix).toEqual([{ op: 'remove', path: '/options/valueAxis/max' }]);
+});
+// A target value printed beside the neighbour's column and read as the neighbour's target.
+it('prints every reference value beside its own mark', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'].map((id) => ({ id, label: id })), series: [
+      { id: 'actual', label: 'Actual', values: [50, 62, 70, 66, 81, 90] },
+      { id: 'target', label: 'Target', role: 'reference', values: [45, 55, 60, 75, 70, 80] },
+    ] },
+    options: { size: { width: 720, height: 360 } },
+  } as never)));
+  const values = geometry.labels.filter((label) => label.kind === 'tick' && !label.hidden);
+  expect(values.map((label) => label.text).sort()).toEqual(['45', '55', '60', '70', '75', '80']);
+  const marks = (geometry.marks as { referenceTicks: { categoryId: string; rect: Rect }[] }).referenceTicks;
+  for (const value of values) {
+    const nearest = [...marks].sort((a, b) => boxGap(value.rect, a.rect) - boxGap(value.rect, b.rect))[0]!;
+    expect(nearest.categoryId).toBe(value.owner.categoryId);
+  }
 });

@@ -11,12 +11,13 @@ import { drawnStroke } from '../../curve';
 import { linePlans } from './marks';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { HOST_CLAIMS } from '../../claims/ids';
-import { sideAwayFrom, type Rect } from '../../geometry';
+import { rectContains, sideAwayFrom, type Rect } from '../../geometry';
 import { preparePolyline, type PolylineQueries } from '../../polyline';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import { seatValuesOnGround } from '../../label/areaGround';
 import { shadesFills } from '../line/shared';
 import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import type { LabelContent } from '../../types/options';
 import type { LintWarning, Paint, PlacedLabel, ShownTexts } from '../../types/scene';
 import { isIncomplete } from '../../dataGaps';
 import { fitsInside, segmentLabelCandidates, linesSize, valueRowCrowded, valueShareLines, warnShareParts } from '../band/labels';
@@ -31,7 +32,9 @@ import { netTotalCandidates } from '../band/netTotals';
 import { toDateLabel } from '../../partialPeriod';
 import { namesOnly } from '../../markVisibility';
 import { composedTextRole } from '../../textRole';
-import { REFERENCE_MARKER_R } from '../band/ticks';
+import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
+import { tickKeyed } from '../column/domain';
+import { REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { rankValueLabels } from '../band/valueDensity';
 import { lineBox } from '../../label/fitText';
 import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
@@ -435,50 +438,85 @@ function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
 /** The lead the tallest and the lowest column total take over a crowding neighbour; under the next priority band. */
 const EXTREME_TOTAL_BONUS = 50;
 
+/** Air between a column and the reference value beside it. */
+const TICK_LEAD = 5;
+
 /** Air between a left-standing total and the line's start point, and the leftmost x it may take. */
 const LEFT_SEAT_AIR = 6;
 const LEFT_SEAT_MIN_X = 8;
 
 /**
  * Every reference prints its value and name beside its mark, as
- * on bar and column ("54.0 Plan"), in the seat the column values leave.
+ * on bar and column ("54.0 Plan"), in the seat the column values leave. As on
+ * column, the values of the only reference drop a name that the key has where
+ * the gap between two columns cannot hold it.
  */
-function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, requests: LabelRequest[]): void {
+function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, paints: ComboPaints, requests: LabelRequest[]): void {
   const content = contentOf(domain, 'tick', ['absolute', 'series']);
   if (!content) return;
   const { band, y, tickFont } = area;
   const marker = domain.options.referenceStyle === 'marker';
-  for (const s of domain.refs) domain.cats.forEach((c, ci) => {
-    const val = s.vals[ci]!;
-    if (val.v === null) return;
-    const composed = composeWithShows(val.labelOverride, domain, typeof val.labelOverride === 'string' ? ['absolute'] : content, { abs: val.v, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
-    // An authored text prints as written, its `${value}` as the plain value.
-    const text = typeof val.labelOverride === 'string' ? val.labelOverride.replace(/\$\{value\}/g, composed.text) : composed.text;
-    if (!text) return;
-    const { width: w, height: h } = env.measure(text, tickFont);
-    const ry = (s.axis === 'secondary' ? area.y2 : y)(val.v);
-    const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
-    const cx = band.center(ci);
-    const right = band.position(ci) + band.bandwidth + 5;
-    requests.push({
-      id: `tick:${s.id}:${c.id}`,
-      kind: 'tick',
-      owner: { seriesId: s.id, categoryId: c.id },
-      text, ...(composed.shows ? { shows: composed.shows } : {}), lines: [text], typeRole: 'label', font: tickFont,
-      priority: PRIORITY.reference,
-      redundant: val.labelOverride === false,
-      candidates: [
+  const gap = band.step - band.bandwidth;
+  const named = (domain.options as { [REFERENCE_SEATS]?: ReferenceSeats })[REFERENCE_SEATS] === 'named';
+  for (const s of domain.refs) {
+    const compose = (ci: number, parts: LabelContent) => {
+      const val = s.vals[ci]!, c = domain.cats[ci]!;
+      return composeWithShows(val.labelOverride, domain, typeof val.labelOverride === 'string' ? ['absolute'] : parts, { abs: val.v!, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
+    };
+    const nameless = !named && domain.refs.length === 1 && content.includes('series') && tickKeyed(domain.options as Parameters<typeof tickKeyed>[0], area.frame.legend, s.id)
+      && domain.cats.some((_, ci) => ci < domain.cats.length - 1 && s.vals[ci]!.v !== null && s.vals[ci]!.labelOverride === undefined
+        && TICK_LEAD + env.measure(compose(ci, content).text, tickFont).width > gap);
+    const parts = nameless ? content.filter((part) => part !== 'series') : content;
+    domain.cats.forEach((c, ci) => {
+      const val = s.vals[ci]!;
+      if (val.v === null) return;
+      const composed = compose(ci, parts);
+      // An authored text prints as written, its `${value}` as the plain value.
+      const text = typeof val.labelOverride === 'string' ? val.labelOverride.replace(/\$\{value\}/g, composed.text) : composed.text;
+      if (!text) return;
+      const { width: w, height: h } = env.measure(text, tickFont);
+      const ry = (s.axis === 'secondary' ? area.y2 : y)(val.v);
+      const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
+      const cx = band.center(ci);
+      const left = band.position(ci);
+      const right = left + band.bandwidth + TICK_LEAD;
+      const owner = { seriesId: s.id, categoryId: c.id };
+      const id = `tick:${s.id}:${c.id}`;
+      // On its column the value takes the ink that reads on the fill, as a segment value does.
+      const onColumn = (slot: string, top: number, penalty: number): SlotCandidate => {
+        const place = seat(slot, cx - w / 2, top, penalty);
+        const ground = geometry.segments.find((segment) => segment.ci === ci && rectContains(segment.rect, place.rect, 0));
+        if (!ground) return { ...place, overColumns: true, needsBacking: true };
+        const cell = ground.s.vals[ci]!, pattern = paints.pattern(ground.s, cell, c);
+        return { ...place, overColumns: true, onFill: { seriesId: ground.s.id, fill: paints.inside(ground.s, cell, c, ground.si), paint: paints.cell(ground.s, cell, c, ground.si), ...(pattern && pattern !== 'outline' ? { pattern } : {}) } };
+      };
+      const seats = [
         ...(marker ? [seat('rightOfMarker', cx + REFERENCE_MARKER_R + 4, ry - h / 2, 0), seat('leftOfMarker', cx - REFERENCE_MARKER_R - 4 - w, ry - h / 2, 0.5)] : []),
         seat('rightOfTick', right, ry - h / 2, 1),
         seat('rightOfTickAbove', right, ry - h - 4, 2),
         seat('rightOfTickBelow', right, ry + 4, 3),
-        seat('leftOfTick', band.position(ci) - 7 - w, ry - h / 2, 4),
-        // Where the gaps are taken, on the column above or below its tick, on a halo.
-        { ...seat('aboveTickOnColumn', cx - w / 2, ry - h - 3, 5), overColumns: true, needsBacking: true },
-        { ...seat('belowTickOnColumn', cx - w / 2, ry + 3, 6), overColumns: true, needsBacking: true },
-      ],
+        seat('leftOfTick', left - 7 - w, ry - h / 2, 4),
+        // Where the gaps are taken, on the column above or below its tick.
+        onColumn('aboveTickOnColumn', ry - h - 3, 5),
+        onColumn('belowTickOnColumn', ry + 3, 6),
+      ];
+      requests.push({
+        id,
+        kind: 'tick',
+        owner,
+        text, ...(composed.shows ? { shows: composed.shows } : {}), lines: [text], typeRole: 'label', font: tickFont,
+        priority: (domain.options as { [REFERENCE_YIELDS]?: ReadonlySet<string> })[REFERENCE_YIELDS]?.has(id) ? PRIORITY.interior - 1 : PRIORITY.reference,
+        redundant: val.labelOverride === false,
+        candidates: named ? seats : ownReferenceFirst(seats, owner, geometry.marks.referenceTicks, ({ slot, rect }) => {
+          // Left of its tick, between two ticks of its series, or centred over a neighbour's column, a value reads as the neighbour's.
+          // A seat past the frame's left edge breaks the edge that the title and the key keep.
+          const mid = rect.x + rect.w / 2;
+          return (slot === 'leftOfTick' && ci > 0 && s.vals[ci - 1]!.v !== null) || rect.x < area.frame.plot.x
+            || (ci > 0 && mid < left - gap) || (ci < domain.cats.length - 1 && mid > left + band.step);
+        }),
+      });
     });
-  });
+  }
 }
 
 /**
@@ -800,7 +838,7 @@ export function planComboLabels(
   if (!deferInterior) linePointLabels(env, domain, area, geometry, requests, strokes, fills);
   // A value may sit on an area where it clears that fill's edges by the solver's pad; another series' value keeps off a shaded one.
   seatValuesOnGround(requests, geometry.areaGrounds, 2, (ground) => paints.css(ground.paint), !shadesFills(domain.options.annotations ?? []), ['point', 'grandTotal']);
-  referenceLabels(env, domain, area, requests);
+  referenceLabels(env, domain, area, geometry, paints, requests);
   growthLabels(env, area, requests);
   if (area.showCatTickRow) categoryLabels(domain, area, requests);
   placeCategoryTitle(area.catPlan, area.plot.x + area.plot.w, area.catRowY + 6, requests);
