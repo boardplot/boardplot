@@ -13,8 +13,9 @@ import { separationStroke } from '../../markVisibility';
 import { fitText } from '../../label/fitText';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { PRIORITY, type LabelRequest } from '../../label/solver';
-import type { FontSpec, TextMeasurer } from '../../text';
 import { strokeToken, canvasMargin } from '../../theme';
+import { requestMemo } from '../../layoutPlan';
+import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import type { RenderTarget } from '../../types/options';
 import type { Id } from '../../types/cell';
 import type { GanttCell } from '../../types/data';
@@ -78,11 +79,9 @@ export function stackedGap(env: GanttEnv): { name: number; cell: number } {
 function stackedLineWidth(env: GanttEnv, domain: GanttDomain, plotW: number): number | undefined {
   const { options, fonts, measure } = env;
   const rows = domain.rows.filter((row) => !row.shared);
-  const fontOf = (r: NormRow): FontSpec => (r.indent === 0 ? fonts.strong : fonts.label);
   const gap = stackedGap(env);
   // The sublabel follows the name on its name line, after the name gap.
-  const nameW = (r: NormRow) => Math.min(r.indent, 6) * INDENT_PX + measure(r.label.trim().split(/\s+/).join(' '), fontOf(r)).width
-    + (r.sublabel ? gap.name + measure(r.sublabel, fonts.label).width : 0);
+  const nameW = (r: NormRow) => singleLineNameW(env, r) + (r.sublabel ? gap.name + measure(r.sublabel, fonts.label).width : 0);
   const lineW = Math.max(0, maxOf(rows.map((row) => {
     const cells = stackedCells(env, row);
     return nameW(row) + (cells.length ? gap.name + cells.reduce((sum, cell) => sum + cell.w, 0) + (cells.length - 1) * gap.cell : 0);
@@ -315,7 +314,7 @@ export function ganttFrame(
   const markerLabelH = Math.max(measure(chartString(env.options, 'today'), fonts.strong).height, measure(chartString(env.options, 'eventName'), fonts.tick).height);
   const markerStrip = markerBand(domain, markerLabelH) + badgeStrip(env, domain);
   const headerTop = plot0.y + markerStrip;
-  const lineW = stackedLineWidth(env, domain, plot0.w);
+  const lineW = perRows(env, domain.rows, `line:${plot0.w}`, () => stackedLineWidth(env, domain, plot0.w));
   // A fixed height keeps the table form when the stacked rows, at their floor, would not fit it.
   const stackedFloor = domain.rows.length * STACKED_LANE_FLOOR + domain.rows.filter((row) => !row.shared).length * (measure('Hg', fonts.strong).height + STACKED_NAME_AIR)
     + measure('Hg', fonts.headerMajor).height + 6;
@@ -332,7 +331,7 @@ export function ganttFrame(
   const lanePitch = stacked ? (domain.milestones.clusterRowH > GANTT_ROW_PITCH ? domain.milestones.clusterRowH : STACKED_LANE_PITCH) : domain.milestones.clusterRowH;
   // A row with stacked milestone flags takes the height its flags need; the others keep the common pitch.
   // A wrapped name, with or without a sublabel, can need more than the common pitch: that row grows. A row whose text needs no more than the per-row minimum keeps the common pitch.
-  const names = stacked ? undefined : rowNames(env, domain, plot0.w, false, headerTop, headerH);
+  const names = stacked ? undefined : rowNames(env, domain, plot0.w, false);
   const floors = domain.rows.map((_, i) => { const floor = names ? rowTextFloor(names.rowLabels[i]!) : 0; return floor > MIN_ROW_H ? floor : 0; });
   const pitches = floors.map((floor) => Math.max(lanePitch, floor > 0 ? floor + LABEL_PAD : 0));
   // On a fixed height a flag row grows only into the height the other rows leave free.
@@ -374,6 +373,24 @@ function squeezeRows(pitches: readonly number[], floors: readonly number[], budg
     pitches.forEach((pitch, i) => { if (!pinned[i] && pitch * scale < floors[i]!) { pinned[i] = true; again = true; } });
   }
   return { heights: pitches.map((pitch, i) => (pinned[i] ? floors[i]! : pitch * scale)), scale, pinned: pinned.some(Boolean) };
+}
+
+const rowFont = (env: GanttEnv, row: NormRow): FontSpec => (row.indent === 0 ? env.fonts.strong : env.fonts.label);
+
+/** What the rows and the width settle, once for every height, flag row and lane a request tries. A custom measurer keeps its calls. */
+function perRows<V>(env: GanttEnv, rows: readonly NormRow[], key: string, compute: () => V): V {
+  return env.measure === defaultMeasurer ? requestMemo(rows, key, compute) : compute();
+}
+
+/** Every row's narrowest complete name, and the least and the natural width of the band that holds the names of the rows with one. */
+function completeNames(env: GanttEnv, rows: readonly NormRow[]): { names: RowLabel[]; narrowest: number; natural: number } {
+  return perRows(env, rows, 'names', () => {
+    const { fonts, measure } = env;
+    const names = rows.map((row) => completeRowName(row, rowFont(env, row), measure, fonts.label));
+    return { names, narrowest: Math.max(0, maxOf(names.filter((_, i) => !rows[i]!.shared).map(nameBandW))),
+      natural: Math.max(0, maxOf(rows.filter((row) => !row.shared).map((row) => Math.min(row.indent, 6) * INDENT_PX
+        + Math.max(measure(row.label, rowFont(env, row)).width, row.sublabel ? measure(row.sublabel, fonts.label).width : 0)))) };
+  });
 }
 
 /** The narrowest complete two-line name; a word is never split or cut. The sublabel is one line in the label font. */
@@ -527,9 +544,7 @@ const NO_AUTHORED_WIDTHS: AuthoredWidths = { meta: [], keepAll: false, floored: 
 
 /** The narrowest band that holds every complete name and the name head. */
 function nameFloorW(env: GanttEnv, rows: readonly NormRow[]): number {
-  const { fonts, measure } = env;
-  const fontOf = (r: NormRow): FontSpec => (r.indent === 0 ? fonts.strong : fonts.label);
-  return Math.max(0, maxOf(rows.filter((row) => !row.shared).map((row) => nameBandW(completeRowName(row, fontOf(row), measure, fonts.label)))), nameHeadW(env));
+  return Math.max(completeNames(env, rows).narrowest, nameHeadW(env));
 }
 
 /** The px the columns may take beside the names: the plot less the gaps, the least timeline and the milestone lane. */
@@ -596,9 +611,11 @@ function authoredWidths(env: GanttEnv, domain: GanttDomain, plotW: number): Auth
     floored: stepW === undefined ? floored : floored.filter((id) => id !== 'name'), capped };
 }
 
+const oneLine = (row: NormRow): string => row.label.trim().split(/\s+/).join(' ');
+
 /** The width that holds each row's name on one line, with the row's indent. */
 const singleLineNameW = (env: GanttEnv, row: NormRow): number => Math.min(row.indent, 6) * INDENT_PX
-  + env.measure(row.label.trim().split(/\s+/).join(' '), row.indent === 0 ? env.fonts.strong : env.fonts.label).width;
+  + env.measure(oneLine(row), rowFont(env, row)).width;
 
 /** The width the plan's name step picks: of the widths over `from` that unwrap a row, within what the names get by default. */
 function steppedNameW(env: GanttEnv, domain: GanttDomain, plotW: number, from: number, available: number): number | undefined {
@@ -611,12 +628,7 @@ function steppedNameW(env: GanttEnv, domain: GanttDomain, plotW: number, from: n
 
 /** The width the names get with no authored width. */
 function defaultNameBudget(env: GanttEnv, rows: readonly NormRow[], plotW: number, available: number): number {
-  const { fonts, measure } = env;
-  const fontOf = (r: NormRow): FontSpec => (r.indent === 0 ? fonts.strong : fonts.label);
-  const named = rows.filter((row) => !row.shared);
-  const narrowest = Math.max(0, maxOf(named.map((row) => nameBandW(completeRowName(row, fontOf(row), measure, fonts.label)))));
-  const natural = Math.max(0, maxOf(named.map((row) => Math.min(row.indent, 6) * INDENT_PX
-    + Math.max(measure(row.label, fontOf(row)).width, row.sublabel ? measure(row.sublabel, fonts.label).width : 0))));
+  const { narrowest, natural } = completeNames(env, rows);
   return Math.max(narrowest, Math.min(natural, plotW * 0.3, available));
 }
 
@@ -637,48 +649,42 @@ function authoredPlan(env: GanttEnv, widths: AuthoredWidths, flushEnd: boolean) 
  * removes no column that only needs width, and a narrow plot gives the same
  * drawing in either mode. On a narrower plot the columns go.
  */
-function columnCap(env: GanttEnv, rows: readonly NormRow[], plotW: number): number {  const { fonts, measure } = env;
-  const colWs = planMetadataColumns(rows, env.columns.headers, 0, COLUMN_CAP, 0, 0, fonts.label, fonts.headerMajor, measure, env.options.target).colWs;
-  if (colWs.length === 0) return COLUMN_CAP;
-  const named = rows.filter(row => !row.shared);
-  const fontOf = (r: NormRow): FontSpec => (r.indent === 0 ? fonts.strong : fonts.label);
-  const narrowest = maxOf(named.map(row => nameBandW(completeRowName(row, fontOf(row), measure, fonts.label))));
-  const natural = maxOf(named.map(row => Math.min(row.indent, 6) * INDENT_PX
-    + Math.max(measure(row.label, fontOf(row)).width, row.sublabel ? measure(row.sublabel, fonts.label).width : 0)));
-  const names = Math.max(narrowest, Math.min(natural, plotW * 0.3));
-  const timeline = plotW - names - 12 - colWs.reduce((sum, width) => sum + width, 0) - 4;
-  return timeline >= STACKED_TIMELINE_SHARE * plotW ? COLUMN_CAP : COMPACT_COLUMN_CAP;
+function columnCap(env: GanttEnv, rows: readonly NormRow[], plotW: number): number {
+  return perRows(env, rows, `cap:${plotW}`, () => {
+    const { fonts, measure } = env;
+    const colWs = planMetadataColumns(rows, env.columns.headers, 0, COLUMN_CAP, 0, 0, fonts.label, fonts.headerMajor, measure, env.options.target).colWs;
+    if (colWs.length === 0) return COLUMN_CAP;
+    const timeline = plotW - defaultNameBudget(env, rows, plotW, Infinity) - 12 - colWs.reduce((sum, width) => sum + width, 0) - 4;
+    return timeline >= STACKED_TIMELINE_SHARE * plotW ? COLUMN_CAP : COMPACT_COLUMN_CAP;
+  });
 }
 
 /** The name band holds the wider of the name and its sublabel, which is never wrapped or cut. */
 const nameBandW = (name: RowLabel) => name.indentPx + Math.max(name.w, name.sub?.w ?? 0);
 
 /** The row names as drawn on a plot of this width, and the narrowest band that holds every complete name. The frame needs their heights for the row floors, the body for their widths. */
-function rowNames(env: GanttEnv, domain: GanttDomain, plotW: number, stacked: boolean, headerTop: number, headerH: number): RowNames {
-  const { fonts, measure } = env;
-  const { rows, milestones } = domain;
-  const widths = authoredWidths(env, domain, plotW);
-  const measuredColumns = planMetadataColumns(
-    rows, env.columns.headers, 0, columnCap(env, rows, plotW), headerTop, headerH, fonts.label, fonts.headerMajor, measure, env.options.target, authoredPlan(env, widths, env.columns.metaAfter),
-  ).colWs;
-  const rowFontOf = (r: NormRow): FontSpec => (r.indent === 0 ? fonts.strong : fonts.label);
-  const completeNames = rows.map(row => completeRowName(row, rowFontOf(row), measure, fonts.label));
-  const minimumLabelBandW = Math.max(0, maxOf(completeNames.filter((_, i) => !rows[i]!.shared).map(nameBandW)));
-  const minimumTimeline = 80;
-  const laneLabelW = milestones.laneLabelW;
-  const laneReserve = laneLabelW && env.options.mode !== 'compact' ? 12 + laneLabelW : 0;
-  const availableNames = plotW - 12 - measuredColumns.reduce((sum, width) => sum + width, 0)
-    - (measuredColumns.length ? (env.columns.metaAfter ? 12 : 4) : 0) - minimumTimeline - laneReserve;
-  const nameBudget = widths.name ?? defaultNameBudget(env, rows, plotW, availableNames);
-  const rowLabels = stacked ? completeNames.map((name, i) => {
-    const text = rows[i]!.label.trim().split(/\s+/).join(' ');
-    return { ...name, lines: [text], w: measure(text, name.font).width, h: name.font.size };
-  }) : completeNames.map((name, i) => {
-    const text = rows[i]!.label.trim().split(/\s+/).join(' ');
-    const width = measure(text, name.font).width;
-    return width + name.indentPx <= nameBudget ? { ...name, lines: [text], w: width, h: name.font.size } : name;
+function rowNames(env: GanttEnv, domain: GanttDomain, plotW: number, stacked: boolean): RowNames {
+  return perRows(env, domain.rows, `bands:${plotW}:${stacked}`, () => {
+    const { fonts, measure } = env;
+    const { rows, milestones } = domain;
+    const widths = authoredWidths(env, domain, plotW);
+    const measuredColumns = planMetadataColumns(
+      rows, env.columns.headers, 0, columnCap(env, rows, plotW), 0, 0, fonts.label, fonts.headerMajor, measure, env.options.target, authoredPlan(env, widths, env.columns.metaAfter),
+    ).colWs;
+    const { names, narrowest } = completeNames(env, rows);
+    const minimumTimeline = 80;
+    const laneLabelW = milestones.laneLabelW;
+    const laneReserve = laneLabelW && env.options.mode !== 'compact' ? 12 + laneLabelW : 0;
+    const availableNames = plotW - 12 - measuredColumns.reduce((sum, width) => sum + width, 0)
+      - (measuredColumns.length ? (env.columns.metaAfter ? 12 : 4) : 0) - minimumTimeline - laneReserve;
+    const nameBudget = widths.name ?? defaultNameBudget(env, rows, plotW, availableNames);
+    const rowLabels = names.map((name, i) => {
+      const text = oneLine(rows[i]!);
+      const width = measure(text, name.font).width;
+      return stacked || width + name.indentPx <= nameBudget ? { ...name, lines: [text], w: width, h: name.font.size } : name;
+    });
+    return { rowLabels, minimumLabelBandW: narrowest };
   });
-  return { rowLabels, minimumLabelBandW };
 }
 
 /** Horizontal layout: row labels (indented) and up to three measured text columns, then the timeline. */
@@ -698,7 +704,7 @@ export function ganttBody(
     rows, env.columns.headers, startX, columnCap(env, rows, plot0.w), band.headerTop, band.headerH, fonts.label, fonts.headerMajor, measure, env.options.target, authoredPlan(env, widths, metaAfter),
   );
   const laneLabelW = milestones.laneLabelW;
-  const { rowLabels, minimumLabelBandW } = band.names ?? rowNames(env, domain, plot0.w, band.stacked, band.headerTop, band.headerH);
+  const { rowLabels, minimumLabelBandW } = band.names ?? rowNames(env, domain, plot0.w, band.stacked);
   const namesW = Math.max(0, maxOf(rowLabels.filter((_, i) => !rows[i]!.shared).map(nameBandW)));
   const labelBandW = band.stacked || !env.columns.name ? namesW : Math.max(namesW, widths.name ?? 0, nameHeadW(env));
   // Stacked: names and cells sit on the rows' name lines, and the timeline takes the full plot width.

@@ -8,7 +8,7 @@ const DAY_MS = 86400000;
 export type Unit = 'week' | 'month' | 'quarter' | 'year';
 
 export function dayNum(d: Date): number {
-  return Math.round(utcDate(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime() / DAY_MS);
+  return Math.floor(d.getTime() / DAY_MS);
 }
 export function dateFromDay(n: number): Date {
   return new Date(n * DAY_MS);
