@@ -797,11 +797,13 @@ Every code a render, a measure or a React chart can return, read from the source
 | `scale-group-member-unpinned` | not stated at the site | yes | cli/spec.ts, core/grid/sharedScale.ts |
 | `scale-group-mixed-semantics` | not stated at the site | yes | cli/spec.ts, core/grid/sharedScale.ts |
 | `scale-group-not-numeric` | warn | yes | cli/spec.ts, core/grid/sharedScale.ts, grid |
+| `scale-group-plot-height` | warn |  | cli/spec.ts |
 | `scale-group-unit-mismatch` | not stated at the site | yes | cli/spec.ts, core/grid/sharedScale.ts |
 | `scale-group-unknown-type` | not stated at the site | yes | cli/spec.ts, core/grid/sharedScale.ts |
 | `scale-group-unreadable` | not stated at the site | yes | cli/spec.ts, core/grid/sharedScale.ts |
 | `scale-log` | warn |  | grid |
 | `scale-mix` | error |  | grid |
+| `scale-percent` | warn |  | grid |
 | `scatter-axis-untitled` | warn |  | scatter |
 | `scatter-dense-paths` | info |  | scatter |
 | `scenario-unexplained` | info |  | core/lint/partner.ts |

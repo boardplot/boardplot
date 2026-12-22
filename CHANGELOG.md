@@ -109,7 +109,24 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Grid
 
+- Grid: a `title` in the options of a panel prints as the panel heading. A `title` on the panel itself wins. Before, in a grid of mixed chart types, it printed as large as the title of the grid. There is no option to bring back the large title.
+- Grid: in a tier over or under columns, an absolute variance bar is no wider than the column of its category. To bring back the wider bars, set `bandFraction: 0.7` in the options of the variance panel.
 - Grid: a live React grid has one notes button under the grid. It lists the notes that the panels do not print, under the title of each panel. `onNotes` and `renderNotes` receive these notes too, with the panel title in `panel`. Before, the panels printed text such as "+4 notes" that nothing could open. A fixed height without room for the button, or `footnotes: false`, keeps that text in the panels. To bring back the old look, set `notes: { pointer: false }` on the grid, which also turns off the button for the grid's own notes.
+- Grid and small multiples: panels of equal height on one value scale draw equal values equally tall. A panel heading or category names that wrap no longer shorten the plot of one panel. The headings of a row start at one line, and an automatic height grows by the room that the tallest heading needs. A heading that fits on one line no longer reserves two.
+- Grid: with `anchors.baselines: 'row'`, the baselines of a row stand at one height. Before, a panel without its own bottom margin stood 6 px off.
+- Grid: bar and dot panels on a shared scale draw one value at one length. Panels on top of each other start their bars at one line. Before, the value labels and names of each panel stretched its scale.
+- Grid: a relative variance panel keeps its own percent scale beside panels in another unit. With `sharedScale: true` or a shared scale group, the grid warns `scale-percent`. Before, with `options.unit` on the grid, +24.6% could be drawn as 24.6 units.
+- Grid: value labels over full columns no longer print on the panel heading, as they could on a phone card. The plots start below the labels, and an automatic height grows by that room.
+- Grid: a gap between two columns, from `gapAfter`, a new group or an axis break, also opens in the line, area, combo and variance panels on the same category axis. Their points stay over the columns.
+- Grid: in small multiples of lines, a lone line keeps its last value at its point after a steep end. The value moves at most one line off the point, with a short leader where needed. Before, it could move into a key row. A key row that remains keeps clear of the panel heading.
+- Grid: a narrow card of small multiples with panel headings is as tall as a wider one, and the minimum height that a refusal names now draws. Before, a 370 px card could come out shorter than a 480 px card.
+- Grid: variance tiers over grouped or plain columns keep their name and values on a card. An automatic height grows until every tier has its share. At a fixed height, a tier takes text rows from the columns where that prints more. Before, a tier could shrink to a 10 px strip without its name and most values.
+- Grid: bar panels side by side give up their side margins before they cut a row name, where no value label is lost for it.
+- Grid: with `anchors.plotEdges` and `anchors.categories`, the headings of panels start at one left edge, also when panels of different types cannot share one plot area.
+- Grid: a rank line starts at the plot edge that it shares with the other panels. Before, its plot stood far right of its neighbours. A panel that cannot meet an edge set with `anchors.plotEdges` is named in the warning `grid-anchor-incompatible`.
+- Grid: a table panel keeps its own column positions. A grid that sets `anchors.plotEdges` or `anchors.categories` to `column` or `all` over a table now warns `grid-anchor-incompatible`.
+- Grid: a bar panel in a row with a height from `options.rows` fills that row, as a bar chart alone fills its canvas. KPI and table panels keep their content height.
+- Grid: in the stacked card form, a legend panel is as tall as its key. Before, it took an equal share of the card and left an empty block.
 
 ### Diagram
 
@@ -207,6 +224,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+- `render` warns `scale-group-plot-height` when charts of one `scaleGroup.y` have the same height but different plot heights, so one value has two lengths. Unequal titles, category names or sources cause this.
 - Sparkline: a `reference` written as a fraction beside fraction data warns `percent-scale-suspect` with a fix. Before, the line drew at the foot of the chart without a warning.
 - Butterfly: a series that neither `options.a` nor `options.b` names now gives the info warning `butterfly-extra-series`.
 - The `vs-not-reference` warning now says that the values of the `variance.vs` series also count in the total that is compared with it. This applies with `variance.of: 'total'`, the default. The warning carries a `fix` that adds `role: 'reference'`.
