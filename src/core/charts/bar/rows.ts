@@ -7,7 +7,6 @@ import { a11yDescription } from '../../a11yDescription';
  * outside-left. Variants: grouped | stacked | stacked100.
  */
 
-import { staticFrame } from '../../footer';
 import { SIDE_KEY_PLOT_SHARE } from '../../frame';
 import { hasLabelPosition, refuseLabelPosition } from '../band/labelPosition';
 import { pickedValues, withValueLabelDefaults } from '../band/valueSelection';
@@ -33,12 +32,10 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { labelCtx, solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
 import { NormalizeError } from '../../normalize/shared';
 import type { RangeMark } from '../../rangeRules';
-import { HARD_MINIMUM, rowSizing, sameContent, SIZE_TOLERANCE } from '../../sizing';
-import { requestMemo } from '../../layoutPlan';
-import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
+import { HARD_MINIMUM, rowSizing, SIZE_TOLERANCE } from '../../sizing';
 import { rowDrivenHeight } from '../../rowCanvas';
-import { defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../../text';
-import { joinHatchPeers, layoutStepKey, paintColor, resolveTheme } from '../../theme';
+import { isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../../text';
+import { joinHatchPeers, paintColor, resolveTheme } from '../../theme';
 import type { AnchorRef } from '../../types/annotations';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -162,26 +159,11 @@ export function layoutBarRows(
   const draw = (next: BarOptions) => layoutBarSized(data, next, annotationPass, features);
   // A broken axis ends close to its values unless that costs a value its seat.
   const layout = options.valueAxis?.break ? (next: BarOptions) => layoutSeats(next, draw) : draw;
-  // A content-fit host often asks for exactly the shorter chart we drew to check its
-  // minimum. Keep that private drawing for one retry, including its fitted notes.
-  // Once returned, the chart belongs to its caller and cannot be handed out again.
-  const retry = options.variant === 'stacked' && annotationPass === undefined && checkNaturalHeight === true
-    && isCachedTextMeasurer(options.measure ?? defaultMeasurer)
-    ? requestMemo(data, JSON.stringify(['bar-natural-retry', layoutStepKey(), staticFrame.pinned, staticFrame.live, currentSmallValues(), formatScopeKey(options)]),
-      (): { next?: { options: BarOptions; geometry: Geometry<BarMarks, BarDerived> } } => ({}))
-    : undefined;
-  const next = retry?.next;
-  if (retry) delete retry.next;
-  const geo = next && sameContent(next.options, options) ? next.geometry : layout(options);
+  const geo = layout(options);
   const natural = geo.sizing?.naturalHeight;
   if (checkNaturalHeight && natural !== undefined && natural < geo.size.height) {
     // a shorter row layout may need a disclosure that the tall layout did not.
-    const drawMinimum = () => {
-      const shorter = { ...options, size: { width: geo.size.width, height: natural } };
-      const geometry = layout(shorter);
-      if (retry) retry.next = { options: shorter, geometry };
-      return geometry.sizing?.minHeight;
-    };
+    const drawMinimum = () => layout({ ...options, size: { width: geo.size.width, height: natural }, [ROWS_ONLY]: true } as BarOptions).sizing?.minHeight;
     const minimum = typeof checkNaturalHeight === 'function' ? checkNaturalHeight(geo.size.width, natural, drawMinimum) : drawMinimum();
     if (minimum !== undefined && minimum > natural) geo.sizing = { ...geo.sizing!, naturalHeight: minimum };
   }
@@ -400,8 +382,9 @@ function halvesOfOneBlock(halves: { neg: string; pos: string } | undefined) {
 }
 
 /** The sizing of a standard bar; the natural heights only set its natural height, not its minimum. */
-function standardBarSizing(domain: BarDomain, area: BarArea, naturalLabels: { h: number }[]) {
+function standardBarSizing(domain: BarDomain, area: BarArea) {
   const { options, size } = domain;
+  const naturalLabels = area.namesAbove ? area.catLines : naturalCategoryHeights(domain.cats, area.tickFont, area.capW, domain.measure);
   const hardMinimum = (options as { [HARD_MINIMUM]?: boolean })[HARD_MINIMUM] === true;
   return barSizing(size, area, area.band.step, area.catLines, naturalLabels, area.fixedRowsH, area.segmentStep, !hardMinimum, textScaleOf(options), area.segmentMinStep,
     domain.incompleteRows.size > 0 && options.mode === 'compact' && hardMinimum);
@@ -419,8 +402,9 @@ function assembleBarGeometry(
   warnings: LintWarning[],
   /** Record texts a label prints for another owner, by label id (planBarLabels). */
   stated: ReadonlyMap<Id, Omit<ShownMark, 'drawn'>>,
+  sizing: BarGeometry['sizing'],
 ): Geometry<BarMarks, BarDerived> {
-  const { options, theme, size, measure, variant, cats, dataSeries, totals, shares, meanValue } = domain;
+  const { options, theme, size, variant, cats, dataSeries, totals, shares, meanValue } = domain;
   const { tickFont, labelFont, strongFont, band } = area;
   const { nodes } = scene;
   const allLabels: PlacedLabel[] = [...solved.placed, ...annotated.labels];
@@ -473,7 +457,7 @@ function assembleBarGeometry(
     [VALUE_FIT]: { left: 0, right: 0, domain: area.x.domain },
     type: 'bar',
     size,
-    sizing: standardBarSizing(domain, area, area.namesAbove ? area.catLines : naturalCategoryHeights(cats, tickFont, area.capW, measure)),
+    sizing,
     plot: area.plot,
     scene: withSegmentSeams(joinHatchPeers(nodes), theme, halvesOfOneBlock(barHalves(options))),
     labels: allLabels,
@@ -542,6 +526,9 @@ function startBar(data: ChartData, options: BarOptions, features: BarRowFeatures
   return { prepared, framed: solveBarFrame(prepared.domain, prepared.paints, warnings), warnings };
 }
 
+/** Marks a layout that is asked for its sizing alone, which is settled before the marks. */
+const ROWS_ONLY = Symbol('rowsOnly');
+
 function layoutStandardBar(
   data: ChartData,
   options: BarOptions,
@@ -564,9 +551,16 @@ function layoutStandardBar(
   if (area.cutNotes.length > 0 && (options as { [CUT_NOTES]?: string[] })[CUT_NOTES] === undefined) {
     return layoutStandardBar(data, { ...options, [CUT_NOTES]: area.cutNotes } as BarOptions, features, annotationPass, rowsForFrame);
   }
+  const sizing = standardBarSizing(domain, area);
+  const tooTall = sizing.minHeight > domain.size.height + SIZE_TOLERANCE;
   // A caller that keeps the bar only when its rows fit (STOP_IF_TOO_TALL) learns it now, before the marks and labels cost anything.
-  if ((options as { [STOP_IF_TOO_TALL]?: boolean })[STOP_IF_TOO_TALL] === true
-    && standardBarSizing(domain, area, area.catLines).minHeight > domain.size.height + SIZE_TOLERANCE) throw new BarTooTall();
+  if (tooTall && (options as { [STOP_IF_TOO_TALL]?: boolean })[STOP_IF_TOO_TALL] === true) throw new BarTooTall();
+  // Only a trial that changes the key moves the frame, and the sizing with it.
+  const plainForm = PLAIN_FORM in options || !(rangeKeyed(domain) || domain.cats.some((_, ci) => namesNet(domain, ci)));
+  if (ROWS_ONLY in options && plainForm && domain.running.size === 0) {
+    const rowsOnly = { size: domain.size, sizing, labels: [], scene: [], plot: area.plot, warnings: [] as LintWarning[] } as unknown as BarGeometry;
+    return { ...rowsOnly, finish: () => rowsOnly };
+  }
   const needsAnnotationPass = domain.passAnns.length > 0 || !isCachedTextMeasurer(domain.measure)
     || (annotationPass !== undefined && !annotationPass.skipWhenEmpty);
   const rows = rowsForFrame && !needsAnnotationPass && !domain.localAnns.length && domain.running.size === 0
@@ -639,17 +633,15 @@ function layoutStandardBar(
   const result: BarDraft = {
     labels: [...solved.placed, ...annotated.labels], legend: area.frame.legend, scene: area.frame.nodes, plot: area.plot,
     finish: () => {
-      const geometry = assembleBarGeometry(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
+      const geometry = assembleBarGeometry(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated, sizing);
       rows?.save(geometry);
       return geometry;
     },
   };
   // The word "Net" and the key a range brings give way where their room would cost a label or the chart.
-  const tooTall = (at: BarDomain, rows: BarArea) => standardBarSizing(at, rows, rows.catLines).minHeight > at.size.height + SIZE_TOLERANCE;
-  if (!(PLAIN_FORM in options) && (rangeKeyed(domain) || domain.cats.some((_, ci) => namesNet(domain, ci)))
-    && (tooTall(domain, area) || result.labels.some(({ hidden }) => hidden))) {
+  if (!plainForm && (tooTall || result.labels.some(({ hidden }) => hidden))) {
     const plain = again({ [PLAIN_FORM]: true });
-    if (tooTall(domain, area) || losesLabel(plain, result)) return plain;
+    if (tooTall || losesLabel(plain, result)) return plain;
   }
   // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
   const [reference, second] = domain.refSeries;
