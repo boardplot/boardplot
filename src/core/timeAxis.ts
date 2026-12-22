@@ -427,12 +427,6 @@ export function offsetChanges(lo: number, hi: number, clock: ZoneClock): { at: n
   return changes;
 }
 
-/** 'Sun 25 Oct, 03:00': the wall time a change happened at, read on the clock before it. */
-export function changeMoment(change: { at: number; from: number }, language?: string): string {
-  const wall = new Date(change.at + change.from);
-  return `${weekdayDayMonth(wall, language)}, ${clockText(wall, false)}`;
-}
-
 const PATTERN_TOKEN = /('[^']*')|yyyy|yy|MMMM|MMM|MM|M|dddd|ddd|dd|d|QQQ|QQ|Q|HH|H|hh|h|mm|ss|SSS|a/g;
 
 /** An authored tick pattern ('HH:mm', 'd MMM', 'h a'): each token reads the instant's wall clock in the zone. */

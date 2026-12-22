@@ -17,9 +17,6 @@ export const NO_CATEGORY_INSET: CategoryInset = Object.freeze({ left: 0, right: 
 export const categoryInsetOf = (options: object | undefined): CategoryInset =>
   (options as { [CATEGORY_INSET]?: CategoryInset } | undefined)?.[CATEGORY_INSET] ?? NO_CATEGORY_INSET;
 
-/** Chart types whose layout reads CATEGORY_INSET (definition types, not aliases). */
-export const INSETS_CATEGORIES: ReadonlySet<string> = new Set(['column', 'line', 'combo', 'variance']);
-
 /**
  * Whether a grid panel may take a category inset: a column (grouped or stacked), a plain line, a combo or a
  * variance panel. Every other type and variant (an area, also through `valueAxis.percent`, a rank line, a

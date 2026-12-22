@@ -47,7 +47,6 @@ import { canvasMargin, panelTypeClass, emphasisWeight, strokeToken, dashToken } 
 import type { Annotation } from '../../types/annotations';
 import { percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
-import type { Id } from '../../types/cell';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
 import { contentOf, edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, kindSetting, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';

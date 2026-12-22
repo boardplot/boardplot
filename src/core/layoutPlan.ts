@@ -179,11 +179,6 @@ export function plannedCutCount(value: AnyGeometry): number | undefined {
   if (typeof plan?.cuts === 'function') plan.cuts = plan.cuts();
   return plan?.cuts;
 }
-export function transferLayout<G extends object>(source: object, target: G): G {
-  const plan = (source as Planned)[PLAN];
-  if (plan) (target as G & Planned)[PLAN] = plan;
-  return target;
-}
 
 /** Scene fields are owned by the caller; fitting metadata may have changed after the plan was selected. */
 export function materializeLayout<G extends AnyGeometry>(geometry: G, retained = false): G {

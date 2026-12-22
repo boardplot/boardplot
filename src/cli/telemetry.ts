@@ -7,8 +7,6 @@ import { InputError, ok, type VerbResult } from './result';
 import { requestErasure } from '../telemetry/send';
 import { deliveryFile, readJson, telemetryState, turnOff, turnOn, type TelemetryReason } from '../telemetry/state';
 
-export const TELEMETRY_SUBVERBS = ['status', 'on', 'off'] as const;
-
 const WHY: Record<TelemetryReason, string> = {
   on: 'You turned it on. Turn it off with boardplot telemetry off.',
   'not-chosen': 'Off until you turn it on with boardplot telemetry on.',

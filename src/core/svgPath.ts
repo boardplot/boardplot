@@ -75,15 +75,6 @@ export function ribbonPath(
 }
 
 /**
- * Elbow connector: horizontal, then vertical, then horizontal — used by
- * pie outside labels and waterfall callouts.
- */
-export function elbowPath(from: Point, to: Point, elbowX?: number): string {
-  const ex = elbowX ?? from.x + (to.x - from.x) / 2;
-  return `M${fmt(from.x)} ${fmt(from.y)}L${fmt(ex)} ${fmt(from.y)}L${fmt(ex)} ${fmt(to.y)}L${fmt(to.x)} ${fmt(to.y)}`;
-}
-
-/**
  * How far BEHIND the tip an `arrowHeadPath` of this size reaches —
  * the depth of the filled triangle measured along the shaft.
  *

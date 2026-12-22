@@ -191,13 +191,6 @@ function footnoteRefs(data: unknown): Set<number> {
   return refs;
 }
 
-export function layoutWithLegendPolicy<D, O extends ChartOptions, M extends object, DV extends object>(
-  definition: ChartCore<D, O, M, DV>, data: D, options?: O,
-): LayoutResult<M, DV> {
-  const run = prepareLegendLayout(definition, data);
-  try { return run(options); } finally { run.finish(); }
-}
-
 /** Explicit legend and unit-line variants; no frame content is a memo key. */
 export function prepareLegendLayout<D, O extends ChartOptions, M extends object, DV extends object>(
   definition: ChartCore<D, O, M, DV>, data: D, origins = new WeakMap<object, object>(),
