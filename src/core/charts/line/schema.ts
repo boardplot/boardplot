@@ -242,7 +242,7 @@ export const lineOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions
     ).meta({ 'x-boardplot-defaultDependsOn': ['variant', 'seriesLabels'] }),
   latestPoint: z
     .union([
-      z.enum(['ring', 'all', 'none']).describe("'ring' rings the primary series; 'all' rings every data series; 'none' rings nothing."),
+      z.enum(['ring', 'all', 'none']).describe("'ring' rings the primary series; 'all' rings every data series; 'none' rings nothing. A forecast or plan point is never the one ringed."),
       z.strictObject({
         series: z.union([idSchema, z.array(idSchema).min(1)]).describe('The series whose last observed point is ringed: one id, or a list of ids.'),
         marker: z.literal('ring').optional().describe("Marker shape; 'ring' is the only one and the default.").meta({ default: 'ring' }),

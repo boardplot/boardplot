@@ -604,3 +604,13 @@ it('prints the end values of an area below zero in an ink that reads on its fill
     expect(label.rect.x + label.rect.w, `${values}`).toBeLessThan(geometry.plot.x + geometry.plot.w);
   }
 });
+
+// The ring marked the end of the forecast, so a forecast read as the latest value.
+it('rings the last actual point, never a forecast or plan point', () => {
+  const ring = (cells: ['AC' | 'FC' | 'PL', number][], variant: 'line' | 'area') => (requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+    data: { categories: ['jan', 'feb', 'mar', 'apr'], series: [{ id: 'orders', values: cells.map(([scenario, number]) => ({ scenario, number })) }] },
+    options: { latestPoint: { series: 'orders' }, variant, size: { width: 720 } } } as never))) as Geometry).scene.find(node => node.id === 'latest-ring:orders')?.owner.categoryId;
+  expect(ring([['AC', 10], ['AC', 12], ['FC', 13], ['FC', 15]], 'line')).toBe('feb');
+  expect(ring([['AC', 10], ['AC', 12], ['AC', 13], ['PL', 15]], 'area')).toBe('mar');
+  expect(ring([['FC', 10], ['FC', 12], ['FC', 13], ['FC', 15]], 'line')).toBeUndefined();
+});

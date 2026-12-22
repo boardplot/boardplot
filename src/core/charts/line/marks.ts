@@ -478,8 +478,10 @@ function renderLatestPointRing(
   claims: ClaimContext,
 ): void {
   if (!input.latestPointSeries?.has(series.id)) return;
-  const observed = geometry.allPoints.filter((point) => geometry.row[point.ci] !== null);
-  const point = observed[observed.length - 1];
+  const point = geometry.allPoints.filter((p) => {
+    const scenario = series.vals[p.ci]!.scenario ?? series.scenario;
+    return geometry.row[p.ci] !== null && scenario !== 'FC' && scenario !== 'PL';
+  }).pop();
   if (point === undefined || point.clip) return;
   const categoryId = input.cats[point.ci]!.id;
   const owner = { seriesId: series.id, categoryId };
