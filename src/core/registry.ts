@@ -20,12 +20,12 @@ import { AUTHORED_EXAMPLES, withChartFormats, withUnitStandIns, writtenExamples 
 import { hasFormatRecord } from './formatPrecision';
 import type { Geometry, LayoutResult, LintWarning, RefusedLayout } from './types/scene';
 import type { ChartSizing } from './types/sizing';
-import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
+import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, tightAsked, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from './normalize/shared';
 import { checkItemBudget } from './itemBudget';
 import { footnoteSwitch, NO_BARE_ROOM, noRowUnderPlot, owedHiddenLabels, withDensitySelection } from './frame';
 import { prepareLegendLayout } from './legendPolicy';
-import { loadedDeferred } from './deferred';
+import { loadedDeferred, requireDeferred } from './deferred';
 import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
@@ -44,7 +44,6 @@ import { withCalendarLabels } from './calendarData';
 import { laneRoomOf, LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
-import { bracketLostArrows, inTightForm, losesLabel, tightAsked } from './annotateParts';
 import { missesLabel } from './label/lost';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
@@ -859,9 +858,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         && noRowUnderPlot(authored, (authored as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
         take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, hidesFewer);
       }
-      const comparisonHost = COMPARISON_HOSTS[def.type];
-      if (comparisonHost) {
-        const plain = authored, { annotations } = (authored ?? {}) as BaseOptions;
+      const comparisonHost = COMPARISON_HOSTS[def.type], plain = authored, { annotations } = (authored ?? {}) as BaseOptions;
+      if (comparisonHost && annotations?.length) {
+        const { bracketLostArrows, inTightForm, losesLabel } = requireDeferred('annotate');
         // Brackets take room of their own on a card that has it, so these forms look for their height from the start.
         delete card[CARD_HEIGHT_MEMO].first;
         if (!geo.refused && comparisonHost !== 'line') {

@@ -1462,6 +1462,9 @@ export function compactReplacesRefusal<D, O extends ChartOptions, M extends obje
 /** Marks a wider card that only lends its height: it draws its first form and tries no other. */
 export const ONE_FORM = Symbol('boardplot.oneForm');
 
+/** How often a layout asked for the tightest form of its comparisons. Each place asks only where its drawing depends on the answer. */
+export const tightAsked = { times: 0 };
+
 /** Shared only by the owning top-level call and its wider-card probes. */
 export const CARD_HEIGHT_MEMO = Symbol('boardplot.cardHeightMemo');
 export interface CardHeightMemo {

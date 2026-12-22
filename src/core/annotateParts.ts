@@ -17,6 +17,7 @@ import { maxOf } from './arrays';
 import { missesLabel } from './label/lost';
 import type { AnnotatePassResult } from './annotate';
 import { LATE_SEAT } from './label/lateSeat';
+import { tightAsked } from './sizing';
 
 /** Room each side of a bracket's leg: half its arrowhead and 2 px of air. */
 export const LEG_ROOM = 6;
@@ -156,9 +157,6 @@ export function bracketLostArrows(annotations: readonly Annotation[] | undefined
 
 /** Internal mark on the annotations of the layout that draws brackets and arrows in their tightest form (inTightForm). Authored JSON cannot set it. */
 const TIGHT_FORM = Symbol('tightForm');
-
-/** How often a layout asked for the tightest form. Each place asks only where its drawing depends on the answer. */
-export const tightAsked = { times: 0 };
 
 /** Whether these annotations draw in their tightest form. */
 export function tightForm(annotations: readonly Annotation[]): boolean {
