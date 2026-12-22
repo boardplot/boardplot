@@ -612,6 +612,9 @@ function drawShiftedCagrArm(
   // Inset: the arm stands just right of the bars, and its label inside it.
   const endpointFloor = Math.max(startX, endX) + (inset ? INSET_ARM : ARM_CLEARANCE + 8);
   let armX = inset ? endpointFloor : Math.min(endpointFloor, plotRight - tsize.width - 6);
+  // The text of a comparison inside this bracket has no box yet: the arm keeps off the seat it takes.
+  const seats = !input.innerFirst ? [] : pass.labelRequests.flatMap(({ owner, candidates }) =>
+    candidates.find(({ rect }) => input.occupied.hitsWhich(rect, 2).every((claim) => claim.owner.annotationId === owner.annotationId))?.rect ?? []);
   for (let i = 0; i < MAX_LIFTS; i++) {
     const armRect: Rect = { x: armX - 3, y: spanY0, w: 6, h: Math.max(spanY1 - spanY0, 1) };
     const labelRect: Rect = {
@@ -621,7 +624,7 @@ function drawShiftedCagrArm(
       h: tsize.height,
     };
     const legsReachClearEndpoints = armX >= endpointFloor;
-    if (legsReachClearEndpoints && !input.occupied.hits(armRect, 2) && (inset || !input.occupied.hits(labelRect, 2))) break;
+    if (legsReachClearEndpoints && !input.occupied.hits(armRect, 2) && !seats.some((seat) => rectsOverlap(seat, armRect, 2)) && (inset || !input.occupied.hits(labelRect, 2))) break;
     armX += ARM_STEP;
   }
   const look = armLook(input.theme);
@@ -670,9 +673,11 @@ function drawShiftedCagrArm(
     pushInsetCagrPlacement(pass, annId, text, computed, font, armX, midY, parts, [pathId, headId], derivation, [spanY0, spanY1]);
     return;
   }
+  // An arm beyond the canvas gets no label on its left, so the bracket goes whole.
+  const canvas = input.solveCtx.canvas ?? input.plot;
   pushCagrPlacement(pass, annId, text, computed, font, [
     { slot: 'rightArm', rect: { x: armX + 4, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0 },
-    { slot: 'leftArm', rect: { x: armX - 4 - tsize.width, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1 },
+    ...(armX + look.stroke > canvas.x + canvas.w ? [] : [{ slot: 'leftArm', rect: { x: armX - 4 - tsize.width, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1 }]),
   ], [pathId, headId], derivation);
 }
 
@@ -844,8 +849,9 @@ export function drawHorizontalLevelDiff(
     (a.y + b.y) / 2,
     Math.max(a.y, b.y) + gap,
     Math.min(a.y, b.y) - gap,
-    input.plot.y + 8,
-  ];
+    // At the top of the plot the arrow would cross the leg of a bracket beside the rows.
+    ...(input.innerFirst ? [] : [input.plot.y + 8]),
+  ].filter((y) => !input.innerFirst || y < input.plot.y + input.plot.h);
   // A value line spans every row. Crossing it is unavoidable, but the
   // anchored dots and their connector still block the comparison arm.
   const stripFree = (sy: number) =>
@@ -895,6 +901,8 @@ export function drawHorizontalLevelDiff(
       { slot: 'above', rect: { x: midX - tsize.width / 2, y: y - tsize.height - 6, w: tsize.width, h: tsize.height }, penalty: 0, needsBacking: true },
       { slot: 'below', rect: { x: midX - tsize.width / 2, y: y + 6, w: tsize.width, h: tsize.height }, penalty: 1, needsBacking: true },
       { slot: 'right', rect: { x: Math.max(x0, x1) + 6, y: y - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 2 },
+      // Past the values that both rows print beside their bars, before a bracket stands there.
+      ...(!input.innerFirst ? [] : [{ slot: 'rightArm', rect: { x: Math.max(...[a, b].map((end) => laneRight(input.occupied, input.plot.x + input.plot.w, end.y, end.x, end.owner))) + 6, y: y - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 3 }]),
     ],
   });
   placed.push({

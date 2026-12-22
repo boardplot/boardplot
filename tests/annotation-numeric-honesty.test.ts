@@ -1401,3 +1401,17 @@ it.each([['column', 'aboveArm'], ['line', 'below']] as const)('draws the differe
   expect(geometry.labels.find((label) => label.kind === 'annotation')).toMatchObject({ text: '+7.4%', slot });
   expect(geometry.labels.filter(({ hidden }) => hidden)).toEqual([]);
 });
+
+// On a bar card the second bracket, a note on a stacked row and a difference beside a bracket vanished: nothing asked for the width they need.
+it.each([
+  ['two brackets', [{ kind: 'cagr', from: 'y0', to: 'y2' }, { kind: 'cagr', from: 'y2', to: 'y4' }]],
+  ['a note past the total', [{ kind: 'callout', at: 'y2', text: 'New plant opened in spring' }]],
+  ['a bracket and a difference inside it', [{ kind: 'cagr' }, { kind: 'diff', from: 'y3', to: 'y4' }]],
+])('gives the comparisons beside stacked bars the width they need: %s', (_, annotations) => {
+  const values = [188, 180, 196, 204, 219];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'bar',
+    data: { categories: values.map((_, i) => ({ id: `y${i}`, label: `${2021 + i}`, date: `${2021 + i}-01-01` })), series: [{ id: 'a', label: 'Revenue', values }, { id: 'b', label: 'Other', values: values.map((v) => v / 2) }] },
+    options: { variant: 'stacked', title: 'Revenue', unit: '€m', size: { width: 480 }, annotations } } as never) as never));
+  expect(geometry.labels.filter((label) => label.kind === 'annotation')).toHaveLength(annotations.length);
+  expect(geometry.labels.filter(({ hidden }) => hidden)).toEqual([]);
+});
