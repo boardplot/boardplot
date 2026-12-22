@@ -1454,6 +1454,12 @@ describe('TableChart reads the footer rule notes model', () => {
     expect(head()).toMatch(/^week 1$/iu);
   });
 
+  // The 24 px sort target centred its text, so a sortable head stood 4 px above a plain one.
+  it('stands the text of a sortable head at the bottom of its target, on the line of the plain heads', () => {
+    act(() => root.render(<TableChart data={data} sortable />));
+    expect(getComputedStyle(container.querySelector('.bp-sort')!).alignContent).toBe('end');
+  });
+
   // The React source line doubled a bold source word ("Source: **Source:** …") and printed a bare colon under an empty source word.
   it('words the source line as the SVG frame does', () => {
     act(() => root.render(<TableChart data={data} target="report" source="**Source:** Example" />));
