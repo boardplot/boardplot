@@ -62,7 +62,7 @@ import { textScaleOf } from '../../typeFloors';
 import type { GeoOverlay } from './overlayTypes';
 import { geoOptionRefusals } from './geoRefusals';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
-import { outsideLabelGuard } from './outsideLabels';
+import { inPolygon, outsideLabelGuard } from './outsideLabels';
 import { pushAll } from '../../arrays';
 import { ruleFormatter } from '../../ruleFormatter';
 
@@ -84,7 +84,7 @@ interface RegionLabelVariant {
   font: FontSpec;
   leader: boolean;
   /** A callout off the map: its seats are built against what is placed when its turn comes. */
-  callout?: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit) => RegionCallout;
+  callout?: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit, start?: FittedGeoRegion) => RegionCallout;
 }
 
 interface RegionCallout {
@@ -115,6 +115,8 @@ interface PreparedMapFit {
 
 type RegionLabelSolveResult = ReturnType<typeof solveLabels> & {
   fontByLabel: Map<string, FontSpec>;
+  /** Starts the leaders that cross their own region twice on the near shore, over what `occupied` holds by then. */
+  shorten?: (occupied: OccupiedIndex) => void;
 };
 
 type CalloutLabel = Pick<RegionLabelSolveResult['placed'][number], 'id' | 'kind' | 'hidden' | 'rect' | 'backing' | 'leader'>;
@@ -1089,7 +1091,7 @@ function layoutMapPass(
   }
   pushAll(warnings, solved.warnings);
   pushAll(warnings, tableDrawn?.warnings ?? []);
-  const overlayResult = renderGeoOverlays({ options,
+  const drawOverlays = (occupied: OccupiedIndex, under?: Parameters<typeof renderGeoOverlays>[0]['under']) => renderGeoOverlays({ options,
     overlays: data.overlays ?? [],
     omitted: omittedOverlays,
     frame: mapFrame,
@@ -1107,7 +1109,28 @@ function layoutMapPass(
     theme,
     measure,
     ignoredBaseParts: new Set(['region', 'noDataHatch']),
+    regionLabels: solved.placed,
+    under,
   });
+  const nearest = overlays.length ? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height }) : occupied;
+  if (overlays.length) for (const claim of occupied.snapshot()) nearest.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+  let overlayResult = drawOverlays(nearest);
+  const onOneFill = overlays.length ? drawOverlays(occupied, (rect) => {
+    const box = { x: rect.x - 1, y: rect.y, w: rect.w + 2, h: rect.h };
+    for (const mark of marks.regions) {
+      const region = mark.state === 'not-in-data' ? undefined : fitted.regions.find(({ id }) => id === mark.id);
+      if (!region) continue;
+      if (candidatesMeetingOutline([{ slot: '', rect: box, penalty: 0 }], region)[0]) return 'edge';
+      if (region.polygons.some((polygon) => inPolygon(rect, polygon))) return mark.state !== 'value' ? 'edge' : { insideFill: paintColor(theme, mark.fill), insidePaint: mark.fill };
+    }
+    return undefined;
+  }) : undefined;
+  // A marker text that keeps off the outlines can take the seat of another one, and the count of printed
+  // texts chooses the list and the map size. So the texts move only where the same ones print.
+  if (onOneFill?.labels.every((label, index) => !label.hidden === !overlayResult.labels[index]!.hidden)) overlayResult = onOneFill;
+  else occupied = nearest;
+  // Every text of the map has its seat by now, so a region label that moves takes none from a marker text.
+  solved.shorten?.(occupied);
   pushAll(warnings, overlayResult.warnings);
   if (overlayResult.marks.length) marks.overlays = overlayResult.marks;
 
@@ -1524,7 +1547,6 @@ function solveRegionLabels(
   const calloutLabels = () => {
     if (!labelOccupied) {
       labelOccupied = createOccupiedIndex(ctx.canvas ?? ctx.plot);
-      const isLabelOrLeader = (claim: OccupiedClaim) => claim.kind === 'label' || claim.part === 'regionLeader';
       const claims = calloutPass && result.placed.length === inlineCount
         ? calloutPass.claims.filter(isLabelOrLeader) : occupied.snapshot(isLabelOrLeader);
       for (const claim of claims) {
@@ -1535,6 +1557,7 @@ function solveRegionLabels(
   };
   const regionHit = calloutPass && escalated >= 12 ? regionWitnesses(calloutPass.claims, ctx.plot) : undefined;
   const solvedLeaders: { placed: ReturnType<typeof solveLabels>['placed'][number]; region: FittedGeoRegion }[] = [];
+  const placedCallouts: Parameters<typeof shortenCallout>[0][] = [];
   for (const item of unresolved.slice(0, escalated)) {
     const callout = item.plan.variants.find((variant) => variant.callout);
     if (callout) {
@@ -1565,6 +1588,7 @@ function solveRegionLabels(
           const to = calloutTerminus(from, placed.rect);
           placed.leader = { d: polylinePath([from, to]), curved: false };
           claimLeaderRoute([from, to], occupied, item.plan.region.id);
+          placedCallouts.push({ placed, region: item.plan.region, search: (start, occupied, labels) => callout.callout!(occupied, ctx.plot, labels, ctx.canvas, regionHit, start) });
           continue;
         }
       }
@@ -1586,6 +1610,9 @@ function solveRegionLabels(
   if (calloutPass) calloutPasses.set(outsideFits, calloutPass);
   // A gutter probe reads only hidden labels once placement ends.
   if (!reads) routeAndClaimLeaders(solvedLeaders, result.placed, ctx.plot, occupied, outsideFits);
+  if (!reads && placedCallouts.length) result.shorten = (occupied) => {
+    for (const callout of placedCallouts) shortenCallout(callout, outsideFits, occupied);
+  };
   return result;
 }
 
@@ -2396,8 +2423,8 @@ function labelPlanForRegion(
           request: regionLabelRequest(region, compactText, compactFont, priority, [], valueText),
           font: compactFont,
           leader: false,
-          callout: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit) =>
-            calloutCandidates(region, compactText, compactFont, measure, occupied, plot, outsideFits, crossingCallouts, labels, canvas, regionHit),
+          callout: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit, start = region) =>
+            calloutCandidates(start, compactText, compactFont, measure, occupied, plot, outsideFits, crossingCallouts, labels, canvas, regionHit),
         },
       ];
   if (leaderLane) {
@@ -3166,6 +3193,8 @@ function calloutTerminus(from: GeoPoint, rect: Rect): GeoPoint {
   return [Math.max(x, Math.min(from[0], x + (rect.w + 4))), Math.max(y, Math.min(from[1], y + (rect.h + 4)))];
 }
 
+const isLabelOrLeader = (claim: OccupiedClaim) => claim.kind === 'label' || claim.part === 'regionLeader';
+
 type RegionHit = (rect: Rect) => OccupiedClaim | undefined;
 
 /** A cell suggests one fixed region rectangle. Only an exact padded overlap can block a seat. */
@@ -3299,6 +3328,58 @@ function calloutCandidates(
   }
   const sorted = (candidates.length ? candidates : crossingCandidates).sort((a, b) => a.penalty - b.penalty || compareText(a.slot, b.slot));
   return { candidates: bestOnly && sorted.length ? [sorted[0]!] : sorted, hatchBlocked };
+}
+
+/**
+ * A leader that leaves its region and crosses it again (an island, a bay's far shore) starts at
+ * another inner point of the region's main shape, where that gives a shorter leader over one shore.
+ */
+function shortenCallout(
+  { placed, region, search }: { placed: ReturnType<typeof solveLabels>['placed'][number]; region: FittedGeoRegion; search: (start: FittedGeoRegion, occupied: OccupiedIndex, labels: OccupiedIndex) => RegionCallout },
+  outsideFits: ReturnType<typeof outsideLabelGuard>,
+  occupied: OccupiedIndex,
+): void {
+  const { anchor } = region;
+  if (!recrossed(region, anchor, placed.rect)) return;
+  const main = region.polygons.find((polygon) => inPolygon(anchor, polygon));
+  if (!main) return;
+  const labels = createOccupiedIndex({ x: 0, y: 0, w: 0, h: 0 });
+  for (const claim of occupied.snapshot(isLabelOrLeader)) labels.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+  const old = calloutTerminus([anchor.x, anchor.y], placed.rect);
+  let best = Math.hypot(old[0] - anchor.x, old[1] - anchor.y);
+  let route: GeoPoint[] | undefined;
+  const step = CALLOUT_MAX_LEADER / 3;
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+    const x = anchor.x + i * step, y = anchor.y + j * step;
+    if (![[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].every(([dx, dy]) => inPolygon({ x: x + dx!, y: y + dy! }, main))) continue;
+    const seat = search({ ...region, anchor: { ...anchor, x, y, clearance: 0 } }, occupied, labels).candidates[0];
+    if (!seat || recrossed(region, { x, y }, seat.rect)) continue;
+    const to = calloutTerminus([x, y], seat.rect);
+    const length = Math.hypot(to[0] - x, to[1] - y);
+    if (length >= best || !outsideFits(region.id, seat.rect, [x, y], to)) continue;
+    best = length;
+    placed.rect = { ...seat.rect };
+    placed.slot = seat.slot;
+    route = [[x, y], to];
+  }
+  if (!route) return;
+  placed.leader = { d: polylinePath(route), curved: false };
+  occupied.claim(placed.rect, 'label', placed.owner);
+  claimLeaderRoute(route, occupied, region.id);
+}
+
+/** Whether the leader runs over its own region again after it left it. A fjord's edge or an islet, under 6 px, does not count. */
+function recrossed(region: FittedGeoRegion, from: { x: number; y: number }, rect: Rect): boolean {
+  const to = calloutTerminus([from.x, from.y], rect);
+  const samples = Math.ceil(Math.hypot(to[0] - from.x, to[1] - from.y) / 2);
+  let left = false, again = 0;
+  for (let i = 1; i <= samples; i++) {
+    const point = { x: from.x + ((to[0] - from.x) * i) / samples, y: from.y + ((to[1] - from.y) * i) / samples };
+    const own = region.polygons.some((polygon) => inPolygon(point, polygon));
+    if (own && left && ++again >= 3) return true;
+    left ||= !own;
+  }
+  return false;
 }
 
 /** The sample indices 0..samples whose 1 px box can meet [lo, hi] on one axis, widened by one sample each side. */

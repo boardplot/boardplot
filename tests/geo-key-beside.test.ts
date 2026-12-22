@@ -194,3 +194,49 @@ it.each([
   if (!counted) expect(hidden).toBe(0);
   expect((map.derived as { mapFrame: { h: number } }).mapFrame.h).toBeGreaterThan(150);
 });
+
+// The Italy leader ran from below Sardinia over the island to the Po valley.
+it('starts a leader on the near shore instead of crossing its own region twice', () => {
+  const fixture = getFixtures('choropleth').find((item) => item.id === 'europe-inflation')!;
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'choropleth', data: fixture.data, options: { ...fixture.options, size: { width: 720 } } } as never)));
+  const [x1, y1, x2, y2] = map.labels.find((label) => label.text === 'IT 1.1%' && label.leader)!.leader!.d.match(/-?[\d.]+/g)!.map(Number);
+  expect(Math.hypot(x2! - x1!, y2! - y1!)).toBeLessThan(30);
+});
+
+// The marker text took the first free seat, half on its country and half on the sea, in the page ink on every fill.
+it('a marker label stands on one fill in the ink of that fill', () => {
+  const fixture = getFixtures('choropleth').find((item) => item.id === 'info-glyphs-with-status')!;
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'choropleth', data: fixture.data, options: { ...fixture.options, size: { width: 720 } } } as never)));
+  const text = map.labels.find((label) => label.text === 'Site B')!;
+  expect(text.slot).toBe('below');
+  expect(text.halo).toBeFalsy();
+  expect(text.ink).toMatchObject({ token: 'inkInverse', theme: { kind: 'contrast-ink' } });
+});
+
+// A marker text that moved onto one fill took the last free seat of the next one, whose text was gone.
+it('no marker text loses its seat to another one that keeps off the outlines', () => {
+  const values = [49, 58, 96, 18, 50, 10, 35, 33, 96, 21, 22, 12, 57, 42, 68, 92];
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth',
+    data: {
+      pack: 'de-states', regions: 'BW BY BE BB HB HH HE MV NI NW RP SL SN ST SH TH'.split(' ').map((code, index) => ({ id: `DE-${code}`, value: values[index] })),
+      overlays: ['HB', 'HH', 'MV'].map((code) => ({ id: code, at: { region: `DE-${code}` }, glyph: { kind: 'marker' }, label: `Site ${code}` })),
+    },
+    options: { title: 'A much longer title that explains how the measured values differ between all the regions of the map', subtitle: { measure: 'Invented measure', period: 'FY26' }, source: 'Invented data', scale: { kind: 'diverging', midpoint: 50 }, legend: { position: 'top' }, size: { width: 989, height: 447 } },
+  } as never)));
+  expect(map.labels.filter((label) => label.id.startsWith('overlay:') && !label.hidden).map((label) => label.text)).toEqual(['Site HB', 'Site HH', 'Site MV']);
+});
+
+// A region label that moved to the near shore took the only free seat of a marker text, whose text was gone.
+it('a region label that moves to the near shore takes no seat from a marker text', () => {
+  const values = [90, 53, 45, 13, 41, 70, 51, 41, 20, 38, 41, 90, 53, 56, 98, 65];
+  const map = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth',
+    data: {
+      pack: 'de-states', regions: 'BW BY BE BB HB HH HE MV NI NW RP SL SN ST SH TH'.split(' ').map((code, index) => ({ id: `DE-${code}`, value: values[index] })),
+      overlays: [['SH', 'Port terminal'], ['NI', 'Plant']].map(([code, label]) => ({ id: code, at: { region: `DE-${code}` }, glyph: { kind: 'marker' }, label })),
+    },
+    options: { title: 'Sites by region', source: 'Invented figures', scale: { kind: 'sequential' }, regionValues: true, size: { width: 960, height: 540 } },
+  } as never)));
+  expect(map.labels.filter((label) => label.id.startsWith('overlay:') && !label.hidden).map((label) => label.text)).toEqual(['Port terminal', 'Plant']);
+});

@@ -58,9 +58,7 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
     // No edge can cross the ray outside this half-open Y range.
     if (point.y < shape.bounds.y || point.y >= shape.maxY) return false;
     for (const polygon of shape.polygons) {
-      let inside = false;
-      for (const ring of polygon) inside = inside !== inRing(point, ring);
-      if (inside) return true;
+      if (inPolygon(point, polygon)) return true;
     }
     return false;
   };
@@ -164,6 +162,10 @@ function makeGuard(regions: readonly FittedGeoRegion[]): Guard {
   };
 }
 
+
+export function inPolygon(point: Point, polygon: readonly GeoPoint[][]): boolean {
+  return polygon.reduce((inside, ring) => inside !== inRing(point, ring), false);
+}
 
 function inRing(point: Point, ring: readonly GeoPoint[]): boolean {
   let inside = false;
