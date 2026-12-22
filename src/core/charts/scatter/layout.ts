@@ -501,7 +501,8 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
       if (!seats.some(open)) return false;
       const apart = seats.filter(({ seat: { rect } }) => !keys.some((key) => rectGap(rect, key) < KEY_LABEL_GAP) && !others.some((other) => readsAsOne(rect, other.rect)));
       if (!apart.some(open)) return false;
-      moving.push({ ...byId.get(label.id)!, candidates: apart.map(({ seat }) => seat) });
+      // The drawn label can come from another solve with its own owner objects: one object per name, so that a failed try gives back its claims.
+      moving.push({ ...byId.get(label.id)!, owner: label.owner, candidates: apart.map(({ seat }) => seat) });
     }
     const releaseNames = () => index.hitsWhich({ x: -1e6, y: -1e6, w: 2e6, h: 2e6 }, 0, (claim) => claim.kind !== 'label' || !owners.has(claim.owner)).map((claim) => index.release!(claim));
     const restore = releaseNames();
