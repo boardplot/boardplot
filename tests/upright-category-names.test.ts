@@ -101,3 +101,14 @@ it('a thinned week row keeps its first and last name nearest to their own bars',
     expect(Math.min(...bars.map((bar) => Math.abs(bar - middle(name.rect))))).toBe(Math.abs(own - middle(name.rect)));
   }
 });
+
+// Slanted names under a bridge stood 1 px from the baseline, which then broke into a dash per name.
+it.each(['waterfall', 'variance'])('slanted names leave the baseline of a %s whole', (type) => {
+  const names = ['Opening balance', 'Subcontracting', 'Reimbursements', 'Decommissioning', 'Transportation', 'Miscellaneous', 'Depreciation', 'Closing balance'];
+  const spec = type === 'waterfall'
+    ? { type, data: { items: names.map((label, i) => (i === 0 || i === 7 ? { id: id(label), label, type: 'total', ...(i ? {} : { value: 400 }) } : { id: id(label), label, type: 'delta', value: 20 + i })) }, options: { variant: 'vertical' } }
+    : { type, data: { categories: names.map((label) => ({ id: id(label), label })), series: [{ id: 'rev', label: 'Revenue', values: names.map((_, i) => 120 + i) }, { id: 'py', label: 'Prior year', role: 'reference', scenario: 'PY', values: names.map(() => 100) }] }, options: { variant: 'absolute', variance: { of: 'rev', vs: 'py' } } };
+  const body = render({ spec, format: 'svg', target: 'report', width: '340px' }).body as any;
+  expect((body.warnings as { code: string }[]).map((warning) => warning.code)).toContain('category-labels-rotated');
+  expect(/<[^>]*data-part="baseline"[^>]*>/.exec(body.svg)![0].match(/M/g)?.length ?? 1).toBe(1);
+});

@@ -48,7 +48,7 @@ import { boxGap, cleanDiff, cleanFloat, cleanSum, type Rect } from '../../geomet
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { DEFAULT_TARGET, resolveTargetSize, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
-import { categoryLineAlign, planCategoryRow, rotatedClaimRect, yearRowRequests, yieldToRotatedName } from '../../label/categoryRow';
+import { categoryLineAlign, planCategoryRow, rotatedNameRect, yearRowRequests, yieldToRotatedName } from '../../label/categoryRow';
 import {
   isDateNumericTickSequence,
   type TickBandDerived,
@@ -1434,12 +1434,12 @@ export function layoutVariance(
         priority: PRIORITY.endpoint,
         // A stride-hidden date label is the row's decision (one info lint), not a loss.
         redundant: !keep[ci],
-        ...(rotated ? { rotate: -45, pad: 0 } : {}),
+        ...(rotated ? { rotate: -45 } : {}),
         candidates: rotated
           ? [
               {
                 slot: 'below',
-                rect: rotatedClaimRect(band.center(ci), catY + 2, info.h, catY - 6),
+                rect: rotatedNameRect(band.center(ci), catY - 6, info.h),
                 penalty: 0,
               },
             ]

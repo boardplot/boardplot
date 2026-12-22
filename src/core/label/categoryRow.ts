@@ -348,7 +348,7 @@ const MIN_PLOT_WIDTH = 10;
  * lines-behind-text pass then cuts the baseline at every name (a line
  * never touches text, so the name moves, not the baseline).
  */
-export const ROTATED_NAME_AIR = 5;
+const ROTATED_NAME_AIR = 5;
 
 /** English ordinal of a stride for warnings: 2nd, 3rd, 11th, 21st. */
 const nth = (k: number) => `${k}${k % 100 >= 11 && k % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][k % 10] ?? 'th')}`;
@@ -1664,20 +1664,14 @@ function rotatedWidthCap(plotHeight: number | undefined, rowWidth: number, font:
  * but their axis-aligned boxes overlap heavily, so claiming the full box
  * would make every rotated row collide with itself. The band the chart
  * reserves from `rowHeight` is what keeps other labels out of the strip.
- *
- * `rowTop` is the top of the category row (the axis line or the lowest bar
- * above it). The square, and the name drawn from it, never starts less than
- * 3 px under it: at a large axis step a closer square reaches into the axis
- * claim, and every rotated name is hidden (pvm on cards).
  */
-export function rotatedClaimRect(
-  anchorX: number,
-  anchorY: number,
-  lineHeight: number,
-  rowTop?: number,
-): { x: number; y: number; w: number; h: number } {
-  const y = Math.max(anchorY - (lineHeight * SIN45) / 2, rowTop === undefined ? -Infinity : rowTop + 3);
-  return { x: anchorX - lineHeight, y, w: lineHeight, h: lineHeight };
+export function rotatedClaimRect(anchorX: number, anchorY: number, lineHeight: number): { x: number; y: number; w: number; h: number } {
+  return { x: anchorX - lineHeight, y: anchorY - (lineHeight * SIN45) / 2, w: lineHeight, h: lineHeight };
+}
+
+/** That square for the 45° name of a column: `rowTop` is the top of the category row (the axis line or the lowest bar above it). */
+export function rotatedNameRect(centerX: number, rowTop: number, lineHeight: number): { x: number; y: number; w: number; h: number } {
+  return rotatedClaimRect(centerX, rowTop + Math.max(8, (lineHeight * SIN45) / 2 + ROTATED_NAME_AIR), lineHeight);
 }
 
 /**
