@@ -23,6 +23,7 @@ import type { LabelContent, LabelDensity, ValueAxisOptions } from '../../types/o
 import type { AxisGeometry, Paint, PlacedAnnotation, PlacedLabel, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import type { StackExtents } from '../band/stacks';
+import { kindSetting } from '../labelOn';
 import type { AnomalyModel } from './anomaly';
 import type { ColumnMarks, IntegratedVariancePoint } from './layout';
 import type { AnomalyColumnOptions } from './types';
@@ -310,6 +311,12 @@ export { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H } from './anomaly';
  * the column. The integrated PY tick then prints its value alone.
  */
 export const PANEL_KEYED = Symbol.for('boardplot.panelKeyed');
+
+/** Whether the key names reference series `id` and its tick values keep the default content. */
+export function tickKeyed(options: AnomalyColumnOptions, legend: { items: { id: Id }[] } | undefined, id: Id): boolean {
+  if (kindSetting(options, 'tick') !== true) return false;
+  return legend?.items.some((item) => item.id === id) === true || (options as { [PANEL_KEYED]?: boolean })[PANEL_KEYED] === true;
+}
 
 /** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');

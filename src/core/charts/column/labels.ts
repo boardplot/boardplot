@@ -36,7 +36,7 @@ import { netInsideStack, outsideTickReach } from './marks';
 import { NET_TICK_REACH } from './netTick';
 import type { IntegratedVariancePoint } from './layout';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
-import { edgeNameFont, integratedTick, pyTickKeyed, tickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, cellValueFmt, shareTextOf, toDateOnValues } from './domain';
+import { edgeNameFont, integratedTick, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, cellValueFmt, shareTextOf, toDateOnValues } from './domain';
 import { toDateLabel } from '../../partialPeriod';
 import {
   ANOMALY_FLAG_GAP,
@@ -50,6 +50,7 @@ import {
   PLAN_TICK_REACH,
   EDGE_IN_MARGIN,
   TALLER_FIRST,
+  tickKeyed,
 } from './model';
 import { composedTextRole } from '../../textRole';
 import { textScaleOf } from '../../typeFloors';

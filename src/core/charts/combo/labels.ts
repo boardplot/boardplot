@@ -33,7 +33,7 @@ import { toDateLabel } from '../../partialPeriod';
 import { namesOnly } from '../../markVisibility';
 import { composedTextRole } from '../../textRole';
 import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
-import { tickKeyed } from '../column/domain';
+import { tickKeyed } from '../column/model';
 import { REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { rankValueLabels } from '../band/valueDensity';
 import { lineBox } from '../../label/fitText';
