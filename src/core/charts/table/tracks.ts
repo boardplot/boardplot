@@ -17,7 +17,7 @@ import type { ResolvedCell, ResolvedColumn, ResolvedRow, ResolvedTable, RowRole,
 import type { LevelLadder } from './ladder';
 import { groupHeadingFloors, type GroupHeadingCell, type GroupHeadingFaces } from './groupHeading';
 import { qualifierFont } from './statement';
-import { statusSquare } from './chips';
+import { isFigureColumn, statusSquare } from './chips';
 import { arrowScale } from './encodings/arrow';
 import { readerFloorPx, tableHeadFloorPx } from '../../typeFloors';
 import { scaleTextPx } from '../../target';
@@ -638,7 +638,7 @@ export function authoredTrackWidth(column: ResolvedColumn, rows: readonly Resolv
     const cap = Math.min(LABEL_WIDTH_GROWTH_CAP, column.maxWidth ?? Infinity);
     return Math.max(column.width, Math.min(cap, intrinsicColumnWidth(column, rows, ctx)));
   }
-  return column.kind === 'value' || column.kind === 'computed'
+  return isFigureColumn(column)
     ? Math.max(column.width, intrinsicColumnWidth(column, rows, ctx, true)) : column.width;
 }
 
@@ -899,7 +899,7 @@ export function trackTotal(tracks: readonly ColumnTrack[]): number {
  */
 export function encodingReserve(column: ResolvedColumn, measure: TextMeasurer, fonts: TableFonts): number {
   const encoding = column.cellEncoding;
-  if (encoding?.type === 'inCellBar' && (column.kind === 'value' || column.kind === 'computed')) {
+  if (encoding?.type === 'inCellBar' && isFigureColumn(column)) {
     return BAR_VISUAL_RESERVE;
   }
   if (arrowScale(column) !== undefined) {

@@ -17,6 +17,7 @@ import type { RenderTarget } from '../../types/options';
 import type { PresentationInfo } from '../../types/sizing';
 import { fieldHeadText } from './headFace';
 import { columnHeaderAffix } from './resolve';
+import { isFigureColumn } from './chips';
 import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, openParentIds, heatColumn, printsFigures, cellDrawsTabular } from './view';
 import { operatorWidth } from './statement';
 import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap, shareEvenly } from './groupHeading';
@@ -365,7 +366,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
   const compactIndices = view.scroll ? [] : indices.filter(index => cols[index]!.kind !== 'rowLabel' && cols[index]!.kind !== 'text');
   const growingIndices = indices.filter(index => {
     const col = cols[index]!;
-    return col.width === undefined && (col.kind === 'value' || col.kind === 'computed') && prints(index);
+    return col.width === undefined && isFigureColumn(col) && prints(index);
   });
   return { cols, columnIds, columnIndex, membersOf, indices, labelIndices, textIndices, compactIndices, growingIndices, rows, widthRows, spacerBefore, spacerTotal, prints, isFixed, wideTable, cellPadX, labelIndex, labelColumn, labelLead, groupCell, headingFaces, regularFonts, indentStep, childCount, indents, operatorSlot, rowIndent, cellFont, columnHeaderText, chipSpan, sumOf, hasChanges, uncutLabelWidth, regular, dense, minimumW, wrapMinimumWidth, regularHeadsFit };
 }

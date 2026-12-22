@@ -1,4 +1,5 @@
 import { readerFloorPx } from '../../../typeFloors';
+import { isFigureColumn } from '../chips';
 import { DEFAULT_TARGET } from '../../../target';
 import type { RenderTarget } from '../../../types/options';
 import type { FontSpec } from '../../../text';
@@ -20,7 +21,7 @@ const ARROW_GAP = 4;
 
 /** The scale of a figure column that draws arrows, supplied or computed; undefined elsewhere. Both surfaces ask this. */
 export const arrowScale = (column: ResolvedColumn): ArrowScale | undefined =>
-  column.cellEncoding?.type === 'arrow' && (column.kind === 'value' || column.kind === 'computed') ? column.cellEncoding.scale : undefined;
+  column.cellEncoding?.type === 'arrow' && isFigureColumn(column) ? column.cellEncoding.scale : undefined;
 
 /** The number a cell prints: its raw figure, negated where its row carries sign -1. */
 export const printedNumber = (cell: { raw: unknown; negated?: true }): number => (cell.negated ? -(cell.raw as number) : (cell.raw as number));

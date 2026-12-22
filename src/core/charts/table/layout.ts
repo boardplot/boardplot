@@ -59,7 +59,7 @@ import {
 } from './tracks';
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { tableInk, tableRuleInk } from './statement';
-import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
+import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, isFigureColumn, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
 import { thinSparkColumns, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
@@ -1962,7 +1962,7 @@ function prepareTableCandidate(
     // A badge lays its own ground under the figure, a heat band under all of the cell's text; each picks its ink there.
     const ownGround = hasPolarityBadge(cell, col);
     const lane = heatLanes.get(colId);
-    if ((col.kind === 'value' || col.kind === 'computed') && enc?.type === 'heat' && lane) {
+    if (isFigureColumn(col) && enc?.type === 'heat' && lane) {
       const heat = emitHeat({ ...context, box: tintBox }, lane, enc);
       // A cell the lane leaves bare (a total, by default) keeps the ground below under its text.
       const heatGround = heat.nodes.find((node): node is Extract<SceneNode, { t: 'rect' }> => node.t === 'rect')?.fill;
@@ -1972,7 +1972,7 @@ function prepareTableCandidate(
       // The darkest band prints on the full ink and the skipped column
       // whispers: the band decides the weight as well as the ground.
       if (heat.weight !== undefined && !isTotal) drawnFont = { ...drawnFont, weight: heat.weight };
-    } else if ((col.kind === 'value' || col.kind === 'computed') && enc?.type === 'inCellBar' && stats) {
+    } else if (isFigureColumn(col) && enc?.type === 'inCellBar' && stats) {
       nodes.push(
         ...emitInCellBar(context, {
           contentBox: { x: contentX, y: ry, w: contentW, h: rh },
@@ -2022,7 +2022,7 @@ function prepareTableCandidate(
           ? tableInk('secondary')
           : cell.tone === 'neutral'
             ? tableInk(cell.zero ? 'secondary' : isLabel ? 'label' : 'figure')
-            : theme.table?.tones === 'fill' && (col.kind === 'value' || col.kind === 'computed') && !isTotal
+            : theme.table?.tones === 'fill' && isFigureColumn(col) && !isTotal
               ? tableInk('figure')
               // A polarity badge's text sits on its chip, which the one colour per tone already reads on.
               : enc?.type === 'polarityBadge' ? toneTextPaint(theme, cell.tone, options.palette) : toneInk(textGround, cell.tone)));
@@ -2061,7 +2061,7 @@ function prepareTableCandidate(
     // line's own cell. A signed change carries its judgment tone; a share or
     // a year-on-year reference whispers. No line is ever invented text.
     const linesTop = blockTop + valueBox + head + ladder.inlineGap;
-    if (inline.lines.length > 0 && (isLabel || col.kind === 'value' || col.kind === 'computed')) {
+    if (inline.lines.length > 0 && (isLabel || isFigureColumn(col))) {
       const base = inline.note === undefined ? 0 : 1;
       let lineY = linesTop + base * inline.box;
       for (const [index, line] of inline.lines.entries()) {
