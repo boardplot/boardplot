@@ -3,7 +3,9 @@ import { shownNoteKinds } from '../../notes';
 import type { BaseOptions, LabelDensity } from '../../types/options';
 import type { EventOptions } from '../../types/annotations';
 import { triesSeat } from './seatTrial';
-import type { LabelRequest, RowPeak, SlotCandidate } from '../../label/solver';
+import type { OccupiedIndex } from '../../label/occupied';
+import { lateSeatClear, leaderFor, sameOwner, solveLabels, type LabelRequest, type RowPeak, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
+import { lineBox } from '../../label/fitText';
 
 export const KEEP_PANEL_LABEL_SELECTION = Symbol('keepPanelLabelSelection');
 
@@ -61,8 +63,40 @@ export function lateTotals(values: readonly (number | null | undefined)[]): (ind
     const { rect } = natural;
     if (rank < 0) return {};
     const onColumn = Math.abs(rect.x + rect.w / 2 - column.center) <= column.width;
-    const seats: SlotCandidate[] = [];
-    for (let lift = 4; onColumn && lift <= reach; lift += 4) seats.push({ ...natural, slot: 'aboveNeighbours', rect: { ...rect, y: rect.y - lift }, penalty: 2, reach, leaderFrom: { x: column.center, y: rect.y + rect.h + 4 }, leaderVertical: true });
-    return { late: { rank, seats } };
+    return { late: { rank, seats: onColumn ? liftedSeats(natural, column.center, reach) : [] } };
   };
+}
+
+/** The seats over a total's own seat, each on a vertical leader from the top of its column. */
+function liftedSeats(natural: SlotCandidate, center: number, reach: number): SlotCandidate[] {
+  const { rect } = natural;
+  const seats: SlotCandidate[] = [];
+  for (let lift = 4; lift <= reach; lift += 4) seats.push({ ...natural, slot: 'aboveNeighbours', rect: { ...rect, y: rect.y - lift }, penalty: 2, reach, leaderFrom: { x: center, y: rect.y + rect.h + 4 }, leaderVertical: true });
+  return seats;
+}
+
+/**
+ * A stack total that the plot edge moves off its own column rises to the first free seat with a leader to that column.
+ * Call it once every label and annotation has its seat: nothing else moves, and a total without such a seat stays.
+ */
+export function leadShiftedTotals(solved: SolveResult, requests: readonly LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx, cats: readonly { id: string }[], band: { bandwidth: number; center(index: number): number }): void {
+  for (const request of requests) {
+    const natural = request.candidates[0];
+    if (request.kind !== 'grandTotal' || natural?.slot !== 'aboveStack' || ctx.labelOffsets?.[request.id]) continue;
+    const center = band.center(cats.findIndex(({ id }) => id === request.owner.categoryId));
+    if (Math.abs(natural.rect.x + natural.rect.w / 2 - center) <= band.bandwidth / 2) continue;
+    const label = solved.placed.find(({ id }) => id === request.id);
+    if (!label || label.hidden !== undefined || label.pinned || label.rect.x !== natural.rect.x) continue;
+    const putBack = occupied.hitsWhich({ ...label.rect, h: natural.rect.y + natural.rect.h - label.rect.y }, 0).flatMap((claim) => claim.kind === 'label' && sameOwner(claim.owner, label.owner) ? [occupied.release!(claim)] : []);
+    const seats = liftedSeats({ ...natural, overRules: false }, center, 4 * lineBox(request.font) + 2 * 4).filter((seat) => leaderFor(seat) && lateSeatClear(occupied, request, seat));
+    const again = solveLabels([{ ...request, redundant: false, rowPeak: undefined, late: undefined, leaderClear: true, candidates: seats }], occupied, ctx);
+    const { hidden, rect, slot, leader } = again.placed[0]!;
+    if (hidden !== undefined) {
+      for (const back of putBack) back();
+      continue;
+    }
+    Object.assign(label, { rect, slot, leader });
+    delete label.halo;
+    solved.decisions[solved.decisions.findIndex(({ labelId }) => labelId === label.id)] = again.decisions[0]!;
+  }
 }

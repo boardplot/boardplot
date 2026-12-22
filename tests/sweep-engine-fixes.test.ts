@@ -636,6 +636,22 @@ describe('chart layout edge cases', () => {
     expect(wrong.warnings).toContainEqual(expect.objectContaining({ code: 'unknown-slot' }));
   });
 
+  // The plot edge pushed the first and last total of a narrow stack between two columns, so a reader could not tell which column each belongs to.
+  it.each(['column', 'combo'])('leads a total that the plot edge moves off its column back to it (%s)', (type) => {
+    const own = [9120, 4380, 8720, 3910, 6650, 9840, 3630, 6990, 3570, 6210, 3880, 4020, 6340, 8960, 4210, 6950];
+    const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: own.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values: own }, { id: 'b', label: 'b', values: own.map(() => 4020) },
+    ] }, options: { size: { width: 340 }, ...(type === 'column' ? { variant: 'stacked' } : {}) } } as never)) as any;
+    for (const id of ['d1', 'd16']) {
+      const total = layout.labels.find((l: any) => l.id === `grandTotal:${id}`);
+      const column = layout.scene.find((n: any) => n.t === 'rect' && n.owner?.categoryId === id && n.owner.seriesId === 'b').rect;
+      const center = column.x + column.w / 2;
+      expect(total.hidden).toBeUndefined();
+      expect(Math.abs(total.rect.x + total.rect.w / 2 - center)).toBeGreaterThan(column.w / 2);
+      expect(total.leader?.d.match(/-?[\d.]+/g).map(Number)).toEqual([expect.closeTo(center, 1), expect.closeTo(column.y, 1), expect.closeTo(center, 1), expect.any(Number)]);
+    }
+  });
+
   // A last week with one known part has the same number for the part and the total: the chart did not draw at all.
   it('draws a crowded stack whose last column has one known part', () => {
     const labels = (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [
