@@ -8,7 +8,7 @@ import { fittedNote } from './frame';
 import { emphasisWeight, panelTypeClass, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
-import { CARD_CLASS_WIDTH, heightOmitted } from './sizing';
+import { CARD_CLASS_WIDTH, LAYOUT_CALL, heightOmitted } from './sizing';
 import { TEXT_ASCENT } from './text';
 import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from './types/scene';
 import { round2 } from './geometry';
@@ -47,6 +47,12 @@ function notedValuesWarning(geo: Geometry<object, object>): LintWarning | undefi
     detail: { values } };
 }
 
+/** Whether `other` prints every label of `geometry`: a smaller map leaves names and table rows out without a hidden label. */
+const printsAll = (other: LayoutResult<object, object>, geometry: Geometry<object, object>) => {
+  const printed = (of: Geometry<object, object>) => of.labels.flatMap(label => label.hidden ? [] : label.id);
+  return !other.refused && printed(geometry).every(id => printed(other).includes(id));
+};
+
 function staticFooterLayout<D, O extends object, M extends object, DV extends object>(
   layout: (data: D, options?: O) => LayoutResult<M, DV>, data: D, options?: O, type?: string,
 ): LayoutResult<M, DV> {
@@ -59,12 +65,20 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
   staticFrame.countable = false;
   staticFrame.live = current.live;
   staticFrame.pinned = !current.live && !panelTypeClass(options) && (!parent || previousPinned)
-    // Tables reserve the footer too. Fitting a choropleth's map credit needs a separate map layout change.
-    && type !== 'choropleth'
     && !heightOmitted((options as { size?: unknown } | undefined)?.size);
   try {
-    const geometry = layout(data, options);
-    if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor') {
+    const map = staticFrame.pinned && type === 'choropleth';
+    if (map) staticFrame.pinned = false;
+    let geometry = layout(data, options);
+    if (map) {
+      staticFrame.pinned = true;
+      // The map gives the footer its room, in a call of its own. Where that would refuse the map or
+      // cost it a name or a value, the canvas grows with a warning.
+      if (!geometry.refused && withStaticFooter(geometry).size.height > geometry.size.height + 0.01) {
+        const held = layout(data, { ...options, [LAYOUT_CALL]: undefined } as unknown as O);
+        if (printsAll(held, geometry)) geometry = held;
+      }
+    } else if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor') {
       // Keep an existing exact fit when its footer can use space below the marks.
       staticFrame.pinned = false;
       const prior = layout(data, options);

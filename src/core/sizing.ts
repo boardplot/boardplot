@@ -2146,7 +2146,7 @@ function fitSizeMemo<D, O extends ChartOptions, M extends object, DV extends obj
     memoKeyData = undefined;
   }
   // A capped type class (withTypeClassCap) lays out the same options in smaller type, a margin step (withMarginStepBelow) with other margins.
-  const key = `${measuringColumn ? 'measure:column|' : ''}${memoId(definition)}|${memoId(data)}|${compactFallback}|${definition.type === 'gantt' && card ? memoId(card) : ''}|${layoutStepKey()}|${optionsKey}`;
+  const key = `${measuringColumn ? 'measure:column|' : ''}${memoId(definition)}|${memoId(data)}|${compactFallback}|${definition.type === 'gantt' && card ? memoId(card) : ''}|${staticFrame.pinned}|${layoutStepKey()}|${optionsKey}`;
   // Until a layout reads the share, it runs the same for every share; so either none of the
   // layouts under this key read it (result) or all do (byShare). The long key is hashed once.
   const entry = memo.get(key) ?? {};
