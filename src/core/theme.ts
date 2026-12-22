@@ -1013,6 +1013,9 @@ function validatedOverride(base: Theme, overrides: ThemeOverrides, presetName: s
   return memoizedMerge(base, overrides as object, () => checkedOverride(base, overrides as DeepPartial<Theme>, presetName));
 }
 
+/** The width classes whose type sizes a preset steps. */
+const STEP_CLASSES = ['S', 'L'] as const;
+
 /**
  * An authored role size holds in every width class. The
  * preset's S and L steps for that role would replace it below 720 px and from
@@ -1026,15 +1029,12 @@ function authoredSizesHold(base: Theme, overrides: DeepPartial<Theme>): DeepPart
   const roles: Record<string, object> = {};
   const patchScale = type.scale as Record<string, Record<string, unknown> | undefined> | undefined;
   for (const role of TYPE_ROLES) {
-    const steps = (['S', 'L'] as const).filter((column) => typeof patchScale?.[column]?.[role] === 'number').join('');
-    if (typeof type[role]?.size === 'number') roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: true };
-    else if (steps && base.type[role]) roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: steps };
-  }
-  for (const column of ['S', 'L'] as const) {
-    for (const role of TYPE_ROLES) {
-      const size = type[role]?.size;
-      if (typeof size === 'number' && base.type.scale?.[column]?.[role] !== undefined) (steps[column] ??= {})[role] = size;
-    }
+    const size = type[role]?.size;
+    const named = STEP_CLASSES.filter((column) => typeof patchScale?.[column]?.[role] === 'number').join('');
+    if (typeof size === 'number') {
+      roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: true };
+      for (const column of STEP_CLASSES) if (base.type.scale?.[column]?.[role] !== undefined) (steps[column] ??= {})[role] = size;
+    } else if (named && base.type[role]) roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: named };
   }
   return Object.keys(roles).length > 0 ? { ...overrides, type: { ...type, ...roles, scale: mergeDeep(steps, type.scale as never) } } as DeepPartial<Theme> : overrides;
 }
@@ -1735,16 +1735,14 @@ export function textSides(theme: Theme, options: { margin?: Partial<Margin> }, w
 /** Internal option: the labels right of the plot keep their own air to the edge, because the frame margin would cost the chart a label. Authored JSON cannot set it. */
 export const OWN_EDGE_AIR = Symbol('ownEdgeAir');
 
-/** An authored right margin and a grid panel, whose grid aligns the plots, keep the plot and the label's own air to the edge. */
-export const keepsRightMargin = (options: { margin?: Partial<Margin> }): boolean =>
-  options.margin?.right !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options;
+/** An authored margin on that side and a grid panel, whose grid aligns the plots, keep the plot and the label's own air to the edge. */
+const keepsMargin = (options: { margin?: Partial<Margin> }, side: 'left' | 'right'): boolean =>
+  options.margin?.[side] !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options;
+export const keepsRightMargin = (options: { margin?: Partial<Margin> }): boolean => keepsMargin(options, 'right');
 
-/**
- * The air between a label beside the plot and the canvas edge: the frame margin, so the label ends where the title
- * and the source do. An authored margin and a grid panel keep the label's `own` air.
- */
+/** The air between a label beside the plot and the canvas edge: the frame margin, so the label ends where the title and the source do, else its `own`. */
 export function labelEdgeAir(theme: Theme, options: { margin?: Partial<Margin> }, width: number, own: number, side: 'left' | 'right' = 'right'): number {
-  return options.margin?.[side] !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options ? own : Math.max(own, canvasMargin(theme, width)[side]);
+  return keepsMargin(options, side) ? own : Math.max(own, canvasMargin(theme, width)[side]);
 }
 
 /**
@@ -2404,13 +2402,13 @@ function stackApartColor(theme: Theme, source: { own: (Paint | null)[]; index: n
   return seriesColor(theme, slots[source.index]!, source.palette === undefined ? undefined : theme.color.palettes?.[source.palette]);
 }
 
+/** Whether plain stacked series draw on `color.stack`; without two steps there they keep the series ramp. */
+export const drawsStackRamp = (theme: Theme): boolean => (theme.color.stack?.length ?? 0) >= 2;
+
 /**
  * Step `index` of `count` on `color.stack`: the steps themselves while the
  * series fit them, else even shares between the ends, through the steps.
  */
-/** Whether plain stacked series draw on `color.stack`; without two steps there they keep the series ramp. */
-export const drawsStackRamp = (theme: Theme): boolean => (theme.color.stack?.length ?? 0) >= 2;
-
 function stackRampColor(theme: Theme, source: { index: number; count: number; slot: number }): string {
   return drawsStackRamp(theme) ? rampStep(theme.color.stack!, source.index, source.count) : seriesColor(theme, source.slot);
 }
