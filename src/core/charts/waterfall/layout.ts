@@ -762,32 +762,10 @@ function layoutHorizontalWaterfall(
       : firstCase && lastCase
         ? (firstCase.rect.y + lastCase.rect.y + lastCase.rect.h) / 2
         : transformed.y + transformed.h / 2;
-    const categoryRect: Rect = {
-      x: horizontalPlot.x - transformed.w - 8,
-      y: rowCenter - transformed.h / 2,
-      w: transformed.w,
-      h: transformed.h,
-    };
-    const outsideRight: Rect = {
-      x: (box ? box.x + box.w : transformed.x + transformed.w) + 8,
-      y: rowCenter - transformed.h / 2,
-      w: transformed.w,
-      h: transformed.h,
-    };
-    const insideCenter: Rect = {
-      x: box
-        ? box.x + box.w / 2 - transformed.w / 2
-        : transformed.x,
-      y: rowCenter - transformed.h / 2,
-      w: transformed.w,
-      h: transformed.h,
-    };
-    const outsideLeft: Rect = {
-      x: (box ? box.x : transformed.x) - transformed.w - 8,
-      y: rowCenter - transformed.h / 2,
-      w: transformed.w,
-      h: transformed.h,
-    };
+    const onRow = (x: number): Rect => ({ x, y: rowCenter - transformed.h / 2, w: transformed.w, h: transformed.h });
+    const outsideRight = onRow((box ? box.x + box.w : transformed.x + transformed.w) + 8);
+    const insideCenter = onRow(box ? box.x + box.w / 2 - transformed.w / 2 : transformed.x);
+    const outsideLeft = onRow((box ? box.x : transformed.x) - transformed.w - 8);
     // A segment of a stack has no outside seat: beside the bar it would read as the step's value or as
     // another segment's. Sub-rows of a mixed-sign step keep the seats that clear their siblings.
     const siblings = segment ? bar!.segments.filter((other) => other !== segment) : [];
@@ -805,7 +783,7 @@ function layoutHorizontalWaterfall(
     const columnDigits = mixedTotal && transformed.h > box!.h ? digitSeat(box!, label.text, textSize, measure.capHeight?.(fontForLabel(label)), fontForLabel(label).size, 2) : undefined;
     const candidates: SlotCandidate[] =
       label.kind === 'category'
-        ? [{ slot: 'left', rect: categoryRect, penalty: 0 }]
+        ? [{ slot: 'left', rect: onRow(horizontalPlot.x - transformed.w - 8), penalty: 0 }]
         : [
             // Case rows stand 1-2 px apart, so a value beside a shorter bar sits within the context pad of the longer one.
             { slot: 'outsideRight', rect: outsideRight, penalty: 0, ...(seriesId === undefined ? {} : { pad: 0 }) },
@@ -2010,6 +1988,31 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     });
   }
 
+  /** The dashed line between two bars at one level, with its claim. */
+  function drawConnector(from: Id, to: Id, xa: number, xb: number, cy: number): void {
+    const nodeId = `connector:${from}:${to}`;
+    nodes.push({
+      t: 'line',
+      id: nodeId,
+      // TRUE corners. The air gap is applied by insetBridgeEnds() on final
+      // coordinates, once per orientation — see its doc comment.
+      x1: Math.min(xa, xb),
+      y1: cy,
+      x2: Math.max(xa, xb),
+      y2: cy,
+      stroke: connectorStroke,
+      width: strokeToken(theme, 'rule'),
+      dash: connectorDash,
+      lineCap: signBridge ? 'round' : 'butt',
+      owner: { categoryId: from },
+      part: 'connector',
+    });
+    // Claimed with an EMPTY owner: no label may sit on a dashed rule, not even
+    // one of the connector's own category; its labels belong on the bar.
+    occupied.claim(connectorClaim(xa, xb, cy), 'mark', {}, 'connector');
+    marks.connectors.push({ from, to, nodeId });
+  }
+
   /** One bar of the bridge: a step, or one case's bar within it, with its labels and connector. */
   function drawStep(it: NormItem, i: number, bx: number, bw: number, caseIndex?: number): void {
     const lvl = levels[it.id]!;
@@ -2123,7 +2126,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const nextItem = nextCase ? caseItems[caseIndex + 1]![i] : i < items.length - 1 ? (caseIndex !== undefined ? caseItems[0]![i + 1] : items[i + 1]) : undefined;
         const nextSpan = nextItem && traversalExtrema[nextItem.id];
         const nextRect = nextSpan && { x: nextCase ? bx + bw + CASE_GAP : cases.length > 0 ? band.position(i + 1) : barAt(i + 1).x, y: y(nextSpan.max), w: bw, h: y(nextSpan.min) - y(nextSpan.max) };
-        const stacked = stackSegmentCandidates(rect, tsize, fits, effectiveFill(paintColor(theme, paint), pattern, theme), { tightLast: true, insidePaint: paint, insidePattern: pattern,
+        const onSegment = { insideFill: effectiveFill(paintColor(theme, paint), pattern, theme), insidePaint: paint, insidePattern: pattern };
+        const stacked = stackSegmentCandidates(rect, tsize, fits, onSegment.insideFill, { tightLast: true, insidePaint: paint, insidePattern: pattern,
           parts: breakParts('vertical', rect, tsize, activeBreak ? y.break?.position : undefined, [rect], seg.value < 0) })
           .filter((candidate) => !candidate.slot.startsWith('outside')
             || (candidate.slot.startsWith('outsideRight') && (!nextRect || boxGap(candidate.rect, rect) < boxGap(candidate.rect, nextRect))));
@@ -2140,7 +2144,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
           ? [{
             slot: 'insideTight', penalty: 1, pad: 0,
             rect: { x: rect.x + rect.w / 2 - tsize.width / 2, y: rect.y + rect.h / 2 - tsize.height / 2, w: tsize.width, h: tsize.height },
-            insideFill: effectiveFill(paintColor(theme, paint), pattern, theme), insidePaint: paint, insidePattern: pattern,
+            ...onSegment,
           }]
           : [];
         // A whole-axis stack can hold the digits while their line boxes overlap.
@@ -2155,7 +2159,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const wholeAxisInkFits = inkFits && drawOrder.at(-1)!.extent < tsize.height + 2;
         const inkSeat: SlotCandidate[] = digits ? [{
           slot: wholeAxisInkFits ? 'insideTight' : 'insideDigits', penalty: wholeAxisInkFits ? 0 : 1.5, pad: 0, rect: digits,
-          insideFill: effectiveFill(paintColor(theme, paint), pattern, theme), insidePaint: paint, insidePattern: pattern,
+          ...onSegment,
         }] : [];
         // The sliver gate drops a value only when no inside seat above holds it: a segment
         // shorter than the line box plus the stack room still holds its digits.
@@ -2224,31 +2228,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     if (caseIndex === undefined && !apart(it) && nextIndex > 0 && !hiddenAfter.has(it.id) && !connectorInto.has(items[nextIndex]!.id)) {
       const next = items[nextIndex]!;
       const level = it.type === 'delta' ? lvl.end : totals[it.id]!;
-      const cy = y(level);
-      const nodeId = `connector:${it.id}:${next.id}`;
-      nodes.push({
-        t: 'line',
-        id: nodeId,
-        // TRUE corners. The air gap is applied by insetBridgeEnds() on final
-        // coordinates, once per orientation — see its doc comment.
-        x1: bx + bw,
-        y1: cy,
-        x2: barAt(nextIndex).x,
-        y2: cy,
-        stroke: connectorStroke,
-        width: strokeToken(theme, 'rule'),
-        dash: connectorDash,
-        lineCap: signBridge ? 'round' : 'butt',
-        owner: { categoryId: it.id },
-        part: 'connector',
-      });
-      // Claimed with an EMPTY owner: no label may legally sit on a dashed
-      // rule — an outside sliver label the solver parked at the bar's end
-      // level had the connector striking through its digits. The empty owner
-      // blocks the connector's own category too; its labels belong on the
-      // bar, not on the bridge line.
-      occupied.claim(connectorClaim(bx + bw, barAt(nextIndex).x, cy), 'mark', {}, 'connector');
-      marks.connectors.push({ from: it.id, to: next.id, nodeId });
+      drawConnector(it.id, next.id, bx + bw, barAt(nextIndex).x, y(level));
     }
 
     // ---- item value label ----
@@ -2288,6 +2268,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const centredX = bx + bw / 2 - tsize.width / 2;
     const outerCase = caseIndex === 0 || (caseIndex !== undefined && caseIndex === cases.length - 1);
     const outsideSlot = negative ? 'outsideBottom' as const : 'outsideTop' as const;
+    const seat = (slot: SlotCandidate['slot'], x: number, y: number, penalty: number) => ({ slot, rect: { x, y, w: tsize.width, h: tsize.height }, penalty });
     // A step that ends on the baseline (a balance falling to zero) keeps its inside value clear of the baseline's claim,
     // or its only free seat collides with the line and the whole row of step values goes to the note.
     const baselineClear = Math.abs((negative ? yBot : yTop) - y0) < 1 ? 1 : 0;
@@ -2311,46 +2292,24 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       // An authored or a highlighted value passes the density gate, as on column and bar.
       ...(typeof valueMeta?.valueLabel === 'string' || highlights.has(cat.id) ? { keepWhenDense: true as const } : {}),
       candidates: [
-        { slot: outsideSlot, rect: { x: centredX, y: outsideY, w: tsize.width, h: tsize.height }, penalty: 0 },
+        seat(outsideSlot, centredX, outsideY, 0),
         // Crowded, the outer cases' totals stand the series value gap apart over the 2 px case gap, or two equal totals read as one number.
-        ...(outerCase && isTotal ? [{
-          slot: outsideSlot,
-          rect: { x: caseIndex === 0 ? bx + bw - tsize.width - CASE_LABEL_SHIFT : bx + CASE_LABEL_SHIFT, y: outsideY, w: tsize.width, h: tsize.height },
-          penalty: 0,
-        }] : []),
+        ...(outerCase && isTotal ? [seat(outsideSlot, caseIndex === 0 ? bx + bw - tsize.width - CASE_LABEL_SHIFT : bx + CASE_LABEL_SHIFT, outsideY, 0)] : []),
         // Where that seat is blocked too, an outer case's value keeps the seat at its bar's inner edge.
-        ...(outerCase ? [{
-          slot: outsideSlot,
-          rect: { x: caseIndex === 0 ? bx + bw - tsize.width : bx, y: outsideY, w: tsize.width, h: tsize.height },
-          penalty: isTotal ? 1 : 0,
-        }] : []),
+        ...(outerCase ? [seat(outsideSlot, caseIndex === 0 ? bx + bw - tsize.width : bx, outsideY, isTotal ? 1 : 0)] : []),
         ...(tsize.height + 4 + baselineClear <= barRect.h && tsize.width + 4 <= bw ? [{
-          slot: 'insideEnd' as const,
-          rect: {
-            x: bx + bw / 2 - tsize.width / 2,
-            y: negative ? yBot - tsize.height - 2 - baselineClear : yTop + 2 + baselineClear,
-            w: tsize.width,
-            h: tsize.height,
-          },
-          penalty: 2,
+          ...seat('insideEnd', centredX, negative ? yBot - tsize.height - 2 - baselineClear : yTop + 2 + baselineClear, 2),
           insidePaint,
           insidePattern,
           insideFill: effectiveFill(paintColor(theme, insidePaint), insidePattern, theme),
         }] : []),
         // A step that ends on the baseline with no room inside has its outside seat among the category names, and one that
         // ends close to a zero line inside the plot has its seat on that line: its value stands at its other end, the bridge seat an explicit labelPosition gives it.
-        ...(!isTotal && (baselineClear > 0 || (y0 < plot.y + plot.h - 1 && outsideY - 3 < y0 && outsideY + tsize.height + 3 > y0)) ? [{
-          slot: negative ? 'outsideTop' as const : 'outsideBottom' as const,
-          rect: { x: centredX, y: negative ? yTop - tsize.height - 4 : yBot + 4, w: tsize.width, h: tsize.height },
-          penalty: 3,
-        }] : []),
+        ...(!isTotal && (baselineClear > 0 || (y0 < plot.y + plot.h - 1 && outsideY - 3 < y0 && outsideY + tsize.height + 3 > y0))
+          ? [seat(negative ? 'outsideTop' : 'outsideBottom', centredX, negative ? yTop - tsize.height - 4 : yBot + 4, 3)] : []),
         // Full mode prints the start and end totals. When the centred seats collide with
         // the neighbouring bar, the end total hangs outward from its bar's outer edge.
-        ...(isTotal && endpoint && caseIndex === undefined && items.length > 1 ? [{
-          slot: negative ? 'outsideBottom' as const : 'outsideTop' as const,
-          rect: { x: i === 0 ? bx + bw - tsize.width : bx, y: outsideY, w: tsize.width, h: tsize.height },
-          penalty: 3,
-        }] : []),
+        ...(isTotal && endpoint && caseIndex === undefined && items.length > 1 ? [seat(outsideSlot, i === 0 ? bx + bw - tsize.width : bx, outsideY, 3)] : []),
       ],
     };
     // A bar of several segments keeps today's seats for its value, which would otherwise read as the value of one part.
@@ -2479,30 +2438,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     }
     const level = anchorLevel(c.from, c.anchor);
     if (level === null) continue;
-    const cy = y(level);
-    const nodeId = `connector:${c.from}:${c.to}`;
-    if (nodes.some((n) => n.id === nodeId)) continue; // already drawn as default
-    const x1 = barAt(fromIdx).x + barAt(fromIdx).w;
-    const x2 = barAt(toIdx).x;
-    nodes.push({
-      t: 'line',
-      id: nodeId,
-      // True corners, same as the default connector; insetBridgeEnds() adds
-      // the air gap after any transpose.
-      x1: Math.min(x1, x2),
-      y1: cy,
-      x2: Math.max(x1, x2),
-      y2: cy,
-      stroke: connectorStroke,
-      width: strokeToken(theme, 'rule'),
-      dash: connectorDash,
-        lineCap: signBridge ? 'round' : 'butt',
-      owner: { categoryId: c.from },
-      part: 'connector',
-    });
-    // Same empty-owner claim as the default connectors above.
-    occupied.claim(connectorClaim(x1, x2, cy), 'mark', {}, 'connector');
-    marks.connectors.push({ from: c.from, to: c.to, nodeId });
+    if (nodes.some((n) => n.id === `connector:${c.from}:${c.to}`)) continue; // already drawn as default
+    drawConnector(c.from, c.to, barAt(fromIdx).x + barAt(fromIdx).w, barAt(toIdx).x, y(level));
   }
 
   // ---- solve labels ----
