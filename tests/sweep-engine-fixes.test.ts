@@ -992,6 +992,22 @@ describe('chart layout edge cases', () => {
     expect(at('103').leader).toBeDefined();
   });
 
+  // The first prior-year value stood in the column of the axis numbers, so the axis seemed to step 0, 20, 30, 40.
+  it('stands the first reference value close to its tick', () => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 12 }, (_, i) => `M${i + 1}`), series: [
+      { id: 'a', label: 'Actual', values: [40, 47, 54, 61, 45, 52, 59, 43, 50, 57, 41, 48] }, { id: 'b', label: 'Plan', scenario: 'PL', values: [35, 42, 49, 56, 40, 47, 54, 38, 45, 52, 36, 43] },
+      { id: 'p', label: 'Prior year', scenario: 'PY', role: 'reference', values: [30, 37, 44, 51, 35, 42, 49, 33, 40, 47, 31, 38] },
+    ] }, options: { title: 'Orders', variant: 'grouped', size: { width: 343 } } } as never)) as any;
+    const at = (id: string) => geometry.scene.find((node: any) => node.id === id).x;
+    expect(at('label:tick:p:M1')).toBeGreaterThan(at('axis:y:tick:1') + 4);
+    // Where the column's own value takes that seat, the value stands further out: it went missing.
+    const plan = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 12 }, (_, i) => `Q${(i % 4) + 1} ${24 + Math.floor(i / 4)}`), series: [
+      { id: 'a', label: 'Online', values: [701815, 955434, 1098267, 966161, 673177, 636987, 849295, 839515, 1094757, 1373039, 1168640, 901304] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [679416, 928907, 1161566, 980659, 654677, 671427, 883808, 890835, 1049638, 1319189, 1189073, 859834] },
+    ] }, options: { size: { width: 480 } } } as never)) as any;
+    expect(plan.labels.find((label: any) => label.id === 'tick:pl:Q1 24').hidden).toBeUndefined();
+  });
+
   // Half of a range lies inside its own bar, where the whisker had the colour of the bar: 16 to 21 around 18 read as "plus 3" only.
   it.each(['column', 'bar'])('draws the half of a range inside its bar in a colour that reads there (%s)', (type) => {
     const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['A', 'B'], series: [{ id: 'a', label: 'Index', values: [{ number: 18, range: { low: 16, high: 21 } }, { number: 14, range: { low: 12, high: 17 } }] }] },

@@ -926,7 +926,9 @@ export function planColumnLabels(
           { slot: 'rightOfTickAbove', rect: box(primaryX, ry - size.height - 4, size), penalty: 2 },
           { slot: 'rightOfTickBelow', rect: box(primaryX, ry + 4, size), penalty: 3 },
           // Left of its tick, between two ticks of its series, a value reads as the left neighbour's.
-        ...(ci > 0 && domain.plottedOf(s, ci - 1) !== null ? [] : [{ slot: 'leftOfTick', rect: box(bx - 12 - size.width, ry - size.height / 2, size), penalty: 4 }]),
+          // First just past the tick's end, if the page edge leaves it air, then further out, clear of the column's own value.
+          ...(ci > 0 && domain.plottedOf(s, ci - 1) !== null ? [] : [bx - leadOf(ci, integrated) - size.width, bx - 12 - size.width]
+            .flatMap((x, i) => (i === 0 && x < 4 ? [] : [{ slot: 'leftOfTick', rect: box(x, ry - size.height / 2, size), penalty: 4 + i }]))),
         // A side seat keeps its centre in the gaps beside its column: centred over a neighbour's column (above
         // its top, where the seat is free) the value reads as that column's plan.
         ].filter((candidate) => {
