@@ -702,7 +702,7 @@ function legendKeyNode(
     return {
       t: 'path',
       id,
-      d: trianglePath(cx, cy),
+      d: trianglePath(cx, cy, item.down ? -3.75 : 3.75),
       fill: item.paint,
       ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
@@ -722,10 +722,11 @@ function legendKeyNode(
       part: 'swatch',
     };
   }
+  const side = item.radius ? 2 * item.radius : SWATCH;
   return {
     t: 'rect',
     id,
-    rect: { x, y: y + (lineH - SWATCH) / 2, w: SWATCH, h: SWATCH },
+    rect: { x: x + (SWATCH - side) / 2, y: y + (lineH - side) / 2, w: side, h: side },
     fill: item.paint,
     pattern: item.hollow ? 'hollow' : item.pattern,
     ...(item.separation ? { separation: item.separation } : {}),
@@ -765,10 +766,10 @@ function diamondPath(cx: number, cy: number): string {
   return `M ${r(cx)} ${r(cy - 5)} L ${r(cx + 5)} ${r(cy)} L ${r(cx)} ${r(cy + 5)} L ${r(cx - 5)} ${r(cy)} Z`;
 }
 
-/** The legend's flag triangle, 10 px wide and 7.5 px tall, centred on (cx, cy). */
-function trianglePath(cx: number, cy: number): string {
+/** The legend's flag triangle, 10 px wide and 7.5 px tall, centred on (cx, cy); a negative `half` points it down. */
+function trianglePath(cx: number, cy: number, half: number): string {
   const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(cx - 5)} ${r(cy + 3.75)} L ${r(cx + 5)} ${r(cy + 3.75)} L ${r(cx)} ${r(cy - 3.75)} Z`;
+  return `M ${r(cx - 5)} ${r(cy + half)} L ${r(cx + 5)} ${r(cy + half)} L ${r(cx)} ${r(cy - half)} Z`;
 }
 
 function shiftLegendKeyY(node: SceneNode, dy: number): void {
@@ -782,7 +783,10 @@ function shiftLegendKeyY(node: SceneNode, dy: number): void {
   // diamond and the bracket move every point down by dy.
   else if (node.t === 'path') {
     const numbers = node.d.match(/-?[\d.]+/g)!.map(Number);
-    if (numbers.length === 6) node.d = trianglePath((numbers[0]! + numbers[2]!) / 2, numbers[1]! - 3.75 + dy);
+    if (numbers.length === 6) {
+      const half = numbers[1]! > numbers[5]! ? 3.75 : -3.75;
+      node.d = trianglePath((numbers[0]! + numbers[2]!) / 2, numbers[1]! - half + dy, half);
+    }
     else {
       let k = 0;
       node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(Math.round((Number(n) + dy) * 100) / 100) : n));

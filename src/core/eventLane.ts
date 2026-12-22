@@ -293,8 +293,9 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
   // one line of a half column (a titles-only key on a narrow canvas).
   const half = (width - KEY_COL_GAP) / 2;
   const titleWidth = (e: EventKeyEntry) => maxOf(e.title.split('\n').map((line) => measure(line, f.title).width));
+  const groupWidth = (e: EventKeyEntry) => (e.group ? measure(e.group, f.noteBold).width : 0) + (e.glyph ? 11 * f.glyphS : 0);
   const oneLine = (e: EventKeyEntry) => 2 * f.ringR + 5 + (e.date ? measure(e.date, f.note).width + 8 : 0)
-    + (e.group ? measure(e.group, f.noteBold).width + 11 * f.glyphS + 8 : 0) + titleWidth(e)
+    + (e.group ? groupWidth(e) + 8 : 0) + titleWidth(e)
     + (e.detail ? 6 + measure(e.detail, f.note).width : 0);
   const firstH = Math.max(f.titleLH, 2 * f.ringR + 1);
   const titleH = key.title ? f.noteLH + 2 : 0;
@@ -304,21 +305,11 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
     const parts = Array.from({ length: cols }, (_, c) => {
       const entries = key.entries.slice(c * perCol, (c + 1) * perCol);
       const dateW = Math.max(0, maxOf(entries.map((e) => (e.date ? measure(e.date, f.note).width : 0))));
-      const groupW = Math.max(0, maxOf(entries.map((e) => (e.group ? measure(e.group, f.noteBold).width + (e.glyph ? 11 * f.glyphS : 0) : 0))));
+      const groupW = Math.max(0, maxOf(entries.map(groupWidth)));
       const dateX = 2 * f.ringR + 5;
       const groupX = dateX + (dateW > 0 ? dateW + 8 : 0);
       const textX = groupX + groupW + (entries.some((e) => e.group) ? 8 : 0);
-      return { entries, dateX, dateW, groupX, textX, need: textX + Math.max(0, maxOf(entries.map(titleWidth))) };
-    });
-    // Where a title of a packed key wraps in an even column, the columns that have air give it their room.
-    const spare = (width - (cols - 1) * KEY_COL_GAP - parts.reduce((sum, part) => sum + part.need, 0)) / cols;
-    const share = key.dense && spare >= 0 && parts.some((part) => part.need > colW);
-    let nextX = 0;
-    const columns = parts.map(({ entries, need, ...at }) => {
-      const x = nextX;
-      const w = share ? need + spare : colW;
-      nextX += w + KEY_COL_GAP;
-      const textW = Math.max(40, w - at.textX);
+      const textW = Math.max(40, colW - textX);
       let y = 0;
       const rows = entries.map((e) => {
         const titleW = titleWidth(e);
@@ -372,13 +363,14 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
         nodes.push(eventRingNode(theme, cx0 + f.ringR, midY, f.ringR, row.e.paint, nid('eventKey'), owner, 'eventKey'));
         text(cx0 + f.ringR, midY - 0.53 * f.num.size, [String(row.e.n)], f.num, { token: 'ink' }, owner, 'middle', 'value');
         if (row.e.date) text(cx0 + column.dateX + column.dateW, at(f.note), [row.e.date], f.note, { token: 'inkMuted' }, owner, 'end');
-        if (row.e.group) {
+        // Without its kind label an entry keeps the glyph, ahead of the title: the key row names the shape.
+        if (row.e.glyph || row.e.group) {
           let gx = cx0 + column.groupX;
           if (row.e.glyph) {
             nodes.push(eventGlyphNode(row.e.glyph, gx + 3.6 * f.glyphS, base - 0.35 * f.note.size, f.glyphS, row.e.paint, nid('eventKey'), owner, 'eventKey'));
             gx += 11 * f.glyphS;
           }
-          text(gx, at(f.noteBold), [row.e.group], f.noteBold, { token: 'inkMuted' }, owner);
+          if (row.e.group) text(gx, at(f.noteBold), [row.e.group], f.noteBold, { token: 'inkMuted' }, owner);
         }
         text(cx0 + column.textX, titleTop, row.titleLines, f.title, { token: 'ink' }, owner, 'start', 'note', row.e.reading);
         if (row.first) text(cx0 + column.textX + row.titleW + 6, at(f.note), [row.first], f.note, { token: 'inkMuted' }, owner);
@@ -407,10 +399,15 @@ function eventKeyBand(key: EventKeyInput, theme: Theme, measure: TextMeasurer, l
   });
 }
 
+/** The legend key of each event glyph. */
+const GLYPH_KEYS: Record<EventGlyph, Partial<LegendItemInput>> = {
+  triangle: { key: 'triangle', down: true }, dot: { key: 'marker', radius: 4 }, diamond: { key: 'diamond' }, square: { key: 'box', radius: 4 },
+};
+
 /**
  * One row above the plot says what each event colour and each
- * period bracket means, with or without the key's detail lines: a ring in
- * the kind's colour, as the markers are drawn, and the bracket as a bar.
+ * period bracket means, with or without the key's detail lines: the kind's
+ * glyph as the event key draws it, and the bracket as a bar.
  */
 function eventLegendItems(events: readonly LaneEvent[], language?: string): LegendItemInput[] {
   const items: LegendItemInput[] = [];
@@ -419,7 +416,7 @@ function eventLegendItems(events: readonly LaneEvent[], language?: string): Lege
     if (!ev.group) continue;
     if (!seen.has(ev.group)) {
       seen.add(ev.group);
-      items.push({ id: `__event:${ev.group}`, label: ev.group, paint: { token: 'background' }, stroke: ev.paint, key: 'marker' });
+      items.push({ id: `__event:${ev.group}`, label: ev.group, paint: ev.paint, ...GLYPH_KEYS[ev.glyph ?? 'dot'] });
     }
     if (ev.period && !seen.has(`${ev.group}:period`)) {
       seen.add(`${ev.group}:period`);
@@ -713,8 +710,8 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
 }
 
 /** The key entries: the numbered events in time order. */
-function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates: boolean; dense: number }, title?: string): EventKeyInput | undefined {
-  const { detail, group, dates, dense } = form;
+function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; glyph: boolean; dates: boolean; dense: number }, title?: string): EventKeyInput | undefined {
+  const { detail, group, glyph, dates, dense } = form;
   if (plan.keyed.length === 0) return undefined;
   return {
     entries: plan.keyed.map((ev, i) => ({
@@ -722,7 +719,8 @@ function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates
       n: i + 1,
       paint: ev.paint,
       ...(dates && ev.date ? { date: ev.date } : {}),
-      ...(group && ev.group ? { group: ev.group, ...(ev.glyph ? { glyph: ev.glyph } : {}) } : {}),
+      ...(group && ev.group ? { group: ev.group } : {}),
+      ...(glyph && ev.group && ev.glyph ? { glyph: ev.glyph } : {}),
       title: shownTitle(ev),
       reading: eventReading(ev.reading),
       ...(detail && ev.detail.length ? { detail: ev.detail.join(' · ') } : {}),
@@ -835,9 +833,10 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   const firstWarnings: LintWarning[] = [];
   const first = s.solve(undefined, firstWarnings);
   const keyHeights = s.keyHeights?.();
-  const axis = s.axis(s.area(first, []));
-  const band = first.frame.plot;
-  const bounds: [number, number] = [Math.max(band.x, axis.plot.x - 20), Math.min(band.x + band.w, axis.plot.x + axis.plot.w + 20)];
+  let axis = s.axis(s.area(first, []));
+  const boundsOf = (band: Rect): [number, number] => [Math.max(band.x, axis.plot.x - 20), Math.min(band.x + band.w, axis.plot.x + axis.plot.w + 20)];
+  let bounds = boundsOf(first.frame.plot);
+  let moved = false;
   // The compact form: one row of numbered markers, a key of "n date title" packed into few lines.
   const lean = s.compact;
   let rows: number = s.compact ? 0 : s.options?.rows ?? { S: 1, M: 1, L: 2 }[typeWidthClass(s.size.width)];
@@ -863,7 +862,8 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   for (;;) {
     // Shortening the key leaves the events in the same rows on the same axis.
     if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom);
-    const key = keyInput(plan, { detail, group, dates, dense }, s.options?.keyTitle);
+    const form = { detail, group, glyph: kinds !== 'none', dates, dense };
+    const key = keyInput(plan, form, s.options?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
     const keyBand = key && eventKeyBand(key, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, s.language), kinds);
@@ -872,8 +872,16 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     if (knownHeight === undefined) framed = drawKey();
     const bandH = knownHeight ?? framed.frame.plot.h;
     if (keyBand && knownHeight === undefined) keyHeights?.set(keyBand, bandH);
+    const drawn = lone ? framed.frame.frame.eventKeyRect : undefined;
+    if (drawn && !kindsShareColour(plan.keyed)
+      && eventKeyBand(keyInput(plan, { ...form, glyph: false }, s.options?.keyTitle)!, s.theme, s.measure).layout(drawn.x, drawn.w).h < drawn.h) {
+      glyph = false;
+      continue;
+    }
+    const canDropRoom: boolean = leaderRoom && plan.strip.fan;
     if (plan.rows > 0 && bandH - plan.height < LANE_PLOT_FLOOR * s.size.height) {
-      rows = plan.rows - 1;
+      if (!canDropRoom) rows = plan.rows - 1;
+      leaderRoom = !canDropRoom;
       plan = undefined;
       continue;
     }
@@ -900,8 +908,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     const seriesKey = !!framed.frame.legend?.items.some((item) => !item.id.startsWith('__event'));
     const canDropKinds = lean && kinds !== 'none' && (keyBand?.legend?.length ?? 0) > 0 && seriesKey;
     // A custom measurer can change on each call. Keep its original plot trial.
-    const canDropRoom = leaderRoom && plan.strip.fan;
-    if (canDropRoom || canDropDates || canDropKinds || !stableMetrics) {
+    if (key || !stableMetrics) {
       const shifted = plan.height > 0
         ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: framed.frame.plot.y + plan.height, h: framed.frame.plot.h - plan.height } } }
         : framed;
@@ -914,15 +921,27 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
         plan = undefined;
         continue;
       }
-      if (dense && !lean && (short || (seriesKey && plotH < LOW_PLOT && framed.frame.legend!.rect.h > 1.5 * f.noteLH))) {
-        // Two title lines may still make the room. Else the key packs no further, and a canvas that lacks room
-        // draws compact. Beside a series key that form keeps more of a low plot: its key row holds in one line.
-        dense = dense === 1 && !seriesKey ? 2 : 0;
+      if (short && canDropDates && dense === 1) {
+        // A wrapped title costs the reader less than a lost date.
+        dense = 2;
         continue;
       }
-      if (short && (canDropKinds || canDropDates)) {
-        if (canDropKinds) kinds = 'none';
-        else dates = false;
+      if (short && (canDropDates || canDropKinds)) {
+        if (canDropDates) dates = false;
+        else {
+          // The dates come back when the row of the kind names makes the room for them.
+          kinds = 'none';
+          dates = true;
+        }
+        continue;
+      }
+      // A key beside the plot narrows it: the rings stand over the periods where they end up.
+      const settled = s.axis(checked);
+      if (!moved && [0, s.count - 1].some((ci) => Math.abs(settled.x(ci) - axis.x(ci)) > 0.5)) {
+        moved = true;
+        axis = settled;
+        bounds = boundsOf(framed.frame.plot);
+        plan = undefined;
         continue;
       }
       if (s.reuseDateArea) dateArea = checked;
