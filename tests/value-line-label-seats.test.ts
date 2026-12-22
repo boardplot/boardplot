@@ -378,3 +378,10 @@ it('keeps the end names where a last value stands just over the axis line', () =
   expect(names).toEqual(['Urban', 'Rural']);
   expect(lost).toEqual([]);
 });
+
+// The wash between two lines blocked the free seat under the lower line's last value, and both names moved to a key.
+it('keeps the end names beside a filled gap', () => {
+  const { names, lost } = endNames([[12, 15, 17, 19, 21, 24, 26], [12, 14, 15, 16, 17, 18, 19]], { gapFill: { between: ['a', 'b'] } });
+  expect(names).toEqual(['Urban', 'Rural']);
+  expect(lost).toEqual([]);
+});

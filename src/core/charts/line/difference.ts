@@ -210,12 +210,10 @@ function addGapRegion(input: {
   for (let pointIndex = 0; pointIndex + 1 < region.points.length; pointIndex++) {
     const a = region.points[pointIndex]!;
     const b = region.points[pointIndex + 1]!;
-    occupied.claim({
-      x: Math.min(a.x, b.x),
-      y: Math.min(a.yA, a.yB, b.yA, b.yB),
-      w: Math.max(Math.abs(b.x - a.x), 1),
-      h: Math.max(Math.max(a.yA, a.yB, b.yA, b.yB) - Math.min(a.yA, a.yB, b.yA, b.yB), 1),
-    }, 'mark', {}, 'gapFill');
+    // The wash by its outline, as an area band: a box around a slope took the free seat of a value under the lower line.
+    const [y, bottom] = [Math.min(a.yA, a.yB, b.yA, b.yB), Math.max(a.yA, a.yB, b.yA, b.yB)];
+    occupied.claim({ x: a.x, y, w: Math.max(b.x - a.x, 1), h: Math.max(bottom - y, 1) }, 'mark', {}, 'gapFill',
+      [{ x: a.x, y: a.yA }, { x: b.x, y: b.yA }, { x: b.x, y: b.yB }, { x: a.x, y: a.yB }]);
   }
   marks.push({
     nodeId,
