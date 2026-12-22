@@ -6,6 +6,8 @@ import { layoutLine } from '../src/core/charts/line/layout';
 import { render } from '../src/cli/render';
 import '../src/core/charts';
 import { getChartDefinition } from '../src/core/registry';
+import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
+import { getFixtures } from '../src/fixtures';
 import { segmentHitsRect } from '../src/core/geometry';
 import { leaderPieces } from '../src/core/label/solver';
 import { layoutPie } from '../src/core/charts/pie/layout';
@@ -440,4 +442,14 @@ it('a callout with a headline takes a seat whose leader runs through no other la
   const pieces = leaderPieces(geometry.labels.find((label) => label.id === 'annotation:peak')!.leader!.d, 32);
   const named = geometry.labels.find((label) => label.text === 'Gross margin 85')!;
   expect(pieces.some(([a, b]) => segmentHitsRect(a, b, named.rect))).toBe(false);
+});
+
+// The icon of a callout stood at the far end of its text, so the leader ran back behind the words.
+it('the icon of a callout stands at the end of its text that faces the mark', () => {
+  const { data, options, annotations } = getFixtures('line').find((fixture) => fixture.id === 'trajectory-highlights')!;
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', data, options: { ...options, size: { width: 480, unit: 'px' } }, annotations } as never));
+  if (geometry.refused) throw new Error('refused');
+  const label = geometry.labels.find((entry) => entry.text === 'Target run-rate reached')!;
+  expect(label.leader).toBeDefined();
+  expect(leaderPieces(label.leader!.d, 32).some(([a, b]) => segmentHitsRect(a, b, label.rect))).toBe(false);
 });

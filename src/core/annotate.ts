@@ -1939,7 +1939,10 @@ function calloutLabel(
   const mk = (slot: string, x: number, y: number, penalty: number, leader = false) => {
     const labelRect = { x, y, w, h };
     if (glyph) {
-      const chipOnRight = slot.startsWith('left');
+      // The chip stands at the end of the text that faces the mark, so its leader does not run back behind the text.
+      // It keeps the room of the seat: the text moves over by the chip.
+      const chipOnRight = slot.startsWith('left') || at.x > x + w / 2 + 0.5;
+      if (chipOnRight && !slot.startsWith('left')) labelRect.x -= gap + glyph.radius;
       const chipCenter = {
         x: chipOnRight
           ? labelRect.x + labelRect.w + gap
