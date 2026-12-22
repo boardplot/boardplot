@@ -60,11 +60,13 @@ export function inlineBold(text: string, theme: Theme, baseWeight: number): Reac
 /** The notes panel's list. Neither panel holds the source note (footerParts, unprintedNotes). */
 function noteList(panel: readonly ChartNote[], mapCredit: string, theme: Theme, weight: number): ReactElement {
   return <ol style={{ margin: '6px 0 0', paddingLeft: '1.5em' }}>
-    {panel.map((note) => (
+    {panel.flatMap((note, i) => [
+      // The notes of a grid's panel stand under the panel's title.
+      note.panel !== undefined && note.panel !== panel[i - 1]?.panel && <li key={`panel-${note.n}`} data-panel="" style={{ listStyleType: 'none', fontWeight: emphasisWeight(theme) }}>{note.panel}</li>,
       <li key={note.n} data-kind={note.kind} value={note.ref} style={{ listStyleType: note.ref ? undefined : 'none' }}>
         {note.kind === 'credit' ? <>{mapCredit}: {linked(note.text, note.links)}</> : inlineBold(note.text, theme, weight)}
-      </li>
-    ))}
+      </li>,
+    ])}
   </ol>;
 }
 

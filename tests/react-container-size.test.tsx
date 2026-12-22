@@ -1449,3 +1449,27 @@ it('pins the left strip of a scrolled dot card and hides it from assistive techn
   expect(texts(gutter).length).toBeGreaterThan(0);
   for (const text of texts(gutter)) expect(chartTexts).toContain(text);
 });
+
+// Each grid panel printed "+3 notes" as plain text: the notes were in no list, no button and no onNotes call.
+it('lists the hidden notes of grid panels behind one button under the grid', () => {
+  const note = 'A long note about how this measure is defined and which records it includes, long enough to wrap twice.';
+  const panel = (id: string) => ({ id, type: 'column', title: id, data: { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'S', values: [1, 2] }] },
+    options: { source: 'Ledger', footnotes: [note, `${note} Two.`, `${note} Three.`] } });
+  const onNotes = vi.fn();
+  const grid = (height: number, footnotes?: false) => <GridChart data={{ panels: [panel('New'), panel('Renewed')] }} columns={1} target="dashboard" size={{ width: 480, height }} footnotes={footnotes} onNotes={onNotes} />;
+  const pointers = () => [...host.querySelectorAll('svg text')].filter(text => /\+\d+ note/.test(text.textContent!)).length;
+  act(() => root.render(grid(440)));
+  expect(pointers()).toBe(0);
+  expect([...host.querySelectorAll('[data-bp-notes-toggle][aria-expanded]')].map(button => button.textContent)).toEqual(['Notes and sources (6)']);
+  expect([...host.querySelector('[data-bp-notes-panel] ol')!.children].map(item => item.textContent)).toEqual(['New', 'Renewed'].flatMap(name => [name, note, `${note} Two.`, `${note} Three.`]));
+  expect(onNotes.mock.lastCall![0].map((entry: { panel?: string }) => entry.panel)).toEqual(['New', 'New', 'New', 'Renewed', 'Renewed', 'Renewed']);
+  // A fixed height with no room for the button still draws.
+  act(() => root.render(grid(370)));
+  expect(host.querySelector('[data-bp-refused]')).toBeNull();
+  expect(pointers()).toBe(2);
+  expect(onNotes.mock.lastCall![0]).toHaveLength(6);
+  // A grid without its own notes block has no button, so the panels keep saying that they hide notes.
+  act(() => root.render(grid(440, false)));
+  expect(host.querySelector('[data-bp-notes-toggle]')).toBeNull();
+  expect(pointers()).toBe(2);
+});

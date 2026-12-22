@@ -47,7 +47,7 @@ import type {
 import type { Theme, ThemeRef } from './types/theme';
 import { VALUE_SELECTION } from './types/sizing';
 import type { OccupiedClaim } from './label/occupied';
-import { COMPACT_OMITTED_NOTES, LIVE_NOTE_SHOW, footerPlans, footerType, liveFooterExtra, recordFreedChrome, staticFrame, wrapFootnote } from './footer';
+import { COMPACT_OMITTED_NOTES, LIVE_NOTE_SHOW, PANEL_NOTES, footerPlans, footerType, liveFooterExtra, recordFreedChrome, staticFrame, wrapFootnote } from './footer';
 import { chartString as wordingString } from './strings';
 import { maxOf, pushAll } from './arrays';
 
@@ -132,6 +132,7 @@ export interface CompactSourceOptions {
   [COMPACT_SOURCE_LINES]?: 0 | 1;
   [COMPACT_OMITTED_NOTES]?: number;
   [LIVE_NOTE_SHOW]?: readonly string[];
+  [PANEL_NOTES]?: readonly ChartNote[];
 }
 
 
@@ -397,6 +398,7 @@ export function frameTextOptions(
     ...(options[COMPACT_SOURCE_LINES] !== undefined ? { [COMPACT_SOURCE_LINES]: options[COMPACT_SOURCE_LINES] } : {}),
     ...(options[COMPACT_OMITTED_NOTES] ? { [COMPACT_OMITTED_NOTES]: options[COMPACT_OMITTED_NOTES] } : {}),
     ...(options[LIVE_NOTE_SHOW] ? { [LIVE_NOTE_SHOW]: options[LIVE_NOTE_SHOW] } : {}),
+    ...(options[PANEL_NOTES] ? { [PANEL_NOTES]: options[PANEL_NOTES] } : {}),
     strings: options.strings,
     ...(options.notes !== undefined || shownNoteKinds(options) !== undefined ? { notes: { ...options.notes, show: shownNoteKinds(options) as NonNullable<FrameInput['notes']>['show'] } } : {}),
     ...(options.notes?.show !== undefined && (options as { [NOTES_ASKED]?: true })[NOTES_ASKED] !== true ? { notesShowAuthored: true } : {}),
@@ -1844,7 +1846,8 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   // The request's note registry learns the kinds the frame gave its fitted list notes.
   for (const { text: note, meta } of text.marked) keepEngineNoteMeta(note, meta);
   if (text.countable) staticFrame.countable = true;
-  const { placement, footMeasure, sourceText, sourceOff, sourceBlock, noteList } = text;
+  const { placement, footMeasure, sourceText, sourceOff, sourceBlock } = text;
+  const noteList = [...text.noteList, ...(input[PANEL_NOTES] ?? [])];
   // WCAG 2.2 AA 2.5.8: the 'info' footer is a 24 px button in React (ChartFooter), so the room
   // from the footer top to the canvas edge is at least 24 px; a 10 px card margin left 21 px.
   const hitRoom = (y: number) => placement === 'info' ? Math.min(y, size.height - NOTE_HIT_PX) : y;

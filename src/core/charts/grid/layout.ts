@@ -51,7 +51,8 @@ import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedSc
 import { rebaseRefusal, rebaseWarning, sameField, type Rebase } from '../../normalize/innerRefusal';
 import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../../typeFloors';
 import { LEFT_OUT_OF_NOTE, panelNoteTexts, stringsIn } from '../../frame';
-import { AUTO_PANEL_HEIGHT } from '../../notes';
+import { allQuiet, AUTO_PANEL_HEIGHT, chartNotes, copyNote, footerParts, type ChartNote } from '../../notes';
+import { copyFrame, footerPlans, LIVE_NOTE_SHOW, PANEL_NOTES, staticFrame } from '../../footer';
 import { autoPlotPx, CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, CARD_MIN_WIDTH, chartSizing, DIGIT_SEAT, heightOmitted, type DigitSeated, LAYOUT_CALL, NARROW_FORM, NARROW_SHARE_WIDTH, stackedColumnPlotPx } from '../../sizing';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
@@ -173,11 +174,49 @@ export function layoutGrid(
   options: GridLayoutOptions = {},
 ): LayoutResult<GridMarks, GridDerived> {
   try {
-    return layoutGridOnce(data, options);
+    return withPanelNotes(layoutGridOnce(data, options), data, options);
   } catch (error) {
     if (error instanceof NormalizeError) authoredPanelRefusal(error, data, options);
     throw error;
   }
+}
+
+/** The notes React lists behind the notes button of a chart. */
+function behindButton(geometry: Geometry<object, object>): ChartNote[] {
+  const plan = footerPlans.get(geometry.frame);
+  return plan?.footnotesOff || plan?.notes?.pointer === false ? []
+    : footerParts(chartNotes(geometry), geometry.frame.notePlacement, plan?.[LIVE_NOTE_SHOW] ?? plan?.notes?.show, true).panel;
+}
+
+/** The notes the panels of a live grid do not print, each with its panel's title. */
+function hiddenPanelNotes(geometry: Geometry<GridMarks, GridDerived>, above = ''): ChartNote[] {
+  return geometry.marks.panels.flatMap((panel) => {
+    const chart = panel.chart?.geometry;
+    if (!chart) return [];
+    const title = geometry.scene.find((node) => node.id === panel.titleNodeId);
+    const name = above + (title?.t === 'text' ? title.title ?? title.lines.join(' ') : panel.id);
+    return [...behindButton(chart).filter((note) => !note.inFrame).map((note) => copyNote(note, { panel: name })),
+      ...(chart.type === 'grid' ? hiddenPanelNotes(chart as unknown as Geometry<GridMarks, GridDerived>, `${name} / `) : [])];
+  });
+}
+
+/**
+ * React draws one notes button under a grid. A second layout gives it the panels' hidden notes
+ * and room for the button, and takes the "+N notes" text out of the panels. Where a fixed
+ * height has no such room, or the author turned the button off, the panels keep their text, and the notes reach the host's list only.
+ */
+function withPanelNotes(first: LayoutResult<GridMarks, GridDerived>, data: GridInput, options: GridLayoutOptions): LayoutResult<GridMarks, GridDerived> {
+  if (first.refused || !staticFrame.live || staticFrame.pinned || PANEL_NOTES in options || panelTypeClass(options) !== undefined
+    || isMetricStackData(data) || first.frame.noteList?.some((note) => note.panel !== undefined)) return first;
+  const hidden = hiddenPanelNotes(first);
+  if (hidden.length === 0 || allQuiet(hidden)) return first;
+  const buttonOff = frameTextOptions(options).footnotesOff || options.notes?.pointer === false;
+  const second = buttonOff ? first : layoutGridOnce(data, { ...options, [PANEL_NOTES]: hidden } as GridLayoutOptions);
+  const fixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
+  const drawn = fixed && !seats(second, first.size.height) ? first : second;
+  if (drawn.refused) return drawn;
+  const notes = [...first.frame.noteList ?? [], ...(drawn === first ? hidden : hiddenPanelNotes(drawn))].map((note, i) => copyNote(note, { n: i + 1 }));
+  return { ...drawn, frame: copyFrame(drawn.frame, { noteList: notes, ...(drawn === first && behindButton(first).length === 0 ? { notesButtonOff: true } : {}) }) };
 }
 
 /**
@@ -301,6 +340,8 @@ function layoutGridOnce(
     if (panel.type !== 'text' && panel.type !== 'legend') {
       const notes = panelOptions?.notes as GridLayoutOptions['notes'];
       if (show !== undefined && notes?.show === undefined) panelOptions = { ...panelOptions, notes: { ...notes, show } };
+      // The grid's own footer lists what its panels hide (withPanelNotes).
+      if (PANEL_NOTES in options) panelOptions = { ...panelOptions, notes: { ...panelOptions?.notes as object, gathered: true }, ...(panel.type === 'grid' ? { [PANEL_NOTES]: [] } : {}) };
       const { vertical = 'stretch', height } = panel.align ?? {};
       if (openHeight && (vertical === 'stretch' || height === undefined)) panelOptions = { ...panelOptions, [AUTO_PANEL_HEIGHT]: true };
     }
