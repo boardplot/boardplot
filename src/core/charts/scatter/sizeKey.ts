@@ -117,7 +117,7 @@ export function sizeKeyTitleExceedsPlot(env: ScatterEnv): boolean {
   return env.measure(title, font).width + 2 * KEY_INSET > maxPlotW / 2;
 }
 
-/** Values that move apart can make the rings block taller; `tight` keeps them level with their rings, over each other on small ones (layoutScatter). */
+/** `taller`: values that move apart made a drawn rings block taller, or left it no corner that the tight one has; `tight` keeps them level with their rings, over each other on small ones (layoutScatter). */
 export const sizeKeyForm = { tight: false, taller: false };
 
 /** The nested size key drawn inside the plot: its nodes and the rects it takes (the rings, the measure). */
@@ -162,11 +162,17 @@ export function plotSizeKey(
   // The rings block: both rings, their ticks and values; the large value rises half a line over the ring, and a value that moved down may pass the rings' lowest point.
   const movedDown = valueYs.some((y, i) => y > 2 * (R - radii[i]!));
   const ringsH = textH / 2 + (movedDown ? Math.max(2 * R, valueYs.at(-1)! + textH / 2) : 2 * R);
-  if (ringsH > textH / 2 + 2 * R) sizeKeyForm.taller = true;
+  const taller = ringsH > textH / 2 + 2 * R;
+  // Without a corner for the tight key either, both forms go on to the same key row, and no second layout is owed.
+  const noCorner = (): undefined => {
+    if (!taller || sizeKeyForm.taller) return;
+    sizeKeyForm.tight = true;
+    try { sizeKeyForm.taller = plotSizeKey(env, area, sizeMin, sizeMax, claims, [], boxes) !== undefined; } finally { sizeKeyForm.tight = false; }
+  };
   const titleGap = 3;
   const w = Math.max(ringsW, titleSize.width);
   // A plot corner may take up to half the plot each way; a 2x2 box is checked against the box itself.
-  if (!boxes.length && (w + 2 * KEY_INSET > plot.w / 2 || ringsH + titleSize.height + titleGap + 2 * KEY_INSET > plot.h / 2)) return undefined;
+  if (!boxes.length && (w + 2 * KEY_INSET > plot.w / 2 || ringsH + titleSize.height + titleGap + 2 * KEY_INSET > plot.h / 2)) return noCorner();
   const snapshot = claims.snapshot();
   const rule = (c: (typeof snapshot)[number]) => c.kind === 'annotation' || c.part === 'referenceLine' || c.part === 'quadrantDivider';
   const blocked = snapshot.filter((c) => c.kind === 'mark' || rule(c));
@@ -205,7 +211,8 @@ export function plotSizeKey(
   // caption (scatter.quadrants: lower right of the Stars box).
   const inBox = boxes.reduce<Placed | undefined>((found, box) => found ?? place(box.x + box.w / 2 >= plot.x + plot.w / 2 ? 'right' : 'left', 'bottom', box), undefined);
   const at = boxes.length ? inBox : place('right', 'bottom') ?? place('right', 'top') ?? place('left', 'top') ?? place('left', 'bottom');
-  if (!at) return undefined;
+  if (!at) return noCorner();
+  if (taller) sizeKeyForm.taller = true;
   const ringsRight = at.rings.x + ringsW;
   const cx = ringsRight - ringsW + R;
   const top0 = at.rings.y + textH / 2;
