@@ -607,7 +607,7 @@ describe('boardplot MCP server', () => {
 
   it('reports the lints of one theme once per session, chart warnings every time, and a changed theme again', () => {
     const stacked = { ...SPEC, data: { ...SPEC.data, series: [{ id: 's', label: 'Share %', values: [1, 2] }, { id: 't', label: 'Rate %', values: [3, 2] }] }, options: { ...SPEC.options, variant: 'stacked' } };
-    const theme = { ...structuredClone(themes.standard), name: 'probe-once', color: { ...themes.standard!.color, series: ['#FDFDFD', '#336699', '#663399'] } };
+    const theme = { ...structuredClone(themes.standard), name: 'probe-once', color: { ...themes.standard!.color, stack: undefined, series: ['#FDFDFD', '#336699', '#663399'] } };
     const codes = (spec: unknown) => (body(callTool('boardplot_render', { spec })).warnings as { code: string; path: string }[])
       .map((warning) => `${warning.path.endsWith('/theme') ? 'theme' : 'chart'}:${warning.code}`);
     const first = codes({ ...stacked, theme });

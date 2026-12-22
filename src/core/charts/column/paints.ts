@@ -8,7 +8,7 @@ import type { StringsSpec } from '../../types/options';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
 import { ranksCategories } from '../../normalize/shared';
-import { colorRolePaints, effectiveFill, markRolePaint, markRoleToken, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, stackApartPaint, stackRampPaint, recedingSeriesId, seriesPaint as themeSeriesPaint } from '../../theme';
+import { colorRolePaints, drawsStackRamp, effectiveFill, markRolePaint, markRoleToken, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, stackApartPaint, stackRampPaint, recedingSeriesId, seriesPaint as themeSeriesPaint } from '../../theme';
 import { signColorOverrides, signPaint } from '../band/sign';
 import { partialPattern } from '../../partialPeriod';
 import type { Category } from '../../types/data';
@@ -83,14 +83,6 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
   // A paired scenario series of grouped columns takes no ramp step of its own. One with its own
   // paint keeps it, so it stays in the deal and the plain series step past its colour.
   const dealt = stackLike ? authored : authored.filter((s) => ownPaint(s) || !scenarioPartner.has(s.id));
-  const authoredSlots = rampSlots(theme, dealt.map((s) => ownPaints[authored.indexOf(s)]), palette, { labels: dealt.map((s) => s.label), warnings });
-  // A plain series of a stack beside authored colours keeps apart from them in the active theme.
-  const stackOwn = stackLike && ownPaints.some(Boolean) ? ownPaints : undefined;
-  // A Rest series (colorRole 'others') beside the ordered ramp is the quietest part (othersShade).
-  const quietRest = !!options.seriesRamp && (options.othersShade ?? DEFAULT_OTHERS_SHADE) === 'quietest' &&
-    authored.some((s) => s.colorRole === 'others' && !s.fill);
-  if (quietRest) warnings.push(...othersShadeUnavailableWarnings(theme, { token: 'markInk' }));
-  const slotOf = new Map(dealt.map((s, i) => [s.id, authoredSlots[i] ?? i]));
   const receding = recedingSeriesId(dataSeries, highlights);
   // Two or more plain series of a stack beside a highlight recede on the neutral ramp, strongest
   // to quietest in authored order. A plan paired with its actual keeps the actual's step.
@@ -101,6 +93,16 @@ export function columnPaints(domain: ColumnDomain, warnings: LintWarning[]): Col
   const marked = authored.some((s) => s.colorRole !== undefined || highlights.has(s.id) || s.id === receding);
   const stackPlain = stackLike && palette === undefined && !marked
     ? authored.filter((s) => !s.fill) : [];
+  // A stack on another ramp draws no step of the series ramp, so none repeats.
+  const offSeries = options.seriesRamp || rampIds.length > 0 || (stackPlain.length > 1 && drawsStackRamp(theme));
+  const authoredSlots = rampSlots(theme, dealt.map((s) => ownPaints[authored.indexOf(s)]), palette, offSeries ? undefined : { labels: dealt.map((s) => s.label), warnings });
+  // A plain series of a stack beside authored colours keeps apart from them in the active theme.
+  const stackOwn = stackLike && ownPaints.some(Boolean) ? ownPaints : undefined;
+  // A Rest series (colorRole 'others') beside the ordered ramp is the quietest part (othersShade).
+  const quietRest = !!options.seriesRamp && (options.othersShade ?? DEFAULT_OTHERS_SHADE) === 'quietest' &&
+    authored.some((s) => s.colorRole === 'others' && !s.fill);
+  if (quietRest) warnings.push(...othersShadeUnavailableWarnings(theme, { token: 'markInk' }));
+  const slotOf = new Map(dealt.map((s, i) => [s.id, authoredSlots[i] ?? i]));
   const seriesIdentityPaint = (
     s: NormSer,
     scenario = roleOf(s),

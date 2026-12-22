@@ -562,7 +562,7 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
   // A paired scenario series of grouped bars takes no ramp step of its own. One with its own
   // paint keeps it, so it stays in the deal and the plain series step past its colour.
   const dealt = stacked ? keySeries : keySeries.filter((s) => s.ownPaint || !scenarioPartner.has(s.id));
-  const slots = rampSlots(theme, dealt.map((s) => s.ownPaint), paletteRamp ? options.palette : undefined, { labels: dealt.map((s) => s.label), warnings });
+  const slots = rampSlots(theme, dealt.map((s) => s.ownPaint), paletteRamp ? options.palette : undefined);
   dealt.forEach((s, i) => (s.slot = slots[i]!));
   const basis = barBasis(variant, cats, dataSeries, warnings);
   // While a reader hides a series, the shares keep the precision of every series, and an authored bound (a scale group's too) its range.

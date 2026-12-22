@@ -2382,10 +2382,11 @@ function stackApartColor(theme: Theme, source: { own: (Paint | null)[]; index: n
  * Step `index` of `count` on `color.stack`: the steps themselves while the
  * series fit them, else even shares between the ends, through the steps.
  */
+/** Whether plain stacked series draw on `color.stack`; without two steps there they keep the series ramp. */
+export const drawsStackRamp = (theme: Theme): boolean => (theme.color.stack?.length ?? 0) >= 2;
+
 function stackRampColor(theme: Theme, source: { index: number; count: number; slot: number }): string {
-  const ramp = theme.color.stack;
-  if (!ramp || ramp.length < 2) return seriesColor(theme, source.slot);
-  return rampStep(ramp, source.index, source.count);
+  return drawsStackRamp(theme) ? rampStep(theme.color.stack!, source.index, source.count) : seriesColor(theme, source.slot);
 }
 
 export function rampStep(ramp: readonly string[], index: number, count: number): string {
