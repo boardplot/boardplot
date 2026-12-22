@@ -34,6 +34,8 @@ const ARM_END_GAP = 12;
 const ARM_END_GAP_ON_ARM = 4;
 /** The air the run leaves beside a label seated on it (REFERENCE_LABEL_CLEARANCE). */
 const ON_ARM_CLEARANCE = 3;
+/** The shortest run that still reads as a line on each side of a label seated on it. */
+const MIN_RUN_BESIDE_LABEL = 8;
 /**
  * The highest a run with its label on it sits: this far under the top of the
  * frame's plot area (the end of the header), so the label keeps clear air
@@ -287,30 +289,36 @@ function drawLiftedCagrArm(
   const spanX0 = leftAnchor.x;
   const spanX1 = rightAnchor.x;
   const look = armLook(input.theme);
+  // A difference drawn as the growth bracket prints on its run too, as on column.
+  const compact = input.cagrLabelOnArm === true || kind !== 'cagr';
   // The text of a shorter bracket under this one has no box yet: a leg stops above the seat it takes on its run.
-  // Two brackets from one column share the start leg, which breaks around that text instead.
+  // Two brackets from one column share the start leg, which breaks around text on the run instead.
   const sharedStart = (id: Id | undefined) => input.occupied.some({ x: a.x, y: input.plot.y, w: 0, h: input.plot.h }, 1, ({ owner, part, rect }) =>
     part === 'leg' && owner.annotationId === id && Math.abs(rect.x + rect.w / 2 - a.x) < 1);
-  const topAt = (x: number, anchor: AnchorResolution) => Math.min(
-    laneTop(input.occupied, input.plot.y, x, anchor.y, anchor.owner, input.laneCeiling),
-    ...pass.labelRequests.filter(({ owner }) => anchor === b || !sharedStart(owner.annotationId))
-      .flatMap(({ candidates }) => candidates.filter(({ slot, rect: r }) => slot === 'onArm' && x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map(({ rect }) => rect.y)),
-  );
+  const armTop = (input.bandCeiling ?? input.plot.y) + ON_ARM_TOP;
+  const topAt = (x: number, anchor: AnchorResolution) => {
+    const top = laneTop(input.occupied, input.plot.y, x, anchor.y, anchor.owner, input.laneCeiling);
+    const shared = (id: Id | undefined) => anchor !== b && sharedStart(id);
+    return Math.min(top, ...pass.labelRequests.flatMap(({ candidates, owner }) => candidates.filter(({ slot, rect: r }, i) =>
+      // Text over a run moves a shared leg only where the chart has the room; without it, that text takes the run.
+      (slot === 'onArm' ? !shared(owner.annotationId) : compact && i === 0 && slot === 'aboveArm' && (!shared(owner.annotationId) || r.y - ARM_START_GAP - MIN_LEG >= armTop))
+      && x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map(({ rect }) => rect.y)));
+  };
   const startY = topAt(spanX0, leftAnchor);
   const endY = topAt(spanX1, rightAnchor);
   const direction = a.x <= b.x ? 1 : -1;
   const fromY = direction === 1 ? startY : endY;
   const toY = direction === 1 ? endY : startY;
-  // A difference drawn as the growth bracket always prints on its run, as on column.
-  const onArm = input.cagrLabelOnArm === true || kind !== 'cagr';
-  const endGap = onArm ? ARM_END_GAP_ON_ARM : ARM_END_GAP;
+  // Over a run too short to show on both sides of it, the label stands above the run.
+  const onArm = compact && (spanX1 - spanX0 - tsize.width) / 2 - ON_ARM_CLEARANCE >= MIN_RUN_BESIDE_LABEL;
+  const endGap = compact ? ARM_END_GAP_ON_ARM : ARM_END_GAP;
   const endpointCeiling = Math.min(startY, endY) - ARM_CLEARANCE - 8;
   const labelX = (spanX0 + spanX1) / 2 - tsize.width / 2;
   const labelAt = (y: number): Rect => onArm
     ? { x: labelX, y: y - tsize.height / 2, w: tsize.width, h: tsize.height }
     : { x: labelX, y: y - 4 - tsize.height, w: tsize.width, h: tsize.height };
-  const armFloor = onArm
-    ? Math.max(input.plot.y + tsize.height / 2 + 2, (input.bandCeiling ?? input.plot.y) + ON_ARM_TOP)
+  const armFloor = compact
+    ? Math.max(input.plot.y + (onArm ? tsize.height / 2 : tsize.height + 4) + 2, armTop)
     : input.plot.y + tsize.height + 6;
   let armY = Math.max(endpointCeiling, armFloor);
   let bandOvershoot = 0;
@@ -405,7 +413,7 @@ function drawLiftedCagrArm(
     } else claimSegment(input.occupied, annId, a.x, armY, b.x, armY, 'arm');
     claimSegment(input.occupied, annId, b.x, armY, b.x, legEndY, 'leg');
     // A head 4 px over the end label claims its own box (it points down, 4.5 px tall), not a square past its tip.
-    if (onArm) {
+    if (compact) {
       input.occupied.claim(look.standard ? { x: b.x - look.half, y: tipY - look.depth, w: look.half * 2, h: look.depth } : { x: b.x - 3, y: tipY - 5, w: 6, h: 5 },
         'annotation', { annotationId: annId }, 'arrowHead');
     } else claimArrowHead(input.occupied, annId, b.x, tipY, look, Math.PI / 2);
@@ -414,7 +422,9 @@ function drawLiftedCagrArm(
   pushCagrPlacement(pass, annId, text, computed, font, [
     ...(onArm && !stubs ? [{ slot: 'onArm', rect: labelAt(armY), penalty: 0 }] : []),
     { slot: 'aboveArm', rect: { x: labelX, y: armY - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: onArm ? 1 : 0 },
-    { slot: 'belowArm', rect: { x: labelX, y: armY + 4, w: tsize.width, h: tsize.height }, penalty: onArm ? 2 : 1 },
+    // Under a run as short as the label, the label would stand on both legs.
+    ...(compact && !onArm && !stubs ? [{ slot: 'onArm', rect: { x: labelX, y: armY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1 }]
+      : [{ slot: 'belowArm', rect: { x: labelX, y: armY + 4, w: tsize.width, h: tsize.height }, penalty: onArm ? 2 : 1 }]),
   ], [pathId, headId], derivation, kind);
 }
 
