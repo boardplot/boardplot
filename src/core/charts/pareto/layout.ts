@@ -77,25 +77,13 @@ export interface ParetoDerived {
   cumulative: Record<Id, number>;
   /** cum_i / total, in percent, on raw values — display rounding never feeds back. */
   cumulativeShare: Record<Id, number>;
-  /**
-   * Every OBSERVED cause, descending — the population the verdict is computed
-   * on. Equal to `order` unless a tail was collapsed into a rest column.
-   */
+  /** Every observed cause, descending: the population of the verdict. Equal to `order` unless a tail was collapsed into a rest column. */
   populationOrder: Id[];
   /** cum_i / total over the POPULATION, in percent — one entry per observed cause. */
   populationShare: Record<Id, number>;
-  /**
-   * Each observed cause's OWN value (not cumulative). Carried so the vital-few
-   * receipt can name the numbers it added up. Reporting `vitalFew.length` as the
-   * output would be an identity: the output would equal the input count for
-   * every possible dataset, so the receipt could not fail.
-   */
+  /** Each observed cause's own value, so the vital-few receipt names the numbers it added up; their count alone would always agree. */
   populationValue: Record<Id, number>;
-  /**
-   * Smallest prefix of the POPULATION reaching the threshold; the crossing
-   * cause is INCLUDED. These are cause ids, never a rest-column id: how many
-   * causes carry the effect cannot depend on how many bars were drawn.
-   */
+  /** Smallest prefix of the population that reaches the threshold, the crossing cause included. Cause ids, never the rest column's. */
   vitalFew: Id[];
   /** The cause whose cumulative share first reaches the threshold; absent under `threshold: false`. */
   crossingId?: Id;
@@ -119,19 +107,10 @@ export type ParetoMarks = ComboMarks;
 const VALUE_SERIES_ID = 'pareto:value';
 const CUMULATIVE_SERIES_ID = 'pareto:cumulative';
 const THRESHOLD_ANNOTATION_ID = 'pareto:threshold';
-/**
- * Vital few larger than this share of the OBSERVED CAUSES ⇒ no concentration.
- * The denominator is the population, never the plotted column count: topN
- * collapses a tail into one column, so a column-based test would declare the
- * same data concentrated or not depending on how many bars were chosen.
- */
+/** Vital few above this share of the observed causes show no concentration. Never a share of the drawn columns: topN would then change the verdict. */
 const CONCENTRATION_MAX_SHARE = 0.5;
 
-/**
- * Narrowest column pitch at which a card drops its value axes: below it the
- * column values crowd one another and the curve labels lose their seats, so
- * the scales stay.
- */
+/** Narrowest column pitch at which a card drops its value axes: below it values crowd one another and the curve's labels lose their seats. */
 const BARE_MIN_PITCH = 30;
 /** The card's side gutter, as the frame draws it at card widths. */
 const CARD_GUTTER = 16;
@@ -147,11 +126,7 @@ function curvePrints(curve: readonly Cell[], i: number, labels: ParetoOptions['l
   return i === 0 || i === curve.length - 1 ? typeof cell === 'number' : typeof cell === 'object' && cell !== null && 'label' in cell && cell.label === '${value}';
 }
 
-/**
- * The curve's shares in whole points. The key, the description and
- * the method note print the share the curve labels in this one format, so
- * "82%" on the curve is not "81.7%" in the reading of the same point.
- */
+/** The curve's shares in whole points, the one format of the curve, the key, the description and the method note. */
 const CURVE_SHARE_FORMAT = '48%';
 const curveShareText = engineFormatterFromExample(CURVE_SHARE_FORMAT, undefined);
 
@@ -274,10 +249,7 @@ export function layoutPareto(
   let plotted = [...ranked, ...authoredRest];
   let restBucket: ParetoRestBucket | undefined;
   let foldedRestId: Id | undefined;
-  // A long tail of near-zero causes is folded by default. Twenty-eight
-  // 60-character names over one axis is not a reading, and the sixteen causes
-  // under 2% of the total decide nothing about the vital few, so they become
-  // the Rest column unless the author cut the tail somewhere else.
+  // A long tail of near-zero causes folds by default: it decides nothing about the vital few, and its names crowd the axis.
   const autoFold = options.topN === undefined ? crowdedTailCut(ranked) : undefined;
   if (autoFold !== undefined) {
     warnings.push({
@@ -303,10 +275,7 @@ export function layoutPareto(
     while (seen.has(restId)) restId = `_${restId}`;
     const value = dropped.reduce((sum, d) => sum + d.value, 0);
     const name = topN.restLabel ?? 'Rest';
-    // The member count is not optional here. It is the denominator of the
-    // concentration verdict, and a reader cannot see how many causes are
-    // hidden inside one column. Nothing leaves the ink without a trace.
-    // The footnote is not enough — `methodNote: false` would take it away.
+    // The member count is the denominator of the verdict, and `methodNote: false` would take the footnote away, so the column says it.
     // A tail of one cause keeps that cause's own name and no count.
     const single = dropped.length === 1 && topN.restLabel === undefined;
     const columnLabel = single ? dropped[0]!.label : `${name} (${dropped.length})`;
@@ -350,21 +319,15 @@ export function layoutPareto(
   const cumulative: Record<Id, number> = emptyIdRecord();
   const cumulativeShare: Record<Id, number> = emptyIdRecord();
   let running = 0;
-  const cumSeries: number[] = [];
   for (const p of plotted) {
     running += p.value;
     values[p.id] = p.value;
     cumulative[p.id] = running;
     cumulativeShare[p.id] = (running / total) * 100;
-    cumSeries.push(running);
   }
 
-  // ---- vital few: smallest prefix of the POPULATION reaching the threshold.
-  //      Not of the plotted columns. `ranked` is every observed cause in
-  //      descending order and sums to the same grand total, so collapsing a
-  //      tail changes what is DRAWN and never what is CONCLUDED. The cause that
-  //      CROSSES the threshold is INCLUDED — the "does the crossing item
-  //      count?" ambiguity is a convention, so it is stated, not assumed. ----
+  // Of the population, not of the drawn columns: collapsing a tail changes what is drawn, never what is concluded.
+  // The cause that crosses the threshold counts.
   const populationOrder: Id[] = ranked.map((r) => r.id);
   const populationShare: Record<Id, number> = emptyIdRecord();
   const populationValue: Record<Id, number> = emptyIdRecord();
@@ -389,9 +352,7 @@ export function layoutPareto(
   const concentrated = threshold !== false && crossIdx >= 0 && vitalFew.length <= populationCount * CONCENTRATION_MAX_SHARE;
   const reordered = ranked.some((r, k) => r.i !== k);
 
-  // A vital-few cause swallowed by the rest column has no column to paint.
-  // Painting the visible prefix anyway would claim a smaller vital few than
-  // the one the footnote states, so the shortfall is counted and disclosed.
+  // A vital-few cause inside the rest column has no column to paint, so the shortfall is counted and disclosed.
   const plottedIds = new Set<Id>(order);
   const highlightable = vitalFew.filter((id) => plottedIds.has(id));
   const vitalFewInRest = vitalFew.length - highlightable.length;
@@ -455,9 +416,6 @@ export function layoutPareto(
 
   // ---- constructed combo input: derived numbers only, no geometry ----
   const drawCumulative = options.cumulative !== false;
-  // Without a format the columns print by the default rule, as combo prints them; a total or a rest
-  // bucket is a sum and prints in the set of its parts.
-  const sharedFormat = options.format;
   // A zero prints as 0, not in the shared decimals ("0.0" reads as a rounded value).
   const hideRestColumn = topN?.rest === false && restColumnId !== undefined;
   const columnCells: Cell[] = plotted.map(p => hideRestColumn && p.id === restColumnId ? null : (p.fill || p.value === 0
@@ -471,12 +429,8 @@ export function layoutPareto(
       values: columnCells,
     },
   ];
-  // on a card (480 px and narrower) both value axes give
-  // way to the plot. Every column prints its value and the curve prints its
-  // start, crossing and end shares, so the tick columns repeat what the marks
-  // say while taking a fifth of the width the cause names need. An authored
-  // valueAxis.show or labels setting keeps today's axes, and so does a card
-  // whose columns are too narrow for their values to stand apart.
+  // On a card (480 px and narrower) both value axes give way to the plot: the marks print what the ticks say, and the cause names need
+  // the width. An authored valueAxis.show or labels setting keeps the axes, and so do columns too narrow for their values to stand apart.
   const cardWidth = resolveSize(options.size, options.target).width;
   const bareAxes = drawCumulative && options.labels === undefined && options.valueAxis?.show === undefined
     && cardWidth <= CARD_CLASS_WIDTH && (cardWidth - 2 * CARD_GUTTER) / plotted.length >= BARE_MIN_PITCH;
@@ -488,18 +442,11 @@ export function layoutPareto(
       id: CUMULATIVE_SERIES_ID,
       label: chartString(options, 'cumulative'),
       kind: 'line',
-      // The curve carries cumulative SHARES on an acknowledged secondary axis
-      // pinned to [0, 100], so the bar axis is economy-capped on the bars
-      // alone; mapped against the running total, the bars would shrink to
-      // ~30% of the plot. The derived record keeps BOTH vocabularies
-      // (`cumulative` totals and `cumulativeShare`).
+      // On an axis of its own, or the bars would shrink to some 30% of the plot against the running total.
       axis: 'secondary',
       // One decimal count for the whole curve column (percent, whole points).
       format: CURVE_SHARE_FORMAT,
-      // The curve must not wear the token the vital-few columns own, or it
-      // reads as belonging to them, and must not take a series rank either.
-      // `ColorRole` has no 'ink' member, so the mark ink is resolved from the SAME theme combo
-      // resolves and handed over as a paint — a token value, never a literal.
+      // Neither the token of the vital-few columns, which the curve would seem to belong to, nor a series rank. `ColorRole` has no 'ink'.
       fill: paintTokenColor(resolveTheme(options.theme), 'markInk'),
       // The end label is the share at its point ("100%"). The engine
       // adds no name to it; the last share is exactly 100 (same order, same sum).
@@ -513,12 +460,8 @@ export function layoutPareto(
     annotations.push(thresholdLine = {
       kind: 'valueLine',
       id: THRESHOLD_ANNOTATION_ID,
-      // The threshold lives in cumulative-share percent — the secondary
-      // scale's own unit — so the rule lands on the same pixel row as
-      // `threshold` on the percent axis by construction. Under a drawn left axis
-      // the label sits inside the plot above the rule at its start, where a Pareto curve has not yet climbed, so the right
-      // margin goes to the plot and the cause names stand upright. On a bare
-      // card it shares the right gutter the curve's 100% end label takes.
+      // Under a drawn left axis the label sits over the rule at its start, where the curve has not yet climbed, so the right margin goes
+      // to the plot. On a bare card it shares the right gutter that the curve's 100% end label takes.
       axis: 'secondary',
       value: threshold,
       label: thresholdText(threshold, options.locale?.language),
@@ -542,14 +485,12 @@ export function layoutPareto(
   const primaryTitle = valueAxisTitleText(resolveTheme(options.theme), options.axisTitles?.primary, options, options.unit);
 
   const curveTitled = drawCumulative && highlighted.length === 0;
+  const topCount = /^de(?:[-_]|$)/i.test(options.locale?.language ?? '') ? chartString(options, 'numberCount', { v1: highlighted.length }) : countWord(highlighted.length);
   // The highlight's key item; it carries the vital few's share where the curve does not print it.
-  const topKey = (curveShows: boolean) => chartString(options, 'paretoTop', { v1: /^de(?:[-_]|$)/i.test(options.locale?.language ?? '') ? chartString(options, 'numberCount', { v1: highlighted.length }) : countWord(highlighted.length), v2: curveShows
+  const topKey = (curveShows: boolean) => chartString(options, 'paretoTop', { v1: topCount, v2: curveShows
     ? '' : `: ${curveShareText(populationShare[highlighted.at(-1)!]!)}` });
-  // A concentrated Pareto reads columns and curve as one measure: the left
-  // axis runs to the total, so 100 % sits level with it and the curve starts
-  // on the first column. A flat distribution keeps the column-capped axis,
-  // where its equal columns would otherwise shrink to a sliver. An authored
-  // valueAxis.min or max keeps its scale.
+  // A concentrated Pareto reads columns and curve as one measure, so 100 % sits level with the total. A flat distribution keeps the
+  // column-capped axis, where its equal columns would otherwise shrink to a sliver.
   const totalScaled = drawCumulative && (options.totalScale ?? (concentrated && options.valueAxis?.min === undefined && options.valueAxis?.max === undefined));
   // A cause's cumulative share, and at the crossing cause the share the vital few reach, print as one text.
   const shareClaims = (id: Id) => [`pareto:cumshare:${id}`, ...(id === crossingId ? ['pareto:vitalFew'] : [])];
@@ -573,29 +514,23 @@ export function layoutPareto(
     // Only on a pinned height: with the height left to the chart, the taller vertical row moves the
     // automatic height search and costs totals their seats (revenue-concentration at 320 and 400).
     ...((options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === true ? { [CATEGORY_ROW_VERTICAL]: true } : {}),
-    ...(sharedFormat ? { format: sharedFormat } : {}),
     // The curve reads at its start, its threshold crossing and its end, whatever combo's line default is.
     valueLabels: 'ends',
     // The first point repeats the first bar's share: it ranks below the bar totals.
     [FIRST_END_BELOW_TOTALS]: true,
     footnotes,
     annotations,
-    // Highlighting a MAJORITY of the causes is not emphasis, and it would
-    // paint concentration onto a distribution that has none. The suppression
-    // leaves the footnote and the lint as its trace.
+    // Empty where a majority of the causes would light up: that paints a concentration the distribution does not have.
     highlight: highlighted,
-    // The highlight is the one colour that says which causes reach the
-    // threshold, so its key stays whatever `legend` says: the highlighted
-    // columns ("Top 5: 81%", their cumulative share) and the rest. The curve
-    // carries its shares at its points and needs no entry.
+    // The colour is all that says which causes reach the threshold, so its key stays whatever `legend` says.
     ...(highlighted.length > 0
       ? {
           [HIGHLIGHT_KEY]: {
             // The share the vital few reach prints once, on the curve where it
             // prints there, else in the key.
-            highlighted: topKey(curvePrints(curve, plotted.findIndex((p) => p.id === highlighted.at(-1)), options.labels)),
+            highlighted: topKey(curvePrinted(highlighted.at(-1)!)),
             // The rest group is every column outside the top ones, not the pooled "Others" column.
-            rest: chartWording(options, 'others', chartString(options, 'outsideTop', { v1: /^de(?:[-_]|$)/i.test(options.locale?.language ?? '') ? chartString(options, 'numberCount', { v1: highlighted.length }) : countWord(highlighted.length) })),
+            rest: chartWording(options, 'others', chartString(options, 'outsideTop', { v1: topCount })),
             legend: legendRequired(options.legend, warnings, 'pareto', resolveTheme(options.theme), 'the column colours mark the causes that reach the threshold'),
             // the key names the curve too, in place of the right axis title.
             ...(drawCumulative ? { line: chartString(options, 'cumulativeKey') } : {}),
@@ -607,9 +542,6 @@ export function layoutPareto(
     ...(drawCumulative
       ? { secondaryAxis: { acknowledge: true as const, domain: [0, 100] as [number, number], ...(bareAxes ? { show: false } : {}) } }
       : { secondaryAxis: undefined }),
-    // The left value axis is on by default, so the
-    // column heights read against a scale beside the right-hand share axis,
-    // under the title above. valueAxis.show: false drops it.
     // Scaled to the total, the left axis tops out where the curve reaches 100 %.
     valueAxis: { ...options.valueAxis, show: options.valueAxis?.show ?? !bareAxes, ...(totalScaled ? { min: 0, max: total } : {}) },
     // The right axis says what the curve is; its title carries the curve's swatch.
@@ -623,26 +555,16 @@ export function layoutPareto(
     categories: plotted.map((p) => ({ id: p.id, label: p.label, date: p.date })),
     series,
   } as ChartData;
-  const render = (extra: string[]) => {
-    // A registered note pass can add engine notes. Only the original
-    // authored subset keeps a number.
-    const inner = withAuthoredFootnotes(comboOptions, [...footnotes, ...extra], (options as InternalFootnoteOptions).authoredFootnotes ?? options.footnotes);
+  const render = () => {
+    // A registered note pass can add engine notes. Only the original authored subset keeps a number.
+    const inner = withAuthoredFootnotes(comboOptions, footnotes, (options as InternalFootnoteOptions).authoredFootnotes ?? options.footnotes);
     // The columns and the curve are derived data: a combo refusal names a pareto option it was handed, or nothing.
     // The curve's cells and the key change between two runs: each run hands over its own data, so none reads the scales of another.
     return hostedLayout(options, inner, () => layoutCombo({ ...comboData }, inner));
   };
 
-  // A Pareto answers "WHICH causes". Past eight columns combo thins category
-  // labels and marks the dropped ones `redundant`, so no lint fires and the
-  // reader is left with a nameless column carrying a value. The names are read
-  // back off the geometry and put on the page. Adding the note changes
-  // the frame, which can change what fits, so the pass iterates to a fixed
-  // point; without one, the note would name a set the exhibit does not have.
-  // When the names fit at neither 0° nor 45° the axis carries rank
-  // numbers, and combo prints their mapping itself, whatever `methodNote` says.
-  // A curve point that sits on the threshold rule and prints the rule's own share says the
-  // rule's label twice, side by side ("80%  80%" where the first cause alone reaches 80%):
-  // the rule's label carries it. The key keeps the wording it was given above.
+  // A curve point on the threshold rule that prints the rule's own share says the rule's label twice, side by side: the rule's label
+  // carries it. The key keeps the wording it was given above.
   if (thresholdLine && threshold !== false) {
     curve.forEach((cell, i) => {
       const value = typeof cell === 'number' ? cell : cell !== null && typeof cell === 'object' && 'number' in cell ? cell.number : undefined;
@@ -653,25 +575,21 @@ export function layoutPareto(
       }
     });
   }
-  let geo = render([]);
-  // The seat at the rule's start is free on most Pareto curves, which climb
-  // to the threshold from below. Where a tall first column takes it, the
-  // left label would fall back to the left margin, beside the count ticks it
-  // is not read against; the label then returns to the right of the plot.
+  let geo = render();
+  // Where a tall first column takes the seat at the rule's start, the left label would fall back to the left margin, beside count ticks
+  // it is not read against; it then returns to the right of the plot.
   if (thresholdLine?.side === 'left') {
     const seat = geo.labels.find((l) => l.id === `valueLine:${THRESHOLD_ANNOTATION_ID}`);
     if (!seat || seat.hidden !== undefined || !/^(insideEnd|lineEndShifted|lineEndLow|insideEndLow)/.test(seat.slot)) {
       thresholdLine.side = 'right';
-      geo = render([]);
+      geo = render();
     }
   }
-  // Vertical names take plot height from the columns: where they cost a
-  // value its seat, the row turns 45° or carries ranks as before (a value
-  // outranks the vertical names; revenue-concentration at 320).
+  // Vertical names take plot height from the columns: where they cost a value its seat, the row turns 45° or carries ranks.
   if (comboOptions[CATEGORY_ROW_VERTICAL] && geo.warnings.some((w) => w.code === 'category-labels-rotated' && w.message.includes('-90°'))) {
     const hiddenValues = (g: typeof geo) => g.labels.filter((l) => l.hidden && (l.kind === 'grandTotal' || l.kind === 'point')).length;
     comboOptions[CATEGORY_ROW_VERTICAL] = false;
-    const flat = render([]);
+    const flat = render();
     if (hiddenValues(flat) < hiddenValues(geo)) geo = flat;
     else comboOptions[CATEGORY_ROW_VERTICAL] = true;
   }
@@ -681,16 +599,12 @@ export function layoutPareto(
   if (key && key.highlighted === topKey(true)
     && geo.labels.some((l) => l.id === `point:${CUMULATIVE_SERIES_ID}:${highlighted.at(-1)}` && l.hidden !== undefined && l.hidden !== 'redundant')) {
     key.highlighted = topKey(false);
-    const at = plotted.findIndex((p) => p.id === highlighted.at(-1));
-    curve[at] = { number: cumulativeShare[highlighted.at(-1)!]!, label: false };
-    geo = render([]);
+    curve[plottedAt.get(highlighted.at(-1)!)!] = { number: cumulativeShare[highlighted.at(-1)!]!, label: false };
+    geo = render();
   }
   const unnamed = unnamedColumns(geo, plotted);
   if (unnamed.length > 0) {
-    // The severity is decided by READING THE PAGE, not by whether a footnote
-    // was requested: a note long enough to be truncated at the frame's line cap
-    // recovers nothing. Recovered ⇒ info (the exhibit still names every
-    // column); lost ⇒ warn (the reader is holding a nameless column).
+    // Read off the page, as the frame's line cap can cut a note: a name still printed somewhere is info, a nameless column is a warning.
     const printed = pageText(geo);
     const lost = unnamed.filter((u) => !printed.includes(u.label));
     warnings.push({
@@ -704,44 +618,14 @@ export function layoutPareto(
     });
   }
 
-  // The combo adapter receives the cumulative ink through its document-shaped
-  // input, but that value is engine-authored. Restore its token provenance on
-  // every cumulative-owned scene node before the geometry crosses the adapter.
-  const cumulativePaint = (paint: Paint | undefined, ownerSeries: Id | undefined) =>
-    ownerSeries === CUMULATIVE_SERIES_ID && paint && 'css' in paint
-      ? ({ token: 'markInk' } as Paint)
-      : paint;
+  // The cumulative ink crosses combo as a document colour; its nodes get their token back here.
   geo.scene = geo.scene.map((node) => {
-    const seriesId = node.owner.seriesId;
-    if (node.t === 'rect') {
-      return {
-        ...node,
-        fill: cumulativePaint(node.fill, seriesId)!,
-        ...(node.stroke ? { stroke: cumulativePaint(node.stroke, seriesId) } : {}),
-      };
-    }
-    if (node.t === 'line') return { ...node, stroke: cumulativePaint(node.stroke, seriesId)! };
-    if (node.t === 'path') {
-      return {
-        ...node,
-        ...(node.fill ? { fill: cumulativePaint(node.fill, seriesId) } : {}),
-        ...(node.stroke ? { stroke: cumulativePaint(node.stroke, seriesId) } : {}),
-        // The curve starts inside the tallest column. Its page-colour casing
-        // stays over the columns, or the ink line reads about 2.2:1 on the
-        // vital-few fill and seems to start at the column's right edge.
-        ...(node.part === 'lineCasing' && seriesId === CUMULATIVE_SERIES_ID ? { overFills: true as const } : {}),
-      };
-    }
-    if (node.t === 'circle') {
-      return {
-        ...node,
-        fill: cumulativePaint(node.fill, seriesId)!,
-        ...(node.stroke ? { stroke: cumulativePaint(node.stroke, seriesId) } : {}),
-      };
-    }
-    return node.t === 'text' ? { ...node, ink: cumulativePaint(node.ink, seriesId)! } : node;
+    if (node.owner.seriesId !== CUMULATIVE_SERIES_ID) return node;
+    const paints = node as Partial<Record<'fill' | 'stroke' | 'ink', Paint>>;
+    const inked = (['fill', 'stroke', 'ink'] as const).filter((key) => paints[key] && 'css' in paints[key]).map((key) => [key, { token: 'markInk' }]);
+    // The curve starts inside the tallest column: without its casing over the columns it reads about 2.2:1 there.
+    return { ...node, ...Object.fromEntries(inked), ...(node.t === 'path' && node.part === 'lineCasing' ? { overFills: true as const } : {}) };
   });
-
 
   // Where the curve does not print the share the vital few reach, the key does. Its share is the
   // last highlighted cause's, so the key carries the crossing cause's share only when that is the crossing cause.
@@ -758,9 +642,7 @@ export function layoutPareto(
   return withUnprintedClaims({
     ...geo,
     type: 'pareto',
-    // No value-label floor. At a narrow card the pareto staggers its values into two
-    // rows, runs staircase leaders and lists the columns with no room in a ranked note, so a
-    // floor taken from the labels at the natural width refused charts that read.
+    // No value-label floor: a narrow card staggers its values and lists the rest in a note, so a floor refused charts that read.
     derived: {
       order,
       total,
@@ -779,10 +661,7 @@ export function layoutPareto(
       vitalFewInRest,
       reordered,
       ...(restBucket ? { restBucket } : {}),
-      // The pinned share axis ([0, 100] with data widening), in PARETO's own
-      // vocabulary — the pinned-axis contract stays checkable on this surface
-      // while combo internals (secondaryDomain, stackTotals) stay out of
-      // derived, the chart's disclosure contract.
+      // In Pareto's own words: combo's secondaryDomain and stackTotals stay out of the record.
       ...((geo.derived as { secondaryDomain?: [number, number] }).secondaryDomain
         ? { shareAxisDomain: (geo.derived as { secondaryDomain?: [number, number] }).secondaryDomain }
         : {}),
@@ -794,11 +673,7 @@ export function layoutPareto(
         ] : []),
         ...(restBucket ? [structureCount('columns', plotted.length - (hideRestColumn ? 1 : 0), undefined, options), structureCount('causes', restBucket.memberIds.length, chartString(options, 'smallerCauses', { v1: restBucket.memberIds.length }))] : [])],
     }),
-    // combo's `dual-axis` caution is filtered: the bar + cumulative-share
-    // pairing IS the Pareto form — one measure in two vocabularies (count
-    // and share of total), not two unrelated units — and pareto, not the
-    // author, acknowledged the axis. Every other combo warning passes
-    // through untouched.
+    // Columns and cumulative share are one measure in two forms, and Pareto acknowledged the axis, so combo's caution is dropped.
     warnings: [...geo.warnings.filter((w) => w.code !== 'dual-axis'), ...warnings],
   }, unprinted);
 }
@@ -830,12 +705,7 @@ function unnamedColumns(
   return plotted.filter((p) => hidden.has(p.id));
 }
 
-/**
- * The threshold is printed EXACTLY as applied. Rounding it for display would
- * make the exhibit certify a rule it did not use: at an applied 80.04 with a
- * printed "80.0%", a reader re-deriving the vital few from the stated number
- * gets a different set than the one highlighted.
- */
+/** The threshold as applied: rounded (80.04 as "80.0%"), a reader would derive another vital few than the one highlighted. */
 function thresholdText(v: number, locale?: string): string {
   return formatAutomaticPercent(v, authoredDecimals(v), false, locale);
 }
