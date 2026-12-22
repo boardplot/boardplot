@@ -9,6 +9,7 @@ import { rectsOverlap, type Point, type Rect } from './geometry';
 import { PRIORITY, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
+import { tightForm } from './annotateParts';
 import { computedTextRole } from './textRole';
 import type { OccupiedIndex } from './label/occupied';
 import type { Id, OwnerRef } from './types/cell';
@@ -73,6 +74,8 @@ export interface ArmDrawPass {
   placed: PlacedAnnotation[];
   nid: (part: string) => Id;
   priority?: number;
+  /** The unit a difference between two levels gives up where no seat takes its whole text. */
+  spareUnit?: string;
   addLegDeficit: (pixels: number) => void;
   /**
    * Arrow heights for a level difference, in the chart's order of preference.
@@ -291,6 +294,8 @@ function drawLiftedCagrArm(
   const look = armLook(input.theme);
   // A difference drawn as the growth bracket prints on its run too, as on column.
   const compact = input.cagrLabelOnArm === true || kind !== 'cagr';
+  const tight = tightForm(input.annotations);
+  const earlier = tight ? [] : pass.labelRequests;
   // The text of a shorter bracket under this one has no box yet: a leg stops above the seat it takes on its run.
   // Two brackets from one column share the start leg, which breaks around text on the run instead.
   const sharedStart = (id: Id | undefined) => input.occupied.some({ x: a.x, y: input.plot.y, w: 0, h: input.plot.h }, 1, ({ owner, part, rect }) =>
@@ -299,7 +304,7 @@ function drawLiftedCagrArm(
   const topAt = (x: number, anchor: AnchorResolution) => {
     const top = laneTop(input.occupied, input.plot.y, x, anchor.y, anchor.owner, input.laneCeiling);
     const shared = (id: Id | undefined) => anchor !== b && sharedStart(id);
-    return Math.min(top, ...pass.labelRequests.flatMap(({ candidates, owner }) => candidates.filter(({ slot, rect: r }, i) =>
+    return Math.min(top, ...earlier.flatMap(({ candidates, owner }) => candidates.filter(({ slot, rect: r }, i) =>
       // Text over a run moves a shared leg only where the chart has the room; without it, that text takes the run.
       (slot === 'onArm' ? !shared(owner.annotationId) : compact && i === 0 && slot === 'aboveArm' && (!shared(owner.annotationId) || r.y - ARM_START_GAP - MIN_LEG >= armTop))
       && x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map(({ rect }) => rect.y)));
@@ -310,7 +315,7 @@ function drawLiftedCagrArm(
   const fromY = direction === 1 ? startY : endY;
   const toY = direction === 1 ? endY : startY;
   // Over a run too short to show on both sides of it, the label stands above the run.
-  const onArm = compact && (spanX1 - spanX0 - tsize.width) / 2 - ON_ARM_CLEARANCE >= MIN_RUN_BESIDE_LABEL;
+  const onArm = compact && (tight || (spanX1 - spanX0 - tsize.width) / 2 - ON_ARM_CLEARANCE >= MIN_RUN_BESIDE_LABEL);
   const endGap = compact ? ARM_END_GAP_ON_ARM : ARM_END_GAP;
   const endpointCeiling = Math.min(startY, endY) - ARM_CLEARANCE - 8;
   const labelX = (spanX0 + spanX1) / 2 - tsize.width / 2;
@@ -323,7 +328,7 @@ function drawLiftedCagrArm(
   let armY = Math.max(endpointCeiling, armFloor);
   let bandOvershoot = 0;
   // The rate over an earlier bracket has no box yet either: this bracket keeps off that seat.
-  const seats = pass.labelRequests.flatMap(({ candidates }) => candidates.slice(0, 1).filter(({ slot }) => slot === 'aboveArm').map(({ rect }) => rect));
+  const seats = earlier.flatMap(({ candidates }) => candidates.slice(0, 1).filter(({ slot }) => slot === 'aboveArm').map(({ rect }) => rect));
   for (let i = 0; i < MAX_LIFTS; i++) {
     const armRect: Rect = { x: spanX0, y: armY - 3, w: spanX1 - spanX0, h: 6 };
     const labelRect: Rect = labelAt(armY);
@@ -694,6 +699,8 @@ function drawVerticalLevelDiff(
   const y0 = a.y;
   const y1 = b.y;
   const gap = Math.max(14, input.plot.w * 0.05);
+  // The tightest form keeps the arrow in free room, with its number at its middle, over it or under it.
+  const roomy = !tightForm(input.annotations);
   const candidatesX = [
     (a.x + b.x) / 2,
     Math.max(a.x, b.x) + gap,
@@ -705,7 +712,7 @@ function drawVerticalLevelDiff(
   const stripFree = (sx: number) =>
     input.occupied.hitsWhich(
       { x: sx - 3, y: Math.min(y0, y1), w: 6, h: Math.max(Math.abs(y1 - y0), 1) }, 2,
-    ).every((claim) => (claim.part === 'referenceLine' && !input.labelRequests) || [a, b].some((anchor) =>
+    ).every((claim) => (roomy && claim.part === 'referenceLine' && !input.labelRequests) || [a, b].some((anchor) =>
       anchor.lineAnchored && Math.abs(sx - anchor.x) < 0.5 &&
       claim.kind === 'mark' && !claim.polygon && claim.owner.seriesId === anchor.owner.seriesId &&
       anchor.x >= claim.rect.x - 2 && anchor.x <= claim.rect.x + claim.rect.w + 2 &&
@@ -744,7 +751,16 @@ function drawVerticalLevelDiff(
   const { font, tsize } = measureArmLabel(input, text);
   const midY = (y0 + y1) / 2;
   // A value line at the arrow's middle takes both seats there: the label then stands on that line.
-  const line = input.labelRequests ? undefined : input.occupied.hitsWhich({ x: x - 3, y: midY - tsize.height / 2, w: 6, h: tsize.height }, 2).find(({ part }) => part === 'referenceLine');
+  const line = !roomy || input.labelRequests ? undefined : input.occupied.hitsWhich({ x: x - 3, y: midY - tsize.height / 2, w: 6, h: tsize.height }, 2).find(({ part }) => part === 'referenceLine');
+  const seats = (w: number) => [
+    { slot: 'right', rect: { x: x + 6, y: midY - tsize.height / 2, w, h: tsize.height }, penalty: 0, needsBacking: true },
+    { slot: 'left', rect: { x: x - 6 - w, y: midY - tsize.height / 2, w, h: tsize.height }, penalty: 1, needsBacking: true },
+    { slot: 'above', rect: { x: x - w / 2, y: Math.min(y0, y1) - tsize.height - 4, w, h: tsize.height }, penalty: 2 },
+    { slot: 'aboveLeft', rect: { x: x - 6 - w, y: Math.min(y0, y1) - tsize.height - 4, w, h: tsize.height }, penalty: 3 },
+    { slot: 'belowRight', rect: { x: x + 6, y: Math.max(y0, y1) + 4, w, h: tsize.height }, penalty: 4 },
+  ];
+  // A change in points without room for its unit prints the number alone.
+  const short = pass.spareUnit === undefined ? text : text.replace(computed, computed.replace(pass.spareUnit, ''));
   labelRequests.push({
     id: `annotation:${annId}`,
     kind: 'annotation',
@@ -756,20 +772,17 @@ function drawVerticalLevelDiff(
     priority: pass.priority ?? PRIORITY.valueLine,
     // Closer to a value on its line than two values stand, the two read as one number: such a seat comes last.
     candidates: [
-      { slot: 'right', rect: { x: x + 6, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0, needsBacking: true },
-      { slot: 'left', rect: { x: x - 6 - tsize.width, y: midY - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 1, needsBacking: true },
-      { slot: 'above', rect: { x: x - tsize.width / 2, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 2 },
-      { slot: 'aboveLeft', rect: { x: x - 6 - tsize.width, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 3 },
-      { slot: 'belowRight', rect: { x: x + 6, y: Math.max(y0, y1) + 4, w: tsize.width, h: tsize.height }, penalty: 4 },
+      ...seats(tsize.width),
       // Between two line points: right over the arrow, one row higher, over the value the upper point prints, or under the lower point.
-      ...(a.lineAnchored && b.lineAnchored ? [
+      ...(roomy && a.lineAnchored && b.lineAnchored ? [
         { slot: 'below', rect: { x: Math.min(x + 6, input.plot.x + input.plot.w - tsize.width), y: Math.max(y0, y1) + 6, w: tsize.width, h: tsize.height }, penalty: 7 },
         { slot: 'aboveRight', rect: { x, y: Math.min(y0, y1) - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 5 },
         ...(x - tsize.width < input.plot.x ? [] : [{ slot: 'aboveValue', rect: { x: x - tsize.width, y: Math.min(y0, y1) - tsize.height * 2 - 10, w: tsize.width, h: tsize.height }, penalty: 6 }]),
       ] : []),
       ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ slot: i === 0 ? 'rightOverLine' : 'leftOverLine', rect: { x: left, y: line.rect.y - 4 - tsize.height, w: tsize.width, h: tsize.height }, penalty: 8 + i, needsBacking: true })) : []),
-    ].map((seat) => (input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
-      ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty),
+    ].map((seat) => (roomy && input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
+      ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty)
+      .concat(short === text ? [] : seats(input.measure(short, font).width).map((seat) => ({ ...seat, lines: [short], penalty: seat.penalty + 20 }))),
   });
   placed.push({
     id: annId, kind: 'diff', computedText: computed,

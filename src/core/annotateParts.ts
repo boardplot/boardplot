@@ -138,29 +138,44 @@ export function bracketsOverColumns(annotation: Annotation, domain: { cats: read
   return i >= 0 && j >= 0 && Math.abs(i - j) > (seatless ? 0 : 1);
 }
 
-/** The annotations, each difference in 'auto' placement whose label `picks` takes with `mark`; undefined where it takes none. */
-function markDifferences(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[], picks: (label: PlacedLabel, kind: 'diff' | 'delta') => boolean, mark: object): Annotation[] | undefined {
+/** The annotations, each `diff` that a layout lost marked to draw as the bracket over its columns; undefined where none is lost. */
+export function bracketLostArrows(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[]): Annotation[] | undefined {
   // Events draw in a lane of their own, so the pass numbers the others without them.
   const drawn = annotations?.filter(({ kind }) => kind !== 'event');
   let marked = false;
   const next = annotations?.map((ann) => {
-    if ((ann.kind !== 'diff' && ann.kind !== 'delta') || ann.placement === 'label' || NO_ARROW_SEAT in ann) return ann;
-    const label = labels.find(({ id }) => id === `annotation:${defaultAnnotationId(ann, drawn!.indexOf(ann))}`);
-    if (!label || !picks(label, ann.kind)) return ann;
+    if (ann.kind !== 'diff' || ann.placement === 'label' || NO_ARROW_SEAT in ann || TIGHT_FORM in ann) return ann;
+    if (labels.find(({ id }) => id === `annotation:${defaultAnnotationId(ann, drawn!.indexOf(ann))}`)?.hidden !== 'collision') return ann;
     marked = true;
-    return { ...ann, ...mark } as Annotation;
+    return { ...ann, [NO_ARROW_SEAT]: true } as Annotation;
   });
   return marked ? next : undefined;
 }
 
-/** The annotations, each `diff` that a layout lost marked to draw as the bracket over its columns; undefined where none is lost. */
-export function bracketLostArrows(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[]): Annotation[] | undefined {
-  return markDifferences(annotations, labels, ({ hidden }, kind) => kind === 'diff' && hidden === 'collision', { [NO_ARROW_SEAT]: true });
+/** Internal mark on the annotations of the layout that draws brackets and arrows in their tightest form (inTightForm). Authored JSON cannot set it. */
+const TIGHT_FORM = Symbol('tightForm');
+
+/** Whether these annotations draw in their tightest form. */
+export function tightForm(annotations: readonly Annotation[]): boolean {
+  return annotations.some((annotation) => TIGHT_FORM in annotation);
 }
 
-/** The annotations, each bracket over the columns that draws a difference sent back to its arrow; undefined where none does. */
-export function arrowsForBrackets(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[]): Annotation[] | undefined {
-  return markDifferences(annotations, labels, ({ slots }) => slots.includes('aboveArm'), { placement: 'label' });
+/**
+ * The annotations of a column or combo chart, marked to take the least room: a growth rate in its run however short that is, brackets in
+ * list order, and on a combo a difference as the arrow between its columns. Undefined where that form cannot print more than this layout:
+ * every label has its seat and no difference on a combo took room over the plot, or the only comparison is a growth rate with room in its run.
+ * A rate over its run leaves other room beside the columns, which can cost category names.
+ */
+export function inTightForm(annotations: readonly Annotation[] | undefined, { labels, annotations: placed }: { labels: readonly PlacedLabel[]; annotations: readonly PlacedAnnotation[] }, type: string): Annotation[] | undefined {
+  const isDifference = ({ kind }: { kind: string }) => kind === 'diff' || kind === 'delta';
+  const comparisons = annotations?.filter((ann) => ann.kind === 'cagr' || isDifference(ann)) ?? [];
+  if (comparisons.length === 0 || annotations!.some((ann) => TIGHT_FORM in ann || NO_ARROW_SEAT in ann)) return undefined;
+  const onCombo = type === 'combo' && comparisons.some(isDifference);
+  const overRun = labels.some(({ slots }) => slots[0] === 'aboveArm');
+  if (comparisons.length === 1 && comparisons[0]!.kind === 'cagr' && !overRun) return undefined;
+  const brackets = new Set(onCombo ? placed.flatMap((ann) => (isDifference(ann) ? ann.labelId ?? [] : [])) : []);
+  if (!labels.some(({ id, kind, hidden, slots }) => hidden === 'collision' || overRun && kind === 'category' && hidden || brackets.has(id) && slots.includes('aboveArm'))) return undefined;
+  return annotations!.map((ann) => ({ ...ann, [TIGHT_FORM]: true, ...(onCombo && isDifference(ann) ? { placement: 'label' } : {}) }) as unknown as Annotation);
 }
 
 /**

@@ -1198,6 +1198,20 @@ it.each(['column', 'combo'])('nests two growth brackets on %s whatever their lis
   }
 });
 
+// Of two growth brackets that follow each other, the longer first one was lifted over the second: its arrow ended in the air, and a card lost it.
+it('ends each of two growth brackets that follow each other over its own column', () => {
+  const values = [120, 132, 128, 141, 155, 149, 171, 188, 180, 196, 204, 219];
+  for (const width of [340, 720]) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: years(2014, 2025), series: [{ id: 'r', label: 'Revenue', values }] },
+      options: { title: 'T', size: { width }, annotations: [{ kind: 'cagr', id: 'first', from: 'y2014', to: 'y2020' }, { kind: 'cagr', id: 'second', from: 'y2020', to: 'y2025' }] } } as never) as never));
+    for (const [id, end] of [['first', '171'], ['second', '219']] as const) {
+      expect(geometry.labels.find((l) => l.id === `annotation:${id}`)!.hidden, `${id} ${width}`).toBeUndefined();
+      const [head] = arms(geometry, 'arrowHead', id);
+      expect(geometry.labels.find((l) => l.text === end)!.rect.y - (head!.y + head!.h), `${id} ${width}`).toBeLessThan(8);
+    }
+  }
+});
+
 // Of three growth brackets over the same years on a line only the first was drawn.
 it('stacks the growth brackets of several lines, each rate over its own run', () => {
   const lines = [REVENUE, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68] }, { id: 'o', label: 'Other', values: [70, 70, 71, 70, 69, 69, 70, 71] }];
@@ -1244,6 +1258,31 @@ it('keeps the totals over their columns beside a far difference and a target lin
   }
 });
 
+// On falling columns the target line's label stood over the last column, and the arrowhead of the difference covered its letters; a note on that column was lost.
+it('keeps the arrowhead of a far difference off the label of a target line', () => {
+  const falling = (n: number, width: number, extra: object[] = []) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2026 - n, 2025), series: [
+    { ...REVENUE, values: [180, 188, 171, 149, 155, 141, 128, 132, 120].slice(-n) }, { ...MARGIN, values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1, 16.4, 15.8, 17.2].slice(0, n) }] },
+    options: { title: 'T', size: { width }, annotations: [{ kind: 'valueLine', value: 150, label: 'Target' }, { kind: 'diff', from: `y${2026 - n}`, to: 'y2025' }, ...extra] } } as never) as never));
+  for (const [n, width] of [[6, 480], [9, 480], [9, 720]] as const) {
+    const geometry = falling(n, width);
+    const target = geometry.labels.find((label) => label.kind === 'valueLine')!;
+    expect(target.hidden).toBeUndefined();
+    expect(arms(geometry, 'arrowHead')).toHaveLength(1);
+    expect(boxGap(arms(geometry, 'arrowHead')[0]!, target.rect), `${n} at ${width}`).toBeGreaterThan(0);
+  }
+  expect(falling(9, 480, [{ kind: 'note', at: 'y2025', text: 'Restated' }]).labels.find((label) => label.text === 'Restated')!.hidden).toBeUndefined();
+});
+
+// A target line, a far difference and a margin difference together cost the total of a compared column, which prints beside the arrow.
+it('gives the bracket back for the arrow where it costs the total of a compared column', () => {
+  const line = (categoryId: string) => ({ categoryId, seriesId: 'm' });
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2014, 2025), series: [
+    { ...REVENUE, values: [120, 132, 128, 141, 155, 149, 171, 188, 180, 196, 204, 219] }, { id: 's', label: 'Services', values: [40, 42, 48, 51, 55, 59, 61, 68, 70, 66, 72, 75] },
+    { ...MARGIN, values: [12.1, 12.8, 11.9, 13.4, 14.2, 15.1, 16.4, 15.8, 17.2, 18.1, 17.7, 19.3] }] },
+    options: { title: 'T', size: { width: 480 }, annotations: [{ kind: 'valueLine', value: 150, label: 'Target' }, { kind: 'diff', from: 'y2014', to: 'y2025' }, { kind: 'diff', from: line('y2014'), to: line('y2025') }] } } as never) as never));
+  expect(geometry.labels.filter(({ hidden }) => !hidden).map(({ text }) => text)).toEqual(expect.arrayContaining(['160', '294', '+84%', '+60%', 'Target 150']));
+});
+
 // The bracket over the columns took the room of a second difference, on the margin line, which then vanished with its arrow.
 it('draws the change of the line and the change of the columns together on a combo', () => {
   const line = (categoryId: string) => ({ categoryId, seriesId: 'm' });
@@ -1271,6 +1310,36 @@ it('keeps a computed change out of the tick column of the right axis', () => {
   const ticks = geometry.scene.flatMap((node) => (node.t === 'text' && node.id.startsWith('axis:y2:tick:') ? [node.x] : []));
   expect(change.hidden).toBeUndefined();
   expect(change.rect.x + change.rect.w).toBeLessThan(Math.min(...ticks));
+});
+
+// Where the longer or higher form of a comparison found no room, a rate, the change of the line or a value of the chart was lost that a tighter form prints.
+it('prints the comparisons of a narrow chart in the form that keeps every number', () => {
+  const printed = (geometry: ReturnType<typeof annotated>) => geometry.labels.filter(({ hidden }) => !hidden).map(({ text }) => text);
+  const at = (categoryId: string, seriesId = 'r') => ({ categoryId, seriesId });
+  for (const width of [340, 480]) {
+    const rates = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: years(2021, 2025), series: [
+      { ...REVENUE, values: [9.1, 9.1, 9.3, 8.5, 9.5] }, { id: 's', label: 'Services', values: [10.1, 12.8, 11.1, 14.6, 15.6] }] },
+      options: { title: 'T', size: { width }, annotations: [{ kind: 'cagr', from: at('y2021'), to: at('y2023') }, { kind: 'cagr', from: at('y2023'), to: at('y2025') }] } } as never) as never));
+    expect(printed(rates).filter((text) => text.includes('p.a.')), `${width}`).toHaveLength(2);
+  }
+  for (const width of [400, 440]) {
+    const changes = annotated('combo', width, [REVENUE, MARGIN], [{ kind: 'diff', from: at('y2018', 'm'), to: at('y2025', 'm'), mode: 'both' }, { kind: 'cagr' }]);
+    expect(printed(changes), `${width}`).toEqual(expect.arrayContaining(['+7pp (+58%)', '+6.6% p.a.']));
+  }
+  const values = annotated('combo', 340, [{ ...REVENUE, values: [41, 37, 45, 52, 66, 71, 69, 74] }, { ...MARGIN, values: [2, 4, 5.5, 7, 6.2, 8.1, 9, 11] }],
+    [{ kind: 'valueLine', value: 78, label: 'Plan' }, { kind: 'diff', from: 'y2018', to: 'y2025' }, { kind: 'cagr' }]);
+  expect(printed(values)).toContain('11.0%');
+});
+
+// The arrowhead of a far difference stopped on the margin of the last column and covered its last letters.
+it('keeps the arrowhead of a far difference off the line value over its column', () => {
+  for (const width of [340, 480]) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: years(2023, 2025), series: [{ ...REVENUE, values: [9950, 9420, 8890] }, { ...MARGIN, values: [4.8, 4.4, 3.8] }] },
+      options: { title: 'T', size: { width }, annotations: [{ kind: 'diff', from: 'y2023', to: 'y2025' }] } } as never) as never));
+    const margin = geometry.labels.find((label) => label.text === '3.8%')!;
+    expect(margin.hidden, `${width}`).toBeUndefined();
+    expect(boxGap(arms(geometry, 'arrowHead')[0]!, margin.rect), `${width}`).toBeGreaterThan(0);
+  }
 });
 
 // A value line between the two levels blocked every free place, and the arrow ran through a bubble of no part in the comparison.
