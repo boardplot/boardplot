@@ -522,6 +522,7 @@ export function placeInlineSeriesLabels(input: {
 }): void {
   if (!input.enabled) return;
   const plotCenter = input.plot.x + input.plot.w / 2;
+  const strokes = input.beside ? input.marks.series.map((entry) => preparePolyline(entry.points)) : [];
   input.drawnSeries.forEach((series) => {
     const mark = input.marks.series.find((entry) => entry.seriesId === series.id);
     if (!mark || mark.points.length === 0) return;
@@ -535,10 +536,7 @@ export function placeInlineSeriesLabels(input: {
     // a fallback name never sits on a line: text stays in
     // front of every line, and a data line cannot break around it. With no
     // clear seat beside its line, the key row names the lines.
-    const clear = (rect: Rect): boolean => !input.marks.series.some((entry) => entry.points.some((point, i) => {
-      const next = entry.points[i + 1];
-      return next !== undefined && segmentHitsRect(point, next, rect, 1);
-    }));
+    const clear = (rect: Rect): boolean => !strokes.some((stroke) => stroke.hits(rect, 1));
     if (!input.beside) ordered.forEach((point, index) => {
       const rect = containedRect(input.plot, point.x, point.y - input.labelH / 2, width, input.labelH);
       if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5)) onLine.push({ slot: `inline:${point.categoryId}`, rect, penalty: input.beside ? 2 * ordered.length + index : index, needsBacking: true });
@@ -1336,7 +1334,7 @@ function pushPointRequests(input: {
       const at = { x: px, y: candidate.py, w: 0, h: 0 };
       // Only a line through the same point is the same value (numeric tolerance).
       // At 1.5 px a neighbour one unit off (83 against 84 on a short plot) lost its rival seat check.
-      const rivals = otherQueries.filter(stroke => stroke.distance(at) > 1e-6);
+      const rivals = otherQueries.filter(stroke => !stroke.closerThan(at, 1e-6));
       // Two last seats for a last value that finds none over or under its
       // point, where a fan's wash or the plot top leaves none: right of the
       // point, level with it, where no end name stands there, then over it
@@ -1459,8 +1457,8 @@ function pushPointRequests(input: {
           // points and puts a leader on a seat that does not read as its own.
           if (lateFirst || rivals.length === 0) return [{ slot, rect, penalty }];
           let own = Infinity;
-          for (const stroke of ownQueries) own = Math.min(own, stroke.distance(rect));
-          return rivals.some(stroke => stroke.distance(rect) < own) ? [] : [{ slot, rect, penalty }];
+          for (const stroke of ownQueries) own = Math.min(own, stroke.distanceNear(rect));
+          return rivals.some(stroke => stroke.closerThan(rect, own)) ? [] : [{ slot, rect, penalty }];
         });
     }
     // A clamped or continued edge can occupy the near seats. Keep the farther seats and leaders.
