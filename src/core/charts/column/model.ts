@@ -310,6 +310,8 @@ export const PANEL_KEYED = Symbol.for('boardplot.panelKeyed');
 /** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
 
+/** Set for the pass that holds only the width of the anomaly rule's text, not its whole row. */
+export const RULE_TEXT_ONLY = Symbol('ruleTextOnly');
 /** Set for the pass that says '(partial)' under the name of a 100% column that misses a part. */
 export const PARTIAL_NAMES = Symbol('partialNames');
 

@@ -62,7 +62,7 @@ import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } fr
 import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
-import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, TICK_LABEL_RESERVE } from './model';
+import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TICK_LABEL_RESERVE } from './model';
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
@@ -847,14 +847,23 @@ function layoutColumnSettled(
     else Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: plotForFloor(before.geometry) });
     minimumChrome = chrome;
   }
+  const losesText = (before: ColumnPass) => {
+    const drawn = new Set(pass.geometry.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+    return before.geometry.labels.some((label) => label.hidden === undefined && !drawn.has(label.id));
+  };
+  // A value may stand beside the anomaly rule's text, where that costs no other label its seat.
+  if (pass.geometry.labels.some((label) => label.id === 'anomaly:rule')) {
+    const before = pass;
+    const beside = run({ ...options, [RULE_TEXT_ONLY]: true } as AnomalyColumnOptions);
+    if (losesText(before)) pass = before;
+    else options = beside;
+  }
   // A 100% column that misses a part says so under its name where the note naming it does not print.
   // Kept where no label loses its seat and the plot its room for the line of words.
   if (pass.knownShares && !(disclosuresShown(options) && !staticFrame.pinned)) {
     const before = pass;
-    const hidden = () => pass.geometry.labels.filter((label) => label.hidden !== undefined).length;
-    const lost = hidden();
     run({ ...options, [PARTIAL_NAMES]: true } as AnomalyColumnOptions);
-    if (hidden() > lost || !keylessAreaFits(options, pass.geometry, pass.geometry.plot, pass.geometry.size.height, true)) pass = before;
+    if (losesText(before) || !keylessAreaFits(options, pass.geometry, pass.geometry.plot, pass.geometry.size.height, true)) pass = before;
   }
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
   if (Number.isFinite(minimumChrome)) plotChromeFloor.set(pass.geometry.frame, minimumChrome);

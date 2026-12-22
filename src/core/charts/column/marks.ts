@@ -31,6 +31,7 @@ import {
   type ColumnPaints,
   type FlagMarker,
   type NormSer,
+  RULE_TEXT_ONLY,
 } from './model';
 import { kindContent as contentOf } from '../labelOn';
 import { cellValueFmt, integratedTick, shareTextOf } from './domain';
@@ -654,10 +655,11 @@ export function layoutColumnMarks(
   // Reserving space in topPad is not the same as HOLDING it: a promoted value
   // label on a tall flagged column reaches upward past plot.y and can take the
   // band, hiding the rule. The reserve is therefore claimed,
-  // under the rule label's own annotation id so only that label may use it.
+  // under the rule label's own annotation id so only that label may use it. With
+  // RULE_TEXT_ONLY it is as wide as the text, so a flagged column beside it keeps its value.
   if (area.ruleH > 0) {
     claims.claim(
-      { x: frame.plot.x, y: frame.plot.y, w: frame.plot.w, h: area.ruleH },
+      { x: frame.plot.x, y: frame.plot.y, w: RULE_TEXT_ONLY in domain.options ? 8 + Math.max(...area.ruleWrap!.lines.map((line) => domain.measure(line, area.tickFont).width)) : frame.plot.w, h: area.ruleH },
       'annotation',
       { annotationId: 'anomaly:rule' },
     );
