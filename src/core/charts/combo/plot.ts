@@ -47,6 +47,7 @@ import {
   mutedMarkPaint,
   paintColor,
   panelTypeClass,
+  hatchGroundPaint,
   seriesPaint as themeSeriesPaint,
   emphasisWeight,
   strokeToken,
@@ -388,6 +389,7 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
     label: s.label,
     paint: paints.key(s, i),
     pattern: s.scenario === 'FC' ? 'hatch45' : s.scenario === 'PL' ? 'outline' : undefined,
+    ...(s.scenario === 'FC' ? { hatchGround: hatchGroundPaint(paints.column(s, i)) } : {}),
     ...paints.edge(paints.key(s, i), scenarioPattern(s, {})),
   }));
   const painted = columns.flatMap((s) => s.vals.flatMap((val) => (val.v === null || val.v === 0 ? [] : [scenarioPattern(s, val)])));

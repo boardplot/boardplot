@@ -2,7 +2,7 @@ import { comboLineMarkers, inkLeadLine, netInsideStack } from './plot';
 import { netTotalTick } from '../column/netTick';
 import { sk } from '../band/stacks';
 import type { Theme } from '../../types/theme';
-import { strokeToken, dashToken, secondaryFont } from '../../theme';
+import { strokeToken, dashToken, hatchGroundPaint, secondaryFont } from '../../theme';
 /**
  * Combo phase 2: the scales in, scene nodes out. The value axes and
  * the baseline, one stacked column group per category, the reference ticks,
@@ -172,6 +172,8 @@ function columnMarks(ctx: MarkCtx): void {
           rect,
           fill: cellFill,
           pattern: cellPat,
+          // Stripes on their series tint, as on column and bar (barMark.ts).
+          ...(cellPat === 'hatch45' ? { hatchGround: hatchGroundPaint(cellFill) } : {}),
           ...(cellSep ?? {}),
           ...(washed ? {} : { separation: { fillStep: true as const, fill: cellFill, backing: { token: 'background' as const }, pattern: cellPat } }),
           owner: { seriesId: s.id, categoryId: c.id },
