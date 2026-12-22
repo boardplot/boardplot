@@ -352,7 +352,7 @@ On bar, column and table, `threshold` also drops a kept category whose absolute 
 
 ### Missing stack parts
 
-In a stacked column, bar or combo, `null` means a value that is unknown. A stack with a `null` part prints the sum of its known parts as a plain total. The notes list names the missing parts ("Totals add the known parts only: Q1 without B"), and the chart gives one `incomplete-composition` warning. With `notes: { show: ["disclosure"] }` the total also prints "(partial)" under its value, and the note prints under the chart. When a component is known to be zero in a category, because it does not apply there, give it `0`. Then the total is complete. Keep `null` for values that are really missing.
+In a stacked column, bar or combo, `null` means a value that is unknown. A stack with a `null` part prints the sum of its known parts as a plain total. A note names the missing parts ("Totals add the known parts only: Q1 without B"), and the chart gives one `incomplete-composition` warning. Column and combo print the note under the chart by default, and `notes: { show: ["note"] }` hides it. A stacked bar keeps its note ("Q1: incomplete stacks; missing parts are not drawn.") in the notes list until `notes.show` contains `"disclosure"`. When a component is known to be zero in a category, because it does not apply there, give it `0`. Then the total is complete. Keep `null` for values that are really missing.
 
 ### Two stacks per period
 
