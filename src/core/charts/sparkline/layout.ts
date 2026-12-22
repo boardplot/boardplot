@@ -314,7 +314,8 @@ export function emitSparklineMarks(input: {
   // point keeps the highlight. A theme whose highlight is a point accent (a
   // latest-point ring) would otherwise fill the whole spark in it. A theme
   // that sets `surface.sparkWash: false` draws no wash at all: the
-  // spark is its line and last point, as a line spark is.
+  // spark is its line and last point, as a line spark is. The wash has no
+  // stroke: its sides and base are no data.
   if (shape === 'area' && theme.surface?.sparkWash !== false) {
     // The wash fills to the zero line, which the zero-floor domain keeps
     // inside the plot: a series below zero fills up to it, as columns do.
@@ -331,8 +332,6 @@ export function emitSparklineMarks(input: {
         id: nodeId(partPrefix === 'kpi' ? 'spark:fill' : 'sparkFill'),
         d: areaD,
         fill: semanticPalettePaint(theme, palette, 'focus', 0.88),
-        stroke: semanticPalettePaint(theme, palette, 'focus'),
-        width: strokeToken(theme, 'mark'),
         owner,
         part: partPrefix === 'kpi' ? 'spark' : 'tableSparkFill',
       });
