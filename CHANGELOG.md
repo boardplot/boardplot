@@ -185,6 +185,16 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Grid: a bar panel in a row with a height from `options.rows` fills that row, as a bar chart alone fills its canvas. KPI and table panels keep their content height.
 - Grid: in the stacked card form, a legend panel is as tall as its key. Before, it took an equal share of the card and left an empty block.
 
+### Gantt
+
+- Gantt: the today label stands centred over its line. It moves beside the line only where another label needs the room. Before, near a week or month boundary it moved to the side with a short slanted stroke. There is no option to bring back the stroke.
+- Gantt: a milestone name stands at its diamond, and the bar under it keeps its name. Where one of the two names finds no clear place, the row grows by a text line and the milestone name prints above or below its diamond.
+- Gantt: a row with crowded milestones grows into the free height of a chart with a fixed height, so their names print. Where the room is missing, `boardplot check` and the reading name each milestone label that is not drawn. Before, a label could be missing without a message.
+- Gantt: a milestone paints above the bars and arrows of its row. Before, a bar listed after the milestone covered half of its diamond.
+- Gantt: a bar name wider than its bar stands left of the bar when the right side has no room. The today line or event line breaks around the name.
+- Gantt: a bar name of a narrow plan stands in the timeline where a place is free, not beside the row name.
+- Gantt: the calendar head prints every second, third or later week name where the cells are too narrow for every name. The printed names keep equal steps over the whole span of the plan. Before, a plan from November to January could name only W1, W2 and W3 and leave the other nine weeks blank.
+
 ### Diagram
 
 - Diagram: an org chart (`hierarchy`) of up to three levels with a function in `secondaryLabel` draws in the compact org chart layout. The name is bold, the function stands directly below it, and all boxes of a level share one size. The chart also draws at phone width. A set height that this layout does not fit keeps the earlier layout. Where the new layout fits, there is no option to bring back the earlier one.
