@@ -12,6 +12,8 @@ import { renderGolden } from './golden/render';
 import { saysToDate } from '../src/core/partialPeriod';
 import { render } from '../src/cli/render';
 import { measure } from '../src/index';
+import { boxGap } from '../src/core/geometry';
+import { defaultMeasurer } from '../src/core/text';
 
 const texts = (type: string, data: unknown, options: Record<string, unknown>): string[] => {
   const svg = renderGolden(getChart(type)! as never, { id: 'probe', data, options } as Fixture, 'authored').output;
@@ -183,6 +185,24 @@ describe('value integrity on the chart', () => {
     expect(texts('variance', data, { variant: 'relative', variance: { of: 'ac', vs: 'py' }, unit: '€k' })).toContain('n.m. (+€7k)');
     // The relative chart's own unit '%' names the change, not the measure: the absolute change prints bare.
     expect(texts('variance', data, { variant: 'relative', variance: { of: 'ac', vs: 'py' }, unit: '%' })).toContain('n.m. (+7)');
+  });
+
+  // Four quarters without a positive base printed "n.m. (+$12k)" over each other at 480 px.
+  it('keeps neighbouring n.m. marks apart and prints every absolute change', () => {
+    const data = {
+      categories: Array.from({ length: 8 }, (_, i) => ({ id: `q${i}`, label: `Q${i % 4 + 1} ${24 + Math.floor(i / 4)}` })),
+      series: [{ id: 'ac', values: [12, 18, 24, 31, 40, 47, 55, 61] }, { id: 'py', role: 'reference', scenario: 'PY', values: [0, 0, 0, 0, 12, 18, 24, 31] }],
+    };
+    for (const width of [340, 480, 640]) {
+      const geometry = getChart('variance')!.layout(data, { variant: 'relative', variance: { vs: 'py' }, unit: '$k', size: { width } } as any) as any;
+      const marks = geometry.scene.filter((node: any) => node.part === 'nmMarker').map((node: any) => {
+        const size = node.lines.map((line: string) => defaultMeasurer(line, node.font));
+        const w = Math.max(...size.map((line: any) => line.width));
+        return { text: node.lines.join(' '), x: node.x - w / 2, y: node.y, w, h: size.reduce((sum: number, line: any) => sum + line.height, 0) };
+      });
+      expect(marks.map((mark: any) => mark.text)).toEqual(['n.m. (+$12k)', 'n.m. (+$18k)', 'n.m. (+$24k)', 'n.m. (+$31k)']);
+      marks.forEach((a: any, i: number) => marks.slice(i + 1).forEach((b: any) => expect(boxGap(a, b), `${width}: ${a.text} ${b.text}`).toBeGreaterThan(0)));
+    }
   });
 
   // A crowded metric stack used to hide its tallest column when the week fell between the retained values.
@@ -507,6 +527,19 @@ it('a sum of cancelling amounts is exactly 0 on a table, a bridge, a stack and a
   // topN folds C, D and E into Others; their sum cancels.
   const topN = { categories: ['A', 'B', 'C', 'D', 'E'].map((id) => ({ id, label: id })), series: [{ id: 's', label: 'S', values: [50, 40, 0.1, 0.2, -0.3] }] };
   for (const type of ['bar', 'column']) expect(texts(type, topN, { unit: 'EUR m', topN: { n: 2, rest: true } }).filter((text) => noise.test(text))).toEqual([]);
+});
+
+// Two-line n.m. marks took the height of a grid tier, and the percentages of every other period went.
+it('keeps the percentages of a grid tier beside its n.m. marks', () => {
+  const data = { categories: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8'].map((id) => ({ id, label: id })), series: [{ id: 'ac', label: 'Actual', values: [122, 104, 38, 51, 73, 112, 52, 77] },
+    { id: 'py', label: 'Prior year', scenario: 'PY', role: 'reference', values: [0, 0, 0, 48, 60, 115, 45, 78] }] };
+  const geometry = getChart('grid')!.layout({ panels: [{ id: 'rev', type: 'column', data, options: { unit: '$m' } },
+    { id: 'growth', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' }, unit: '$m' } }] },
+  { sharedAxis: 'category', legend: 'top', title: 'Revenue against prior year', size: { width: 480 } } as never) as any;
+  const shown = geometry.labels.filter((label: any) => label.hidden === undefined).map((label: any) => label.text);
+  expect(shown).toEqual(expect.arrayContaining(['+6.3%', '+21.7%', '+15.6%']));
+  const marks = geometry.scene.filter((node: any) => /nm:Q\d$/.test(node.id));
+  expect(marks.map((node: any) => node.lines)).toEqual([['n.m.'], ['n.m.'], ['n.m.']]);
 });
 
 // A column's growth against PY was n.m. where the PY reference prints as 0 (0.4 under '1'), though the reference is above zero.

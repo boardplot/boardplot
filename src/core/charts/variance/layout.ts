@@ -182,6 +182,8 @@ function changeShows(text: string, slot: 'cmp0.delta' | 'cmp0.percent', override
 
 /** Internal option: px of one more value row over (above) or under (below) the columns, set by the second pass. */
 const LIFT_ROW = Symbol('liftRow');
+/** Internal option: crowded n.m. marks print "n.m." alone (a fixed height without room for the change under it). */
+const NM_BARE = Symbol('nmBare');
 /** Internal option: 1 puts every category name in one row under the plot (the second pass), 2 puts the row one value line lower, 0 keeps the names beside the zero line. */
 const NAME_ROW = Symbol('nameRow');
 /** Internal option: a difference runs as the growth bracket over the columns, set by the second pass. */
@@ -955,6 +957,58 @@ export function layoutVariance(
   }).map((c) => c.id));
   const unfinished = (c: Category): boolean => c.partial === true || forecastIds.has(c.id);
 
+  const fixedHeight = ((options as TargetSizeOptions)[TARGET_SIZE] ?? resolveTargetSize(options.target ?? DEFAULT_TARGET, options.size)).fixed.height;
+  // One more row must not raise the size floor of a fixed height past the canvas: a chart that draws keeps drawing.
+  const fits = ({ frame, sizing }: Geometry<VarianceMarks, VarianceDerived>) => (frame.plotMinHeight ?? 0) <= size.height
+    && (sizing === undefined || (sizing.minWidth <= size.width && sizing.minHeight <= size.height));
+
+  // The n.m. marks of a relative chart, planned together: each prints the absolute change, centred on its category inside the plot.
+  // Marks that would touch, or one wider than the plot, break after "n.m."; one that still meets a mark or a pin's value stands higher.
+  const nmMarks = new Map<number, { changeText?: string; lines: string[]; rect: Rect }>();
+  const planNm = (broken: boolean, bare = false): boolean => {
+    let clear = true;
+    const taken: Rect[] = !broken ? [] : cats.flatMap((_, ci) => {
+      const d = dPctArr[ci];
+      if (d == null || d < 0) return [];
+      const { width, height } = measure(pctSigned(d, ci), strongFont);
+      return [{ x: band.center(ci) - width / 2, y: y(d) - pin.r - 4 - height, w: width, h: height }];
+    });
+    const gap = broken ? 4 : SERIES_VALUE_GAP;
+    nmMarks.clear();
+    cats.forEach((c, ci) => {
+      if (mode !== 'relative' || dPctArr[ci] !== null || !nmCats.has(c.id)) return;
+      // The absolute change names its unit, so in a percent chart "+9" never reads as +9%.
+      const change = absolute(dAbsArr[ci]!, ci, true);
+      // A percent unit names the relative change, not the source measure: the change then prints bare.
+      const sourceUnit = options.unit === '%' || options.unit === 'pp' ? undefined : options.unit;
+      const changeText = absoluteFormat(ci) ? change : withUnit(change, sourceUnit, false, options.locale?.language);
+      const lines = bare ? ['n.m.'] : broken ? ['n.m.', `(${changeText})`] : [`n.m. (${changeText})`];
+      const w = Math.max(...lines.map((line) => measure(line, labelFont).width));
+      const h = labelH * lines.length;
+      const x = Math.max(plot.x, Math.min(band.center(ci) - w / 2, plot.x + plot.w - w));
+      const rect: Rect = { x, y: y0 - 6 - h, w, h };
+      const met = () => taken.find((other) => x < other.x + other.w + gap && other.x < x + w + gap && rect.y < other.y + other.h + 2 && other.y < rect.y + h + 2);
+      for (let other = met(); other; other = met()) rect.y = other.y - h - 2;
+      if (rect.y < y0 - 6 - h || w > plot.w) clear = false;
+      taken.push(rect);
+      nmMarks.set(ci, { ...(bare ? {} : { changeText }), lines, rect });
+    });
+    return clear;
+  };
+  const crowded = !planNm(false) && (planNm(true, NM_BARE in options), true);
+  // Marks that stand higher than the headroom get more of it, and a grid tier keeps its caption over them. On a fixed height that room comes off the pins: where it
+  // costs the value of a pin or pushes the plot out of the chart, the marks print "n.m." alone, and the reading keeps their changes.
+  const nmLift = plot.y - topPad + (crowded && isVarianceTier(options) ? labelH + theme.space.labelPad : 0) - Math.min(plot.y, ...[...nmMarks.values()].map(({ rect }) => rect.y));
+  if (nmLift > 0 && !(LIFT_ROW in options)) {
+    const again = (internal: object) => layoutVariance(data, { ...options, ...internal } as VarianceOptions);
+    const lifted = again({ [LIFT_ROW]: { above: nmLift, below: 0 } });
+    if (!fixedHeight) return lifted;
+    const other = again(NM_BARE in options ? { [LIFT_ROW]: { above: 0, below: 0 } } : { [NM_BARE]: true });
+    const lost = ({ labels }: typeof lifted) => labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length;
+    const end = (chart: typeof lifted) => chart.plot.y + chart.plot.h + bottomPad;
+    return fits(lifted) && lost(lifted) <= lost(other) && end(lifted) <= Math.max(size.height, end(other)) ? lifted : other;
+  }
+
   cats.forEach((c, ci) => {
     const bx = band.position(ci);
     const bw = band.bandwidth;
@@ -976,34 +1030,21 @@ export function layoutVariance(
         // 'n.m.' at the baseline says WHY the pin is absent (missing data
         // stays blank; only not-meaningful gets the glyph)
         if (nmCats.has(c.id)) {
-          const font = { family: theme.type.family, ...theme.type.label };
-          // The absolute change names its unit, so in a percent chart "+9" never reads as +9%.
-          const change = absolute(dAbsArr[ci]!, ci, true);
-          // A percent unit names the relative change, not the source measure: the change then prints bare.
-          const sourceUnit = options.unit === '%' || options.unit === 'pp' ? undefined : options.unit;
-          const changeText = absoluteFormat(ci) ? change : withUnit(change, sourceUnit, false, options.locale?.language);
-          const text = `n.m. (${changeText})`;
-          // Centred on its category, kept inside the plot. A text wider than the plot breaks after "n.m.".
-          const whole = measure(text, font);
-          const split = whole.width > plot.w ? text.indexOf(' ') : -1;
-          const lines = split > 0 ? [text.slice(0, split), text.slice(split + 1)] : [text];
-          const size = { width: Math.max(...lines.map((line) => measure(line, font).width)), height: whole.height * lines.length };
-          const nx = Math.max(plot.x + size.width / 2, Math.min(cx, plot.x + plot.w - size.width / 2));
-          const rect: Rect = { x: nx - size.width / 2, y: y0 - size.height - 6, w: size.width, h: size.height };
+          const { changeText, lines, rect } = nmMarks.get(ci)!;
           nodes.push({
             t: 'text',
             id: `nm:${c.id}`,
-            x: nx,
+            x: rect.x + rect.w / 2,
             y: rect.y,
             lines,
             align: 'middle',
-            font,
+            font: labelFont,
             ink: { token: 'inkMuted' },
             owner,
             typeRole: 'label',
             part: 'nmMarker',
             // The marker prints the absolute change in place of the relative one.
-            display: { state: 'n.m.', shows: { 'cmp0.delta': changeText } },
+            display: { state: 'n.m.', ...(changeText === undefined ? {} : { shows: { 'cmp0.delta': changeText } }) },
           });
           occupied.claim(rect, 'label', owner);
         } else {
@@ -1477,10 +1518,6 @@ export function layoutVariance(
   const solved: SolveResult & { stranded?: LabelRequest[] } = mode === 'integrated'
     ? solveVarianceLabels(labelRequests, occupied, solveCtx, liftSeats)
     : solveLabels(labelRequests, occupied, solveCtx);
-  const fixedHeight = ((options as TargetSizeOptions)[TARGET_SIZE] ?? resolveTargetSize(options.target ?? DEFAULT_TARGET, options.size)).fixed.height;
-  // One more row must not raise the size floor of a fixed height past the canvas: a chart that draws keeps drawing.
-  const fits = ({ frame, sizing }: Geometry<VarianceMarks, VarianceDerived>) => (frame.plotMinHeight ?? 0) <= size.height
-    && (sizing === undefined || (sizing.minWidth <= size.width && sizing.minHeight <= size.height));
   // A name wider than its column can meet a neighbour's column or value beside the zero line. Then all names take one row under the plot.
   // An automatic height that would seat the names at its aspect comes first: the chart grows to it.
   const lostNames = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.kind === 'category' && label.hidden !== undefined && label.hidden !== 'redundant').length;
@@ -1634,9 +1671,9 @@ export function layoutVariance(
   const valued = new Set(labelRequests.flatMap((request) => request.id.startsWith('point:') ? [request.id.slice('point:'.length)] : []));
   const shownChange = mode === 'relative' ? 'pct' : 'abs';
   const otherChange = mode === 'relative' ? 'abs' : 'pct';
-  const unprinted = cats.flatMap((c) => [
+  const unprinted = cats.flatMap((c, ci) => [
     ...(valued.has(c.id) ? [] : [`var:${shownChange}:${c.id}`]),
-    ...(mode === 'relative' && nmCats.has(c.id) ? [] : [`var:${otherChange}:${c.id}`]),
+    ...(nmMarks.get(ci)?.changeText !== undefined ? [] : [`var:${otherChange}:${c.id}`]),
   ]);
   return withUnprintedClaims({
     type: 'variance',
