@@ -31,6 +31,7 @@ import { wrapFootnote, type FrameBand, type FrameResult, type LegendItemInput } 
 import type { Point, Rect, Size } from './geometry';
 import { parseISODate } from './isoDate';
 import { parseTimeText } from './isoTime';
+import { spread1DResult } from './collide';
 import type { OccupiedClaim, OccupiedIndex } from './label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from './label/solver';
 import { NormalizeError } from './normalize/shared';
@@ -559,6 +560,7 @@ interface LanePlan {
   placed: Placed[];
   /** Numbered markers with key entries, in time order. */
   keyed: LaneEvent[];
+  strip: MarkerStrip;
   /** Under `footnotes: false`: the events that needed the key, left off the canvas. */
   keyOff: LaneEvent[];
   inline: Block[];
@@ -566,6 +568,58 @@ interface LanePlan {
   tracks: number;
   height: number;
   fonts: Fonts;
+}
+
+/** Where the numbered rings stand: x of each, in one row or alternating between two. */
+interface MarkerStrip {
+  x: Map<Id, number>;
+  rows: number;
+  /** A ring gave way to the ring of another period: every ring then has a leader down to its own pole. */
+  fan: boolean;
+  /** The strip with the air under it, down to the lane's bottom edge. */
+  h: number;
+}
+
+/** Vertical air between two rows of rings. */
+const MARKER_ROW_GAP = 3;
+
+/**
+ * Rings in time order, each as near its pole as a clear gap to the next ring allows, and clear of the
+ * poles of the text blocks where they leave room. More rings than one row holds stand in two rows.
+ */
+function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts): MarkerStrip {
+  const d = 2 * f.ringR;
+  const spread = (list: LaneEvent[], lo: number, hi: number, gap = MARKER_GAP) => {
+    const { positions, fits } = spread1DResult(list.map((ev) => ({ desired: axis.x(ev.ci), size: d })), [lo, hi], gap);
+    // A ring a hair off its pole stays on it: its leader would only look bent.
+    return { fits, positions: positions.map((x, i) => (Math.abs(x - axis.x(list[i]!.ci)) < 0.3 * gap ? axis.x(list[i]!.ci) : x)) };
+  };
+  // A ring may stand on the plot's edge, half outside it.
+  const ends: [number, number] = [Math.min(bounds[0], axis.plot.x - f.ringR), Math.max(bounds[1], axis.plot.x + axis.plot.w + f.ringR)];
+  const poles = placed.map((p) => p.block.ev.ci).filter((ci) => !keyed.some((ev) => ev.ci === ci)).map(axis.x).sort((a, b) => a - b);
+  const parts = [...poles, Infinity].map((pole, i) => spread(keyed.filter((ev) => axis.x(ev.ci) < pole && !(axis.x(ev.ci) < poles[i - 1]!)),
+    i > 0 ? poles[i - 1]! + 2 : ends[0], pole < Infinity ? pole - 2 : ends[1]));
+  let rows = 1;
+  let xs = parts.flatMap((part) => part.positions);
+  if (!parts.every((part) => part.fits)) {
+    // A full row first tightens its gaps, then the rings alternate between two rows.
+    let whole = spread(keyed, ...ends);
+    if (!whole.fits) whole = spread(keyed, ...ends, 2);
+    if (!whole.fits) {
+      rows = 2;
+      whole = spread(keyed, ...ends, (MARKER_GAP - d) / 2);
+    }
+    xs = whole.positions;
+  }
+  const poleOf = (ci: number) => {
+    const own = xs.filter((_, i) => keyed[i]!.ci === ci);
+    return own.reduce((sum, x) => sum + x, 0) / own.length;
+  };
+  const fan = rows > 1 || keyed.some((ev) => Math.abs(poleOf(ev.ci) - axis.x(ev.ci)) > 0.5);
+  return {
+    x: new Map(keyed.map((ev, i) => [ev.id, xs[i]!])), rows, fan,
+    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (fan ? f.ringR : 0) : 0,
+  };
 }
 
 function extent(p: { block: Block; side: 'right' | 'left' }, x: number): [number, number] {
@@ -643,9 +697,9 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
   const usedRows = placed.length ? maxOf(placed.map((p) => p.row)) + 1 : 0;
   const rowH = Math.max(0, maxOf(placed.map((p) => p.block.h)));
   const tracks = trackEnds.length;
-  const markers = keyed.length > 0;
-  const height = usedRows * (rowH + ROW_GAP) + (tracks ? tracks * TRACK + 2 : 0) + (markers ? 2 * f.ringR + 5 : 0);
-  return { events: drawn, count, rows: usedRows, rowH, placed, keyed, keyOff, inline, trackOf, tracks, height: height > 0 ? height + 2 : 0, fonts: f };
+  const strip = markerStrip(keyed, placed, axis, bounds, f);
+  const height = usedRows * (rowH + ROW_GAP) + (tracks ? tracks * TRACK + 2 : 0) + strip.h;
+  return { events: drawn, count, rows: usedRows, rowH, placed, keyed, strip, keyOff, inline, trackOf, tracks, height: height > 0 ? height + 2 : 0, fonts: f };
 }
 
 /** The key entries: the numbered events in time order. */
@@ -716,22 +770,16 @@ export interface LaneSettleInput<F, A> {
   keyHeights?: () => Map<FrameBand, number> | undefined;
 }
 
-/** The heights of a lane's parts from its top: the text rows, the period tracks, the centre line of the markers. */
+/** The heights of a lane's parts from its top: the text rows, the period tracks, the centre line of each marker. */
 function laneRows(plan: LanePlan, top: number) {
   const tracksTop = top + plan.rows * (plan.rowH + ROW_GAP);
+  const r = plan.fonts.ringR;
+  const stripY = tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + r + 1;
   return {
     rowTop: (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP),
     tracksTop,
-    stripY: tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + plan.fonts.ringR + 1,
+    markerY: (index: number) => stripY + (index % plan.strip.rows) * (2 * r + MARKER_ROW_GAP),
   };
-}
-
-/** The x of each keyed event's marker: side by side on their category's pole, ring clear of ring. */
-function markerXs(plan: LanePlan, axis: LaneAxis): Map<Id, number> {
-  const byCat = new Map<number, LaneEvent[]>();
-  for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
-  return new Map([...byCat].flatMap(([ci, list]) => list.map((ev, k) =>
-    [ev.id, axis.x(ci) + (k - (list.length - 1) / 2) * (2 * plan.fonts.ringR + MARKER_GAP)] as const)));
 }
 
 const SEAT = 'eventSeat';
@@ -743,17 +791,15 @@ const SEAT = 'eventSeat';
 function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis: LaneAxis, measure: TextMeasurer): void {
   const f = plan.fonts;
   const { rowTop, tracksTop, markerY } = laneRows(plan, top);
-  const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
+  const hold = (ev: LaneEvent, rect: Rect) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT);
   for (const { block, row, side } of plan.placed) {
     for (const line of blockLines(block, axis.x(block.ev.ci), rowTop(row), side, f)) hold(block.ev, line.rect);
   }
-  // The number's seat and the round of the ring, less the 2px the label solver adds: a value may stand close under a ring.
-  const r = f.ringR - 3.5;
+  // A text keeps the air to a ring that two rings keep.
+  const r = f.ringR + MARKER_GAP;
   plan.keyed.forEach((ev, i) => {
-    const [x, y] = [plan.strip.x.get(ev.id)!, markerY(i)];
-    const w = measure(String(i + 1), f.num).width;
-    hold(ev, { x: x - w / 2, y: y - r - 2, w, h: 2 * r + 2 });
-    hold(ev, { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, Array.from({ length: 16 }, (_, k) => ({ x: x + r * Math.sin(k * Math.PI / 8), y: y - r * Math.cos(k * Math.PI / 8) })));
+    const y = markerY(i) - r;
+    hold(ev, { x: plan.strip.x.get(ev.id)! - r, y, w: 2 * r, h: plan.strip.fan ? top + plan.height - y : 2 * r });
   });
   for (const ev of plan.events) {
     const track = plan.trackOf.get(ev.id);
@@ -910,7 +956,7 @@ export function emitEventLane(theme: Theme, input: {
   const { plan, top, axis, occupied } = input;
   const f = plan.fonts;
   const laneBottom = top + plan.height;
-  const { rowTop, tracksTop, stripY } = laneRows(plan, top);
+  const { rowTop, tracksTop, markerY } = laneRows(plan, top);
   for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
   // The runs of a pole from y1: it stops 3px above the first mark or label under the lane. A series name
   // (a key row or an axis title over the plot) is no stop: the pole breaks around it, 3px clear, and runs on to the data.
@@ -942,12 +988,13 @@ export function emitEventLane(theme: Theme, input: {
   const number = new Map(plan.keyed.map((ev, i) => [ev.id, i + 1] as const));
   const byCat = new Map<number, LaneEvent[]>();
   for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
-  const markerAt = markerXs(plan, axis);
+  const ringAt = new Map(plan.keyed.map((ev, i) => [ev.id, { x: plan.strip.x.get(ev.id)!, y: markerY(i) }] as const));
   for (const ev of [...byCat.values()].flat()) {
     const text = String(number.get(ev.id));
     const w = input.solveCtx.measure(text, f.num).width;
+    const ring = ringAt.get(ev.id)!;
     fixed(`event:${ev.id}`, ev.id, `${text} — ${plainTitle(ev)}`, [text], f.num,
-      { x: markerAt.get(ev.id)! - w / 2, y: stripY - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
+      { x: ring.x - w / 2, y: ring.y - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
   }
   // Inline blocks (line): beside the rule inside the plot, on a halo; one request per block.
   for (const block of plan.inline) {
@@ -1031,28 +1078,40 @@ export function emitEventLane(theme: Theme, input: {
   // Markers: one pole per category, unless a block already drew it. Rings set
   // side by side flank the pole, so a tie under them, centre to centre, carries
   // them onto it; the pole leaves from the tie's midpoint, the category x.
+  // Rings that made room for the rings of other periods each lead down to their pole instead.
   for (const [ci, list] of byCat) {
     const visible = list.filter((ev) => shown(`event:${ev.id}`));
     if (visible.length === 0) continue;
     const x = axis.x(ci);
-    const tieY = stripY + f.ringR;
-    const centres = visible.map((ev) => markerAt.get(ev.id)!);
+    const tieY = markerY(0) + f.ringR;
+    const centres = visible.map((ev) => ringAt.get(ev.id)!.x);
     const [x0, x1] = [Math.min(x, minOf(centres)), Math.max(x, maxOf(centres))];
-    if (x1 - x0 > 0.5) {
+    if (plan.strip.fan) {
+      const bend = markerY(plan.strip.rows - 1) + f.ringR;
+      // A value may rise into the lane under a ring: the leaders then end 3px above it.
+      const end = Math.max(bend, Math.min(laneBottom, minOf(occupied.hitsWhich({ x: x0 - 1, y: bend, w: x1 - x0 + 2, h: laneBottom - bend }).filter((o) => o.kind === 'label').map((o) => o.rect.y)) - 3));
+      for (const ev of visible) {
+        const ring = ringAt.get(ev.id)!;
+        const owner = { annotationId: ev.id };
+        const from = ring.y + f.ringR;
+        own(ev.id, { t: 'path', id: `ann:${ev.id}:leader`, d: `M ${r2(ring.x)} ${r2(from)}${bend - from > 0.5 ? ` L ${r2(ring.x)} ${r2(bend)}` : ''} L ${r2(x)} ${r2(end)}`, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
+        occupied.claim({ x: Math.min(x, ring.x) - 1, y: from, w: Math.abs(x - ring.x) + 2, h: end - from }, 'annotation', owner, 'eventPole');
+      }
+    } else if (x1 - x0 > 0.5) {
       const owner = { annotationId: visible[0]!.id };
       own(visible[0]!.id, { t: 'line', id: `ann:${visible[0]!.id}:tie`, x1: x0, y1: tieY, x2: x1, y2: tieY, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
       occupied.claim({ x: x0, y: tieY - 1, w: x1 - x0, h: 2 }, 'annotation', owner, 'eventPole');
     }
-    if (!polesAt.has(ci)) pole(visible[0]!, x, tieY);
+    if (!polesAt.has(ci)) pole(visible[0]!, x, plan.strip.fan ? laneBottom : tieY);
     for (const ev of visible) {
-      const cx = markerAt.get(ev.id)!;
+      const { x: cx, y: cy } = ringAt.get(ev.id)!;
       const owner = { annotationId: ev.id };
-      own(ev.id, eventRingNode(theme, cx, stripY, f.ringR, ev.paint, `ann:${ev.id}:marker`, owner, 'eventMarker', readingOf.get(ev.id), true));
-      anchorAdd(ev.id, { x: cx - f.ringR, y: stripY - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR });
-      occupied.claim({ x: cx - f.ringR, y: stripY - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR }, 'annotation', owner, 'eventMarker');
+      own(ev.id, eventRingNode(theme, cx, cy, f.ringR, ev.paint, `ann:${ev.id}:marker`, owner, 'eventMarker', readingOf.get(ev.id), true));
+      anchorAdd(ev.id, { x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR });
+      occupied.claim({ x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR }, 'annotation', owner, 'eventMarker');
       const label = labelById.get(`event:${ev.id}`)!;
       label.nodeId = `label:${label.id}`;
-      own(ev.id, { t: 'text', id: label.nodeId, x: cx, y: stripY - 0.53 * f.num.size, lines: label.lines, align: 'middle', typeRole: 'micro', font: f.num, ink: { token: 'ink' }, owner, part: 'annotation', role: 'value' });
+      own(ev.id, { t: 'text', id: label.nodeId, x: cx, y: cy - 0.53 * f.num.size, lines: label.lines, align: 'middle', typeRole: 'micro', font: f.num, ink: { token: 'ink' }, owner, part: 'annotation', role: 'value' });
     }
   }
   // Inline blocks: drawn from their one placed label, on the side of its slot.
