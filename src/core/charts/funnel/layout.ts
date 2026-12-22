@@ -605,6 +605,7 @@ export function layoutFunnel(
   /**
    * Chip values of one row: each value with its segment's
    * swatch, in its series' column, in ink and bold on a highlighted stage.
+   * The numbers of a column end on one line, each beside its swatch.
    * The block right of the bars stands level with the bar; the line under
    * the bar starts at the bar's left edge.
    */
@@ -620,6 +621,7 @@ export function layoutFunnel(
       const t = measure(chip.text, font);
       const line = chipsRight ? 0 : Math.floor(chip.si / chipPerLine);
       const col = chipsRight ? chip.si : chip.si % chipPerLine;
+      const colW = Math.max(...chips.textW.filter((_, si) => (chipsRight ? si : si % chipPerLine) === col));
       const cy = chipsRight
         ? top + band.bandwidth / 2
         : top + band.bandwidth + CHIP_BAR_GAP + (line + 0.5) * chips.lineH;
@@ -641,7 +643,7 @@ export function layoutFunnel(
         ...(redundant ? { redundant: true, suppressedAs: 'redundant' as const } : {}),
         candidates: fits ? [{
           slot: chipsRight ? 'chipColumn' : 'chipLine',
-          rect: { x: chipX0 + col * chips.pitch, y, w: t.width + SWATCH_RESERVE, h: t.height },
+          rect: { x: chipX0 + col * chips.pitch + colW - t.width, y, w: t.width + SWATCH_RESERVE, h: t.height },
           penalty: 0,
           swatch: chip.paint,
         }] : [],
@@ -1114,18 +1116,17 @@ export function layoutFunnel(
 
   // ---- helpers ----
 
-  /** Fixed chip columns: one per series, as wide as the widest chip of the chart. */
-  function chipColumns(): { colW: number; pitch: number; blockW: number; lineH: number } {
-    let textW = 0;
+  /** Fixed chip columns: one per series, as wide as the widest chip of the chart; `textW` is the widest number of each series. */
+  function chipColumns(): { textW: number[]; pitch: number; blockW: number; lineH: number } {
+    const textW = plotted.map(() => 0);
     stages.forEach((c, ci) => plotted.forEach((_s, si) => {
       const v = values[si]![ci];
       if (v == null || v <= 0) return;
       const text = cellText(si, ci, v);
-      if (text) textW = Math.max(textW, measure(text, highlights.has(c.id) ? strongFont : labelFont).width);
+      if (text) textW[si] = Math.max(textW[si]!, measure(text, highlights.has(c.id) ? strongFont : labelFont).width);
     }));
-    const colW = textW + SWATCH_RESERVE;
-    const pitch = colW + CHIP_GAP;
-    return { colW, pitch, blockW: plotted.length * pitch - CHIP_GAP, lineH: lineHeight(labelFont) };
+    const pitch = Math.max(...textW) + SWATCH_RESERVE + CHIP_GAP;
+    return { textW, pitch, blockW: plotted.length * pitch - CHIP_GAP, lineH: lineHeight(labelFont) };
   }
 
   /**
