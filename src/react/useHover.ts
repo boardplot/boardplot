@@ -81,8 +81,8 @@ export function useOptionalModule<T>(provided: T | undefined, enabled: boolean, 
 }
 
 /** A table with hover on loads the shared engine after mount; hydration starts without it. */
-export function useHoverEngine(enabled = true): HoverEngine | undefined {
-  return useOptionalModule(undefined, enabled, loadHoverEngine);
+export function useHoverEngine(): HoverEngine | undefined {
+  return useOptionalModule(undefined, true, loadHoverEngine);
 }
 
 /** The record the keyboard rests on: its place in the reading order, and whether the last input was a key. */

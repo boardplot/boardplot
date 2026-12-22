@@ -304,8 +304,7 @@ export function useTableCellSelection({ enabled, gridRef, rows, columns, selecti
   // The selection as indices on screen. A range whose cell left the screen (a fold, a hidden column) selects nothing.
   const span = useMemo((): (Span & { active: { row: number; column: number } }) | undefined => {
     if (!enabled || range === null) return undefined;
-    const [a, b, active] = [range.anchor, range.focus, range.active].map((ref) =>
-      ({ row: rows.findIndex((row) => row.id === ref.rowId), column: columns.findIndex((column) => column.id === ref.columnId) })) as [{ row: number; column: number }, { row: number; column: number }, { row: number; column: number }];
+    const [a, b, active] = [indexOf(range.anchor), indexOf(range.focus), indexOf(range.active)] as const;
     if (Math.min(a.row, a.column, b.row, b.column, active.row, active.column) < 0) return undefined;
     return { top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row), left: Math.min(a.column, b.column), right: Math.max(a.column, b.column), active };
   }, [enabled, range, rows, columns]);

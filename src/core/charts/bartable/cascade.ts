@@ -39,7 +39,7 @@ interface CascadeResult {
 }
 
 export function deriveCascade(
-  rows: readonly { id: string; label: string }[],
+  rows: readonly { label: string }[],
   panels: readonly CascadePanelInput[],
   opts: { combined?: readonly number[]; growth?: BarTableGrowth; sumConsistent?: boolean; locale?: string },
 ): CascadeResult {
