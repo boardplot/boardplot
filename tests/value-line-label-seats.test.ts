@@ -360,3 +360,21 @@ it.each([320, 480, 560, 640, 720])('names the last goal of a falling path at %i 
   const goals = geometry.labels.filter((l) => l.id.startsWith('target-label:'));
   expect(goals.map((l) => (l.hidden ? 'hidden' : l.lines.join(' ')))).toEqual(['2028 goal 72', '2030 goal 48']);
 });
+
+const endNames = (values: number[][], options: object = {}) => {
+  const years = ['1990', '2000', '2005', '2010', '2015', '2020', '2022', '2024'];
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: { categories: years.slice(-values[0]!.length), series: values.map((row, i) => ({ id: 'ab'[i], label: ['Urban', 'Rural'][i], values: row })) },
+    options: { title: 'Share', size: { width: 720, unit: 'px' }, ...options },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  return { names: geometry.labels.filter((l) => l.kind === 'series' && !l.hidden).map((l) => l.text), lost: geometry.labels.filter((l) => l.hidden).map((l) => l.id), geometry };
+};
+
+// One last value just over the axis line had no seat, and a key at the side replaced every name at the line ends.
+it('keeps the end names where a last value stands just over the axis line', () => {
+  const { names, lost } = endNames([[43, 47, 49, 52, 54, 56, 57, 58], [57, 53, 51, 48, 46, 44, 43, 42]]);
+  expect(names).toEqual(['Urban', 'Rural']);
+  expect(lost).toEqual([]);
+});

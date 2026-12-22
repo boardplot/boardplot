@@ -387,11 +387,11 @@ let shareRead = false;
 /**
  * Set on a value the layout seats only in its digit seat (a column sliver), after every other
  * label: how the size searches saw it before that seat. `noted` is true where the note would
- * name it; `lineH` is the height of its line box. The searches count it as hidden there, so
+ * name it, `hidden` where it was hidden without a note; `lineH` is the height of its line box. The searches count it as hidden there, so
  * the seat keeps a value on the chart and never changes the height they choose.
  */
 export const DIGIT_SEAT = Symbol('boardplot.digitSeat');
-export interface DigitSeated { [DIGIT_SEAT]?: { noted: boolean; lineH: number } }
+export interface DigitSeated { [DIGIT_SEAT]?: { noted: boolean; hidden?: true; lineH: number } }
 
 /** A value that lost its regular seat, or one held in the chart's last-resort digit seat. */
 function notedForSize(label: PlacedLabel): boolean {
@@ -407,7 +407,7 @@ function notedForSize(label: PlacedLabel): boolean {
  */
 export function hiddenForSpace<M extends object, D extends object>(result: LayoutResult<M, D>): number {
   if (result.refused) return Infinity;
-  return result.labels.filter((label) => notedForSize(label) || label.noteCounted
+  return result.labels.filter((label) => notedForSize(label) || label.noteCounted || (label as DigitSeated)[DIGIT_SEAT]?.hidden
     || ((label.hidden === 'collision' || label.hidden === 'density') && label.kind !== 'tick')).length;
 }
 

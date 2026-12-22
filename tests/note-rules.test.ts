@@ -525,12 +525,12 @@ describe('requested line values', () => {
   // one value with no seat gave the requested-row warn and the solver's per-label info as well.
   it('report one lost value once', () => {
     const fixture = getFixtures('line').find((f) => f.id === 'line-compact-380')!;
-    const body = render({ spec: { type: 'line', data: fixture.data, options: { ...fixture.options, size: { width: 320 } } }, return: ['svg'] }).body as { warnings: { code: string }[] };
+    const body = render({ spec: { type: 'line', data: fixture.data, options: { ...fixture.options, size: { width: 320, height: 200 } } }, return: ['svg'] }).body as { warnings: { code: string }[] };
     expect(body.warnings.filter((w) => w.code === 'label-hidden')).toHaveLength(1);
     // the match read the id from the message text, so an id with an apostrophe kept the second entry.
     const data = fixture.data as { series: { id: string }[] };
     const quoted = { ...data, series: data.series.map((s) => ({ ...s, id: `${s.id}'s` })) };
-    const again = render({ spec: { type: 'line', data: quoted, options: { ...fixture.options, size: { width: 320 } } }, return: ['svg'] }).body as { warnings: { code: string }[] };
+    const again = render({ spec: { type: 'line', data: quoted, options: { ...fixture.options, size: { width: 320, height: 200 } } }, return: ['svg'] }).body as { warnings: { code: string }[] };
     expect(again.warnings.filter((w) => w.code === 'label-hidden')).toHaveLength(1);
   });
 

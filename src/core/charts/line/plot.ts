@@ -881,20 +881,27 @@ function gridTopRoom(env: LineEnv, domain: LineDomain, reserves: LineReserves, t
   return top;
 }
 
-/** Internal: this pass keeps room for the value labels at the highest and the lowest points inside the plot. */
+/**
+ * Internal: this pass keeps room for value labels at the plot's edges inside the plot: `inner` for the highest and
+ * the lowest point of every line, `ends` for the named values at line ends that found no seat.
+ */
 export const POINT_ROOM = Symbol('pointRoom');
+export interface PointRoom { inner?: boolean; ends?: ReadonlySet<Id> }
+export const pointRoomOf = (options: object): PointRoom | undefined => (options as { [POINT_ROOM]?: PointRoom })[POINT_ROOM];
 
-/** The room over the highest and under the lowest inner points that print a value, on a scale whose ends the engine sets. */
+/** The room over the highest and under the lowest of those points, on a scale whose ends the engine sets. */
 function pointRoom(domain: LineDomain, text: LineText, plotH: number): { over: number; under: number } {
   const { options, dLo, dHi } = domain;
   const va = options.valueAxis ?? {};
-  if (!(POINT_ROOM in options) || plotH < SHORT_PLOT || va.log || va.min !== undefined || va.max !== undefined || domain.clamp) return { over: 0, under: 0 };
+  const asked = pointRoomOf(options);
+  if (!asked || plotH < SHORT_PLOT || va.log || va.min !== undefined || va.max !== undefined || domain.clamp) return { over: 0, under: 0 };
   let [peak, low] = [-Infinity, Infinity];
   for (const series of domain.drawnSeries) {
     const row = domain.pv[domain.rowOf.get(series)!]!;
     row.forEach((value, ci) => {
+      if (value !== null && asked.ends?.has(`point:${series.id}:${domain.cats[ci]!.id}`)) [peak, low] = [Math.max(peak, value), Math.min(low, value)];
       const [left, right] = [row[ci - 1] ?? null, row[ci + 1] ?? null];
-      if (value === null || left === null || right === null) return;
+      if (!asked.inner || value === null || left === null || right === null) return;
       if (left <= value && right <= value) peak = Math.max(peak, value);
       if (left >= value && right >= value) low = Math.min(low, value);
     });
