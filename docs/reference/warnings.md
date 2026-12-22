@@ -243,7 +243,6 @@ Every code a render, a measure or a React chart can return, read from the source
 | `designated-period-out-of-range` | warn |  | cohort |
 | `details-topn-omitted` | warn |  | core/charts/topN.ts |
 | `details-variant` | error |  | bar |
-| `diagram-arrowhead-unplaced` | warn |  | diagram |
 | `diagram-caption-unplaced` | warn |  | diagram |
 | `diagram-channel-mismatch` | error |  | diagram |
 | `diagram-cycle` | error |  | diagram |
