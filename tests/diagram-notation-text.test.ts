@@ -178,6 +178,27 @@ describe('org chart names', () => {
   });
 });
 
+describe('issue tree questions', () => {
+  // A tree with full questions was refused below 566 px, because no form wrapped its labels.
+  it('wraps full questions on a phone card, and rows grow with their lines', () => {
+    const shape = { kind: 'roundedRect' };
+    const labels = { q: 'How can we lift operating margin by three points within two years?', a: 'Can we grow revenue without adding cost?', b: 'Can we free up capital?',
+      a1: 'Raise prices on the products where customers do not compare', a2: 'Sell more to existing customers' };
+    const data = { nodes: Object.entries(labels).map(([id, label]) => ({ id, kind: 'driver', shape, label })),
+      edges: [['q', 'a'], ['q', 'b'], ['a', 'a1'], ['a', 'a2']].map(([from, to]) => ({ id: `${from}-${to}`, source: { nodeId: from }, target: { nodeId: to } })) };
+    for (const width of [340, 380, 500]) {
+      const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data, options: { variant: 'issue-tree', title: 'Margin', size: { width } } } as never)) as any;
+      expect(geometry.warnings.filter((warning: any) => warning.severity === 'error'), `errors at ${width}`).toEqual([]);
+      for (const [id, text] of Object.entries(labels)) {
+        const label = geometry.labels.find((entry: any) => entry.id === `node-label:${id}`);
+        const { rect } = geometry.marks.nodes.find((node: any) => node.id === id);
+        expect(label.lines.join(' '), `${id} at ${width}`).toBe(text);
+        expect(label.rect.y >= rect.y && label.rect.y + label.rect.h <= rect.y + rect.h, `${id} inside its box at ${width}`).toBe(true);
+      }
+    }
+  });
+});
+
 describe('diagram hierarchy group frames', () => {
   // Five framed branches at 600 px drew frames over each other and behind the next branch, with one title cut by a frame line.
   it('keeps the frames of neighbouring branches apart and on one top line', () => {

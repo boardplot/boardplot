@@ -35,7 +35,7 @@ import type {
   TextRole,
 } from '../../types/scene';
 import { rowDrivenHeight } from '../../rowCanvas';
-import { chartSizing, contentSizing, heightOmitted, resolveSizing, sizeRefusal } from '../../sizing';
+import { chartSizing, contentSizing, heightOmitted, NARROW_FORM, resolveSizing, sizeRefusal } from '../../sizing';
 import { diagramSceneId } from './ids';
 import { authoredItem, normalizeDiagramModel, type NormalizedDiagram } from './model';
 import {
@@ -259,6 +259,8 @@ function layoutDiagramPass(
       return [node.id, pill && !externalLabels ? { width: Math.max(size.width, pill.width + 2 * u), height: size.height + pill.height } : size];
     }),
   );
+  // The last step before an issue tree is refused: its narrow form with wrapped labels.
+  const wrapped = (rawOptions as { [NARROW_FORM]?: true })[NARROW_FORM] === true;
   const closeSpacing = (rawOptions as { [CLOSE_SPACING]?: boolean })[CLOSE_SPACING] === true;
   const presetContext = { data, options, plot, closeSpacing, sizes: nodeSizes, lineHeight, u,
     palette: diagramPalette, measure, font: labelFont, titleFont: axisFont, headFont };
@@ -271,7 +273,7 @@ function layoutDiagramPass(
   const org = architectureEligible(options) ? layoutArchitecture(data, options, plot, { name: stepFont, text: labelFont, title: laneFont, badge: badgeFont }, measure, u, diagramPalette, theme, badgeSizes,
       (rawOptions as { [ARCHITECTURE_PLANS]?: ArchitecturePlans })[ARCHITECTURE_PLANS])
     : orgChartEligible(data, options) ? layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight && spreadGaps, fixedHeight)
-    : issueTreeEligible(data, options) ? layoutIssueTreeCompact(data, plot, labelFont, measure, u, headingWeight(theme))
+    : issueTreeEligible(data, options, wrapped) ? layoutIssueTreeCompact(data, plot, labelFont, measure, u, headingWeight(theme), wrapped)
     : journeyEligible(data, options) ? layoutJourneyCompact(data, options, plot, labelFont, axisFont, measure, u, diagramPalette, headingWeight(theme), fixedHeight && spreadGaps)
     : linearEligible(data, options) ? layoutLinearCompact(data, plot, stepFont, badgeFont, captionFont, measure, u, badgeText,
       classStepWidth(size.width) >= 720 ? 2 * stepFont.size : 0, fixedHeight)
@@ -770,9 +772,9 @@ function layoutDiagramPass(
   // A repair size is a rendered result, not a multiplier on the failed canvas.
   const requiredAccessoryLoss = warnings.some(warning => (warning.code === 'diagram-size-too-small' || warning.code === 'diagram-route-unresolved') && warning.severity === 'error');
   const minimumRequiredSize = (tooSmall || requiredAccessoryLoss || refusedIds.size > 0) && measureMinimum && !refusedNarrow
-    ? measuredDiagramMinimum(size, sizing.naturalHeight, panelTypeClass(options) !== undefined,
+    ? org && wrapped ? { width: size.width, height: Math.ceil(sizing.naturalHeight) } : measuredDiagramMinimum(size, sizing.naturalHeight, panelTypeClass(options) !== undefined,
       (candidate, structuralOnly) => layoutDiagramPass(rawData, { ...rawOptions, size: candidate }, false,
-        structuralOnly ? 'structural' : true)) : undefined;
+        structuralOnly ? 'structural' : true), narrowCard && options.variant === 'issue-tree') : undefined;
   if (minimumRequiredSize) {
     sizing.minWidth = sizing.measuredMinWidth = minimumRequiredSize.width > size.width
       ? minimumRequiredSize.width : sizing.minWidth;
@@ -1421,7 +1423,7 @@ function sizeWarning(
 /** Keep the smallest whole-pixel size that the probes actually accept. */
 function measuredDiagramMinimum(
   received: { width: number; height: number }, naturalHeight: number, nested: boolean,
-  layoutAt: (size: { width: number; height: number }, structuralOnly?: boolean) => DiagramFit,
+  layoutAt: (size: { width: number; height: number }, structuralOnly?: boolean) => DiagramFit, ownWidth = false,
 ): { width: number; height: number } | undefined {
   const policy = chartSizing('diagram');
   const floor = { width: received.width, height: nested ? 1 : policy.minHeight };
@@ -1435,6 +1437,8 @@ function measuredDiagramMinimum(
     // a short probe never finds a height that fits, and the floor stays too low.
     const taller = { ...size, height: Math.max(size.height, received.height, 270) * 2 };
     if (fits(taller)) size = taller;
+    // A narrow card that no height helps is refused by its width floor, whatever a wider search finds.
+    else if (ownWidth) return undefined;
     else {
       let found = false;
       for (let pass = 0; pass < 8; pass++) {
