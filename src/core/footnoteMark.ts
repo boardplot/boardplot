@@ -23,7 +23,7 @@
 import type { CalendarInfo } from './calendarLabels';
 import type { Id } from './types/cell';
 import type { LintWarning } from './types/scene';
-import { saysToDate } from './partialPeriod';
+import { saysToDate } from './partialWords';
 
 /** The printed form of one footnote number, at the note and at the mark. */
 export function footnoteMark(footnote: number): string {

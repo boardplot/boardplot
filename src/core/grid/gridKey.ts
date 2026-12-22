@@ -11,7 +11,7 @@ import { frameTextOptions, normalizeLegendOption, solveFrame, type FrameInput, t
 import { keysNeedNames, legendIsCovered, normalizedName } from '../legendPolicy';
 import { createOccupiedIndex, type OccupiedIndex } from '../label/occupied';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
-import { EARLIER_PARTIAL_LEGEND_ID } from '../partialPeriod';
+import { EARLIER_PARTIAL_LEGEND_ID } from '../partialWords';
 import { getChart } from '../registry';
 import { isMetricStackData } from '../charts/grid/metricStack';
 import { collectSeriesIdentities, identityAppearance, needsSeriesKey } from '../seriesIdentity';

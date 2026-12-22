@@ -9,7 +9,7 @@ import { furnitureBudget } from './aspect';
 import { resolveSubtitle } from './normalize/shared';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { CARD_CLASS_WIDTH, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, hostlessHeight, prepareFitLayout, requestFloor, type FitLayout } from './sizing';
-import { EARLIER_PARTIAL_LEGEND_ID } from './partialPeriod';
+import { EARLIER_PARTIAL_LEGEND_ID } from './partialWords';
 import { panelTypeClass, resolveTheme } from './theme';
 import type { ChartData } from './types/data';
 import type { ColumnOptions, LabelKind } from './types/options';
