@@ -1057,6 +1057,13 @@ describe('chart layout edge cases', () => {
     expect(layout([-8, -5, -12], true).labels.map((label: any) => label.text).concat(layout([-8, -5, -12], true).scene.flatMap((node: any) => node.lines ?? []))).toContain('\u221220');
   });
 
+  // The digits of the lowest thin segment counted room for descenders they do not have, and cut a hole into the zero line under the bar.
+  it('keeps the zero line whole under the digits of the lowest thin segment', () => {
+    const { data, options } = getFixtures('waterfall').find((fixture) => fixture.id === 'interview-status-buildup')! as any;
+    const { scene } = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data, options: { ...options, size: { width: 340 } } } as never)) as any;
+    expect(scene.filter((node: any) => node.part === 'baseline').map((node: any) => node.t)).toEqual(['line']);
+  });
+
   // A leader that passed a number was cut into strokes that floated between the value and its column, or bent over the next column.
   it('draws the leader of a lifted value whole and straight over its own column', () => {
     const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], series: [
