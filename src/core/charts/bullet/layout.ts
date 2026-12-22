@@ -631,11 +631,11 @@ export function layoutBullet(
   /** The value as the row's value label prints it: none where an authored text replaces the number. */
   const valueShows = (row: NormRow): ShownTexts | undefined => row.value === null || row.meta?.label === false
     || (typeof row.meta?.label === 'string' && !row.meta.label.includes('${value}')) ? undefined : columnShows('actual', rowFmt(row)(row.value));
-  /** Signed delta: '+7' / '−1.5pp', and with its comparison '+7 vs target'. */
+  /** Signed delta: '+7' / '−1.5pp' (two percent levels, also by format), and with its comparison '+7 vs target'. */
   const deltaBody = (row: NormRow, d: number): string => {
     const spec = rowSpecs.get(row)!;
     const shown = shownDelta(row, d);
-    const gapSpec = { ...spec, signed: true, ...(row.isPct ? { prefix: '', suffix: 'pp' } : {}) };
+    const gapSpec = { ...spec, signed: true, ...(row.isPct ? { prefix: '', suffix: 'pp' } : { suffix: spec.suffix.replace(/%/g, 'pp') }) };
     const fixedSpec = { ...gapSpec, automatic: false, nonzero: undefined };
     // A nonzero gap that the fixed decimals round to zero (operands in scientific form) prints in the operands' own form.
     return formatWithSpec(shown, shown !== 0 && roundedNumber(shown, fixedSpec) === 0 ? gapSpec : fixedSpec);
