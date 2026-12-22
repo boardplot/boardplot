@@ -190,7 +190,8 @@ function bandOf(value: number, range: HeatRange, options: HeatOptions, steps: nu
   // Under a span floor a narrow column fills only the lower bands.
   const spread = Math.max(max - min, options.span ?? 0);
   if (spread <= 0) return Math.floor((steps - 1) / 2);
-  return Math.min(steps - 1, Math.floor(((value - min) / spread) * steps));
+  // A painted total or a folded row can lie outside the range the lane measured.
+  return clamp(Math.floor(((value - min) / spread) * steps), 0, steps - 1);
 }
 
 /** The paint of one band of a stepped lane; `bad` picks the bad side of a diverging one. */

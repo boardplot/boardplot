@@ -2183,3 +2183,14 @@ it('keeps 4 px between the end dot of a sparkline and its value', () => {
     expect(Math.min(...values) - Math.max(...dots)).toBeGreaterThanOrEqual(4 - 1e-6);
   }
 });
+
+// A painted total under the lowest cell of its column stopped the chart with "invalid SVG paint tint 'NaN'".
+it('paints a stepped total outside the range of its column in the nearest band', () => {
+  const { scene } = layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Area' }, { id: 'v', kind: 'value', label: 'Change' }],
+    rows: [{ id: 'a', label: 'A', cells: { v: -12 } }, { id: 'b', label: 'B', cells: { v: -9 } }, { id: 't', label: 'Total', role: 'total', totalPolicy: 'source', cells: { v: -21 } }],
+  }, { encodings: { v: { type: 'heat', steps: 5, excludeTotals: false } } });
+  const fills = scene.flatMap((node) => node.t === 'rect' && node.part === 'tableHeat' ? [resolvePaint(node.fill!, resolveTheme('standard'))] : []);
+  expect(fills).toHaveLength(3);
+  expect(fills[2]).toBe(fills[0]);
+});
