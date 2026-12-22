@@ -179,7 +179,10 @@ it('draws and reports a refusal for an unknown headline measure', async () => {
  const data = { ...exampleData, dimension: { ...exampleData.dimension, headline: ['nc'] } };
  try {
   await act(async () => root.render(<DimSwitchChart data={data} variant="by-member" onRefused={onRefused} />));
-  expect(host.querySelector('[data-bp-refused="invalid-data"]:not([data-bp-loading])')).not.toBeNull();
+  const card = host.querySelector('[data-bp-refused="invalid-data"]:not([data-bp-loading])');
+  // The card asked the reader for a wider panel, which cannot lift a wrong id.
+  expect(card?.textContent).toContain('This chart cannot be shown.');
+  expect(card?.textContent).not.toContain('needs more room');
   expect(onRefused.mock.calls).toEqual([[expect.objectContaining({
    refused: true,
    warnings: [expect.objectContaining({

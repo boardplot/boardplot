@@ -166,7 +166,7 @@ it('keeps German wording in the loading box and refusal card', async () => {
       <DimSwitchChart data={exampleData} collapsed={['missing']} locale={{ decimal: ',' }} onRefused={() => {}} />
     </BoardplotTheme>
   );
-  const heading = 'Dieses Diagramm braucht mehr Platz.';
+  const heading = 'Dieses Diagramm kann nicht angezeigt werden.';
   expect(renderToString(refused)).toContain(heading);
   root = await mountRoot(refused);
   expect(host.querySelector('[data-bp-refused] [aria-hidden="true"][title]')?.textContent).toBe(heading);
