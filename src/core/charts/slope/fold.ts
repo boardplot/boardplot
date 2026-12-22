@@ -18,7 +18,7 @@ import { chartString } from '../../strings/slope';
  * what was folded and how many series. Nothing here is authored text.
  */
 
-import { receivedDescription } from '../../diagnostics/describe';
+import { receivedDescription } from '../../diagnostics/where';
 import { cleanFloat, round2 } from '../../geometry';
 import { formatAutomaticPercent } from '../../format';
 import type { Id, Scenario } from '../../types/cell';

@@ -7,7 +7,7 @@ import { parseWithInputConversions } from '../schema/inputConversions';
 import { schemaNodeAtPath, type JsonSchemaNode } from '../schema/nodes';
 import { annotationSchema, baseOptionsSchema, diagnosedSafeParse } from '../schema/shared';
 import { LABEL_KINDS } from '../schema/capability';
-import { ownedDocumentCopy } from './docExpand';
+import { ownedDocumentCopy } from './ownedDocumentCopy';
 import { completeChartDiagnostic } from './diagnostics';
 import type { DocChart, BoardplotDoc, DocumentEnvelope } from './document';
 import { diagramKindError } from '../schema/diagramKind';

@@ -16,8 +16,9 @@
  *                   every layout that can draw an annotation whether or not
  *                   a chart carries one.
  *
- *   `refusal`       the words and the repairs of a spec that validation refuses
- *                   (`core/specDetails`). A valid spec needs none of them.
+ *   `spec-details`  the words and the repairs of a spec that validation refuses,
+ *                   repeated charts and theme objects (`core/specDetails`).
+ *                   A valid spec of one chart needs none of them.
  *
  * `requireDeferred` THROWS `DeferredCoreError` when the module is not here.
  * That is the whole protocol: core code asks for what it needs at the moment

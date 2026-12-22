@@ -6,7 +6,7 @@
  * registry: the CLI reads rows files and calls this, and the browser reaches
  * it through `boardplot/rows`.
  */
-import { receivedDescription } from './diagnostics/describe';
+import { receivedDescription } from './diagnostics/where';
 import { isBareChart } from './doc/bareChart';
 import { NormalizeError } from './normalize/shared';
 import { adaptNamedColumns, type NamedColumnContract, type NamedColumnStateEntry, WRITTEN_NUMBER } from './schema/namedColumns';

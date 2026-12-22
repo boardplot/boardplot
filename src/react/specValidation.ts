@@ -13,15 +13,12 @@
  */
 
 import { ownedDocumentCopy } from '../core/doc/ownedDocumentCopy';
-import { bareFinding, DocumentSchemaError, isBareChart, parseDocumentInput,
+import { DocumentSchemaError, isBareChart, parseDocumentInput,
   type DocChart, type DocumentEnvelope, type BoardplotDoc } from '../core/doc/document';
 import { referencedChartTypes, validateChartInput } from '../core/doc/chartValidation';
 import { aliasOwners, schemaLoaders } from './schemaLoaders';
-import { adoptThemeObject, isThemeObject, rootContextErrors } from '../core/doc/themeObject';
+import { isThemeObject, rootContextErrors } from '../core/doc/rootContext';
 import { completeDiagnostic } from '../core/doc/diagnostics';
-import { schemaDiagnostic } from '../core/diagnostics/describe';
-import { toJsonPointer } from '../core/diagnostics/jsonPatch';
-import { flattenIssues } from '../core/schema/flattenIssues';
 import { boardplotSpecSettingsSchema } from '../core/schema/spec';
 import type { ChartRequest, RequestOptions } from '../core/request';
 import type { Annotation } from '../core/types/annotations';
@@ -33,7 +30,7 @@ import { BoardplotSpecError } from '../core/doc/specError';
 import { publishSpecValidator } from './specHandover';
 import type { HoverOption } from './useHover';
 import { pushAll } from '../core/arrays';
-import { registerDeferredLoader } from '../core/deferred';
+import { registerDeferredLoader, requireDeferred } from '../core/deferred';
 import { caseInsensitiveValue } from '../core/inputConversion';
 import { mergeLocale } from '../core/normalize/optionShapes';
 
@@ -70,10 +67,7 @@ export interface SpecParse {
 export function specSettings(settings: BoardplotSpecSettings): BoardplotSpecSettings {
   const result = boardplotSpecSettingsSchema.safeParse(ownedDocumentCopy(settings));
   if (result.success) return result.data;
-  throw new BoardplotSpecError(flattenIssues(result.error.issues).map(issue => schemaDiagnostic(issue, settings, {
-    code: 'invalid-react-options', message: issue.message, path: toJsonPointer(issue.path.map(String)),
-    docs: 'docs/reference/react.md#spec-settings',
-  })));
+  throw new BoardplotSpecError(requireDeferred('spec-details').settingsErrors(result.error, settings));
 }
 
 /**
@@ -97,7 +91,7 @@ export function beginSpecParse(input: unknown, chart?: string): SpecParse {
   // caller sent.
   const bare = isBareChart(spec);
   const rethrow = (error: unknown): never => {
-    if (bare && error instanceof BoardplotSpecError) throw new BoardplotSpecError(error.errors.map(bareFinding));
+    if (bare && error instanceof BoardplotSpecError) throw new BoardplotSpecError(error.errors.map(requireDeferred('spec-details').bareFinding));
     throw error;
   };
   const guarded = <T>(step: () => T): T => {
@@ -133,7 +127,7 @@ function selectChart(spec: unknown, chart?: string): Selection {
   const { doc, envelope } = parseDocumentInput(ownedDocumentCopy(spec));
   // A full theme object is adopted under its own name, as the CLI does.
   if (isThemeObject(doc.theme)) {
-    const adopted = adoptThemeObject(doc.theme);
+    const adopted = requireDeferred('spec-details').adoptThemeObject(doc.theme);
     if (!adopted.ok) {
       throw new DocumentSchemaError([completeDiagnostic({ code: adopted.code, message: adopted.message, suggest: adopted.suggest, fix: adopted.fix },
         doc, ['theme'], 'docs/reference/theme.md#theme')]);

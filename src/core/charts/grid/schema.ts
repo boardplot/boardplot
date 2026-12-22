@@ -2,7 +2,7 @@ import { isMetricStackData } from './metricStack';
 import { metricStackDataSchema, metricStackOptionsSchema } from './metricStackSchema';
 export { metricStackDataSchema } from './metricStackSchema';
 import * as z from 'zod';
-import { ownedDocumentCopy } from '../../doc/docExpand';
+import { ownedDocumentCopy } from '../../doc/ownedDocumentCopy';
 import { getChartSchemas } from '../../registry';
 import { GRID_MAX_TRACKS } from './limits';
 import {
