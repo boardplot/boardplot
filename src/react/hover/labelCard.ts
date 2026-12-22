@@ -495,7 +495,9 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
     return cardContent(record.fields.filter(field => record.cardFields!.includes(field.key)).map(field => fieldRow(field, locale)));
   }
   const named = valueName(record, locale, options);
-  const headline = record.value.state === 'suppressed' || !repeatedHeadline(record);
+  // A mark without a number (a map marker) has its label as its value: the title alone says it.
+  const titled = typeof record.value.raw === 'string' && !named.name && named.value === named.heading;
+  const headline = !titled && (record.value.state === 'suppressed' || !repeatedHeadline(record));
   const rows: LabelCardRow[] = [{ kind: 'title', text: named.heading }];
   if (headline) rows.push({ kind: 'value', text: `${named.name ? `${named.name}: ` : ''}${named.value}`,
     label: named.name ? `${named.name}:` : '', value: shortUnit(named.value, record.value, locale), pointed: true,

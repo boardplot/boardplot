@@ -19,13 +19,14 @@ import type { FontSpec, TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
 import type { LintWarning, Paint, PlacedLabel, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
-import type {
-  GeoOverlay,
-  GeoOverlayGlyph,
-  GeoOverlayLegendModel,
-  GeoOverlayRenderResult,
-  GeoOverlaySize,
-  GeoOverlayTone,
+import {
+  OVERLAY_TONE_KEYS,
+  type GeoOverlay,
+  type GeoOverlayGlyph,
+  type GeoOverlayLegendModel,
+  type GeoOverlayRenderResult,
+  type GeoOverlaySize,
+  type GeoOverlayTone,
 } from './overlayTypes';
 import { ruleFormatter } from '../../ruleFormatter';
 
@@ -193,7 +194,7 @@ export function geoOverlayLegend(
     seen.add(identity);
     if (!toneNames[tone]) unnamed.add(tone);
     items.push({ id: `overlay-tone:${tone}${repeated ? `:${key}:${hollow ? 'ring' : 'solid'}` : ''}`,
-      label: toneNames[tone] ?? chartString(options, ({ good: 'overlayGood', bad: 'overlayBad', warn: 'overlayWarn', neutral: 'overlayNeutral', info: 'overlayInfo' } as const)[tone]), key,
+      label: toneNames[tone] ?? chartString(options, OVERLAY_TONE_KEYS[tone]), key,
       paint: hollow ? { token: 'background' } : tonePaint(tone), ...(hollow ? { stroke: tonePaint(tone) } : {}) });
   };
   const plain = overlays.flatMap(({ glyph }) => {

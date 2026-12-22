@@ -3,8 +3,8 @@ import type { BoxData, BoxDerived, BoxMarks } from '../charts/box/types';
 import type { CohortData, CohortDerived, CohortMarks, CohortCellMark, CohortRowDerived } from '../charts/cohort/types';
 import type { HistogramData, HistogramDerived, HistogramMarks } from '../charts/histogram/types';
 import type { ScatterMarks } from '../charts/scatter/layout';
-import type { ChoroplethData, ChoroplethMarks } from '../charts/choropleth/types';
-import type { GeoOverlay, GeoOverlayMark } from '../charts/choropleth/overlayTypes';
+import type { ChoroplethData, ChoroplethMarks, ChoroplethOptions } from '../charts/choropleth/types';
+import { OVERLAY_TONE_KEYS, type GeoOverlay, type GeoOverlayMark } from '../charts/choropleth/overlayTypes';
 import type { TilemapMarks } from '../charts/tilemap/types';
 import type { ScatterData } from '../types/data';
 import type { ScatterOptions } from '../types/options';
@@ -247,7 +247,8 @@ function overlayRecord(ctx: RecordContext, input: GeoOverlay, mark: GeoOverlayMa
   let value = textValue(input.label);
   // The fraction prints as its percentage at the digits it was given in: 0.92 reads "92%", as the overlay's label does.
   if (glyph.kind === 'harvey') value = { ...derivedPercent(glyph.value, 'fraction'), format: percentExample(Math.min(2, decimalPrecision(withoutResidue(glyph.value * 100)))) };
-  if (glyph.kind === 'status') value = textValue(glyph.status);
+  if (glyph.kind === 'status') value = { ...textValue(glyph.status),
+    displayed: (ctx.request.options as ChoroplethOptions).overlayTones?.[glyph.status] ?? chartString(ctx.request.options, OVERLAY_TONE_KEYS[glyph.status]) };
   if (glyph.kind === 'pie') pushAll(fields, glyph.shares.map(share => field(`share:${share.label}`, share.label, numericValue(share.value))));
   return makeRecord(ctx, { categoryId: `overlay:${input.id}` }, value, {
     label: input.label, anchor: mark.anchor, fields,

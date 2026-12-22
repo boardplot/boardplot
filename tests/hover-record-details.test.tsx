@@ -884,7 +884,21 @@ describe('default card rows', () => {
     const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 50 }],
       overlays: [{ id: 'p', at: { region: 'US-TX' }, label: 'Audit', glyph }] }, options: { size: { width: 720, height: 714 } } });
     const marker = hoverModel(request, geometry).records.find(record => record.target.owner.categoryId === 'overlay:p')!;
-    expect(labelCardContent(marker).rows.slice(2).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
+    expect(labelCardContent(marker).rows.slice(1).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
+  });
+
+  // A marker's card printed the engine's status key ("good"), and the label of a marker without a number twice.
+  it('prints the status of a map marker in the words of the key, and a label once', () => {
+    const at = (region: string) => ({ region });
+    const cards = (options: object) => {
+      const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 5 }], overlays: [
+        { id: 'a', at: at('US-TX'), label: 'Site A', glyph: { kind: 'status', status: 'warn' } }, { id: 'b', at: at('US-ME'), label: 'Site B', glyph: { kind: 'status', status: 'good' } },
+        { id: 'c', at: at('US-CA'), label: 'Site C', glyph: { kind: 'marker' } }] }, options: { size: { width: 720, height: 714 }, ...options } });
+      return hoverModel(request, geometry).records.filter(record => record.target.owner.categoryId?.startsWith('overlay:'))
+        .map(record => labelCardContent(record).rows.slice(0, -1).map(row => row.text));
+    };
+    expect(cards({ overlayTones: { good: 'Live' } })).toEqual([['Site A', 'Warning'], ['Site B', 'Live'], ['Site C']]);
+    expect(cards({ locale: 'de' })[0]).toEqual(['Site A', 'Warnung']);
   });
 
   // A bar mekko printed "Share: 100.0% of 12.5%".
