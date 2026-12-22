@@ -4,6 +4,8 @@ import { layoutLikert } from '../src/core/charts/likert/layout';
 import { getFixtures } from '../src/fixtures';
 import { render } from '../src/cli/render';
 import { contrastRatio } from '../src/core/color';
+import type { Paint } from '../src/core/types/scene';
+import { paintColor, resolveTheme } from '../src/core/theme';
 import { markVisibilityFloor } from '../src/core/markVisibility';
 
 // The example subtitles stated one neutral treatment, so the other Neutral setting drew a sentence that contradicted the bars.
@@ -88,5 +90,17 @@ it('likert seats a callout clear of the net column and the stacked statements', 
     expect(note.hidden, seriesId).toBeUndefined();
     const over = labels.filter(({ hidden, rect }) => !hidden && rect !== note.rect && rect.x < note.rect.x + note.rect.w && rect.x + rect.w > note.rect.x && rect.y < note.rect.y + note.rect.h && rect.y + rect.h > note.rect.y);
     expect(over.map((label) => label.text), seriesId).toEqual([]);
+  }
+});
+
+// On a dark page a mild "Disagree" outshone "Strongly disagree", while the agree side faded toward the page.
+it('likert options fade toward the page on both sides of a dark ramp', () => {
+  for (const [id, preset] of [['employee-engagement-5pt', 'bridge-dark'], ['employee-engagement-5pt', 'standard-dark'], ['customer-effort-7pt', 'bridge-dark']] as const) {
+    const fixture = getFixtures('likert').find((item) => item.id === id)!;
+    const theme = resolveTheme(preset);
+    const { legend, scene } = layoutLikert(fixture.data as never, { ...(fixture.options as object), neutral: 'split', theme: preset } as never);
+    const seen = legend!.items.map((item) => contrastRatio(paintColor(theme, (scene.find((node) => node.id === item.swatchNodeId) as { fill: Paint }).fill), theme.color.background));
+    const half = (seen.length - 1) / 2;
+    for (const side of [seen.slice(0, half), seen.slice(half + 1).reverse()]) expect(side, `${id} ${preset}`).toEqual([...side].sort((a, b) => b - a));
   }
 });

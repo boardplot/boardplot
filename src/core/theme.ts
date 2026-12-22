@@ -2064,15 +2064,14 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
       : undefined;
     // A pie ramp washes from its own top colour, lifted on a dark page.
     const base = ramp ? ramp.base : paintColor(theme, source.base);
-    const amount = source.kind === 'pie-ramp' ? ramp!.tints[source.index] ?? 0.82 : visibleTintAmount(theme, source);
+    const amount = source.kind === 'pie-ramp' ? ramp!.tints[source.index] ?? 0.82
+      : source.ramp ? rampTint(theme, base, source, source.ramp) : visibleTintAmount(theme, source);
+    if (amount === 'ink') return apartStep(theme, base, (source as { apart: number }).apart);
     const washed = amount ? tint(base, amount, theme.color.background) : base;
     if (source.kind === 'visible-tint' && source.darkApartFrom && darkPage(theme)) return washApart(theme, base, amount, source.darkApartFrom);
     if (source.kind === 'visible-tint' && source.darkMatchLight && darkPage(theme)) return washLikeLight(theme, base, amount);
-    const step = source.kind === 'visible-tint' && source.apart !== undefined && typeof source.amount === 'number' && amount < source.amount
-      ? apartStep(theme, base, washed, source.apart)
-      : washed;
     const apartFrom = source.kind === 'visible-tint' ? source.apartFrom : undefined;
-    if (!apartFrom) return step;
+    if (!apartFrom) return washed;
     // The least move from the step, toward the page or toward the base, that
     // reads apart from each other mark and stays visible on the page. A
     // visible mark comes first: with no such candidate, the visible one
@@ -2080,9 +2079,9 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const others = [apartFrom.paint].flat().map((paint) => paintColor(theme, paint));
     const floor = source.kind !== 'visible-tint' ? 0 : source.floor === 'mark' ? markVisibilityFloor(theme.color.background) : source.floor;
     const nearest = (color: string) => Math.min(...others.map((other) => palettePerceptualDistance(color, other)));
-    let best = step;
+    let best = washed;
     for (let percent = 0; percent < 100; percent++) {
-      for (const candidate of [mixColors(theme.color.background, step, percent / 100), mixColors(base, step, percent / 100)]) {
+      for (const candidate of [mixColors(theme.color.background, washed, percent / 100), mixColors(base, washed, percent / 100)]) {
         if (contrastRatio(candidate, theme.color.background) < floor) continue;
         if (nearest(candidate) >= apartFrom.distance) return candidate;
         if (nearest(candidate) > nearest(best)) best = candidate;
@@ -2230,14 +2229,18 @@ function washApart(theme: Theme, base: string, amount: number, apart: { paint: P
   return base;
 }
 
-/**
- * A wash the mark floor pulled back toward its token (a dark card, a token
- * near the floor) can land within 1.2:1 of it, and two Likert options then
- * read as one. Such a step goes toward the ink instead, which keeps it
- * visible on the card, until it is `apart` from the token.
- */
-function apartStep(theme: Theme, base: string, washed: string, apart: number): string {
-  if (contrastRatio(washed, base) >= apart) return washed;
+/** The contrast between two ramp steps that still reads as two Likert options: at 1.12:1 they read as one. */
+const RAMP_STEP_FLOOR = 1.13;
+
+/** The wash of one step of a Likert ramp: its own amount, or its even share of what the floor leaves. 'ink' where that share is too small to see. */
+function rampTint(theme: Theme, base: string, source: Extract<ThemePaintSource, { kind: 'visible-tint' }>, ramp: { step: number; steps: number; widest: number }): number | 'ink' {
+  const reach = visibleTintAmount(theme, { ...source, amount: ramp.widest });
+  if (reach >= ramp.widest) return ramp.widest * ramp.step / ramp.steps;
+  return contrastRatio(tint(base, reach, theme.color.background), base) < RAMP_STEP_FLOOR ** ramp.steps ? 'ink' : reach * ramp.step / ramp.steps;
+}
+
+/** The step from `base` toward the ink that is `apart` in contrast from it. */
+function apartStep(theme: Theme, base: string, apart: number): string {
   for (let amount = 0.01; amount < 1; amount += 0.01) {
     const step = tint(base, amount, theme.color.ink);
     if (contrastRatio(step, base) >= apart) return step;

@@ -1479,11 +1479,7 @@ function assertNoUnknownKeys(node: unknown, path: string, allowed: string[]): vo
 const RAMP_MAX_TINT = 0.4;
 /** The neutral's wash: paler than any coloured option, still held to the mark floor. */
 const NEUTRAL_WASH = 0.78;
-/**
- * The contrast one option keeps from its neighbour toward the extreme. The
- * shipped themes clear it (1.56:1 in standard-dark); a bad fill near the
- * dark-card floor would fold Disagree into Strongly disagree at 1.12:1.
- */
+/** The contrast one option keeps from its neighbour toward the extreme where a fill near the mark floor leaves no room for a wash. */
 const RAMP_APART = 1.5;
 
 function divergingRamp(
@@ -1501,13 +1497,12 @@ function divergingRamp(
   const rule: Extract<PaintWarningRule, { kind: 'likert-ramp-invisible' }> = {
     kind: 'likert-ramp-invisible', before: warnings.length, options: [],
   };
-  // Steps from the extreme: each one keeps RAMP_APART more contrast from the
-  // token than the one before, so the floor cannot fold two options into one.
-  const visible = (paint: Paint, amount: number, optionIndex: number, fromExtreme = 0, apartFrom?: Paint[]): { css: string; paint: Paint } => {
+  // Steps from the extreme fade toward the page on both sides, evenly over the room above the mark floor.
+  const visible = (paint: Paint, amount: number, optionIndex: number, fromExtreme = 0, steps = 0, apartFrom?: Paint[]): { css: string; paint: Paint } => {
     rule.options.push({ label: scale[optionIndex]!.label ?? scale[optionIndex]!.id, paint, amount });
     const recipe = {
       kind: 'visible-tint' as const, base: paint, amount, floor: 'mark' as const,
-      ...(fromExtreme > 0 ? { apart: RAMP_APART ** fromExtreme } : {}),
+      ...(fromExtreme > 0 ? { ramp: { step: fromExtreme, steps, widest: RAMP_MAX_TINT }, apart: RAMP_APART ** fromExtreme } : {}),
       // The neutral keeps its dark-page walk toward the token.
       ...(apartFrom?.length ? { apartFrom: { paint: apartFrom, distance: PALETTE_NORMAL_FLOOR },
         ...(optionIndex === neutralIndex ? { darkApartFrom: { paint: apartFrom, distance: PALETTE_NORMAL_FLOOR } } : {}) } : {}),
@@ -1524,13 +1519,13 @@ function divergingRamp(
   const out = new Array<{ css: string; paint: Paint }>(length);
   negativeIndices.forEach((i, k) => {
     // k = 0 is the most negative option, which is the outermost segment.
-    out[i] = visible(signedFillPaint('bad'), wash(negativeIndices.length - 1 - k, negativeIndices.length), i, k);
+    out[i] = visible(signedFillPaint('bad'), wash(negativeIndices.length - 1 - k, negativeIndices.length), i, k, negativeIndices.length - 1);
   });
   // With no neutral drawn between them, the mildest options of the two sides
   // touch; the good one steps back toward its token until it reads apart.
   const mildestBad = out[negativeIndices.at(-1) ?? -1];
   positiveIndices.forEach((i, k) => {
-    out[i] = visible(colorblindPaint('good', true), wash(k, positiveIndices.length), i, positiveIndices.length - 1 - k,
+    out[i] = visible(colorblindPaint('good', true), wash(k, positiveIndices.length), i, positiveIndices.length - 1 - k, positiveIndices.length - 1,
       k === 0 && sidesTouch && mildestBad ? [mildestBad.paint] : undefined);
   });
   if (neutralIndex >= 0) {
@@ -1540,7 +1535,7 @@ function divergingRamp(
     // neighbour (on a dark page the mark floor stops every wash at about the
     // same lightness), it steps back toward its token until it does not.
     const neighbours = [out[negativeIndices.at(-1) ?? -1], out[positiveIndices[0] ?? -1]].flatMap((entry) => entry ? [entry.paint] : []);
-    out[neutralIndex] = visible(neutralPaint, NEUTRAL_WASH, neutralIndex, 0, neighbours);
+    out[neutralIndex] = visible(neutralPaint, NEUTRAL_WASH, neutralIndex, 0, 0, neighbours);
   }
 
   paintWarningRules.push(rule);
