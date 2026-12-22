@@ -23,7 +23,7 @@ import type { AnchorResolution } from '../../annotate';
 import { runAnnotatePass } from '../../annotatePass';
 import { pieComparisonLayout, pieComparisonRoom } from './comparisons';
 import { warnSpreadOverflow } from '../../collide';
-import { resolvePaintWarnings } from '../../paintWarnings';
+import { resolvePaintWarnings } from '../../paintWarningRules';
 import { shareSetFormatter } from '../../format';
 import { ruleFormatter } from '../../numberSets';
 import { warnIncompleteComposition, warnShareRoundingDrift } from '../../dataGaps';

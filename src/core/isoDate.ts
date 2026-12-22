@@ -13,3 +13,10 @@ export function parseISODate(s: string): Date | null {
   // A day past the month's end rolls into the next month or gives no date.
   return date.getUTCDate() === Number(s.slice(8)) ? date : null;
 }
+
+/** ISO 8601 week and week-year: the week holding the year's first Thursday is week 1. */
+export function isoWeek(date: Date): { week: number; weekYear: number } {
+  const thursday = utcDate(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 3 - ((date.getUTCDay() + 6) % 7));
+  const weekYear = thursday.getUTCFullYear();
+  return { week: 1 + Math.floor((thursday.getTime() - utcDate(weekYear, 0, 1).getTime()) / 604800000), weekYear };
+}

@@ -10,7 +10,8 @@ import { colorRolePaints, groundTextPaint, paintColor, paintTokenColor, resolveT
 import { compositeColor, contrastRatio } from '../src/core/color';
 import { markVisibilityFloor, marksOnBands } from '../src/core/markVisibility';
 import { MARK_CONTRAST_FLOOR, palettePerceptualDistance, swatchApart } from '../src/core/themeRules';
-import { markLostOnBandWarnings, refreshPaintWarnings } from '../src/core/paintWarnings';
+import { refreshPaintWarnings } from '../src/core/paintWarningRules';
+import { markLostOnBandWarnings } from '../src/core/paintWarnings';
 import type { Paint, SceneNode } from '../src/core/types/scene';
 import { prepareChart, serializePreparedChart } from '../src/react/prepare';
 import { preparedResult, type PreparedChart } from '../src/react/prepared';

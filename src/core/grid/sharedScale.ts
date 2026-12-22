@@ -6,9 +6,8 @@
  * complete member list the host declares up front, so this module reuses the
  * grid's algorithms instead of deriving scale mathematics a second time:
  *
- * - `scalePanelSemantics` is the grid's unit/format comparison. It lives here
- *   so the grid layout and this coordinator share one implementation.
- * - `inferLinearYDomain` (core/axis) recovers a member's own rendered domain
+ * - `scalePanelSemantics` (panelScale) is the grid's unit/format comparison.
+ * - `inferLinearYDomain` (panelScale) recovers a member's own rendered domain
  *   from a probe layout, the same way the grid reads its panels.
  * - `invalidLinearBreakReason` (core/scale) judges a break against the shared
  *   domain, the same rule bar/column/waterfall apply to their own data.
@@ -19,7 +18,7 @@
  * keeping a prop that changed nothing.
  */
 
-import { inferLinearYDomain } from '../axis';
+import { inferLinearYDomain, scalePanelSemantics } from './panelScale';
 import { getChart } from '../registry';
 import { invalidLinearBreakReason, type LinearBreak } from '../scale';
 import type { Geometry } from '../types/scene';
@@ -80,50 +79,6 @@ export interface SharedScalePlan {
 }
 
 const PROBE_SIZE = { width: 720, height: 405 } as const;
-
-
-function normalizedScaleText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim().toLowerCase().replace(/\s+/g, ' ');
-  return normalized || null;
-}
-
-/**
- * The unit and format a panel reads against, or null when its own series
- * disagree. The grid layout calls this for its panels; the coordinator calls it
- * for standalone members, so both judge compatibility by one rule.
- */
-export function scalePanelSemantics(
-  panel: { type?: string; data?: unknown; options?: Record<string, unknown> | undefined },
-): { unit: string | null; format: string | null } | null {
-  const panelOptions = panel.options ?? {};
-  const series =
-    panel.data && typeof panel.data === 'object' && !Array.isArray(panel.data)
-      ? (panel.data as { series?: unknown }).series
-      : undefined;
-  if (!Array.isArray(series) || series.length === 0) {
-    return {
-      unit: normalizedScaleText(panelOptions.unit),
-      format: normalizedScaleText(panelOptions.format),
-    };
-  }
-  const dataSeries = series.filter(
-    (entry) =>
-      entry && typeof entry === 'object' && !Array.isArray(entry) &&
-      (entry as { role?: unknown }).role !== 'reference',
-  ) as Record<string, unknown>[];
-  const units = new Set(
-    dataSeries.map((entry) => normalizedScaleText(entry.unit ?? panelOptions.unit)),
-  );
-  const formats = new Set(
-    dataSeries.map((entry) => normalizedScaleText(entry.format ?? panelOptions.format)),
-  );
-  if (units.size > 1 || formats.size > 1) return null;
-  return {
-    unit: units.values().next().value ?? normalizedScaleText(panelOptions.unit),
-    format: formats.values().next().value ?? normalizedScaleText(panelOptions.format),
-  };
-}
 
 /** Probe one member exactly the way the grid probes one of its panels. */
 function probeGeometry(

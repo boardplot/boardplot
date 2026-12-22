@@ -93,7 +93,8 @@ import type {
   ShownTexts,
 } from '../../types/scene';
 import { stackSegmentCandidates } from '../../label/slots';
-import { digitSeat, digitSeatEdge, segmentTooShort, STACK_ROOM } from '../band/labels';
+import { digitSeat, digitSeatEdge, segmentTooShort } from '../band/labels';
+import { STACK_ROOM } from '../band/insideMin';
 import { fitText, lineBox } from '../../label/fitText';
 import { fitColumn, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
 import { composedTextRole } from '../../textRole';

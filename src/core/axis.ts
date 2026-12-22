@@ -21,7 +21,7 @@ import type { OwnerRef } from './types/cell';
 import type { BaseOptions } from './types/options';
 import { PRIORITY, type LabelRequest } from './label/solver';
 import { categoryTitleDropped } from './label/categoryWarnings';
-import type { AxisGeometry, Geometry, LintWarning, Paint, PlacedLabel, SceneNode } from './types/scene';
+import type { AxisGeometry, LintWarning, Paint, PlacedLabel, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
 import { maxOf, minOf } from './arrays';
 
@@ -186,22 +186,6 @@ interface BreakGlyphResult {
   nodes: SceneNode[];
   nodeIds: string[];
   rect: Rect;
-}
-
-/** Recover the rendered linear y-domain (or x-domain) from two numeric ticks and the plot bounds. */
-export function inferLinearYDomain(geometry: Geometry<object, object>, axisName: 'x' | 'y' = 'y'): [number, number] | null {
-  const ticks = geometry.axes
-    .find((axis) => axis.axis === axisName)
-    ?.ticks.filter((tick): tick is typeof tick & { at: number } => typeof tick.at === 'number');
-  if (!ticks || ticks.length < 2) return null;
-  const a = ticks[0]!;
-  const b = ticks.find((tick) => tick.pos !== a.pos);
-  if (!b) return null;
-  const valueAt = (position: number) => a.at + ((position - a.pos) * (b.at - a.at)) / (b.pos - a.pos);
-  const roundDomain = (value: number): number => Math.round(value * 1e9) / 1e9;
-  const [start, length] = axisName === 'y' ? [geometry.plot.y, geometry.plot.h] : [geometry.plot.x, geometry.plot.w];
-  const bounds = [valueAt(start), valueAt(start + length)].map(roundDomain);
-  return [Math.min(bounds[0]!, bounds[1]!), Math.max(bounds[0]!, bounds[1]!)];
 }
 
 /** Half the gap between the two strokes of the straight break glyph. */

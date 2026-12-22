@@ -11,7 +11,7 @@ import type { Category } from './types/data';
 import type { StringsSpec } from './types/options';
 import type { Theme } from './types/theme';
 import { disclosureNote, disclosuresShown } from './notes';
-import { calendarPoint } from './calendarLabels';
+import { calendarPoint } from './calendarPoint';
 import { EARLIER_PARTIAL_LEGEND_ID, RUNNING_PERIOD_LEGEND_ID, saysToDate } from './partialWords';
 
 export { RUNNING_PERIOD_LEGEND_ID, saysToDate };

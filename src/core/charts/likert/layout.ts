@@ -38,7 +38,7 @@ import { structureCount } from '../../structureCounts';
 
 import { BRACKET_CLEAR, likertAnnotationPass, type BracketHolder } from './annotations';
 import { normalizeLegendOption } from '../../frame';
-import { refreshPaintWarnings, resolvePaintWarnings } from '../../paintWarnings';
+import { refreshPaintWarnings, resolvePaintWarnings } from '../../paintWarningRules';
 import { PALETTE_NORMAL_FLOOR } from '../../themeRules';
 import { ruleFormatter } from '../../numberSets';
 import { formatExampleText, formatWithSpec, parseFormatExample, roundedNumber, withChartMarks } from '../../formatSpec';

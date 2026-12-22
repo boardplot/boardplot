@@ -2,7 +2,7 @@ import { ruleFormatter } from '../../numberSets';
 import { trendRateTexts } from '../trendRates';
 import { RULE_SET } from '../../formatSpec';
 import { parseISODate } from '../../isoDate';
-import { dayUnit } from '../../calendarLabels';
+import { dayUnit } from '../../calendarPoint';
 import { trendTimeUnit } from '../../timeAxis';
 import { olsFit, olsMoments, clipTrendToDomain, type OlsFit, type OlsMoments } from '../../ols';
 import { NormalizeError } from '../../normalize/shared';

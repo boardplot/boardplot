@@ -7,9 +7,9 @@
  */
 
 import { chartString } from '../../core/strings/hover';
-import { calendarPoint, dayUnit } from '../../core/calendarLabels';
 import { dateNames } from '../../core/dateNames';
 import { wordLanguage } from '../../core/numberMarks';
+import { calendarPoint, dayUnit } from '../../core/calendarPoint';
 import { runningPeriodIds, saysToDate } from '../../core/partialPeriod';
 import { scenarioFillPattern } from '../../core/scenarioPairs';
 import type { ResolvedChartRequest } from '../../core/request';

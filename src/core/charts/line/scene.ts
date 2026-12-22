@@ -17,7 +17,7 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import type { LabelRequest } from '../../label/solver';
 import { strokeToken } from '../../theme';
 import type { AxisGeometry, LintWarning, PaintWarningRule, SceneNode } from '../../types/scene';
-import { resolvePaintWarnings } from '../../paintWarnings';
+import { resolvePaintWarnings } from '../../paintWarningRules';
 import { lineSeriesAdjacentWarnings } from './adjacent';
 import { renderGapFill, renderTargets } from './difference';
 import { renderFanWashes } from './fan';

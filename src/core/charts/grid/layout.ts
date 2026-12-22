@@ -10,12 +10,11 @@ import { layoutMetricStack, type MetricStackDerived } from './metricStackLayout'
 import { structureCount } from '../../structureCounts';
 import { boundsOf, type Rect } from '../../geometry';
 import { fmtPathNumber as fmtN } from '../../curve';
-import { inferLinearYDomain } from '../../axis';
 import { optionKey, requestMemo } from '../../layoutPlan';
 import { frameTextOptions, normalizeLegendOption, slotDemandHeight, solveFrame, type FrameInput, type LegendItemInput } from '../../frame';
 import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from '../../grid/gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
-import { scalePanelSemantics } from '../../grid/sharedScale';
+import { inferLinearYDomain, scalePanelSemantics } from '../../grid/panelScale';
 import {
   layoutGrid as composeGrid,
   FACET_GAPS,
@@ -70,7 +69,7 @@ import {
 } from '../../theme';
 import { GRID_MAX_TRACKS } from './limits';
 import { DEFAULT_TARGET, floorTextScale, ownTheme, TARGET_SIZE, type TargetSizeOptions } from '../../target';
-import { STACK_ROOM } from '../band/labels';
+import { STACK_ROOM } from '../band/insideMin';
 import { KEEP_PANEL_LABEL_SELECTION } from '../band/crowdedRow';
 import { cellMeta, cellValue, type OwnerRef } from '../../types/cell';
 import type { ThemeRef } from '../../types/theme';

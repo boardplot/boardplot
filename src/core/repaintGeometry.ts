@@ -1,5 +1,5 @@
 import { decideFillEdges, marksOnBands, referenceCasings, repaintSeparation } from './markVisibility';
-import { refreshPaintWarnings } from './paintWarnings';
+import { refreshPaintWarnings } from './paintWarningRules';
 import { groundEdges } from './label/emit';
 import { paintColor, resolvePalette, resolveTheme } from './theme';
 import type { GridMarks } from './grid/layoutGrid';

@@ -3,7 +3,8 @@ import { changePercentText, formatExactNumber, formatNumber, NOT_AVAILABLE, NOT_
 import { withUnit } from '../unitJoin';
 import { defaultSetSpec, differenceExample, exampleSpec, formatNonzeroWithSpec, formatWithSpec, parseFormatExample, percentChangeSpec, RULE_SET, specUnitKind, type NumberFormatSpec } from '../formatSpec';
 import { isPercentUnit, isUnitText } from '../numberSets';
-import { datePatternFromExample, formatDate, parseISODate } from '../dateFormat';
+import { formatDate, parseISODate } from '../dateFormat';
+import { datePatternFromExample } from '../dateFormatRead';
 import { MAX_FORMAT_DECIMALS, nonzeroDecimals } from '../formatPrecision';
 import type { InteractionValue } from './types';
 
