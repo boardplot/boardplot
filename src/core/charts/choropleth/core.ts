@@ -10,6 +10,8 @@ import type {
   ChoroplethMarks,
 } from './types';
 import { retiredSettings } from './retired';
+import { withPaints } from '../../paintRecipes';
+import { geoPaints } from '../geoPaints';
 
 export const choroplethCore: ChartCore<ChoroplethData, BaseOptions, ChoroplethMarks, ChoroplethDerived> = {
   type: 'choropleth',
@@ -17,7 +19,7 @@ export const choroplethCore: ChartCore<ChoroplethData, BaseOptions, ChoroplethMa
   sizing: chartSizing('choropleth'),
   title: 'Choropleth map',
   summary: 'Equal-area region map with deterministic pre-baked geometry and explicit missing-data traces',
-  layout: layoutChoropleth as ChartCore<ChoroplethData, BaseOptions, ChoroplethMarks, ChoroplethDerived>['layout'],
+  layout: withPaints(geoPaints, layoutChoropleth) as ChartCore<ChoroplethData, BaseOptions, ChoroplethMarks, ChoroplethDerived>['layout'],
   defaults: {
     scale: { kind: 'sequential' as const },
     labels: 'auto' as const,

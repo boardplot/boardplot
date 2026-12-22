@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import '../src/core/charts';
 import '../src/core/geo/packs';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
@@ -605,5 +605,28 @@ it('keeps every part of a focus stack apart from the page and from the other par
     expect(shown, at).toEqual([...shown].sort((a, b) => b - a));
     expect(shown.at(-1), at).toBeGreaterThan(1.39);
     expect(Math.min(...colors.flatMap((color, i) => colors.slice(i + 1).map(other => palettePerceptualDistance(color, other)))), at).toBeGreaterThan(5);
+  }
+});
+
+// A type that draws a colour whose recipe its own core does not link throws, but only in an app that imports that one chart.
+// A grid links every recipe: its panels can be of any type.
+it('each chart core links the recipes of the colours it draws', async () => {
+  for (const { type } of listCharts().filter(definition => definition.type !== 'grid')) {
+    vi.resetModules();
+    const { registeredType } = await import('../src/react/chartEntry');
+    const { coreLoaders } = await import('../src/react/coreLoaders');
+    const { getChart } = await import('../src/core/registry');
+    const theme = await import('../src/core/theme');
+    await import('../src/core/annotateEngine');
+    await import('../src/core/themeShapeRules');
+    await import('../src/core/geo/packs');
+    registeredType(await coreLoaders[type]!());
+    for (const fixture of getFixtures(type).filter(f => f.kind === 'example')) {
+      const geometry = getChart(type)!.layout(fixture.data, { ...fixture.options, annotations: fixture.annotations ?? fixture.options?.annotations } as never);
+      if (geometry.refused) continue;
+      for (const node of geometry.scene as { fill?: Paint; stroke?: Paint; ink?: Paint }[]) {
+        for (const paint of [node.fill, node.stroke, node.ink]) if (paint) expect(() => theme.paintColor(theme.resolveTheme('standard'), paint), `${type} ${fixture.id}`).not.toThrow();
+      }
+    }
   }
 });

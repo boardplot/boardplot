@@ -3,7 +3,7 @@ import { chartString } from '../../strings/bullet';
 import { breakUnsupported } from '../chartEnv';
 import { labelOn as chartLabelOn } from '../labelOn';
 import { structureCount } from '../../structureCounts';
-import { bulletBandPaints } from '../../colorRecipes';
+import { bulletBandPaints } from './paintRecipes';
 import { bandFor } from '../../bandSelect';
 /**
  * Bullet chart — the bullet-graph form, horizontal KPI rows:

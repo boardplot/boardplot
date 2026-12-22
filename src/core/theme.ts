@@ -1,5 +1,6 @@
 import { isHatchPattern } from './svgPath';
-import { adaptivePaintColor } from './colorRecipes';
+import { segmentApartPaints } from './colorRecipes';
+import { recipeColor } from './paintRecipes';
 /**
  * Theme presets + resolution. Chart code references semantic
  * tokens only; the theme resolves them. 'bridge' (light) and 'bridge-dark'
@@ -18,7 +19,7 @@ export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
 import { themeForDensity } from './themeDensity';
-import { pieRamp, quietestTintCap, roleSteps } from './pieRamp';
+import { quietestTintCap, roleSteps } from './roleSteps';
 import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './themeRules';
 import { registerDeferredLoader, requireDeferred } from './deferred';
 import boardroomFamilyJson from './themeFamilies/boardroom.json';
@@ -2051,26 +2052,21 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const own = steps.map((_, i) => i).filter((i) => near.includes(i) === (source.filled === true));
     return steps[own[source.index]!] ?? base;
   }
-  if (source.kind === 'pie-ramp' || source.kind === 'visible-tint') {
-    const ramp = source.kind === 'pie-ramp'
-      ? pieRamp(paintColor(theme, source.base), theme.color.background, source.count, source.withOthers ? paintTokenColor(theme, 'othersMark') : undefined, source.othersShade !== 'apart', theme.marks?.contrastEdge !== true)
-      : undefined;
-    // A pie ramp washes from its own top colour, lifted on a dark page.
-    const base = ramp ? ramp.base : paintColor(theme, source.base);
-    const amount = source.kind === 'pie-ramp' ? ramp!.tints[source.index] ?? 0.82
-      : source.ramp ? rampTint(theme, base, source, source.ramp) : visibleTintAmount(theme, source);
+  if (source.kind === 'visible-tint') {
+    const base = paintColor(theme, source.base);
+    const amount = source.ramp ? rampTint(theme, base, source, source.ramp) : visibleTintAmount(theme, source);
     if (amount === 'ink') return apartStep(theme, base, (source as { apart: number }).apart);
     const washed = amount ? tint(base, amount, theme.color.background) : base;
-    if (source.kind === 'visible-tint' && source.darkApartFrom && darkPage(theme)) return washApart(theme, base, amount, source.darkApartFrom);
-    if (source.kind === 'visible-tint' && source.darkMatchLight && darkPage(theme)) return washLikeLight(theme, base, amount);
-    const apartFrom = source.kind === 'visible-tint' ? source.apartFrom : undefined;
+    if (source.darkApartFrom && darkPage(theme)) return washApart(theme, base, amount, source.darkApartFrom);
+    if (source.darkMatchLight && darkPage(theme)) return washLikeLight(theme, base, amount);
+    const { apartFrom } = source;
     if (!apartFrom) return washed;
     // The least move from the step, toward the page or toward the base, that
     // reads apart from each other mark and stays visible on the page. A
     // visible mark comes first: with no such candidate, the visible one
     // nearest to the distance is kept, and the adjacent-colour check says so.
     const others = [apartFrom.paint].flat().map((paint) => paintColor(theme, paint));
-    const floor = source.kind !== 'visible-tint' ? 0 : source.floor === 'mark' ? markVisibilityFloor(theme.color.background) : source.floor;
+    const floor = source.floor === 'mark' ? markVisibilityFloor(theme.color.background) : source.floor;
     const nearest = (color: string) => Math.min(...others.map((other) => palettePerceptualDistance(color, other)));
     let best = washed;
     for (let percent = 0; percent < 100; percent++) {
@@ -2127,7 +2123,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return hatchFadeColor(paintColor(theme, source.stripe), paintColor(theme, source.ground), source.strength, source.cue);
   }
   if (source.kind === 'stack-ramp') return stackRampColor(theme, source);
-  if (source.kind === 'group-ramp') return groupRampColor(theme, source);
   if (source.kind === 'stack-apart') return stackApartColor(theme, source);
   if (source.kind === 'neutral-ramp') return neutralRampColor(theme, source);
   if (source.kind === 'ordered-ramp') {
@@ -2145,7 +2140,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const amount = source.count > 1 ? weakest * (1 - source.index / (source.count - 1)) : 0;
     return tint(paintTokenColor(theme, 'markInk'), amount, theme.color.background);
   }
-  if (source.kind === 'quiet-land') return quietLandColor(theme, source.apartFrom.map((paint) => paintColor(theme, paint)));
   if (source.kind === 'mix') {
     const from = paintColor(theme, source.from);
     if (!('theme' in source.to) || source.to.theme?.kind !== 'brighter-pole') {
@@ -2180,7 +2174,8 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const worst = (candidate: string) => Math.min(...grounds.map((color) => contrastRatio(color, candidate)));
     return [ink, theme.color.ink, theme.color.inkInverse, ...onFillInks(theme.color)].reduce((best, candidate) => (worst(candidate) > worst(best) ? candidate : best));
   }
-  if (source.kind !== 'series') return adaptivePaintColor(theme, source);
+  if (source.kind === 'segment-apart') return paintColor(theme, segmentApartPaints(theme, source.plain, source.others)[source.index]!);
+  if (source.kind !== 'series') return recipeColor(theme, source);
   const ramp = source.palette === undefined ? undefined : theme.color.palettes?.[source.palette];
   return source.scenario === undefined
     ? seriesColor(theme, source.index, ramp)
@@ -2257,34 +2252,6 @@ export function visibleTintAmount(
     if (contrastRatio(tint(base, Math.max(0, a), background), background) >= floor) return Math.max(0, a);
   }
   return 0;
-}
-
-/** How far, in OKLab x100, the land of a map region without data sits from the page. */
-export const QUIET_LAND_STEP = 6;
-/** The land keeps this distance from every scale paint, so it never reads as the lowest class. */
-const QUIET_LAND_APART = 6;
-/** The land never washes closer to the page than this, so its shape stays on the page. */
-const QUIET_LAND_FLOOR = 2.5;
-
-/**
- * The quiet land of regions the data does not name (choropleth and tilemap):
- * the light neutral washed toward the page until it sits QUIET_LAND_STEP from
- * the page, then further toward the page while it reads closer than
- * QUIET_LAND_APART to a scale paint, never closer to the page than QUIET_LAND_FLOOR.
- * Only scale paints at least QUIET_LAND_STEP from the page count: a paler one
- * (the white middle of a diverging ramp) is not helped by a paler land.
- */
-export function quietLandColor(theme: Theme, apartFrom: readonly string[]): string {
-  const page = theme.color.background;
-  const base = paintTokenColor(theme, 'neutralLight');
-  const fromPage = (color: string) => palettePerceptualDistance(color, page);
-  const land = (w: number) => mixColors(base, page, w);
-  let weight = 0;
-  while (weight < 1 && fromPage(land(weight)) < QUIET_LAND_STEP) weight = Number((weight + 0.01).toFixed(2));
-  const deeper = apartFrom.filter((paint) => fromPage(paint) >= QUIET_LAND_STEP);
-  while (weight > 0.01 && fromPage(land(weight - 0.01)) >= QUIET_LAND_FLOOR
-    && deeper.some((paint) => palettePerceptualDistance(land(weight), paint) < QUIET_LAND_APART)) weight = Number((weight - 0.01).toFixed(2));
-  return land(weight);
 }
 
 /** The widest wash a funnel stage takes toward its brighter pole (shadeStage). */
@@ -2515,23 +2482,7 @@ function stackRampColor(theme: Theme, source: { index: number; count: number; sl
   return rampStep(ramp, source.index, source.count);
 }
 
-/**
- * A treemap group by rank on one colour family: `color.treemap`, else
- * `color.stack`, else the first series colour stepped toward the page.
- */
-export function groupRampPaint(index: number, count: number): Paint {
-  return { token: 'series-1', theme: { kind: 'group-ramp', index, count } };
-}
-
-function groupRampColor(theme: Theme, source: { index: number; count: number }): string {
-  const steps = [theme.color.treemap, theme.color.stack].find((own) => own !== undefined && own.length >= 2);
-  if (steps) return rampStep(steps, source.index, source.count);
-  const ramp = pieRamp(seriesColor(theme, 0), theme.color.background, source.count, undefined, false, theme.marks?.contrastEdge !== true);
-  const amount = ramp.tints[source.index] ?? 0.82;
-  return amount ? tint(ramp.base, amount, theme.color.background) : ramp.base;
-}
-
-function rampStep(ramp: readonly string[], index: number, count: number): string {
+export function rampStep(ramp: readonly string[], index: number, count: number): string {
   if (count <= ramp.length) return ramp[index]!;
   const at = (index / (count - 1)) * (ramp.length - 1);
   const low = Math.min(ramp.length - 2, Math.floor(at));

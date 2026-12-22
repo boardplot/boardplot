@@ -11,6 +11,8 @@ import {
   type GridLayoutOptions
 } from './normalize';
 import { retiredSettings } from './retired';
+import { withPaints } from '../../paintRecipes';
+import { allPaints } from '../paintRecipes';
 
 // Keep stack preparation in the lazy grid core, outside shared a11y imports.
 function normalizeGridInput(raw: unknown, options?: GridLayoutOptions): ExplicitGridData | MetricStackData {
@@ -24,7 +26,7 @@ export const gridCore: ChartCore<GridInput, GridLayoutOptions, GridMarks, GridDe
   title: 'Grid / multi-tier',
   summary: 'Facets, variance tiers and metric stacks with shared categories and computed readouts',
   aliases: ['facets'],
-  layout: layoutGrid,
+  layout: withPaints(allPaints, layoutGrid),
   defaults: {},
   annotationKinds: [],
   prepare: normalizeGridInput,

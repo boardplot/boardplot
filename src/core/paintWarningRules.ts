@@ -1,9 +1,8 @@
 import { resolveAdjacentSeriesWarningRule } from './adjacentSeries';
 import { contrastRatio } from './color';
-import { bulletBandPaints, lineBandAuthoredWarnings } from './colorRecipes';
+import { recipeWarnings } from './paintRecipes';
 import { groundTextWarnings, highlightPaintWarnings, managedCodes, markLostOnBandWarnings, othersShadeUnavailableWarnings } from './paintWarnings';
-import { pieRamp } from './pieRamp';
-import { paintColor, paintTokenColor, visibleTintAmount } from './theme';
+import { paintColor, visibleTintAmount } from './theme';
 import type { LintWarning, PaintWarningRule } from './types/scene';
 import type { Theme } from './types/theme';
 
@@ -12,24 +11,10 @@ export function resolvePaintWarnings(theme: Theme, rules: readonly PaintWarningR
   return rules.flatMap((rule): LintWarning[] => {
     if (rule.kind === 'series-adjacent-similar') return resolveAdjacentSeriesWarningRule(rule, theme);
     if (rule.kind === 'highlight-reads-as-loss') return highlightPaintWarnings(theme, rule.chart);
-    if (rule.kind === 'bullet-band-lightness') {
-      const warnings: LintWarning[] = [];
-      bulletBandPaints(theme, rule.count, rule.poor, rule.good, warnings, rule.light === true);
-      return warnings;
-    }
-    if (rule.kind === 'line-band-authored-contrast') return lineBandAuthoredWarnings(theme, rule.base, rule.seriesId, rule.authoredSource, rule.authored);
     if (rule.kind === 'others-shade-unavailable') return othersShadeUnavailableWarnings(theme, rule.base);
     if (rule.kind === 'mark-lost-on-band') return markLostOnBandWarnings(theme, rule.pairs);
     if (rule.kind === 'table-ground-text') return groundTextWarnings(theme, rule.texts);
-    if (rule.kind === 'pie-ramp-crowded') {
-      const base = paintColor(theme, rule.base);
-      const ramp = pieRamp(base, theme.color.background, rule.count, rule.withOthers ? paintTokenColor(theme, 'othersMark') : undefined, rule.othersShade !== 'apart', theme.marks?.contrastEdge !== true);
-      return ramp.distinguishableCount < rule.count ? [{
-        code: rule.kind,
-        severity: 'warn',
-        message: `${rule.count} slices exceed the ${ramp.distinguishableCount} distinguishable tint steps of '${base}'; adjacent slices may read alike — group small slices into 'Others'`,
-      }] : [];
-    }
+    if (rule.kind !== 'likert-ramp-invisible') return recipeWarnings(theme, rule);
     const background = theme.color.background;
     const floor = contrastRatio(background, '#FFFFFF') > contrastRatio(background, '#000000') ? 3 : 1.4;
     const sunk = rule.options.flatMap((option) => {
