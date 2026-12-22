@@ -178,3 +178,17 @@ it('keeps the rings over their periods beside a side key', () => {
   expect(rings).toHaveLength(13);
   rings.forEach((x, i) => expect(Math.abs(x - weeks[i]!)).toBeLessThan(1));
 });
+
+// At automatic height the key packed into columns, the canvas settled a third lower, and event names written over their columns became numbers.
+it('grows an automatic height for the event key before a written event name turns into a number', () => {
+  const values = [50, 57, 64, 71, 55, 62, 69, 53, 60, 67, 51, 58, 65];
+  const labels = ['Spring sale', 'New web shop', 'Stock-out of the winter jacket range', 'Launch', 'Newsletter to members', 'Free shipping', 'Price increase', 'Store opening in Lyon'];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'column', data: { categories: values.map((_, i) => ({ id: `w${i}`, label: `W${i + 1}` })), series: [{ id: 'a', values }] },
+    annotations: [6, 7, 8, 2, 7, 12, 4, 9].map((week, i) => ({ kind: 'event', at: `w${week}`, label: labels[i] })),
+    options: { title: 'Revenue grew across the period', target: 'dashboard', size: { width: 520 } },
+  } as never))) as Geometry;
+  const written = geometry.labels.filter((label) => label.id.startsWith('event:') && label.slot !== 'marker').map((label) => label.text);
+  expect(written.sort()).toEqual(['Launch', 'New web shop', 'Price increase']);
+  expect(geometry.plot.h).toBeGreaterThan(200);
+});

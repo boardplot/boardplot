@@ -26,7 +26,7 @@ import { dayText } from './dateNames';
 import { eventReading } from './eventReading';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
-import { recordPartNeed } from './footer';
+import { LANE_ROOM, recordFreedChrome, recordPartNeed } from './footer';
 import { wrapFootnote, type FrameBand, type FrameResult, type LegendItemInput } from './frame';
 import type { Point, Rect, Size } from './geometry';
 import { parseISODate } from './isoDate';
@@ -35,6 +35,8 @@ import { spread1DResult } from './collide';
 import type { OccupiedClaim, OccupiedIndex } from './label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from './label/solver';
 import { NormalizeError } from './normalize/shared';
+import { heightOmitted } from './sizing';
+import { TARGET_SIZE, type TargetSizeOptions } from './target';
 import { isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from './text';
 import { colorblindPaint, microType, typeWidthClass, emphasisWeight, strokeToken, dashToken } from './theme';
 import { annotationRef, defaultAnnotationId, type Annotation, type EventGlyph, type EventOptions, type EventTone } from './types/annotations';
@@ -230,6 +232,8 @@ interface EventKeyInput {
   entries: EventKeyEntry[];
   /** Entries packed into as many columns as shorten the key, where every title sets in this many lines at most. */
   dense?: number;
+  /** Every column keeps the same width. */
+  even?: true;
   title?: string;
 }
 
@@ -309,7 +313,17 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
       const dateX = 2 * f.ringR + 5;
       const groupX = dateX + (dateW > 0 ? dateW + 8 : 0);
       const textX = groupX + groupW + (entries.some((e) => e.group) ? 8 : 0);
-      const textW = Math.max(40, colW - textX);
+      return { entries, dateX, dateW, groupX, textX, need: textX + Math.max(0, maxOf(entries.map(titleWidth))) };
+    });
+    // Where a title of a packed key wraps in an even column, the columns that have air give it their room.
+    const spare = (width - (cols - 1) * KEY_COL_GAP - parts.reduce((sum, part) => sum + part.need, 0)) / cols;
+    const share = key.dense && !key.even && spare >= 0 && parts.some((part) => part.need > colW);
+    let nextX = 0;
+    const columns = parts.map(({ entries, need, ...at }) => {
+      const x = nextX;
+      const w = share ? need + spare : colW;
+      nextX += w + KEY_COL_GAP;
+      const textW = Math.max(40, w - at.textX);
       let y = 0;
       const rows = entries.map((e) => {
         const titleW = titleWidth(e);
@@ -765,6 +779,8 @@ export interface LaneSettleInput<F, A> {
   inline: boolean;
   /** `footnotes: false`: no event key, and the events that needed it are left off. */
   footnotesOff?: boolean;
+  /** The chart's options, for the canvas. */
+  options: TargetSizeOptions & { size?: unknown };
   /** A continuous x axis; its axis function then sets `continuous`. */
   scale?: LaneScale;
   theme: Theme;
@@ -824,7 +840,7 @@ function periodRect(plan: LanePlan, ev: LaneEvent, axis: LaneAxis, tracksTop: nu
 }
 
 export function settleEventLane<F extends { frame: FrameResult; claims: OccupiedIndex }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
-  const s = { ...input, events: resolveEvents(input), count: input.categories.length, options: input.events };
+  const s = { ...input, events: resolveEvents(input), count: input.categories.length };
   if (s.events.length === 0) {
     const framed = s.solve(undefined, s.warnings);
     return { framed, area: s.area(framed, s.warnings) };
@@ -839,13 +855,15 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   let moved = false;
   // The compact form: one row of numbered markers, a key of "n date title" packed into few lines.
   const lean = s.compact;
-  let rows: number = s.compact ? 0 : s.options?.rows ?? { S: 1, M: 1, L: 2 }[typeWidthClass(s.size.width)];
+  let rows: number = s.compact ? 0 : input.events?.rows ?? { S: 1, M: 1, L: 2 }[typeWidthClass(s.size.width)];
   let detail = !s.compact;
   let group = !s.compact;
   let dates = true;
   // The title lines of a packed key: the compact key packs, and so does a full key where the packed form then gives the plot its floor.
   let dense = lean ? 2 : 0;
-  let mayPack = !lean;
+  // An automatic height grows to the plain key instead.
+  const pinned = input.options[TARGET_SIZE]?.fixed.height ?? !heightOmitted(input.options.size);
+  let mayPack = !lean && pinned;
   // The slanted leaders of spread rings take a little more height, which a short plot takes back first.
   let leaderRoom = true;
   // On a compact card the ring of a kind names its colour, so a kind's period bar needs no entry of its own beside the series.
@@ -862,8 +880,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   for (;;) {
     // Shortening the key leaves the events in the same rows on the same axis.
     if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom);
-    const form = { detail, group, glyph: kinds !== 'none', dates, dense };
-    const key = keyInput(plan, form, s.options?.keyTitle);
+    const key = keyInput(plan, { detail, group, glyph: kinds !== 'none', dates, dense }, input.events?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
     const keyBand = key && eventKeyBand(key, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, s.language), kinds);
@@ -979,6 +996,12 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     : framed;
   // An automatic height grows to the canvas whose plot band holds the full key at its floor; the frame around the band keeps its height.
   if (fullBand !== undefined) recordPartNeed(framed.frame.frame, Math.ceil((s.size.height - fullBand) / (1 - KEY_BAND_FLOOR) - 1e-6));
+  if (!pinned && plan.keyed.length) {
+    // The kind names and the clear rings add their height to an automatic canvas, not to the plot's cost.
+    const plainKey = group ? undefined : keyInput(plan, { detail, group, glyph: false, dates, dense }, input.events?.keyTitle);
+    const plainH = plainKey ? s.solve(eventKeyBand({ ...plainKey, even: true }, s.theme, s.measure, eventLegendItems(plan.keyed, s.language), lean ? 'none' : 'all'), []).frame.plot.h : framed.frame.plot.h;
+    recordFreedChrome(framed.frame.frame, LANE_ROOM, framed.frame.plot.h - plainH - (plan.strip.h - 2 * f.ringR - 5));
+  }
   if (dateArea !== undefined) pushAll(s.warnings, dateAreaWarnings);
   const area = dateArea ?? s.area(shifted, s.warnings);
   holdLaneSeats(shifted.claims, plan, top, s.axis(area), s.measure);
