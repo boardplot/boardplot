@@ -468,3 +468,16 @@ it('keeps a column value in its column when a line point sits on the column top'
   const value = geometry.labels.find((label) => label.id === 'grandTotal:Aug')!;
   expect(rectContains(geometry.marks.columns.find((column) => column.categoryId === 'Aug')!.rect, value.rect, 0)).toBe(true);
 });
+
+// The curve's first share stood in the name row of a Pareto and took the place of the first cause's name.
+it('keeps a low first share of a Pareto out of the name row', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'pareto',
+    data: { items: Array.from({ length: 40 }, (_, i) => ({ id: `c${i}`, label: `Cause ${i + 1}`, value: 50 - i })) },
+    options: { size: { width: 720 }, topN: { n: 5, rest: false } },
+  } as never)));
+  const drawn = (id: string) => geometry.labels.find((label) => label.id === id && label.hidden === undefined);
+  const share = drawn('point:pareto:cumulative:c0')!;
+  expect(share.rect.y + share.rect.h).toBeLessThanOrEqual(geometry.plot.y + geometry.plot.h);
+  expect(drawn('category:c0')).toBeDefined();
+});

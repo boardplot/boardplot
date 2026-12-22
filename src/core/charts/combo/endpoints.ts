@@ -271,8 +271,8 @@ interface EndpointRequestInput {
   sharesOnColumns?: boolean;
   /** Pinned or signed scales keep a nearby on-column seat when the line cannot clear the columns. */
   allowOnColumn?: boolean;
-  /** Horizontal extent of the frame: no candidate leaves it. */
-  bounds: { x0: number; x1: number; y0?: number; y1?: number };
+  /** No candidate leaves the frame at a side (x0, x1), nor the plot at its foot (y1). */
+  bounds: { x0: number; x1: number; y0?: number; y1: number };
   /** Every drawn line; no candidate touches one. */
   strokes: readonly PolylineQueries[];
   /** Every drawn column segment; an on-column seat stays inside one. */
@@ -300,7 +300,7 @@ function markerGap(rect: Rect, point: { x: number; y: number }, r: number): numb
  * or lies more than ENDPOINT_MAX_GAP from the marker is dropped; one displaced
  * by more than a label height carries a leader back to the marker.
  */
-function atThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: { x0: number; x1: number; y0?: number; y1?: number }): SlotCandidate[] {
+function atThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: { x0: number; x1: number; y0?: number; y1: number }): SlotCandidate[] {
   return candidates.flatMap((candidate) => {
     const { rect } = candidate;
     if (rect.x < bounds.x0 - 0.5 || rect.x + rect.w > bounds.x1 + 0.5) return [];
@@ -320,7 +320,7 @@ function atThePoint(candidates: SlotCandidate[], point: { x: number; y: number }
  * axis labels (the solver keeps it off those labels). Without it a value one
  * column wide at the plot's end has no seat beside its point at all.
  */
-function seatsAtThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: { x0: number; x1: number; y0?: number; y1?: number }, w: number): SlotCandidate[] {
+function seatsAtThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: { x0: number; x1: number; y0?: number; y1: number }, w: number): SlotCandidate[] {
   const wide = { ...bounds, x0: bounds.x0 - w, x1: bounds.x1 + w };
   return candidates.flatMap((c) => atThePoint([c], point, r, h, c.slot.includes('PastColumn') ? wide : bounds));
 }
@@ -358,7 +358,7 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
   // (an unambiguous label on the chart beats a named note). Only when the
   // shift is larger than a nudge; a smaller one is rightNudgedUp/Down.
   const edgeAir = 3;
-  const clearY = Math.min(Math.max(last.y - h / 2, (input.bounds.y0 ?? -Infinity) + edgeAir), (input.bounds.y1 ?? Infinity) - h - edgeAir);
+  const clearY = Math.min(Math.max(last.y - h / 2, (input.bounds.y0 ?? -Infinity) + edgeAir), input.bounds.y1 - h - edgeAir);
   const rightClear: SlotCandidate[] = Math.abs(clearY - (last.y - h / 2)) > 3 && Math.abs(clearY - (last.y - h / 2)) < h
     ? [{ slot: 'rightClear', rect: { x: beside, y: clearY, w, h }, penalty: 0.75 }] : [];
   // A line end inside its own column (a partial last week): the seat beside the point lies on
@@ -508,11 +508,10 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
       .filter(candidate => !(input.totalSeats ?? []).some(seat => rectsOverlap(seat, candidate.rect, 2)))
       .filter(candidate => !clearsColumns || candidate.overColumns ||
         (!input.fills.some(fill => rectsOverlap(fill, candidate.rect, 2)) &&
-          (input.bounds.y0 === undefined || candidate.rect.y >= input.bounds.y0) &&
-          (input.bounds.y1 === undefined || candidate.rect.y + candidate.rect.h <= input.bounds.y1)))
-      // A seat on the column stays on it: under the baseline it stands in the category label row
-      // and reads as a category's label ('0.12%' where '7 Sep' would stand).
-      .filter(candidate => !clearsColumns || !candidate.overColumns || input.bounds.y1 === undefined || candidate.rect.y + candidate.rect.h <= input.bounds.y1)
+          (input.bounds.y0 === undefined || candidate.rect.y >= input.bounds.y0)))
+      // Under the baseline a value stands in the category label row and reads as a category's label
+      // ('0.12%' where '7 Sep' would stand).
+      .filter(candidate => candidate.rect.y + candidate.rect.h <= input.bounds.y1)
       .map(candidate => ({ ...candidate, outsidePlot: !clearsColumns && /^(right|left|outsideRight|outsideLeft)/.test(candidate.slot) }))
       // Past the plot's edge a value stands by the axis labels: only level with its point does it
       // read as the point's, a row off it reads as the column's or the axis's.
