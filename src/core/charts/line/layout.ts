@@ -23,7 +23,7 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  * indexes of their own, which this function commits in claim order.
  */
 
-import { maxOf } from '../../arrays';
+import { maxOf, minOf } from '../../arrays';
 import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
 import { canvasMargin, keepsRightMargin, labelEdgeAir } from '../../theme';
@@ -41,7 +41,7 @@ import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import type { TickBandDerived } from '../../label/tickRow';
-import { labelCtx, leaderPieces, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
+import { labelCtx, leaderPieces, PRIORITY, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry } from '../../ratioTier';
 import { defaultAnnotationId, type AnchorRef } from '../../types/annotations';
 import { noTotal } from '../../stackAdds';
@@ -67,7 +67,7 @@ import type { AnomalyDerived } from '../column/types';
 import type { TextMeasurer } from '../../text';
 import type { NearZeroTail } from './nearZero';
 import { lineText, linePaints } from './paints';
-import { linePlotArea, lineReserves, sigRound, solveLineFrame } from './plot';
+import { linePlotArea, lineReserves, POINT_ROOM, sigRound, solveLineFrame } from './plot';
 import { layoutLineMarks } from './scene';
 import type { LineOptions } from './types';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
@@ -908,9 +908,11 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // Labels right of the plot end at the frame margin and narrow it. Where a point value or a callout has no seat beside its point then,
   // the end names, the anomaly values and the last value keep their own air to the canvas edge.
   if (!keepsRightMargin(options)) {
-    // A label without a seat counts first, then one that moved off its point on a leader.
+    // A label without a seat counts first, then one that moved off its point on a leader. One value at a line's end outweighs the inner
+    // values that 'all' seats one by one.
     const lost = (of: typeof geometry) => of.labels.reduce((sum, label) => label.kind !== 'point' && label.kind !== 'annotation' ? sum
-      : sum + (label.hidden === 'collision' ? 100 : label.hidden === undefined && label.leader ? 1 : 0), 0);
+      : sum + (label.hidden === 'collision' ? 100 * (options.valueLabels === 'all' && label.priority >= PRIORITY.endpoint ? of.labels.length : 1)
+        : label.hidden === undefined && label.leader ? 1 : 0), 0);
     const relaid = (change: object, keep: (next: typeof geometry) => boolean) => {
       const nextOptions = { ...options, ...change } as LineOptions;
       const next = layoutLinePass(data, nextOptions);
@@ -992,11 +994,33 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // A chart that hides some of its point values and draws no
   // scale of three ticks leaves those values unreadable, so it is laid out
   // again with its value axis. An authored valueAxis.show keeps its word.
-  if (options.valueAxis?.show !== undefined) return geometry;
+  if (options.valueAxis?.show !== undefined) return withPointRoom(data, options, geometry);
   const ticks = geometry.axes.find((axis) => axis.axis === 'y')?.ticks.filter((tick) => tick.labelId).length ?? 0;
   // A value the note line names is taken off the chart after this pass (markNotedLabels): it counts as hidden.
   const hidden = geometry.labels.some((label) => label.kind === 'point' && label.hidden && label.owner.seriesId !== undefined);
-  return ticks < 3 && hidden ? layoutLinePass(data, { ...options, valueAxis: { ...options.valueAxis, show: true } }) : geometry;
+  if (ticks < 3 && hidden) {
+    options = { ...options, valueAxis: { ...options.valueAxis, show: true } };
+    geometry = layoutLinePass(data, options);
+  }
+  return withPointRoom(data, options, geometry);
+}
+
+/**
+ * The highest or the lowest value of a line that finds no seat at the plot's edge gets its room inside the plot.
+ * The pass with that room stands only where it prints more and costs no label.
+ */
+function withPointRoom(data: LineChartData, options: LineOptions, geometry: Geometry<LineMarks, LineDerived>): Geometry<LineMarks, LineDerived> {
+  if (options.valueLabels !== 'all') return geometry;
+  const hidden = new Set(geometry.labels.flatMap((label) => label.kind === 'point' && label.hidden ? [`${label.owner.seriesId}:${label.owner.categoryId}`] : []));
+  if (hidden.size === 0 || !geometry.marks.series.some((series) => {
+    const ys = series.points.map((point) => point.y);
+    const [top, bottom] = [minOf(ys), maxOf(ys)];
+    return series.points.some((point) => (point.y === top || point.y === bottom) && hidden.has(`${series.seriesId}:${point.categoryId}`));
+  })) return geometry;
+  const roomy = layoutLinePass(data, { ...options, [POINT_ROOM]: true } as LineOptions);
+  const whole = (of: typeof geometry) => new Set(of.labels.flatMap((label) => label.hidden || label.title ? [] : [label.id]));
+  const [now, next] = [whole(geometry), whole(roomy)];
+  return next.size > now.size && [...now].every((id) => next.has(id)) ? roomy : geometry;
 }
 
 function inlineFallbackApplies(options: LineOptions, domain: LineDomain, env: LineEnv): boolean {
@@ -1179,7 +1203,7 @@ function layoutLinePass(
       alternate: true,
       // A rank chart folds a value that finds no seat into the name instead (below).
       keepEnds: !env.isBump,
-    })) } : {}),
+    })), rowsFill: !env.isBump } : {}),
     // A value reads as its own point's (label/ownership.ts); stacked values sit in their bands.
     ...(domain.isStacked || (!reserves.annList.length && !plan.labelRequests.some(request => request.kind === 'point')) ? {} : {
       pointOwnership: {

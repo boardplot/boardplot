@@ -514,11 +514,11 @@ describe('requested line values', () => {
     expect(drawn(fits)).toBe(6);
     expect(fits.warnings.map((w) => w.code)).not.toContain('label-hidden');
     const crowded = render({ spec: spec(Array.from({ length: 24 }, (_, i) => (i * 7) % 11 + 100.5), 320), return: ['svg', 'reading'] }).body as { svg: string; warnings: LintWarning[]; reading: ChartReading };
-    // The row gives up its interior values and keeps the end value that has a seat.
-    expect(drawn(crowded)).toBe(1);
+    // Only the values without a seat drop.
+    expect(drawn(crowded)).toBe(17);
     expect(crowded.warnings.filter((w) => w.code === 'label-hidden')).toHaveLength(1);
     expect(crowded.warnings.find((w) => w.code === 'label-hidden')).toMatchObject({ severity: 'warn' });
-    expect(crowded.reading.omissions.filter(o => o.labelId.startsWith('point:'))).toHaveLength(23);
+    expect(crowded.reading.omissions.filter(o => o.labelId.startsWith('point:'))).toHaveLength(7);
     expect(crowded.reading.omissions.every(o => o.destination !== undefined)).toBe(true);
   });
 
@@ -706,8 +706,8 @@ it('names monthly headers omitted before the solver and warns once', () => {
 // A value printed in a callout is readable and must not be counted as missing again.
 it('excludes a value printed by a visible callout from the loss warning', () => {
   const body = render({ spec: { type: 'line', data: {
-    categories: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, label: `C${i}` })),
-    series: [{ id: 's', label: 'Series', values: Array.from({ length: 12 }, (_, i) => 100.5 + (i * 7) % 13) }],
+    categories: Array.from({ length: 24 }, (_, i) => ({ id: `c${i}`, label: `C${i}` })),
+    series: [{ id: 's', label: 'Series', values: Array.from({ length: 24 }, (_, i) => 100.5 + (i * 7) % 13) }],
   }, options: { valueLabels: 'all', size: { width: 400 } },
   annotations: [{ kind: 'callout', id: 'a', at: { categoryId: 'c0', seriesId: 's' }, text: 'Read ${value}' }],
   }, return: ['svg', 'reading'] }).body as { ok: boolean; svg: string; reading: ChartReading; warnings: LintWarning[] };

@@ -881,6 +881,30 @@ function gridTopRoom(env: LineEnv, domain: LineDomain, reserves: LineReserves, t
   return top;
 }
 
+/** Internal: this pass keeps room for the value labels at the highest and the lowest points inside the plot. */
+export const POINT_ROOM = Symbol('pointRoom');
+
+/** The room over the highest and under the lowest inner points that print a value, on a scale whose ends the engine sets. */
+function pointRoom(domain: LineDomain, text: LineText, plotH: number): { over: number; under: number } {
+  const { options, dLo, dHi } = domain;
+  const va = options.valueAxis ?? {};
+  if (!(POINT_ROOM in options) || plotH < SHORT_PLOT || va.log || va.min !== undefined || va.max !== undefined || domain.clamp) return { over: 0, under: 0 };
+  let [peak, low] = [-Infinity, Infinity];
+  for (const series of domain.drawnSeries) {
+    const row = domain.pv[domain.rowOf.get(series)!]!;
+    row.forEach((value, ci) => {
+      const [left, right] = [row[ci - 1] ?? null, row[ci + 1] ?? null];
+      if (value === null || left === null || right === null) return;
+      if (left <= value && right <= value) peak = Math.max(peak, value);
+      if (left >= value && right >= value) low = Math.min(low, value);
+    });
+  }
+  const seat = text.labelH + 10;
+  // Zero stays on the axis line.
+  const under = Number.isFinite(low) && dLo !== 0 ? seatRoom(-low, [-dHi, -dLo], seat, plotH) : 0;
+  return { under, over: Number.isFinite(peak) ? seatRoom(peak, [dLo, dHi], seat, plotH - under) : 0 };
+}
+
 /** The value-axis title in its own row sits this far under the top of the head band. */
 const AXIS_TITLE_TOP = 4;
 /** From a title's right end to the next thing in its row: the FC header, or a CAGR arm's leg under it. */
@@ -1044,10 +1068,11 @@ export function linePlotArea(
   const legendGap = headInPlot ? frame.plot.y - frame.legend!.rect.y - frame.legend!.rect.h : 0;
   const tickHead = headInPlot && axis.axisShown ? Math.max(0, measure('0', text.secondaryFont).height / 2 - legendGap) : 0;
   const innerHead = headInPlot ? Math.min(Math.max(tickHead, topPad), plot.h) : 0;
-  const topRoom = innerHead + gridTopRoom(env, domain, reserves, text, plot.h - innerHead, markerExtent);
+  const room = pointRoom(domain, text, plot.h - innerHead);
+  const topRoom = innerHead + Math.max(room.over, gridTopRoom(env, domain, reserves, text, plot.h - innerHead - room.under, markerExtent));
   const yRange: [number, number] = isBump
     ? reverse ? [plot.y + plot.h, plot.y] : [plot.y, plot.y + plot.h]
-    : reverse ? [plot.y + innerHead, plot.y + plot.h] : [plot.y + plot.h, plot.y + topRoom];
+    : reverse ? [plot.y + innerHead, plot.y + plot.h] : [plot.y + plot.h - room.under, plot.y + topRoom];
   const y = (options.valueAxis?.log ? logScale : linearScale)([dLo, dHi], yRange);
   const project = domain.clamp?.project;
   return {

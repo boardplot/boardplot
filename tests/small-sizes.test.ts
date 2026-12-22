@@ -349,7 +349,7 @@ it('retries crowded value rows without their dropped neighbours', () => {
   const geo = line.layout(line.normalize!(fixture.data), { ...line.defaults, ...fixture.options, size: { width: 400 } } as never) as Geometry;
   const row = geo.labels.filter(l => l.kind === 'point' && l.owner.seriesId === 'returns');
   const categories = (fixture.data as { categories: { id: string }[] }).categories.map(c => c.id);
-  expect(row.filter(l => !l.hidden).map(l => l.owner.categoryId).sort()).toEqual(categories.filter((_, i) => (categories.length - 1 - i) % 2 === 0).sort());
+  expect(row.filter(l => !l.hidden).map(l => l.owner.categoryId)).toEqual(expect.arrayContaining(categories.filter((_, i) => (categories.length - 1 - i) % 2 === 0)));
 });
 
 // Prevents an authored label string from being thinned, gated or stripped of its seats like a computed value.

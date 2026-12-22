@@ -330,3 +330,20 @@ it('keeps an end name pinned beside an early end and seats the last value clear 
   expect(geometry.labels.find((l) => l.id === 'series:b')).toMatchObject({ slot: 'besideEnd' });
   expect(geometry.labels.filter((l) => l.hidden).map((l) => l.id)).toEqual([]);
 });
+
+const linePrints = (valueLabels: string, values: number[], size: object) => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line', data: { categories: values.map((_, i) => `P${i + 1}`), series: [{ id: 'a', label: 'North', values }] },
+    options: { title: 'Orders', valueLabels, size },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  return geometry.labels.filter((l) => l.kind === 'point' && !l.hidden).map((l) => l.text);
+};
+
+// One value without a seat took every second value, or all but the first and the last, off the line, the peak with them.
+it('drops only the values of a line that have no seat, and seats the lowest point over the axis', () => {
+  const wide = { width: 720, unit: 'px' };
+  expect(linePrints('all', [31, 33, 30, 36, 38, 41, 40, 44], wide).sort()).toEqual(['30', '31', '33', '36', '38', '40', '41', '44']);
+  const spike = Array.from({ length: 51 }, (_, i) => (i === 20 ? 400 : Math.round(125 + 40 * Math.sin(i / 3))));
+  expect(linePrints('all', spike, wide)).toEqual(expect.arrayContaining(['400', '125', String(spike[50])]));
+});
