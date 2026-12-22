@@ -1559,6 +1559,7 @@ function layoutAuthoredGrid(
   const categoryScope = authoredScope ?? (options.sharedAxis === 'category' ? 'column' : undefined);
   if (categoryScope) {
     const moved = Math.max(0, maxOf(scopeGroups(children, categoryScope).map(group => alignCategoryPanels(group, theme, authoredScope === undefined))));
+    fitVarianceBars(children);
     // A group whose panels all take a category inset keeps one plot, which can sit inside the edges the
     // edge pass recorded (rotated names): sharedAnchors names the edges every panel draws.
     for (const scope of edgeScopes) {

@@ -110,7 +110,7 @@ import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
-import { categoryInsetOf, insetRange, categoryGapsOf } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, columnShareOf, insetRange } from '../../grid/categoryInset';
 import { labelOn } from '../labelOn';
 import { semanticPalettePaint } from '../../palettePaint';
 
@@ -758,9 +758,10 @@ export function layoutVariance(
   const categoryInset = categoryInsetOf(options);
   const { x: plotX0, w: plotW0 } = insetRange(frameResult.plot.x + axisReserve,
     va.show ? Math.max(10, frameResult.plot.w - axisReserve) : frameResult.plot.w, categoryInset);
+  // Under columns, a Δ bar is no wider than the column it explains (columnShareOf).
   // integrated columns take 60 % of the band, so the cap
   // and the foot label read as one column with air on both sides.
-  const bandFraction = options.bandFraction ?? (mode === 'relative' ? 0.55 : mode === 'integrated' ? 0.6 : 0.7);
+  const bandFraction = options.bandFraction ?? (mode === 'relative' ? 0.55 : mode === 'integrated' ? 0.6 : Math.min(0.7, columnShareOf(options) ?? 0.7));
   const totalWidth = integratedPercent && options.bandFraction === undefined && kindShown('total')
     ? maxOf(acArr.flatMap((value, ci) => value === null ? [] : [measure(absolute(value, ci), strongFont).width + 4])) : 0;
   const bandFor = (x0: number, w: number) => {

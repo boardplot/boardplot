@@ -23,10 +23,17 @@ const CATEGORY_GAPS = Symbol('categoryGaps');
 export const categoryGapsOf = (options: object | undefined): readonly number[] | undefined =>
   (options as { [CATEGORY_GAPS]?: readonly number[] } | undefined)?.[CATEGORY_GAPS];
 
-/** The options a panel's relayout reads the settled inset and gaps from. */
-export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[] } | undefined): object => ({
+/** The share of a band the columns fill, which a grid passes to the variance panels on the same categories. */
+const COLUMN_SHARE = Symbol('columnShare');
+
+export const columnShareOf = (options: object | undefined): number | undefined =>
+  (options as { [COLUMN_SHARE]?: number } | undefined)?.[COLUMN_SHARE];
+
+/** The options a panel's relayout reads the settled inset, gaps and column share from. */
+export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[]; columnShare?: number } | undefined): object => ({
   ...(anchored?.categoryInset && (anchored.categoryInset.left > 0 || anchored.categoryInset.right > 0) ? { [CATEGORY_INSET]: { ...anchored.categoryInset } } : {}),
   ...(anchored?.categoryGaps ? { [CATEGORY_GAPS]: anchored.categoryGaps } : {}),
+  ...(anchored?.columnShare === undefined ? {} : { [COLUMN_SHARE]: anchored.columnShare }),
 });
 
 /**

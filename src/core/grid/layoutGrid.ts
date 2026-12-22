@@ -544,7 +544,9 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         if (reusePanels && left === baseMargins[i]!.left && right === baseMargins[i]!.right) return c1;
         return layoutPanel(p, i, slots[i]!, { left, right });
       });
-      alignCategoryPanels(alignedPanels(aligned), theme);
+      const panels = alignedPanels(aligned);
+      alignCategoryPanels(panels, theme);
+      fitVarianceBars(panels);
       return alignSharedValues(aligned);
     }
     let children = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!));

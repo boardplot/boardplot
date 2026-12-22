@@ -17,6 +17,8 @@ export interface PanelAnchoring {
   categoryInset?: CategoryInset;
   /** The gaps between the columns of a panel on the same category axis, in band steps. */
   categoryGaps?: readonly number[];
+  /** Variance panels: the share of a band the columns over the same categories fill. */
+  columnShare?: number;
   captionLeft?: number;
   headRoom?: number;
   /** Bar and dot panels: the value scale of their group (VALUE_FIT). */
@@ -145,6 +147,29 @@ function shareCategoryGaps(children: GridPanelLayout[]): void {
     const gaps = own.gaps.map((_, index) => maxOf(same.map((column) => column.gaps[index]!)));
     if (!child.relayout || !child.anchored || same.length === 0 || gaps.every((gap, index) => gap === own.gaps[index])) continue;
     child.anchored.categoryGaps = gaps;
+    child.geometry = child.relayout(child.margin);
+  }
+}
+
+/**
+ * Draw the Δ bars of a variance panel no wider than the columns of the panel above or below it, so a bar
+ * never outweighs the column it explains. An authored bandFraction wins.
+ */
+export function fitVarianceBars(children: GridPanelLayout[]): void {
+  const bars = (child: GridPanelLayout) => (child.geometry.marks as { bars?: { categoryId: string; rect: Rect; cap?: object }[] }).bars ?? [];
+  const ids = (child: GridPanelLayout) => JSON.stringify((child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? []).map((tick) => tick.at));
+  for (const child of children) {
+    if (child.geometry.type !== 'variance' || !child.relayout || !child.anchored) continue;
+    const own = bars(child)[0];
+    const base = own && !own.cap ? children.find((other) => other.geometry.type === 'column' && other.slot.x === child.slot.x && ids(other) === ids(child)) : undefined;
+    const ticks = base?.geometry.axes.find((axis) => axis.axis === 'x')!.ticks ?? [];
+    if (!base || !own || ticks.length < 2) continue;
+    // A group of columns counts as one.
+    const group = bars(base).filter((bar) => bar.categoryId === bars(base)[0]!.categoryId).map((bar) => bar.rect);
+    if (group.length === 0) continue;
+    const width = maxOf(group.map((rect) => rect.x + rect.w)) - minOf(group.map((rect) => rect.x));
+    if (own.rect.w <= width + 0.5) continue;
+    child.anchored.columnShare = width / minOf(ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos)));
     child.geometry = child.relayout(child.margin);
   }
 }
