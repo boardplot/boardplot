@@ -32,7 +32,7 @@ import { spliceAnnotationNodes } from '../../annotateFields';
 import { type FrameResult, type LegendItemInput } from '../../frame';
 import { staticFrame, storyFrameFit } from '../../footer';
 import { currentSmallValues, formatScopeKey, withSmallValues } from '../../formatPrecision';
-import { requestMemo } from '../../layoutPlan';
+import { deferLayout, requestMemo } from '../../layoutPlan';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { sameContent } from '../../sizing';
 import { layoutStepKey, spaceTokens, emphasisWeight, strokeToken, dashToken } from '../../theme';
@@ -457,31 +457,63 @@ function seatLostNames(requests: LabelRequest[], occupied: OccupiedIndex, ctx: S
   return seated;
 }
 
+/** A seat where a name stands clear of other marks, and the claims in its way. */
+interface ClearSeat {
+  seat: SlotCandidate;
+  hits: () => OccupiedClaim[];
+}
+
 /**
  * The last step on a finished plot: a name that stands beside another point's mark moves to a free seat that
  * stands clear, on a leader if needed. With no such seat the name stays, so the step never costs a name.
  */
-function clearOtherMarks(start: ProbeSolve, requests: LabelRequest[], nameSeats: ScatterMarkGeometry['nameSeats'], bubbles: boolean, ctx: SolveCtx, size: { width: number; height: number }, keys: readonly Rect[]): ProbeSolve {
+function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: LabelRequest[], nameSeats: ScatterMarkGeometry['nameSeats'], bubbles: boolean, ctx: SolveCtx, keys: readonly Rect[]): SolveResult {
   const byId = new Map(requests.map((request) => [request.id, request]));
   const seatsOf = (label: PlacedLabel) => nameSeats?.get(label.owner.pointId!);
   const isName = (label: PlacedLabel) => !label.hidden && String(label.id).startsWith('point:');
   const movable = (label: PlacedLabel) => isName(label) && !ctx.pins[label.id] && !ctx.labelOffsets?.[label.id];
   const pad = ctx.labelPad ?? 2;
-  let { result, index } = start;
+  const own = (label: PlacedLabel, seat: SlotCandidate) => (claim: OccupiedClaim) => claim.owner === label.owner || (claim.kind === 'mark' && claim.owner.pointId === label.owner.pointId)
+    || (seat.overRules === true && claim.part === 'referenceLine');
+  /** Whether any seat round the point is free, or would be once other names moved: the cheap test before the seats are sorted out. */
+  const anyFree = (label: PlacedLabel, others: boolean, allowed: (seat: SlotCandidate) => boolean = () => true) => seatsOf(label)!.all().some((seat) => {
+    const mine = own(label, seat);
+    return allowed(seat) && !index.some(seat.rect, seat.pad ?? pad, (claim) => !mine(claim) && !(others && (claim.kind === 'label' || claim.part === 'trendLine' || claim.part === 'zeroLine')));
+  });
+  /** The seats where each name stands clear, with the claims in the way of each. */
+  let looked = new Map<PlacedLabel, ClearSeat[]>();
+  const clearSeats = (label: PlacedLabel): ClearSeat[] => {
+    let seats = looked.get(label);
+    if (!seats) looked.set(label, seats = !anyFree(label, true) ? [] : seatsOf(label)!.clear().map((seat) => {
+      let hits: OccupiedClaim[] | undefined;
+      return { seat, hits: () => (hits ??= index.hitsWhich(seat.rect, seat.pad ?? pad, own(label, seat))) };
+    }));
+    return seats;
+  };
   /** Seats the names anew, all or none. */
-  const reseat = (moves: Map<PlacedLabel, SlotCandidate[]>): boolean => {
-    const others = result.placed.filter((label) => isName(label) && !moves.has(label));
-    const moving = [...moves].map(([label, seats]) => ({ ...byId.get(label.id)!, candidates: seats.filter(({ rect }) =>
-      !keys.some((key) => rectGap(rect, key) < KEY_LABEL_GAP) && !others.some((other) => readsAsOne(rect, other.rect))) }));
-    if (moving.some(({ candidates }) => candidates.length === 0)) return false;
+  const reseat = (moves: Map<PlacedLabel, ClearSeat[]>): boolean => {
     const owners = new Set([...moves.keys()].map((label) => label.owner));
-    const next = copyOccupied(index, size);
-    for (const claim of next.hitsWhich({ x: -1e6, y: -1e6, w: 2e6, h: 2e6 })) if (claim.kind === 'label' && owners.has(claim.owner)) next.release!(claim);
-    const { placed, decisions } = solveLabels(moving, next, { ...ctx, labelOffsets: undefined });
-    if (placed.some((label, i) => label.hidden || placed.some((other, j) => j < i && readsAsOne(label.rect, other.rect)))) return false;
+    // A name whose every seat meets a claim that stays finds none, so nothing is solved. The solver may cross a trend or zero line.
+    const open = ({ hits }: ClearSeat) => hits().every((claim) => (claim.kind === 'label' && owners.has(claim.owner)) || claim.part === 'trendLine' || claim.part === 'zeroLine');
+    const others = result.placed.filter((label) => isName(label) && !moves.has(label));
+    const moving: LabelRequest[] = [];
+    for (const [label, seats] of moves) {
+      if (!seats.some(open)) return false;
+      const apart = seats.filter(({ seat: { rect } }) => !keys.some((key) => rectGap(rect, key) < KEY_LABEL_GAP) && !others.some((other) => readsAsOne(rect, other.rect)));
+      if (!apart.some(open)) return false;
+      moving.push({ ...byId.get(label.id)!, candidates: apart.map(({ seat }) => seat) });
+    }
+    const releaseNames = () => index.hitsWhich({ x: -1e6, y: -1e6, w: 2e6, h: 2e6 }, 0, (claim) => claim.kind !== 'label' || !owners.has(claim.owner)).map((claim) => index.release!(claim));
+    const restore = releaseNames();
+    const { placed, decisions } = solveLabels(moving, index, { ...ctx, labelOffsets: undefined });
+    if (placed.some((label, i) => label.hidden || placed.some((other, j) => j < i && readsAsOne(label.rect, other.rect)))) {
+      releaseNames();
+      for (const claimAgain of restore) claimAgain();
+      return false;
+    }
     const label = new Map(placed.map((entry) => [entry.id, entry])), decision = new Map(decisions.map((entry) => [entry.labelId, entry]));
     result = { ...result, placed: result.placed.map((entry) => label.get(entry.id) ?? entry), decisions: result.decisions.map((entry) => decision.get(entry.labelId) ?? entry) };
-    index = next;
+    looked = new Map();
     return true;
   };
   for (const { id } of result.placed) {
@@ -492,18 +524,19 @@ function clearOtherMarks(start: ProbeSolve, requests: LabelRequest[], nameSeats:
     // up to two other names make room. Beside a named point it is only hard to pair: no other name moves for it, and it
     // takes no long leader, except a dot's name that already has one.
     const wrong = !beside.length || beside.some((mark) => !result.placed.some((other) => isName(other) && other.owner.pointId === mark.id));
-    const clear = seatsOf(label)!.clear().filter(({ slot }) => wrong || (label.leader && !bubbles) || !/Steep|Far(3Half|4)/.test(slot));
-    const seats = clear.map((seat) => ({ seat, hits: index.hitsWhich(seat.rect, seat.pad ?? pad).filter((claim) => claim.owner !== label.owner && !(claim.kind === 'mark' && claim.owner.pointId === label.owner.pointId)
-      && !(seat.overRules && claim.part === 'referenceLine')) }));
-    if (seats.some(({ hits }) => !hits.length) && reseat(new Map([[label, clear]]))) continue;
-    if (wrong) for (const { seat, hits } of seats) {
+    const allowed = ({ slot }: SlotCandidate) => wrong || (!!label.leader && !bubbles) || !/Steep|Far(3Half|4)/.test(slot);
+    if (!wrong && !anyFree(label, false, allowed)) continue;
+    const seats = clearSeats(label).filter(({ seat }) => allowed(seat));
+    if (seats.some(({ hits }) => !hits().length) && reseat(new Map([[label, seats]]))) continue;
+    if (wrong) for (const at of seats) {
+      const { seat } = at, hits = at.hits();
       const blockers = result.placed.filter((other) => other !== label && movable(other) && hits.some((claim) => claim.kind === 'label' && claim.owner === other.owner));
       if (blockers.length > 2 || hits.some((claim) => !blockers.some((other) => other.owner === claim.owner))) continue;
-      if (reseat(new Map([[label, [seat]], ...blockers.map((other) => [other, seatsOf(other)!.clear()
-        .filter((c) => !rectsOverlap(c.rect, seat.rect, pad))] as [PlacedLabel, SlotCandidate[]])]))) break;
+      if (reseat(new Map([[label, [at]], ...blockers.map((other) => [other, clearSeats(other)
+        .filter((c) => !rectsOverlap(c.seat.rect, seat.rect, pad))] as [PlacedLabel, ClearSeat[]])]))) break;
     }
   }
-  return { result, index };
+  return result;
 }
 
 /** The shared commitClaims without the tick columns: the solver keeps point names out of them. */
@@ -956,13 +989,16 @@ function layoutScatterRun(
   if (merged.callouts.size > 0 && solved.placed.some((label) => label.hidden && String(label.id).startsWith('point:') && merged.callouts.has(label.owner.pointId!))) {
     return pick(layoutScatter(data, options, valueTier, sizeKeyInRow, calloutMode === 'line' ? 'wrap' : 'off', valueInsideOnly, keepKey, retryInputs));
   }
-  ({ result: solved, index: occupied } = clearOtherMarks({ result: solved, index: occupied }, requests, geometry.nameSeats, domain.bubbleMode, solveCtx, env.size, plotKey?.rects ?? []));
   const notedIds = new Set(solved.placed.filter(label => label.noted).map(label => label.id));
   pushAll(warnings, solved.warnings.map(warning => warning.code === 'label-hidden'
     && notedIds.has(String(warning.detail?.labelId)) ? { ...warning, severity: 'info' as const } : warning));
   pushAll(warnings, annotated.warnings);
-  return pick(withUnprintedClaims(
-    assembleScatterGeometry({ env, domain, frame, area, geometry, solved, annotated, occupied, warnings }),
-    unprintedScatterClaims(env, domain, named, new Set(frame.legend?.items.map((item) => item.id))),
-  ));
+  const parts = { env, domain, frame, area, geometry, solved, annotated, occupied, warnings };
+  const drawn = withUnprintedClaims(assembleScatterGeometry(parts),
+    unprintedScatterClaims(env, domain, named, new Set(frame.legend?.items.map((item) => item.id))));
+  // The last step moves names and hides none, so only the size the search picks runs it.
+  return pick(deferLayout(drawn, () => withLeaderPathNumbers(() => {
+    const cleared = clearOtherMarks(solved, occupied, requests, geometry.nameSeats, domain.bubbleMode, solveCtx, plotKey?.rects ?? []);
+    return { ...(cleared === solved ? drawn : assembleScatterGeometry({ ...parts, solved: cleared })), warnings: [] };
+  }), 0));
 }
