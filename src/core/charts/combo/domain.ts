@@ -17,7 +17,7 @@ import { roundingUnavailable, shareRoundingNotes, sumConsistentShares, type Roun
 import { comboValueLabels, FIRST_END_BELOW_TOTALS } from './endpoints';
 import { unitConflict, unitConflictRefusal } from '../../schema/units';
 import { defaultSetSpec, engineFormatterFromExample, formatStatWithSpec, formatWithSpec, parseFormatExample, ruleStatistics, percentRasterFormatter, roundedNumber, seriesRasterFormatter } from '../../formatSpec';
-import { averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope, averageOfUnaddedSums, warnIncompleteStacks } from '../band/stacks';
+import { averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope, averageOfUnaddedSums, plottedMean, warnIncompleteStacks } from '../band/stacks';
 import { anomalyCorridor, anomalyModel, refuseAnomalySpec } from '../column/anomaly';
 import type { LineAnomaly } from '../line/model';
 import {
@@ -187,15 +187,15 @@ function roundTick(v: number): number {
 }
 
 /** Mean over all primary-axis line values (valueLine default for line-only combos). */
-export function primaryLineMean(
-  plans: { s: { axis: string; vals: { v: number | null }[] }; pts: unknown[] }[],
+function primaryLineMean(
+  series: { axis: string; vals: { v: number | null }[] }[],
   secondaryActive: boolean,
 ): number | undefined {
   let sum = 0;
   let n = 0;
-  for (const p of plans) {
-    if (secondaryActive && p.s.axis === 'secondary') continue;
-    for (const val of p.s.vals) {
+  for (const s of series) {
+    if (secondaryActive && s.axis === 'secondary') continue;
+    for (const val of s.vals) {
       if (val.v === null) continue;
       sum += val.v;
       n++;
@@ -834,14 +834,13 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   // Without a format the percent cells are one percent set under the default rule.
   const pctSpec = options.format ? undefined : { ...defaultSetSpec(pctValues, options.locale?.language, undefined, { kind: 'percent' }), suffix: '%' };
   const pctFmt = pctSpec ? (value: number) => formatWithSpec(value, pctSpec) : percentRasterFormatter(pctValues, options.locale?.language);
-  const sourceMean = options.viewDomain || options.window
-    ? columns.length > 0 && cats.length > 0
-      ? columns.reduce((sum, series) => sum + series.vals.reduce((n, value) => n + (value.v ?? 0), 0), 0) / cats.length
-      : primaryLineMean(lines.map((s) => ({ s, pts: [] })), secondaryActive)
-    : undefined;
   // the column stack has a total, and a mean, only when its parts add.
   const addsOver = (series: NormSer[]) => stackAdds(series.map((s) => ({ label: s.label, unit: s.unit, pctCells: s.vals.some((val) => val.isPct) })), options.unit, undefined);
   const columnsAdd = addsOver(columns);
+  // Read before a window or zoom, so it keeps every source category; one without a column value is a gap, never a stack of 0.
+  const mean = !columnsAdd ? undefined
+    : columns.length > 0 ? plottedMean('all', true, cats.length, columns, (s, _si, ci) => s.vals[ci]!.v)
+      : primaryLineMean(lines, secondaryActive);
   const averageRun = comboAverageRun(options, cats, columns, lines, warnings, addsOver);
   // The anomaly rule reads every source period of the one line, before a window or zoom.
   const anomalyRun = options.anomaly
@@ -1048,7 +1047,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
     pctFmt,
     valueFmtOf,
     totalFmtOf,
-    sourceMean,
+    mean,
     meanSpan,
     averageMarkerId,
     stackTotals,

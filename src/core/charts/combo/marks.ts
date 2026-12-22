@@ -24,7 +24,7 @@ import type { Id } from '../../types/cell';
 import type { AxisGeometry, Paint } from '../../types/scene';
 import { markerPath, pathFor as linePathFor } from '../line/shared';
 import { REFERENCE_MARKER_R, referenceCasing, referenceMarkerPaint, referenceTickGeometry } from '../band/ticks';
-import { primaryLineMean, SECONDARY_FULL_DOMAIN } from './domain';
+import { SECONDARY_FULL_DOMAIN } from './domain';
 import type { ComboMarks } from './layout';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints, type LinePlan, type NormSer } from './model';
 
@@ -502,7 +502,6 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
     areaGrounds: [],
     segments: [],
     plans: [],
-    meanValue: undefined,
   };
   const ctx: MarkCtx = { env, domain, area, paints, g };
   comboAxes(ctx);
@@ -517,16 +516,10 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
   const ringed = domain.options.latestPoint === 'ring' ? ringedSeries(g.plans) : undefined;
   for (const plan of g.plans) lineMark(ctx, plan, areaIds.get(plan), ringed);
   // valueLine pre-claims (same trick as column): labels never sit under the line
-  const { cats, columns, posTop, negBot } = domain;
-  // a column stack whose parts do not add has no mean.
-  g.meanValue = !domain.columnsAdd ? undefined : domain.sourceMean ?? (
-    columns.length > 0 && cats.length > 0
-      ? cats.reduce((a, _, ci) => a + posTop[ci]! + negBot[ci]!, 0) / cats.length
-      : primaryLineMean(g.plans, domain.secondaryActive));
   (domain.options.annotations ?? []).forEach((ann, n) => {
     if (ann.kind !== 'valueLine') return;
     const annId = ann.id ?? `valueLine-${n + 1}`;
-    const v = ann.value === 'mean' || ann.value === undefined ? g.meanValue : ann.value;
+    const v = ann.value === 'mean' || ann.value === undefined ? domain.mean : ann.value;
     if (v === undefined) return;
     // Every rule is claimed as column claims it, so a total may cross it on a halo (labels.ts).
     // A secondary-axis rule lies where the secondary scale puts it; the primary scale would claim an unrelated row.

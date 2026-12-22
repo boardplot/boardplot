@@ -226,7 +226,7 @@ function annotateCombo(
     labelRequests,
     yScale: y,
     ...(secondaryDomain ? { ySecondaryScale: y2 } : {}),
-    meanValue: geometry.meanValue,
+    meanValue: domain.mean,
     ...(domain.columnsAdd ? {} : { meanMissing: NO_STACK_MEAN }),
     meanSpan: domain.meanSpan,
     partialCategories: partialIds(cats),

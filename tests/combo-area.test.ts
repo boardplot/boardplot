@@ -329,3 +329,16 @@ it('keeps the chart labels alongside a computed average rule', () => {
   expect(visible.some(label => label.kind === 'grandTotal')).toBe(true);
   expect(visible.some(label => label.kind === 'point')).toBe(true);
 });
+
+// Months without a column value counted as 0 pulled the drawn mean of four 100s down to 66.7.
+it.each([{}, { window: { from: 'b' } }])('leaves categories without a column value out of the mean line, options %j', (view) => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id })), series: [
+      { id: 'sales', label: 'Sales', values: [100, 100, 100, null] },
+      { id: 'plan', label: 'Plan', kind: 'line', values: [90, 90, 90, 90] },
+    ] },
+    options: { ...view, annotations: [{ kind: 'valueLine', value: 'mean' }] },
+  } as never)));
+  expect(geometry.labels.find((label) => label.kind === 'valueLine')?.text).toContain('100');
+});

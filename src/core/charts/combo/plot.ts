@@ -66,7 +66,7 @@ import { comboValueLabels, endpointGutters, FIRST_END_BELOW_TOTALS, INSIDE_ENDPO
 import type { ForecastBoundary } from '../line/forecast';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboPaints, type GrowthItem, type NormSer, type NormVal } from './model';
 import { formatShare } from '../../format';
-import { comboBandFraction, primaryLineMean, secondaryPrimaryRange } from './domain';
+import { comboBandFraction, secondaryPrimaryRange } from './domain';
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
@@ -838,11 +838,7 @@ export function comboPlotArea(
   const valueLineFont = { ...labelFont, weight: emphasisWeight(theme) };
   const rightLineLabels = (domain.options.annotations ?? []).filter(a => a.kind !== 'event').flatMap((annotation, index) => {
     if (annotation.kind !== 'valueLine' || annotation.label === false || (annotation.side ?? 'right') !== 'right') return [];
-    const value = typeof annotation.value === 'number' ? annotation.value : domain.columnsAdd
-      ? domain.sourceMean ?? (columns.length > 0 && cats.length > 0
-        ? cats.reduce((sum, _, ci) => sum + domain.posTop[ci]! + domain.negBot[ci]!, 0) / cats.length
-        : primaryLineMean(domain.lines.map(s => ({ s, pts: [] })), domain.secondaryActive))
-      : undefined;
+    const value = typeof annotation.value === 'number' ? annotation.value : domain.mean;
     if (value === undefined) return [];
     const example = annotation.format ?? domain.options.format;
     // Without a format the label prints what the annotation pass prints: a typed value as a late
