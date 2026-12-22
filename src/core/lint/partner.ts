@@ -296,8 +296,8 @@ export function runPartnerLints(charts: readonly ScopedLintChart[]): DocLintWarn
       const geometry = chart.geometry;
       const missing = [...scenarios].filter(code => {
         if (nameIsDrawn(geometry, code) || nameIsDrawn(geometry, names[code] ?? code)) return false;
-        // Scenario notation can be explained in prose even though prose does not map series colours.
-        if (geometry.scene.some(node => (node.part === 'subtitle' || node.part === 'footnote') &&
+        // Scenario notation can be explained in prose, or by the head of the table column it styles, even though neither maps series colours.
+        if (geometry.scene.some(node => (node.part === 'subtitle' || node.part === 'footnote' || node.part === 'tableHeader') &&
           (textNames(node, code) || textNames(node, names[code] ?? code)))) return false;
         // A series key already shows the scenario's styling under its authored name (for example, Target).
         return !seriesOf(chart).some(series => {

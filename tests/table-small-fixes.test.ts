@@ -2087,3 +2087,13 @@ it('prints each unformatted row at its own scale where one column magnitude does
     { size: { width: 480, height: 200 }, locale: { minusGlyph: '-' } }).scene.flatMap((node) => node.t === 'text' ? [[node.id, node.lines.join(' ')] as const] : []));
   expect([minus.get('cell:revenue:feb'), minus.get('cell:rate:jan')]).toEqual(['-3.6M', '-2.3']);
 });
+
+const scenarioHeads = () => render({ spec: { type: 'table', data: {
+  columns: [{ id: 'name', kind: 'rowLabel' }, { id: 'budget', kind: 'value', label: 'Budget', scenario: 'PL' }, { id: 'py', kind: 'value', label: 'Apr PY', scenario: 'PY' }],
+  rows: [{ id: 'a', label: 'Revenue', cells: { budget: 28, py: 26 } }],
+}, options: { title: 'Revenue beat budget' } }, return: ['svg'] }).body as { svg: string; warnings: { code: string }[] };
+
+// The check reported "no visible explanation" for a scenario that the column head names.
+it('counts a column head as the explanation of its scenario', () => {
+  expect(scenarioHeads().warnings.map((warning) => warning.code)).not.toContain('scenario-unexplained');
+});
