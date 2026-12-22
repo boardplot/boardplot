@@ -88,6 +88,37 @@ describe('note rules', () => {
     expect(values.filter(value => value.halo)).toEqual([]);
   });
 
+  // A callout beside a heatmap made the columns too narrow, and the matrix lost its values or its column names.
+  it.each([
+    ['values', 12, (ri: number, ci: number) => -0.0011 - ri / 1000 - ci / 10000, { width: 700 }],
+    ['column names', 14, (ri: number, ci: number) => 11 + ri * 20 + ci, { width: 420 }],
+    ['set height', 5, (ri: number, ci: number) => -11 - ri * 20 - ci, { width: 780, height: 180 }],
+  ])('a callout never costs a heatmap its %s', (_, count, valueAt, size) => {
+    const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'YTD', 'FY'].slice(0, count);
+    const series = ['North', 'South', 'East'].map((label, ri) => ({ id: label, label, values: categories.map((_, ci) => valueAt(ri, ci)) }));
+    const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories, series }, options: { title: 'Margin', size },
+      annotations: [{ kind: 'callout', id: 'note', at: { categoryId: 'Apr', seriesId: 'East' }, text: count === 5 ? 'Two lines\nof text' : 'Low:\n${value}' }] } as never)));
+    const drawn = geo.labels.filter(label => !label.hidden);
+    expect(drawn.filter(label => label.kind === 'point')).toHaveLength(3 * count);
+    expect(drawn.filter(label => label.id.startsWith('category:'))).toHaveLength(count);
+    expect(drawn.some(label => label.owner.annotationId === 'note')).toBe(true);
+  });
+
+  // A set height that had room for the plain names was refused with a unit in a row name or a comparison bracket.
+  it.each([
+    ['a unit in a row name', 7, 7, 11.1, 1, { width: 730, height: 260 }, '€k', [
+      { kind: 'callout', id: 'a', at: { categoryId: 'May', seriesId: 'South' }, text: 'Price rise in spring' }]],
+    ['a comparison bracket', 8, 3, 101, 7, { width: 420, height: 200 }, undefined, [
+      { kind: 'callout', id: 'a', at: { categoryId: 'Feb', seriesId: 'North' }, text: 'Low:\n${value}' },
+      { kind: 'diff', id: 'b', from: { categoryId: 'Jan', seriesId: 'North' }, to: { categoryId: 'Apr', seriesId: 'North' } }]],
+  ])('a heatmap prints its callouts with %s', (_, columns, rows, low, step, size, unit, annotations) => {
+    const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].slice(0, columns);
+    const series = ['North', 'South', 'UK & Ireland', 'Iberia', 'Central Europe', 'Nordics', 'Middle East and Africa'].slice(0, rows)
+      .map((label, ri) => ({ id: label, label, values: categories.map((__, ci) => low + (ri * 37 + ci * 53) % 89 * step), ...(ri === rows - 1 ? { unit } : {}) }));
+    const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories, series }, options: { title: 'Margin', size }, annotations } as never)));
+    for (const { id } of annotations) expect(geo.labels.some(label => !label.hidden && label.owner.annotationId === id)).toBe(true);
+  });
+
   // A heatmap callout on a printed cell lost its ${value} and the words before it with no word to the author.
   it('says so when a callout leaves ${value} to the mark that prints it', () => {
     const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories: ['a', 'b'], series: [{ id: 's', label: 'S', values: [1.5, -2.8] }] },
