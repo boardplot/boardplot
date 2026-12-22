@@ -65,7 +65,7 @@ const SCROLLS_WIDE = new Set(['cohort']);
 const PinnedGutter = lazy(() => import('./PinnedGutter'));
 const CohortWindow = lazy(() => import('./CohortWindow'));
 
-/** The print-only layout's input while it has nothing to lay out (`idle`). */
+/** The input of a second layout (all periods, a scroll box, print) while it has nothing to lay out (`idle`). */
 const IDLE_REQUEST = { type: 'column', data: undefined } as unknown as ChartRequest;
 
 type SizedRefusal = { size: { width: number; height: number }; sizing: { minWidth: number; minHeight: number } };
@@ -260,7 +260,8 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     // A metric stack's focus look draws the category the pointer or the keyboard rests on as its focus (HoverSurface).
     const [stackFocus, setStackFocus] = useState<string>();
     const focused = useMemo(() => withStackFocus(zoomed.options, stackFocus), [zoomed.options, stackFocus]);
-    const first = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...focused as typeof layoutOptions, size: asked }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
+    const requestWith = (options: object) => ({ type, data: zoomed.data as D, target, options: options as typeof layoutOptions, annotations: zoomed.annotations as Annotation[] | undefined });
+    const first = useDeferrableChartLayout(requestWith({ ...focused, size: asked }), {},
       { prepared: attached, fit: measured.printFill ? 'fill' : resolvedFit, fallback: container ? measured.fallback : undefined, skipLayout: refusedOptions.length > 0 || measured.waiting || noData, idle: noData, errorAsRefusal: true, linked, defer });
     // A cohort refused for width alone draws at the width it needs in a horizontal
     // scroll box, as TableChart scrolls a wide table. A pinned height stays pinned. A prepared
@@ -271,8 +272,9 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
     // static image cannot. The full-mode refusal at the same size names the width the whole table needs.
     const leftOut = scrollable && SCROLLS_WIDE.has(type) && first.geometry !== undefined && !first.geometry.refused && isFullGeometry(first.geometry) && stableOptions.mode !== 'compact'
       && ((first.geometry.derived as { periodsLeftOut?: number[] } | undefined)?.periodsLeftOut?.length ?? 0) > 0;
-    const full = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...zoomed.options as typeof layoutOptions, size: asked, mode: 'full' }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
-      { fit: resolvedFit, skipLayout: !leftOut, idle: noData, errorAsRefusal: true, linked, defer });
+    // Idle, it resolves no request. It defers only while it draws, so its first layout still comes at once.
+    const full = useDeferrableChartLayout(leftOut ? requestWith({ ...zoomed.options, size: asked, mode: 'full' }) : IDLE_REQUEST, {},
+      { fit: resolvedFit, skipLayout: !leftOut, idle: noData || !leftOut, errorAsRefusal: true, linked, defer: defer && leftOut });
     // Width alone: a card whose pinned height is also too short for the chart keeps its size message (a cohort has no such floor).
     const refusedWide = (geometry: typeof first.geometry) => geometry?.refused && geometry.size.width + SIZE_TOLERANCE < geometry.sizing.minWidth
       && (SCROLLS_WIDE.has(type) || !(container ? measured.pinnedHeight : typeof asked === 'object' && asked.height !== undefined) || geometry.size.height + SIZE_TOLERANCE >= ((geometry.sizing as { minHeight?: number }).minHeight ?? 0)) ? geometry : undefined;
@@ -289,12 +291,12 @@ export function createChartComponent<D, O extends ChartOptionsLike>(type: string
       : printShort ? printBox(printShort, printShort)
       : short && { width: Math.ceil(short.sizing.minWidth), ...(typeof asked === 'object' && asked.height !== undefined ? { height: asked.height } : {}) };
     useEffect(() => { shownWide.current = wideSize; });
-    const wide = useDeferrableChartLayout({ type, data: zoomed.data as D, target, options: { ...focused as typeof layoutOptions, size: wideSize || undefined }, annotations: zoomed.annotations as Annotation[] | undefined }, {},
-      { fit: printShort || measured.printFill ? 'fill' : resolvedFit, skipLayout: !wideSize, idle: noData, errorAsRefusal: true, linked, defer });
+    const wide = useDeferrableChartLayout(wideSize ? requestWith({ ...focused, size: wideSize }) : IDLE_REQUEST, {},
+      { fit: printShort || measured.printFill ? 'fill' : resolvedFit, skipLayout: !wideSize, idle: noData || !wideSize, errorAsRefusal: true, linked, defer });
     // A story's step panel can raise the minimum at the larger box: print scales once more, from the minimum found there.
     const printShorter = printShort && wide.geometry?.refused && wide.geometry.warnings.some(isSizeDependentRefusal) ? wide.geometry : undefined;
     // Off print it reads nothing: no resolved request and no copy of the data on every render.
-    const wider = useDeferrableChartLayout(printShorter ? { type, data: zoomed.data as D, target, options: { ...zoomed.options as typeof layoutOptions, size: printBox(printShort!, printShorter) }, annotations: zoomed.annotations as Annotation[] | undefined } : IDLE_REQUEST, {},
+    const wider = useDeferrableChartLayout(printShorter ? requestWith({ ...zoomed.options, size: printBox(printShort!, printShorter) }) : IDLE_REQUEST, {},
       { fit: 'fill', skipLayout: !printShorter, idle: !printShorter, errorAsRefusal: true, linked, defer });
     const draws = (layout: typeof wide) => layout.geometry !== undefined && !layout.geometry.refused && isFullGeometry(layout.geometry) && chartRefusals(layout.geometry.warnings).length === 0;
     // A dashboard chart with axes scrolls too (a report or slide keeps its size message): it draws at the width it needs, with what lies left of its plot pinned (PinnedGutter).

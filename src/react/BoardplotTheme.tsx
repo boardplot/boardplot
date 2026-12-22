@@ -30,15 +30,27 @@ export function BoardplotTheme({ children, ...options }: BoardplotThemeProps) {
 export { useBoardplotTheme } from './themeContext';
 export type { BoardplotThemeOptions, BoardplotStrings } from './themeContext';
 
+const byKeyName = (_key: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value;
+
+/** A resolved theme's geometry tokens as text, written once per theme object and target. */
+const themeKeys = new WeakMap<object, Map<string, string>>();
+function themeKey({ theme, target }: ResolvedChartRequest): string {
+  let keys = themeKeys.get(theme);
+  if (!keys) themeKeys.set(theme, keys = new Map());
+  let key = keys.get(target);
+  if (key === undefined) keys.set(target, key = JSON.stringify(themeGeometryTokens(theme, target), byKeyName));
+  return key;
+}
+
 /** Provider-only invalidation inputs stay out of standalone chart bundles. */
 function layoutKey(request: ResolvedChartRequest, settings: BoardplotThemeOptions): string {
   const palette = (request.options as { palette?: string }).palette;
   return JSON.stringify({
-    theme: themeGeometryTokens(request.theme, request.target),
+    theme: themeKey(request),
     palette: palette ? request.theme.color.palettes?.[palette]?.length : undefined,
     locale: request.locale ?? settings.locale,
     strings: settings.strings,
     density: settings.density,
-  }, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value);
+  }, byKeyName);
 }
