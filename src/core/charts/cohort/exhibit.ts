@@ -6,7 +6,7 @@ import { structureCount } from '../../structureCounts';
 import { chartString } from '../../strings/cohort';
 import { missesSize, tightSpacingWarning } from '../tableFit';
 import { chartTheme } from '../chartEnv';
-import { authoredNotes, frameRendersUnit, frameTextOptions, legendOff, solveFrame, subtitleUnitClause, textCarriesCohortUnit, UNIT_LINE, withAuthoredFootnotes } from '../../frame';
+import { authoredNotes, frameRendersUnit, frameTextOptions, keyRowStarts, legendOff, solveFrame, subtitleUnitClause, textCarriesCohortUnit, UNIT_LINE, withAuthoredFootnotes } from '../../frame';
 import { formatAutomaticNumber, numberRange } from '../../format';
 import { defaultSetSpec, formatterFromExample, formatWithSpec } from '../../formatSpec';
 import { ruleFormatter } from '../../numberSets';
@@ -668,13 +668,12 @@ function buildExhibit(
     : options.unit ?? measureName;
   // The key caption takes the unit only when the key row still fits; otherwise the corner cell does.
   const keyFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
-  const keyFits = (text: string) => measure(text, keyFont).width + 10 + steppedKeyText(scope, caption, steps, options.locale?.language).labels
-    .reduce((width, label) => width + 16 + (label ? 4 + measure(label, keyFont).width : 0), 0) <= frame.plot.w;
+  const flowOf = (override?: string) => steppedKeyFlow(steppedKeyText(scope, caption, steps, options.locale?.language, override), keyFont, measure, frame.plot.w);
   const keyUnit = !needsUnit || !showSteppedLegend ? undefined
     : scope === 'column' ? chartString(options, 'withinColumnUnit', { unit: unitCaption }) : carriesUnit(caption) ? undefined : unitCaption;
-  const keyCaption = keyUnit !== undefined && keyFits(keyUnit) ? keyUnit : undefined;
-  // A key that would cross the canvas edge takes more rows.
-  const keyFlow = showSteppedLegend ? steppedKeyFlow(steppedKeyText(scope, caption, steps, options.locale?.language, keyCaption), keyFont, measure, size.width - frame.plot.x) : undefined;
+  const keyCaption = keyUnit !== undefined && flowOf(keyUnit).rows === 1 ? keyUnit : undefined;
+  // A key wider than the table's room takes more rows.
+  const keyFlow = showSteppedLegend ? flowOf(keyCaption) : undefined;
   const legendOffset = keyFlow ? LEGEND_H + keyFlow.pitch * (keyFlow.rows - 1) + 10 : 0;
   const tableTop = frame.plot.y + legendOffset;
   const desiredWidth = tracks.label + tracks.size + visible.length * tracks.month;
@@ -1298,8 +1297,7 @@ function addSteppedLegend(
   const font: FontSpec = { family: theme.type.family, ...theme.type.axis };
   const captionW = measure(caption, font).width;
   // Rows above the table, flush left with it, as every key.
-  let x = plot.x;
-  let y = plot.y;
+  const { x, y } = plot;
   const items: LegendGeometry['items'] = [];
   const add = (id: Id, text: string, rect: Rect) => {
     requests.push({ id, kind: 'scale', typeRole: 'axis', owner: {}, text, lines: [text], font, priority: PRIORITY.endpoint, candidates: [{ slot: `${id}:fixed`, rect, penalty: 0 }] });
@@ -1310,51 +1308,59 @@ function addSteppedLegend(
   // sat the caption a few px under 'Low' and 'High'.
   const captionH = measure(caption, font).height;
   add('cohort-legend-caption', caption, { x, y: y + (12 - captionH) / 2, w: captionW, h: captionH });
-  x += captionW + 10;
+  // Center the label line box on the 12px swatch, so the key and its
+  // label stay aligned within ±1px at any line height.
   labels.forEach((label, index) => {
-    if (flow.breaks.has(index)) [x, y] = [plot.x, y + flow.pitch];
+    const swatch: Rect = { x: x + flow.swatches[index]!.x, y: y + flow.swatches[index]!.row * flow.pitch, w: 12, h: 12 };
     const swatchId = `cohort-legend-swatch:${index}`;
     const labelId = `cohort-legend-label:${index}`;
-    const fill = binPaint(index);
-    nodes.push({ t: 'rect', id: swatchId, rect: { x, y, w: 12, h: 12 }, fill, owner: { categoryId: `bin${index}` }, part: 'swatch' });
-    occupied.claim({ x, y, w: 12, h: 12 }, 'legend', { categoryId: `bin${index}` }, 'swatch');
-    x += 12;
-    if (label) {
-      const width = measure(label, font).width;
-      const height = measure(label, font).height;
-      // Center the label line box on the 12px swatch, so the key and its
-      // label stay aligned within ±1px at any line height.
-      add(labelId, label, { x: x + 4, y: y + (12 - height) / 2, w: width, h: height });
-      x += 4 + width;
-      items.push({ id: `bin${index}`, swatchNodeId: swatchId, labelId: `label:${labelId}` });
-    }
-    x += 4;
+    nodes.push({ t: 'rect', id: swatchId, rect: swatch, fill: binPaint(index), owner: { categoryId: `bin${index}` }, part: 'swatch' });
+    occupied.claim(swatch, 'legend', { categoryId: `bin${index}` }, 'swatch');
+    if (!label) return;
+    const { width, height } = measure(label, font);
+    const at = flow.labels[index]!;
+    add(labelId, label, { x: x + at.x, y: y + at.row * flow.pitch + (12 - height) / 2, w: width, h: height });
+    items.push({ id: `bin${index}`, swatchNodeId: swatchId, labelId: `label:${labelId}` });
   });
   return { rect: { x: plot.x, y: plot.y, w: plot.w, h: LEGEND_H + flow.pitch * (flow.rows - 1) }, items };
 }
 
 /**
- * The stepped key's rows within `width`: one row while caption and bins fit,
- * else the caption alone on the first row and the bins below it, a new row
- * before each bin that would cross `width`. `breaks` holds the bins that
- * start a row; `pitch` is the row step, never less than the key's text.
+ * The stepped key's places within `width`, from its top left corner: one row
+ * while caption and bins fit, else the caption alone on the first row and the
+ * bins below it, on as many rows as they need. A named bin stands 4 px before
+ * its name and 12 px clear of the next bin, or 8 px where that keeps the bins
+ * on one row. The unnamed bins of the ramp close up between the names of its
+ * two ends. `pitch` is the row step, never less than the key's text.
  */
-function steppedKeyFlow(text: { caption: string; labels: string[] }, font: FontSpec, measure: typeof defaultMeasurer, width: number) {
-  const bins = text.labels.map((label) => 12 + (label ? 4 + measure(label, font).width : 0));
-  const breaks = new Set<number>();
-  const pitch = Math.max(LEGEND_H, measure(text.caption, font).height + 4);
-  if (measure(text.caption, font).width + 10 + bins.reduce((sum, bin) => sum + bin + 4, 0) - 4 <= width) return { rows: 1, breaks, pitch };
-  let x = 0;
-  bins.forEach((bin, index) => {
-    if (index === 0 || x + bin > width) {
-      breaks.add(index);
-      x = 0;
-    }
-    x += bin + 4;
+function steppedKeyFlow(text: { caption: string; labels: string[] }, font: FontSpec, measure: TextMeasurer, width: number) {
+  const { labels } = text;
+  const last = labels.length - 1;
+  const ramp = labels.includes('');
+  const wide = labels.map((label) => measure(label, font).width);
+  // The ramp opens with a word, so it stands further from the caption than a swatch.
+  const lead = measure(text.caption, font).width + (ramp ? 16 : 10);
+  const binsW = wide.reduce((sum, w) => sum + 16 + w, 0);
+  const share = (width - binsW) / last;
+  const gap = ramp ? 4 : share >= 8 && lead + binsW + 12 * last > width ? Math.min(12, share) : 12;
+  /** Each part with the gap before it. */
+  type Part = { bin?: number; label?: number; w: number; gap: number };
+  const parts: Part[] = ramp
+    ? [{ label: 0, w: wide[0]!, gap }, ...labels.map((_, bin): Part => ({ bin, w: 12, gap: bin === 0 ? gap : 2 })), { label: last, w: wide[last]!, gap }]
+    : labels.map((_, bin): Part => ({ bin, label: bin, w: 16 + wide[bin]!, gap }));
+  const lineW = parts.map((part) => part.gap + part.w);
+  const oneRow = lead + lineW.reduce((sum, w) => sum + w, 0) - parts[0]!.gap <= width;
+  const starts = oneRow ? [] : keyRowStarts(lineW, [], width + parts[0]!.gap, 0);
+  const swatches: { x: number; row: number }[] = [];
+  const names: { x: number; row: number }[] = [];
+  let x = oneRow ? lead : 0;
+  let row = oneRow ? 0 : 1;
+  parts.forEach((part, index) => {
+    if (starts[index]) [x, row] = [0, row + 1];
+    else if (index > 0) x += part.gap;
+    if (part.bin !== undefined) swatches[part.bin] = { x, row };
+    if (part.label !== undefined) names[part.label] = { x: x + (part.bin === undefined ? 0 : 16), row };
+    x += part.w;
   });
-  return { rows: 1 + breaks.size, breaks, pitch };
+  return { rows: row + 1, swatches, labels: names, pitch: Math.max(LEGEND_H, measure(text.caption, font).height + 4) };
 }
-
-
-
-
