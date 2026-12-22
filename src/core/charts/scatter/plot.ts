@@ -231,13 +231,12 @@ const groupMarker = (domain: ScatterDomain, gid: Id): NormPt['marker'] => {
   return members.find((p) => p.marker !== 'none')?.marker ?? 'none';
 };
 
-/** A key in a marker's own shape: dot at its own size, triangle, diamond, or square (hollow as drawn). */
+/** A key in a marker's own shape and proportions: dot, triangle, diamond, or square (hollow as drawn), of about equal weight. */
 function markerKeyShape(marker: NormPt['marker'], hollow: boolean): Partial<LegendItemInput> {
   // A dot keys at its own size; a bubble group keys its colour on the box-sized circle.
   if (marker === 'circle') return { key: 'marker', radius: KEY_DOT_R };
-  if (marker === 'triangle') return { key: 'triangle' };
-  if (marker === 'diamond') return { key: 'diamond' };
-  return hollow ? { hollow: true } : {};
+  if (marker === 'triangle' || marker === 'diamond') return { key: marker, radius: KEY_DOT_R };
+  return { radius: KEY_DOT_R, ...(hollow ? { hollow: true } : {}) };
 }
 
 /**

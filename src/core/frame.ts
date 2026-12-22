@@ -702,7 +702,7 @@ function legendKeyNode(
     return {
       t: 'path',
       id,
-      d: diamondPath(x + SWATCH / 2, cy),
+      d: diamondPath(x + SWATCH / 2, cy, item.radius && item.radius * 1.3),
       fill: item.paint, ...(item.separation ? { separation: item.separation } : {}),
       ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
@@ -710,12 +710,12 @@ function legendKeyNode(
     };
   }
   if (item.key === 'triangle') {
-    // The anomaly flag as the chart draws it (8 x 6 px), a quarter larger.
+    // The anomaly flag as the chart draws it (8 x 6 px), a quarter larger; a scatter group in its marker's proportions.
     const cx = x + SWATCH / 2;
     return {
       t: 'path',
       id,
-      d: trianglePath(cx, cy, item.down ? -3.75 : 3.75),
+      d: item.radius ? markerTrianglePath(cx, cy, item.radius) : trianglePath(cx, cy, item.down ? -3.75 : 3.75),
       fill: item.paint,
       ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
@@ -735,7 +735,7 @@ function legendKeyNode(
       part: 'swatch',
     };
   }
-  const side = item.radius ? 2 * item.radius : SWATCH;
+  const side = item.radius ? item.radius * 1.8 : SWATCH;
   return {
     t: 'rect',
     id,
@@ -774,9 +774,15 @@ function bracketPath(x: number, cy: number): string {
 }
 
 /** The legend's diamond, 10 px across both ways, centred on (cx, cy). */
-function diamondPath(cx: number, cy: number): string {
+function diamondPath(cx: number, cy: number, half = 5): string {
   const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(cx)} ${r(cy - 5)} L ${r(cx + 5)} ${r(cy)} L ${r(cx)} ${r(cy + 5)} L ${r(cx - 5)} ${r(cy)} Z`;
+  return `M ${r(cx)} ${r(cy - half)} L ${r(cx + half)} ${r(cy)} L ${r(cx)} ${r(cy + half)} L ${r(cx - half)} ${r(cy)} Z`;
+}
+
+/** The triangle of a point marker with this radius, as pointMarkerOutline draws it. */
+function markerTrianglePath(cx: number, cy: number, radius: number): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return `M ${r(cx)} ${r(cy - radius * 1.2)} L ${r(cx + radius * 1.15)} ${r(cy + radius)} L ${r(cx - radius * 1.15)} ${r(cy + radius)} Z`;
 }
 
 /** The legend's flag triangle, 10 px wide and 7.5 px tall, centred on (cx, cy); a negative `half` points it down. */
@@ -792,18 +798,10 @@ function shiftLegendKeyY(node: SceneNode, dy: number): void {
     node.y2 += dy;
   } else if (node.t === 'circle') node.cy += dy;
   else if (node.t === 'text') node.y += dy;
-  // The path swatches: the triangle is redrawn round its centre; the
-  // diamond and the bracket move every point down by dy.
+  // A path swatch moves every point down by dy.
   else if (node.t === 'path') {
-    const numbers = node.d.match(/-?[\d.]+/g)!.map(Number);
-    if (numbers.length === 6) {
-      const half = numbers[1]! > numbers[5]! ? 3.75 : -3.75;
-      node.d = trianglePath((numbers[0]! + numbers[2]!) / 2, numbers[1]! - half + dy, half);
-    }
-    else {
-      let k = 0;
-      node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(Math.round((Number(n) + dy) * 100) / 100) : n));
-    }
+    let k = 0;
+    node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(Math.round((Number(n) + dy) * 100) / 100) : n));
   }
 }
 
