@@ -30,8 +30,8 @@ import { MONTH_START } from '../../label/tickRow';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
 import { requestClaims, withUnprintedClaims, type ClaimedRequest } from '../../claims/ids';
 import type { TickBandDerived } from '../../label/tickRow';
-import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighlight, resolveSize } from '../../normalize/shared';
-import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, plotHeightAfter, authoredFootnoteCount, type KeyRequiredType, type LegendItemInput } from '../../frame';
+import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighlight, resolveSize, resolveSubtitle } from '../../normalize/shared';
+import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, textCarriesUnit, plotHeightAfter, authoredFootnoteCount, type KeyRequiredType, type LegendItemInput } from '../../frame';
 import { defaultMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import { sequentialShare } from '../../colorRecipes';
 import { niceBelow, niceStep } from '../../scale';
@@ -64,6 +64,7 @@ import type {
 import { rowDrivenHeight } from '../../rowCanvas';
 import { DeferredShownMarks } from '../../shownMarks';
 import { rowLabelBand } from '../../label/rowLabels';
+import { type FittedText } from '../../label/fitText';
 import { fittedLabel, gutterBudget, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
 import { capPitch, HARD_MINIMUM, heightOmitted, matrixWidths, NARROW_FORM, rowSizing, sideKeyOff } from '../../sizing';
 import { arrowHeadPath, arrowShaftEnd, harveyWedgePath } from '../../svgPath';
@@ -372,13 +373,20 @@ export function layoutHeatmap(
   for (const r of rows) rowMeans[r.id] = rowMeanOf(r);
   const colMeans: Record<Id, number | null> = emptyIdRecord();
   cols.forEach((c, ci) => (colMeans[c.id] = colMeanAt(ci)));
+  // A series unit that no other text prints stands once, in the name of its row (or column, on a turned matrix).
+  const measureText = resolveSubtitle(options.subtitle)?.measure ?? '';
+  const withUnit = new Map(options.unit || options.unitShown || glyph === 'harvey' ? [] : rows.flatMap((r) => {
+    const unit = r.unit?.trim();
+    const printed = !unit || textCarriesUnit(`${r.label} ${measureText}`, unit) || r.cells.every((c) => c.v === null || textCarriesUnit(displayFor(c.v, c.pct, c.meta, r), unit));
+    return printed ? [] : [[r.id, `${r.label}, ${unit}`] as const];
+  }));
   // The data's own rows and columns. A turned matrix
   // draws the categories as rows but reads as the same table.
   const dataRows = rows, dataCols = cols;
   if (turned) {
     const lead = rows[0]!;
     const turnedRows: NormRow[] = cols.map((c, ci) => ({ id: c.id, label: c.label, direction: lead.direction, format: lead.format, unit: lead.unit, cells: rows.map((r) => r.cells[ci]!) }));
-    cols = rows.map((r) => ({ id: r.id, label: r.label }));
+    cols = rows.map((r) => ({ id: r.id, label: withUnit.get(r.id) ?? r.label }));
     rows = turnedRows;
   }
   /** The data identity of a drawn cell: its series and its category, whichever way the matrix stands. */
@@ -631,8 +639,9 @@ export function layoutHeatmap(
   // share while the grid keeps its floor, and wraps only where that cuts it.
   // The value matrix tries one line on a card too; a name that does not fit wraps.
   const card = size.width < 480 && !valueStyle;
-  const suffixed = options.rowSuffix && !turned ? rows.map((r) => ({ ...r, suffix: options.rowSuffix![r.id] })) : rows;
-  const fitRows = (maxLines: number, wider: number, cap = capW) => rowLabelBand(suffixed, tickFont, cap, maxLines, lineH, measure, {
+  let named: readonly { id: Id; label: string; suffix?: string }[] = turned ? rows
+    : options.rowSuffix ? rows.map((r) => ({ ...r, suffix: options.rowSuffix![r.id] })) : rows;
+  const fitRows = (maxLines: number, wider: number, cap = capW) => rowLabelBand(named, tickFont, cap, maxLines, lineH, measure, {
     ...(authoredBand === undefined ? { wider } : {}), target: options.target, textScale: textScaleOf(options), typeRole: 'axis',
     shrink: stepDownFont(theme, tickFont, 'axis', options.target, textScaleOf(options)),
   });
@@ -642,25 +651,16 @@ export function layoutHeatmap(
   const naturalWider = gutterBudget(capW, plot0.w, ROW_BAND_GAP + rowGutter + cols.length * 28 + (cols.length - 1) * CELL_GAP);
   // Row names wrap, as a narrower width draws them, where the one-line band sets a floor above the width (NARROW_FORM).
   const narrowForm = (options as { [NARROW_FORM]?: true })[NARROW_FORM] === true;
-  const oneLine = card || narrowForm ? undefined : fitRows(cellHEst >= 2 * lineH + 4 && !(valueStyle && size.width < 480) ? 2 : 1,
-    Math.max(naturalWider, gutterBudget(capW, plot0.w, ROW_BAND_GAP + rowGutter + cols.length + (cols.length - 1) * CELL_GAP)));
-  let fittedRows = oneLine && !(oneLine.labels.some((label) => label.title !== undefined))
-    ? oneLine : fitRows(2, naturalWider);
-  // There the names also wrap to the narrowest band that cuts none, so a wider chart never gives the grid less room.
-  if (narrowForm) for (let next; (next = fitRows(2, 0, fittedRows.width - 1)).width < fittedRows.width && next.short <= fittedRows.short
-    && next.labels.every((label) => label.title === undefined && label.font === tickFont);) fittedRows = next;
-  // The value matrix draws a highlighted row's name bold (rowFont below): its seat and the band take the bold width.
-  const rowLines = fittedRows.labels.map((label, ri) => {
-    if (!valueStyle || !highlights.has(rows[ri]!.id)) return label;
-    const bold = { ...label.font, weight: emphasisWeight(theme) };
-    return { ...label, w: Math.max(label.w, ...label.lines.map((line) => measure(line, bold).width)) };
-  });
-  // The chart's minimum reads the band the names need, not the authored one.
-  const rowBandFloor = Math.max(fittedRows.width, maxOf(rowLines.map((label) => label.w)));
-  const rowBandW = authoredBand === undefined ? rowBandFloor : Math.max(rowBandFloor, authoredBand);
-  if (authoredBand !== undefined && nameTrack!.width! - ROW_BAND_GAP < rowBandFloor) warnings.push(widthFloored('heatmap', 'label'));
-  const rowSuffixShort = fittedRows.short;
-
+  const fitNames = () => {
+    const oneLine = card || narrowForm ? undefined : fitRows(cellHEst >= 2 * lineH + 4 && !(valueStyle && size.width < 480) ? 2 : 1,
+      Math.max(naturalWider, gutterBudget(capW, plot0.w, ROW_BAND_GAP + rowGutter + cols.length + (cols.length - 1) * CELL_GAP)));
+    let fitted = oneLine && !(oneLine.labels.some((label) => label.title !== undefined))
+      ? oneLine : fitRows(2, naturalWider);
+    // There the names also wrap to the narrowest band that cuts none, so a wider chart never gives the grid less room.
+    if (narrowForm) for (let next; (next = fitRows(2, 0, fitted.width - 1)).width < fitted.width && next.short <= fitted.short
+      && next.labels.every((label) => label.title === undefined && label.font === tickFont);) fitted = next;
+    return fitted;
+  };
   // The matrix prints one text for every cell and the key, the same at every size. Where a value
   // does not fit its cell at the label floor, the matrix prints none of its numbers: a matrix never
   // prints some cells and not others. A column that holds one value in every cell (a cohort's first
@@ -672,6 +672,38 @@ export function layoutHeatmap(
   });
   const printsAll = (width: number | ((ci: number) => number)) => rows.every((r) => measureRowLabels(r.cells, (v, pct, meta) => textFor(v, pct, meta, r), floorFont, measure, typeof width === 'number' ? () => width : width, Infinity, 4)
     .every((value, ci) => value === null || value.fits || constantCol[ci]));
+  const tracksIn = (room: number) => (turned ? undefined : matrixTracks(cols.map((c) => c.id), room, CELL_GAP, (id) => overrides[id]?.width, () => COLUMN_KEEP));
+  // The value matrix draws a highlighted row's name bold (rowFont below): its seat and the band take the bold width.
+  const seatOf = (label: FittedText, ri: number): FittedText => {
+    if (!valueStyle || !highlights.has(rows[ri]!.id)) return label;
+    const bold = { ...label.font, weight: emphasisWeight(theme) };
+    return { ...label, w: Math.max(label.w, ...label.lines.map((line) => measure(line, bold).width)) };
+  };
+  const fittedRows = fitNames();
+  let rowLines = fittedRows.labels.map(seatOf);
+  // The chart's minimum reads the band the names need, not the authored one and not a unit's.
+  const rowBandFloor = Math.max(fittedRows.width, maxOf(rowLines.map((label) => label.w)));
+  let rowBandW = Math.max(rowBandFloor, authoredBand ?? 0);
+  // The names without their units, for a matrix that has no room for every unit.
+  const plainLines = rowLines;
+  if (!turned && withUnit.size > 0) {
+    // Cells that keep their value and head whole give the units room of their own. Elsewhere the units wrap inside
+    // the band of the plain names, so no value, head or note loses its place to a unit. Every unit stands, or none.
+    named = rows.map((r) => ({ id: r.id, label: withUnit.get(r.id) ?? r.label }));
+    const wide = fitNames();
+    const room = (plot0.w - wide.width - ROW_BAND_GAP - rowGutter) * (annotations.length > 0 ? 0.85 : 1);
+    const tracks = tracksIn(room), cell = (ci: number) => tracks?.widths[ci] ?? room / cols.length - CELL_GAP;
+    const grows = valueStyle && wide.labels.every((label, ri) => label.title === undefined && label.h <= plainLines[ri]!.h)
+      && cols.every((c, ci) => cell(ci) >= measure(c.label, tickFont).width + 4) && printsAll(cell);
+    const lines = (grows ? wide : fitRows(2, 0, rowBandW)).labels.map(seatOf);
+    if (lines.every((label, ri) => !withUnit.has(rows[ri]!.id) || (label.title === undefined && label.font === plainLines[ri]!.font && (grows || label.w <= rowBandW)))) {
+      rowLines = lines;
+      if (grows) rowBandW = Math.max(rowBandW, maxOf(rowLines.map((label) => label.w)));
+    }
+  }
+  if (authoredBand !== undefined && nameTrack!.width! - ROW_BAND_GAP < rowBandFloor) warnings.push(widthFloored('heatmap', 'label'));
+  const rowSuffixShort = fittedRows.short;
+
   // A cell note gets a side seat only within 15% of the remaining grid width.
   const notes = annotations.filter(a => a.kind === 'callout' || a.kind === 'note');
   const noteSize = (a: Annotation, width = plot0.w, maxLines?: number) => {
@@ -761,7 +793,7 @@ export function layoutHeatmap(
   const gridX = harveyList ? plot0.x : plot0.x + rowBandW + ROW_BAND_GAP + leftRoom;
   const gridRoom = harveyList ? HARVEY_LIST_CELL : Math.max(10, plot0.w - rowBandW - ROW_BAND_GAP - gutterRight - leftRoom);
   // A turned matrix has no column for a category: its authored settings warn and draw nothing.
-  const tracks = turned ? undefined : matrixTracks(cols.map((c) => c.id), gridRoom, CELL_GAP, (id) => overrides[id]?.width, () => COLUMN_KEEP);
+  const tracks = tracksIn(gridRoom);
   if (tracks) for (const id of tracks.capped) warnings.push(widthCapped('heatmap', id));
   if (tracks) for (const id of tracks.floored) warnings.push(widthFloored('heatmap', id));
   if (turned) {
@@ -1407,13 +1439,15 @@ export function layoutHeatmap(
   }
   const nameAlign = harveyList ? undefined : nameTrack?.align;
   if (labelOn('series')) {
+    // A pinned height whose rows hold no second line keeps the plain names on one.
+    const nameLines = rowLines.some((label) => label.h + 3 > cellH) ? plainLines : rowLines;
     rows.forEach((r, ri) => {
-      const rl = rowLines[ri]!;
+      const rl = nameLines[ri]!;
       labelRequests.push({
         id: rowLabelId(r),
         kind: turned ? 'category' : 'series',
         owner: rowOwner(r),
-        text: r.label,
+        text: nameLines === plainLines ? r.label : named[ri]!.label,
         ...fittedLabel(rl, tickFont),
         font: rowFont(r.id),
         ...(nameAlign === 'left' ? { align: 'start' as const } : nameAlign === 'center' ? { align: 'middle' as const } : nameAlign === 'right' ? { align: 'end' as const } : {}),
@@ -1660,7 +1694,7 @@ export function layoutHeatmap(
     size,
     sizing: rowSizing('heatmap', size, {
       chromeH: size.height - gridH,
-      minimumRowsH: rows.length * Math.max(minRowH, maxOf(rowLines.map((label) => label.h))) + (rows.length - 1) * CELL_GAP,
+      minimumRowsH: rows.length * Math.max(minRowH, maxOf(plainLines.map((label) => label.h))) + (rows.length - 1) * CELL_GAP,
       naturalRowsH: rows.length * naturalCellH + (rows.length - 1) * CELL_GAP,
       ...withSuffixFloor(
         // A staggered header name spans two columns.

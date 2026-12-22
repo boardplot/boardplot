@@ -1641,6 +1641,47 @@ it.each([['bubble', 350], ['harvey', 420]] as const)('draws every row name of a 
   expect(result.labels.filter(label => label.kind === 'series' && !label.hidden).map(label => label.id)).toEqual(names.map((_, ri) => `series:s${ri}`));
 });
 
+// A heatmap row with a unit of its own printed 410 and 2.1 with no unit anywhere on the chart.
+describe('the unit of a heatmap row', () => {
+  const draw = (options: Record<string, unknown>, width = 760) => {
+    const rows = [['Revenue', '$k', 410], ['Conversion rate', '%', 2.1], ['Average order value', 'EUR', 82]] as const;
+    const data = { categories: Array.from({ length: 12 }, (_, ci) => ({ id: `c${ci}`, label: `M${ci}` })),
+      series: rows.map(([label, unit, value], ri) => ({ id: `s${ri}`, label, unit, values: Array.from({ length: 12 }, (_, ci) => value + ci) })) };
+    const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { ...options, size: { width } } }));
+    if (result.refused) throw new Error(result.warnings[0]!.message);
+    const texts = (kind: string) => result.labels.filter(label => label.kind === kind && !label.hidden).map(label => label.lines.join(' '));
+    return { names: texts('series'), values: texts('point').length };
+  };
+  const plain = ['Revenue', 'Conversion rate', 'Average order value'];
+  it('stands once, in the row name', () => {
+    expect(draw({}).names).toEqual(['Revenue, $k', 'Conversion rate, %', 'Average order value, EUR']);
+    expect(draw({ unit: 'EUR' }).names).toEqual(plain);
+    expect(draw({ unitShown: true }).names).toEqual(plain);
+    expect(draw({ subtitle: { measure: 'Share, %' } }).names).toEqual(['Revenue, $k', 'Conversion rate', 'Average order value, EUR']);
+  });
+  it('stands on every row or on none, and adds no second line where the cells have room', () => {
+    const names = ['Sales', 'Marketing', 'Finance', 'Operations'];
+    const data = { categories: Array.from({ length: 12 }, (_, ci) => ({ id: `c${ci}`, label: `M${ci}` })), series: names.map((label, ri) => ({ id: `s${ri}`, label, unit: '%', values: Array.from({ length: 12 }, (_, ci) => 10 + ci * ri * 1.5) })) };
+    const units = [340, 480, 640].map(width => {
+      const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { size: { width } } }));
+      if (result.refused) throw new Error(result.warnings[0]!.message);
+      return result.labels.filter(label => label.kind === 'series' && label.lines.at(-1)!.endsWith(', %')).length;
+    });
+    expect(units).toEqual([0, 4, 4]);
+  });
+  it('gives way before an authored name width does', () => {
+    const heads = [{}, { unit: '€k' }].map(unit => {
+      const data = { categories: Array.from({ length: 13 }, (_, ci) => ({ id: `c${ci}`, label: `W${ci + 31}` })), series: [{ id: 's', label: 'UK & Ireland', ...unit, values: Array.from({ length: 13 }, (_, ci) => 11 + ci) }] };
+      const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { columnOverrides: { label: { width: 130 } }, size: { width: 476 } } }));
+      return result.refused ? 0 : result.labels.filter(label => label.kind === 'category' && !label.hidden).length;
+    });
+    expect(heads).toEqual([13, 13]);
+  });
+  it('costs no cell value at any width', () => {
+    for (let width = 320; width <= 640; width += 20) expect([width, draw({}, width).values]).toEqual([width, draw({ unitShown: true }, width).values]);
+  });
+});
+
 // Prevents a slide or print canvas a few percent under the class-size floor from being refused where the same chart
 // draws with a slightly smaller type that stays at the reader floor.
 describe('type steps toward the reader floor before a size refusal', () => {
