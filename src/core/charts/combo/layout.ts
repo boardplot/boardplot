@@ -764,15 +764,16 @@ function layoutComboFramePass(
   for (const id of haloOverRules(solved.placed, occupied, new Set(['referenceLine', 'valueLine']))) crossed.add(id);
   // A right valueLine label with no seat on its line gets the gutter it needs, once.
   // Only right labels offer insideStart; a right gutter cannot seat a left one.
+  const again = (patch: object) => layoutComboFramePass(data, { ...options, ...patch }, gutterOverride, env, { ...domain, options: { ...domain.options, ...patch } }, paints, domainWarnings, frameSeed);
   if (!(VALUE_LINE_RESERVE in options)) {
     const reserve = hiddenValueLineReserve(annotated.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
-    if (reserve > 0) return layoutComboPass(data, { ...options, [VALUE_LINE_RESERVE]: reserve } as ComboOptions, gutterOverride);
+    if (reserve > 0) return again({ [VALUE_LINE_RESERVE]: reserve });
   }
   // A reference value beside the last column that passes the frame margin gets the room to end there, unless a label would lose its seat for it.
   if (!(TICK_LABEL_RESERVE in options) && !keepsRightMargin(options)) {
     const reserve = lastTickOverflow(solved.placed, domain.cats.at(-1)?.id, size.width - labelEdgeAir(env.theme, options, size.width, 2));
     if (reserve > 0) {
-      const reserved = layoutComboPass(data, { ...options, [TICK_LABEL_RESERVE]: reserve } as ComboOptions, gutterOverride);
+      const reserved = again({ [TICK_LABEL_RESERVE]: reserve });
       const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length;
       if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) return reserved;
     }
