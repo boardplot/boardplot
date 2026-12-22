@@ -366,3 +366,14 @@ it('omits only generated partial-period note references when the to-date word is
   expect.soft(authored.reading.notes[1]).toMatchObject({ n: 2, ref: 2, text: 'Counts stop on 12 October.', inFrame: true });
   expect(authored.reading.notes[2]).toMatchObject({ n: 3, kind: 'source', inFrame: true });
 });
+
+// "to date" moved up under a one-line week and took the place of the two-line name beside it.
+it('keeps the name beside a week to date', () => {
+  const weeks = Array.from({ length: 26 }, (_, i) => ({
+    id: `w${i}`, label: i < 13 ? `W${27 + i}` : `W${14 + i} copy`, date: new Date(Date.UTC(2026, 5, 29 + (i % 13) * 7)).toISOString().slice(0, 10), ...(i === 12 ? { partial: true } : {}),
+  }));
+  const { geometry } = measure({
+    type: 'line', data: { categories: weeks, series: [{ id: 'a', label: 'Rate', values: weeks.map((_, i) => 2 + (i % 5) / 10) }] }, options: { size: { width: 960 } },
+  } as never) as any;
+  expect(geometry.labels.filter((label: any) => label.kind === 'category' && label.hidden).map((label: any) => label.text)).toEqual([]);
+});

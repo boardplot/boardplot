@@ -310,6 +310,9 @@ export const PANEL_KEYED = Symbol.for('boardplot.panelKeyed');
 /** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
 
+/** Set for the pass that says '(partial)' under the name of a 100% column that misses a part. */
+export const PARTIAL_NAMES = Symbol('partialNames');
+
 const LAST_KINDS: ReadonlySet<PlacedLabel['kind']> = new Set(['tick', 'grandTotal', 'annotation']);
 
 /** How far the last category's drawn reference values, totals and ranges pass `end`, the frame margin; negative where they end before it. */

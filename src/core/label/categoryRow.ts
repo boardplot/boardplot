@@ -251,8 +251,8 @@ export interface CategoryRowPlan {
    * first day of that month. `rowHeight` includes it.
    */
   yearRow?: { offset: number; years: { id: string; text: string; x: number; w: number; h: number }[] };
-  /** The `under` lines of an upright row: one line under the names, `offset` below the top of the row. `rowHeight` includes it. */
-  underRow?: { offset: number; items: { index: number; text: string; x: number; w: number; h: number }[] };
+  /** The `under` lines of an upright row: one line under the names, `offset` below the top of the row, or `up` higher under a name of fewer lines. `rowHeight` includes it. */
+  underRow?: { offset: number; items: { index: number; text: string; x: number; w: number; h: number; up: number }[] };
 }
 
 /** Gap between the category labels and the year row under them. */
@@ -311,10 +311,10 @@ const SPREAD_GAP = 7.5;
 
 /** The year row's labels under a category row whose labels start at `top`: category text with no one category as owner. */
 export function yearRowRequests(plan: CategoryRowPlan, top: number): LabelRequest[] {
-  const under: LabelRequest[] = (plan.underRow?.items ?? []).map(({ index, text, x, w, h }) => ({
+  const under: LabelRequest[] = (plan.underRow?.items ?? []).map(({ index, text, x, w, h, up }) => ({
     id: `category-under:${index}`, kind: 'category', owner: {}, text, lines: [text],
     typeRole: plan.typeRole, font: plan.font, priority: PRIORITY.endpoint,
-    candidates: [{ slot: 'below', rect: { x, y: top + plan.underRow!.offset, w, h }, penalty: 0 }],
+    candidates: [{ slot: 'below', rect: { x, y: top + plan.underRow!.offset - up, w, h }, penalty: 0 }],
   }));
   const row = plan.yearRow;
   if (!row) return under;
@@ -1293,7 +1293,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
       if (!text || !keep[i]) return [];
       const w = measure(text, font).width;
       const mid = xAt(i) + infos[i]!.w / 2;
-      return [{ index: i, text, w, h: lineH, x: Math.max(rowStart, Math.min(mid - w / 2, rowEnd - w)) }];
+      const x = Math.max(rowStart, Math.min(mid - w / 2, rowEnd - w));
+      const own = infos[i]!.lines.length;
+      // The words move up to a name of fewer lines, unless a longer name beside it stands there.
+      const beside = infos.some((info, n) => keep[n] && info.lines.length > own && xAt(n) < x + w + 2 && xAt(n) + info.w > x - 2);
+      return [{ index: i, text, w, h: lineH, up: beside ? 0 : (maxLines - own) * lineH, x }];
     });
     const namesHeight = withPeriodRow(labelsHeight, lineH, underItems.length > 0);
     const rowHeight = withPeriodRow(namesHeight, lineH, years.length > 0);

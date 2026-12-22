@@ -50,7 +50,7 @@ import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
 import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
-import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
+import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
@@ -58,7 +58,7 @@ import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve } from './anom
 import { segmentHatchGround } from './marks';
 import { referenceMarkerKey } from '../band/ticks';
 import { knownPartsSharesNote, netLineName } from '../band/stacks';
-import { disclosuresShown } from '../../notes';
+import { disclosureNote, disclosuresShown, quietMethodNote } from '../../notes';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '../../label/staircase';
 import { textScaleOf } from '../../typeFloors';
@@ -446,9 +446,15 @@ export function columnValueNotes(domain: ColumnDomain): string[] {
   ];
 }
 
-/** A total that misses a part adds the known parts; the note names the parts it lacks. A 100% stack names the category. */
+/** The columns of a 100% stack that miss a part: they fill up to 100% with the known parts alone. */
+export function knownPartsShares(domain: ColumnDomain): ColumnDomain['cats'] {
+  return domain.variant !== 'stacked100' ? [] : domain.cats.filter((c) => domain.incompleteCats.has(c.id) && c.total100 === undefined && c.role !== 'total');
+}
+
+/** A total that misses a part adds the known parts; the note names the parts it lacks. A 100% column's note names the column. */
 function knownPartsNote(domain: ColumnDomain): string[] {
-  if (domain.variant === 'stacked100') return knownPartsSharesNote(domain.cats, domain.incompleteCats, domain.options);
+  // A pinned chart keeps its height for the plot: the note is in the list alone.
+  if (domain.variant === 'stacked100') return knownPartsSharesNote(knownPartsShares(domain), domain.incompleteCats, domain.options, staticFrame.pinned ? quietMethodNote : disclosureNote);
   if (domain.variant !== 'stacked' || domain.gtContent === null || domain.incompleteCats.size === 0) return [];
   const { options } = domain;
   return caveatNoteLine(options.strings!.knownPartsTotals!, domain.cats.flatMap((c, ci) => {
@@ -782,8 +788,18 @@ function columnBand(
     };
   };
   const planRow = (b: typeof band, ticked?: ReturnType<typeof dateTickRow>, rotate?: false) => {
-    const input = rowInput(b, ticked, rotate);
-    const plan = planCategoryRow(input);
+    let input = rowInput(b, ticked, rotate);
+    let plan = planCategoryRow(input);
+    // A 100% column that misses a part says so under its name, unless the words cost the row a name.
+    const partial = PARTIAL_NAMES in options && !ticked ? knownPartsShares(domain) : [];
+    if (partial.length) {
+      const words = { ...input, under: cats.map((c, ci) => input.under?.[ci] ?? (partial.includes(c) ? options.strings!.incomplete : undefined)) };
+      const marked = planCategoryRow(words);
+      if (marked.rotation === plan.rotation && plan.keep.every((kept, ci) => !kept || (marked.keep[ci] && (plan.infos[ci]!.truncated || !marked.infos[ci]!.truncated)))) {
+        input = words;
+        plan = marked;
+      }
+    }
     if (!stair && memo?.heightAxes && b === width.band && rotate === undefined && !ticked && input.everyName
       && !domain.highlights.size && !cats.some(c => c.role === 'total' || c.date !== undefined)) {
       retainRotation(input, measuredRotatedNames(input));

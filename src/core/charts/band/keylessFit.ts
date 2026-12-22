@@ -1,6 +1,5 @@
 import { HOST_CLAIMS } from '../../claims/ids';
 import { staticFrame } from '../../footer';
-import type { FrameResult } from '../../frame';
 import { zeroLifts } from '../../formatPrecision';
 import { disclosuresShown, withEngineNotes } from '../../notes';
 import type { ChartOptions } from '../../registry';
@@ -9,9 +8,9 @@ import { heightOmitted, PLOT_FLOOR_PX } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
 import type { ChartData } from '../../types/data';
 import type { ColumnOptions } from '../../types/options';
-import type { Geometry } from '../../types/scene';
+import type { FrameGeometry, Geometry } from '../../types/scene';
 
-export function keylessAreaFits(options: ChartOptions, frame: FrameResult, plot: { h: number }, height: number, printedDisclosure: boolean): boolean {
+export function keylessAreaFits(options: ChartOptions, frame: { frame: FrameGeometry }, plot: { h: number }, height: number, printedDisclosure: boolean): boolean {
   return (frame.frame.minHeight ?? Infinity) <= height && (frame.frame.plotMinHeight ?? Infinity) <= height
     && (heightOmitted(options.size) || !disclosuresShown(options) || !printedDisclosure
       || plot.h >= PLOT_FLOOR_PX[options.target ?? DEFAULT_TARGET]);

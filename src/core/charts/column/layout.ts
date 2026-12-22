@@ -62,9 +62,11 @@ import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } fr
 import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatExtremeValue, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
-import { lastTickOverflow, PLAN_TICK_REACH, PY_TICK_LEAD, TICK_LABEL_RESERVE, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal } from './model';
+import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, TICK_LABEL_RESERVE } from './model';
 import { columnPaints } from './paints';
-import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
+import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
+import { keylessAreaFits } from '../band/keylessFit';
+import { disclosuresShown } from '../../notes';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
 import type { EmittedLane } from '../../eventLane';
@@ -845,6 +847,15 @@ function layoutColumnSettled(
     else Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: plotForFloor(before.geometry) });
     minimumChrome = chrome;
   }
+  // A 100% column that misses a part says so under its name where the note naming it does not print.
+  // Kept where no label loses its seat and the plot its room for the line of words.
+  if (pass.knownShares && !(disclosuresShown(options) && !staticFrame.pinned)) {
+    const before = pass;
+    const hidden = () => pass.geometry.labels.filter((label) => label.hidden !== undefined).length;
+    const lost = hidden();
+    run({ ...options, [PARTIAL_NAMES]: true } as AnomalyColumnOptions);
+    if (hidden() > lost || !keylessAreaFits(options, pass.geometry, pass.geometry.plot, pass.geometry.size.height, true)) pass = before;
+  }
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
   if (Number.isFinite(minimumChrome)) plotChromeFloor.set(pass.geometry.frame, minimumChrome);
   else plotChromeFloor.delete(pass.geometry.frame);
@@ -1092,6 +1103,8 @@ function measureStackedOpening(data: ChartData, options: AnomalyColumnOptions, s
 
 interface ColumnPass {
   geometry: Geometry<ColumnMarks, ColumnDerived>;
+  /** A 100% column misses a part (knownPartsShares). */
+  knownShares: boolean;
   categoryNotes: string[];
   legDeficit: number;
   bandNeed: number;
@@ -1393,6 +1406,6 @@ function layoutColumnPass(
       ? geometry.labels.filter((label) => label.id === entry.labelId && label.hidden !== undefined) : [])
     : [];
   const seatNeed = Math.ceil(maxOf(unseatedLabels.map((label) => label.rect.h))) + CALLOUT_SEAT_AIR;
-  const pass: ColumnPass = { geometry, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
+  const pass: ColumnPass = { geometry, knownShares: knownPartsShares(domain).length > 0, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
   return pass;
 }
