@@ -32,6 +32,7 @@ import type { Theme } from '../../types/theme';
 import type { ComposeShows, LineArea, LineDomain, LineEnv, LinePaints, LineReserves, LineText } from './model';
 import { lineLabelModes } from './labelModes';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { END_LABEL_KEY } from '../../grid/lineKeyTrial';
 import { clipRecordFor, type AxisClamp } from '../clamp';
 
 type LineVariant = 'line' | 'area' | 'stacked-area' | 'stacked100-area';
@@ -53,8 +54,7 @@ const END_NAME_GAP = 16;
  */
 const NAME_PRIORITY = PRIORITY.endpoint + 1;
 
-/** Internal second pass: a bounded end-label set that needs a key; 'inline' when it replaces authored inline names, which the pass drops. */
-export const END_LABEL_KEY = Symbol('lineEndLabelKey');
+export { END_LABEL_KEY };
 export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
 /** Internal retry: centred endpoint room gives a hidden point value the plot width it needs. */
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
@@ -1170,6 +1170,8 @@ function pushPointRequests(input: {
   xOf: (categoryIndex: number) => number;
   /** The last value may also sit right of its point: no end name stands there. */
   besideLast: boolean;
+  /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
+  loneInPanel?: boolean;
   /** A stacked series' band edges as drawn, top and bottom. */
   bandEdges?: { top: readonly Point[]; bottom: readonly Point[] };
   bump?: { headroom: number; named?: ReadonlySet<string> };
@@ -1349,6 +1351,12 @@ function pushPointRequests(input: {
           slot: `rightStep${step}`, rect: { x: px + 9, y: candidate.py - labelH / 2 + step * (labelH + 2), w: w, h: labelH },
           penalty: 4.5 + Math.abs(step) / 10, leaderFrom: { x: px, y: candidate.py },
         })) : []),
+        // The line's own slope can cross the near seats: the value rises or sinks in small steps, up to one line.
+        // The last seats end at the plot edge, clear of the point before.
+        ...(last && input.loneInPanel ? [candidate.x, input.plot.x + input.plot.w - w / 2].flatMap((x, edge) => [0.5, 0.7, 0.85, 1.05].map((share) => Math.round(share * labelH)).flatMap((gap) => [
+          { slot: 'aboveRaised', rect: containedRect(input.plot, x, candidate.py - labelH - gap, w, labelH), penalty: 4.1 + edge * 0.2 + gap / 100 },
+          { slot: 'belowRaised', rect: containedRect(input.plot, x, candidate.py + gap, w, labelH), penalty: 4.11 + edge * 0.2 + gap / 100 },
+        ])).filter((seat): seat is typeof seat & { rect: Rect } => seat.rect !== null) : []),
         ...(last && candidate.py - labelH - 5 < input.plot.y ? [{ slot: 'aboveOut', rect: { x: candidate.x - w / 2, y: candidate.py - labelH - 5, w: w, h: labelH }, penalty: order.indexOf('above') }] : []),
       ];
       // A last value before the last category may also start at its point,
@@ -1430,7 +1438,8 @@ function pushPointRequests(input: {
         });
     }
     // A clamped or continued edge can occupy the near seats. Keep the farther seats and leaders.
-    if (computed && !continuedEnd && !clipped) slots = slots.filter(slot => !slot.leaderFrom && !/Shifted|Raised|Step/.test(slot.slot));
+    const farSeats = continuedEnd || clipped || (input.loneInPanel && candidate.ci === lastDrawn);
+    if (computed && !farSeats) slots = slots.filter(slot => !slot.leaderFrom && !/Shifted|Raised|Step/.test(slot.slot));
     const preferred = continuedEnd ? undefined : input.shapeSide?.get(candidate.ci);
     if (preferred) {
       const held = slots.filter(slot => slot.slot === preferred);
@@ -1438,7 +1447,7 @@ function pushPointRequests(input: {
       slots = [...held.map(slot => preferred === 'left' || preferred === 'right' ? { ...slot, overRules: false } : slot), ...slots.filter(slot => slot.slot !== preferred)];
     }
     if (!candidate.suppressed && !rest && !keep[index]) input.lost.thinned.push(name);
-    input.labelRequests.push({ id: `point:${input.series.id}:${category.id}`, kind: 'point', role: composedTextRole(candidate.text), owner: { seriesId: input.series.id, categoryId: category.id }, text: candidate.text, ...(candidate.shows ? { shows: candidate.shows } : {}), lines: words?.lines ?? [candidate.text], ...words?.request, typeRole: 'label', font: input.labelFont, priority: candidate.priority, redundant, ...lost, ...restFields, candidates: slots, ...(computed && !input.highlighted && !continuedEnd && !clipped ? { noLeader: true } : {}),
+    input.labelRequests.push({ id: `point:${input.series.id}:${category.id}`, kind: 'point', role: composedTextRole(candidate.text), owner: { seriesId: input.series.id, categoryId: category.id }, text: candidate.text, ...(candidate.shows ? { shows: candidate.shows } : {}), lines: words?.lines ?? [candidate.text], ...words?.request, typeRole: 'label', font: input.labelFont, priority: candidate.priority, redundant, ...lost, ...restFields, candidates: slots, ...(computed && !input.highlighted && !farSeats ? { noLeader: true } : {}),
       ...(candidate.highlighted ? { keepWhenDense: true as const } : {}),
       // A value over a neighbour's point reads as that point's value.
       ...(input.isStacked || input.bump ? {} : { anchor: { x: input.xOf(candidate.ci), y: candidate.py }, ...(computed ? { ownStrokeClear: true } : {}) }), ...(input.isStacked ? {} : { ownStroke: ownQueries }) });
@@ -1571,6 +1580,7 @@ export function pointValueWidths(input: Parameters<typeof placePointValueLabels>
 }
 
 export function placePointValueLabels(input: Parameters<typeof pointLabelSelection>[0] & {
+  loneInPanel?: boolean;
   shapeSides?: boolean;
   clamp?: AxisClamp;
   markerExtent?: LinePaints['markerExtent'];
@@ -1671,7 +1681,7 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
-    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
+    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
     // The last actual's value is an extra the default adds where a seat is free;
     // with none it gives way quietly, as no default promised it.
     // An authored cell label is the author's, not the default's: it keeps its note.

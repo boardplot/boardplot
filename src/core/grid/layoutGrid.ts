@@ -2,8 +2,8 @@ import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
 import { VALUE_FIT, valueFitOf } from './valueFit';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, type PanelAnchoring } from './panelAlignment';
-import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, type PanelAnchoring } from './panelAlignment';
+import { END_LABEL_KEY, endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
 import { categoryAnchorOptions, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
 /**
@@ -346,6 +346,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       ...categoryAnchorOptions(anchored),
       ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
       ...(anchored?.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
+      ...(anchored?.endKey ? { [END_LABEL_KEY]: true } : {}),
       ...(compactTiers
         ? { ...(suppressTitle ? { title: '' } : {}), ...(labels !== undefined ? { labels } : {}) }
         : {}),
@@ -500,13 +501,18 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       return maxOf(plots.map(({ plot }) => plot.y)) + maxOf(plots.map(({ plot, h }) => h - plot.y - plot.h));
     });
     const plot = (area.h - rowGap * (rows - 1) - chrome.reduce((sum, height) => sum + height, 0)) / rows;
-    if (maxOf(chrome) - minOf(chrome) <= 0.5 || plot < MIN_PLOT_H) return children;
+    if (plot < MIN_PLOT_H || chrome.every((height, row) => Math.abs(plot + height - slots[row * columns]!.h) <= 0.25)) return children;
     let y = area.y;
     chrome.forEach((height, row) => {
       for (const slot of slots.slice(row * columns, (row + 1) * columns)) Object.assign(slot, { y, h: plot + height });
       y += plot + height + rowGap;
     });
-    return data.panels.map((panel, i) => layoutPanel(panel, i, slots[i]!));
+    const fitted = children.map((child, i) => {
+      const anchored = { ...panelAnchoring(child.def.type, data.panels[i]!.options), endKey: endsInKey(child.geo) };
+      return { ...layoutPanel(data.panels[i]!, i, slots[i]!, undefined, anchored), anchored };
+    });
+    // A lower row can move an end value into a key row, which needs its height too. A key row stays, so this ends.
+    return fitted.some(({ geo, anchored }) => !anchored.endKey && endsInKey(geo)) ? fitRows(fitted) : fitted;
   };
   const drawChildren = (): GridChild[] => {
     if (share === 'category' && n > 1) {

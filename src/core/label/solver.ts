@@ -1372,7 +1372,7 @@ function nearerOtherMark(req: LabelRequest, cand: SlotCandidate, occupied: Occup
   return occupied.some(cand.rect, Math.max(0, own - 1), (o) => o.kind === 'mark' && !o.owner.seriesId?.startsWith('__') &&
     // Point ownership already compares the actual points and category lanes.
     // A box around the same line's connecting stroke is not another value.
-    !(ownsPoint && req.noLeader && req.kind === 'point' && (o.part === undefined || o.part === AREA_FILL_PART) && o.owner.seriesId === req.owner.seriesId) &&
+    !(ownsPoint && (req.noLeader || req.ownStrokeClear) && req.kind === 'point' && (o.part === undefined || o.part === AREA_FILL_PART) && o.owner.seriesId === req.owner.seriesId) &&
     // The fill a value sits on is its ground, not a rival value.
     !(o.part === AREA_FILL_PART && o.owner.seriesId === cand.onFill?.seriesId) &&
     isOtherOwners(o.owner, req.owner, req.kind, o.part) && boxGap(o.rect, anchor) > 1.5 && boxGap(cand.rect, o.rect) + 1 < own);

@@ -24,7 +24,7 @@ import { forecastBoundaryX, shadesFills } from './shared';
 import { chartString } from '../../strings';
 import { disclosuresShown } from '../../notes';
 import { saysToDate } from '../../partialPeriod';
-import { effectiveFill, emphasisWeight } from '../../theme';
+import { effectiveFill, emphasisWeight, panelTypeClass } from '../../theme';
 import type { LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
 import { pushAll } from '../../arrays';
 
@@ -128,6 +128,7 @@ export function planLineLabels(
   const valueInput: Parameters<typeof placePointValueLabels>[0] = {
     clamp: domain.clamp,
     drawnEdges: scene?.rendered.rangeEdges,
+    loneInPanel: domain.variant === 'line' && drawnSeries.length === 1 && panelTypeClass(domain.options) !== undefined,
     valueLabels: domain.labelModes.values,
     firstWithheld: domain.x?.range && isArea && usesEndLabelKey(domain.options) && domain.labelModes.values === 'ends'
       ? new Set(drawnSeries.filter(s => {

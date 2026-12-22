@@ -1,6 +1,7 @@
 import { a11yDescription } from '../../a11yDescription';
 import { chartString as gridString } from '../../strings/layoutGrid';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
+import { END_LABEL_KEY } from '../../grid/lineKeyTrial';
 import { VALUE_FIT, valueFitOf } from '../../grid/valueFit';
 import { categoryAnchorOptions, panelAnchoring } from '../../grid/categoryInset';
 import { chartString } from '../../strings/grid';
@@ -1052,8 +1053,8 @@ function layoutLegacyGrid(
       if (facetHeads) for (const head of band.claims) {
         const bottom = head.rect.y + head.rect.h + FACET_HEAD_TEXT_GAP;
         for (const claim of geometry.debug.occupied) {
-          // A tick label is a text box under the heading's top; a 1 px axis line is not.
-          if (claim.kind !== 'axis' || claim.rect.h <= 2 || claim.rect.y <= head.rect.y || claim.rect.x >= head.rect.x + head.rect.w || claim.rect.x + claim.rect.w <= head.rect.x) continue;
+          // A tick label is a text box under the heading's top; a 1 px axis line is not. A key row keeps the same gap.
+          if (!(claim.kind === 'legend' || (claim.kind === 'axis' && claim.rect.h > 2)) || claim.rect.y <= head.rect.y || claim.rect.x >= head.rect.x + head.rect.w || claim.rect.x + claim.rect.w <= head.rect.x) continue;
           if (claim.rect.y < bottom && claim.rect.y + claim.rect.h > head.rect.y) headClash = Math.max(headClash, bottom - claim.rect.y);
         }
       }
@@ -1945,6 +1946,7 @@ function layoutAuthoredChild(
       ...categoryAnchorOptions(anchored),
       ...(anchored.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
       ...(anchored.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
+      ...(anchored.endKey ? { [END_LABEL_KEY]: true } : {}),
       ...panelAnnotations(panel),
       ...(parentOptions.palette !== undefined && panelOptions.palette === undefined
         ? { palette: parentOptions.palette }

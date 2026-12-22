@@ -4,6 +4,7 @@ import { canvasMargin, resolveTheme } from '../theme';
 import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
 import { maxOf, minOf } from '../arrays';
+import { endsInKey } from './lineKeyTrial';
 import type { CategoryInset } from './categoryInset';
 import { valueFitOf, type ValueFit } from './valueFit';
 
@@ -20,6 +21,8 @@ export interface PanelAnchoring {
   headRoom?: number;
   /** Bar and dot panels: the value scale of their group (VALUE_FIT). */
   valueFit?: ValueFit;
+  /** Line panels: the end values stand in a key row, and stay there while the grid settles the plot heights. */
+  endKey?: boolean;
 }
 
 interface GridPanelLayout {
@@ -284,10 +287,14 @@ function movePlotsToCentres(children: GridPanelLayout[], theme: ReturnType<typeo
 /** The height floors a panel reports: the grid sums them into its own floor. */
 type PanelFloors = { minHeight?: number; measuredMinHeight?: number; frameMinHeight?: number; plotMinHeight?: number };
 
-const floorsOf = (geometry: Geometry): PanelFloors => ({
-  minHeight: geometry.sizing?.minHeight, measuredMinHeight: geometry.sizing?.measuredMinHeight,
-  frameMinHeight: geometry.frame.minHeight, plotMinHeight: geometry.frame.plotMinHeight,
-});
+/** `slack`: height that the grid added to the panel, which its floors do not count. */
+const floorsOf = (geometry: Geometry, slack = 0): PanelFloors => {
+  const less = (floor: number | undefined) => floor === undefined ? undefined : floor - slack;
+  return {
+    minHeight: less(geometry.sizing?.minHeight), measuredMinHeight: less(geometry.sizing?.measuredMinHeight),
+    frameMinHeight: less(geometry.frame.minHeight), plotMinHeight: less(geometry.frame.plotMinHeight),
+  };
+};
 
 /**
  * The margin that equalises a plot is slack the panel gives up, not chrome it needs: a shorter frame gives a
@@ -319,30 +326,57 @@ export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme
   const rectOf = (child: GridPanelLayout) => plotForFloor(child.geometry);
   const heightOf = (child: GridPanelLayout) => rectOf(child).h;
   const tallest = maxOf(members.map(heightOf));
+  // What each panel took on here: room under its heading and cut from its plot. A later pass can give some back.
+  const rooms = new Map<C, number>();
+  const cuts = new Map<C, number>();
+  const taken = (map: Map<C, number>, child: C) => map.get(child) ?? 0;
   const addHeadRoom = (child: C, room: number) => {
     child.anchored ??= {};
     child.anchored.headRoom = (child.anchored.headRoom ?? 0) + room;
   };
+  // A panel that needs a key row at one height keeps it at every height. Otherwise the row comes and goes with
+  // each cut, and every change of it cuts all plots again.
+  const keepsKey = (child: C) => {
+    if (child.anchored?.endKey || !endsInKey(child.geometry)) return false;
+    (child.anchored ??= {}).endKey = true;
+    return true;
+  };
+  for (const child of members) keepsKey(child);
+  let keyed = false;
   const relayout = (child: C) => {
     if (!before.has(child)) before.set(child, floorsOf(child.geometry));
     child.geometry = child.relayout!(child.margin);
+    if (!keepsKey(child)) return;
+    keyed = true;
+    // The panel needs the height of its key row at every plot height.
+    before.set(child, floorsOf(child.geometry, taken(rooms, child) + taken(cuts, child)));
   };
-  if (!above) {
+  const levelTops = () => {
     const tops = new Map<number, number>();
-    for (const child of members) tops.set(child.slot.y, Math.max(tops.get(child.slot.y) ?? 0, rectOf(child).y));
+    const ownTop = (child: C) => rectOf(child).y - taken(rooms, child);
+    for (const child of members) tops.set(child.slot.y, Math.max(tops.get(child.slot.y) ?? 0, ownTop(child)));
     for (const child of members) {
       const room = tops.get(child.slot.y)! - rectOf(child).y;
-      if (room <= 0.01) continue;
+      if (Math.abs(room) <= 0.01) continue;
       addHeadRoom(child, room);
+      rooms.set(child, taken(rooms, child) + room);
       relayout(child);
     }
-  }
-  for (let pass = 0; pass < 3; pass++) {
-    const height = minOf(members.map(heightOf));
-    const off = members.filter(child => heightOf(child) - height > 0.01);
-    if (off.length === 0) break;
+  };
+  if (!above) levelTops();
+  for (let pass = 0; pass < 3 || keyed; pass++) {
+    // A new key row lowers its plot: level the row again. Each panel gains one key row at most, so this ends.
+    if (keyed) {
+      keyed = false;
+      pass = 0;
+      if (!above) levelTops();
+    }
+    const height = minOf(members.map(child => heightOf(child) + taken(cuts, child)));
+    const off = members.filter(child => Math.abs(heightOf(child) - height) > 0.01);
+    if (off.length === 0 && !keyed) break;
     for (const child of off) {
       const cut = heightOf(child) - height;
+      cuts.set(child, taken(cuts, child) + cut);
       const top = above ? above(child) : 0;
       if (top > 0) addHeadRoom(child, cut * top);
       const bottom = child.margin.bottom ?? canvasMargin(theme, child.slot.w).bottom;

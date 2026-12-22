@@ -1090,3 +1090,39 @@ it.each(['line', 'area', 'combo', 'variance'])('keeps a %s panel on the centres 
   expect(columns[2]! - columns[1]!).toBeGreaterThan((columns[1]! - columns[0]!) * 1.4);
   other.forEach((x, index) => expect(Math.abs(x - columns[index]!)).toBeLessThan(0.5));
 });
+
+// A steep end pushed the last value of one panel into a key row, and its plot sat lower than its neighbours'.
+it('keeps the last value of a lone line at its point in every facet', () => {
+  const months = Array.from({ length: 12 }, (_, index) => ({ id: `m${index + 1}` }));
+  const rows = { rise: [50, 51, 50, 52, 51, 53, 52, 54, 53, 55, 54, 56], fall: [80, 78, 79, 74, 70, 66, 61, 57, 50, 45, 38, 30], slide: [84, 83, 82, 82, 81, 81, 80, 79, 78, 77, 76, 73] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: Object.entries(rows).map(([id, values]) =>
+    ({ id, type: 'line', title: id, data: { categories: months, series: [{ id: 'v', label: 'Visits', values }] } })) }, options: { columns: 3, size: { width: 900 } } } as never)) as Geometry;
+  for (const [id, values] of Object.entries(rows)) {
+    expect(geometry.labels.find((label) => label.id === `${id}/point:v:m12`), id).toMatchObject({ text: String(values.at(-1)) });
+    expect(geometry.labels.find((label) => label.id === `${id}/point:v:m12`)?.hidden, id).toBeUndefined();
+  }
+  expect(geometry.warnings.map((warning) => warning.code)).not.toContain('line-end-label-key');
+});
+
+// A key row that came and went with the plot height took the room from every plot: the lines stood 10 px high.
+it.each([400, 480])('keeps the plots of line facets tall and level at %i px where some end values need a key row', (width) => {
+  const categories = Array.from({ length: 12 }, (_, index) => ({ id: `2023-${String(index + 1).padStart(2, '0')}` }));
+  const panels = [[-5, -13, -5, 5, 5, 6, 7, 9, 0, 10, 5, 0], [-1, -5, 2, -7, -14, -9, -15, -23, -21, -18, -17, -13], [3, 11, 16, 8, 1, 2, 2, -1, -8, -9, -16, -13],
+    [7, 1, 3, 8, 3, 10, 19, 17, 16, 24, 25, 23], [11, 17, 15, 10, 8, 7, 17, 24, 32, 39, 47, 39], [15, 25, 34, 29, 29, 32, 30, 31, 24, 23, 24, 15]].map((values, index) =>
+    ({ id: `p${index}`, type: 'line', title: `Region ${index}`, data: { categories, series: [{ id: 'v', label: 'Margin', values }] } }));
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels }, options: { title: 'Margin by region', columns: 3, unit: '%', size: { width } } } as never)) as Geometry;
+  const plots = (geometry.marks as unknown as { panels: { chart: { offset: { y: number }; geometry: Geometry } }[] }).panels.map(({ chart }) => ({ h: chart.geometry.plot.h, bottom: chart.offset.y + chart.geometry.plot.y + chart.geometry.plot.h }));
+  expect(Math.min(...plots.map(({ h }) => h))).toBeGreaterThan(40);
+  for (const row of [plots.slice(0, 3), plots.slice(3)]) for (const { bottom } of row) expect(bottom).toBeCloseTo(row[0]!.bottom, 1);
+});
+
+// The key row of a facet whose last value finds no seat touched the facet heading.
+it('keeps a key row clear of the facet heading', () => {
+  const categories = Array.from({ length: 12 }, (_, index) => ({ id: `m${index + 1}` }));
+  const panels = [[60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 31], [50, 51, 50, 52, 51, 53, 52, 54, 53, 55, 54, 56], [50, 51, 50, 52, 51, 53, 52, 54, 53, 55, 54, 56]].map((values, index) =>
+    ({ id: `p${index}`, type: 'line', title: `Panel ${index}`, data: { categories, series: [{ id: 'v', label: 'Visits', values }] } }));
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels }, options: { columns: 3, size: { width: 900 } } } as never)) as Geometry;
+  const key = geometry.debug.occupied.find((claim) => claim.kind === 'legend')!.rect;
+  const heading = geometry.debug.occupied.find((claim) => claim.kind !== 'legend' && claim.rect.x === key.x && claim.rect.y < key.y && claim.rect.y > key.y - 24)!.rect;
+  expect(key.y - heading.y - heading.h).toBeGreaterThanOrEqual(2);
+});
