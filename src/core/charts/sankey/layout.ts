@@ -22,7 +22,7 @@ import { round2, type Rect } from '../../geometry';
 import { pushAll } from '../../arrays';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { labelsToNodes } from '../../label/emit';
-import { createOccupiedIndex } from '../../label/occupied';
+import { commitClaims, createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest } from '../../label/solver';
 import { resolveHighlight, resolveSize } from '../../normalize/shared';
 import { chartSizing, heightOmitted, resolveSizing } from '../../sizing';
@@ -43,9 +43,11 @@ import type { SankeyData, SankeyDerived, SankeyLinkDerived, SankeyMarks, SankeyN
 const LABEL_GAP = 6;
 /** Air between two labels of one column. */
 const LABEL_STACK_GAP = 2;
+/** The air a column with room keeps, so two labels do not read as the lines of one. It gives way before a label is lost. */
+const LABEL_STACK_AIR = 6;
 /** A gutter takes at most this share of the plot width. */
 const GUTTER_SHARE = 0.3;
-/** Air under the stage headers. */
+/** Air under the stage headers, and between two of them. */
 const HEADER_GAP = 8;
 /** An unpinned plot is about this plus a third of the width tall, as a treemap's. */
 const CONTENT_BASE = 120;
@@ -67,7 +69,8 @@ export function layoutSankey(data: SankeyData, options: SankeyOptions = {}): Geo
   })!;
 }
 
-function layoutSankeyPass(data: SankeyData, options: SankeyOptions): Geometry<SankeyMarks, SankeyDerived> {
+/** `whole` false skips the search for a form that keeps every name whole. */
+function layoutSankeyPass(data: SankeyData, options: SankeyOptions, whole = true): Geometry<SankeyMarks, SankeyDerived> {
   const warnings: LintWarning[] = [];
   const size = resolveSize(options.size, options.target);
   const theme = themeForWidth(resolveTheme(options.theme), panelTypeClass(options) ?? size.width);
@@ -153,7 +156,7 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions): Geometry<Sa
   // nodeValue false stops the printing only: the mark keeps valueText for hover and records.
   const printsValue = nodeValue !== false;
 
-  const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+  let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   const footnotes = authoredNotes(options);
   const frame = solveFrame({ size, margin, ...frameTextOptions(options), footnotes, theme, measure }, occupied);
@@ -222,7 +225,10 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions): Geometry<Sa
   };
   const forms: Form[] = [{ left: true, right: true }, { left: false, right: true }, { left: true, right: false }, { left: false, right: false }];
   const plans = forms.map(plan);
-  const chosen = plans.find((p) => p.fits) ?? plans[plans.length - 1]!;
+  // The first labels go on the flow when that keeps every word whole. An authored gutter keeps its form.
+  const columnWord = realOrder.map((column) => Math.max(0, ...column.flatMap((node) => nameOf(nodes[node]!).split(/\s+/).map((word) => textW(word, nameFont)))));
+  const firstFit = plans.find((p) => p.fits) ?? plans[plans.length - 1]!;
+  const chosen = (!whole || options.columnOverrides ? undefined : plans.slice(0, 2).find((p) => p.fits && p.budget.every((b, c) => b >= columnWord[c]!))) ?? firstFit;
   if (options.columnOverrides) {
     pushAll(warnings, generatedIdWarnings('sankey', 'columnOverrides', options.columnOverrides, [...(chosen.form.left ? ['first'] : []), ...(chosen.form.right ? ['last'] : [])]));
     const capped = (chosen.form.left && (authoredGutter('first') ?? 0) > gutterW(0)) || (chosen.form.right && (authoredGutter('last') ?? 0) > gutterW(last));
@@ -242,17 +248,29 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions): Geometry<Sa
   const side = (c: number): 'left' | 'right' => ((c === 0 && chosen.form.left) || (c === last && !chosen.form.right) ? 'left' : 'right');
 
   // ---- stage headers: one row above the plot ----
-  const headers = graph.columns.map((column, c) => {
-    if (column.label === undefined) return undefined;
-    const room = Math.max(columnNeed[c]!, chosen.spacing - 8);
-    return { c, lines: wrapName(column.label, headerFont, room, measure) };
-  });
-  const headerRows = Math.max(0, ...headers.map((header) => header?.lines.length ?? 0));
+  const headersAt = (tight: boolean) => {
+    const list = graph.columns.flatMap((column, c) => {
+      if (column.label === undefined) return [];
+      const lines = wrapName(column.label, headerFont, tight ? chosen.spacing - HEADER_GAP : Math.max(columnNeed[c]!, chosen.spacing - HEADER_GAP), measure);
+      const w = Math.max(...lines.map((line) => textW(line, headerFont)));
+      const align = c === 0 && !(tight && chosen.form.left) ? 'start' as const : c === last && !(tight && chosen.form.right) ? 'end' as const : 'middle' as const;
+      const x = align === 'start' ? columnX(c) : align === 'end' ? columnX(c) + barW - w : columnX(c) + (barW - w) / 2;
+      return [{ c, lines, w, align, x: Math.max(plot.x, Math.min(x, plot.x + plot.w - w)) }];
+    });
+    if (tight) spread1DResult(list.map(({ x, w }) => ({ desired: x + w / 2, size: w })), [plot.x, plot.x + plot.w], HEADER_GAP).positions.forEach((at, i) => { list[i]!.x = at - list[i]!.w / 2; });
+    return list;
+  };
+  // Headings that would run into each other wrap to the space between stages, stand centred over a gutter's bar, and move apart.
+  const loose = headersAt(false);
+  const headers = loose.some((header, i) => i > 0 && header.x - loose[i - 1]!.x - loose[i - 1]!.w < HEADER_GAP) ? headersAt(true) : loose;
+  const headerRows = Math.max(0, ...headers.map((header) => header.lines.length));
   const headerH = headerRows > 0 ? headerRows * headerLineH + HEADER_GAP : 0;
 
   // ---- vertical: the plot the labels want, unpinned ----
-  const labelsAt = realOrder.map((column, c) => column.map((node) => labelAt(nodes[node]!, chosen.budget[c]!)));
-  const stackNeed = Math.max(...labelsAt.map((column) => column.reduce((sum, label) => sum + label.h + LABEL_STACK_GAP, -LABEL_STACK_GAP)));
+  const labelsIn = (form: typeof chosen) => realOrder.map((column, c) => column.map((node) => labelAt(nodes[node]!, form.budget[c]!)));
+  const labelsAt = labelsIn(chosen);
+  // Whole names take fewer lines. The plot keeps the height of the broken ones, so no ribbon gets too thin for its value.
+  const stackNeed = Math.max(...[labelsAt, ...(chosen === firstFit ? [] : [labelsIn(firstFit)])].flat().map((column) => column.reduce((sum, label) => sum + label.h + LABEL_STACK_GAP, -LABEL_STACK_GAP)));
   const busiest = Math.max(...order.map((column) => column.length));
   const automatic = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && panelTypeClass(options) === undefined;
   const wantPlotH = headerH + Math.max(stackNeed, (busiest - 1) * MIN_NODE_GAP + busiest, automatic ? Math.round(CONTENT_BASE + size.width / 3) : 0);
@@ -324,91 +342,95 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions): Geometry<Sa
   });
 
   // ---- labels: spread per column in node order; what does not fit goes to the note ----
-  const requests: LabelRequest[] = [];
   const valueLines = new Map<Id, number>();
   const oneLine = new Map<Id, { text: string; weight?: number }[]>();
-  const leaders = new Map<Id, { x: number; y: number }>();
   const sides = new Map<Id, 'left' | 'right'>();
-  realOrder.forEach((column, c) => {
-    const where = side(c);
-    const outside = (c === 0 && chosen.form.left) || (c === last && chosen.form.right);
-    const texts = labelsAt[c]!;
-    // Drop the smallest nodes' labels until the column holds the rest.
-    const shown = new Set(column.map((_, k) => k));
-    const stackOf = () => [...shown].reduce((sum, k) => sum + texts[k]!.h + LABEL_STACK_GAP, -LABEL_STACK_GAP);
-    const bySize = column.map((node, k) => ({ k, value: nodes[node]!.value, first: nodes[node]!.first })).sort((a, b) => a.value - b.value || b.first - a.first);
-    for (const { k } of bySize) {
-      if (stackOf() <= height || shown.size === 0) break;
-      shown.delete(k);
+  const seat = (air: number) => {
+    const requests: LabelRequest[] = [];
+    const leaders = new Map<Id, { x: number; y: number }>();
+    realOrder.forEach((column, c) => {
+      const where = side(c);
+      const outside = (c === 0 && chosen.form.left) || (c === last && chosen.form.right);
+      const texts = labelsAt[c]!;
+      // Drop the smallest nodes' labels until the column holds the rest.
+      const shown = new Set(column.map((_, k) => k));
+      const stackOf = () => [...shown].reduce((sum, k) => sum + texts[k]!.h + LABEL_STACK_GAP, -LABEL_STACK_GAP);
+      const bySize = column.map((node, k) => ({ k, value: nodes[node]!.value, first: nodes[node]!.first })).sort((a, b) => a.value - b.value || b.first - a.first);
+      for (const { k } of bySize) {
+        if (stackOf() <= height || shown.size === 0) break;
+        shown.delete(k);
+      }
+      const kept = column.map((node, k) => ({ node, k })).filter(({ k }) => shown.has(k));
+      const gap = Math.min(air, LABEL_STACK_GAP + Math.max(0, height - stackOf() - 1) / Math.max(1, kept.length - 1));
+      const spread = spread1DResult(kept.map(({ node, k }) => {
+        const b = box(node);
+        return { desired: (b.y0 + b.y1) / 2, size: texts[k]!.h };
+      }), [top, top + height], gap);
+      column.forEach((node, k) => {
+        const own = nodes[node]!;
+        const text = texts[k]!;
+        const id = `node:${own.key}`;
+        const owner = { categoryId: own.key };
+        const priority = PRIORITY.interior + round2(shareOf(own));
+        const note = printsValue ? `${nodeName(own)} ${valueText(own)}` : nodeName(own);
+        if (!shown.has(k)) {
+          requests.push({ id, kind: 'item', owner, text: note, lines: [note], ...(printsValue ? { shows: shownOf(own) } : {}), font: nameFont, priority, redundant: true, suppressedAs: 'density', candidates: [], noteText: note, owed: true });
+          return;
+        }
+        const at = spread.positions[kept.findIndex((entry) => entry.k === k)]!;
+        const b = box(node);
+        const x = where === 'left' ? columnX(c) - LABEL_GAP - text.w : columnX(c) + barW + LABEL_GAP;
+        const rect = { x, y: at - text.h / 2, w: text.w, h: text.h };
+        if (printsValue) {
+          if (text.oneLine) oneLine.set(id, [{ text: `${nameOf(own)} ` }, { text: valueText(own), weight: valueFont.weight }]);
+          else valueLines.set(id, text.lines.length - 1);
+        }
+        // A label moved off its node's height gets a leader from the bar.
+        sides.set(id, where);
+        if (at < b.y0 - 1 || at > b.y1 + 1) leaders.set(id, { x: where === 'left' ? columnX(c) : columnX(c) + barW, y: Math.min(Math.max(at, b.y0), b.y1) });
+        requests.push({
+          id, kind: 'item', owner, text: text.lines.join(' '), lines: text.lines, ...(printsValue ? { shows: shownOf(own) } : {}), font: nameFont, priority, noteText: note, owed: true,
+          candidates: [{ slot: outside ? 'outside' : 'inside', rect, penalty: 0, pad: 0, outsidePlot: outside, ...(outside ? {} : { needsBacking: true }) }],
+        });
+      });
+    });
+    // A ribbon at least one line high prints its value at its arriving end, right aligned to the next bar, unless the node label there prints the same count.
+    if ((options.linkValue ?? 'large') === 'large') {
+      const flowH = measure('0', headerFont).height;
+      links.forEach((link, i) => {
+        if (link.value * scale < flowH) return;
+        const s = layered.chains[i]!.at(-1)!;
+        const from = layered.nodes[layered.segments[s]!.source]!.column;
+        const text = fmt(link.value);
+        // The only inflow of a node reads the node's own label, so printing it twice side by side adds nothing. A label that prints a share only does not carry the count.
+        if (nodeValue !== 'share' && printsValue && text === fmt(nodes[layered.segments[s]!.target]!.value)) return;
+        const w = textW(text, headerFont);
+        const x = columnX(from + 1) - LABEL_GAP - w;
+        if (x < columnX(from) + barW + LABEL_GAP) return;
+        const rect = { x, y: top + bands[s]!.ty + (link.value * scale - flowH) / 2, w, h: flowH };
+        requests.push({
+          id: `flow:${link.key}`, kind: 'tick', owner: { segmentId: link.key }, text, lines: [text], shows: { value: text }, font: headerFont,
+          priority: PRIORITY.interior / 2 + link.value * scale / 100, align: 'end', quietWhenCrowded: true,
+          candidates: [{ slot: 'inside', rect, penalty: 0, pad: 0, needsBacking: true }],
+        });
+      });
     }
-    const kept = column.map((node, k) => ({ node, k })).filter(({ k }) => shown.has(k));
-    const spread = spread1DResult(kept.map(({ node, k }) => {
-      const b = box(node);
-      return { desired: (b.y0 + b.y1) / 2, size: texts[k]!.h };
-    }), [top, top + height], LABEL_STACK_GAP);
-    column.forEach((node, k) => {
-      const own = nodes[node]!;
-      const text = texts[k]!;
-      const id = `node:${own.key}`;
-      const owner = { categoryId: own.key };
-      const priority = PRIORITY.interior + round2(shareOf(own));
-      const note = printsValue ? `${nodeName(own)} ${valueText(own)}` : nodeName(own);
-      if (!shown.has(k)) {
-        requests.push({ id, kind: 'item', owner, text: note, lines: [note], ...(printsValue ? { shows: shownOf(own) } : {}), font: nameFont, priority, redundant: true, suppressedAs: 'density', candidates: [], noteText: note, owed: true });
-        return;
-      }
-      const at = spread.positions[kept.findIndex((entry) => entry.k === k)]!;
-      const b = box(node);
-      const x = where === 'left' ? columnX(c) - LABEL_GAP - text.w : columnX(c) + barW + LABEL_GAP;
-      const rect = { x, y: at - text.h / 2, w: text.w, h: text.h };
-      if (printsValue) {
-        if (text.oneLine) oneLine.set(id, [{ text: `${nameOf(own)} ` }, { text: valueText(own), weight: valueFont.weight }]);
-        else valueLines.set(id, text.lines.length - 1);
-      }
-      // A label moved off its node's height gets a leader from the bar.
-      sides.set(id, where);
-      if (at < b.y0 - 1 || at > b.y1 + 1) leaders.set(id, { x: where === 'left' ? columnX(c) : columnX(c) + barW, y: Math.min(Math.max(at, b.y0), b.y1) });
+    for (const { c, lines, w, align, x } of headers) {
       requests.push({
-        id, kind: 'item', owner, text: text.lines.join(' '), lines: text.lines, ...(printsValue ? { shows: shownOf(own) } : {}), font: nameFont, priority, noteText: note, owed: true,
-        candidates: [{ slot: outside ? 'outside' : 'inside', rect, penalty: 0, pad: 0, outsidePlot: outside, ...(outside ? {} : { needsBacking: true }) }],
+        id: `stage:${graph.columns[c]!.id ?? c}`, kind: 'axisTitle', owner: {}, text: lines.join(' '), lines, font: headerFont, priority: PRIORITY.reference, align,
+        candidates: [{ slot: 'header', rect: { x, y: plot.y, w, h: lines.length * headerLineH }, penalty: 0, pad: 0 }],
       });
-    });
-  });
-  // A ribbon at least one line high prints its value at its arriving end, right aligned to the next bar, unless the node label there prints the same count.
-  if ((options.linkValue ?? 'large') === 'large') {
-    const flowH = measure('0', headerFont).height;
-    links.forEach((link, i) => {
-      if (link.value * scale < flowH) return;
-      const s = layered.chains[i]!.at(-1)!;
-      const from = layered.nodes[layered.segments[s]!.source]!.column;
-      const text = fmt(link.value);
-      // The only inflow of a node reads the node's own label, so printing it twice side by side adds nothing. A label that prints a share only does not carry the count.
-      if (nodeValue !== 'share' && printsValue && text === fmt(nodes[layered.segments[s]!.target]!.value)) return;
-      const w = textW(text, headerFont);
-      const x = columnX(from + 1) - LABEL_GAP - w;
-      if (x < columnX(from) + barW + LABEL_GAP) return;
-      const rect = { x, y: top + bands[s]!.ty + (link.value * scale - flowH) / 2, w, h: flowH };
-      requests.push({
-        id: `flow:${link.key}`, kind: 'tick', owner: { segmentId: link.key }, text, lines: [text], shows: { value: text }, font: headerFont,
-        priority: PRIORITY.interior / 2 + link.value * scale / 100, align: 'end', quietWhenCrowded: true,
-        candidates: [{ slot: 'inside', rect, penalty: 0, pad: 0, needsBacking: true }],
-      });
-    });
-  }
-  headers.forEach((header) => {
-    if (!header) return;
-    const w = Math.max(...header.lines.map((line) => textW(line, headerFont)));
-    const cx = columnX(header.c) + barW / 2;
-    const x = header.c === 0 ? Math.min(columnX(0), plot.x + plot.w - w) : header.c === last ? Math.max(plot.x, columnX(last) + barW - w) : Math.min(Math.max(plot.x, cx - w / 2), plot.x + plot.w - w);
-    const id = `stage:${graph.columns[header.c]!.id ?? header.c}`;
-    requests.push({
-      id, kind: 'axisTitle', owner: {}, text: header.lines.join(' '), lines: header.lines, font: headerFont, priority: PRIORITY.reference,
-      align: header.c === 0 ? 'start' : header.c === last ? 'end' : 'middle',
-      candidates: [{ slot: 'header', rect: { x, y: plot.y, w, h: header.lines.length * headerLineH }, penalty: 0, pad: 0 }],
-    });
-  });
+    }
 
-  const solved = solveLabels(requests, occupied, labelCtx(theme, size, options, { measure, plot, labelPad: 2 }));
+    const claims = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+    commitClaims(claims, occupied);
+    return { leaders, claims, solved: solveLabels(requests, claims, labelCtx(theme, size, options, { measure, plot, labelPad: 2 })) };
+  };
+  const drawnOf = (seated: ReturnType<typeof seat>) => seated.solved.placed.filter((label) => !label.hidden).length;
+  const airy = seat(LABEL_STACK_AIR);
+  const close = airy.solved.placed.some((label) => label.hidden) ? seat(LABEL_STACK_GAP) : airy;
+  const { solved, leaders, claims } = drawnOf(close) > drawnOf(airy) ? close : airy;
+  occupied = claims;
   warnings.push(...solved.warnings);
   for (const label of solved.placed) {
     const from = leaders.get(label.id);
@@ -476,6 +498,12 @@ function layoutSankeyPass(data: SankeyData, options: SankeyOptions): Geometry<Sa
     a11y: a11yDescription(options, 'Sankey', [structureCount('flows', links.length, undefined, options), structureCount('nodes', nodes.length, undefined, options)]),
     warnings, debug: { occupied: occupied.snapshot(), decisions: solved.decisions },
   };
+  // A whole name never costs a label or a flow value that the first form that fits prints.
+  if (chosen !== firstFit) {
+    const plain = layoutSankeyPass(data, options, false);
+    const hidden = new Set(geometry.labels.filter((label) => label.hidden).map((label) => label.id));
+    if (plain.labels.some((label) => !label.hidden && hidden.has(label.id))) return plain;
+  }
   return geometry;
 
 }

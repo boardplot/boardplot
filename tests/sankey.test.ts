@@ -9,7 +9,7 @@ import type { SankeyData, SankeyDerived } from '../src/core/charts/sankey/types'
 const draw = (data: SankeyData, options: Record<string, unknown> = {}) => {
   const request = resolveChartRequest({ type: 'sankey', data, options: { title: 'Flows', size: { width: 640, height: 400 }, ...options } });
   const geometry = requireGeometry(layoutResolvedRequest(request));
-  return { svg: renderSvg(geometry, request.theme), derived: geometry.derived as unknown as SankeyDerived };
+  return { svg: renderSvg(geometry, request.theme), labels: geometry.labels, derived: geometry.derived as unknown as SankeyDerived };
 };
 
 // Nodes listed in an order whose links all cross: the 'flow' order must remove the crossings, and the same input must draw the same bytes.
@@ -188,4 +188,49 @@ it('keeps one magnitude for the nodes when a small link fits no shared step', ()
   const text = (id: string) => geometry.scene.find((item) => item.id === id && item.t === 'text');
   expect(['label:node:a', 'label:node:u'].map((id) => { const node = text(id); return node?.t === 'text' && node.lines?.join(' '); })).toEqual(['a 1.50B', 'u 0.40B']);
   expect(geometry.scene.find((item) => item.id === 'mark:link:a>u')?.display?.value).toBe('400k');
+});
+
+// At 480 px both gutters fitted only with 'Engineer-ing' and 'Administr-ation', while a narrower chart printed the names whole.
+it('keeps names whole where a form with less gutter has the room', () => {
+  const links = [
+    ...[['Engineering', 41], ['Sales', 23], ['Administration', 20]].map(([target, value]) => ({ source: 'Operating budget', target: target as string, value: value as number })),
+    { source: 'Engineering', target: 'Cloud services', value: 41 }, { source: 'Sales', target: 'Staff', value: 23 }, { source: 'Administration', target: 'Staff', value: 20 },
+  ];
+  for (const width of [340, 420, 460, 480, 520, 640]) {
+    const { svg } = draw({ links }, { size: { width, height: 400 }, nodeValue: 'value-share' });
+    for (const name of ['Engineering', 'Administration', 'Operating']) expect(svg, `${name} at ${width}`).toMatch(new RegExp(`>${name}\\b`));
+  }
+});
+
+// A name that moved onto the flow to stay whole covered the value of a flow.
+it.each([
+  [340, [['Gas', 'Manufacturing', 120], ['Gas', 'Households', 90], ['Wind', 'Telecommunications', 60], ['Wind', 'Households', 45], ['Solar', 'Transport', 50], ['Solar', 'Telecommunications', 25]], ['90', '60', '45', '25']],
+  [480, [['Subscriptions', 'Manufacturing', 112], ['Telecommunications', 'Administration', 42], ['Partnerships', 'Administration', 97], ['Partnerships', 'Operations', 38], ['Administration', 'Staff', 74], ['Engineering', 'Infrastructure', 16], ['Manufacturing', 'Staff', 47], ['Manufacturing', 'Cloud services', 19]], ['42', '97', '47']],
+] as const)('keeps the flow values beside long names at %i px', (width, rows, values) => {
+  const { labels } = draw({ links: rows.map(([source, target, value]) => ({ source, target, value })) }, { size: { width }, target: 'dashboard' });
+  const flows = labels.filter((label) => label.id.startsWith('flow:') && !label.hidden).map((label) => label.text);
+  expect(flows).toEqual(expect.arrayContaining([...values]));
+});
+
+// On a narrow card two stage headings ran into each other ("LandingOutcome") or one was dropped.
+it('keeps stage headings apart and drops none on a narrow card', () => {
+  const definition = { links: [{ source: 'Search', target: 'Product page', value: 420 }, { source: 'Social', target: 'Home page', value: 260 }, { source: 'Product page', target: 'Purchase', value: 205 }, { source: 'Home page', target: 'Left the site', value: 385 }],
+    stages: ['Channel', 'Landing page', 'Outcome'].map((label) => ({ id: label, label })) };
+  for (const width of [300, 340, 380, 420, 460]) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'sankey', data: definition, options: { title: 'Flows', size: { width, height: 400 } } })));
+    const headings = geometry.labels.filter((label) => label.kind === 'axisTitle' && !label.hidden).map((label) => label.rect).sort((a, b) => a.x - b.x);
+    expect(headings, `headings at ${width}`).toHaveLength(3);
+    for (const i of [1, 2]) expect(headings[i]!.x - headings[i - 1]!.x - headings[i - 1]!.w, `gap at ${width}`).toBeGreaterThan(7.9);
+  }
+});
+
+// Two node labels 2 px apart read as the lines of one label, although the column had free room below them.
+it('keeps stacked node labels apart where the column has room, and loses no label for it', async () => {
+  const { getFixtures } = await import('../src/fixtures');
+  const { data: budget, options } = getFixtures('sankey').find((item) => item.id === 'budget-departments')!;
+  const labels = (target: string, width: number) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'sankey', data: budget, options: { ...options, target, size: { width } } } as never))).labels;
+  const [admin, operations] = ['admin', 'operations'].map((id) => labels('report', 390).find((label) => label.id === `node:${id}`)!.rect);
+  expect(operations!.y - admin!.y - admin!.h).toBeGreaterThan(5);
+  // At 420 px on a slide the wider stack would push a label onto the 17 of the flow from Sales to Staff.
+  expect(labels('slide', 420).find((label) => label.id === 'flow:sales>staff')?.hidden).toBeFalsy();
 });
