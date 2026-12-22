@@ -853,6 +853,18 @@ describe('default card rows', () => {
       options: { variant: 'bar', widthSeriesId: 'w', unit: '%', size: { width: 640, height: 360 } } }, 'A', 'm').map(row => row[0])).toEqual(['A', 'Margin:']);
   });
 
+  // Two groups over the same months opened the same card, "1 Apr 2026", which also read as one day.
+  it('titles the card of a grouped month with the month and its group', () => {
+    const categories = ['North', 'South'].flatMap(group => ['2026-04-01', '2026-05-01'].map((date, index) => ({ id: `${group}${index}`, label: ['Apr', 'May'][index], date, group })));
+    const title = (category: string, rows: object[] = categories) => card({ type: 'column', data: { categories: rows, series: [{ id: 's', label: 'Sales', values: [10, 12, 7, 9] }] },
+      options: { size: { width: 640, height: 360 } } }, category)[0]![0];
+    expect([title('North0'), title('South0')]).toEqual(['April 2026, North', 'April 2026, South']);
+    // Months under their years read "June 2026, 2026".
+    const years = ['2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01'].map((date, index) => ({ id: `m${index}`, label: `M${index}`, date, group: date.slice(0, 4) }));
+    expect([title('m0', years), title('m3', years)]).toEqual(['December 2025', 'March 2026']);
+    expect(title('South1', categories.map((row, index) => index === 3 ? { ...row, partial: true } : row))).toBe('May 2026 to date, South');
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
