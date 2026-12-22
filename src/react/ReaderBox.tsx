@@ -35,6 +35,8 @@ export default function ReaderBox({ theme: ref, options: authored = {}, size: ex
   // A target that does not exist is a finding of this card; the card takes the provider's or the default.
   const target = [options.target, settings?.target].find((value) => Object.hasOwn(TARGET_TYPE_TABLES, value!));
   const size = explicitSize ?? resolveSize(options.size, target);
+  // The layout chose this height, not the author or the host: the card grows to its text.
+  const open = typeof options.size === 'object' && (options.size.height === undefined || Math.abs(resolveSize(options.size, target).height - size.height) > 1);
   const warned = useRef(false);
   useEffect(() => {
     // A host that takes the refusal through onRefused handles it; the console stays quiet.
@@ -60,6 +62,7 @@ export default function ReaderBox({ theme: ref, options: authored = {}, size: ex
       node.textContent = heading;
       node.style.maxHeight = '';
       node.style.webkitLineClamp = '';
+      if (open) return;
       let prefix = heading.trim();
       while (node.scrollHeight > height && /\s/.test(prefix)) {
         prefix = prefix.replace(/\s+\S+$/, '');
@@ -77,18 +80,18 @@ export default function ReaderBox({ theme: ref, options: authored = {}, size: ex
     observer.observe(area.current!);
     observer.observe(hintBox.current!);
     return () => observer.disconnect();
-  }, [heading, theme.space.labelPad]);
+  }, [heading, theme.space.labelPad, open]);
   return <div role={full && kind === 'spec-error' ? 'alert' : 'status'} dir={settings?.direction ?? 'ltr'}
     aria-label={options.title || undefined} data-bp-refused={kind === 'refused' ? findings[0]?.code : undefined}
     data-bp-empty={kind === 'empty' ? '' : undefined} data-bp-spec-error={kind === 'spec-error' ? '' : undefined}
     data-bp-diagnostics={findings.length ? JSON.stringify(findings) : undefined} style={{
-      ...placeholderStyle(size, fixedSize), boxSizing: 'border-box', minHeight: 0,
+      ...placeholderStyle(size, fixedSize), boxSizing: 'border-box', ...(open ? { overflow: 'visible' } : { minHeight: 0 }),
       display: 'flex', flexDirection: 'column', padding: `${margin.top}px ${margin.right}px ${margin.bottom}px ${margin.left}px`,
       fontFamily: theme.type.family, color: theme.color.ink, background: theme.color.background,
     }}>
     {findings.map((finding, index) => <span hidden key={index} data-bp-error-code={finding.code} data-bp-error-path={finding.path ?? ''} />)}
     {options.title && <div title={options.title} style={{ fontSize: theme.type.title.size, fontWeight: theme.type.title.weight, flexShrink: 0 }}>{options.title}</div>}
-    <div ref={area} style={{ flex: 1, minHeight: 0, display: 'grid', placeItems: 'center', overflow: 'auto' }}>
+    <div ref={area} style={{ flex: open ? '1 0 auto' : 1, minHeight: 0, display: 'grid', placeItems: 'center', overflow: 'auto' }}>
       <div style={{ textAlign: 'center', maxWidth: '42ch', width: '100%', paddingBlock: theme.space.labelPad, lineHeight: 1.45 }}>
         <div style={{ fontSize: 14, fontWeight: 600, wordBreak: 'normal' }}>
           <div ref={headlineBox} aria-hidden="true" title={heading} style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{heading}</div>
