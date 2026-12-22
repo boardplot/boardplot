@@ -2,7 +2,7 @@ import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
 import { VALUE_FIT, valueFitOf } from './valueFit';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, type PanelAnchoring } from './panelAlignment';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, expectedColumnShare, fitVarianceBars, type PanelAnchoring } from './panelAlignment';
 import { END_LABEL_KEY, endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
 import { categoryAnchorOptions, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
@@ -516,7 +516,19 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   };
   const drawChildren = (): GridChild[] => {
     if (share === 'category' && n > 1) {
-      let pass1 = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!, baseMargins[i], undefined, 'check'));
+      // Variance bars take the width of the columns drawn before them, so fitVarianceBars has nothing to draw again.
+      const inPanelOrder = (draw: (p: GridPanel, i: number, anchored?: PanelAnchoring) => GridChild) => {
+        let share: number | undefined;
+        return data.panels.map((p, i) => {
+          const { variant = 'absolute', bandFraction } = (p.options ?? {}) as { variant?: string; bandFraction?: number };
+          const anchored = share !== undefined && p.type === 'variance' && variant === 'absolute' && bandFraction === undefined
+            ? { ...panelAnchoring(p.type, p.options), columnShare: share } : undefined;
+          const child = draw(p, i, anchored);
+          if (p.type === 'column') share ??= expectedColumnShare(child.geo);
+          return anchored && !child.anchored ? { ...child, anchored } : child;
+        });
+      };
+      let pass1 = inPanelOrder((p, i, anchored) => layoutPanel(p, i, slots[i]!, baseMargins[i], anchored, 'check'));
       if (!uniformLineEndpointLegend && !keepEndNames && landsOnEndpointLegend(pass1)) {
         uniformLineEndpointLegend = true;
         pass1 = pass1.map((child, i) => reusePanels && child.def.type !== 'line'
@@ -525,7 +537,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       sharedX = maxOf(pass1.map((c) => c.geo.plot.x));
       const sharedR = minOf(pass1.map((c) => c.geo.plot.x + c.geo.plot.w));
       sharedW = sharedR - sharedX;
-      const aligned = data.panels.map((p, i) => {
+      const aligned = inPanelOrder((p, i, anchored) => {
         const c1 = pass1[i]!;
         // Pass-2 compensation must start from the margin the child ACTUALLY
         // applied, not the one we requested: charts that widen their margin for
@@ -542,7 +554,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         const left = effLeft + (sharedX! - c1.geo.plot.x);
         const right = effRight + (c1.geo.plot.x + c1.geo.plot.w - sharedR);
         if (reusePanels && left === baseMargins[i]!.left && right === baseMargins[i]!.right) return c1;
-        return layoutPanel(p, i, slots[i]!, { left, right });
+        return layoutPanel(p, i, slots[i]!, { left, right }, anchored);
       });
       const panels = alignedPanels(aligned);
       alignCategoryPanels(panels, theme);

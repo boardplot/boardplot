@@ -5,7 +5,7 @@ import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
 import { maxOf, minOf } from '../arrays';
 import { endsInKey } from './lineKeyTrial';
-import type { CategoryInset } from './categoryInset';
+import { VARIANCE_BAND_SHARE, type CategoryInset } from './categoryInset';
 import { valueFitOf, type ValueFit } from './valueFit';
 
 /**
@@ -151,25 +151,44 @@ function shareCategoryGaps(children: GridPanelLayout[]): void {
   }
 }
 
+const xTicks = (geometry: Geometry) => geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
+const bandStep = (geometry: Geometry) => minOf(xTicks(geometry).slice(1).map((tick, index) => Math.abs(tick.pos - xTicks(geometry)[index]!.pos)));
+const barsOf = (geometry: Geometry) => (geometry.marks as { bars?: { categoryId: string; rect: Rect; cap?: object }[] }).bars ?? [];
+
+/** The width of the first column of a panel (a group of columns counts as one) and its share of the band. */
+function columnFill(column: Geometry): { width: number; share: number } | undefined {
+  const bars = barsOf(column);
+  const group = bars.filter((bar) => bar.categoryId === bars[0]!.categoryId).map((bar) => bar.rect);
+  if (xTicks(column).length < 2 || group.length === 0) return undefined;
+  const width = maxOf(group.map((rect) => rect.x + rect.w)) - minOf(group.map((rect) => rect.x));
+  return { width, share: width / bandStep(column) };
+}
+
+/** The share fitVarianceBars will settle for a variance panel over `column`, so its first drawing can take it. */
+export function expectedColumnShare(column: Geometry): number | undefined {
+  const fill = columnFill(column);
+  return fill && VARIANCE_BAND_SHARE * bandStep(column) > fill.width + 0.5 ? fill.share : undefined;
+}
+
 /**
  * Draw the Δ bars of a variance panel no wider than the columns of the panel above or below it, so a bar
  * never outweighs the column it explains. An authored bandFraction wins.
  */
 export function fitVarianceBars(children: GridPanelLayout[]): void {
-  const bars = (child: GridPanelLayout) => (child.geometry.marks as { bars?: { categoryId: string; rect: Rect; cap?: object }[] }).bars ?? [];
-  const ids = (child: GridPanelLayout) => JSON.stringify((child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? []).map((tick) => tick.at));
+  const ids = (child: GridPanelLayout) => JSON.stringify(xTicks(child.geometry).map((tick) => tick.at));
   for (const child of children) {
     if (child.geometry.type !== 'variance' || !child.relayout || !child.anchored) continue;
-    const own = bars(child)[0];
+    const own = barsOf(child.geometry)[0];
     const base = own && !own.cap ? children.find((other) => other.geometry.type === 'column' && other.slot.x === child.slot.x && ids(other) === ids(child)) : undefined;
-    const ticks = base?.geometry.axes.find((axis) => axis.axis === 'x')!.ticks ?? [];
-    if (!base || !own || ticks.length < 2) continue;
-    // A group of columns counts as one.
-    const group = bars(base).filter((bar) => bar.categoryId === bars(base)[0]!.categoryId).map((bar) => bar.rect);
-    if (group.length === 0) continue;
-    const width = maxOf(group.map((rect) => rect.x + rect.w)) - minOf(group.map((rect) => rect.x));
-    if (own.rect.w <= width + 0.5) continue;
-    child.anchored.columnShare = width / minOf(ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos)));
+    const fill = base && columnFill(base.geometry);
+    if (child.anchored.columnShare !== undefined) {
+      // Drawn with the expected share already.
+      if (fill?.share === child.anchored.columnShare && VARIANCE_BAND_SHARE * bandStep(child.geometry) > fill.width + 0.5) continue;
+      child.anchored.columnShare = undefined;
+      child.geometry = child.relayout(child.margin);
+    }
+    if (!fill || barsOf(child.geometry)[0]!.rect.w <= fill.width + 0.5) continue;
+    child.anchored.columnShare = fill.share;
     child.geometry = child.relayout(child.margin);
   }
 }

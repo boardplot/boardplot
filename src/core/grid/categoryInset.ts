@@ -23,6 +23,9 @@ const CATEGORY_GAPS = Symbol('categoryGaps');
 export const categoryGapsOf = (options: object | undefined): readonly number[] | undefined =>
   (options as { [CATEGORY_GAPS]?: readonly number[] } | undefined)?.[CATEGORY_GAPS];
 
+/** The share of a band an absolute variance bar fills when nothing narrows it. */
+export const VARIANCE_BAND_SHARE = 0.7;
+
 /** The share of a band the columns fill, which a grid passes to the variance panels on the same categories. */
 const COLUMN_SHARE = Symbol('columnShare');
 
