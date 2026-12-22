@@ -69,6 +69,8 @@ export interface InteractionRecord {
   categoryLabel?: string;
   /** Source series display text, kept apart from `label` for multi-series cards. */
   seriesLabel?: string;
+  /** The heads of this value's row, column and grid panel in the data table, where the two labels above do not say them. */
+  names?: { row?: string; column?: string; panel?: string };
   value: InteractionValue;
   /** The value's name where it is one statistic of several, such as a box's 'Median'. */
   valueLabel?: string;

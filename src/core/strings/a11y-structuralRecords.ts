@@ -18,6 +18,7 @@ export const EN = {
   "recordTarget": "Target",
   "maturingHidden": "Maturing value not shown",
   "categoryState": "Category state",
+  "change": "Change",
 } as const;
 const DE: { [K in keyof typeof EN]: string } = {
   // reader-facing wording linked only by its consumers.
@@ -37,6 +38,7 @@ const DE: { [K in keyof typeof EN]: string } = {
   "recordTarget": "Ziel",
   "maturingHidden": "Noch nicht ausgereifter Wert nicht gezeigt",
   "categoryState": "Zustand der Kategorie",
+  "change": "Änderung",
 };
 
 export const { chartString } = chartStrings(EN, DE);

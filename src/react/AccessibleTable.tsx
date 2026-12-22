@@ -33,8 +33,8 @@ function headerRow(table: A11yDataTable): ReactElement | undefined {
   return (
     <tr>
       <th scope="col">{chartString({ locale: { language: table.locale } }, 'category')}</th>
-      {table.columns.map((column) => (
-        <th key={column.key} scope="col">
+      {table.columns.map((column, index) => (
+        <th key={index} scope="col">
           {column.unit === undefined ? column.label : `${column.label} (${column.unit})`}
         </th>
       ))}
@@ -49,7 +49,7 @@ function bodyRows(table: A11yDataTable): ReactElement[] {
         {row.header}
       </th>
       {row.cells.map((cell, index) => (
-        <td key={table.columns[index]?.key ?? index} data-bp-no-record={cell === null ? '' : undefined}>
+        <td key={index} data-bp-no-record={cell === null ? '' : undefined}>
           {cell === null ? '' : cell.text}
         </td>
       ))}
