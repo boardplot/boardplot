@@ -67,6 +67,8 @@ const RETIRED_SETTINGS: readonly SharedRetiredSetting[] = [
   { at: 'data.series.[].role', types: ['butterfly', 'heatmap'] },
   { at: 'data.series.[].fill', types: ['pie', 'heatmap'] },
   // Options with no reader on these types.
+  // The grid row stands first: it takes the list before the general row reads it.
+  { at: ['options.annotations', 'annotations'], types: ['grid'], use: 'A grid draws no annotation of its own. Set annotations on data.panels[] or data.template; each one draws inside its panel.' },
   { at: ['options.annotations', 'annotations'], types: ANNOTATIONS_RETIRED, use: 'This chart type draws no annotation of any kind.' },
   { at: 'options.strings.legendCount', use: 'No chart printed this wording.' },
   // Options whose only effect on these types was a warning that they do nothing.

@@ -17,7 +17,7 @@ import { callTool } from '../src/mcp/server';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Warning = { code: string; fix?: JsonPatchOperation[] };
+type Warning = { suggest?: string; code: string; fix?: JsonPatchOperation[] };
 const draw = (spec: object) => {
   const { exit, body } = render({ spec, return: ['svg'] }) as { exit: number; body: { svg: string; warnings?: Warning[] } };
   expect(exit).toBe(0);
@@ -168,5 +168,9 @@ describe('a warning-only option leaves an old spec drawing', () => {
       expect(measured.warnings.some((warning) => warning.code === 'option-deprecated')).toBe(false);
     }
     expect(draw({ ...table, annotations: [{ kind: 'valueLine', value: 1 }] }).warnings.some((warning) => warning.code === 'option-deprecated')).toBe(true);
+    // A grid's panels do draw annotations, and the warning hid that place.
+    const grid = getFixtures('grid').find((item) => (item.data as { panels?: unknown }).panels)!;
+    expect(draw({ type: 'grid', data: grid.data, options: grid.options, annotations: [{ kind: 'valueLine', value: 1 }] }).warnings
+      .find((warning) => warning.code === 'option-deprecated')!.suggest).toContain('data.panels[]');
   });
 });
