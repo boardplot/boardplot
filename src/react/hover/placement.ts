@@ -45,6 +45,8 @@ export interface OverlayInputs {
    * A pointer in a category's column addresses that category in every panel.
    */
   focusBand?: { rect: Rect; panels: { panel: string; plot: Rect }[] };
+  /** The same band of a metric stack without the focus look, for the pointer only: beside a mark it still addresses the category. */
+  stackBand?: OverlayInputs['focusBand'];
 }
 
 /** Match drawn labels by identity and panel, then use their layout-owned rectangles. */
@@ -90,13 +92,14 @@ export function overlayInputs(request: ResolvedChartRequest, geometry: Geometry)
   visit(geometry, request.scope.panel, { x: 0, y: 0 });
   const panelLocales = gridPanelLocales(geometry, request);
   const stack = (geometry.derived as { metricStack?: { focusBand?: Rect; panels: { id: string; plot: Rect }[] } } | undefined)?.metricStack;
+  const stackPanels = stack?.panels.map(panel => ({ panel: panel.id, plot: { ...panel.plot } })) ?? [];
+  const first = stackPanels[0]?.plot, last = stackPanels.at(-1)?.plot;
   return {
     plot: { ...geometry.plot },
     occupied: geometry.debug.occupied.map(item => ({ ...item, rect: { ...item.rect }, owner: { ...item.owner } })),
     ...(panels.length ? { panels } : {}),
     ...(panelLocales ? { panelLocales } : {}),
-    ...(stack?.focusBand ? { focusBand: { rect: { ...stack.focusBand },
-      panels: stack.panels.map(panel => ({ panel: panel.id, plot: { ...panel.plot } })) } } : {}),
+    ...(first && last ? { [stack!.focusBand ? 'focusBand' : 'stackBand']: { rect: { ...first, h: last.y + last.h - first.y }, panels: stackPanels } } : {}),
   };
 }
 

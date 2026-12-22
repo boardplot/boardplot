@@ -361,6 +361,22 @@ it('opens a card with a dash on an empty column slot', () => {
   expect(labelCardContent(hit[0]!).rows.map(row => row.text)).toEqual(['B', 'S: –']);
 });
 
+// A metric stack opened a card only on a mark, so the card went away between two bars.
+it('opens the card of the nearest category between two bars of a metric stack', () => {
+  const fixture = getFixtures('grid').find(candidate => candidate.id === 'metric-stack-volume')!;
+  const { request, geometry } = build({ type: 'grid', data: fixture.data, options: fixture.options });
+  const model = hoverModel(request, geometry);
+  const [first, second] = model.records;
+  const bar = (id: string) => (geometry.scene.find(node => node.t === 'rect' && node.id === id) as { rect: { x: number; w: number } }).rect;
+  const a = bar(first!.nodeIds[0]!), b = bar(second!.nodeIds[0]!);
+  const plot = (geometry.derived as { metricStack: { panels: { plot: { y: number } }[] } }).metricStack.panels[0]!.plot;
+  const at = (x: number) => hoverTargets(model, request, { point: { x, y: plot.y + 2 } }).map(record => record.id);
+  const gap = b.x - a.x - a.w;
+  expect(gap).toBeGreaterThan(1);
+  expect(at(a.x + a.w + gap * 0.4)).toEqual([first!.id]);
+  expect(at(a.x + a.w + gap * 0.6)).toEqual([second!.id]);
+});
+
 // A host's extra facts must reach the card in their declared label, format and order, with no key dropped.
 it('lists cell details in the card through detailFields, then the undeclared keys', () => {
   const { request, geometry } = build({ type: 'column', data: {

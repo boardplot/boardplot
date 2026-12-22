@@ -490,6 +490,9 @@ export function hoverTargets(model: HoverModel, request: ResolvedChartRequest, p
   const owners = pick.nodeId === undefined || rule ? [] : records.filter(record => record.nodeIds.includes(pick.nodeId!));
   if (new Set(owners.map(record => record.target.owner.seriesId)).size > 1) return owners;
   const nodeRecord = owners[0];
+  // A metric stack lists no panel plots. Off its marks the pointer's column names the category, and the card adds the other panels.
+  const column = !nodeRecord && placement?.stackBand && pick.point && focusBandTargets(records, placement.stackBand, pick.point)[0];
+  if (column) return [column];
   const panel = nodeRecord?.target.panel
     ? placement?.panels?.find(entry => entry.panel === nodeRecord.target.panel)
     : pick.point ? panelAtPoint(placement?.panels ?? [], pick.point) : undefined;
