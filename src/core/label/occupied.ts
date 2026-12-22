@@ -133,13 +133,13 @@ export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'sca
   const cells = new Map<number, number[]>();
   const columns = Math.floor((plot.x + plot.w) / cellW) + 1;
   const rows = Math.floor((plot.y + plot.h) / cellH) + 1;
-  const canvasCells = mode === 'scatter-label-pass' && columns > 0 && rows > 0 && columns * rows <= 4096
-    ? new Array<number[] | undefined>(columns * rows) : undefined;
+  let canvasCells: (number[] | undefined)[] | undefined;
   const wide: number[] = [];
   const polygonTests: ReturnType<typeof prepareConvexPolygon>[] = [];
   let indexed = 0;
   // A layout can return its claims for debugging without ever searching their grid cells.
   const indexPendingClaims = () => {
+    if (!indexed && columns > 0 && rows > 0 && columns * rows <= 4096) canvasCells = new Array(columns * rows);
     while (indexed < rects.length) {
       const index = indexed++;
       const range = cellRange(rects[index]!.rect, 0, cellW, cellH, scratchRange);

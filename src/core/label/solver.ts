@@ -36,6 +36,7 @@ import type { Id, OwnerRef, SlotId } from '../types/cell';
 import type { FocusInput, LabelDensity, LabelKind } from '../types/options';
 import type { OccupiedRect, Paint, PlaceDecision, PlacedLabel, LintWarning, ShownTexts, TextRole } from '../types/scene';
 import { createOccupiedIndex, type OccupiedClaim, type OccupiedIndex } from './occupied';
+import { missesLabel } from './lost';
 import { HOST_CLAIMS, requestClaims, type HostClaims } from '../claims/ids';
 import { besideOtherPoint, leaderReadsAsOwn, pointOwnership, readsAsOwnPoint, type PointOwnership, type PointOwnershipInput } from './ownership';
 
@@ -490,7 +491,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   const initial = occupied.snapshot();
   const pinned = new Set(requests.filter(req => req.pinnedSlot ?? ctx.pins[req.id]).map(req => req.id));
   // A row that gives up its full set keeps a pinned label, and under minimal density a label that density keeps (a highlighted value).
-  const held = new Set(requests.filter(req => pinned.has(req.id) || (ctx.density === 'minimal' && req.keepWhenDense)).map(req => req.id));
+  const held = ctx.density === 'minimal' ? new Set([...pinned, ...requests.filter(req => req.keepWhenDense).map(req => req.id)]) : pinned;
   const rows = ctx.valueRows.map(row => ({ ...row, eligible: [] as Id[], mode: (row.from ?? 'all') as 'all' | 'alternate' | 'none', reason: '' }));
   const dropped = new Set<Id>();
   const byId = new Map(seats.requests.map(req => [req.id, req]));
@@ -547,7 +548,8 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       const req = byId.get(id)!;
       return !dropped.has(id) && (pinned.has(id) || !req.redundant && req.candidates.length > 0);
     };
-    const unplaced = new Set(free.flatMap(label => label.hidden ? [label.id] : []));
+    const unplaced = new Set<Id>();
+    for (const label of free) if (label.hidden) unplaced.add(label.id);
     for (;;) {
       const open = rows.filter(row => row.mode !== 'none' && row.eligible.length >= 2);
       let failed = open.filter(row => unseated(row) !== undefined);
@@ -569,8 +571,8 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
     const attempt = first ?? freshIndex();
     first = undefined;
     // A left-out value reports the seats it asked for, before ownership limits them.
-    const result = solveLabelPass({ ...seats, requests: seats.requests.map((req, i) => dropped.has(req.id)
-      ? { ...requests[i]!, redundant: true, suppressedAs: 'density' as const } : req) }, attempt, ctx);
+    const result = solveLabelPass(dropped.size ? { ...seats, requests: seats.requests.map((req, i) => dropped.has(req.id)
+      ? { ...requests[i]!, redundant: true, suppressedAs: 'density' as const } : req) } : seats, attempt, ctx);
     const placedById = new Map(result.placed.map(label => [label.id, label]));
     let retry = false;
     for (const row of rows) {
@@ -590,9 +592,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       continue;
     }
     if (free && dropped.size > 0) {
-      const shown = (of: SolveResult) => new Set(of.placed.flatMap(label => label.hidden ? [] : [label.id]));
-      const kept = [...shown(result)];
-      const holds = (of: SolveResult) => { const ids = shown(of); return kept.every(id => ids.has(id)); };
+      const holds = (of: SolveResult) => !missesLabel(result.placed, of.placed);
       if (holds(free.result)) return finish(free.index, free.result);
       const index = freshIndex();
       const last = minOf(requests.map(req => req.priority)) - maxOf(requests.map(req => req.priority)) - 1;
@@ -673,20 +673,19 @@ function ownedSeats(requests: LabelRequest[], ctx: SolveCtx): OwnedSeats {
 function solveLabelPass({ requests, ownership, limited: ownershipLimited }: OwnedSeats, occupied: OccupiedIndex, ctx: SolveCtx, onHidden?: (label: PlacedLabel) => void): SolveResult {
   const placed: PlacedLabel[] = [];
   /** The first drawn label of each id. */
-  const drawn = new Map<Id, PlacedLabel>();
+  let drawn: Map<Id, PlacedLabel> | undefined;
   const decisions: PlaceDecision[] = [];
   const warnings: LintWarning[] = [];
-  const hiddenWarningByLabel = new Map<Id, LintWarning>();
+  const hiddenWarningByLabel = ctx.seriesUniform && new Map<Id, LintWarning>();
   const peaks: LabelRequest[] = [];
   // Most charts pin nothing, and a lookup by a freshly built id costs as much as the rest of a hidden label.
   const anyPin = Object.keys(ctx.pins).length > 0;
   const pinOf = (r: LabelRequest): SlotId | undefined => r.pinnedSlot ?? (anyPin ? ctx.pins[r.id] : undefined);
   let authoredOrder = false;
   let simpleOrder = !ctx.focus;
-  const printedIn = new Map<Id, Id>();
   for (const req of requests) {
     if (req.rowPeak) peaks.push(req);
-    if (req.printedIn) printedIn.set(req.id, req.printedIn);
+    if (req.printedIn) drawn ??= new Map();
     if (req.order !== undefined) authoredOrder = true;
     if (simpleOrder && (authoredOrder || pinOf(req))) simpleOrder = false;
   }
@@ -727,8 +726,8 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
   const onLeader = (rect: Rect, padding: number): boolean => leaderRuns.some(([a, b]) => segmentHitsRect(a, b, rect, padding));
   for (const queued of order) {
     // Each request adds one label at most.
-    const last = placed.at(-1);
-    if (last && !last.hidden && !drawn.has(last.id)) drawn.set(last.id, last);
+    const last = drawn && placed.at(-1);
+    if (drawn && last && !last.hidden && !drawn.has(last.id)) drawn.set(last.id, last);
     const pin = pinOf(queued);
     const missed = again.size > 0 ? again.get(queued.id) : undefined;
     const seatedLate = (label: PlacedLabel): void => {
@@ -831,7 +830,7 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
                     : '')
                 : `increase chart size or lower label density — every candidate slot (${slots.join(', ')}) is blocked by marks, annotations or the canvas edge, which pinning cannot move`,
         });
-        hiddenWarningByLabel.set(req.id, warnings[warnings.length - 1]!);
+        hiddenWarningByLabel?.set(req.id, warnings[warnings.length - 1]!);
       }
     };
 
@@ -839,7 +838,7 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
     // equivalent label actually placed first, and name it on the other. The value matches by
     // construction ("42.0" in a per-series format against the total "42"). A total that prints
     // the value alone links back to its segment; a named total ("Net −27") has no link and keeps its word.
-    const replacement = printedIn.size > 0 && req.printedIn !== undefined && drawn.get(req.printedIn);
+    const replacement = req.printedIn !== undefined && drawn?.get(req.printedIn);
     if (replacement) {
       base.printedIn = replacement.id;
       hide('redundant', `printed in label '${replacement.id}'`);
@@ -915,7 +914,6 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
     //     asked for and then blame a "blocker" that never touches it. The
     //     no-overlap rule is stated as overlap, so refusal must mean overlap.
     const selfAnn = req.owner.annotationId;
-    const blocks = new Map<string, Block>();
     // Two values of one series side by side keep SERIES_VALUE_GAP between them, or read as one number.
     // Inside segment seats too where the two marks touch: adjacent mekko columns share an
     // edge, so their values stand 5.94 px apart. A page gap between two columns already parts their values.
@@ -941,10 +939,15 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
         // A total one stair step lower reads as its own number; the 6 px would hide it for nothing.
         // One line, not the box: a two-line total's second line beside the other's first reads as one number.
         && Math.min(o.rect.y + o.rect.h, rect.y + rect.h) - Math.max(o.rect.y, rect.y) >= rect.h / Math.max(1, req.lines.length) / 2 - 0.1);
-    const crowdsSeries = (rect: Rect, touching = false): boolean => crowdsTotal(rect) || (req.kind === 'point' || req.kind === 'segment') && (req.owner.seriesId !== undefined || req.valueRow === true || outsideSegment(touching))
-      && occupied.hitsWhich(rect, valueGap).some((o) => o.kind === 'label' && (outsideSegment(touching) || o.owner.seriesId === req.owner.seriesId)
+    const crowdsSeries = (rect: Rect, touching = false): boolean => {
+      if (crowdsTotal(rect)) return true;
+      if (req.kind !== 'point' && req.kind !== 'segment' || req.owner.seriesId === undefined && !req.valueRow && !outsideSegment(touching)) return false;
+      const crowds = (o: OccupiedClaim) => o.kind === 'label' && (outsideSegment(touching) || o.owner.seriesId === req.owner.seriesId)
         && o.owner.categoryId !== undefined && o.owner.categoryId !== req.owner.categoryId && o.owner !== peakAhead?.owner
-        && Math.min(o.rect.y + o.rect.h, rect.y + rect.h) > Math.max(o.rect.y, rect.y) && (!touching || marksTouch(rect, o.rect)));
+        && Math.min(o.rect.y + o.rect.h, rect.y + rect.h) > Math.max(o.rect.y, rect.y) && (!touching || marksTouch(rect, o.rect));
+      // marksTouch needs its own query, outside the index visitor.
+      return touching ? occupied.hitsWhich(rect, valueGap).some(crowds) : occupied.some(rect, valueGap, crowds);
+    };
     // A bare value in the tick label column reads as a tick; a name or a named reference ('50.0 Plan') does not.
     const inTickColumn = (rect: Rect, air = 0): boolean => ['point', 'segment', 'total', 'grandTotal'].includes(req.kind)
       && (occupied.tickColumns?.some((column) => rectsOverlap(column, rect, air)) ?? false);
@@ -997,18 +1000,14 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
           for (const [id, seat] of ctx.naturalSeats) if (id !== req.id && rectsOverlap(seat, rect, padding)) value = 'label';
         }
         // A pin is judged at pad 0 and keeps its seat by the author's word: the 6 px rule is for the cascade.
-        if (value === 'free' && pinOf(req) !== cand.slot && crowdsSeriesValue(cand)) value = 'label';
+        if (value === 'free' && pin !== cand.slot && crowdsSeriesValue(cand)) value = 'label';
       }
       return value;
     };
-    const blockAt = (index: number, padding: number): Block => {
-      const key = `${index}:${padding}`;
-      const cached = blocks.get(key);
-      if (cached) return cached;
-      const value = blockOf(req.candidates[index]!, padding);
-      blocks.set(key, value);
-      return value;
-    };
+    // Only the pin checks can revisit a seat. The cascade visits each index once.
+    const blocks: Block[] = [];
+    const blockAt = (index: number, padding: number): Block => padding === 0
+      ? blocks[index] ??= blockOf(req.candidates[index]!, 0) : blockOf(req.candidates[index]!, padding);
     // An authored move: the seat as chosen, shifted. Its text keeps the ink of a fill only while it lies wholly on its
     // own mark. Off that mark a white value would land on the page, so it takes page ink and a halo.
     const offset = ctx.labelOffsets?.[req.id];
@@ -1354,7 +1353,7 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
       const dropped = new Set<LintWarning>();
       for (const label of labels) {
         if (!label.hidden && !emphasized.has(label.id)) label.hidden = 'density';
-        const trace = hiddenWarningByLabel.get(label.id);
+        const trace = hiddenWarningByLabel?.get(label.id);
         if (trace) dropped.add(trace);
       }
       for (let i = warnings.length - 1; i >= 0; i--) if (dropped.has(warnings[i]!)) warnings.splice(i, 1);
@@ -1712,9 +1711,11 @@ export function sameOwner(a: OwnerRef, b: OwnerRef): boolean {
 }
 
 function formatOwner(owner: OwnerRef): string {
-  const parts = (['seriesId', 'categoryId', 'segmentId', 'pointId', 'valueLineId', 'annotationId'] as const)
-    .flatMap((key) => (owner[key] === undefined ? [] : [`${key}='${owner[key]}'`]));
-  return parts.length > 0 ? parts.join(', ') : 'unowned';
+  let text = '';
+  for (const key of ['seriesId', 'categoryId', 'segmentId', 'pointId', 'valueLineId', 'annotationId'] as const) {
+    if (owner[key] !== undefined) text += (text ? ', ' : '') + key + "='" + owner[key] + "'";
+  }
+  return text || 'unowned';
 }
 
 /**

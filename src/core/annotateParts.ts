@@ -102,20 +102,20 @@ export function losesLabel(before: { labels: PlacedLabel[] }, after: { labels: P
 
 /** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it, another label pays for it or no more labels draw. */
 export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G, layout: (pad: number) => G): G {
-  const room = (g: G) => (g as { [BRACKET_ROOM]?: number })[BRACKET_ROOM] ?? 0;
-  // A value that took its seat behind every other label is extra, so it does not hold the bracket back.
-  const first = { labels: geometry.labels.filter((label) => !(LATE_SEAT in label)) };
-  let next = geometry;
-  let paid = false;
-  // One round makes some 8 px, a third bracket on one span needs seven.
-  for (let round = 0, pad = 0; round < 8 && room(next) > 0 && !paid; round++) {
-    pad += Math.ceil(room(next)) + 2;
+  if (!(BRACKET_ROOM in geometry)) return geometry;
+  const first = { labels: geometry.labels.filter(label => !(LATE_SEAT in label)) };
+  let next: G = geometry;
+  for (let round = 0, pad = 0; round < 8; round++) {
+    pad += Math.ceil((next as G & { [BRACKET_ROOM]: number })[BRACKET_ROOM]) + 2;
     next = layout(pad);
-    paid = losesLabel(first, next);
+    if (losesLabel(first, next)) break;
+    if (!(BRACKET_ROOM in next)) {
+      if (losesLabel(next, geometry)) return next;
+      break;
+    }
   }
-  const kept = room(next) > 0 || paid || !losesLabel(next, geometry) ? geometry : next;
-  delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
-  return kept;
+  delete (geometry as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
+  return geometry;
 }
 
 /** Internal mark on a `diff` whose number found no seat beside its arrow (bracketLostArrows). Authored JSON cannot set it. */
