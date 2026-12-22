@@ -164,3 +164,17 @@ it('keeps the glyph of each event kind in a key without kind labels', () => {
   expect(geometry.scene.filter((n) => n.t === 'path' && n.part === 'eventKey')).toHaveLength(2);
   expect(geometry.warnings.map((w) => w.code)).not.toContain('series-indistinguishable');
 });
+
+// Kind names in a key beside the plot narrow it after the rings had their places: rings stood off their weeks, and the last one fell away.
+it('keeps the rings over their periods beside a side key', () => {
+  const categories = Array.from({ length: 13 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'line', data: { categories, series: [{ id: 'a', label: 'Revenue', values: categories.map((_, i) => 50 + (7 * i) % 23) }] },
+    annotations: categories.map((category, i) => ({ kind: 'event', at: category.id, label: `Stock-out in core range ${i + 1}`, group: i % 2 ? 'out' : 'price' })),
+    options: { title: 'Weekly revenue', legend: { position: 'right' }, events: { groups: [{ id: 'price', label: 'Price change' }, { id: 'out', label: 'Out of stock', tone: 'bad' }] }, size: { width: 760, height: 340 } },
+  } as never))) as Geometry;
+  const rings = geometry.scene.flatMap((n) => (n.t === 'circle' && n.part === 'eventMarker' ? [n.cx] : []));
+  const weeks = geometry.axes!.find((axis) => axis.axis === 'x')!.ticks.map((tick) => tick.pos);
+  expect(rings).toHaveLength(13);
+  rings.forEach((x, i) => expect(Math.abs(x - weeks[i]!)).toBeLessThan(1));
+});
