@@ -838,6 +838,15 @@ describe('default card rows', () => {
     expect(read({ basis: 'previous' })).toEqual(['Period: 2', 'Active: 500', 'Denominator: 648', 'Cohort size: 1,200', 'Basis: previous active count']);
   });
 
+  // A marker's card read "Region: US-TX", "longitude: -87.6 degrees" and "share:Passed: 40", the engine's keys.
+  it('names the region, the position and the shares of a map marker in reader words', () => {
+    const glyph = { kind: 'pie', shares: [{ label: 'Passed', value: 40 }, { label: 'Failed', value: 60 }] };
+    const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 50 }],
+      overlays: [{ id: 'p', at: { region: 'US-TX' }, label: 'Audit', glyph }] }, options: { size: { width: 720, height: 714 } } });
+    const marker = hoverModel(request, geometry).records.find(record => record.target.owner.categoryId === 'overlay:p')!;
+    expect(labelCardContent(marker).rows.slice(2).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },

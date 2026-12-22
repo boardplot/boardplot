@@ -239,16 +239,16 @@ function cohortRecords(ctx: RecordContext): InteractionRecord[] {
   return [...cells, ...sizes];
 }
 
-function overlayRecord(ctx: RecordContext, input: GeoOverlay, mark: GeoOverlayMark): InteractionRecord {
+function overlayRecord(ctx: RecordContext, input: GeoOverlay, mark: GeoOverlayMark, region?: string): InteractionRecord {
   const fields: InteractionRecord['fields'] = [];
-  if ('lon' in input.at) fields.push(numberField('longitude', input.at.lon, 'degrees'), numberField('latitude', input.at.lat, 'degrees'));
-  else fields.push(field('region', chartString(ctx.request.options, 'region'), textValue(input.at.region)));
+  if ('lon' in input.at) fields.push(field('longitude', chartString(ctx.request.options, 'longitude'), numericValue(input.at.lon)), field('latitude', chartString(ctx.request.options, 'latitude'), numericValue(input.at.lat)));
+  else fields.push(field('region', chartString(ctx.request.options, 'region'), { ...textValue(input.at.region), ...(region && { displayed: region }) }));
   const glyph = input.glyph;
   let value = textValue(input.label);
   // The fraction prints as its percentage at the digits it was given in: 0.92 reads "92%", as the overlay's label does.
   if (glyph.kind === 'harvey') value = { ...derivedPercent(glyph.value, 'fraction'), format: percentExample(Math.min(2, decimalPrecision(withoutResidue(glyph.value * 100)))) };
   if (glyph.kind === 'status') value = textValue(glyph.status);
-  if (glyph.kind === 'pie') pushAll(fields, glyph.shares.map(share => numberField(`share:${share.label}`, share.value)));
+  if (glyph.kind === 'pie') pushAll(fields, glyph.shares.map(share => field(`share:${share.label}`, share.label, numericValue(share.value))));
   return makeRecord(ctx, { categoryId: `overlay:${input.id}` }, value, {
     label: input.label, anchor: mark.anchor, fields,
   });
@@ -268,7 +268,9 @@ function mapRecords(ctx: RecordContext): InteractionRecord[] {
   });
   for (const mark of marks.overlays ?? []) {
     const input = data.overlays?.find(item => item.id === mark.id);
-    if (input) records.push(overlayRecord(ctx, input, mark));
+    if (!input) continue;
+    const at = input.at;
+    records.push(overlayRecord(ctx, input, mark, 'region' in at ? marks.regions.find(region => region.id === at.region)?.name : undefined));
   }
   return records;
 }
