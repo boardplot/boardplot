@@ -201,7 +201,7 @@ export interface ComboArea {
   /** The secondary scale when it is active, else `y`. */
   y2: LinearScale;
   /** The anatomy's growth statement beyond the right ticks, when asked for. */
-  growth?: { x: number; valueFont: FontSpec; nameFont: FontSpec; items: GrowthItem[]; oneLine: boolean };
+  growth?: { x: number; font: FontSpec; items: GrowthItem[]; oneLine: boolean };
   /** Where per-cell forecasts start, and the top of the "FC" row above the totals. */
   forecast: ForecastBoundary[];
   forecastHeaderY: number;

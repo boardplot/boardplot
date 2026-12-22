@@ -809,12 +809,11 @@ export function seatColumnValuesUnderReferences(solved: SolveResult, requests: L
 function growthLabels(env: ComboEnv, area: ComboArea, requests: LabelRequest[]): void {
   const growth = area.growth;
   if (!growth) return;
-  const valueH = env.measure('0', growth.valueFont).height;
-  const nameH = env.measure('0', growth.nameFont).height;
+  const lineH = env.measure('0', growth.font).height;
   // The solver keeps 2px between labels, so the name sits 2px under its figure.
-  const blockH = growth.oneLine ? valueH : valueH + 2 + nameH;
+  const blockH = growth.oneLine ? lineH : lineH + 2 + lineH;
   const placed = growth.items
-    .map((item) => ({ item, y: (item.axis === 'secondary' ? area.y2 : area.y)(item.last) - valueH / 2 }))
+    .map((item) => ({ item, y: (item.axis === 'secondary' ? area.y2 : area.y)(item.last) - lineH / 2 }))
     .sort((a, b) => a.y - b.y);
   let floor = -Infinity;
   for (const entry of placed) {
@@ -823,21 +822,21 @@ function growthLabels(env: ComboEnv, area: ComboArea, requests: LabelRequest[]):
   }
   for (const { item, y } of placed) {
     const text = growth.oneLine ? growthLine(item) : item.text;
-    const valueW = env.measure(text, growth.valueFont).width;
+    const valueW = env.measure(text, growth.font).width;
     requests.push({
       // A figure with its name is prose; the figure alone a value.
       id: `growth:${item.seriesId}`, kind: 'annotation', role: growth.oneLine ? composedTextRole(text) : 'value', owner: { seriesId: item.seriesId },
-      text, lines: [text], typeRole: 'label', font: growth.valueFont, fontStep: growth.valueFont, priority: PRIORITY.grandTotal,
-      candidates: [{ slot: 'growth', rect: { x: growth.x, y, w: valueW, h: valueH }, penalty: 0 }],
+      text, lines: [text], typeRole: 'label', font: growth.font, fontStep: growth.font, priority: PRIORITY.grandTotal,
+      candidates: [{ slot: 'growth', rect: { x: growth.x, y, w: valueW, h: lineH }, penalty: 0 }],
     });
     // A statement without a text twin keeps the full name; one with a text twin takes the short one.
     const name = item.textPaint ? item.short : item.name;
     if (growth.oneLine || !name) continue;
-    const nameW = env.measure(name, growth.nameFont).width;
+    const nameW = env.measure(name, growth.font).width;
     requests.push({
       id: `growth:${item.seriesId}:name`, kind: 'annotation', owner: { seriesId: item.seriesId },
-      text: name, lines: [name], typeRole: 'label', font: growth.nameFont, fontStep: growth.nameFont, priority: PRIORITY.grandTotal,
-      candidates: [{ slot: 'growthName', rect: { x: growth.x, y: y + valueH + 2, w: nameW, h: nameH }, penalty: 0 }],
+      text: name, lines: [name], typeRole: 'label', font: growth.font, fontStep: growth.font, priority: PRIORITY.grandTotal,
+      candidates: [{ slot: 'growthName', rect: { x: growth.x, y: y + lineH + 2, w: nameW, h: lineH }, penalty: 0 }],
     });
   }
 }
