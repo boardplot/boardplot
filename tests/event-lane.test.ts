@@ -250,7 +250,7 @@ it('gives up the fuller lane where it costs a value, a ring or the chart', () =>
     annotations: [15, 15, 7, 13, 15, 2, 18, 3, 15, 13].map((week, i) => ({ kind: 'event', at: `c${week}`, label: ['Free delivery', 'Outage of the web shop', 'Supplier strike in the northern plants'][i % 3], ...(i === 8 ? { to: 'c17' } : {}) })),
     options: { title: 'Revenue grew', subtitle: 'All regions, 2025', source: 'Company accounts', valueLabels: 'all', target: 'dashboard', legend: { position: 'top' }, size: { width: 320, height: 460 } },
   });
-  expect(peak.labels.filter((label) => !label.hidden).map((label) => label.text)).toContain('W2 595k');
+  expect(peak.labels.find((label) => !label.hidden && label.id === 'extreme:a:c1')!.text).toContain('595k');
   expect(rings(peak)).toBe(10);
 
   const panel = (id: string, values: (number | null)[]) => ({ id, type: 'column', title: id, data: { categories: weeks(16), series: [{ id, label: id, values }] },

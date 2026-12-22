@@ -545,6 +545,17 @@ describe('chart layout edge cases', () => {
     expect(labels.find((label: any) => label.id === 'grandTotal:W12').text).toBe('433');
   });
 
+  // The highest column printed its name and hid its number, although lower columns printed theirs.
+  it('prints the value of the most extreme column with its name', () => {
+    const texts = (width: number, height: number, names: string[], values: number[], options = {}) => (layoutResolvedRequest(resolveChartRequest({ type: 'column',
+      data: { categories: names, series: [{ id: 'orders', label: 'Orders', values }] }, options: { size: { width, height }, ...options } } as never)) as any).labels
+      .filter((label: any) => !label.hidden && label.kind === 'annotation').map((label: any) => label.text);
+    const week = (at: number) => Array.from({ length: 30 }, (_, i) => (i === at ? 146 : 60 + ((i * 17) % 50)));
+    const weeks = week(0).map((_, i) => `W${i + 1}`);
+    expect(texts(480, 320, weeks, week(27))).toEqual(['W28 146']);
+    expect(texts(480, 320, weeks, week(29))).toEqual(['W30 146']);
+  });
+
   // A grouped chart with thinned values needs no discarded label solve before it draws its axis.
   it('solves thinned grouped values only with the fallback axis', () => {
     const data = {

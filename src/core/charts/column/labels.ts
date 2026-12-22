@@ -937,7 +937,7 @@ export function planColumnLabels(
     });
   }
   rightEdgeSeriesRequests(domain, area, requests);
-  const namedExtreme = extremeNameRequest(domain, area, scene, requests);
+  const named = area.showCatRow ? namedColumns(domain, area, scene, requests) : [];
   if (area.showCatRow) categoryRequests(domain, area, requests);
   if (area.groupRow) {
     const names = area.catPlan();
@@ -955,41 +955,33 @@ export function planColumnLabels(
   }, domain.density, domain.options.labelPlacements, {
     categories: cats.length, last: domain.options.mode === 'compact' ? cats.at(-1)?.id : undefined, pitch: band.step / (variant === 'grouped' ? domain.dataSeries.length : 1), orientation: 'vertical', measure,
   });
-  return { growthPoints, namedExtreme };
+  return { growthPoints, named };
 }
+
+/** A column whose name the category row leaves out, with the labels that print its name and its value. */
+interface NamedColumn { place: BarPlace; nameId: string; valueId: string }
 
 /**
  * Where the category row thins its names, the most extreme column
  * still says which period it is and what it holds, beside its end ("P36
  * -241"), so the outlier the reader's eye goes to is named. On a stack that
- * column is the one with the largest total, and the total above it holds the value.
+ * column is the one with the largest total.
  */
-function extremeNameRequest(domain: ColumnDomain, area: ColumnArea, scene: Pick<ColumnMarkGeometry, 'bars'>, requests: LabelRequest[]) {
+function namedColumns(domain: ColumnDomain, area: ColumnArea, scene: Pick<ColumnMarkGeometry, 'bars'>, requests: LabelRequest[]): NamedColumn[] {
   // A date row thins its ticks by rhythm, and the period reads off it. Every 100% stack is equally high.
-  if (domain.options.labels === false || !area.showCatRow || domain.variant === 'stacked100' || area.catPlan().dateNumeric || area.catPlan().keep.every(Boolean)) return;
+  const { keep, dateNumeric } = area.catPlan();
+  if (domain.options.labels === false || domain.variant === 'stacked100' || dateNumeric || keep.every(Boolean)) return [];
   const grouped = domain.variant === 'grouped';
-  const extreme = (grouped ? scene.bars : stackPlaces(domain, area, scene.bars))
-    .reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
-  if (!extreme || area.catPlan().keep[extreme.ci]) return;
-  const { c, s, ci, v } = extreme;
+  const places = grouped ? scene.bars : stackPlaces(domain, area, scene.bars);
+  const extreme = places.reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
+  if (!extreme || keep[extreme.ci]) return [];
+  const { c, s, v } = extreme;
   const name = c.label ?? c.id;
-  if (!grouped) {
-    const label = extremeLabel(domain, area, extreme, name);
-    // The seat over the stack is its total's.
-    requests.push({ ...label, id: `extreme:${c.id}`, owner: { categoryId: c.id }, candidates: domain.gtContent ? label.candidates.slice(1) : label.candidates });
-    return;
-  }
-  const content = contentOf(domain.options, 'point', ['absolute']);
-  const request = extremeLabel(domain, area, extreme, content ? name : `${name} ${domain.valueSpec.forSeries(s)(v)}`);
-  requests.push(request);
-
-  const mode = domain.options.valueLabels;
-  const override = s.vals[ci]!.labelOverride;
-  if (mode === undefined || mode === 'none' || !content?.includes('absolute') || override === false
-    || (typeof override === 'string' && !printsValue(override))) return;
-  if (!chosenValueIndices(mode, s.vals.map(cell => cell.v)).has(ci)) return;
-  const value = domain.absOf(s, ci);
-  if (value !== null) return { extreme, id: request.id, value: cellValueFmt(domain, s, ci)(value) };
+  const nameId = grouped ? `extreme:${s.id}:${c.id}` : `extreme:${c.id}`;
+  const label = endLabel(domain, area, extreme, nameId, [!grouped || contentOf(domain.options, 'point', ['absolute']) ? name : `${name} ${domain.valueSpec.forSeries(s)(v)}`]);
+  // The seat over a stack is its total's.
+  requests.push(grouped ? label : { ...label, owner: { categoryId: c.id }, candidates: domain.gtContent ? label.candidates.slice(1) : label.candidates });
+  return [{ place: extreme, nameId, valueId: grouped ? `point:${s.id}:${c.id}` : `grandTotal:${c.id}` }];
 }
 
 /** Each stack as one place: its total, and its box from the baseline to the end on the total's side. */
@@ -1003,18 +995,20 @@ function stackPlaces(domain: ColumnDomain, area: ColumnArea, bars: readonly BarP
   });
 }
 
-function extremeLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }: BarPlace, text: string): LabelRequest {
+/** A bold label over a column's end, or beside it. */
+function endLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }: BarPlace, id: string, lines: string[]): LabelRequest {
   // Measured in the face it is drawn in: the layout draws an annotation in the emphasis weight.
   const font = { ...area.labelFont, weight: emphasisWeight(domain.theme) };
-  const size = domain.measure(text, font);
+  const size = linesSize(lines, font, domain.measure);
   const cx = rect.x + rect.w / 2;
   const endY = v < 0 ? rect.y + rect.h + 4 : rect.y - size.height - 4;
   const box = (x: number, y: number): Rect => ({ x, y, w: size.width, h: size.height });
+  const text = lines.join(' ');
   return {
-    id: `extreme:${s.id}:${c.id}`,
+    id,
     kind: 'annotation', role: composedTextRole(text, 'note'),
     owner: { seriesId: s.id, categoryId: c.id },
-    text, lines: [text], typeRole: 'label', font,
+    text, lines, ...(lines.length > 1 ? { align: 'middle' as const } : {}), typeRole: 'label', font,
     priority: PRIORITY.valueLine,
     candidates: [
       { slot: 'atEnd', rect: box(cx - size.width / 2, endY), penalty: 0 },
@@ -1024,39 +1018,62 @@ function extremeLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }:
   };
 }
 
-/** Replace a drawn name only after the selected value has failed to take its own seat. */
-export function seatExtremeValue(
-  domain: ColumnDomain, area: ColumnArea, named: NonNullable<ReturnType<typeof extremeNameRequest>>,
+/**
+ * Where a named column prints its name or its value alone, print both on one label at its end: on
+ * one line ("W22 125"), else on two. Where the pair has no seat,
+ * the drawn label stays, but a value `valueLabels` asks for takes the seat of the name.
+ */
+export function seatNamedColumns(
+  domain: ColumnDomain, area: ColumnArea, named: readonly NamedColumn[], requests: readonly LabelRequest[],
   solved: SolveResult, occupied: OccupiedIndex, ctx: SolveCtx,
 ): void {
-  const { extreme, id, value } = named;
-  const at = solved.placed.findIndex(label => label.id === id);
-  const name = solved.placed[at];
-  if (!name || name.hidden || !occupied.release) return;
-  const point = solved.placed.find(label => label.id === `point:${extreme.s.id}:${extreme.c.id}`);
-  if (point && !point.hidden) return;
-  const claim = occupied.hitsWhich(name.rect, LABEL_PAD).find(entry => entry.kind === 'label' && entry.owner === name.owner);
-  if (!claim) return;
+  if (!occupied.release || (domain.density === 'minimal' && !domain.options.valueLabels)) return;
+  for (const { place, nameId, valueId } of named) {
+    const find = (id: string) => solved.placed.find((label) => label.id === id);
+    const request = requests.find((entry) => entry.id === valueId);
+    const [nameLabel, value] = [find(nameId), find(valueId)];
+    const nameShown = nameLabel && !nameLabel.hidden;
+    const shown = nameShown ? nameLabel : value;
+    if (!request || !value || !shown || shown.hidden || (nameShown && !value.hidden) || value.hidden === 'redundant' || shown.leader) continue;
+    const claim = occupied.hitsWhich(shown.rect, LABEL_PAD).find((entry) => entry.kind === 'label' && entry.owner === shown.owner);
+    if (!claim) continue;
+    occupied.release(claim);
 
-  occupied.release(claim);
-  const seat = (text: string) => solveLabels([{ ...extremeLabel(domain, area, extreme, text), shows: { value } }], occupied, ctx);
-  let replacement = seat(name.text ? `${name.text} ${value}` : value);
-  if (name.text && replacement.placed[0]!.hidden) replacement = seat(value);
-  if (replacement.placed[0]!.hidden) {
-    occupied.claim(name.rect, 'label', name.owner);
-    return;
-  }
-
-  solved.placed[at] = replacement.placed[0]!;
-  const decision = solved.decisions.findIndex(entry => entry.labelId === id);
-  if (decision >= 0) solved.decisions[decision] = replacement.decisions[0]!;
-  if (point) {
-    point.hidden = 'redundant';
-    point.printedIn = id;
-    delete point.owed;
-    const previous = solved.decisions.find(entry => entry.labelId === point.id);
-    if (previous) previous.reason = `printed in label '${id}'`;
-    solved.warnings = solved.warnings.filter(warning => warning.code !== 'label-hidden' || warning.detail?.labelId !== point.id);
+    const name = place.c.label ?? place.c.id;
+    const { x, w } = area.plot;
+    const { rect } = place;
+    const seat = (lines: string[], sides: boolean) => {
+      const label = endLabel(domain, area, place, nameId, lines);
+      const [over, ...beside] = label.candidates;
+      // Over its column: centred, else flush with the column's right or left edge.
+      const flush = [rect.x + rect.w - over!.rect.w, rect.x].map((x, i) => ({ ...over!, slot: i ? 'atEndFromLeft' : 'atEndFromRight', rect: { ...over!.rect, x }, penalty: 0.25 * (i + 1) }));
+      return solveLabels([{ ...label, owner: request.owner, ...(request.shows ? { shows: request.shows } : {}),
+        candidates: (sides ? beside : [over!, ...flush]).filter((seat) => seat.rect.x >= x && seat.rect.x + seat.rect.w <= x + w) }], occupied, ctx);
+    };
+    const pairs = request.text.includes(name) ? [[request.text]]
+      : [[`${name} ${request.text}`], place.v < 0 ? [request.text, name] : [name, request.text]];
+    let next: SolveResult | undefined;
+    for (const sides of [false, true]) for (const lines of pairs) {
+      if (next) break;
+      const trial = seat(lines, sides);
+      if (!trial.placed[0]!.hidden) next = trial;
+    }
+    if (!next && nameShown && domain.options.valueLabels) {
+      next = [false, true].map((sides) => seat([request.text], sides)).find((trial) => !trial.placed[0]!.hidden);
+    }
+    if (!next) {
+      occupied.claim(shown.rect, 'label', shown.owner);
+      continue;
+    }
+    const put = <T,>(list: T[], at: number, entry: T) => { if (at < 0) list.push(entry); else list[at] = entry; };
+    put(solved.placed, solved.placed.findIndex((label) => label.id === nameId), next.placed[0]!);
+    put(solved.decisions, solved.decisions.findIndex((entry) => entry.labelId === nameId), next.decisions[0]!);
+    value.hidden = 'redundant';
+    value.printedIn = nameId;
+    delete value.owed;
+    const previous = solved.decisions.find((entry) => entry.labelId === valueId);
+    if (previous) previous.reason = `printed in label '${nameId}'`;
+    solved.warnings = solved.warnings.filter((warning) => warning.code !== 'label-hidden' || (warning.detail?.labelId !== valueId && warning.detail?.labelId !== nameId));
   }
 }
 

@@ -74,7 +74,7 @@ it.each([
   const codes = (body.warnings as { code: string }[]).map((warning) => warning.code);
   expect(codes).toContain('category-stride');
   expect(codes).not.toContain('category-labels-rotated');
-  expect(body.svg).toContain(`>${categories[7]!.label}<`);
+  expect(body.svg).toMatch(new RegExp(`>${categories[7]!.label}( 66)?<`));
   expect(categories.filter(({ label }) => body.svg.includes(`>${label.replace('<', '&lt;')}<`)).length).toBeGreaterThanOrEqual(4);
 });
 
