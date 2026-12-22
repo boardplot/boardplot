@@ -32,4 +32,4 @@ function quietLandColor(theme: Theme, apartFrom: readonly string[]): string {
   return land(weight);
 }
 
-export const geoPaints: PaintRecipes = { colors: { 'quiet-land': (theme, source) => quietLandColor(theme, source.apartFrom.map((paint) => paintColor(theme, paint))) } };
+export const geoRecipes: PaintRecipes = { colors: { 'quiet-land': (theme, source) => quietLandColor(theme, source.apartFrom.map((paint) => paintColor(theme, paint))) } };

@@ -157,8 +157,8 @@ function refusedReason(type: string, key: string): string {
   return OPTION_REASONS[key as keyof typeof OPTION_CAPABILITY];
 }
 
-/** The error of an option key that the schema of `type` refuses. */
-export function refusedKeyError(type: string, key: string): string {
+/** The words of the error of an option key that the schema of `type` refuses. */
+export function refusedKeyText(type: string, key: string): string {
   if (key === 'transpose') return TRANSPOSE_REFUSED;
   const own = TYPE_REFUSED_REASONS[type]?.[key];
   if (own !== undefined) return own;

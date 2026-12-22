@@ -54,4 +54,4 @@ function stageColor(theme: Theme, source: Extract<ThemePaintSource, { kind: 'mix
   return mixColors(from, to, weight);
 }
 
-export const funnelPaints: PaintRecipes = { colors: { mix: stageColor, 'brighter-pole': (theme) => brighterPole(theme) } };
+export const funnelRecipes: PaintRecipes = { colors: { mix: stageColor, 'brighter-pole': (theme) => brighterPole(theme) } };

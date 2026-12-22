@@ -15,13 +15,13 @@ import { refuseAnnotations, refuseInput, refusePanelOptions, refuseStrippedKeys,
 import { bareFieldErrors, bareFinding, documentSchemaErrors, expandCharts, unknownFieldErrors } from './doc/documentRefusal';
 import { settingsErrors } from './doc/schemaFindings';
 import { adoptThemeObject } from './doc/themeObject';
-import { LEGEND_DRAWS_REASONS, legendDrawsDescription, refusedKeyDescription, refusedKeyError } from './schema/capabilityReasons';
+import { LEGEND_DRAWS_REASONS, legendDrawsDescription, refusedKeyDescription, refusedKeyText } from './schema/capabilityReasons';
 import { linkThemeShapeRules } from './themeShapeRules';
 
 const specDetails = {
   refuseAnnotations, refuseInput, refusePanelOptions, refuseStrippedKeys, refuseType, refuseTypeAnnotations,
   bareFieldErrors, bareFinding, documentSchemaErrors, expandCharts, unknownFieldErrors, settingsErrors, adoptThemeObject,
-  LEGEND_DRAWS_REASONS, legendDrawsDescription, refusedKeyDescription, refusedKeyError,
+  LEGEND_DRAWS_REASONS, legendDrawsDescription, refusedKeyDescription, refusedKeyText,
 };
 export type SpecDetails = typeof specDetails;
 

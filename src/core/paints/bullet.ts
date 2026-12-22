@@ -185,7 +185,7 @@ function bulletLadder(theme: Theme, count: number, poor: Paint, good: Paint, war
   });
 }
 
-export const bulletPaints: PaintRecipes = {
+export const bulletRecipes: PaintRecipes = {
   colors: { 'bullet-band': (theme, source) => paintColor(theme, bulletBandPaints(theme, source.count, source.poor, source.good, [], source.light === true, source.tones)[source.index]!) },
   warnings: {
     'bullet-band-lightness': (theme, rule) => {

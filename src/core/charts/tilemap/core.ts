@@ -10,7 +10,7 @@ import type {
   TilemapOptions,
 } from './types';
 import { withPaints } from '../../paintRecipes';
-import { geoPaints } from '../../paints/geo';
+import { geoRecipes } from '../../paints/geo';
 
 export const tilemapCore: ChartCore<
   TilemapData,
@@ -22,7 +22,7 @@ export const tilemapCore: ChartCore<
   sizing: TILEMAP_SIZING,
   title: 'Tile-grid map',
   summary: 'Equal-size region tiles with explicit scale, no-data trace, and solver-placed abbreviation tiers',
-  layout: withPaints(geoPaints, layoutTilemap),
+  layout: withPaints(geoRecipes, layoutTilemap),
   defaults: { scale: { kind: 'sequential' } },
   annotationKinds: []
 };

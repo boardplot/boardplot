@@ -12,8 +12,8 @@ import {
   type StatusOptions,
 } from './layout';
 import { withPaints } from '../../paintRecipes';
-import { statusPaints } from '../../paints/status';
-import { tablePaints } from '../../paints/table';
+import { statusRecipes } from '../../paints/status';
+import { tableRecipes } from '../../paints/table';
 
 export const statusCore: ChartCore<
   StatusData,
@@ -26,7 +26,7 @@ export const statusCore: ChartCore<
   title: 'Categorical status matrix',
   summary:
     'Entity × period matrix with discrete semantic states, visible sparse cells, and truthful state keys',
-  layout: withPaints(statusPaints, withPaints(tablePaints, layoutStatus)),
+  layout: withPaints(statusRecipes, withPaints(tableRecipes, layoutStatus)),
   finishLayout: (layout) => yieldingWidths('status', layout, (data) => data.columns.map((column) => column.id), {
     head: (id) => `category:${id}`, cell: (label, id) => label.startsWith('state:') && label.endsWith(`:${id}`),
   }),

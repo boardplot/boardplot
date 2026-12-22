@@ -33,4 +33,4 @@ function ribbonColor(theme: Theme, source: Extract<ThemePaintSource, { kind: 'ri
   return base;
 }
 
-export const sankeyPaints: PaintRecipes = { colors: { ribbon: ribbonColor } };
+export const sankeyRecipes: PaintRecipes = { colors: { ribbon: ribbonColor } };

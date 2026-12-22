@@ -31,4 +31,4 @@ export function bumpStoryPaints(theme: Theme, count: number): Paint[] {
 }
 
 /** The story colours, which a pie with several highlighted slices takes too. */
-export const storyPaints: PaintRecipes = { colors: { 'bump-story': (theme, source) => paintColor(theme, bumpStoryPaints(theme, source.count)[source.index]!) } };
+export const storyRecipes: PaintRecipes = { colors: { 'bump-story': (theme, source) => paintColor(theme, bumpStoryPaints(theme, source.count)[source.index]!) } };

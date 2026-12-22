@@ -10,7 +10,7 @@ import { layoutTableCard, prepareTableCardExecutor, type TableMarks } from './la
 import { cellPrinted } from './view';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { tablePaints } from '../../paints/table';
+import { tableRecipes } from '../../paints/table';
 
 /** A computed cell's claim prints only where its number is the cell's figure and the layout prints that cell. */
 function withUnprintedCells(geometry: Geometry<TableMarks, TableDerived>, options: TableOptions = {}): Geometry<TableMarks, TableDerived> {
@@ -29,7 +29,7 @@ export const tableCore: ChartCore<TableData, TableOptions, TableMarks, TableDeri
   summary:
     'Consulting-grade table: hierarchy with honest totals (derive/validate/source), typed calc columns, status chips, composite cells — self-verifying via computed-cell records',
   aliases: ['tbl'],
-  layout: withPaints(tablePaints, (data, options) => withUnprintedCells(layoutTableCard(data, options), options)),
+  layout: withPaints(tableRecipes, (data, options) => withUnprintedCells(layoutTableCard(data, options), options)),
   prepareLayout(data) {
     const run = prepareTableCardExecutor(data);
     return (_data, options) => withUnprintedCells(run(options), options);

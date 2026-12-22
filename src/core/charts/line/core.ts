@@ -11,7 +11,7 @@ import { validateLineLogSource } from './log';
 import type { LineOptions } from './types';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { linePaints } from '../../paints/line';
+import { lineRecipes } from '../../paints/line';
 import { withRequestParts } from '../../requestParts';
 import { lineInputWarnings } from './inputWarnings';
 
@@ -24,7 +24,7 @@ export const lineCore: ChartCore<LineChartData, LineOptions, LineMarks, LineDeri
   summary:
     'Time-series lines and areas: step interpolation, gap fills, target markers, event context, AC→FC dashing, stacked and 100% variants',
   aliases: ['profile'],
-  layout: withRequestParts({ input: lineInputWarnings }, withPaints(linePaints, (data, options) => {
+  layout: withRequestParts({ input: lineInputWarnings }, withPaints(lineRecipes, (data, options) => {
     if (options) validateLineLogSource(options, data);
     return layoutLine(prepareFractionData(lowerLineX(data, options)), options);
   })),

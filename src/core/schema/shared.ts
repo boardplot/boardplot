@@ -1667,7 +1667,7 @@ export function notImplemented(key: string, type: string, suggest: string): stri
  * module, which a page loads for the first spec that uses such a key.
  */
 export function refusedKeyError(type: string, key: string): () => string {
-  return () => requireDeferred('spec-details').refusedKeyError(type, key);
+  return () => requireDeferred('spec-details').refusedKeyText(type, key);
 }
 
 /** An option key that `type` refuses by name. Zod reads the description when a reader asks for it, so it needs no words before. */

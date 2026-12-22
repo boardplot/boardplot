@@ -32,7 +32,7 @@ export function ganttRowPaint(key?: true): Paint {
   return { token: 'others', theme: { kind: 'gantt-row-tint', ...(key ? { key } : {}) } };
 }
 
-export const surfacePaints: PaintRecipes = {
+export const surfaceRecipes: PaintRecipes = {
   colors: {
     'surface-floor': (theme, source) => surfaceFloorColor(theme, paintColor(theme, source.base), source.surfaces.map((paint) => paintColor(theme, paint))),
     'gantt-row-tint': (theme, source) => tint(paintTokenColor(theme, 'others'), Math.min(resolveSurface(theme).ganttRowTint, source.key ? 0.8 : 1), theme.color.background),

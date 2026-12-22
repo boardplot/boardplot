@@ -61,4 +61,4 @@ function focusRampSearch(theme: Theme, state: 'focus' | 'base' | 'rest', count: 
   return pick(focus, FOCUS_RAMP_STEP.focus, colors => apart(colors[0]!, base[0]!) >= FOCUS_RAMP_STEP.focus);
 }
 
-export const focusPaints: PaintRecipes = { colors: { 'focus-ramp': (theme, source) => focusRampColors(theme, source.state, source.count)[source.index]! } };
+export const focusRecipes: PaintRecipes = { colors: { 'focus-ramp': (theme, source) => focusRampColors(theme, source.state, source.count)[source.index]! } };

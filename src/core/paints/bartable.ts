@@ -23,4 +23,4 @@ function totalApartColor(theme: Theme, apartFrom: readonly Paint[]): string {
   return total;
 }
 
-export const bartablePaints: PaintRecipes = { colors: { 'total-apart': (theme, source) => totalApartColor(theme, source.apartFrom) } };
+export const bartableRecipes: PaintRecipes = { colors: { 'total-apart': (theme, source) => totalApartColor(theme, source.apartFrom) } };

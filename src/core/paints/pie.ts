@@ -4,14 +4,14 @@ import { pieRamp } from '../pieRamp';
 import { paintColor, paintTokenColor } from '../theme';
 import type { Paint } from '../types/scene';
 import type { Theme } from '../types/theme';
-import { storyPaints } from './story';
+import { storyRecipes } from './story';
 
 const rampOf = (theme: Theme, source: { base: Paint; count: number; withOthers?: true; othersShade?: 'apart' }) =>
   pieRamp(paintColor(theme, source.base), theme.color.background, source.count, source.withOthers ? paintTokenColor(theme, 'othersMark') : undefined, source.othersShade !== 'apart', theme.marks?.contrastEdge !== true);
 
-export const piePaints: PaintRecipes = {
+export const pieRecipes: PaintRecipes = {
   colors: {
-    ...storyPaints.colors,
+    ...storyRecipes.colors,
     // A pie ramp washes from its own top colour, lifted on a dark page.
     'pie-ramp': (theme, source) => {
       const ramp = rampOf(theme, source);

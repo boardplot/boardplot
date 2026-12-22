@@ -6,7 +6,7 @@ import type { GanttData } from '../../types/data';
 import { layoutGantt, type GanttDerived, type GanttMarks, type GanttOptions } from './layout';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { surfacePaints } from '../../paints/surface';
+import { surfaceRecipes } from '../../paints/surface';
 
 export const ganttCore: ChartCore<GanttData, GanttOptions, GanttMarks, GanttDerived> = {
   type: 'gantt',
@@ -15,7 +15,7 @@ export const ganttCore: ChartCore<GanttData, GanttOptions, GanttMarks, GanttDeri
   title: 'Gantt / timeline',
   summary: 'Project timeline: adaptive calendar, activity spans, cadence rows, events, and elapsed-time context',
   aliases: ['timeline'],
-  layout: withPaints(surfacePaints, layoutGantt),
+  layout: withPaints(surfaceRecipes, layoutGantt),
   hasHardMinimum: false,
   frameOwnsSourceLimit: true,
   defaults: {},

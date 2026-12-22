@@ -10,7 +10,7 @@ import type { LintWarning } from '../../types/scene';
 import { DEFAULT_REST_MIN, DEFAULT_TOP_N } from '../topN';
 import { PIE_SLICE_LIMIT, layoutPie, type PieDerived, type PieMarks } from './layout';
 import { withPaints } from '../../paintRecipes';
-import { piePaints } from '../../paints/pie';
+import { pieRecipes } from '../../paints/pie';
 
 export const pieCore: ChartCore<ChartData, PieOptions, PieMarks, PieDerived> = {
   type: 'pie',
@@ -19,7 +19,7 @@ export const pieCore: ChartCore<ChartData, PieOptions, PieMarks, PieDerived> = {
   summary:
     'Share-of-total slices with inside/outside label cascade, doughnut center total, explode',
   aliases: ['doughnut', 'donut'],
-  layout: withPaints(piePaints, (data, options) => layoutPie(prepareFractionData(data), options)),
+  layout: withPaints(pieRecipes, (data, options) => layoutPie(prepareFractionData(data), options)),
   categoryLabels: calendarCategories,
   prepare: prepareFractionData,
   defaults: {},

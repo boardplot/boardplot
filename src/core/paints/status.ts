@@ -76,4 +76,4 @@ function statusToneSearch(theme: Theme, source: Extract<ThemePaintSource, { kind
   return base;
 }
 
-export const statusPaints: PaintRecipes = { colors: { 'status-tone': statusToneColor } };
+export const statusRecipes: PaintRecipes = { colors: { 'status-tone': statusToneColor } };

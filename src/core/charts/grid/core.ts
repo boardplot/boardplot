@@ -12,7 +12,7 @@ import {
 } from './normalize';
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
-import { allPaints } from '../../paints/all';
+import { allRecipes } from '../../paints/all';
 import { withRequestParts } from '../../requestParts';
 import * as gridRequest from '../../grid/gridRequest';
 import { comboInputWarnings, lineInputWarnings } from '../line/inputWarnings';
@@ -30,7 +30,7 @@ export const gridCore: ChartCore<GridInput, GridLayoutOptions, GridMarks, GridDe
   summary: 'Facets, variance tiers and metric stacks with shared categories and computed readouts',
   aliases: ['facets'],
   // A panel's data is checked before the core of its type may have loaded.
-  layout: withRequestParts({ grid: gridRequest, input: { ...lineInputWarnings, ...comboInputWarnings } }, withPaints(allPaints, layoutGrid)),
+  layout: withRequestParts({ grid: gridRequest, input: { ...lineInputWarnings, ...comboInputWarnings } }, withPaints(allRecipes, layoutGrid)),
   defaults: {},
   annotationKinds: [],
   prepare: normalizeGridInput,

@@ -21,4 +21,4 @@ function groupRampColor(theme: Theme, source: { index: number; count: number }):
   return amount ? tint(ramp.base, amount, theme.color.background) : ramp.base;
 }
 
-export const treemapPaints: PaintRecipes = { colors: { 'group-ramp': groupRampColor } };
+export const treemapRecipes: PaintRecipes = { colors: { 'group-ramp': groupRampColor } };

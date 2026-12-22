@@ -47,7 +47,7 @@ function cellGroundColor(theme: Theme, role: CellGroundRole): string {
 }
 
 /** The grounds and inks of a table cell, for every chart that draws some of its marks as a table does. */
-export const tablePaints: PaintRecipes = {
+export const tableRecipes: PaintRecipes = {
   colors: {
     'table-ground': (theme, source) => source.ground === 'section' ? theme.table?.grounds?.section ?? theme.color.background : cellGroundColor(theme, source.ground),
     'table-ink': (theme, source) => tableInkColor(theme, source.role),

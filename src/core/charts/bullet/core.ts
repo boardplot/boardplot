@@ -7,7 +7,7 @@ import type { BulletOptions } from '../../types/options';
 import { retiredSettings } from './retired';
 import { layoutBullet, type BulletDerived, type BulletMarks } from './layout';
 import { withPaints } from '../../paintRecipes';
-import { bulletPaints } from '../../paints/bullet';
+import { bulletRecipes } from '../../paints/bullet';
 
 export const bulletCore: ChartCore<BulletData, BulletOptions, BulletMarks, BulletDerived> = {
   type: 'bullet',
@@ -16,7 +16,7 @@ export const bulletCore: ChartCore<BulletData, BulletOptions, BulletMarks, Bulle
   sizing: { ...chartSizing('bullet'), minWidth: CARD_MIN_WIDTH },
   title: 'Bullet (KPI rows)',
   summary: 'Bullet-graph KPI rows — qualitative bands, dark measure bar, target tick, delta vs target',
-  layout: withPaints(bulletPaints, layoutBullet),
+  layout: withPaints(bulletRecipes, layoutBullet),
   defaults: {},
   retired: retiredSettings,
   annotationKinds: ['callout', 'note', 'delta', 'abs', 'diff', 'cagr', 'valueLine', 'band', 'text', 'line', 'arrow', 'box']

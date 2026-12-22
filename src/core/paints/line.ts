@@ -4,7 +4,7 @@ import type { PaintRecipes } from '../paintRecipes';
 import { mixedPaint, paintColor } from '../theme';
 import type { LintWarning, Paint } from '../types/scene';
 import type { Theme } from '../types/theme';
-import { storyPaints } from './story';
+import { storyRecipes } from './story';
 import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../colorDistance';
 
 const BAND_STROKE_CONTRAST_FLOOR = 3.1;
@@ -183,9 +183,9 @@ export function fanPaintSteps(theme: Theme, centrePaint: Paint, bandCount: numbe
   return fanLadder;
 }
 
-export const linePaints: PaintRecipes = {
+export const lineRecipes: PaintRecipes = {
   colors: {
-    ...storyPaints.colors,
+    ...storyRecipes.colors,
     'line-apart': (theme, source) => paintColor(theme, lineApartPaint(theme, source.share, source.top, source.apartFrom, source.darker)),
     'line-band': (theme, source) => paintColor(theme, lineBandPaint(theme, source.base, source.seriesId)),
     'line-forecast': (theme, source) => paintColor(theme, lineForecastPaint(source.base, theme, source.crossesBand)),
