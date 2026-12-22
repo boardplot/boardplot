@@ -24,7 +24,7 @@ const panelSchema = z
   .strictObject({
     id: z.string().min(1).describe('Stable panel identifier.'),
     type: z.string().min(1).describe('Registered chart type rendered in this panel.'),
-    title: z.string().min(1).optional().describe('Short heading in the fixed slot above the panel.'),
+    title: z.string().min(1).optional().describe('Short heading in the fixed slot above the panel. Default: the title in the options of the panel.'),
     caption: z.string().min(1).optional().describe('Secondary line below the panel title.'),
     data: z.unknown().describe('Data accepted by the registered panel chart type.'),
     options: idRecord(z.string().describe('Option name accepted by the child chart type.'), z.unknown().describe('Value validated by the child chart options schema.')).optional().describe('Options forwarded to the child chart; inherited grid options follow the composition rules.'),

@@ -355,6 +355,15 @@ function layoutGridOnce(
     delete normalized.rowCaption;
   }
   options = { ...options, sharedAxis: gridShare(normalized.panels, options.sharedAxis) };
+  // A panel's own chart title is its panel heading: the grid prints it in the heading band, the chart none.
+  if (options.sharedAxis !== 'category' && normalized.panels.length > 1) {
+    normalized.panels = normalized.panels.map((panel) => {
+      const childTitle = panel.options?.title;
+      if (panel.type === 'text' || panel.type === 'legend' || panel.title !== undefined || typeof childTitle !== 'string' || childTitle.trim().length === 0) return panel;
+      const { title: _title, ...childOptions } = panel.options!;
+      return { ...panel, title: childTitle, options: childOptions };
+    });
+  }
   // Ordered HERE and not inside normalizeGridData: normalize runs
   // lockPaletteBySeriesId in authored order, so sorting before it would swap
   // every panel's colour role, and its indexes are what the schema's
@@ -955,15 +964,7 @@ function layoutLegacyGrid(
   const rowCaptionFont = { family: theme.type.family, ...theme.type.axis };
   const rowCaptionHeight = rowCaption
     ? measuredCaption(rowCaption, rowCaptionFont, canvasWidth - gridMargin.left - gridMargin.right, measure).height + 6 : 0;
-  const preparedPanels = groupResult.panels.map((authoredPanel, index) => {
-    // A facet's own chart title is its panel heading (grid.facets): the
-    // grid prints it in the heading band at the panel's edge, the chart none.
-    const childTitle = authoredPanel.options?.title;
-    let panel = authoredPanel;
-    if (facets && authoredPanel.title === undefined && typeof childTitle === 'string' && childTitle.trim().length > 0) {
-      const { title: _title, ...options } = authoredPanel.options!;
-      panel = { ...authoredPanel, title: childTitle, options };
-    }
+  const preparedPanels = groupResult.panels.map((panel, index) => {
     const panelOptions = panel.options ?? {};
     // Facets: the grid's canvas margin and gutter are the panel's side margins; a
     // facet adds none of its own, so its plot spans the panel.
