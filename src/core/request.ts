@@ -1117,6 +1117,11 @@ export interface ChartMeasurement extends ResolvedSizing {
    * CLI and React refuse it. Refusal has no marks, derived values or claims.
    */
   refused?: RefusedLayout;
+  /**
+   * Set on a refusal for another reason than size, such as `label-collision`, when no tried size drew:
+   * the minimum and comfortable sizes are then estimates. The CLI and MCP `measure` leave them out.
+   */
+  floorUnverified?: true;
 }
 
 /**
@@ -1327,6 +1332,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
     const full = drawsFrom(probers.full, Math.max(request.size.width, sizing.minWidth), staticMinWidth - 1);
     if (full && (openWidth || full.width < sizing.minWidth)) {
       fullFrom = full.width;
+      floorDrawn = true;
       // The pinned height that draws from `from` at a width; a pinned frame can name a taller one.
       const pinned = (width: number, from: number): number => {
         try { return minHeightAtWidth(request, width, from, undefined, probeAt); }
@@ -1484,6 +1490,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
     ...(result.refused ? { refused: { ...result, sizing, warnings } }
       : isRefused(result) ? { refused: { refused: true, type: result.type, title: def?.title ?? result.type, size: result.size, sizing, warnings: result.warnings } }
       : { mode: result.mode, titleLines: result.frame.titleLines ?? 0, geometry: result }),
+    ...(isRefused(result) && !sizeRepair && !floorDrawn ? { floorUnverified: true as const } : {}),
   };
   // Only the computed height survives this call, not the probe cache.
   probes.clear();

@@ -46,13 +46,11 @@ function dimensions(measured: Measured) {
     ...(presentation ? { naturalSize: drawn! < measured.geometry!.size.height
       ? { ...presentation.naturalSize, height: presentation.naturalSize.height * drawn! / measured.geometry!.size.height } : presentation.naturalSize,
     minDisplayWidth: presentation.minDisplayWidth } : {}),
-    minWidth: measured.minWidth,
-    minHeight: measured.minHeight,
-    minHeightAtWidth: measured.minHeightAtWidth,
+    // No tried size draws a chart refused for another reason than size, so no minimum is named.
+    ...(measured.floorUnverified ? {} : { minWidth: measured.minWidth, minHeight: measured.minHeight, minHeightAtWidth: measured.minHeightAtWidth }),
     naturalWidth: measured.naturalWidth,
     naturalHeight: measured.naturalHeight,
-    comfortableWidth: measured.comfortableWidth,
-    comfortableHeight: measured.comfortableHeight,
+    ...(measured.floorUnverified ? {} : { comfortableWidth: measured.comfortableWidth, comfortableHeight: measured.comfortableHeight }),
     fit: measured.fit,
     ...(measured.compactFloor ? { compactFloor: measured.compactFloor } : {}),
     ...(measured.mode ? { mode: measured.mode } : {}),
