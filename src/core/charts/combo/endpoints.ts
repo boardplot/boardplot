@@ -289,7 +289,7 @@ interface EndpointRequestInput {
 const ANATOMY_ABOVE_GAP = 5;
 
 /** Gap between a label box and the marker circle around `point`. */
-function markerGap(rect: Rect, point: { x: number; y: number }, r: number): number {
+export function markerGap(rect: Rect, point: { x: number; y: number }, r: number): number {
   const nx = Math.max(rect.x, Math.min(point.x, rect.x + rect.w));
   const ny = Math.max(rect.y, Math.min(point.y, rect.y + rect.h));
   return Math.max(0, Math.hypot(nx - point.x, ny - point.y) - r);

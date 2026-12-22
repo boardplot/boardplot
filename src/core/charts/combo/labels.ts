@@ -18,15 +18,16 @@ import { seatValuesOnGround } from '../../label/areaGround';
 import { shadesFills } from '../line/shared';
 import { pointOwnership, readsAsOwnPoint } from '../../label/ownership';
 import type { OccupiedClaim, OccupiedIndex } from '../../label/occupied';
-import { isColumnPart, PRIORITY, sameOwner, valueLabelGap, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
+import { isColumnPart, PRIORITY, sameOwner, solveLabels, valueLabelGap, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, Paint, PlacedLabel, ShownTexts } from '../../types/scene';
 import { isIncomplete } from '../../dataGaps';
 import { fitsInside, segmentLabelCandidates, linesSize, valueRowCrowded, valueShareLines, warnShareParts } from '../band/labels';
+import { DIGIT_SEAT, type DigitSeated } from '../../sizing';
 import { stepDownFont } from '../../label/rowFit';
 import { textScaleOf } from '../../typeFloors';
 import { anchorComboAxisTitles } from './axisTitles';
-import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, FIRST_END_BELOW_TOTALS, nearerOwnLine, withinOneFill } from './endpoints';
+import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, FIRST_END_BELOW_TOTALS, markerGap, nearerOwnLine, withinOneFill } from './endpoints';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { composeParts, composeWithShows, contentOf, growthLine, netInsideStack, toDateOnTotals } from './plot';
 import { NET_TICK_REACH } from '../column/netTick';
@@ -721,11 +722,81 @@ export function lowerLiftedValues(solved: SolveResult, geometry: ComboMarkGeomet
       && !occupied.some(rect, 2, blocks(rect))
       && !occupied.some({ ...rect, x: rect.x - gap, w: rect.w + 2 * gap }, 2, (claim) => claim.kind === 'label' && !mine(claim)));
     if (!seat) continue;
-    for (const claim of occupied.hitsWhich({ ...label.rect, h: own.y - label.rect.y }, 0)) if (mine(claim)) occupied.release!(claim);
+    releaseLabel(occupied, { ...label, rect: { ...label.rect, h: own.y - label.rect.y } });
     occupied.claim(seat.rect, 'label', label.owner);
     delete label.leader;
     label.rect = seat.rect;
     label.slot = label.slot.replace(/^aboveShifted/, seat.slot).replace(/Led$/, '');
+  }
+}
+
+/** Takes the claims of a placed label back. */
+function releaseLabel(occupied: OccupiedIndex, label: PlacedLabel): void {
+  for (const claim of occupied.hitsWhich(label.rect, 0)) if (claim.kind === 'label' && sameOwner(claim.owner, label.owner)) occupied.release!(claim);
+}
+
+/** Seats a few labels again among the labels already placed. It keeps the new seats only when none of the labels is lost. */
+function reseat(solved: SolveResult, requests: LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx): boolean {
+  const ids = new Set(requests.map((request) => request.id));
+  const before = solved.placed.filter((label) => ids.has(label.id));
+  const printed = before.filter((label) => label.hidden === undefined);
+  if (printed.some((label) => label.pinned || label.leader)) return false;
+  for (const label of printed) releaseLabel(occupied, label);
+  const again = solveLabels(requests, occupied, ctx);
+  const after = new Map(again.placed.map((label) => [label.id, label] as const));
+  if (printed.some((label) => after.get(label.id)?.hidden !== undefined)) {
+    for (const label of again.placed) if (label.hidden === undefined) releaseLabel(occupied, label);
+    for (const label of printed) occupied.claim(label.rect, 'label', label.owner);
+    return false;
+  }
+  // The height searches still see a value gained here as hidden, so it never makes the chart shorter.
+  for (const label of before) if (label.hidden !== undefined && after.get(label.id)!.hidden === undefined)
+    (after.get(label.id) as DigitSeated)[DIGIT_SEAT] = { noted: label.hidden !== 'redundant' || label.owed === true, lineH: label.rect.h };
+  solved.placed = solved.placed.map((label) => after.get(label.id) ?? label);
+  solved.decisions = [...solved.decisions.filter((decision) => !ids.has(decision.labelId)), ...again.decisions];
+  solved.warnings = solved.warnings.filter((warning) => warning.code !== 'label-hidden' || after.get(String(warning.detail?.labelId))?.hidden !== undefined || !after.has(String(warning.detail?.labelId)));
+  return true;
+}
+
+/** The least air between the figures of a stack total and its column, a line or a line point. */
+const TIGHT_TOTAL_GAP = 2;
+
+/**
+ * A stack total inside its top part reads as that part's value. Where a line leaves less room over the stack than
+ * the usual seat needs, the total stands closer over it, measured on its figures, and the part takes its seat back.
+ * It moves after every label has its seat, so no label is lost, and it stays inside where the figures do not fit either.
+ */
+export function raiseStackTotals(solved: SolveResult, requests: LabelRequest[], domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx): void {
+  if (domain.columns.length < 2 || hasLabelPosition(domain.options)) return;
+  const inside = solved.placed.filter((label) => label.id.startsWith('grandTotal:') && label.hidden === undefined && !label.pinned
+    && label.slot.startsWith('insideEnd') && label.lines.length === 1 && ctx.labelOffsets?.[label.id] === undefined);
+  if (inside.length === 0) return;
+  const strokes = comboStrokes(geometry).map(preparePolyline);
+  const points = geometry.plans.flatMap((plan) => plan.pts);
+  for (const label of inside) {
+    const ci = domain.cats.findIndex((c) => c.id === label.owner.categoryId);
+    if (domain.totalColumns[ci] || domain.posTop[ci]! <= 0) continue;
+    const top = area.y(domain.posTop[ci]!);
+    const font = label.font ?? area.labelFont;
+    const cap = ctx.measure!.capHeight?.(font) ?? font.size * 0.72;
+    // The figures stand in the middle of their line box.
+    const air = (label.rect.h - cap) / 2;
+    for (let gap = air + 3; gap >= TIGHT_TOTAL_GAP; gap -= 0.5) {
+      const rect = { ...label.rect, y: top - gap - cap - air };
+      const figures = { ...rect, y: top - gap - cap, h: cap };
+      if (strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
+        || points.some((point) => markerGap(figures, point, MARKER_R) < TIGHT_TOTAL_GAP)
+        || occupied.some(figures, 2, (claim) => claim.kind !== 'mark' && !(claim.kind === 'label' && sameOwner(claim.owner, label.owner)))) continue;
+      releaseLabel(occupied, label);
+      occupied.claim(rect, 'label', label.owner);
+      label.rect = rect;
+      label.slot = 'aboveStackTight';
+      label.ink = { token: 'ink' };
+      delete label.backing;
+      delete label.leader;
+      reseat(solved, requests.filter((request) => request.kind === 'segment' && request.owner.categoryId === label.owner.categoryId), occupied, ctx);
+      break;
+    }
   }
 }
 

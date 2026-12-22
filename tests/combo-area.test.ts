@@ -481,3 +481,23 @@ it('keeps a low first share of a Pareto out of the name row', () => {
   expect(share.rect.y + share.rect.h).toBeLessThanOrEqual(geometry.plot.y + geometry.plot.h);
   expect(drawn('category:c0')).toBeDefined();
 });
+
+// A total that a line pushed into the top part of its stack read as that part's value, and the part's own value was lost.
+it('keeps a stack total over its stack where a line runs close above it', () => {
+  const retail = [42, 39, 45, 44, 47, 51, 49, 46, 52, 55, 61, 74];
+  const online = [18, 17, 19, 21, 22, 24, 26, 25, 27, 30, 38, 52];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: retail.map((_, i) => ({ id: `m${i}`, label: `M${i + 1}` })), series: [
+      { id: 'retail', label: 'Retail', values: retail }, { id: 'online', label: 'Online', values: online },
+      { id: 'traffic', label: 'Traffic', kind: 'line', axis: 'secondary', values: [88, 84, 90, 89, 93, 97, 95, 91, 99, 104, 118, 141] },
+    ] },
+    options: { size: { width: 900, height: 340 }, valueAxis: { max: 200 } },
+  } as never))) as Geometry<{ columns: { categoryId: string; rect: Rect }[] }>;
+  for (const month of ['m8', 'm9', 'm10']) {
+    const stack = geometry.marks.columns.find((column) => column.categoryId === month)!.rect;
+    const total = geometry.labels.find((label) => label.id === `grandTotal:${month}`)!;
+    expect(total.rect.y + total.rect.h / 2, month).toBeLessThan(stack.y);
+    expect(geometry.labels.find((label) => label.id === `segment:online:${month}`)!.hidden, month).toBeUndefined();
+  }
+});

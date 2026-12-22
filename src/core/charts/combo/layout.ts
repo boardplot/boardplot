@@ -58,7 +58,7 @@ import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResu
 import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import type { TickBandDerived } from '../../label/tickRow';
-import { bandSizing, plotForFloor, PLOT_FLOOR_RECT } from '../../sizing';
+import { bandSizing, DIGIT_SEAT, type DigitSeated, PLOT_FLOOR_RECT, plotForFloor } from '../../sizing';
 import type { AnchorRef } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -66,7 +66,7 @@ import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, S
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, FIRST_END_BELOW_TOTALS, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
-import { applyGrowthInk, lowerLiftedValues, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
+import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
@@ -409,12 +409,14 @@ export function layoutCombo(
 
 type ComboGeometry = Geometry<ComboMarks, ComboDerived>;
 
-const hidesLabels = (geometry: ComboGeometry): boolean => geometry.labels.some((label) => label.hidden !== undefined && label.hidden !== 'redundant');
+/** A value that only `reseat` seats counts as hidden here, so it does not decide how the reference values print. */
+const seated = (label: PlacedLabel): boolean => label.hidden === undefined && (label as DigitSeated)[DIGIT_SEAT] === undefined;
+const hidesLabels = (geometry: ComboGeometry): boolean => geometry.labels.some((label) => !seated(label) && label.hidden !== 'redundant');
 
 /** Whether `geometry` prints every label that `other` prints. */
 function printsAll(geometry: ComboGeometry, other: ComboGeometry): boolean {
-  const printed = new Set(geometry.labels.flatMap((label) => label.hidden === undefined ? [label.id] : []));
-  return other.labels.every((label) => label.hidden !== undefined || printed.has(label.id));
+  const printed = new Set(geometry.labels.flatMap((label) => seated(label) ? [label.id] : []));
+  return other.labels.every((label) => !seated(label) || printed.has(label.id));
 }
 
 /** The reference values beside their own marks, unless a label is lost that prints with every value named in the nearest free seat. */
@@ -748,6 +750,7 @@ function layoutComboFramePass(
   if (gutters) return layoutComboPass(data, domain.options, gutters);
   flagDroppedEndpointLabels(solved);
   lowerLiftedValues(solved, geometry, occupied, solveCtx, area.labelFont.size);
+  raiseStackTotals(solved, requests, domain, area, geometry, occupied, solveCtx);
   // A reference value is furniture beside its mark, in the muted ink (as on bar and column). On a column it keeps the ink of that fill.
   for (const label of solved.placed) if (label.id.startsWith('tick:') && !label.hidden && !('theme' in label.ink)) label.ink = { token: 'inkMuted' };
   const crossed = haloOverRules(solved.placed, occupied, new Set(['referenceLine', 'valueLine']));
