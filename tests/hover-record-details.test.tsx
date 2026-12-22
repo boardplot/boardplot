@@ -803,8 +803,8 @@ describe('default card rows', () => {
       series: [20, 28, 36].map((from, row) => ({ id: `s${row}`, label: `S${row}`, values: Array.from({ length: 14 }, (_, index) => from + index * (row + 1)) })) },
       options: { variant, unit: '€m', annotations: [2021, 2022, 2023, 2024].map((year) => ({ kind: 'diff', from: `${year}`, to: `${year + 1}` })), size: { width: 380, height: 260 } } });
     const names = (variant: string) => card(spec(variant), '2025').map(row => row[0]);
-    expect(names('grouped')).toEqual(['2025', 'S0:', '+3.1%', 'S1:', 'S2:']);
-    expect(names('stacked')).toEqual(['2025', 'S0:', 'S1:', 'S2:', 'Total:', '+3.8%']);
+    expect(names('grouped')).toEqual(['2025', 'S0:', '2024–2025: +3.1%', 'S1:', 'S2:']);
+    expect(names('stacked')).toEqual(['2025', 'S0:', 'S1:', 'S2:', 'Total:', '2024–2025: +3.8%']);
   });
 
   // The place in the drawn order stood as a rank: the highest value of a series read "2 of 4", equal bars differed, and Others had a rank.
