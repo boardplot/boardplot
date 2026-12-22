@@ -22,7 +22,7 @@ export function losesLabel(before: readonly PlacedLabel[], after: readonly Place
 export function layoutSeats<O extends ChartOptions, T extends { labels: PlacedLabel[] }>(options: O, layout: (options: O) => T): T {
   const trial = { used: false };
   const result = layout({ ...options, [SEAT_TRIAL]: trial });
-  if (!trial.used || !result.labels.some(({ hidden, printedIn }) => hidden !== undefined && printedIn === undefined)) return result;
+  if (!trial.used || !result.labels.some(({ hidden, printedIn }) => hidden !== undefined && hidden !== 'redundant' && printedIn === undefined)) return result;
   const plain = layout(options);
   return losesLabel(plain.labels, result.labels) ? plain : result;
 }
