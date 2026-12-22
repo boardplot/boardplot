@@ -543,7 +543,7 @@ export const gridOptionsSchema = baseOptionsSchema
         categories: trackScopeSchema.optional().describe('column and all align plot x edges and category ticks with authored column centers. row is accepted but ignored: side-by-side plots do not share x edges.'),
       })
       .optional()
-      .describe('Opt-in shared plot edges, baselines, and category columns by row, column, or all panels.'),
+      .describe('Opt-in shared plot edges, baselines, and category columns by row, column, or all panels. A table panel keeps its own column positions, and the grid warns that the anchor does not align it.'),
     alignmentRules: z
       .array(
         z.strictObject({

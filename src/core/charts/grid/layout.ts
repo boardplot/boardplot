@@ -1543,6 +1543,16 @@ function layoutAuthoredGrid(
     if (scope === 'row') continue;
     children = alignPlotEdges(children, scope, sharedAnchors, warnings, theme);
   }
+  // A table keeps its own columns, so an authored column anchor names the table it does not align.
+  const columnAnchors = (['plotEdges', 'categories'] as const).filter((anchor) => options.anchors?.[anchor] && options.anchors[anchor] !== 'row');
+  for (const child of columnAnchors.length > 0 ? children : []) {
+    const joined = columnAnchors.filter((anchor) => scopeGroups(children, options.anchors![anchor]!).some((group) => group.includes(child) && group.some((other) => other.panel.type !== 'table' && other.relayout)));
+    if (child.panel.type === 'table' && joined.length > 0) warnings.push({
+      code: 'grid-anchor-incompatible',
+      severity: 'warn',
+      message: `panel '${child.panel.id}' is a table and keeps its own column positions, so it takes no part in ${joined.map((anchor) => `anchors.${anchor}`).join(' and ')}`,
+    });
+  }
   // A shared category axis aligns its centres down each column, as the plain stacked grid does.
   const authoredScope = options.anchors?.categories === 'row' ? undefined : options.anchors?.categories;
   const categoryScope = authoredScope ?? (options.sharedAxis === 'category' ? 'column' : undefined);

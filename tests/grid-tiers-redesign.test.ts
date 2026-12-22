@@ -1184,3 +1184,9 @@ it('starts the headings of anchored panels at one x where their plots differ', (
   expect(Math.abs(plots[0]! - plots[1]!)).toBeGreaterThan(20);
   expect(second).toBeCloseTo(first!, 1);
 });
+
+// A table under a chart kept its own columns although an anchor asked for one alignment, and nothing said so.
+it('names a table panel that an authored column anchor does not align', () => {
+  const grid = anchoredGrid({ type: 'table', data: { columns: [{ id: 'n', kind: 'rowLabel', label: '' }, ...years.map(({ id }) => ({ id: `y${id}`, kind: 'value', label: id }))], rows: [{ id: 'r', label: 'Growth', cells: { y2021: 1, y2022: 2, y2023: 3, y2024: 4 } }] } }, { categories: 'column', plotEdges: 'column' });
+  expect(grid.warnings.filter((warning) => warning.code === 'grid-anchor-incompatible').map((warning) => warning.message)).toEqual([expect.stringContaining("'other' is a table")]);
+});
