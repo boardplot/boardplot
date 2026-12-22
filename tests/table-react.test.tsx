@@ -367,6 +367,18 @@ describe('TableChart uncontrolled state', () => {
     expect(getComputedStyle(heading).overflow).toBe('visible');
   });
 
+  // A heading that spans the grid moved 24 px left on a sideways scroll, and its fold mark left the frame: it stopped at the cell air, not at its own indent.
+  it('stops a pinned section heading of a tree at the place it has before the scroll', () => {
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Item' }, { id: 'a', kind: 'value', label: 'A' }],
+      rows: [{ id: 'block', label: 'Block', role: 'section', children: [{ id: 'one', label: 'One', cells: { a: 10 } }] }],
+    };
+    act(() => root.render(<TableChart data={data} size={{ width: 400 }} stickyLabels theme={{ overrides: { table: { blockRule: 'grid' } } }} />));
+    const heading = container.querySelector<HTMLElement>('[data-bp-section-pin]')!;
+    expect(getComputedStyle(heading).paddingInlineStart).toBe('36px');
+    expect(getComputedStyle(heading.querySelector('.bp-label-line')!).left).toBe('36px');
+  });
+
   // Revealing a hidden table must restore its full row height without waiting for a prop change.
   it('ignores zero row pitch and measures the row again on resize', () => {
     const observers: { callback: ResizeObserverCallback; elements: Element[] }[] = [];
