@@ -579,6 +579,16 @@ describe('box readability', () => {
     expect(new Set(ticks).size).toBe(ticks.length);
   });
 
+  // One row without room for its low end dropped that value on every row, and a value under its cap ran past the content edge.
+  it("boxValues 'all' leaves out a whisker end on its own row only and keeps the values inside the chart", () => {
+    const ends = (id: string, width: number) => {
+      const fixture = getFixtures('box').find((entry) => entry.id === id) as unknown as { data: BoxData; options: BoxOptions };
+      return lay(fixture.data, { ...fixture.options, size: { width, height: 390 } }).labels.filter((label) => /^stat:.*:whisker/.test(label.id));
+    };
+    expect(ends('cycle-time-by-team', 340).filter((label) => label.hidden).map((label) => label.id)).toEqual(['stat:platform:whiskerHigh']);
+    expect(Math.max(...ends('outliers-withheld-method-note', 720).map(({ rect }) => rect.x + rect.w))).toBeLessThanOrEqual(720 - 24);
+  });
+
   it('a group too small for a box prints each observation', () => {
     const geometry = lay({ groups: [{ id: 'big', observations: ONE_TO_TEN }, { id: 'small', observations: [4, 9, 21] }] });
     expect(geometry.labels.filter((label) => label.id.startsWith('obs:small:') && !label.hidden).map((label) => label.text).sort()).toEqual(['21', '4', '9']); // Default number rule: before "21.0 · 4.0 · 9.0".

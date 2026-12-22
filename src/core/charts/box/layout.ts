@@ -1301,6 +1301,24 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
       : request.id.startsWith('stat:') && request.id.endsWith(`:${stat}`)).map(request => request.id),
   }));
   const solved = solveLabels(labelRequests, occupied, solveCtx);
+  // First a value past the content edge moves back inside where that is free. Then each value that was left out
+  // because another row had no seat for the same statistic prints where its own row has one.
+  const contentEnd = plot0.x + plot0.w;
+  const past = ({ rect }: { rect: Rect }) => rect.x + rect.w > contentEnd;
+  const statLabels = solved.placed.filter(label => label.id.startsWith('stat:'));
+  for (const label of [...statLabels.filter(entry => !entry.hidden && past(entry) && !solveCtx.pins[entry.id] && !solveCtx.labelOffsets?.[entry.id]), ...statLabels.filter(entry => entry.hidden)]) {
+    const request = labelRequests.find(entry => entry.id === label.id)!;
+    // Under the box a value may slide off its mark; beside the cap it would cover the whisker.
+    const inside = request.candidates.map(seat => seat.slot.startsWith('under') ? { ...seat, rect: { ...seat.rect, x: Math.min(seat.rect.x, contentEnd - seat.rect.w) } } : seat)
+      .filter(seat => !past(seat));
+    const own = label.hidden ? undefined : occupied.hitsWhich(label.rect).find(claim => claim.kind === 'label' && claim.owner === label.owner && claim.rect.x === label.rect.x && claim.rect.y === label.rect.y);
+    if (own) occupied.release!(own);
+    const again = solveLabels([{ ...request, candidates: own ? [...inside, ...request.candidates] : inside }], occupied, { ...solveCtx, valueRows: undefined });
+    if (again.placed[0]!.hidden) continue;
+    solved.placed[solved.placed.indexOf(label)] = again.placed[0]!;
+    solved.decisions[solved.decisions.findIndex(entry => entry.labelId === label.id)] = again.decisions[0]!;
+    solved.warnings = solved.warnings.filter(warning => warning.detail?.labelId !== label.id);
+  }
   applyValueAxisTitleInk(solved.placed);
   // The n under a row name is muted furniture, as the tick figures are.
   for (const label of solved.placed) if (nUnder && label.id.startsWith('boxN:') || label.id.startsWith(HEAD_PREFIX)) label.ink = { token: 'inkMuted' };
