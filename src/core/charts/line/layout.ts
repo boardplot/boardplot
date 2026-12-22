@@ -42,6 +42,7 @@ import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import type { TickBandDerived } from '../../label/tickRow';
 import { labelCtx, leaderPieces, PRIORITY, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
+import { LATE_SEAT } from '../../label/lateSeat';
 import { finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry } from '../../ratioTier';
 import { defaultAnnotationId, type AnchorRef } from '../../types/annotations';
 import { noTotal } from '../../stackAdds';
@@ -1396,7 +1397,7 @@ function layoutLinePass(
   if (VALUES_LAST in options) {
     const left = plan.labelRequests.filter((request) => solved.placed.some((label) => label.id === request.id && label.kind === 'point' && label.hidden === 'density'));
     const filled = solveLabels(left, occupied, { ...solveCtx, valueRows: undefined });
-    const seated = new Map(filled.placed.flatMap((label) => label.hidden ? [] : [[label.id, label] as const]));
+    const seated = new Map(filled.placed.flatMap((label) => label.hidden ? [] : [[label.id, Object.assign(label, { [LATE_SEAT]: 'density' })] as const]));
     solved.placed = solved.placed.map((label) => seated.get(label.id) ?? label);
     solved.decisions = [...solved.decisions.filter((decision) => !seated.has(decision.labelId)), ...filled.decisions.filter((decision) => seated.has(decision.labelId))];
   }

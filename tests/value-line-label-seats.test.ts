@@ -385,6 +385,20 @@ it('keeps a callout on a chart that prints every value, and fills the seats that
   expect(texts).toEqual(expect.arrayContaining(['105', '99', '101', '49', '50']));
 });
 
+// The bracket had room over the plot, but one of the added values stood in it, and the chart then drew no growth rate.
+it('keeps a growth bracket on a crowded line that prints every value', () => {
+  const values = [13, 14.7, 13.4, 14.6, 14.1, 13.4, 15.1, 14, 15.8, 14.9, 15.4, 15.9, 15.4, 16.4, 16.9, 16.3, 17.6, 16.7, 18.4, 18.1, 18.5, 17.4, 18.4, 18, 20.5, 18.3, 19.5, 18.8, 20.2, 21.1];
+  for (const width of [340, 420]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({
+      type: 'line',
+      data: { categories: values.map((_, i) => { const date = new Date(Date.UTC(2026, 0, 5 + 7 * i)).toISOString().slice(0, 10); return { id: `w${i}`, label: date, date }; }), series: [{ id: 'orders', label: 'Orders', values }] },
+      options: { title: 'Orders rise', target: 'dashboard', valueLabels: 'all', size: { width }, annotations: [{ kind: 'cagr', from: { categoryId: 'w0', seriesId: 'orders' }, to: { categoryId: 'w29', seriesId: 'orders' } }] },
+    } as never));
+    if (geometry.refused) throw new Error('refused');
+    expect(geometry.labels.filter((l) => l.kind === 'annotation').map((l) => l.hidden), `${width}`).toEqual([undefined]);
+  }
+});
+
 const endNames = (values: number[][], options: object = {}) => {
   const years = ['1990', '2000', '2005', '2010', '2015', '2020', '2022', '2024'];
   const geometry = layoutResolvedRequest(resolveChartRequest({

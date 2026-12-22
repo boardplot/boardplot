@@ -863,9 +863,10 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           const first = geo, bracketed = bracketLostArrows(annotations, first.labels);
           if (bracketed) take({ ...plain, annotations: bracketed } as O, next => losesLabel(next, first) && !losesLabel(first, next));
         }
-        // The tightest form of the comparisons draws instead where it prints a label that this one loses, or where only that form fits the size.
+        // The tightest form of the comparisons draws instead where it prints a label that this one loses and as many comparisons, or where only that form fits the size.
         const best = geo, tight = inTightForm(annotations, best, comparisonHost);
-        if (tight) take({ ...plain, annotations: tight } as O, next => best.refused || losesLabel(next, best));
+        const comparisons = ({ labels }: Geometry<M, DV>) => labels.filter(({ kind, hidden }) => kind === 'annotation' && !hidden).length;
+        if (tight) take({ ...plain, annotations: tight } as O, next => best.refused || losesLabel(next, best) && comparisons(next) >= comparisons(best));
       }
       // The title gives way when it would refuse the chart or hide a label, itself included.
       if (authored?.categoryAxis?.title && hiddenLabels(geo) > 0) {
