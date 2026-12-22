@@ -59,7 +59,7 @@ import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMar
 import { partialAxisWords, saysToDate } from '../../partialPeriod';
 import { textScaleOf } from '../../typeFloors';
 import { footerType } from '../../footer';
-import { DEFAULT_TARGET, targetFloorsPx } from '../../target';
+import { DEFAULT_TARGET, laneForm, targetFloorsPx } from '../../target';
 import { disclosureNote, disclosuresShown } from '../../notes';
 import { omittedKey } from '../../seriesIdentity';
 import { inLegendOrder } from '../../legendOrder';
@@ -860,7 +860,7 @@ function gridTopRoom(env: LineEnv, domain: LineDomain, reserves: LineReserves, t
   });
   // On a short plot, line ends closer than a label carry their last values in the end labels: no seat over the line is due.
   const last = domain.cats.length - 1;
-  const ends = plotH >= SHORT_PLOT || domain.isArea || domain.fan || log ? [] : reserves.endpoint.endLabels
+  const ends = !laneForm() || plotH >= SHORT_PLOT || domain.isArea || domain.fan || log ? [] : reserves.endpoint.endLabels
     .flatMap((label) => (label.ci === last && !label.shared && label.valueText ? [{ id: label.s.id, h: label.h, v: domain.pv[domain.rowOf.get(label.s)!]![last]! }] : []))
     .sort((a, b) => a.v - b.v);
   const joined = new Set(ends.some((end, i) => i > 0 && (end.v - ends[i - 1]!.v) / (domain.dHi - domain.dLo) * plotH < end.h) ? ends.map((end) => end.id) : []);

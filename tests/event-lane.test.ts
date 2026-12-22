@@ -77,6 +77,19 @@ it('draws a marker for every numbered key entry beside a band name and lifted va
   }
 });
 
+// The seat held for a ring was wider than the ring, so the highest columns lost the values that stand clear under it.
+it('keeps the values that stand close under an event marker', () => {
+  const values = [62.1, 55.4, 51.2, 52.9, 54.3, 60.8, 57, 56.7, 61.5, 64.2, 70.4, 68.9, 31.2];
+  const categories = values.map((_, i) => ({ id: `w${i}`, label: `W${i + 27}` }));
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'column', data: { categories, series: [{ id: 'a', values }] },
+    annotations: [0, 5, 8, 10, 11].map((i) => ({ kind: 'event', at: `w${i}`, label: 'Price increase' })),
+    options: { title: 'Weekly revenue', size: { width: 460, height: 260 } },
+  } as never))) as Geometry;
+  expect(geometry.labels.filter((label) => label.id.startsWith('point:') && !label.hidden)).toHaveLength(13);
+  expect(geometry.scene.filter((n) => n.t === 'circle' && n.part === 'eventMarker')).toHaveLength(5);
+});
+
 // Events of neighbouring weeks on a phone drew ring over ring, so number 1 could not be read. Twenty events need a second row.
 it('keeps the rings of neighbouring periods clear of each other', () => {
   const categories = Array.from({ length: 26 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
@@ -154,6 +167,20 @@ it('leaves a short plot its height beside nine events', () => {
   expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(60);
 });
 
+// Beside a series key, a packed key on a slide took a second key row, and the plot lost a quarter of its height.
+it('keeps the plot height of a combo slide with nine grouped events', () => {
+  const values = [62.1, 55.4, 51.2, 52.9, 54.3, 60.8, 57, 56.7, 61.5, 64.2, 70.4, 68.9, 31.2];
+  const categories = values.map((_, i) => ({ id: `w${i}`, label: `W${i + 27}`, date: new Date(Date.UTC(2026, 5, 29 + 7 * i)).toISOString().slice(0, 10) }));
+  const kinds = ['Out of stock', 'Launch', 'Price change', 'Promotion'];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories, series: [{ id: 'a', label: 'Revenue', kind: 'column', values }, { id: 'b', label: 'Prior year', kind: 'line', values: values.map((_, i) => 57 + (i % 5)) }] },
+    annotations: Array.from({ length: 9 }, (_, i) => ({ kind: 'event', date: categories[i]!.date, end: categories[i + 1]!.date, label: `Change number ${i + 1}`, group: `g${i % 4}` })),
+    options: { title: 'Weekly revenue', subtitle: 'Online revenue', target: 'slide', valueAxis: { show: true }, events: { groups: kinds.map((label, i) => ({ id: `g${i}`, label })), placement: 'key' }, size: { width: 960, height: 440 } },
+  } as never))) as Geometry;
+  expect(geometry.plot.h).toBeGreaterThan(100);
+});
+
 // Without its kind labels the key showed two kinds of the same tone with the same grey ring, whatever glyphs were set.
 it('keeps the glyph of each event kind in a key without kind labels', () => {
   const categories = Array.from({ length: 12 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));
@@ -207,4 +234,36 @@ it('keeps the values and the plot height beside grouped events', () => {
   expect(printed(draw('combo', 'weekly-events-lane', 'dashboard', { width: 320, height: 540 }))).toContain('31.2');
   const card = { width: 360 };
   expect(draw('combo', 'weekly-events-lane', 'report', card).plot.h).toBeGreaterThan(draw('combo', 'weekly-events-lane', 'report', card, false).plot.h - 1);
+});
+
+// The fuller lane shortened the peak label to its week, dropped rings whose numbers the key still listed, and refused a card that draws with the plain lane.
+it('gives up the fuller lane where it costs a value, a ring or the chart', () => {
+  const weeks = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, label: `W${i + 1}` }));
+  const draw = (spec: object) => requireGeometry(layoutResolvedRequest(resolveChartRequest(spec as never))) as Geometry;
+  const rings = (geometry: Geometry) => geometry.scene.filter((n) => n.part === 'eventMarker').length;
+  const events = (list: [number, string][]) => list.map(([week, group]) => ({ kind: 'event', at: `c${week}`, label: 'Free delivery', group }));
+  const groups = [{ id: 'a', label: 'Price', glyph: 'triangle' }, { id: 'b', label: 'Product launch in stores', tone: 'good' }, { id: 'c', label: 'Disruption', tone: 'bad', glyph: 'diamond' }];
+
+  const peak = draw({
+    type: 'column', data: { categories: weeks(20), series: [{ id: 'a', values: [239, 595, 566, 458, 464, 394, 346, 400, 535, 567, 370, 335, null, 230, 514, 509, 344, 477, 261, 339].map((v) => (v === null ? v : v * 1000 + 307)) }] },
+    annotations: [15, 15, 7, 13, 15, 2, 18, 3, 15, 13].map((week, i) => ({ kind: 'event', at: `c${week}`, label: ['Free delivery', 'Outage of the web shop', 'Supplier strike in the northern plants'][i % 3], ...(i === 8 ? { to: 'c17' } : {}) })),
+    options: { title: 'Revenue grew', subtitle: 'All regions, 2025', source: 'Company accounts', valueLabels: 'all', target: 'dashboard', legend: { position: 'top' }, size: { width: 320, height: 460 } },
+  });
+  expect(peak.labels.filter((label) => !label.hidden).map((label) => label.text)).toContain('W2 595k');
+  expect(rings(peak)).toBe(10);
+
+  const panel = (id: string, values: (number | null)[]) => ({ id, type: 'column', title: id, data: { categories: weeks(16), series: [{ id, label: id, values }] },
+    annotations: [{ ...events([[2, 'b']])[0], placement: 'key' }, ...events([[12, 'a'], [3, 'b']])], options: { events: { groups } } });
+  expect(rings(draw({ type: 'grid', data: { panels: [
+    panel('north', [-64, 144, -114, 109, -141, -96, 70, 83, 124, 139, 70, 71, 76, -98, -138, null]), panel('south', [82, 103, 44, -60, null, -53, 89, -66, 52, 93, 72, 48, -89, -74, 98, -43]),
+  ] }, options: { title: 'Revenue grew', subtitle: 'All regions, 2025', theme: 'notation', target: 'slide', size: { width: 320 } } }))).toBe(6);
+
+  expect(rings(draw({
+    type: 'combo', data: { categories: weeks(16), series: [
+      { id: 'orders', label: 'Orders', kind: 'column', values: [-347, 539, 567, 292, -561, 233, 416, 554, 273, 473, -596, 590, -304, -559, -400, 488].map((v) => v * 1000) },
+      { id: 'cost', label: 'Cost', kind: 'line', values: [458, 322, 276, 473, -403, 288, 454, 448, 177, 238, -359, 454, 401, -191, 391, -289].map((v) => v * 1000) },
+    ] },
+    annotations: [...events([[0, 'a'], [11, 'b'], [3, 'b'], [15, 'c'], [4, 'c'], [14, 'a']]).map((event, i) => ({ ...event, label: ['New store in the north', 'New store in the north', 'Supplier strike in the northern plants', 'Tax change', 'Outage of the web shop', 'Loyalty program opens to all members'][i], ...(i % 3 ? {} : { detail: 'about 4 days' }), ...(i ? {} : { placement: 'key' }) })), { kind: 'band', from: 'c1', to: 'c3', label: 'Test phase' }],
+    options: { title: 'Revenue grew', subtitle: 'All regions, 2025', target: 'slide', events: { groups }, size: { width: 700, height: 394 } },
+  }))).toBe(6);
 });

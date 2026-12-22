@@ -16,7 +16,7 @@ import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER
 import { isVarianceTier } from './grid/varianceTiers';
 import { isRefused } from './schema/refusals';
 import { AUTO_LEGEND } from './legendPolicy';
-import { copyFrame, LANE_FORM, laneRoomOf, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
+import { copyFrame, laneRoomOf, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
 import { disclosuresShown, shownNoteKinds, withEngineNotes } from './notes';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { defaultMeasurer, isCachedTextMeasurer, type TextMeasurer, withWrappedTexts } from './text';
@@ -2335,19 +2335,6 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
     && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === true && hasCompleteTextWidths(options.measure ?? defaultMeasurer)
     ? { unchanged: true, state: sourceLimitState(options) } : undefined;
   let geometry = sourceCheck ? withSourceLineCheck(sourceCheck, () => layout(rawOptions)) : layout(rawOptions);
-  // A held event seat gives way to a label it keeps off the chart, and on a fixed height the kind names and the leader room do too.
-  if (!geometry.refused && geometry.labels.some((label) => label.id.startsWith('event:'))) {
-    const printed = (g: Geometry<M, DV>) => g.labels.flatMap((label) => label.hidden || (label.id.startsWith('event:') && label.slot === 'marker') ? [] : [`${label.owner.seriesId}|${label.owner.categoryId}|${label.text}`]);
-    const auto = (options as TargetSizeOptions | undefined)?.[TARGET_SIZE]?.fixed.height === false;
-    for (const form of auto ? ['air', 'open'] : ['open', 'plain']) {
-      // The trials of an automatic height ask only for a label that found no place.
-      if (!geometry.labels.some((label) => auto ? label.hidden === 'collision' : label.hidden)) break;
-      const next = layout({ ...rawOptions, [LANE_FORM]: form } as unknown as O);
-      if (next.refused) continue;
-      const known = new Set(printed(geometry));
-      if (printed(next).some((label) => !known.has(label))) geometry = next;
-    }
-  }
   // The fixed-slot drop order in fitOrRepair keeps a subtitle that does not fit in the notes list.
   const heightShort = tight && requested.height < declared.minHeight;
   if (definition.type === 'slope' && !geometry.refused && (layoutOptions as { variant?: string } | undefined)?.variant === 'diverging') {
