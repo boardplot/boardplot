@@ -562,10 +562,24 @@ describe('bartable part values', () => {
 
 describe('bartable Total row', () => {
   // On a narrow table the rule under the Total broke into dashes around the figures above it.
-  it('closes a narrow table with one unbroken rule', () => {
+  const narrow = (height?: number) => {
     const spec = getFixtures('bartable').find((fixture) => fixture.id === 'columns-reordered')!;
-    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'bartable', data: spec.data, options: { ...spec.options, size: { width: 340 } } } as never)));
+    return requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'bartable', data: spec.data, options: { ...spec.options, size: { width: 340, height } } } as never)));
+  };
+  it('closes a narrow table with one unbroken rule', () => {
+    const geometry = narrow();
     expect(geometry.scene.filter((node) => node.part === 'tableTotalRule').map((node) => node.t)).toEqual(['line', 'line']);
+  });
+  // The Total row of a narrow table read "Total 245 84": nothing said which measure each figure belongs to.
+  it('names the measure of each total on a narrow table, and still draws at the smallest height', () => {
+    const lineOf = (geometry: ReturnType<typeof narrow>, id: string) => geometry.labels.find((label) => label.id === id);
+    const open = narrow();
+    for (const [id, name] of [['sales', 'Sales, $m'], ['margin', 'Gross margin, $m']]) {
+      expect(lineOf(open, `total:name:${id}`)?.lines).toEqual([name]);
+      expect(lineOf(open, `total:name:${id}`)?.rect.y).toBeCloseTo(lineOf(open, `total:${id}`)!.rect.y, 0);
+    }
+    const pinned = narrow(open.sizing!.measuredMinHeight);
+    expect(lineOf(pinned, 'total:margin')?.lines).toEqual(['84']);
   });
 
   // An explicit rounding policy must disclose when there is no share calculation that can use it.
