@@ -7,21 +7,9 @@ export function utcDate(year: number, month: number, day = 1): Date {
 
 /** Parse ISO dates (yyyy-mm-dd) without timezone surprises. */
 export function parseISODate(s: string): Date | null {
-  if (typeof s !== 'string') return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return null;
-  const year = Number(m[1]);
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  const d = new Date(0);
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCFullYear(year, month - 1, day);
-  if (
-    d.getUTCFullYear() !== year ||
-    d.getUTCMonth() !== month - 1 ||
-    d.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return d;
+  // A month past 12 would reach the engine's own date parser, which reads it as another date.
+  if (typeof s !== 'string' || !/^\d{4}-(?:0[1-9]|1[0-2])-\d{2}$/.test(s)) return null;
+  const date = new Date(s);
+  // A day past the month's end rolls into the next month or gives no date.
+  return date.getUTCDate() === Number(s.slice(8)) ? date : null;
 }
