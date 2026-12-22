@@ -366,8 +366,10 @@ function pointRequests(
       ...(typeof val.labelOverride === 'string' ? { keepWhenDense: true as const } : {}),
       // A point label prints no percent part (label-part-unavailable).
       ...namesOnly(content!.filter((part) => part !== 'percent'), val.labelOverride),
-      candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id), options)
-        .map(candidate => ({ ...candidate, rect: clampX(candidate.rect), insidePaint, insidePattern })),
+      candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id), options, hl)
+        .map(candidate => ({ ...candidate, rect: clampX(candidate.rect), insidePaint, insidePattern }))
+        // A raised value that the plot edge moves off its own column would read as the neighbour's.
+        .filter(candidate => !candidate.leaderFrom || Math.abs(candidate.rect.x + candidate.rect.w / 2 - candidate.leaderFrom.x) <= rect.w),
     });
   }
   return pointFont;
@@ -1132,9 +1134,12 @@ const SEAT_PAD = 2;
  * step. `stagger`: a second row over the first seats of the neighbours it
  * spans, so dense sorted columns keep every other value one row up on a short
  * leader instead of dropping it. Both are label tops (bottoms for negative
- * values); the seat itself is the natural seat moved to that edge.
+ * values); the seat itself is the natural seat moved to that edge. `clear`:
+ * where taller neighbours push the stagger more than one line step away, the
+ * edges for a highlighted value: clear of the columns and of the neighbours'
+ * first seats, then clear of the columns alone.
  */
-interface SeatRows { lifted?: number; stagger: number }
+interface SeatRows { lifted?: number; stagger: number; clear?: number[] }
 
 /** The boxes, in x order, that can come within `gap` of a box's x span: dense groups hold thousands of columns. */
 function nearInX<T extends { x: number; w: number }>(boxes: readonly T[], gap: number): (box: { x: number; w: number }) => T[] {
@@ -1172,12 +1177,15 @@ function valueSeatRows(naturals: readonly ({ rect: Rect; negative: boolean } | u
     const row1 = first[i];
     if (!seat || !row1) return undefined;
     let stagger = seat.negative ? row1.y + step(row1) : row1.y - step(row1);
+    let clear = row1.y;
     for (const other of seatsNear(row1)) {
       // The stagger never takes the row a neighbour's first seat needs, whatever order the solver seats them in.
       if (other.j === i || naturals[other.j]!.negative !== seat.negative || !spans(row1, other, SERIES_VALUE_GAP)) continue;
-      stagger = seat.negative ? Math.max(stagger, other.y + other.h + SEAT_PAD + 0.5) : Math.min(stagger, other.y - SEAT_PAD - 0.5 - row1.h);
+      const past = seat.negative ? other.y + other.h + SEAT_PAD + 0.5 : other.y - SEAT_PAD - 0.5 - row1.h;
+      stagger = seat.negative ? Math.max(stagger, past) : Math.min(stagger, past);
+      clear = seat.negative ? Math.max(clear, past) : Math.min(clear, past);
     }
-    return { ...(row1.lifted === undefined ? {} : { lifted: row1.lifted }), stagger };
+    return { ...(row1.lifted === undefined ? {} : { lifted: row1.lifted }), stagger, ...(Math.abs(stagger - seat.rect.y) > step(row1) + 1e-6 ? { clear: [clear, row1.y] } : {}) };
   });
 }
 
@@ -1199,6 +1207,7 @@ function pointCandidates(
   /** The y of each plan tick drawn behind this category's columns. */
   behindYs: readonly number[] = [],
   options: ColumnDomain['options'] = {},
+  highlighted = false,
 ): SlotCandidate[] {
   const cx = rect.x + rect.w / 2;
   const markTop = rect.y;
@@ -1228,6 +1237,9 @@ function pointCandidates(
   // distance to the tick: every column short of plan keeps one seat, at every width. The other
   // seats follow, so a pin (labelPlacements) still finds them.
   const shortOfPlan = inside && !range && behindYs.some((ty) => (negative ? ty > yBot + 0.5 : ty < yTop - 0.5));
+  // A highlighted value beside a much taller column rises clear of it on a leader, as far as a total may: four lines and two seat gaps.
+  const clear = (slot: string): SlotCandidate[] => highlighted && rows?.clear !== undefined && triesSeat(options)
+    ? rows.clear.map((edge) => ({ slot, rect: { x: cx - w / 2, y: edge, w, h }, penalty: 0.5, reach: 4 * h + 2 * 4, leaderFrom: { x: cx, y: negative ? yBot : yTop }, leaderVertical: true as const })) : [];
   const insideFirst = (seats: SlotCandidate[]): SlotCandidate[] => !shortOfPlan ? seats : [
     // A tick just past the end claims 2 px on each side of its line, behind the column. The 2 px from the end already keep the value clear of it.
     { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, ...(behindYs.some((ty) => Math.abs(ty - (negative ? markBot : markTop)) < 2 + LABEL_PAD) && triesSeat(options) ? { pad: 0 } : {}), insideFill },
@@ -1242,6 +1254,7 @@ function pointCandidates(
       { slot: 'outsideTop', rect: { x: cx - w / 2, y: yTop - h - 4, w, h }, penalty: 0, overRules: true },
       ...(blocked ? underTick(0.25, markTop + 2) : []),
       ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideTopLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
+      ...clear('outsideTopLifted'),
       {
         slot: 'outsideTopShifted',
         rect: { x: cx - w / 2, y: rows?.stagger ?? yTop - 2 * h - 8, w, h },
@@ -1256,6 +1269,7 @@ function pointCandidates(
     { slot: 'outsideBottom', rect: { x: cx - w / 2, y: yBot + 4, w, h }, penalty: 0, overRules: true },
     ...(blocked ? underTick(0.25, markBot - h - 2) : []),
     ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideBottomLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
+    ...clear('outsideBottomLifted'),
     {
       slot: 'outsideBottomShifted',
       rect: { x: cx - w / 2, y: rows?.stagger ?? yBot + h + 8, w, h },

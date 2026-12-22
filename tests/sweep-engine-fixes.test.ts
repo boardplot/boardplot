@@ -588,6 +588,14 @@ describe('chart layout edge cases', () => {
     expect(layout.scene.find((node: any) => node.id === key.swatchNodeId).pattern).toBeUndefined();
   });
 
+  // A highlighted column of a dense chart printed no value beside a taller column, while plain columns printed theirs.
+  it.each([[1, 14], [-1, 18]])('raises a highlighted value clear of a much taller neighbour on a leader (sign %i)', (sign, at) => {
+    const values = [80, 99, 104, 91, 71, 58, 63, 83, 102, 106, 93, 73, 60, 66, 85, 104, 109, 95, 75, 63, 69, 88, 107, 111, 97, 77, 65, 71, 91, 109, 113].map((v) => v * sign);
+    const labels = (options: object) => (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: values.map((_, i) => `D${i + 1}`), series: [{ id: 'a', label: 'Orders', values }] }, options: { ...options, size: { width: 480 } } } as never)) as any).labels.filter((l: any) => l.kind === 'point' && !l.hidden);
+    const value = labels({ highlight: [`D${at + 1}`] }).find((l: any) => l.owner.categoryId === `D${at + 1}`);
+    expect(value?.leader).toBeDefined();
+  });
+
   // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
   it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
     const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];
