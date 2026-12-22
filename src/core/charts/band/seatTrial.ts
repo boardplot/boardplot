@@ -1,5 +1,6 @@
 import type { ChartOptions } from '../../registry';
 import type { PlacedLabel } from '../../types';
+import { missesLabel } from '../../label/lost';
 
 /** Set for a layout that may offer a seat that can cost another label its own. */
 export const SEAT_TRIAL = Symbol('seatTrial');
@@ -11,12 +12,9 @@ export function triesSeat(options: ChartOptions): boolean {
   return trial !== undefined;
 }
 
-/** Whether a label that `before` prints is missing in `after`. */
-export function losesLabel(before: readonly PlacedLabel[], after: readonly PlacedLabel[]): boolean {
-  const printed = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden === undefined || label.printedIn !== undefined);
-  const kept = new Set(printed(after).map((label) => label.id));
-  return printed(before).some((label) => !kept.has(label.id));
-}
+/** Whether a label that `before` prints, on its own or in another label, is missing in `after`. */
+export const losesLabel = (before: readonly PlacedLabel[], after: readonly PlacedLabel[]): boolean =>
+  missesLabel(before, after, ({ hidden, printedIn }) => hidden === undefined || printedIn !== undefined);
 
 /** The layout with the seats of `triesSeat`, or the one without them where they cost a label its seat.
  * A 'redundant' value counts too: the seats can shrink the plot until a segment is too thin for it. */
