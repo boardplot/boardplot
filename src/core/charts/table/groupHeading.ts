@@ -3,8 +3,8 @@
  * its member tracks, and no track paid for it: "FY26 YTD" over a one-column
  * block ran past its span in the SVG and was cut by the cell edge in the
  * grid. Both surfaces measure the heading here, the way they draw it, and
- * give any shortfall to the last member, so the heading keeps the cell air
- * on both sides.
+ * share any shortfall among the members, so the heading keeps the cell air
+ * on both sides and the columns under it stay evenly spaced.
  */
 
 import { WEIGHT_REGULAR } from '../../theme';
@@ -112,10 +112,16 @@ export function groupHeadingNeed(
   return Math.ceil(width.label + trailing + width.note + 2 * cell.padX + (cell.startRule?.(group.id) ?? 0));
 }
 
+/** `px` over the members in equal whole steps. What does not divide goes to the last members, a fraction to the very last. */
+export function shareEvenly(px: number, ids: readonly Id[]): [Id, number][] {
+  const each = Math.floor(px / ids.length), rest = px - each * ids.length, whole = Math.floor(rest);
+  return ids.map((id, i) => [id, each + (i >= ids.length - whole ? 1 : 0) + (i === ids.length - 1 ? rest - whole : 0)]);
+}
+
 /**
  * The px each drawn column takes on top of its own width so that every
  * heading fits over its drawn members in the cell the surface draws. The
- * shortfall goes to the last drawn member that authored no width: an
+ * shortfall is shared by the drawn members that authored no width: an
  * authored width is a fixed track, and where every member has one the
  * heading is the author's to fit. A group that draws no heading, or has no
  * member drawn, asks for nothing.
@@ -136,9 +142,9 @@ export function groupHeadingFloors(
     if (members.length === 0) continue;
     const need = groupHeadingNeed(group, faces, measure, cell);
     const have = members.reduce((sum, id) => sum + widthOf(id), 0);
-    const target = [...members].reverse().find((id) => !isFixed(id));
-    if (need <= have || target === undefined) continue;
-    extra.set(target, need - have);
+    const open = members.filter((id) => !isFixed(id));
+    if (need <= have || open.length === 0) continue;
+    for (const [id, px] of shareEvenly(need - have, open)) extra.set(id, px);
   }
   return extra;
 }

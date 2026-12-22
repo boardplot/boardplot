@@ -19,7 +19,7 @@ import { fieldHeadText } from './headFace';
 import { columnHeaderAffix } from './resolve';
 import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, openParentIds, heatColumn, printsFigures, cellDrawsTabular } from './view';
 import { operatorWidth, qualifierFont } from './statement';
-import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap } from './groupHeading';
+import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap, shareEvenly } from './groupHeading';
 import {
   DENSE_COLUMNS, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
@@ -234,7 +234,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       if (extra > 0) for (const target of [widths, minimumWidths]) target[index] = target[index]! + extra;
     }
     // A group heading is drawn over its member tracks, and they pay for it:
-    // any shortfall goes to the last member that authored no width,
+    // any shortfall is shared by the members that authored no width,
     // on the drawn width and on the floor a compacting table stops at. A heat
     // lane without figures is fixed at 22 px too: a heading wider than its
     // lanes takes the shortfall elsewhere or runs past them.
@@ -739,11 +739,14 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     }
   }
   // A group heading over members that all keep authored widths takes free
-  // width on its last member. Without room it runs past its block, and says so.
-  for (const [id, short] of groupHeadingFloors(table.columnGroups, columnIds, (member) => widths[columnIndex.get(member)!] ?? 0, () => false, headingFaces(fonts), measure, groupCell)) {
+  // width, shared by its members. Without room it runs past its block, and says so.
+  const headingShort = groupHeadingFloors(table.columnGroups, columnIds, (member) => widths[columnIndex.get(member)!] ?? 0, () => false, headingFaces(fonts), measure, groupCell);
+  for (const group of table.columnGroups) {
+    const members = columnIds.filter((id) => group.columnIds.includes(id) && headingShort.has(id));
+    if (members.length === 0) continue;
+    const short = sumOf(members.map((id) => headingShort.get(id)!));
     const add = options.frameFill === 'none' ? 0 : Math.max(0, Math.min(room, Math.ceil(short)));
-    if (add >= 1) { grow(id, add); room -= add; }
-    const group = table.columnGroups.find((candidate) => candidate.columnIds.includes(id))!;
+    if (add >= 1) { for (const [id, px] of shareEvenly(add, members)) if (px > 0) grow(id, px); room -= add; }
     // The SVG wraps a heading inside its block; only one it cannot wrap runs past.
     const wraps = () => !view.scroll && groupHeadingWrap(group, headingFaces(fonts), measure,
       cols.filter((col) => group.columnIds.includes(col.id)).reduce((sum, col) => sum + widths[columnIndex.get(col.id)!]!, 0)

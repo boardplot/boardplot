@@ -2126,3 +2126,11 @@ it('keeps 4 px between the edge of a highlighted row and its name in a tight tab
   const name = scene.find((node): node is TextNode => node.t === 'text' && node.lines[0] === 'Account management')!;
   expect(name.x - edge.rect.x - edge.rect.w).toBeGreaterThanOrEqual(4);
 });
+
+// A wide group heading pushed only the last of its columns to the right.
+it('shares the room of a wide group heading among all columns under it', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'group-span-row-spacer')!;
+  const { scene } = layout('table', fixture.data, { ...fixture.options, size: { width: 480 } });
+  const right = (text: string) => scene.filter((node): node is TextNode => node.t === 'text' && node.lines[0] === text).at(-1)!.x;
+  expect(Math.abs(right('M3') - right('M2') - (right('M2') - right('M1')))).toBeLessThanOrEqual(1);
+});
