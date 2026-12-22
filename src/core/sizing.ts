@@ -858,7 +858,7 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
     const targetFrame = definition.type === 'table' && fixed?.width && !fixed.height && typeof size === 'object'
       && size.unit === undefined && size.width !== targetSize!.sizePx.width
       ? 'width-repair' : `${targetSize?.sizePx.width}:${targetSize?.sizePx.height}`;
-    const key = `${typeof size === 'object' ? `${size?.width}x${size?.height}:${size?.unit}` : String(size)}:${compact}:${forcedCompact(runOptions)}:${String(runOptions?.mode)}:${runOptions?.belowMinimum}:${fixed?.width}:${fixed?.height}:${targetFrame}:${isWidthProbe(definition.type, runOptions)}:${(runOptions as { [ACCEPTANCE_PROBE]?: boolean } | undefined)?.[ACCEPTANCE_PROBE]}`;
+    const key = `${typeof size === 'object' ? `${size?.width}x${size?.height}:${size?.unit}` : String(size)}:${compact}:${forcedCompact(runOptions)}:${String(runOptions?.mode)}:${runOptions?.belowMinimum}:${fixed?.width}:${fixed?.height}:${targetFrame}:${isWidthProbe(definition.type, runOptions)}:${(runOptions as { [ACCEPTANCE_PROBE]?: boolean } | undefined)?.[ACCEPTANCE_PROBE]}:${(runOptions as { [HEIGHT_PROBE]?: boolean } | undefined)?.[HEIGHT_PROBE]}`;
     let result = probes.get(key);
     if (result === undefined) {
       // Percent Mekko has no hanging totals: its frame minimum is constant at this width.
@@ -1385,6 +1385,8 @@ export type MapWidthProbe = { [MAP_WIDTH_BOUND]?: { width: number } };
 export const FIXED_SIZE_PROBE = Symbol('boardplot.fixedSizeProbe');
 /** Set by a probe that reads only whether the chart draws (`isRefused`): it skips work that only words a warning. */
 export const ACCEPTANCE_PROBE = Symbol('boardplot.acceptanceProbe');
+/** Set by the search for a grid's height: a layout that asks for a taller canvas is drawn again, so only the height it names is read. */
+export const HEIGHT_PROBE = Symbol('boardplot.heightProbe');
 export const FRAME_FIT_PROBE = Symbol('boardplot.frameFitProbe');
 export type FrameFitProbe = (size: Size, sizing: ResolvedSizing, frame: FrameGeometry) => RefusedLayout | undefined;
 
@@ -1628,9 +1630,9 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       && panelTypeClass(options) === undefined && isCachedTextMeasurer(column.measure ?? defaultMeasurer)
       ? new Map<number, LayoutResult<M, DV>>() : undefined;
     const trialKeys: PreparedMemoKeys | undefined = trials && hasCompleteTextWidths(column.measure ?? defaultMeasurer) ? {} : undefined;
-    const at = (width: number, height: number, midpointFloor?: number, draw = false) => {
+    const at = (width: number, height: number, midpointFloor?: number, draw = false, probe?: object) => {
       const size = { width, height };
-      const fixed = { ...options, size } as O;
+      const fixed = { ...options, ...probe, size } as O;
       const known = trials?.get(height);
       if (known) return known;
       if (columnSearch) {
@@ -1723,8 +1725,9 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
     }
     function contentHeight(): LayoutResult<M, DV> {
       let refusedProbe = false;
+      const heightProbe = definition.type === 'grid' ? { [HEIGHT_PROBE]: true } : undefined;
       for (let pass = 0; pass < (definition.type === 'grid' ? 6 : 4); pass++) {
-        const probe = at(width, height);
+        const probe = at(width, height, undefined, false, heightProbe);
         if (definition.type === 'gantt' && !fullGanttReportSizes.has(probe.size)) fullGanttTrials = false;
         if (definition.type === 'table' && (options as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] === TABLE_WIDTH_TEST
           && probe.refused && probe.size.width + SIZE_TOLERANCE < probe.sizing.minWidth) return probe;
