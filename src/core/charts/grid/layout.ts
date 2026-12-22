@@ -2201,6 +2201,10 @@ const TEXT_PANEL_PAD = 6;
 const READOUT_STACK_GAP = 6;
 const READOUT_STACK_PAD = 2;
 
+/** The sizing of a panel that is as tall as its text. */
+const contentSizing = (width: number, height: number): NonNullable<Geometry['sizing']> => ({ aspect: 'content', fit: 'content', minWidth: 0, minHeight: height, measuredMinWidth: 0, measuredMinHeight: height,
+  naturalWidth: width, naturalHeight: height, comfortableWidth: width, comfortableHeight: height });
+
 function layoutTextPanel(
   panel: GridPanelSpec,
   slot: Rect,
@@ -2290,8 +2294,7 @@ function layoutTextPanel(
     annotations: [],
     // A text panel is as tall as its prose: an automatic row of text panels
     // takes that height and leaves the rest of the canvas to the charts.
-    sizing: { aspect: 'content', fit: 'content', minWidth: 0, minHeight: contentHeight, measuredMinWidth: 0, measuredMinHeight: contentHeight,
-      naturalWidth: slot.w, naturalHeight: contentHeight, comfortableWidth: slot.w, comfortableHeight: contentHeight },
+    sizing: contentSizing(slot.w, contentHeight),
     frame: { minHeight: y - lastGap + padY },
     marks: {},
     derived: {},
@@ -2343,6 +2346,8 @@ function layoutLegendPanel(
     axes: [],
     annotations: [],
     legend: frame.legend,
+    // In the stacked card form the key takes its own height, and the charts share the rest of the canvas.
+    ...(parentOptions.mode === 'compact' && frame.legend ? { sizing: contentSizing(slot.w, Math.ceil(frame.frame.minHeight!)) } : {}),
     frame: frame.frame,
     marks: {},
     derived: {},

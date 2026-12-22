@@ -1200,3 +1200,13 @@ it('fills an authored row with a bar panel', () => {
   expect(bar).toBeGreaterThanOrEqual(column!);
   expect(heights()[1]).toBeLessThan(100);
 });
+
+// The key of a stacked card shared the row weights of the charts, so it stood in an empty row as tall as a chart.
+it('gives a legend panel the height of its key in a stacked card', () => {
+  const chart = (id: string) => ({ id, type: 'column', data: { categories: years, series: [{ id: 'x', label: 'Alpha', values: [10, 12, 15, 19] }, { id: 'y', label: 'Beta', values: [8, 9, 9, 11] }] }, options: { legend: 'none' } });
+  const grid = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard',
+    data: { panels: [{ ...chart('a'), row: 0, column: 0 }, { ...chart('b'), row: 0, column: 1 }, { id: 'key', type: 'legend', row: 1, column: 0, span: { columns: 2 }, data: { from: ['a'] } }] },
+    options: { mode: 'compact', columns: [1, 1], rows: [1, 0.2], legend: 'none', size: { width: 340 } } } as never)) as Geometry;
+  const key = (grid.marks as { panels: { plot: { y: number } }[] }).panels[2]!.plot;
+  expect(grid.size.height - key.y).toBeLessThan(40);
+});
