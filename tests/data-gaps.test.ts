@@ -1063,3 +1063,16 @@ it('names the missing child in a table reconciliation that a missing child stops
   expect(claim.output.raw).toBeNull();
   expect(claim.inputs).toEqual([{ ref: 'north:rev', value: 400 }, { ref: 'south:rev', value: null, state: 'missing' }]);
 });
+
+// Nulls before the first and after the last value drew a row of hollow rings at the foot of a line spark, level with the series minimum, so they read as values.
+it('leaves the periods outside a spark line empty and keeps their records', () => {
+  const data = { values: [null, null, 5, null, 9, null] };
+  const request = resolveChartRequest({ type: 'sparkline', data, options: {} } as never);
+  const geometry = layoutResolvedRequest(request) as Geometry;
+  expect(geometry.scene.filter((node) => node.part === 'sparkGap' && node.t === 'circle').map((node) => node.owner.categoryId)).toEqual(['p4']);
+  const records = interactionRecords({ request, geometry, scope: request.scope, claims: claimsForChart('sparkline', geometry) });
+  expect(records.map((record) => record.value.raw)).toEqual(data.values);
+  const card = (kind: string) => layoutResolvedRequest(resolveChartRequest({ type: 'kpi', data: { label: 'Orders', value: 9, spark: { kind, values: data.values } }, options: {} } as never)) as Geometry;
+  const rings = (kind: string) => card(kind).scene.filter((node) => node.part === 'sparkGap' && node.t === 'circle').length;
+  expect([rings('line'), rings('area'), rings('column')]).toEqual([1, 1, 4]);
+});

@@ -139,10 +139,12 @@ interface SparklinePlot {
   label?: { x: number; y: number; w: number; h: number; text: string; font: FontSpec; title?: string };
   /**
    * Where each null sits. A line gap between two observed points carries
-   * the bridge's ends and its ring sits on the bridge; a column gap and a
-   * line gap at either end sit on the zero line or the plot's foot.
+   * the bridge's ends and its ring sits on the bridge; a column gap sits on
+   * the zero line. A line gap before the first or after the last observed
+   * point is `open`: it keeps its slot and draws nothing, because a ring at
+   * the plot's foot reads as a value at the series minimum.
    */
-  gaps: { index: number; x: number; y: number; bridge?: [{ x: number; y: number }, { x: number; y: number }] }[];
+  gaps: { index: number; x: number; y: number; bridge?: [{ x: number; y: number }, { x: number; y: number }]; open?: true }[];
 }
 
 export function plotSparkline(input: {
@@ -247,7 +249,7 @@ export function plotSparkline(input: {
       const before = observed.filter((i) => i < index).at(-1);
       const after = observed.find((i) => i > index);
       if (bands || before === undefined || after === undefined) {
-        gaps.push({ index, x, y: foot });
+        gaps.push({ index, x, y: foot, ...(bands ? {} : { open: true as const }) });
         return;
       }
       const a = { x: xAt(before), y: yAt(values[before]!) };
@@ -263,12 +265,14 @@ export function plotSparkline(input: {
  * As the line chart marks a gap, a line spark bridges a null
  * with a dashed segment and rings the missing point on it, so the gap is
  * seen and the bridge is not read as measured; a column spark rings its
- * empty slot on the zero line. Each ring names itself as "no value".
+ * empty slot on the zero line. Each ring names itself as "no value". The
+ * periods outside the observed range of a line stay empty.
  */
 export function sparkGapNodes(theme: Theme, plot: SparklinePlot, paint: Paint, nodeId: (suffix: string) => Id, owner: (index: number) => OwnerRef, part: string, language: string | undefined): SceneNode[] {
   const nodes: SceneNode[] = [];
   const bridged = new Set<number>();
   for (const gap of plot.gaps) {
+    if (gap.open) continue;
     if (gap.bridge && !bridged.has(gap.bridge[0].x)) {
       bridged.add(gap.bridge[0].x);
       nodes.push({ t: 'path', id: nodeId(`gapBridge:${gap.index}`), d: linePath(gap.bridge), stroke: paint, width: strokeToken(theme, 'data'), dash: dashToken(theme, 'dotted'), lineCap: 'round' as const, owner: owner(gap.index), part: `${part}Bridge` });
