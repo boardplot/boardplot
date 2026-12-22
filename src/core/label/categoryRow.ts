@@ -1168,11 +1168,10 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   // and number rows guards against.
   const rowStart = n > 0 ? centers[0]! - widthAt(0) / 2 : 0;
   const rowEnd = n > 0 ? centers[n - 1]! + widthAt(n - 1) / 2 : 0;
-  let stridingOrdered = false;
   /** Left edges of names moved apart inside the row (gap repair); undefined when names centre. */
   let spreadX: number[] | undefined;
   const anchor = (i: number, w: number): number => spreadX?.[i] !== undefined ? spreadX[i]!
-    : input.edgeAnchored === true || stridingOrdered
+    : input.edgeAnchored === true
     ? tickLabelX(centers[i]!, w, i, n, true)
     : centeredNameX(centers[i]!, w, rowStart, rowEnd);
   const xOf = (infos: CategoryLabelInfo[]) => (i: number): number => anchor(i, infos[i]!.w);
@@ -1484,12 +1483,10 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   }
   if (orderedProse) {
     // Thin interior names after the font ladder; pinned periods keep their seats.
-    stridingOrdered = true;
     const font = fonts.at(-1)!;
     const thinned = strideAfterFontLadder(labels, measureAll(font, 1, true), font, calendarRule && input.keep === undefined ? undefined : all, pinned, calendarRule ? input.dateStride : undefined, fits, plan, [], input.strideFromEnd && !calendarRule, referenceStride());
     // A row that names only its first period of several turns 45° instead.
     if ((input.strideFromEnd || thinned.keep.filter(Boolean).length > 1) && fits(thinned.infos, thinned.keep) && thinned.infos.every((info, i) => !thinned.keep[i] || info.w <= rowEnd - rowStart)) return thinned;
-    stridingOrdered = false;
   }
   // The 6 px gap decides thinning. Whole one-line names that keep
   // 4 px stay flat rather than turn 45° ("W31" on a card).

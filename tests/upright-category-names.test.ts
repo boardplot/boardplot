@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import '../src/core/charts';
 import { render } from '../src/cli/render';
+import { getChartDefinition } from '../src/core/registry';
+import { requireGeometry } from '../src/core/sizing';
 
 const slide = { format: 'svg', target: 'slide', width: '888pt', height: '396pt' } as const;
 const warnings = (spec: unknown) => ((render({ spec, ...slide }).body as any).warnings as { code: string }[]).map((warning) => warning.code);
@@ -82,4 +84,20 @@ it('a row of codes whose numbers do not rise keeps every name', () => {
   const spec = { type: 'column', data: { categories: codes.map((label) => ({ id: id(label), label })), series: [{ id: 'a', label: 'Orders', values: codes.map((_, i) => 10 + i) }] }, options: {} };
   const body = render({ spec, format: 'svg', target: 'dashboard', width: '295px', height: '320px' }).body as any;
   expect((body.warnings as { code: string }[]).map((warning) => warning.code)).toContain('category-labels-rotated');
+});
+
+// On a narrow weekly chart the first and the last name stood under the neighbouring bar, so 'to date' named a full week.
+it('a thinned week row keeps its first and last name nearest to their own bars', () => {
+  const weeks = Array.from({ length: 13 }, (_, i) => new Date(Date.UTC(2026, 5, 29 + 7 * i)).toISOString().slice(0, 10));
+  const definition = getChartDefinition('column')!;
+  const geo = requireGeometry(definition.layout(definition.normalize({ categories: weeks.map((date, i) => ({ id: `w${i}`, label: `W${27 + i}\n${date.slice(5)}`, date })), series: [{ id: 'a', label: 'Orders', values: weeks.map((_, i) => 50 + i) }] }) as never,
+    { ...definition.defaults, size: { width: 340, height: 360 } } as never));
+  const middle = (rect: { x: number; w: number }) => rect.x + rect.w / 2;
+  const bars = weeks.map((_, i) => middle(geo.marks.bars.find((bar: any) => bar.categoryId === `w${i}`).rect));
+  const names = geo.labels.filter((label: any) => label.id.startsWith('category:') && !label.hidden);
+  expect(names.length).toBeLessThan(13);
+  for (const name of [names[0], names.at(-1)] as any[]) {
+    const own = bars[Number(name.id.slice('category:w'.length))]!;
+    expect(Math.min(...bars.map((bar) => Math.abs(bar - middle(name.rect))))).toBe(Math.abs(own - middle(name.rect)));
+  }
 });
