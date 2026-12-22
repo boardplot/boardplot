@@ -880,13 +880,15 @@ function layoutScatterRun(
   // (the plot and the claims stay fixed until the final solve). The seat
   // repair (seatLostNames) runs on the final solve only.
   const probes = new Map<string, ProbeSolve>();
-  const probeKey = (tier: 0 | 1 | 2, insideOnly?: ReadonlySet<Id>) => `${tier}|${[...(insideOnly ?? [])].map(String).sort().join('\u0000')}`;
+  /** The points a tier drops the value of: all that tells two tiers apart, once the labels were planned. */
+  const droppedAt = (tier: 0 | 1 | 2, insideOnly?: ReadonlySet<Id>): Id[] => [...geometry.paintMemo ?? []].flatMap(([id, { valueInside }]) =>
+    (valueInside !== undefined && (tier === 2 || (!valueInside && (tier === 1 || insideOnly?.has(id)))) ? [id] : []));
+  const probeKey = (tier: 0 | 1 | 2, insideOnly?: ReadonlySet<Id>) => droppedAt(tier, insideOnly).join('\u0000');
   const probeAt = (tier: 0 | 1 | 2, insideOnly?: ReadonlySet<Id>): PlacedLabel[] => {
-    const key = probeKey(tier, insideOnly);
-    let probe = probes.get(key);
+    let probe = geometry.paintMemo && probes.get(probeKey(tier, insideOnly));
     if (!probe) {
       probe = probeSolveOn(planScatterLabels({ ...env, valueTier: tier, valueInsideOnly: insideOnly }, domain, area!, geometry, paints, []), occupied, solveCtx, env.size);
-      probes.set(key, probe);
+      probes.set(probeKey(tier, insideOnly), probe);
     }
     return probe.result.placed;
   };
@@ -930,6 +932,13 @@ function layoutScatterRun(
       if (lost < best.lost) best = { tier: 0, lost, insideOnly };
     }
     for (let tier = valueTier + 1; tier <= 2 && best.lost > 0; tier++) {
+      // Each dropped value is a loss.
+      if (droppedAt(tier as 1 | 2).length > best.lost) break;
+      // Values that tier 1 seats after the last name move no name, so without them only the values are lost.
+      if (tier === 2 && !solveCtx.labelOffsets) {
+        const ids = probeAt(1).map((label) => (label.hidden && String(label.id).startsWith('value:') ? '' : String(label.id).slice(0, 6)));
+        if (ids.indexOf('value:') > ids.lastIndexOf('point:')) break;
+      }
       const lost = lostAt(tier as 1 | 2);
       // On a tie the fewer values win: the notes of later runs take plot height, and a name needs the room more than a value.
       if (lost <= best.lost) best = { tier: tier as 1 | 2, lost };

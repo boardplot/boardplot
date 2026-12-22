@@ -712,6 +712,7 @@ function pointLabelRequests(
     // Tier 1 keeps a value only inside its bubble.
     // Tier 2 keeps none. A value left off the plot is named in the
     // page note (no value is hidden without its name on the page).
+    if (bubbleMode && value !== undefined) memo.valueInside = fitsInside;
     const dropped = bubbleMode && (((env.valueTier === 1 || env.valueInsideOnly?.has(p.id) === true) && !fitsInside) || env.valueTier === 2);
     const joined = named && value !== undefined && !fitsInside && !dropped ? value : undefined;
     if (named) {
