@@ -421,7 +421,7 @@ export function Dashboard() {
 | strings.net | string |  |  | Name before a net total. |
 | strings.incomplete | string |  |  | Marker for partial table aggregates and incomplete 100% bar categories. |
 | strings.range | string |  |  | Key for a range whisker. |
-| strings.knownPartsTotals | string |  |  | Footer heading for incomplete stack totals in column and combo charts. |
+| strings.knownPartsTotals | string |  |  | Footer heading for incomplete stack totals in column, bar and combo charts. |
 | strings.without | string |  |  | Word before missing stack parts. |
 | strings.and | string |  |  | Word joining missing stack parts. |
 | strings.aboveZero | string |  |  | Positive sign key; {series} and {meaning} are replaced. |
@@ -441,7 +441,7 @@ export function Dashboard() {
 | strings.axisHigh | string |  |  | Host wording for the high end of a scatter qualitative axis. |
 | strings.hiddenPeriods | string |  |  | Dimswitch note for periods left out; {periods} is replaced. |
 | strings.missingStack | string |  |  | StackedArea source-null note; {categories} is replaced. |
-| strings.incompleteStacks | string |  |  | Incomplete bar stack note (bar only; column and combo use knownPartsTotals); {categories} is replaced. |
+| strings.incompleteStacks | string |  |  | Incomplete bar stack note (bar only). It replaces the knownPartsTotals note under a bar chart that prints totals; {categories} is replaced. |
 | strings.knownPartsShares | string |  |  | Incomplete 100% stack note without total100; {categories} is replaced. |
 | strings.rebaseZero | string |  |  | Line or stacked-area series left out by rebase100 for a zero or negative base; {series} and {period} are replaced. |
 | strings.rebaseMissing | string |  |  | Line or stacked-area series left out by rebase100 for a missing base; {series} and {period} are replaced. |
