@@ -490,20 +490,13 @@ function inlineAnchors(series: NormSer, mark: LineMarks['series'][number], inter
   return [...along(0.5, 0, ''), ...along(0.25, 1, ':q1'), ...along(0.75, 1, ':q3'), ...vertices];
 }
 
-export function placeInlineSeriesLabels(input: {
+export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 'interpolationFor'> & Pick<LineArea, 'categoryOrder' | 'plot'> & Pick<LineEnv, 'measure' | 'highlights'> & Pick<LineText, 'labelH'> & {
   enabled: boolean;
-  drawnSeries: NormSer[];
   marks: LineMarks;
-  interpolationFor: (series: NormSer) => LineInterpolation;
-  categoryOrder: Map<Id, number>;
-  plot: Rect;
   /** Band dividers the annotation pass draws after the solve; a name keeps 2px off each. */
   dividerXs: readonly number[];
-  measure: TextMeasurer;
   labelFont: FontSpec;
-  labelH: number;
   labelRequests: LabelRequest[];
-  highlights: Set<Id>;
   heroId?: Id | null;
   /** A name stands just over or under its line before it sits on it (the end-name fallback). */
   beside?: boolean;
@@ -657,28 +650,15 @@ export function nameSpreadSizes(heights: readonly number[], rankYs?: readonly (n
   return heights.every((h) => h + 2 <= pitch) ? heights.map((h) => Math.min(h + 2, pitch - 2)) : loose;
 }
 
-export function placeEndpointLabels(input: {
-  endLabels: EndLabel[];
+export function placeEndpointLabels(input: Pick<EndpointLabelPlan, 'endLabels' | 'endSwatchReserve' | 'endpointSwatches'> & Pick<LineMarkGeometry['rendered'], 'marks' | 'paintedAreaCats'>
+  & Pick<LineDomain, 'cats' | 'isStacked' | 'isArea' | 'cumTop' | 'cumBot'> & Pick<LineArea, 'plot'> & Pick<LineEnv, 'size' | 'highlights'> & Pick<LinePaints, 'keyPaint'> & {
   /** Left edge of the name column. */
   columnX: number;
-  endSwatchReserve: number;
-  endpointSwatches: boolean;
-  marks: LineMarks;
-  paintedAreaCats: Map<Id, Set<number>>;
-  cats: Category[];
-  plot: Rect;
-  size: { width: number; height: number };
-  isStacked: boolean;
-  isArea: boolean;
   y: (value: number) => number;
-  cumTop: number[][];
-  cumBot: number[][];
   outsideRankBand: (rect: Rect) => boolean;
   warnings: LintWarning[];
   labelRequests: LabelRequest[];
   labelFont: FontSpec;
-  highlights: Set<Id>;
-  keyPaint: (series: NormSer, dataIdx: number) => Paint;
   seriesPaint: (series: NormSer, dataIdx: number) => Paint;
   /** Whether the name prints in its own series' paint (assembleLineGeometry sets the ink). */
   inOwnPaint: (label: EndLabel) => boolean;
