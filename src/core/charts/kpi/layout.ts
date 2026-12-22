@@ -12,6 +12,7 @@ import { structureCount } from '../../structureCounts';
  */
 
 import { fitText, lineBox } from '../../label/fitText';
+import type { OwnerRef } from '../../types/cell';
 import { fittedLabel, stepDownFont } from '../../label/rowFit';
 import type { Rect } from '../../geometry';
 import { formatAutomaticPercent } from '../../format';
@@ -673,23 +674,27 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   let valueFont: FontSpec;
   const fittedComparisons: { visual: ComparisonVisual; rect: Rect; caretPad: number }[] = [];
   let fittedAttainment: { lines: string[]; rect: Rect } | undefined;
+  const addValue = (rect: Rect): void => {
+    requests.push({
+      // The number before any unit the card sets beside it.
+      id: 'total:value', kind: 'total', owner: { categoryId: 'kpi' }, text: valueText, shows: { value: valueFmt }, lines: [valueText], font: valueFont,
+      typeRole: 'kpiValue', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect, penalty: 0 }],
+    });
+  };
+  // The authored note goes through the solver like every other text, so the placement engine knows it is there.
+  const addNote = (rect: Rect): void => {
+    requests.push({
+      id: 'note:kpi', kind: 'category', role: 'note', typeRole: 'footnote', pad: 0, owner: { categoryId: 'kpi' },
+      text: data.note!.trim(), lines: noteLines, font: noteFont, priority: PRIORITY.total,
+      candidates: [{ slot: 'belowValue', rect, penalty: 0 }],
+    });
+  };
   if (steer) {
     minHeight = steerHeight;
     naturalHeight = steerHeight;
     valueFont = steer.valueFont;
-    if (steer.valueRect && kindOn('total')) {
-      requests.push({
-        id: 'total:value', kind: 'total', owner: { categoryId: 'kpi' }, text: valueText, shows: { value: valueFmt }, lines: [valueText], font: valueFont,
-        typeRole: 'kpiValue', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect: steer.valueRect, penalty: 0 }],
-      });
-    }
-    if (steer.noteRect) {
-      requests.push({
-        id: 'note:kpi', kind: 'category', role: 'note', typeRole: 'footnote', pad: 0, owner: { categoryId: 'kpi' },
-        text: data.note!.trim(), lines: noteLines, font: noteFont, priority: PRIORITY.total,
-        candidates: [{ slot: 'belowValue', rect: steer.noteRect, penalty: 0 }],
-      });
-    }
+    if (steer.valueRect && kindOn('total')) addValue(steer.valueRect);
+    if (steer.noteRect) addNote(steer.noteRect);
     pushAll(requests, steer.requests);
     pushAll(nodes, steer.marks);
     for (const mark of steer.marks) {
@@ -789,48 +794,23 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   const rowTop = valueRect.y + valueRect.h + noteBlockH + valueGap;
   const comparisonRowY = showComparisonChips ? rowTop : undefined;
   const attainmentRowY = showAttainmentChip ? packAttainment ? rowTop : rowTop + deltaRowH + comparisonRowH + attainmentGap : undefined;
-  if (kindOn('total')) {
-    requests.push({
-      id: 'total:value',
-      kind: 'total',
-      owner: { categoryId: 'kpi' },
-      text: valueText,
-      // The number before any unit the card sets beside it.
-      shows: { value: valueFmt },
-      lines: [valueText],
-      font: valueFont,
-      typeRole: 'kpiValue',
-      priority: PRIORITY.grandTotal,
-      candidates: [{ slot: 'main', rect: valueRect, penalty: 0 }],
-    });
-  }
+  if (kindOn('total')) addValue(valueRect);
 
+  /** A delta, a comparison or the attainment: one text at one seat. */
+  const addPoint = (id: string, claimIds: string[], owner: OwnerRef, text: string, lines: string[], font: FontSpec, seat: SlotCandidate): void => {
+    requests.push({
+      id: `point:${id}`, claimIds, kind: 'point', role: composedTextRole(text), typeRole: 'label', pad: 0, owner, text, lines, font,
+      priority: PRIORITY.endpoint, candidates: [seat],
+    });
+  };
   // Legacy delta follows the value in its own measured row.
   // The SVG caret sits left of the text with a 4px gap, so the pill
   // rect the solver claims is caretPad wider than the text alone; the text
   // rect shrinks back after solving (caret emission below).
-  if (deltaText !== undefined && kindOn('point')) {
+  if (showDelta) {
     const dsize = deltaBlock(deltaFont);
-    const pillW = dsize.w + caretPad;
-    const candidates: SlotCandidate[] = [{
-      slot: 'belowValue',
-      rect: { x: plot.x, y: rowTop, w: pillW, h: dsize.h },
-      penalty: 0,
-    }];
-    requests.push({
-      id: 'point:delta',
-      claimIds: ['kpi:delta:0'],
-      kind: 'point',
-      role: composedTextRole(deltaText),
-      typeRole: 'label',
-      pad: 0,
-      owner: { categoryId: 'kpi', segmentId: 'delta' },
-      text: deltaText,
-      lines: deltaLines,
-      font: deltaFont,
-      priority: PRIORITY.endpoint,
-      candidates,
-    });
+    addPoint('delta', ['kpi:delta:0'], { categoryId: 'kpi', segmentId: 'delta' }, deltaText!, deltaLines, deltaFont,
+      { slot: 'belowValue', rect: { x: plot.x, y: rowTop, w: dsize.w + caretPad, h: dsize.h }, penalty: 0 });
   }
 
   if (showComparisonChips && comparisonRowY !== undefined) {
@@ -838,20 +818,8 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
       const slot = comparisonBlock.slots[index]!;
       const rect = { x: plot.x + slot.x, y: comparisonRowY + slot.y, w: slot.w, h: slot.h };
       fittedComparisons.push({ visual, rect, caretPad: slot.caretPad });
-      requests.push({
-        id: `point:compare:${index}`,
-        claimIds: [`kpi:delta:${index}`],
-        kind: 'point',
-        role: composedTextRole(visual.text),
-        typeRole: 'label',
-        pad: 0,
-        owner: { categoryId: 'kpi', seriesId: visual.id, segmentId: visual.id },
-        text: visual.text,
-        lines: slot.lines,
-        font: compareFont,
-        priority: PRIORITY.endpoint,
-        candidates: [{ slot: 'comparisonRow', rect, penalty: 0 }],
-      });
+      addPoint(`compare:${index}`, [`kpi:delta:${index}`], { categoryId: 'kpi', seriesId: visual.id, segmentId: visual.id }, visual.text, slot.lines, compareFont,
+        { slot: 'comparisonRow', rect, penalty: 0 });
     });
   }
 
@@ -859,42 +827,11 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     const slot = attainmentBlock.slots[0]!;
     const rect = { x: plot.x + slot.x, y: attainmentRowY + slot.y, w: slot.w, h: slot.h };
     fittedAttainment = { lines: slot.lines, rect };
-    requests.push({
-      id: 'point:attainment',
-      claimIds: ['kpi:attainment'],
-      kind: 'point',
-      role: composedTextRole(derived.attainment!.displayed),
-      typeRole: 'label',
-      pad: 0,
-      owner: { categoryId: 'kpi', seriesId: 'attainment', segmentId: 'attainment' },
-      text: derived.attainment!.displayed,
-      lines: slot.lines,
-      font: compareFont,
-      priority: PRIORITY.endpoint,
-      candidates: [{ slot: 'attainmentRow', rect, penalty: 0 }],
-    });
+    addPoint('attainment', ['kpi:attainment'], { categoryId: 'kpi', seriesId: 'attainment', segmentId: 'attainment' }, derived.attainment!.displayed, slot.lines, compareFont,
+      { slot: 'attainmentRow', rect, penalty: 0 });
   }
 
-  // The authored note is a label like every other text on the card: it goes
-  // through the solver with the rect the layout reserved for it, so the
-  // placement engine knows the text is there. A raw node appended after the
-  // solve is the one thing the contract does not allow a renderer to do.
-  if (noteRect !== undefined) {
-    requests.push({
-      id: 'note:kpi',
-      kind: 'category',
-      role: 'note',
-      typeRole: 'footnote',
-      pad: 0,
-      owner: { categoryId: 'kpi' },
-      text: data.note!.trim(),
-      lines: noteLines,
-      font: noteFont,
-      priority: PRIORITY.total,
-      candidates: [{ slot: 'belowValue', rect: noteRect, penalty: 0 }],
-    });
-  }
-
+  if (noteRect !== undefined) addNote(noteRect);
   }
 
   // ---- solve labels ----
