@@ -89,6 +89,15 @@ describe('BoardplotChart with engines on demand', { timeout: 60_000 }, () => {
     expect(markup).not.toContain('bp-table-grid');
   });
 
+  // The host's error log named a fault that the chart had already turned into its card.
+  it('shows the card of an invalid theme patch without an error in the React log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const markup = await mount(<BoardplotChart spec={demoSpec('kpi')} theme={{ preset: 'boardroom', overrides: { color: { inc: '#fff' } } } as never} />);
+    expect(markup).toContain('invalid-theme-override');
+    expect(log.mock.calls.flat().filter((logged) => logged instanceof Error)).toEqual([]);
+    log.mockRestore();
+  });
+
   // A host that gave a drawn chart its first repeated spec or theme object saw the loading box, and the chart lost its zoom and legend choice.
   it('keeps a drawn chart while the module its next spec needs loads', async () => {
     const host = document.body.appendChild(document.createElement('div'));

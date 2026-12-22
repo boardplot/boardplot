@@ -11,6 +11,7 @@ import { checkedIdPrefix, IdPrefixContext } from './idPrefix';
 import { noSubscription, PROBE_STYLE, type useContainerSize, type ContainerSizeOptions } from './useContainerSize';
 import { LayoutRefusal } from './SizePlaceholder';
 import { useIsomorphicLayoutEffect } from './useIsomorphicLayoutEffect';
+import { useDeferredRevision } from './deferredCore';
 import { layoutRefusal } from '../core/emptyData';
 import type { RefusedLayout } from '../core/types/scene';
 
@@ -171,6 +172,8 @@ export function RefusalBoundary({ watch, children, size, fallbackSize, target, t
   background?: 'theme' | 'transparent';
 }) {
   const inherited = useContext(BoardplotThemeContext);
+  // A theme patch is judged once the theme checks are here (`core/deferred`).
+  const revision = useDeferredRevision();
   const finding = useMemo(() => {
     try {
       // The strict check the public boundary runs: width and height must be finite and above zero.
@@ -193,7 +196,7 @@ export function RefusalBoundary({ watch, children, size, fallbackSize, target, t
       };
     }
     return undefined;
-  }, [size, fallbackSize, target, inherited?.target, theme, background]);
+  }, [size, fallbackSize, target, inherited?.target, theme, background, revision]);
   // The card takes the asked size, or the default when the size itself is the bad prop.
   const frame = { fixedSize, theme, size: frameSize(size === 'container' ? fallbackSize : size, target), options: typeof title === 'string' ? { title } : {} };
   const fallback: Fallback = (finding) => <LayoutRefusal {...frame} refusals={[finding]} />;
