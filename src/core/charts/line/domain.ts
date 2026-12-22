@@ -55,7 +55,6 @@ import { shareSetDecimals } from '../../formatPrecision';
 import { validateLineLog, validateLogTolerances } from './log';
 import { boundBeyond, clampSeed, discloseNumber, pinClampDomain, planAxisClamp, validateClampBounds, type AxisClamp } from '../clamp';
 import { percentCellsOnly } from '../../annotatePass';
-import { notImplemented } from '../../schema/capabilityReasons';
 
 /**
  * The nice domain already caps wasted domain on either side at 15%. If the plotted data
@@ -766,7 +765,7 @@ export function resolveLineDomain(data: LineChartData, input: LineOptions, env: 
     const variant = drawnVariant('line', options) ?? 'line';
     if (variant !== 'line') {
       const suggest = 'use a plain line or remove valueAxis.clamp';
-      throw new NormalizeError('invalid-options', 'options.valueAxis.clamp', notImplemented('valueAxis.clamp', variant, suggest),
+      throw new NormalizeError('invalid-options', 'options.valueAxis.clamp', `'valueAxis.clamp' is not implemented by '${variant}' — ${suggest}`,
         suggest, [{ op: 'remove', path: '/options/valueAxis/clamp' }], ['options', 'valueAxis', 'clamp']);
     }
     validateClampBounds({ y: bounds }, axis!, true);
