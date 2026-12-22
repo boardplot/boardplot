@@ -314,3 +314,19 @@ it('keeps an inline name off its own points where a seat beside the line is free
   expect(marks).toHaveLength(6);
   expect(marks.filter(({ cx, cy, r }) => cx + r > rect.x && cx - r < rect.x + rect.w && cy + r > rect.y && cy - r < rect.y + rect.h)).toEqual([]);
 });
+
+// A name pinned beside the end of a line that stops early left its last value no seat, so both names moved to a key.
+it('keeps an end name pinned beside an early end and seats the last value clear of it', () => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: {
+      categories: Array.from({ length: 6 }, (_, i) => `M${i + 1}`),
+      series: [{ id: 'a', label: 'Cohort 1', values: [100, 75, 56, 42, 31, 20] }, { id: 'b', label: 'Cohort 2', values: [100, 88, 77, 67, null, null] }],
+    },
+    options: { title: 'Retention', labelPlacements: { 'series:b': 'besideEnd' }, size: { width: 800 } },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  expect(geometry.legend).toBeUndefined();
+  expect(geometry.labels.find((l) => l.id === 'series:b')).toMatchObject({ slot: 'besideEnd' });
+  expect(geometry.labels.filter((l) => l.hidden).map((l) => l.id)).toEqual([]);
+});

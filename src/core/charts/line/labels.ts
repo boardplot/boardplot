@@ -1200,6 +1200,8 @@ function pushPointRequests(input: {
   besideLast: boolean;
   /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
   loneInPanel?: boolean;
+  /** The author pinned the end name right of the last point. */
+  nameBeside: boolean;
   /** A stacked series' band edges as drawn, top and bottom. */
   bandEdges?: { top: readonly Point[]; bottom: readonly Point[] };
   bump?: { headroom: number; named?: ReadonlySet<string> };
@@ -1425,9 +1427,10 @@ function pushPointRequests(input: {
           ] : []),
           // a late first value mirrors the early last one. It may also end at its
           // point, over or under it to the left, where its own line has not started yet.
-          ...(lateFirst || beside ? [
-            { slot: 'aboveLeft', x: px - 4 - w / 2, y: candidate.py - labelH - 6, penalty: lateFirst ? 1.5 : BESIDE_PENALTY },
-            { slot: 'belowLeft', x: px - 4 - w / 2, y: candidate.py + 6, penalty: lateFirst ? 1.5 : BESIDE_PENALTY },
+          // A value whose end name is pinned beside the point ends there too, clear of the name.
+          ...(lateFirst || beside || (early && input.nameBeside) ? [
+            { slot: 'aboveLeft', x: px - 4 - w / 2, y: candidate.py - labelH - 6, penalty: lateFirst || early ? 1.5 : BESIDE_PENALTY },
+            { slot: 'belowLeft', x: px - 4 - w / 2, y: candidate.py + 6, penalty: lateFirst || early ? 1.5 : BESIDE_PENALTY },
           ] : []),
         ]),
       ];
@@ -1658,6 +1661,7 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
   unitOnEvery: boolean;
   /** The series whose name stands at their line end; the others' last value may sit beside the point. */
   endNamed: ReadonlySet<Id>;
+  pins?: Record<Id, string>;
   warnings: LintWarning[];
   /** Each forecast split: its x, on the last actual point, and that point's category. */
   dividers: readonly { x: number; ci: number }[];
@@ -1721,7 +1725,7 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
-    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), ...(input.variant === 'area' ? { zeroY: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
+    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd', ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), ...(input.variant === 'area' ? { zeroY: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
     // The last actual's value is an extra the default adds where a seat is free;
     // with none it gives way quietly, as no default promised it.
     // An authored cell label is the author's, not the default's: it keeps its note.

@@ -139,6 +139,7 @@ export function planLineLabels(
     valueLabelsAuthored: domain.options.valueLabels !== undefined, labelOnly: domain.labelOnly,
     // A group that ends on one printed zero prints that value once.
     lastWithheld: new Set([...(reserves.endpoint.nearZeroTail?.seriesIds.slice(1) ?? []), ...lastCarried]), lastCarried,
+    ...(domain.options.labelPlacements ? { pins: domain.options.labelPlacements } : {}),
     endNamed: new Set([...endLabels.map((label) => label.s.id), ...(reserves.endpoint.nearZeroTail?.mode === 'shared' ? reserves.endpoint.nearZeroTail.seriesIds : [])]),
     valueContent: defaultValueContent(domain.variant, domain.labelModes.seriesValueContent), ...valueUnit(domain.options, isBump, domain.rebased),
     contentOf: text.contentOf, variant: domain.variant, drawnSeries, pv: domain.labelPv, rowOf, cats,
