@@ -479,6 +479,7 @@ export function layoutVariance(
     measuredSeries, percentDifferences, integratedPercent, deltaSpec, pctChangeSpec, pctSigned, absoluteFormat, printed, absolute
   } = values;
   const integratedExtreme: Id[] = [];
+  const zeroRequests: LabelRequest[] = [];
   const refScenario = refSeries.scenario;
   // A scenario word in the key or a note is the code alone
   // (AC, PY, PL, FC). A reference series without a scenario keeps its label.
@@ -1361,13 +1362,15 @@ export function layoutVariance(
     // Notation rule: the Δ reads outside its cap, in the
     // direction of the value (above a column over zero), signed, in the text
     // ink; the colour stays on the cap. One position, tall cap or thin.
-    if (capRect && d !== null && kindShown('point')) {
+    // An actual exactly on its reference has no cap: its 0 reads over the actual's edge, after every other label has its seat.
+    if (d !== null && kindShown('point')) {
       const text = absolute(d, ci, true);
       const words = toDateIds.has(c.id) ? toDateLabel(text, labelFont, toDate, theme, measure) : undefined;
       const tsize = words?.size ?? measure(text, labelFont);
       const above = ac >= 0;
-      const outerY = above ? capRect.y : capRect.y + capRect.h;
-      labelRequests.push({
+      const outerRect = capRect ?? barRect;
+      const outerY = above ? outerRect.y : outerRect.y + outerRect.h;
+      (capRect ? labelRequests : zeroRequests).push({
         id: `point:${c.id}`,
         claimIds: [`var:abs:${c.id}`],
         claimText: absolute(d, ci, true),
@@ -1637,6 +1640,13 @@ export function layoutVariance(
     if (unseated(over.labels) < unseated(annResult.labels)) return over;
   }
   pushAll(warnings, annResult.warnings);
+  if (zeroRequests.length > 0) {
+    // A 0 without a seat is only a warning, and none raises the floor below: a zero never changes the size, which can cost another value.
+    const zeros = solveLabels(zeroRequests, occupied, solveCtx);
+    pushAll(solved.placed, zeros.placed.filter((label) => label.hidden === undefined));
+    pushAll(solved.decisions, zeros.decisions);
+    pushAll(warnings, zeros.warnings);
+  }
 
   // ---- emit ----
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
@@ -1663,7 +1673,8 @@ export function layoutVariance(
 
 
   // The narrowest plot in which the printed values still read (waterfall/bandFloor.ts).
-  const sizing = bandFloorSizing('variance', size, plot, allLabels, [...marks.bars, ...marks.pins].map((mark) => ({
+  const zeroIds = new Set(zeroRequests.map((request) => request.id));
+  const sizing = bandFloorSizing('variance', size, plot, zeroIds.size > 0 ? allLabels.filter((label) => !zeroIds.has(label.id)) : allLabels, [...marks.bars, ...marks.pins].map((mark) => ({
     bar: mark.rect, labelIds: [`total:${mark.categoryId}`, `point:${mark.categoryId}`],
   })), options);
   // The to-date words never raise the floor: below it the hatch key names the period.
@@ -1672,7 +1683,7 @@ export function layoutVariance(
   }
   // The changes no label prints: the mode's change of a category without a value label (a gap,
   // a value turned off), and the other change, except the absolute change an n.m. marker prints.
-  const valued = new Set(labelRequests.flatMap((request) => request.id.startsWith('point:') ? [request.id.slice('point:'.length)] : []));
+  const valued = new Set([...labelRequests, ...zeroRequests].flatMap((request) => request.id.startsWith('point:') ? [request.id.slice('point:'.length)] : []));
   const shownChange = mode === 'relative' ? 'pct' : 'abs';
   const otherChange = mode === 'relative' ? 'abs' : 'pct';
   const unprinted = cats.flatMap((c, ci) => [

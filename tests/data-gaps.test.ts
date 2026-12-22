@@ -214,6 +214,8 @@ describe('data gaps', () => {
         ["reference series 'plan' at 'y': missing value — the variance is not drawn", { categoryId: 'y' }],
       ]);
     }
+    // The integrated column on plan prints its 0; the column without a plan prints none.
+    expect(lay('variance', noPlan, { variance: { vs: 'plan', mode: 'integrated' } }).labels.filter((l) => l.kind === 'point' && !l.hidden).map((l) => [l.id, l.text])).toEqual([['point:x', '+1'], ['point:z', '0']]);
   });
 
   // A reference must keep isolated values visible and leave missing periods open unless the author requests a disclosed bridge.
