@@ -4,12 +4,28 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ## Unreleased
 
+### Line and area
+
+- Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
+- Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
+
+### Grid
+
+- Grid: a live React grid has one notes button under the grid. It lists the notes that the panels do not print, under the title of each panel. `onNotes` and `renderNotes` receive these notes too, with the panel title in `panel`. Before, the panels printed text such as "+4 notes" that nothing could open. A fixed height without room for the button, or `footnotes: false`, keeps that text in the panels. To bring back the old look, set `notes: { pointer: false }` on the grid, which also turns off the button for the grid's own notes.
+
 ### Accessibility
 
 - In a chart that scrolls sideways, the arrow keys scroll to the mark that they reach. Before, the hover card could name a mark out of view. A linked chart in a `HoverGroup` does not scroll, and it shows no card for a mark out of view.
 
 ### React
 
+- A table prepared on the server draws what the live table draws. Before, `stickyLabels` or `foldOn` threw an error in the browser and emptied the page. A folded row also lost its child count, such as "2 cities", and `options.unit` printed under the title although the column heads state their own units.
+- A narrow chart draws even when the file for its pinned labels or its period window does not load, for example in an old tab after a redeploy. Before, the error emptied the whole page.
+- A chart whose annotation file does not load keeps its error card, and `BoardplotChart` calls `onSpecError` with `chunk-load-failed`. The chart draws when the file is back. Before, the card soon changed to "Loading" for good.
+- Charts side by side in a grid or flex row without a height keep the height they need. Before, they took the height of the loading boxes in the row. Charts were then refused, drew too low or jumped without end.
+- A diagram that is too small for its labels shows the "This chart needs more room." card and calls `onRefused` with the size it needs. Before, it showed the error card and did not call `onRefused`.
+- The "This chart needs more room." card grows to show its whole headline and hint when neither the page nor the `size` option sets a height. Before, the card could cut them.
+- `BoardplotChart`: the placeholder of a line, column, combo or other 16:9 chart without a height reserves nearly the height that the chart draws at, so the page below moves less. Before, it reserved only the smallest height of the chart.
 - A chart with its own hover card content no longer logs a React style error in development.
 
 ### Hover
@@ -46,6 +62,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+- Sparkline: a `reference` written as a fraction beside fraction data warns `percent-scale-suspect` with a fix. Before, the line drew at the foot of the chart without a warning.
 
 ### Python
 
