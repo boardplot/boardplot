@@ -202,6 +202,15 @@ describe('BoardplotChart with engines on demand', { timeout: 60_000 }, () => {
     host.remove();
   });
 
+  // Validation, schema and engine loaded one after the other: a first chart waited for three round trips.
+  // An invalid spec shows that the engine load does not wait for the verdict, and that the card still draws.
+  it('asks for the engine a spec names without waiting for validation', async () => {
+    const before = waffleEngine.calls;
+    const markup = await mount(<BoardplotChart spec={{ type: 'waffle', data: 5 }} />);
+    expect(waffleEngine.calls).toBe(before + 1);
+    expect(markup).toContain('data-bp-spec-error');
+  });
+
   // The grid entry linked every chart core (about 0.8 MB gzip) for its panels. It now fetches the
   // cores its panels name, and its server pass stays the busy placeholder even where the process
   // already holds them, so hydration meets the same markup.
