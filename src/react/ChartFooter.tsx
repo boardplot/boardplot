@@ -119,7 +119,7 @@ export const FOOTER_PRINT_CSS = '[data-bp-footer] span{min-width:0}'
 
 export function ChartFooter({ geometry, notes, theme, sourceWord, strings, renderNotes, styleNonce, pinned = false, pointer = true, ownStyle = true, show, asDrawn = false }: ChartFooterProps): ReactElement | null {
   const words = { ...localeStrings(), ...strings };
-  const [[open, button, canPopover], setOpen] = useState<[number, HTMLButtonElement?, boolean?]>([0]);
+  const [[open, button, canPopover], setOpen] = useState<[boolean, HTMLButtonElement?, boolean?]>([false]);
   const native = pinned && canPopover;
   const popoverRef = useRef<HTMLDivElement>(null);
   const panelId = useScopedId();
@@ -132,9 +132,9 @@ export function ChartFooter({ geometry, notes, theme, sourceWord, strings, rende
   useLayoutEffect(() => {
     const popover = popoverRef.current;
     if (!native || !button) return;
-    if (!popover) { setOpen([0]); return; }
+    if (!popover) { setOpen([false]); return; }
     const toggled = (event: Event) => {
-      if ((event as ToggleEvent).newState === 'closed') { setOpen([0]); button.focus(); }
+      if ((event as ToggleEvent).newState === 'closed') { setOpen([false]); button.focus(); }
     };
     // React 18 only wires its synthetic toggle event on details.
     popover.addEventListener('toggle', toggled);
@@ -160,21 +160,7 @@ export function ChartFooter({ geometry, notes, theme, sourceWord, strings, rende
     '--bp-hit': pinned ? '24px' : undefined,
     height: pinned && rect ? geometry.size.height - rect.y : undefined, boxSizing: 'border-box',
   } as CSSProperties;
-  // A button and its panel: native click, Enter and Space toggle the disclosure.
-  const disclosure = (bit: number) => {
-    const id = `${panelId}-${bit}`;
-    const isOpen = !!(open & bit);
-    return {
-      button: { type: 'button' as const, 'data-bp-notes-toggle': '', 'aria-expanded': isOpen, 'aria-controls': id,
-        style: { anchorName: `--bp-${id}` } as CSSProperties,
-        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-          // Browsers without showPopover keep the panel inline.
-          setOpen([open ^ bit, event.currentTarget, pinned && typeof popoverRef.current?.showPopover === 'function']);
-        } },
-      panel: { id, role: 'region', 'data-bp-notes-panel': '', hidden: !isOpen },
-    };
-  };
-  const notesD = disclosure(1);
+  const notesId = `${panelId}-1`;
   const creditLine = credit && (
     <>
       {words.mapCredit}: {linked(credit.text, credit.links)}
@@ -183,12 +169,12 @@ export function ChartFooter({ geometry, notes, theme, sourceWord, strings, rende
   const label = info ? notesPanelLabel(panel.length, words.notesAndSources) : notesPointer(panel.length, words);
   const sourceText = source ? sourceLine(source.text, sourceWord ?? words.source) : undefined;
   // Called only where the panel shows: notes to list and no renderNotes.
-  const contents = (suffix = '') => <div {...notesD.panel} id={notesD.panel.id + suffix} aria-label={words.notesAndSources}>
+  const contents = (suffix = '') => <div id={notesId + suffix} role="region" data-bp-notes-panel="" hidden={!open} aria-label={words.notesAndSources}>
     {noteList(panel, words.mapCredit, theme, font.weight)}
   </div>;
   const close = () => {
     if (native) popoverRef.current?.hidePopover();
-    else { setOpen([0]); button?.focus(); }
+    else { setOpen([false]); button?.focus(); }
   };
   return (
     <div data-bp-footer="" style={style} onKeyDown={(event) => {
@@ -204,7 +190,9 @@ export function ChartFooter({ geometry, notes, theme, sourceWord, strings, rende
         {sourceText && <span>{inlineBold(sourceText, theme, font.weight)}</span>}
         {creditLine && info && <span>{creditLine}</span>}
         {panel.length > 0 && !renderNotes && (
-          <button {...notesD.button}>{label}</button>
+          <button type="button" data-bp-notes-toggle="" aria-expanded={open} aria-controls={notesId} style={{ anchorName: `--bp-${notesId}` } as CSSProperties}
+            // Browsers without showPopover keep the panel inline.
+            onClick={event => setOpen([!open, event.currentTarget, pinned && typeof popoverRef.current?.showPopover === 'function'])}>{label}</button>
         )}
       </p>}
       {creditLine && !info && <p style={{ margin: 0 }}>{creditLine}</p>}
