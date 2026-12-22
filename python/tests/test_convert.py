@@ -81,6 +81,13 @@ def test_datetimes_are_iso_with_offset_and_nanoseconds():
     assert to_rows(pd.DataFrame({"m": text}), ["m"]) == [{"m": value} for value in text]
 
 
+# to_period("M") is the usual way to group by month in pandas, and its column was refused.
+def test_pandas_periods_read_as_their_own_text():
+    for freq, texts in {"M": ["2025-01", "2025-02"], "Q": ["2025Q1", "2025Q2"], "Y": ["2025", "2026"]}.items():
+        frame = pd.DataFrame({"p": pd.period_range("2025-01-01", periods=2, freq=freq)})
+        assert [r["p"] for r in to_rows(frame, ["p"])] == texts
+
+
 # Categoricals must arrive as their labels and booleans as booleans, not as codes or strings.
 def test_categoricals_and_booleans():
     frame = pd.DataFrame({"c": pd.Categorical(["x", "y", "x"]), "b": [True, False, True]})
