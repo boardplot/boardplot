@@ -14,6 +14,7 @@ import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/sol
 import { rectsOverlap, type Rect } from '../../geometry';
 import { seatsPastBlockers, stackSegmentCandidates } from '../../label/slots';
 import { categoryLineAlign } from '../../label/categoryRow';
+import { lineBox } from '../../label/fitText';
 import type { LabelContent, LabelKind } from '../../types/options';
 import { segmentTooShort } from '../band/labels';
 import { warnIncompleteComposition, warnShareRoundingDrift } from '../../dataGaps';
@@ -408,8 +409,8 @@ function categoryLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { 
   const packed = (slot: string, y: number, penalty: number): SlotCandidate => ({ slot, rect: { x: pack!.left[ci]!, y, w: info.w, h: info.h }, penalty });
   // Percent: a name that did not fit its column stands on a second tier over the first names and their totals.
   const upperY = edges.top - (area.showTotals ? area.totalH + 4 : 2) - 2 - (catPlan.rowHeight + area.widthLineH) - UPPER_TIER_GAP - info.h;
-  // A stacked name stands one line and the tier gap higher for each tier under it.
-  const tierUp = Math.max(0, (pack?.row[ci] ?? 0) - 1) * (info.h + UPPER_TIER_GAP);
+  // A stacked name stands one row of names and the tier gap higher for each tier under it.
+  const tierUp = Math.max(0, (pack?.row[ci] ?? 0) - 1) * ((pack?.tierH ?? 0) + area.widthLineH + UPPER_TIER_GAP);
   const candidates: SlotCandidate[] = area.catsOnTop
     ? (pack?.row[ci] ?? 0) >= 1
       ? [{ ...packed('aboveTier', upperY - tierUp, 0), ...upperLeader(ctx, ci, info.w, edges) }]
@@ -431,6 +432,8 @@ function categoryLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { 
     font: catPlan.font,
     priority: PRIORITY.endpoint,
     redundant: !catPlan.keep[ci] || !visibleCol,
+    // A name without room is a loss the reader must hear of; a date row's stride and a zero-width column are not.
+    ...(area.unnamed.includes(ci) ? { suppressedAs: 'density' as const } : {}),
     candidates,
   });
 }
@@ -459,7 +462,7 @@ function nameBlock(ctx: LabelCtx, ci: number): { info: MekkoArea['catPlan']['inf
  * leader down to the top of its column's total, on a line that no
  * first-tier name covers; with no such line the name draws without one.
  */
-function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; bot: number }): Pick<SlotCandidate, 'leaderFrom' | 'leaderVertical'> {
+function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; bot: number }): Pick<SlotCandidate, 'leaderFrom' | 'leaderVertical' | 'leaderLineHeight'> {
   const { area, domain } = ctx;
   const pack = area.namePack!;
   const left = pack.left[ci]!;
@@ -479,7 +482,7 @@ function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number;
   const xs = [centre, ...Array.from({ length: Math.floor(hi - lo) + 1 }, (_, k) => lo + k).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))];
   const x = xs.find(clear);
   if (x === undefined) return {};
-  return { leaderFrom: { x, y: edges.top - (area.showTotals ? area.totalH + 3 : 1) }, leaderVertical: true };
+  return { leaderFrom: { x, y: edges.top - (area.showTotals ? area.totalH + 3 : 1) }, leaderVertical: true, leaderLineHeight: lineBox(area.catPlan.font) };
 }
 
 /**

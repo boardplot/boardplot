@@ -165,10 +165,10 @@ export interface MekkoArea {
   widthLineH: number;
   /** The width measure's name and unit, printed once under the category row. */
   widthTitle?: { text: string; y: number };
-  /** Columns too narrow for their name in place; the note names them left to right. */
+  /** Drawn columns whose name found no room, left to right. */
   unnamed: number[];
   /** Where names go when the row could not centre them all (plot.ts packNames): unit and bar on a second tier under the plot; percent, a name too wide for its column on a second tier over the heads. */
-  namePack?: { left: number[]; row: number[]; width: number[] };
+  namePack?: { left: number[]; row: number[]; width: number[]; tierH?: number };
   /** The column whose segment labels name their series (env.namesInPlace), or -1. */
   namedCol: number;
   /** Width of the gutter right of the plot that holds the last column's shares when that column is too narrow for them, or 0. */

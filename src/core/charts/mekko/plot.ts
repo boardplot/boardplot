@@ -10,16 +10,16 @@ import { axisTitleAllowed, measureValueAxisWidth, planValueAxisTitle, tickFormat
 import { formatAutomaticPercent } from '../../format';
 import { defaultFormatSpec, exampleSpec, parseFormatExample, specUnitKind } from '../../formatSpec';
 import { frameTextOptions, normalizeLegendOption, plotHeightAfter, solveFrame, fixedPlotChrome, plotChromeFloor, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
-import { PLOT_FLOOR_PX, plotFloorShare } from '../../sizing';
+import { heightOmitted, PLOT_FLOOR_PX, plotFloorShare } from '../../sizing';
 import { categoryRowTop, hangingLabelReserve, planCategoryRow } from '../../label/categoryRow';
-import { fitText } from '../../label/fitText';
+import { fitText, lineBox } from '../../label/fitText';
 import { scenarioLegendKeys } from '../../label/legendFidelity';
 import { disclosuresShown } from '../../notes';
 import { omittedKey } from '../../seriesIdentity';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { isDateNumericTickSequence } from '../../label/tickRow';
 import { linearScale } from '../../scale';
-import { DEFAULT_TARGET, targetFloorsPx } from '../../target';
+import { DEFAULT_TARGET, TARGET_SIZE, targetFloorsPx, type TargetSizeOptions } from '../../target';
 import type { FontSpec } from '../../text';
 import {
   canvasMargin,
@@ -274,17 +274,20 @@ export function mekkoPlotArea(env: MekkoEnv, domain: MekkoDomain, frame: FrameRe
   }
   // A stride would pick names by position and could leave a wide column
   // unnamed while narrower columns keep theirs. Each column keeps its name
-  // where it fits whole in its own width, on up to two lines; the rest are
-  // named in a note, left to right (layout.ts).
+  // where it fits whole in its own width, on up to two lines; the rest take
+  // the tiers below.
   // The engine's own date labels make a date row whatever their words (catPlan.dateNumeric).
   const dateNumericTicks = catPlan.dateNumeric || isDateNumericTickSequence(cats.map((c) => c.label ?? c.id));
   let unnamed: number[] = [];
   let namePack: NamePack | undefined;
+  // the plot keeps room for four value lines (or one per series) in a column.
+  const minPlotH = Math.max(4, domain.series.length) * (totalH + 4);
+  const headH = 8 + axisTitleBand + (hasCagr ? 30 : 0);
   if (showCats && catPlan.step === 'stride' && !dateNumericTicks && !catsOnTop) {
     // Unit and bar: a name under the plot may reach over a neighbour's free
     // space and ends at the plot edges; a name that meets its left
     // neighbour's takes a second tier. Only a name with no room on either
-    // tier goes to the note.
+    // tier is left out, with a warning (labels.ts).
     namePack = packNames(env, domain, { labels: row.labels, font: tickFont, centers: catCenters, colLeft: xEdge.slice(0, -1), colRight: xEdge.slice(1), visible, lo: plotX0, hi: plotX0 + plotW0 });
     // The pack has placed every name, on its tier: the row plan only sets each
     // name's lines, so it sees a step no name overlaps and keeps them all.
@@ -300,43 +303,38 @@ export function mekkoPlotArea(env: MekkoEnv, domain: MekkoDomain, frame: FrameRe
     catPlan = { ...catPlan, keep: catPlan.keep.map((kept, ci) => kept && fits[ci]!) };
     unnamed = cats.flatMap((_, ci) => (visible[ci] && !catPlan.keep[ci] ? [ci] : []));
     if (catsOnTop && unnamed.length > 0) {
-      // Percent: a name that does not fit its column takes a second tier over the first, on one line, with a leader to its column.
+      // Percent: a name that does not fit its column stands on a tier over the first, with a leader to its column.
       const font = catPlan.font;
-      const texts = row.labels.map((label, ci) => `${label}${row.suffixes[ci]}`);
-      const tier = packNames(env, domain, { labels: texts, font, centers: catCenters, colLeft: xEdge.slice(0, -1), colRight: xEdge.slice(1), visible: cats.map((_, ci) => unnamed.includes(ci)), lo: plotX0, hi: plotX0 + plotW0 + gutter }, 1);
-      const seated = unnamed.filter((ci) => tier.row[ci]! >= 0);
-      if (seated.length > 0) {
-        const lineH = font.size * (font.lineHeight ?? 1.2);
-        namePack = { ...tier, row: cats.map((_, ci) => (seated.includes(ci) ? 1 : unnamed.includes(ci) ? -1 : 0)) };
+      const lineH = lineBox(font);
+      const lo = plotX0, hi = plotX0 + plotW0 + gutter;
+      const base = cats.flatMap((_, ci) => {
+        if (!catPlan.keep[ci] || catPlan.infos[ci]!.w === 0) return [];
+        const left = ci === last ? Math.min(catPlan.x(ci), hi - catPlan.infos[ci]!.w) : catPlan.x(ci);
+        return [{ left, right: left + catPlan.infos[ci]!.w }];
+      });
+      // An automatic height grows with the tiers. A fixed one has only the room over the plot: names on
+      // one line leave the plot its value lines, and names on two lines leave it its floor. A larger type class
+      // leaves no name out for that: it is refused, and the smaller class draws.
+      const rowH = Math.max(catPlan.rowHeight, lineH), widthH = domain.widthSer ? lineH : 0;
+      const over = frame.plot.h - headH - rowH - widthH - 8 - (showTotals ? totalH + 4 : 0);
+      const fixedHeight = !heightOmitted(options.size) && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height !== false
+        && (panelTypeClass(options) ?? typeWidthClass(env.size.width)) === 'S';
+      const height = (tiers: number, lines: number) => {
+        const h = Math.max(rowH, lines * lineH) + (tiers - 1) * lines * lineH + tiers * (widthH + UPPER_TIER_GAP);
+        return !fixedHeight || (tiers === 1 && lines === 1)
+          || h <= over - (lines === 1 ? minPlotH : Math.max(minPlotH, PLOT_FLOOR_PX[options.target ?? DEFAULT_TARGET])) ? h : Infinity;
+      };
+      const upper = seatUpperNames(env, domain, unnamed, { labels: row.labels.map((label, ci) => `${label}${row.suffixes[ci]}`), font, centers: catCenters, xEdge, base, lo, hi, height });
+      if (upper) {
+        const lines = Math.max(...upper.names.map((ci) => upper.lines[ci]!.length));
+        namePack = { ...upper.pack, tierH: lines * lineH };
         catPlan = {
           ...catPlan,
           rowHeight: Math.max(catPlan.rowHeight, lineH),
-          keep: catPlan.keep.map((kept, ci) => kept || seated.includes(ci)),
-          infos: catPlan.infos.map((info, ci) => (seated.includes(ci) ? { lines: [texts[ci]!], w: tier.width[ci]!, h: lineH, truncated: false } : info)),
+          keep: catPlan.keep.map((kept, ci) => kept || upper.names.includes(ci)),
+          infos: catPlan.infos.map((info, ci) => (upper.names.includes(ci) ? { lines: upper.lines[ci]!, w: upper.pack.width[ci]!, h: upper.lines[ci]!.length * lineH, truncated: false } : info)),
         };
-        unnamed = unnamed.filter((ci) => !seated.includes(ci));
-      }
-      // Names one upper tier cannot hold stack on more tiers, each on a leader
-      // that passes clear of the names under it (dense-10-columns).
-      if (unnamed.length > 0) {
-        const upper = cats.flatMap((_, ci) => (seated.includes(ci) || unnamed.includes(ci) ? [ci] : []));
-        const lineH = font.size * (font.lineHeight ?? 1.2);
-        const base = cats.flatMap((_, ci) => {
-          if (!catPlan.keep[ci] || seated.includes(ci) || catPlan.infos[ci]!.w === 0) return [];
-          const left = ci === last ? Math.min(catPlan.x(ci), plotX0 + plotW0 + gutter - catPlan.infos[ci]!.w) : catPlan.x(ci);
-          return [{ left, right: left + catPlan.infos[ci]!.w }];
-        });
-        const stack = stackUpperNames(upper, tier.width, xEdge, base, plotX0, plotX0 + plotW0 + gutter);
-        if (stack) {
-          namePack = { ...tier, left: tier.left.map((left, ci) => stack.left[ci] ?? left), row: cats.map((_, ci) => stack.row[ci] ?? (unnamed.includes(ci) ? -1 : 0)) };
-          catPlan = {
-            ...catPlan,
-            rowHeight: Math.max(catPlan.rowHeight, lineH),
-            keep: catPlan.keep.map((kept, ci) => kept || upper.includes(ci)),
-            infos: catPlan.infos.map((info, ci) => (upper.includes(ci) ? { lines: [texts[ci]!], w: tier.width[ci]!, h: lineH, truncated: false } : info)),
-          };
-          unnamed = [];
-        }
+        unnamed = unnamed.filter((ci) => !upper.names.includes(ci));
       }
     }
   }
@@ -367,17 +365,16 @@ export function mekkoPlotArea(env: MekkoEnv, domain: MekkoDomain, frame: FrameRe
   const widthTitlePlan = planValueAxisTitle(widthTitleText, theme, measure, frame.plot.w, 2);
   const widthTitleH = widthTitlePlan ? widthTitlePlan.height + 4 : 0;
   // A second tier of names takes one more row of name and width.
-  // Each further upper tier takes one more line of names.
+  // Each further upper tier takes one more row of names (and widths).
   const upperTiers = namePack ? Math.max(0, ...namePack.row) : 0;
-  const tierH = namePack?.row.includes(1) ? catPlan.rowHeight + widthLineH + (catsOnTop ? UPPER_TIER_GAP : 2)
-    + Math.max(0, upperTiers - 1) * (catPlan.font.size * (catPlan.font.lineHeight ?? 1.2) + UPPER_TIER_GAP) : 0;
+  const upperNameH = namePack?.tierH ?? 0;
+  const tierH = namePack?.row.includes(1) ? Math.max(catPlan.rowHeight, upperNameH) + widthLineH + (catsOnTop ? UPPER_TIER_GAP : 2)
+    + Math.max(0, upperTiers - 1) * (upperNameH + widthLineH + UPPER_TIER_GAP) : 0;
   const categoryTickReserve = showCats ? catPlan.rowHeight + widthLineH + tierH + widthTitleH + (catsOnTop ? 4 : 8) : 0;
   // percent: name (≤2 lines) + bold total stacked above the 100% edge;
   // unit/bar: totals float above varying column tops (headroom already in domain)
   const topPad =
-    8 +
-    axisTitleBand +
-    (hasCagr ? 30 : 0) +
+    headH +
     (catsOnTop ? categoryTickReserve + (showTotals ? totalH + 4 : 0) : showTotals ? totalH + 6 : 0);
   const catBandH = !catsOnTop && showCats ? categoryTickReserve : 4;
   // A negative total hangs under its column; the category row goes under the
@@ -409,11 +406,8 @@ export function mekkoPlotArea(env: MekkoEnv, domain: MekkoDomain, frame: FrameRe
     } else plotChromeFloor.delete(frame.frame);
   }
   const plotH = plotHeightAfter(frame, env.size.height, plotH0 - hangingReserve);
-  // the plot keeps room for four value lines (or one per series) in a
-  // column, so a short automatic frame grows instead of flattening the columns
-  // under the larger type.
-  const need = Math.max(4, domain.series.length) * (totalH + 4);
-  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, env.size.height + (frame.deficit ?? 0) - (plotH0 - hangingReserve) + need);
+  // A short automatic frame grows instead of flattening the columns under the larger type.
+  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, env.size.height + (frame.deficit ?? 0) - (plotH0 - hangingReserve) + minPlotH);
   const plot = {
     x: showAxis ? frame.plot.x + axisReserve : frame.plot.x,
     y: frame.plot.y + topPad,
@@ -458,8 +452,8 @@ export function mekkoPlotArea(env: MekkoEnv, domain: MekkoDomain, frame: FrameRe
   };
 }
 
-/** Where each packed name under the plot goes: its left edge, its tier (0, 1, or -1 for the note) and its width. */
-interface NamePack { left: number[]; row: number[]; width: number[] }
+/** Where each packed name goes: its left edge, its tier (0, 1 and up, or -1 without a seat) and its width. Percent adds the height of a tier's names. */
+type NamePack = NonNullable<MekkoArea['namePack']>;
 
 /** The gap a packed name keeps to its neighbour on the same tier. */
 const NAME_GAP = 6;
@@ -473,8 +467,8 @@ const PACK_SEARCH_MAX = 12;
  * it stays inside the plot's edges (a name wider than an edge column keeps
  * its clamped seat). The names sit on one or two tiers, NAME_GAP apart on a
  * tier. The search tries every tier assignment and keeps the one that names
- * the most columns, then puts the fewest on the second tier, then keeps the
- * first name on the first tier, then moves the names least from their centres. A name with no seat goes to the note. The
+ * the most columns, then the widest ones, then puts the fewest on the second tier, then keeps the
+ * first name on the first tier, then moves the names least from their centres. A name with no seat is left out. The
  * width includes the column's width value under the name.
  */
 function packNames(
@@ -514,10 +508,12 @@ function packNames(
       lastRight[t] = at + width[ci]!;
       moved += Math.abs(at - centred[ci]!);
     });
-    const unnamed = order.filter((ci) => tier[ci]! < 0).length;
+    const unnamed = order.filter((ci) => tier[ci]! < 0);
+    // Of two packs that name as many columns, the one that leaves out the narrower columns.
+    const lostWidth = unnamed.reduce((sum, ci) => sum + row.colRight[ci]! - row.colLeft[ci]!, 0);
     // The reader starts at the left: the first name stays on the first tier when it can.
     const firstLow = order.length > 0 && tier[order[0]!] === 1 ? 1 : 0;
-    return { pack: { left, row: tier, width }, score: [unnamed, tier.filter((t) => t === 1).length, firstLow, moved] };
+    return { pack: { left, row: tier, width }, score: [unnamed.length, lostWidth, tier.filter((t) => t === 1).length, firstLow, moved] };
   };
   const better = (a: number[], b: number[]): boolean => {
     const k = a.findIndex((v, i) => Math.abs(v - b[i]!) > 0.01);
@@ -543,6 +539,61 @@ function packNames(
   return best.pack;
 }
 
+/** The text on two lines at the space that makes the wider line shortest; text without a space stays whole. */
+function twoLines(text: string, width: (line: string) => number): string[] {
+  const words = text.split(/\s+/);
+  let best = [text], bestW = Infinity;
+  for (let k = 1; k < words.length; k++) {
+    const lines = [words.slice(0, k).join(' '), words.slice(k).join(' ')];
+    const w = Math.max(...lines.map(width));
+    if (w < bestW) { best = lines; bestW = w; }
+  }
+  return best;
+}
+
+interface UpperNames { names: readonly number[]; lines: string[][]; pack: NamePack }
+
+/**
+ * Percent: the names that do not fit their own columns, on tiers over the first one: one tier where it
+ * holds them all, else a stack of tiers. The names take one line each, or two where that seats them all
+ * and saves a line of height. Where neither does, or `height` has no room (Infinity), the names one tier holds stay, and then the widest columns add theirs.
+ */
+function seatUpperNames(
+  env: MekkoEnv, domain: MekkoDomain, names: readonly number[],
+  row: { labels: readonly string[]; font: FontSpec; centers: readonly number[]; xEdge: readonly number[]; base: readonly { left: number; right: number }[]; lo: number; hi: number; height: (tiers: number, lines: number) => number },
+): UpperNames | undefined {
+  const { xEdge } = row;
+  const forms = [row.labels.map((label) => [label]), row.labels.map((label) => twoLines(label, (line) => env.measure(line, row.font).width))];
+  const seat = (set: readonly number[]): UpperNames | undefined => {
+    let seated: UpperNames | undefined, least = Infinity;
+    for (const lines of forms) {
+      const rows = Math.max(...set.map((ci) => lines[ci]!.length));
+      const most = rows > 1 ? least - lineBox(row.font) : least;
+      if (row.height(1, rows) > most) continue;
+      const pack = packNames(env, domain, { ...row, labels: lines.map((text) => text.join('\n')), colLeft: xEdge.slice(0, -1), colRight: xEdge.slice(1), visible: domain.cats.map((_, ci) => set.includes(ci)) }, 1);
+      const rowOf = (tier: (ci: number) => number) => domain.cats.map((_, ci) => (set.includes(ci) ? tier(ci) : names.includes(ci) ? -1 : 0));
+      const one = set.every((ci) => pack.row[ci]! >= 0);
+      const stack = one ? undefined : stackUpperNames(set, pack.width, xEdge, row.base, row.lo, row.hi);
+      const h = one ? row.height(1, rows) : stack ? row.height(Math.max(...set.map((ci) => stack.row[ci]!)), rows) : Infinity;
+      if (h > most || h === Infinity) continue;
+      least = h;
+      seated = { names: set, lines, pack: stack ? { ...pack, left: pack.left.map((left, ci) => stack.left[ci] ?? left), row: rowOf((ci) => stack.row[ci]!) } : { ...pack, row: rowOf(() => 1) } };
+    }
+    return seated;
+  };
+  const all = seat(names);
+  if (all) return all;
+  // The names one tier of single lines holds, left to right, come first: more tiers only add to them.
+  const one = packNames(env, domain, { ...row, colLeft: xEdge.slice(0, -1), colRight: xEdge.slice(1), visible: domain.cats.map((_, ci) => names.includes(ci)) }, 1);
+  const first = names.filter((ci) => one.row[ci]! >= 0);
+  let best = first.length > 0 ? seat(first) : undefined;
+  const width = (ci: number) => xEdge[ci + 1]! - xEdge[ci]!;
+  for (const ci of names.filter((name) => !best?.names.includes(name)).sort((a, b) => width(b) - width(a) || a - b)) {
+    best = seat([...(best?.names ?? []), ci].sort((a, b) => a - b)) ?? best;
+  }
+  return best;
+}
+
 /** The most upper tiers a percent mekko stacks its names on. */
 export const MAX_UPPER_TIERS = 3;
 /** At most this many upper names are stacked by search. */
@@ -552,7 +603,7 @@ const LEADER_NAME_AIR = 3;
 
 /**
  * Percent: the upper names on up to MAX_UPPER_TIERS tiers over the first one.
- * Each name centres over its own column, keeps NAME_GAP to its tier
+ * Each name centres over its own column (one wider than an edge column stands against that edge), keeps NAME_GAP to its tier
  * neighbours, and has a vertical leader line inside its column and its name
  * that passes clear of every name on a lower tier. The search takes the
  * fewest tiers, then the fewest names on the higher tiers. Undefined where no
@@ -611,9 +662,10 @@ function searchUpperStack(
   hi: number,
 ): UpperStack | undefined {
   const n = upper.length;
-  const minL = upper.map((ci) => Math.max(lo, xEdge[ci]! - width[ci]! / 2));
-  const maxL = upper.map((ci) => Math.min(hi - width[ci]!, xEdge[ci + 1]! - width[ci]! / 2));
-  if (upper.some((_, k) => minL[k]! > maxL[k]! + 0.01)) return undefined;
+  if (upper.some((ci) => width[ci]! > hi - lo)) return undefined;
+  // A name wider than its edge column stands against that edge.
+  const maxL = upper.map((ci) => Math.max(lo, Math.min(hi - width[ci]!, xEdge[ci + 1]! - width[ci]! / 2)));
+  const minL = upper.map((ci, k) => Math.min(maxL[k]!, Math.max(lo, xEdge[ci]! - width[ci]! / 2)));
   // The leader's distance from its column's centre, as a share of the half width; undefined where no line is clear.
   const leaderOff = (k: number, left: number, under: readonly { left: number; right: number }[]): number | undefined => {
     const ci = upper[k]!;
@@ -622,7 +674,7 @@ function searchUpperStack(
     const to = Math.floor(Math.min(xEdge[ci + 1]! - 1, left + width[ci]! - 2));
     return nearestClearLeader(from, to, centre, half, under);
   };
-  // Seats each tier left to right, lowest tier first, on its lowest, centred or highest seat after its neighbour.
+  // Seats each tier left to right, lowest tier first, on its centred, lowest or highest seat after its neighbour.
   const place = (tierOf: readonly number[], tiers: number): { left: number[]; off: number } | undefined => {
     const left: number[] = new Array(n).fill(0);
     const offs: number[] = new Array(n).fill(0);
@@ -642,9 +694,9 @@ function searchUpperStack(
         const centred = Math.min(Math.max((xEdge[upper[k]!]! + xEdge[upper[k]! + 1]!) / 2 - width[upper[k]!]! / 2, low), maxL[k]!);
         const high = maxL[k]!;
         for (let seat = 0; seat < 3; seat++) {
-          // The lowest, centred and highest seats, each once.
-          const at = seat === 0 ? low : seat === 1 ? centred : high;
-          if ((seat === 1 && at === low) || (seat === 2 && (at === low || at === centred))) continue;
+          // The centred, lowest and highest seats, each once.
+          const at = seat === 0 ? centred : seat === 1 ? low : high;
+          if ((seat === 1 && at === centred) || (seat === 2 && (at === low || at === centred))) continue;
           const off = leaderOff(k, at, under[t]!);
           if (off === undefined) continue;
           left[k] = at;
@@ -657,7 +709,7 @@ function searchUpperStack(
     };
     return seatTier(0) ? { left, off: offs.reduce((sum, off) => sum + off, 0) } : undefined;
   };
-  for (let tiers = 2; tiers <= MAX_UPPER_TIERS; tiers++) {
+  for (let tiers = 1; tiers <= MAX_UPPER_TIERS; tiers++) {
     // Every assignment of the names to the tiers: the leaders nearest their
     // column centres win (a leader at a column's edge reads as the neighbour's),
     // then the fewest names on the higher tiers.

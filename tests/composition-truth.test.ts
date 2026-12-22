@@ -330,6 +330,46 @@ describe('line and mekko fail closed visibly', () => {
     expect(geometry.labels.flatMap((label) => (label.kind === 'total' && !label.hidden ? [label.text] : [])).sort()).toEqual(['1.9', '13.9', '6.5 USD bn', '9.7']);
   });
 
+  // Names too long for their columns went missing without a warning, the widest column's first.
+  it('names every percent mekko column over the heads, and warns about a bar mekko name without room', () => {
+    const names = (geometry: Geometry) => geometry.labels.flatMap((label) => (label.kind === 'category' && !label.hidden ? [label.owner.categoryId] : []));
+    const named = (labels: string[]) => labels.map((label, i) => ({ id: `c${i}`, label }));
+    const percent = layoutComposition('mekko', {
+      categories: named(['Industrial automation and robotics', 'Consumer electronics and wearables', 'Healthcare diagnostics and laboratories', 'Logistics, warehousing and delivery', 'Energy equipment and grid services']),
+      series: [{ id: 'a', values: [42, 30, 18, 16, 9] }, { id: 'b', values: [50, 45, 24, 23, 14] }],
+    }, { size: { width: 480 } });
+    expect(names(percent)).toHaveLength(5);
+
+    const bar = layoutComposition('mekko', {
+      categories: named(['United States', 'Germany', 'France', 'Spain', 'Belgium', 'Austria', 'Portugal', 'Ireland']),
+      series: [{ id: 'margin', values: [12, 9, 9, 8, 14, 6, 11, 5] }, { id: 'width', role: 'reference', values: [2400, 420, 340, 260, 124, 118, 82, 69] }],
+    }, { variant: 'bar', widthSeriesId: 'width', size: { width: 720 } });
+    expect(names(bar)).toHaveLength(6);
+    expect(bar.warnings.map((warning) => warning.code)).toContain('label-hidden');
+
+    // On a fixed height the chart takes smaller type before it leaves a name out.
+    const { data, options } = getFixtures('mekko').find((fixture) => fixture.id === 'dense-10-columns')!;
+    expect(names(requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'mekko', data, options: { ...options, size: { width: 720, height: 320 } } } as never)) as never))).toHaveLength(10);
+  });
+
+  // Names under a stacked mekko took one long line where two short ones fit, so the card and its columns shrank and lost numbers.
+  it('keeps the segment numbers of a stacked mekko on a phone card', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['Industrial automation and robotics', 'Consumer electronics', 'Healthcare diagnostics', 'Logistics and warehousing', 'Energy equipment'].map((label, i) => ({ id: `c${i}`, label })),
+      series: [{ id: 'a', label: 'Leader', values: [496, 371, 265, 212, 100] }, { id: 'b', label: 'Challenger', values: [321, 284, 199, 125, 72] }, { id: 'c', label: 'Others', values: [241, 188, 115, 92, 44] }],
+    }, { title: 'Market map by segment', variant: 'stacked', size: { width: 340 } });
+    expect(geometry.labels.filter((label) => label.kind === 'segment' && !label.hidden).map((label) => label.text)).toContain('115');
+  });
+
+  // Where not every name finds a seat, a name that one tier of names holds gave way to a wider column's.
+  it('keeps the names that one tier over a percent mekko holds before it adds more', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['United States', 'Germany', 'France', 'Spain', 'Belgium', 'Austria', 'Portugal', 'Ireland', 'Greece', 'Denmark'].map((id) => ({ id })),
+      series: [{ id: 'a', values: [361, 268, 82, 41, 24, 23, 12, 10, 6, 6] }, { id: 'b', values: [618, 298, 102, 59, 38, 27, 18, 10, 10, 6] }],
+    }, { size: { width: 960 } });
+    expect(geometry.labels.flatMap((label) => (label.kind === 'category' && !label.hidden ? [label.text] : []))).toEqual(expect.arrayContaining(['Belgium', 'Ireland']));
+  });
+
   // A column whose amounts cancel (0.1 + 0.2 - 0.3) must total exactly 0, not a 5.55e-17 residue that prints as a bound.
   it('cleans a Mekko column total at the size of its terms', () => {
     const geometry = layoutComposition('mekko', {
