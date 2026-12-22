@@ -10,8 +10,8 @@ import type { ScatterData } from '../types/data';
 import type { ScatterOptions } from '../types/options';
 import type { OwnerRef } from '../types/cell';
 import { normalizeCell, normalizeScenario } from '../normalize/shared';
-import { cellRecordValue, derivedPercent, makeRecord, numericValue, statedValue, textValue, type RecordContext } from './recordsShared';
-import { DERIVED_PERCENT_FORMAT, derivedValueText, formattedValueText } from './valueText';
+import { cellRecordValue, derivedPercent, makeRecord, numericValue, statedValue, textValue, withoutResidue, type RecordContext } from './recordsShared';
+import { DERIVED_PERCENT_FORMAT, decimalPrecision, derivedValueText, formattedValueText, percentExample } from './valueText';
 import { intervalText } from '../format';
 import type { InteractionRecord, InteractionValue } from './types';
 import { pushAll } from '../arrays';
@@ -240,7 +240,8 @@ function overlayRecord(ctx: RecordContext, input: GeoOverlay, mark: GeoOverlayMa
   else fields.push(field('region', chartString(ctx.request.options, 'region'), textValue(input.at.region)));
   const glyph = input.glyph;
   let value = textValue(input.label);
-  if (glyph.kind === 'harvey') value = numericValue(glyph.value, 'fraction');
+  // The fraction prints as its percentage at the digits it was given in: 0.92 reads "92%", as the overlay's label does.
+  if (glyph.kind === 'harvey') value = { ...derivedPercent(glyph.value, 'fraction'), format: percentExample(Math.min(2, decimalPrecision(withoutResidue(glyph.value * 100)))) };
   if (glyph.kind === 'status') value = textValue(glyph.status);
   if (glyph.kind === 'pie') pushAll(fields, glyph.shares.map(share => numberField(`share:${share.label}`, share.value)));
   return makeRecord(ctx, { categoryId: `overlay:${input.id}` }, value, {

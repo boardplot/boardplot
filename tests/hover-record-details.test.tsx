@@ -791,6 +791,17 @@ describe('default card rows', () => {
     expect(records.map(record => labelCardContent(record).accessibleText)).toEqual(['North / Growth. Not meaningful', 'South / Growth. Not applicable']);
   });
 
+  // The card of a map marker labelled "92%" read "Fraction: 0.92", an internal unit name.
+  it('reads a progress marker on a map as its percentage', () => {
+    const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 50 }],
+      overlays: [{ id: 'h', at: { region: 'US-TX' }, label: 'TX 92%', glyph: { kind: 'harvey', value: 0.92 } }] }, options: { size: { width: 720, height: 714 } } });
+    const records = hoverModel(request, geometry).records;
+    const marker = records.find(record => record.target.owner.categoryId === 'overlay:h')!;
+    expect(marker.value.raw).toBe(0.92);
+    expect(labelCardContent(marker).rows[1]!.text).toBe('92%');
+    expect(accessibleDataTable(records).rows.at(-1)!.cells[0]!.text).toBe('92%');
+  });
+
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.
   it('lists the hovered category of every grid panel, in panel order, each with its unit', () => {
     const panel = (id: string, type: string, label: string, unit: string, values: number[]) => ({ id, type, options: { title: label, unit },
