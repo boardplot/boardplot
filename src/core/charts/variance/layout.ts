@@ -182,6 +182,8 @@ function changeShows(text: string, slot: 'cmp0.delta' | 'cmp0.percent', override
 
 /** Internal option: px of one more value row over (above) or under (below) the columns, set by the second pass. */
 const LIFT_ROW = Symbol('liftRow');
+/** Internal option: 1 puts every category name in one row under the plot (the second pass), 2 puts the row one value line lower, 0 keeps the names beside the zero line. */
+const NAME_ROW = Symbol('nameRow');
 /** Internal option: a difference runs as the growth bracket over the columns, set by the second pass. */
 const DIFF_OVER_COLUMNS = Symbol('diffOverColumns');
 
@@ -677,6 +679,7 @@ export function layoutVariance(
   // A running value's to-date words stand under it: the headroom holds the second line too.
   const wordsH = toDateIds.size > 0 && toDate ? measure(toDate, toDateFont(theme)).height : 0;
   // A larger variance that found no seat over its neighbours gets one more value row (second pass).
+  const nameRow = (options as { [NAME_ROW]?: number })[NAME_ROW] ?? 0;
   const liftRow = (options as { [LIFT_ROW]?: { above: number; below: number } })[LIFT_ROW];
   const topPad = 8 + valueAxisTitleBand(axisTitle, theme, measure) + labelH + wordsH + 4 + bracketPad + (liftRow?.above ?? 0);
   // an integrated chart with nothing under zero prints no
@@ -806,7 +809,7 @@ export function layoutVariance(
   // no row under the plot. The row is reserved only where the names do not
   // fit between the zero line and the plot edge on the side they take.
   const besideZeroFits = (): boolean => {
-    if (mode === 'integrated' || catPlan.rotation !== 0) return false;
+    if (mode === 'integrated' || catPlan.rotation !== 0 || nameRow > 0) return false;
     const h0 = frameResult.plot.h - topPad - bottomPad;
     const span = dHi - dLo;
     if (!(h0 > 0) || !(span > 0)) return false;
@@ -818,7 +821,10 @@ export function layoutVariance(
     const losses = deltas.some((d) => d !== null && d < 0);
     return (!gains || below >= need) && (!losses || above >= need);
   };
-  const catBandH = showCatTickRow && !besideZeroFits() ? catPlan.rowHeight + 8 : 0;
+  const pin = pinGeometry(theme, size.width);
+  // The value under a pin hangs from its head, and a crowded value stands one line lower. A row of names under the plot clears both.
+  const rowDrop = nameRow === 0 ? 0 : (mode === 'relative' ? pin.r : 0) + (nameRow - 1) * (labelH + 4);
+  const catBandH = showCatTickRow && !besideZeroFits() ? catPlan.rowHeight + 8 + rowDrop : 0;
   // In relative mode the pins, their values and the month names
   // share the plot floor, so the label rows count as plot, not as chrome.
   const floorTakesLabels = mode === 'relative';
@@ -893,7 +899,6 @@ export function layoutVariance(
   // ---- marks + label requests ----
   const marks: VarianceMarks = { bars: [], pins: [] };
   const pinInk = new Map<string, Paint>();
-  const pin = pinGeometry(theme, size.width);
   const labelRequests: LabelRequest[] = axisTitle
     ? [valueAxisTitleRequest(axisTitle, { x: frameResult.plot.x, y: frameResult.plot.y + 4 }, 'start', 'axis:y:title')]
     : [];
@@ -1401,7 +1406,7 @@ export function layoutVariance(
     const catX = catPlan.x;
     // The date/numeric tick row is ONE row inside the reserved band —
     // below the outside-label headroom, never at per-bar depths.
-    const tickRowY = plot.y + plot.h + bottomPad + 6;
+    const tickRowY = plot.y + plot.h + bottomPad + 6 + rowDrop;
     // Prose names read in one row too, under the lowest variance and
     // the label hanging under it (bottomPad reserves that label), and never
     // hop above the baseline beside a positive variance's label.
@@ -1448,7 +1453,7 @@ export function layoutVariance(
               },
             ]
           : [
-              ...(mode === 'integrated' ? [] : [{ slot: 'besideZero', rect: { x: nameX, y: besideY, w: info.w, h: info.h }, penalty: 0 }]),
+              ...(mode === 'integrated' || nameRow > 0 ? [] : [{ slot: 'besideZero', rect: { x: nameX, y: besideY, w: info.w, h: info.h }, penalty: 0 }]),
               {
                 slot: 'below',
                 rect: { x: nameX, y: catY, w: info.w, h: info.h },
@@ -1472,13 +1477,31 @@ export function layoutVariance(
   const solved: SolveResult & { stranded?: LabelRequest[] } = mode === 'integrated'
     ? solveVarianceLabels(labelRequests, occupied, solveCtx, liftSeats)
     : solveLabels(labelRequests, occupied, solveCtx);
+  const fixedHeight = ((options as TargetSizeOptions)[TARGET_SIZE] ?? resolveTargetSize(options.target ?? DEFAULT_TARGET, options.size)).fixed.height;
+  // One more row must not raise the size floor of a fixed height past the canvas: a chart that draws keeps drawing.
+  const fits = ({ frame, sizing }: Geometry<VarianceMarks, VarianceDerived>) => (frame.plotMinHeight ?? 0) <= size.height
+    && (sizing === undefined || (sizing.minWidth <= size.width && sizing.minHeight <= size.height));
+  // A name wider than its column can meet a neighbour's column or value beside the zero line. Then all names take one row under the plot.
+  // An automatic height that would seat the names at its aspect comes first: the chart grows to it.
+  const lostNames = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.kind === 'category' && label.hidden !== undefined && label.hidden !== 'redundant').length;
+  if (mode !== 'integrated' && !(NAME_ROW in options) && lostNames(solved.placed) > 0) {
+    const grown = { width: size.width, height: Math.round((size.width * 9) / 16) };
+    const row = (at: number) => layoutVariance(data, { ...options, [NAME_ROW]: at } as VarianceOptions);
+    let inRow = row(1);
+    if (lostNames(inRow.labels) > 0) inRow = row(2);
+    const seated = new Set(inRow.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+    // A full chart that lost a name is refused. A compact one or a grid panel draws, so the row must not cost it a value or a fixed height.
+    const refused = options.mode !== 'compact' && panelTypeClass(options) === undefined;
+    const keeps = refused || (!fixedHeight && solved.placed.every((label) => label.hidden !== undefined || seated.has(label.id)));
+    if (keeps && lostNames(inRow.labels) < lostNames(solved.placed)
+      && (fixedHeight ? fits(inRow) : grown.height <= size.height || lostNames(layoutVariance(data, { ...options, [NAME_ROW]: 0, size: grown } as VarianceOptions).labels) > 0)) return inRow;
+  }
   // The plot holds one value row over the tallest column. When a larger
   // variance still finds no seat while a smaller one keeps its value (the seat
   // over its neighbours runs into the key or the subtitle), a fixed-height
   // canvas lays out again with one more value row on that side. It is kept only when it seats more of these values and the
   // canvas still meets the chart's size floor.
   // An automatic height grows the canvas for a hidden value instead (sizing.ts), and keeps the names it grew for.
-  const fixedHeight = ((options as TargetSizeOptions)[TARGET_SIZE] ?? resolveTargetSize(options.target ?? DEFAULT_TARGET, options.size)).fixed.height;
   const stranded = solved.stranded ?? [];
   if (fixedHeight && stranded.length > 0 && !(LIFT_ROW in options)) {
     const row = labelH + 4;
@@ -1487,10 +1510,7 @@ export function layoutVariance(
     const lifted = layoutVariance(data, { ...options, [LIFT_ROW]: { above: above ? row : 0, below: below ? row : 0 } } as VarianceOptions);
     const ids = new Set(stranded.map(request => request.id));
     const nowSeated = lifted.labels.filter(label => ids.has(label.id) && label.hidden === undefined).length;
-    // The row must not raise the chart's size floor past the canvas: a chart that draws keeps drawing.
-    const fits = (lifted.frame.plotMinHeight ?? 0) <= size.height
-      && (lifted.sizing === undefined || (lifted.sizing.minWidth <= size.width && lifted.sizing.minHeight <= size.height));
-    if (nowSeated > 0 && fits) return lifted;
+    if (nowSeated > 0 && fits(lifted)) return lifted;
   }
   // A running period keeps a cue: a to-date value without a seat brings the hatch key back.
   // Words wider than twice the drawn band (a small bandFraction) would float over their mark: the key names the period.

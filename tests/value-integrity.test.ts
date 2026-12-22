@@ -363,6 +363,23 @@ it('labels the largest integrated variance when smaller ones keep their labels',
   expect(points.find((label: any) => label.owner.categoryId === 'm21').hidden).toBeUndefined();
 });
 
+// Two years of monthly variances with a spike each December were refused at 720 px: 'Jan 24' beside the zero line met the December column.
+it('names the months of a two-year variance chart in one row under the plot', () => {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const year = [-3, -4, -3, 4, 3, 2, 1, 2, -2, -1, -5, 31];
+  const deltas = [...year, ...year];
+  const data = { categories: deltas.map((_, i) => ({ id: `m${i}`, label: `${months[i % 12]} ${23 + Math.floor(i / 12)}` })),
+    series: [{ id: 'ac', values: deltas.map((d) => 100 + d) }, { id: 'py', role: 'reference', scenario: 'PY', values: deltas.map(() => 100) }] };
+  for (const variant of ['absolute', 'relative']) for (const width of [560, 720, 960]) {
+    const geometry = getChart('variance')!.layout(data, { variant, variance: { vs: 'py' }, title: 'Revenue', size: { width } } as any) as any;
+    expect(geometry.refused, `${variant} ${width}`).toBeUndefined();
+    const names = geometry.labels.filter((label: any) => label.kind === 'category' && label.hidden !== 'redundant');
+    expect(names.every((label: any) => label.hidden === undefined), `${variant} ${width}`).toBe(true);
+    expect(names.some((label: any) => label.text === 'Jan 24'), `${variant} ${width}`).toBe(true);
+    if (width < 960) expect(new Set(names.map((label: any) => label.rect.y)).size, `${variant} ${width}`).toBe(1);
+  }
+});
+
 // At a narrow height the lifted seats of the two larger variances ran into the key, so +22.6 and -17.2 lost
 // their values while +8.1 kept its own.
 it('gives a larger integrated variance a value row over the key instead of dropping it', () => {
