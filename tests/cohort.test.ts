@@ -452,7 +452,8 @@ describe('cohort — the computed row is not a cohort, and says how thin it is',
     const geometry = layout(thinning, { averages: 'weighted' });
     const label = geometry.labels.find((l) => l.id === `series:${AVERAGE_ROW_ID}`)!;
     expect(label.hidden).toBeFalsy();
-    expect(label.lines.join(' ')).toContain('3 to 1 cohorts');
+    // No-break spaces: a wrapped name never splits the range.
+    expect(label.lines.join(' ')).toContain('3\u00a0to\u00a01\u00a0cohorts');
     expect(codes(geometry)).not.toContain('cohort-average-support-truncated');
   });
 
