@@ -367,8 +367,12 @@ function automaticWaterfall(
   const finding = (warning: { code: string; severity: string; owner?: unknown }) => `${warning.code}|${warning.severity}|${JSON.stringify(warning.owner ?? null)}`;
   const known = new Set(vertical.warnings.map(finding));
   const hidden = new Set(vertical.labels.filter((label) => label.hidden !== undefined).map((label) => label.id));
+  // Upright, a stacked total can refuse the break, and the parts of the short steps then take the seats of the step values.
+  // The step values come first.
+  const stepsFirst = options.valueAxis?.break
+    && horizontal.labels.some((label) => label.id.startsWith('sum:') && label.hidden === undefined && hidden.has(label.id));
   const added = horizontal.warnings.some((warning) => warning.severity !== 'info' && !known.has(finding(warning)))
-    || horizontal.labels.some((label) => label.hidden !== undefined && !hidden.has(label.id));
+    || horizontal.labels.some((label) => label.hidden !== undefined && !hidden.has(label.id) && !(stepsFirst && label.id.startsWith('segment:')));
   if (added || horizontal.refused) return staysVertical;
   // Fits: the width is never repaired, the height only when the caller pinned it. A bridge that the size
   // refuses as a horizontal one would turn a drawn chart into a refusal.
@@ -753,8 +757,11 @@ function layoutHorizontalWaterfall(
     const segmentInside: Partial<SlotCandidate> = segmentNode?.t === 'rect' && segmentNode.fill && segmentNode.pattern !== 'hollow'
       ? { insideFill: effectiveFill(paintColor(theme, segmentNode.fill), segmentNode.pattern, theme), insidePaint: segmentNode.fill, insidePattern: segmentNode.pattern }
       : { needsBacking: true };
-    const cut = segment && scene.find((node) => node.id === `mark:${label.owner.categoryId}:${segment.id}:break:cut`);
+    const cut = segment && scene.find((node) => node.t === 'line' && node.part === 'barBreak' && node.owner.categoryId === categoryId && node.y1 < rowCenter && rowCenter < node.y2);
     const parts = cut?.t === 'line' ? breakParts('horizontal', segment!.rect, { width: transformed.w, height: transformed.h }, (cut.x1 + cut.x2) / 2, [segment!.rect], false) ?? [] : [];
+    const mixedTotal = segment !== undefined && !stackedRow && /total$/.test(data.items.find((item) => item.id === categoryId)?.type ?? '');
+    const upper = mixedTotal && siblings.every((other) => other.rect.y >= box!.y - 0.5);
+    const columnDigits = mixedTotal && transformed.h > box!.h ? digitSeat(box!, label.text, textSize, measure.capHeight?.(fontForLabel(label)), fontForLabel(label).size, 2) : undefined;
     const candidates: SlotCandidate[] =
       label.kind === 'category'
         ? [{ slot: 'left', rect: categoryRect, penalty: 0 }]
@@ -763,8 +770,13 @@ function layoutHorizontalWaterfall(
             { slot: 'outsideRight', rect: outsideRight, penalty: 0, ...(seriesId === undefined ? {} : { pad: 0 }) },
             ...parts.map((part, index) => ({ slot: `insidePart${index}`, rect: { ...insideCenter, x: part.x + part.w / 2 - transformed.w / 2 }, penalty: index / 2, ...segmentInside })),
             // A value sits inside only with 4 px per side; wider, it would cross the bar's edge.
-            ...(!box || transformed.w + 8 <= box.w ? [{ slot: 'insideCenter' as const, rect: insideCenter, penalty: 1, ...(segment ? segmentInside : { needsBacking: true }) }] : []),
+            ...(!box || transformed.w + 8 <= box.w ? [{ slot: 'insideCenter' as const, rect: insideCenter, penalty: 1, ...(segment ? segmentInside : { needsBacking: true }), ...(stackedRow || transformed.h > box!.h ? {} : { pad: 0 }) }] : []),
             { slot: 'outsideLeft', rect: outsideLeft, penalty: 2 },
+            // A row under its text's height holds the digits; else the value stands beside its sub-row, turned away from the sibling's.
+            ...(columnDigits ? [{ slot: 'insideDigits' as const, rect: columnDigits, penalty: 1.5, pad: 0, ...segmentInside }] : []),
+            ...(mixedTotal ? [outsideLeft, outsideRight].map((seat, k) => ({ slot: k === 0 ? 'outsideLeft' as const : 'outsideRight' as const, penalty: 2 + k, pad: 0,
+              rect: { ...seat, y: upper ? box!.y + box!.h - transformed.h : box!.y } })) : []),
+            ...(upper ? [{ slot: 'above' as const, rect: { ...insideCenter, y: box!.y - transformed.h - 2 }, penalty: 4, pad: 0 }] : []),
           ].filter((candidate) => !segment || candidate.slot.startsWith('inside')
             || (!stackedRow && !siblings.some((other) => rectsOverlap(candidate.rect, other.rect))));
     const authoredPin = options.labelPlacements?.[label.id];
@@ -1500,6 +1512,18 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     }
   }
 
+  // Inside a stacked total one segment takes the whole cut: no segment may start or end in the omitted span, and
+  // the cut one must stay longer than every smaller segment of its total and of the steps. A horizontal bridge keeps
+  // the break, because its rows have no seat for the values of parts that are short on a whole axis: it cuts the total.
+  const stackedTotals = allItems.filter(it => it.type !== 'delta' && derivedTotalSegments.has(it.id)).map(it => stepSegments.get(it)!.segSpans);
+  const breaksStack = (cut: LinearBreak): boolean => {
+    const size = ({ seg }: SegmentSpan) => Math.abs(seg.value);
+    const stepSpans = allItems.filter(it => it.type === 'delta').flatMap(it => stepSegments.get(it)!.segSpans);
+    return categoryRow && stackedTotals.some(parts => parts.some(part => (part.sEnd > cut.from && part.sEnd < cut.to)
+      || (crossesLinearBreak(part.sStart, part.sEnd, cut) && [...parts, ...stepSpans].some(other => other !== part
+        && size(other) <= size(part) && size(other) >= size(part) - (cut.to - cut.from)))));
+  };
+
   const preparedWarnings = warnings.slice();
   // Preserve the author's request when a safety repair rebuilds without a break.
   const recommendBreak = options.valueAxis?.break === undefined || options.valueAxis.break === false;
@@ -1745,7 +1769,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const totalMin = minOf(allItems.filter((it) => it.type !== 'delta').map((it) => totals[it.id]!));
     const deltaLevelMin = minOf(deltaItems.map((it) => traversalExtrema[it.id]!.min));
     const ratio = totalMin / deltaMax;
-    if (Number.isFinite(ratio) && totalMin > 0 && deltaMax > 0 && deltaLevelMin > 0 && ratio > 10) {
+    const advised = stackedTotals.length > 0 ? automaticBreak(allItems, levels, totals, lineExtent) : undefined;
+    if (Number.isFinite(ratio) && totalMin > 0 && deltaMax > 0 && deltaLevelMin > 0 && ratio > 10 && !(advised && breaksStack(advised))) {
       warnings.push({
         code: 'waterfall-base-dominates',
         severity: 'info',
@@ -1774,6 +1799,9 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const y = activeBreak
     ? brokenLinearScale([dLo, dHi], [plot.y + plot.h, plot.y], activeBreak)
     : linearScale([dLo, dHi], [plot.y + plot.h, plot.y]);
+  // The author asked for a break to read the small steps. A bridge whose stacked totals take none keeps the
+  // values of their parts beside them.
+  const breakDropped = categoryRow && !recommendBreak && breakOption === false && stackedTotals.length > 0;
   let unsafeBreak = false;
   if (activeBreak) {
     const steps: BreakBar[] = allItems.filter(it => it.type === 'delta').flatMap(it => {
@@ -1796,7 +1824,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       const value = Math.abs(totals[it.id]!);
       return { value, start: traversal.min, end: traversal.max };
     });
-    unsafeBreak = breakReversesOrder(y, totalBars, steps);
+    unsafeBreak = breakReversesOrder(y, totalBars, steps) || breaksStack(activeBreak);
     if (enforceBreakOrder && unsafeBreak) {
       if (autoBreak) {
         const maxStepInk = maxOf(steps.map(step => Math.abs(step.end - step.start)));
@@ -1806,7 +1834,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const moved = { from: autoBreak.from, to: floorTwoDigits(totalMin + autoBreak.from - maxStepInk - margin) };
         const drawn = [...allItems.flatMap(it => [traversalExtrema[it.id]!.min, traversalExtrema[it.id]!.max]),
           ...(() => { const line = valueLineExtent(options.annotations); return line ? [line.lo, line.hi] : []; })()];
-        if (!invalidLinearBreakReason([dLo, dHi], moved, drawn)) {
+        if (!automaticOverride && !invalidLinearBreakReason([dLo, dHi], moved, drawn)) {
           return drawBridge(options, extraAnnPad, bracketCut, moved);
         }
       }
@@ -2041,7 +2069,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         }] : [];
         // The sliver gate drops a value only when no inside seat above holds it: a segment
         // shorter than the line box plus the stack room still holds its digits.
-        const sliver = !(fits || glyphFits || inkFits || (mixed && isTotal))
+        const sliver = !(fits || glyphFits || inkFits || breakDropped || (mixed && isTotal))
           && segmentTooShort(options.labelDensity ?? 'smart', sh, tsize.height, options.labelPlacements?.[`segment:${it.id}:${seg.id}`], STACK_ROOM);
         // An unbroken bridge keeps its small segment values on the chart. A leader
         // ties an outside value to the segment even when a total stands beside it.
@@ -2075,6 +2103,15 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         });
       }
     });
+    // A total whose segments meet inside the omitted span has no segment that spans the cut: its whole column is cut.
+    if (activeBreak && y.break && stackedTotal) for (let c = 0; c < n; c++) {
+      const parts = segSpans.filter((_, k) => columns[k] === c);
+      const [lo, hi] = [Math.min(...parts.flatMap((part) => [part.sStart, part.sEnd])), Math.max(...parts.flatMap((part) => [part.sStart, part.sEnd]))];
+      if (!crossesLinearBreak(lo, hi, activeBreak) || parts.some((part) => crossesLinearBreak(part.sStart, part.sEnd, activeBreak))) continue;
+      const glyph = barBreakCut({ x: bx + c * (subW + gap), y: y(hi), w: subW, h: y(lo) - y(hi) }, 'y', y.break.position, `mark:${cat.id}:${c}:break`, stepOwner);
+      nodes.push(...glyph.nodes);
+      occupied.claim(glyph.rect, 'axis', stepOwner, 'barBreak');
+    }
     // marks index keeps input order regardless of draw order
     if (segRects.length > 1) {
       const inputIndex = new Map(segmentsFor(it).map((s, k) => [s.id, k]));

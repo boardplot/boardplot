@@ -903,3 +903,47 @@ it('draws a total with a negative part down to the level its connector meets', (
     expect(chart.labels.find((label) => label.id === 'total:group')?.text).toBe('45');
   }
 });
+
+// A value under its row read as the next step's, and the values of short parts were lost.
+it('prints a value of a broken horizontal bridge inside its own part', () => {
+  const items = byPart([250, 135, 40], [[11, 14, 5], [15, 12, 17], [-4, -17, -16], [15, 17, 11]], [287, 161, 57]);
+  const labels = [...printed(items, { variant: 'horizontal', valueAxis: { break: 'auto' }, size: { width: 720 } }).values()].filter((label) => label.id.startsWith('segment:'));
+  expect(labels.length).toBeGreaterThanOrEqual(14);
+  expect(labels.filter((label) => !label.slot?.startsWith('inside'))).toEqual([]);
+});
+
+// The parts of the steps took the seats of the step values: a narrow stacked bridge with a break printed no step value.
+it('prints every step value of a narrow stacked bridge with a break', () => {
+  const steps = [[197, 1179, 515, 604], [72, 228, 622, 515], [679, -431, 325, 348], [-1, 67, 652, 480], [628, 1058, 757, 1200], [251, 531, 1269, 514]];
+  const labels = printed(byPart([4081, 8955, 5699, 8679], steps, [5907, 11587, 9839, 12340]), { title: 'Bridge by line', target: 'slide', valueAxis: { break: 'auto' }, size: { width: 420 } });
+  expect(steps.filter((_, i) => !labels.has(`sum:d${i}`))).toEqual([]);
+});
+
+// A break from 66 to 1,200 over a total of 820, 410 and 95 drew 95 taller than 820, with no cut on any bar.
+it('keeps the order of the segments of a stacked total under a requested break', () => {
+  const segments = (...values: number[]) => values.map((value, i) => ({ id: `s${i}`, value }));
+  const items = [{ id: 'open', type: 'total', segments: segments(820, 410, 95) }, { id: 'volume', segments: segments(64, 38, 4) },
+    { id: 'churn', segments: segments(-41, -12, -9) }, { id: 'close', type: 'total', segments: segments(843, 436, 90) }];
+  const draw = (options: object) => {
+    const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items }, options } as never));
+    if (chart.refused) throw new Error('bridge refused');
+    const heights = (chart.marks as { bars: { id: string; segments: { rect: { w: number; h: number } }[] }[] }).bars.find((bar) => bar.id === 'open')!
+      .segments.map(({ rect }) => 'variant' in options ? rect.w : rect.h);
+    return { heights, cuts: chart.scene.filter((node) => node.part === 'barBreak').length, codes: chart.warnings.map((warning) => warning.code) };
+  };
+  for (const options of [{ valueAxis: { break: 'auto' } }, { valueAxis: { break: { from: 100, to: 1200 } } }]) {
+    const { heights: [large, middle, small] } = draw(options);
+    expect(large!).toBeGreaterThan(middle!);
+    expect(middle!).toBeGreaterThan(small!);
+  }
+  expect(draw({ valueAxis: { break: { from: 100, to: 1200 } } }).codes).toContain('axis-break-height-order');
+  // The engine does not advise a break that these totals cannot take, and a break inside one segment still cuts each total.
+  expect(draw({}).codes).not.toContain('waterfall-base-dominates');
+  expect(draw({ valueAxis: { break: { from: 300, to: 600 } } }).cuts).toBe(2);
+  // Rows have no seat for the values of parts that are short on a whole axis: a horizontal bridge takes the break and cuts both totals.
+  const rows = draw({ variant: 'horizontal', valueAxis: { break: 'auto' } });
+  expect(rows.cuts).toBe(2);
+  // The value of the cut part stands beside the cut.
+  const labels = printed(byPart([1818, 768, 277], [[12, 113, 130], [84, 109, 37], [-138, -77, -108], [102, 51, 101]], [1878, 964, 437]), { variant: 'horizontal', title: 'Bridge by line', valueAxis: { break: 'auto' }, size: { width: 420 } });
+  expect(['s', 't'].map((id) => labels.get(`segment:${id}:p0`)?.text)).toEqual(['1,818', '1,878']);
+});
