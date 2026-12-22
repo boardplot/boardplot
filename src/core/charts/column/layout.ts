@@ -59,10 +59,10 @@ import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
 import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } from './domain';
-import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns, type DigitSeats } from './labels';
+import { COLUMN_LABEL_PAD, coversTaller, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
-import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
+import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, EDGE_IN_MARGIN, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
 import { columnPaints } from './paints';
 import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
@@ -853,6 +853,7 @@ function layoutColumnSettled(
   const losesText = (before: ColumnPass) => losesLabel(before.geometry.labels, pass.geometry.labels);
   // Two values of one category can want the same seat. Then the taller column's value seats first, with up to one row
   // more over the plot for the lifted one, where every other label keeps its seat.
+  let seatRoom = 0;
   const values = options.variant === 'grouped' ? pass.geometry.labels.filter((label) => label.kind === 'point') : [];
   if (values.some((lost) => lost.hidden === 'collision' && values.some((label) => !label.hidden && label.owner.categoryId === lost.owner.categoryId
     && rectsOverlap(label.rect, lost.rect, 6)))) {
@@ -864,12 +865,24 @@ function layoutColumnSettled(
       const next = run({ ...options, [TALLER_FIRST]: true, ...(room ? { [BAND_PAD]: pad + room } : {}) } as AnomalyColumnOptions);
       minimumChrome = chrome;
       if (!losesText(before) && losesLabel(pass.geometry.labels, before.geometry.labels) && broken(pass) <= broken(before)) {
-        const taken = before.geometry.plot.h - pass.geometry.plot.h;
-        recordFreedChrome(pass.geometry.frame, 'seat-room', -taken);
-        minimumChrome += taken;
+        seatRoom = before.geometry.plot.h - pass.geometry.plot.h;
+        minimumChrome += seatRoom;
         options = next;
         break;
       }
+      pass = before;
+    }
+  }
+  // The last value may stand in the margin right of the plot, over its own column instead of a taller neighbour.
+  const { bars } = pass.geometry.marks;
+  if (pass.geometry.labels.some((label) => label.kind === 'point' && !label.hidden && !label.leader
+    && bars.some((bar) => bar.seriesId === label.owner.seriesId && bar.categoryId === label.owner.categoryId && coversTaller(label.rect, bar.rect, bars)))) {
+    const before = pass, chrome = minimumChrome;
+    // Best with the neighbour's value right over its own column, and the last value on a leader where it must rise.
+    for (const seat of ['after', 'first'] as const) {
+      const margin = run({ ...options, [EDGE_IN_MARGIN]: seat } as AnomalyColumnOptions);
+      minimumChrome = chrome;
+      if (!losesText(before)) { options = margin; break; }
       pass = before;
     }
   }
@@ -887,6 +900,7 @@ function layoutColumnSettled(
     run({ ...options, [PARTIAL_NAMES]: true } as AnomalyColumnOptions);
     if (losesText(before) || !keylessAreaFits(options, pass.geometry, pass.geometry.plot, pass.geometry.size.height, true)) pass = before;
   }
+  recordFreedChrome(pass.geometry.frame, 'seat-room', -seatRoom);
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
   if (Number.isFinite(minimumChrome)) plotChromeFloor.set(pass.geometry.frame, minimumChrome);
   else plotChromeFloor.delete(pass.geometry.frame);

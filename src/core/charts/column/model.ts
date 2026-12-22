@@ -313,6 +313,8 @@ export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
 
 /** Within a category the taller column's value takes its seat first, so a value lifted clear of that column does not stand on it. */
 export const TALLER_FIRST = Symbol('tallerFirst');
+/** The last value, which the plot edge would push over a taller neighbour, stays over its own column in the margin right of the plot: 'after' that neighbour's value has its seat, or 'first'. */
+export const EDGE_IN_MARGIN = Symbol('edgeInMargin');
 /** Set for the pass that holds only the width of the anomaly rule's text, not its whole row. */
 export const RULE_TEXT_ONLY = Symbol('ruleTextOnly');
 /** Set for the pass that says '(partial)' under the name of a 100% column that misses a part. */

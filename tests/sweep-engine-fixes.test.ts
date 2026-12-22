@@ -965,6 +965,19 @@ describe('chart layout edge cases', () => {
     expect(scatter).toEqual(['point:a', 'point:b']);
   });
 
+  // The plot edge pushed the last value over the taller column beside it, so 251 read as the peak and the peak itself, 256, printed no value.
+  it('keeps the last value over its own column in the margin beside the plot, and prints the taller neighbour', () => {
+    const values = [120, 139, 142, 129, 113, 111, 126, 147, 156, 146, 129, 122, 133, 154, 168, 163, 146, 135, 141, 161, 178, 179, 164, 149, 150, 167, 187, 193, 181, 165, 160, 174, 195, 206, 199, 181, 172, 181, 202, 217, 215, 199, 186, 189, 208, 227, 230, 216, 201, 199, 215, 235, 244, 234, 217, 210, 222, 243, 256, 251];
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: values.map((_, i) => `${2023 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), series: [{ id: 'a', label: 'Orders', values }] },
+      options: { title: 'Orders', size: { width: 720 } } } as never)) as any;
+    const printed = geometry.labels.filter((label: any) => !label.hidden);
+    const last = printed.find((label: any) => label.owner.categoryId === '2027-12');
+    const column = geometry.marks.bars.find((bar: any) => bar.categoryId === '2027-12').rect;
+    expect(Math.abs(last.rect.x + last.rect.w / 2 - column.x - column.w / 2)).toBeLessThan(1);
+    expect(last.rect.x + last.rect.w).toBeLessThanOrEqual(geometry.size.width);
+    expect(printed.some((label: any) => label.kind === 'point' && label.owner.categoryId === '2027-11')).toBe(true);
+  });
+
   // The shorter column's value was lifted onto the seat of its taller neighbour or took it first, so one value of the pair was missing though there was room over it.
   it.each([[['a', 'b']], [['b', 'a']]])('prints the value of the taller column of a pair under the lifted value of the shorter one (ids %j)', (ids) => {
     const draw = (ids: string[], values: number[][]) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: {

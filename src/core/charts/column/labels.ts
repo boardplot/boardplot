@@ -48,6 +48,7 @@ import {
   type ColumnPaints,
   PY_TICK_LEAD,
   PLAN_TICK_REACH,
+  EDGE_IN_MARGIN,
   TALLER_FIRST,
 } from './model';
 import { composedTextRole } from '../../textRole';
@@ -325,7 +326,14 @@ function pointRequests(
   // A running category's value says so under it, in the secondary step and the muted ink.
   const toDateIds = toDateOnValues(domain);
   const toDate = options.strings?.toDate ?? chartString(options, 'toDate');
-  const clampX = (r: Rect): Rect => ({ ...r, x: Math.max(area.plot.x, Math.min(r.x, area.plot.x + area.plot.w - r.w)) });
+  const edgeSeat = (options as { [EDGE_IN_MARGIN]?: 'after' | 'first' })[EDGE_IN_MARGIN];
+  const clampX = (r: Rect, own: Rect): Rect => {
+    const held = { ...r, x: Math.max(area.plot.x, Math.min(r.x, area.plot.x + area.plot.w - r.w)) };
+    if (!edgeSeat || !coversTaller(held, own, scene.bars)) return held;
+    const margin = { ...r, x: Math.min(r.x, domain.size.width - 4 - r.w) };
+    // A value too wide for the margin stays where it was: a seat halfway names no column.
+    return own.x <= margin.x + margin.w / 2 ? margin : held;
+  };
   // A highlighted value draws in the emphasis weight (label emit), so its seat is measured at it.
   const boldFont = { ...pointFont, weight: emphasisWeight(domain.theme) };
   const seated = pendingPoints.map((point) => {
@@ -335,10 +343,10 @@ function pointRequests(
     const flag = scene.flagMarkers.get(c.id);
     const outset = flag && flag.outside ? ANOMALY_FLAG_GAP + ANOMALY_FLAG_H : 0;
     const natural = rangeOf(s, ci) ? undefined : pointCandidates(rect, tsize, v < 0, '', y, undefined, outset)[0]!.rect;
-    return { ...point, words, tsize, outset, natural: natural && clampX(natural) };
+    return { ...point, words, tsize, outset, natural: natural && clampX(natural, rect) };
   });
   const rows = valueSeatRows(seated.map(({ natural, place }) => natural && { rect: natural, negative: place.v < 0 }), scene.bars.map(({ rect }) => rect));
-  for (const [index, { place, text, shows, priority, protect, hl, words, tsize, outset }] of seated.entries()) {
+  for (const [index, { place, text, shows, priority, protect, hl, words, tsize, outset, natural }] of seated.entries()) {
     const { s, si, c, ci, v, rect } = place;
     // Too thin for every series: the first carries the values. A highlighted
     // value is still offered, and the solver drops it last.
@@ -346,6 +354,8 @@ function pointRequests(
     const val = s.vals[ci]!;
     const insidePaint = paints.cell(s, val, c, si);
     const insidePattern = paints.pattern(s, val, c);
+    const after = edgeSeat === 'after' && !protect && ci === cats.length - 1 && natural !== undefined
+      && scene.bars.some((bar) => bar.rect.h > rect.h && overlapsAcross(bar.rect, natural));
     requests.push({
       id: `point:${s.id}:${c.id}`,
       kind: 'point',
@@ -355,7 +365,7 @@ function pointRequests(
       lines: words?.lines ?? [text],
       ...words?.request,
       typeRole: 'label', font: pointFont,
-      priority,
+      priority: after ? PRIORITY.interior : priority,
       // Equal priorities seat left to right, not in id order ('s10' before 's9'), so a stagger alternates rows.
       order: TALLER_FIRST in options ? ci + dataSeries.filter((x) => Math.abs(x.vals[ci]?.v ?? 0) > Math.abs(v)).length / dataSeries.length : ci,
       ...(protect ? { protect } : {}),
@@ -368,9 +378,10 @@ function pointRequests(
       // A point label prints no percent part (label-part-unavailable).
       ...namesOnly(content!.filter((part) => part !== 'percent'), val.labelOverride),
       candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id), options, hl)
-        .map(candidate => ({ ...candidate, rect: clampX(candidate.rect), insidePaint, insidePattern }))
-        // A raised value that the plot edge moves off its own column would read as the neighbour's.
-        .filter(candidate => !candidate.leaderFrom || Math.abs(candidate.rect.x + candidate.rect.w / 2 - candidate.leaderFrom.x) <= rect.w),
+        .map(candidate => ({ ...candidate, rect: clampX(candidate.rect, rect), insidePaint, insidePattern }))
+        // A raised value that the plot edge moves off its own column would read as the neighbour's, one below the plot as a category name.
+        .filter(candidate => !candidate.leaderFrom || (Math.abs(candidate.rect.x + candidate.rect.w / 2 - candidate.leaderFrom.x) <= rect.w
+          && candidate.rect.y + candidate.rect.h <= area.plot.y + area.plot.h)),
     });
   }
   return pointFont;
@@ -1192,6 +1203,13 @@ function valueSeatRows(naturals: readonly ({ rect: Rect; negative: boolean } | u
     return { ...(row1.lifted === undefined ? {} : { lifted: row1.lifted }), stagger, ...(Math.abs(stagger - seat.rect.y) > step(row1) + 1e-6 ? { clear: [clear, row1.y] } : {}) };
   });
 }
+
+/** Whether a value pushed left of the centre of its own column stands over a neighbour that reaches further. */
+export function coversTaller(label: Rect, own: Rect, bars: readonly { rect: Rect }[]): boolean {
+  return own.x + own.w / 2 - label.x - label.w / 2 > 1 && bars.some(({ rect }) => rect.h > own.h && overlapsAcross(rect, label));
+}
+
+const overlapsAcross = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x;
 
 /** Grouped bars: one consistent reading line — above the top (below for
  *  negatives), lifted clear of taller neighbours, a second staggered row,
