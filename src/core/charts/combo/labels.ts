@@ -454,7 +454,7 @@ function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
     const composed = composeParts(domain, content, { abs: val.v, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
     const text = valueShareLines(composed.parts).join(' ');
     const { width: w, height: h } = env.measure(text, tickFont);
-    const ry = y(val.v);
+    const ry = (s.axis === 'secondary' ? area.y2 : y)(val.v);
     const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
     const cx = band.center(ci);
     const right = band.position(ci) + band.bandwidth + 5;

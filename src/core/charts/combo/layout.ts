@@ -169,7 +169,7 @@ function annotateCombo(
       if (reference && geometry.nodes.some((node) => node.id === `ref:${reference.id}:${c.id}`)) {
         const v = reference.vals[ci]!.v;
         if (v === null) return null;
-        return { x: band.center(ci), y: y(v), value: v, date: c.date, label: c.label, owner, ...series };
+        return { x: band.center(ci), y: (reference.axis === 'secondary' ? y2 : y)(v), value: v, date: c.date, label: c.label, owner, ...series };
       }
       const ls = lineById.get(norm.seriesId);
       if (ls) {

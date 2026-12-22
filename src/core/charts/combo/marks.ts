@@ -196,10 +196,11 @@ function columnMarks(ctx: MarkCtx): void {
   // referenceStyle and referenceTick mean what they mean on bar and column.
   const style = domain.options.referenceStyle ?? 'tick';
   for (const s of refs) {
+    const yFor = s.axis === 'secondary' ? area.y2 : y;
     cats.forEach((c, ci) => {
       const v = s.vals[ci]!.v;
       if (v === null) return;
-      const ry = y(v);
+      const ry = yFor(v);
       const bx = band.position(ci);
       const bw = band.bandwidth;
       const owner = { seriesId: s.id, categoryId: c.id };

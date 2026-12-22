@@ -342,3 +342,20 @@ it.each([{}, { window: { from: 'b' } }])('leaves categories without a column val
   } as never)));
   expect(geometry.labels.find((label) => label.kind === 'valueLine')?.text).toContain('100');
 });
+
+// A margin plan of 13% stood at 13 on the revenue axis, at the foot of the columns.
+it('draws a reference for the right axis on the right scale, and says so when no line draws one', () => {
+  const draw = (lineAxis?: 'secondary') => requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['a', 'b'].map((id) => ({ id, label: id })), series: [
+      { id: 'sales', label: 'Sales', values: [120, 130] },
+      { id: 'margin', label: 'Margin', unit: lineAxis && '%', kind: 'line', axis: lineAxis, values: [13, 15] },
+      { id: 'plan', label: 'Margin plan', unit: lineAxis && '%', role: 'reference', kind: 'line', axis: 'secondary', values: [13, 14] },
+    ] },
+    options: {},
+  } as never))) as Geometry<{ lines: { points: { y: number }[] }[]; referenceTicks: { rect: { y: number; h: number } }[] }>;
+  const dual = draw('secondary');
+  const { rect } = dual.marks.referenceTicks[0]!;
+  expect(rect.y + rect.h / 2).toBeCloseTo(dual.marks.lines[0]!.points[0]!.y, 0);
+  expect(draw().warnings.map((warning) => warning.code)).toContain('secondary-axis-ignored');
+});

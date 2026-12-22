@@ -99,7 +99,7 @@ function comboAxisGate(options: ComboOptions, seriesNorm: readonly NormSer[], co
     }
   }
   if (ruler) {
-    const demoted = seriesNorm.filter(s => s.role !== 'reference' && s.axis === 'secondary');
+    const demoted = seriesNorm.filter(s => s.axis === 'secondary');
     if (demoted.length > 0) {
       for (const s of demoted) s.axis = 'primary';
       const ids = demoted.map(s => `'${s.id}'`).join(', ');
@@ -112,19 +112,31 @@ function comboAxisGate(options: ComboOptions, seriesNorm: readonly NormSer[], co
       });
     }
   }
-  for (const s of columns) {
+  for (const s of [...columns, ...seriesNorm.filter((s) => s.role === 'reference' && s.kind === 'column')]) {
     if (s.axis === 'secondary') {
       s.axis = 'primary';
       warnings.push({
         code: 'dual-axis',
         severity: 'warn',
-        message: `column series '${s.id}' cannot use the secondary axis — treated as primary`,
+        message: `${s.role === 'reference' ? 'reference' : 'column'} series '${s.id}' ${s.role === 'reference' ? "needs kind: 'line' to" : 'cannot'} use the secondary axis — treated as primary`,
         owner: { seriesId: s.id },
       });
     }
   }
   const secondaryRequested = lines.filter((s) => s.axis === 'secondary');
   const secondaryActive = secondaryRequested.length > 0;
+  // A reference reads against the right scale of a line or area; it draws no scale of its own.
+  if (!secondaryActive) for (const s of seriesNorm) {
+    if (s.role !== 'reference' || s.axis !== 'secondary') continue;
+    s.axis = 'primary';
+    warnings.push({
+      code: 'secondary-axis-ignored',
+      severity: 'warn',
+      message: `reference series '${s.id}' stays on the primary scale: no line or area series draws a secondary scale`,
+      suggest: `set axis: 'secondary' on the line series '${s.id}' refers to, or remove axis from '${s.id}'`,
+      field: ['data', 'series', seriesNorm.indexOf(s), 'axis'],
+    });
+  }
   if (secondaryActive) {
     warnings.push({
       code: 'dual-axis',
@@ -565,7 +577,7 @@ function floatedLineScales(
   clearance: number,
 ): { primary: { dLo: number; dHi: number; pticks: number[] }; secondaryDomain: [number, number]; range: [number, number] } | undefined {
   const secondary = lines.filter((s) => s.axis === 'secondary');
-  if (secondary.some((s) => s.kind === 'area')) return undefined;
+  if (secondary.some((s) => s.kind === 'area' && s.role !== 'reference')) return undefined;
   const values = secondary.flatMap((s) => s.vals.flatMap((val) => (val.v === null ? [] : [val.v])));
   if (valueLine) values.push(valueLine.lo, valueLine.hi);
   if (values.length === 0) return undefined;
@@ -890,7 +902,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   let sLoRaw = pinnedSecondary?.[0] ?? 0;
   let sHiRaw = pinnedSecondary?.[1] ?? 0;
   for (const s of [...lines, ...refs]) {
-    const secondary = s.axis === 'secondary' && secondaryActive && s.role !== 'reference';
+    const secondary = s.axis === 'secondary' && secondaryActive;
     for (const val of s.vals) {
       if (val.v === null) continue;
       if (secondary) {
@@ -961,7 +973,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   const floatValuesPrint = anomalyRun?.onSecondary === true
     || ['all', 'extremes'].includes(comboValueLabels(options, anatomy, cats.length, true))
       && options.labels !== false && options.labels?.point !== false;
-  const floatOver = (clearance: number) => floatValuesPrint && hi <= maxOf(posTop) ? floatedLineScales(maxOf(posTop), lines, secondaryLine, clearance) : undefined;
+  const floatOver = (clearance: number) => floatValuesPrint && hi <= maxOf(posTop) ? floatedLineScales(maxOf(posTop), [...lines, ...refs], secondaryLine, clearance) : undefined;
   const floated = lineBandScaleInput && !shared
     ? floatOver((options as { [FLOAT_BAND_CLEARANCE]?: number })[FLOAT_BAND_CLEARANCE] ?? lineBandScaleInput.clearance ?? LINE_CLEARANCE) : undefined;
   if (floated) primary = floated.primary;
@@ -977,10 +989,10 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
       shared ? { step: shared.secondaryStep, start: 0 } : aligned?.secondary);
   const fmtSecondary = secondarySpec.fmt;
   // A secondary '%' series prints its '%' like the right axis does.
-  const scaleFmtOf = (s: NormSer) => (s.axis === 'secondary' && secondaryActive && s.role !== 'reference'
+  const scaleFmtOf = (s: NormSer) => (s.axis === 'secondary' && secondaryActive
     ? (s.unit === '%' ? secondarySpec.fmtPercent : fmtSecondary) : fmt);
   const valueFmtOf = (s: NormSer, value?: NormVal): ((v: number) => string) => {
-    const onSecondary = s.axis === 'secondary' && secondaryActive && s.role !== 'reference';
+    const onSecondary = s.axis === 'secondary' && secondaryActive;
     if (value?.format || s.format) return (onSecondary ? secondarySpec : valueSpec).forSeries(s, value?.format);
     if (!onSecondary && options.format) return fmt;
     return value?.isPct ? pctFmt : scaleFmtOf(s);
