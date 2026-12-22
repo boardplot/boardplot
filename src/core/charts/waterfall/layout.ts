@@ -2555,6 +2555,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     if (closingNet !== undefined) {
       const net = solved.placed.find((label) => label.id.startsWith('net:'));
       if (net && closingNet.tone !== 'neutral') net.ink = options.colorblindSafe === true ? colorblindPaint(closingNet.tone) : { token: closingNet.tone };
+      // The two lines have one centre, the bar's. One line fills its box and needs no alignment.
+      if (net && net.lines.length > 1) net.align = 'middle';
     }
   }
 

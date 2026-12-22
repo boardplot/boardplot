@@ -163,6 +163,14 @@ describe('pvm decomposition', () => {
     expect(laid(0, { netChange: false }).labels.some((label) => label.id === 'net:current')).toBe(false);
   });
 
+  // On a narrow chart the percent stood left of the bar's centre, under the start of the longer change.
+  it('centres both lines of a net change over the closing column', () => {
+    const net = (width: number) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'pvm', data: fixtures[0]!.data, options: { ...options(0), size: { width } } } as never)))
+      .labels.find((label) => label.id === 'net:current')!;
+    expect([net(480).lines.length, net(480).align]).toEqual([2, 'middle']);
+    expect([net(960).lines.length, net(960).align]).toEqual([1, undefined]);
+  });
+
   // Equal revenue with changed quantities left float residue in the accumulated closing level, and the net change printed a loss of 1 on an unchanged revenue.
   it('prints no net change when the revenue is unchanged', () => {
     const items = [{ id: 'a', label: 'Widget', prior: { qty: 3, revenue: 100 }, current: { qty: 7, revenue: 100 } }];
