@@ -516,7 +516,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `label-leader-crossing` | warn |  | core/label/solver.ts |
 | `label-offset-blocked` | warn |  | core/label/solver.ts |
 | `label-offset-unknown` | warn |  | core/registry.ts |
-| `label-part-unavailable` | warn |  | band, column |
+| `label-part-unavailable` | warn |  | band |
 | `label-position-unsupported` | error |  | band |
 | `label-spread-overflow` | warn |  | core/collide.ts |
 | `label-truncated` | warn |  | core/registry.ts |

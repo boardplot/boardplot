@@ -23,6 +23,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column: the leader of a lifted value stays whole and straight over its own column. Before, it could break into short strokes or bend over the next column.
 - Column, bar and waterfall: a stacked value stands beside the axis break that cuts its segment. Before, it was left out.
 - Column, bar and combo: where no mark of a series has the series colour, the key shows the fill that most of its marks have. Before, the key showed a colour that no mark had.
+- Column and bar: in a forecast or to-date stack, two parts with similar colours stay as different as their keys. The second part keeps more of its colour. Before, two similar blues looked the same under the hatch. There is no option to bring back the equal tints.
 - Column and bar: a series with values only in the running period has a solid key. Only the key of the period is hatched.
 - Column and bar: a plain stack that draws with `color.stack` no longer warns `series-colour-repeated` or `series-invisible` for `color.series` colours that it does not use.
 - Column and bar: the part of a range that lies over its bar is visible, in light and dark themes. Before, only the part past the end of a default bar showed.
@@ -46,6 +47,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Bar: a 100% bar with the `indicator100` mark fills the plot. Before, an empty strip stood on the right. The room stays with `side: 'right'` or where a share needs it.
 - Bar: a growth bracket, difference, callout or note that finds no place beside the bars makes the bars narrower. The names and bars keep at least 68% of the chart width. The bars keep their width where this does not help or costs another label.
 - Bar: a callout on a negative bar stands past the zero line in its own row. Before, it was squeezed beside the bar or dropped.
+- Bar: a bar prints the parts that `labels.point` and `labels.segment` list, on one line, such as "110 48%", and gives the same warnings as a column. Before, it printed its default number for every list and gave no warning. To bring that back, set `labels.point: true` or `labels.segment: true`.
 
 ### Combo and Pareto
 
@@ -106,6 +108,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Waterfall: the zero line stays whole under the digits of a thin segment at the bottom.
 - Waterfall, price-volume and variance: step names at 45° stand as far under the baseline as on a column chart. Before, the baseline broke into a dash at each name.
 - Waterfall: a narrow chart keeps every step name that fits upright. Before, at some widths it printed every second name and left the closing total without one.
+- PVM: the net change over the closing bar is centred when it takes two lines. Before, the percent stood at the left edge of the longer line.
 
 ### Variance
 
@@ -394,6 +397,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - The icon of a callout stands at the end of the text that faces its mark, so the leader does not run back behind the text.
 - A note beside its value draws no short dash between the two. Before, the dash could read as a minus sign.
 - Column and combo: both bounds of a low corridor stand beside its right end where the page has room. Before, one bound could print inside the plot and the other outside.
+- Column: a tolerance band on a chart with an anomaly rule keeps its full height. Before, a band that ends over the plot was cut at the top of the plot.
 
 ### Event lane
 
