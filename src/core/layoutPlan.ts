@@ -57,6 +57,9 @@ export function requestMemo<V>(scope: object, key: string, compute: () => V): V 
   return value;
 }
 
+/** Whether a combo of this request moved its plot for the frame margin beside its last value: only then does a chart that keeps that room draw differently. */
+export const marginRoom = (): { taken: boolean } => requestMemo(marginRoom, '', () => ({ taken: false }));
+
 function inputJson(value: object): string {
   let key = inputs?.json.get(value);
   if (key === undefined) { key = JSON.stringify(value, keyFunction); inputs?.json.set(value, key); }

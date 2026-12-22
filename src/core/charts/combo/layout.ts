@@ -82,7 +82,7 @@ import { fillShadingKinds, fillShadings, regroundOnShadings, withoutEvents } fro
 import { bandHatch } from '../line/shared';
 import { pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
-import { requestMemo } from '../../layoutPlan';
+import { marginRoom, requestMemo } from '../../layoutPlan';
 import { layoutStepKey } from '../../theme';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import { sameContent } from '../../sizing';
@@ -800,7 +800,7 @@ function layoutComboFramePass(
     if (reserve > 0) {
       const reserved = again({ [TICK_LABEL_RESERVE]: reserve });
       const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length;
-      if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) return reserved;
+      if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) { marginRoom().taken = true; return reserved; }
     }
   }
   pushAll(warnings, annotated.warnings);
