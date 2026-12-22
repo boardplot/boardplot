@@ -849,3 +849,57 @@ it('paints a segment id in its first authored fill on every bar, in the key and 
   expect(north).toEqual(['swatch', 'q1', 'q2', 'q3', 'year'].map((owner) => [owner, { css: '#1F6F8B' }]));
   expect(drawn.warnings.filter((warning) => warning.code === 'segment-identity-mismatch')).toHaveLength(1);
 });
+
+type BridgeItem = { id: string; label?: string; type?: string; value?: number; segments?: { id: string; label?: string; value: number }[] };
+/** The labels a bridge prints, by id. */
+const printed = (items: BridgeItem[], options: object) => {
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items }, options } as never));
+  if (chart.refused) throw new Error('bridge refused');
+  return new Map(chart.labels.filter((label) => label.hidden === undefined).map((label) => [label.id, label]));
+};
+const parts = (values: number[]) => values.map((value, i) => ({ id: `p${i}`, label: ['Product', 'Services', 'Licences', 'Projects'][i]!, value }));
+const byPart = (open: number[], steps: number[][], close: number[]): BridgeItem[] => [{ id: 's', label: 'Opening', type: 'total', segments: parts(open) },
+  ...steps.map((step, i) => ({ id: `d${i}`, label: `Step ${i}`, segments: parts(step) })), { id: 't', label: 'Closing', type: 'total', segments: parts(close) }];
+
+// The two columns of a total of revenue less cost were narrower than their values, and the values went with them.
+it('prints the parts of a total with a negative part, upright and in rows', () => {
+  const items = byPart([5200, -2600], [[137, -34], [416, -208], [241]], [5994, -2842]);
+  for (const options of [{ size: { width: 340 } }, { size: { width: 480 } }, { variant: 'horizontal', size: { width: 720 } }]) {
+    const labels = printed(items, options);
+    expect(['s', 't'].flatMap((id) => ['p0', 'p1'].map((part) => labels.get(`segment:${id}:${part}`)?.text))).toEqual(['5,200', '−2,600', '5,994', '−2,842']);
+  }
+});
+
+// After an opening loss the steps stand at the zero line, which took the seat of their values.
+it('prints the step values after an opening loss', () => {
+  const labels = printed(byPart([157, -168], [[18, 12], [12, 4], [9, 7], [-6, -12]], [190, -157]), { title: 'Result', target: 'slide', size: { width: 420 } });
+  expect([0, 1, 2, 3].map((i) => labels.get(`sum:d${i}`)?.text)).toEqual(['+30', '+16', '+16', '−18']);
+});
+
+// A total of Revenue 140 and Cost -95 stood 140 high under the number 45, with both values on the paint of the last part.
+it('draws a total with a negative part down to the level its connector meets', () => {
+  for (const variant of ['vertical', 'horizontal']) {
+    const { data, options } = resolveChartRequest({
+      type: 'waterfall', options: { variant },
+      data: { items: [
+        { id: 'retail', segments: [{ id: 'revenue', value: 80 }, { id: 'cost', value: -50 }] },
+        { id: 'online', segments: [{ id: 'cost', value: -45 }, { id: 'revenue', value: 60 }] },
+        { id: 'group', type: 'total' },
+      ] },
+    } as never);
+    const chart = requireGeometry(getChartDefinition('waterfall')!.layout(data as never, options as never)) as Geometry<{
+      bars: { id: string; segments: { id: string; rect: { x: number; y: number; w: number; h: number } }[] }[];
+    }>;
+    const [revenue, cost] = ['revenue', 'cost'].map((id) => chart.marks.bars.find((bar) => bar.id === 'group')!.segments.find((segment) => segment.id === id)!.rect);
+    const connector = chart.scene.find((node) => node.id === 'connector:online:group');
+    if (connector?.t !== 'line') throw new Error('connector missing');
+    if (variant === 'vertical') {
+      expect(cost!.x).toBeGreaterThan(revenue!.x + revenue!.w);
+      expect(cost!.y + cost!.h).toBeCloseTo(connector.y1);
+    } else {
+      expect(cost!.y).toBeGreaterThan(revenue!.y + revenue!.h);
+      expect(cost!.x).toBeCloseTo(connector.x1);
+    }
+    expect(chart.labels.find((label) => label.id === 'total:group')?.text).toBe('45');
+  }
+});
