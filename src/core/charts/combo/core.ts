@@ -25,6 +25,8 @@ import { resolveComboEnv, resolveComboDomain, TOTALS_AXIS } from './domain';
 import { comboPaints, comboPlotArea, solveComboFrame } from './plot';
 import { requestMemo } from '../../layoutPlan';
 import { layoutCombo, type ComboDerived, type ComboMarks } from './layout';
+import { withRequestParts } from '../../requestParts';
+import { comboInputWarnings } from '../line/inputWarnings';
 
 export const comboCore: ChartCore<ChartData, BaseOptions, ComboMarks, ComboDerived> = {
   type: 'combo',
@@ -33,7 +35,7 @@ export const comboCore: ChartCore<ChartData, BaseOptions, ComboMarks, ComboDeriv
   sizing: chartSizing('combo'),
   title: 'Combo',
   summary: 'Stacked columns with line and area overlays and an optional second value scale',
-  layout: (data, options) => layoutCombo(prepareFractionData(data), options as ComboOptions | undefined),
+  layout: withRequestParts({ input: comboInputWarnings }, (data, options) => layoutCombo(prepareFractionData(data), options as ComboOptions | undefined)),
   notesBoundByWidth(data, options, geometry, noted) {
     const measure = options.measure ?? defaultMeasurer;
     if (!hasCompleteTextWidths(measure) || (options as InternalFootnoteOptions).footnotesOff

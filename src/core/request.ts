@@ -7,15 +7,14 @@ import { PLAN_ONLY, RETAIN_TABLE_RESULT, withPlanInputs, requestMemo, contentKey
 import { loadedDeferred } from './deferred';
 import { INTERACTIVE_LAYOUT } from './footer';
 import { askedNotesOffWarning, shownNoteKinds, withAuthorNotesOnly } from './notes';
-import { canonicalChartType, getChart, type DiscardRepair } from './registry';
+import { getChart, type DiscardRepair } from './registry';
 import { ACCEPTANCE_PROBE, CARD_MIN_WIDTH, chartSizing, compactFallbackApplies, declaredSizing, fitsSize, FIXED_SIZE_PROBE, FULL_LAYOUT_PROBE, NARROW_FORM, NARROW_FORM_TYPES, SIZE_TOLERANCE, LAYOUT_CALL, type LayoutCall, plotFloorHeight, plotRepairHeight, resolveSizing, sizeGate, sizeRefusal, VERIFY_ADVICE, verifiedSizeRepair, TABLE_WIDTH_TEST, WIDTH_PROBE } from './sizing';
 import { EMPTY_DATA, hasNoDataRows } from './emptyData';
-import { NormalizeError, canonicalLanguage, substitute } from './normalize/shared';
+import { NormalizeError, canonicalLanguage } from './normalize/shared';
 import { localeMarksWarnings } from './localeMarks';
 import { withNumberMarks } from './numberMarks';
 import { chartRefusals, isRefused } from './schema/refusals';
-import { movedGridWarnings, movedWidthWarnings, TRACK_WIDTH_TYPES, widthsThatDraw, type WidthGroup, type WidthStep } from './widthRepair';
-import { isRecord } from './lint/shared';
+import { movedWidthWarnings, widthsThatDraw, type WidthEntry, type WidthLevel, hasAuthoredWidth, ownWidthGroups } from './widthRepair';
 import type { ColumnOverride } from './types/options';
 import type { TableOptions } from './types/table';
 import { DEFAULT_PRESET, inMarginStepBand, layoutStepKey, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, resolveTheme, typeWidthClass, WIDE_CANVAS_MIN_WIDTH, withMarginStepBelow, withTypeClassCap, type TypeWidthClass } from './theme';
@@ -34,13 +33,13 @@ import type { GridMarks } from './grid/layoutGrid';
 import type { InteractionScope } from './a11y/types';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
 import { timeAnnotationAnchors } from './timeAnchors';
-import { parseISODate } from './isoDate';
 import { retireChartSettings } from './retired';
 import { PROVIDER_ONLY_STRINGS } from './schema/unknownKeys';
 import { checkedTightAdvice, tightAdvice, withTableWidthHint, withTightAdvice } from './charts/tableFit';
 import { tableFitThemeTokens, themeGeometryTokens } from './themeGeometry';
 import type { OptionsInput } from './types/optionInput';
 import { mergeLocale, normalizeOptionShapes } from './normalize/optionShapes';
+import { gridParts, typeInputWarnings } from './requestParts';
 
 /** Chart-specific options can replace these three shared fields. */
 export type RequestOptions = Omit<BaseOptions, 'labels' | 'legend' | 'mode'> & {
@@ -513,49 +512,6 @@ function layoutPlain(request: ResolvedChartRequest): LayoutResult {
   try { return run(request.options); } finally { run.finish(); }
 }
 
-interface WidthEntry { id?: string; type?: string; options?: { columnOverrides?: Record<string, ColumnOverride> }; data?: WidthLevel }
-interface WidthLevel { panels?: WidthEntry[]; template?: WidthEntry; repeat?: { dimension: string; values: string[] }; bySlice?: Record<string, WidthLevel> }
-
-const hasAuthoredWidth = (overrides: Record<string, ColumnOverride> | undefined): overrides is Record<string, ColumnOverride> =>
-  overrides !== undefined && Object.values(overrides).some((override) => override.width !== undefined);
-const ownWidthGroups = (type: string, options: WidthEntry['options']): WidthGroup[] => (TRACK_WIDTH_TYPES.has(canonicalChartType(type) ?? type) && hasAuthoredWidth(options?.columnOverrides) ? [{ overrides: options.columnOverrides }] : []);
-
-/** The authored widths of a grid's panels, through nested grids at any depth, repeat templates and the slices that draw. */
-function panelWidthGroups(level: WidthLevel | undefined, path: readonly WidthStep[] = []): WidthGroup[] {
-  const widthsOf = (entry: WidthEntry, step: WidthStep): WidthGroup[] => {
-    const type = canonicalChartType(entry.type ?? '') ?? entry.type ?? '';
-    const below = [...path, step];
-    return type === 'grid' ? panelWidthGroups(entry.data, below) : ownWidthGroups(type, entry.options).map((group) => ({ ...group, path: below }));
-  };
-  if (Array.isArray(level?.panels)) return level.panels.flatMap((panel, index) => (isRecord(panel) ? widthsOf(panel, { id: (panel as WidthEntry).id!, index }) : []));
-  const template = level?.template;
-  if (!template) return [];
-  const slices = template.data?.bySlice;
-  if (!slices || !level?.repeat || (canonicalChartType(template.type ?? '') ?? template.type) !== 'grid') return widthsOf(template, 'template');
-  // Only the values draw, each with its placeholder filled in, so ids and types are read from a filled copy. Keys and indexes fit the authored data.
-  const placeholder = `$${level.repeat.dimension}`;
-  return level.repeat.values.flatMap((value) => {
-    if (!Object.hasOwn(slices, value)) return [];
-    const step = { id: substitute(template.id ?? value, placeholder, value) as string, slice: value };
-    return panelWidthGroups(substitute(slices[value], placeholder, value) as WidthLevel, [...path, step]);
-  });
-}
-
-/** A copy of the grid data with one panel's overrides replaced. The caller's data stays as it is. */
-function withPanelOverrides(level: WidthLevel, [step, ...rest]: readonly WidthStep[], columnOverrides: Record<string, ColumnOverride>): WidthLevel {
-  if (step !== 'template' && 'slice' in step!) {
-    const template = level.template!;
-    const slices = template.data!.bySlice!;
-    return { ...level, template: { ...template, data: { ...template.data, bySlice: { ...slices, [step.slice]: withPanelOverrides(slices[step.slice]!, rest, columnOverrides) } } } };
-  }
-  const entry = step === 'template' ? level.template! : level.panels![step!.index]!;
-  const next = rest.length > 0 ? { ...entry, data: withPanelOverrides(entry.data!, rest, columnOverrides) } : { ...entry, options: { ...entry.options, columnOverrides } };
-  if (step === 'template') return { ...level, template: next };
-  const panels = [...level.panels!];
-  panels[step!.index] = next;
-  return { ...level, panels };
-}
-
 /**
  * Nothing refuses because of an authored column width: where the chart draws with the width unset,
  * the width gives way toward it and warns. A refusal with every width unset stays as it is. A grid
@@ -568,17 +524,17 @@ function widthsGiveWay(
 ): [ResolvedChartRequest, LayoutResult] | undefined {
   if (!result.refused || result.warnings[0]?.code !== 'size-below-floor') return undefined;
   const grid = request.type === 'grid';
-  const groups = grid ? panelWidthGroups(request.data as WidthLevel) : ownWidthGroups(request.type, request.options as WidthEntry['options']);
+  const groups = grid ? gridParts().panelWidthGroups(request.data as WidthLevel) : ownWidthGroups(request.type, request.options as WidthEntry['options']);
   if (groups.length === 0) return undefined;
   const asking = (overrides: readonly Record<string, ColumnOverride>[]): ResolvedChartRequest => (grid
-    ? { ...request, data: groups.reduce((data, group, at) => withPanelOverrides(data, group.path!, overrides[at]!), request.data as WidthLevel) as typeof request.data }
+    ? { ...request, data: groups.reduce((data, group, at) => gridParts().withPanelOverrides(data, group.path!, overrides[at]!), request.data as WidthLevel) as typeof request.data }
     : { ...request, options: { ...request.options, columnOverrides: overrides[0]! } as typeof request.options });
   const fit = widthsThatDraw(groups, request.size.width, (overrides) => !probe(asking(overrides)).refused);
   if (!fit) return undefined;
   const asked = asking(fit.overrides);
   const drawn = layout(asked);
   if (drawn.refused) return undefined;
-  return [asked, grid ? movedGridWarnings(drawn as Geometry, groups, fit) : { ...drawn, warnings: movedWidthWarnings(drawn.warnings, fit) }];
+  return [asked, grid ? gridParts().movedGridWarnings(drawn as Geometry, groups, fit) : { ...drawn, warnings: movedWidthWarnings(drawn.warnings, fit) }];
 }
 
 /**
@@ -702,7 +658,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   // Under the floor fitSize checks first a width is refused before any layout, unless one of render's
   // steps lays out another request (the type class steps happen from 720 px).
   const steps = (floorTextScale(request.target) !== undefined && own.textScale === undefined && own.textSize === undefined && own.belowMinimum !== 'refuse')
-    || (request.type === 'grid' ? panelWidthGroups(request.data as WidthLevel) : ownWidthGroups(request.type, own as WidthEntry['options'])).length > 0;
+    || (request.type === 'grid' ? gridParts().panelWidthGroups(request.data as WidthLevel) : ownWidthGroups(request.type, own as WidthEntry['options'])).length > 0;
   const gated = (width: number): WidthProbe | undefined => {
     if (def === undefined || steps || panelTypeClass(own) !== undefined || typeWidthClass(width) !== 'S') return undefined;
     const gate = sizeGate(def, request.data, { ...request.options, size: { width } }, true).gatePolicy.minWidth;
@@ -1029,79 +985,11 @@ function inputPanels(data: unknown): { id: string; type: string; data: unknown; 
   return Array.isArray(normalized?.panels) ? normalized.panels : [];
 }
 
-/** Category bands give equal space to readings even when the dates are an unequal distance apart. */
-function categoryDateWarnings(data: unknown, options: RequestOptions & { xAxis?: unknown; variant?: unknown }): LintWarning[] {
-  if (options.xAxis !== undefined || options.variant === 'bump' || !isRecord(data) || data.x !== undefined
-    || !Array.isArray(data.categories) || data.categories.length < 3) return [];
-  const dates: Date[] = [];
-  for (const category of data.categories) {
-    if (isRecord(category) && category.date !== undefined) return [];
-    const name = isRecord(category) ? category.label ?? category.id : category;
-    const date = typeof name === 'string' && name.length === 10 ? parseISODate(name) : null;
-    if (!date) return [];
-    dates.push(date);
-  }
-  const dayGaps = dates.slice(1).map((date, index) => (+date - +dates[index]!) / 86_400_000);
-  if (dayGaps.some(gap => gap <= 0) || dayGaps.every(gap => gap === dayGaps[0])) return [];
-  const weekdays = dates.every(date => date.getUTCDay() >= 1 && date.getUTCDay() <= 5);
-  if (weekdays && dayGaps.every(gap => gap <= 5)) return [];
-
-  const months = dates.map(date => 12 * date.getUTCFullYear() + date.getUTCMonth());
-  const gap = months[1]! - months[0]!;
-  if (gap > 0 && months.slice(1).every((month, index) => month - months[index]! === gap)) return [];
-  return [{
-    code: 'categories-are-dates', severity: 'warn', field: ['data', 'categories'],
-    message: 'The category names are dates with unequal gaps.',
-    suggest: "Move the dates to data.x, give each series its values in that order, and set options.xAxis to { type: 'time' }. Remove options.categoryAxis if present.",
-  }];
-}
-
-function lineSecondaryAxisWarnings(data: unknown): LintWarning[] {
-  if (!isRecord(data) || !Array.isArray(data.series)) return [];
-  const ids = data.series.flatMap(series => isRecord(series) && series.axis === 'secondary' && typeof series.id === 'string'
-    ? [`'${series.id}'`] : []);
-  if (ids.length === 0) return [];
-  return [{
-    code: 'secondary-axis-ignored', severity: 'warn', field: ['data', 'series'],
-    message: `Series ${ids.join(', ')} requested a second axis. The line chart draws every series on the shared scale. `
-      + "Use type 'combo' and set kind: 'line' on the series assigned to axis: 'secondary'. The combo chart draws a second value scale and warns dual-axis.",
-  }];
-}
-
-function dashOnActualWarnings(data: unknown, options: RequestOptions & { variant?: string; valueAxis?: { percent?: boolean } }, lineKindOnly = false): LintWarning[] {
-  // valueAxis.percent turns a line chart into a 100% area, as drawnVariant in stackAdds.ts reads it.
-  const variant = options.valueAxis?.percent ? 'stacked100-area' : options.variant;
-  if ((!lineKindOnly && (variant === 'stacked-area' || variant === 'stacked100-area')) || !isRecord(data) || !Array.isArray(data.series)) return [];
-  const isPlanOrForecast = (scenario: unknown): boolean => typeof scenario === 'string' && /^(FC|PL|FCST|BUD)$/i.test(scenario);
-  const ids: string[] = [];
-  for (const series of data.series) {
-    if (!isRecord(series) || typeof series.id !== 'string' || series.role === 'reference') continue;
-    // A combo column draws no stroke; its line and area series do.
-    if (lineKindOnly && (series.kind ?? 'column') === 'column') continue;
-    if (series.lineStyle !== 'dashed' && series.lineStyle !== 'dotted') continue;
-    if (isPlanOrForecast(series.scenario)) continue;
-    const cells = Array.isArray(series.values)
-      ? series.values.map(entry => isRecord(entry) && 'categoryId' in entry ? entry.value : entry).filter(cell => cell != null) : [];
-    if (cells.length && cells.every(cell => isRecord(cell) && isPlanOrForecast(cell.scenario))) continue;
-    ids.push(`'${series.id}'`);
-  }
-  if (ids.length === 0) return [];
-  return [{
-    code: 'dash-on-actual-data', severity: 'warn', field: ['data', 'series'],
-    message: `Series ${ids.join(', ')} ${ids.length === 1 ? 'uses' : 'use'} a dashed or dotted line. These styles usually mark a forecast or plan. Use a solid line for actual data. Set scenario 'FC' for a forecast, scenario 'PL' for a plan, or role 'reference' for a context line.`,
-  }];
-}
-
 function requestInputWarnings(type: string, data: unknown, options: RequestOptions, annotationsPath = ''): LintWarning[] {
   if (type !== 'grid') return [
     ...percentScaleWarnings(data, options, type),
     ...fractionLineWarnings(data, type === 'sparkline' ? options as { reference?: unknown } : { annotations: options.annotations }, annotationsPath),
-    ...(type === 'line' ? [
-      ...categoryDateWarnings(data, options),
-      ...lineSecondaryAxisWarnings(data),
-      ...dashOnActualWarnings(data, options),
-    ] : []),
-    ...(type === 'combo' ? dashOnActualWarnings(data, options, true) : []),
+    ...typeInputWarnings(type, data, options),
   ];
   return inputPanels(data).flatMap(panel => {
     const definition = getChart(panel.type);

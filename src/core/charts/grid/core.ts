@@ -13,6 +13,9 @@ import {
 import { retiredSettings } from './retired';
 import { withPaints } from '../../paintRecipes';
 import { allPaints } from '../paintRecipes';
+import { withRequestParts } from '../../requestParts';
+import * as gridRequest from '../../grid/gridRequest';
+import { comboInputWarnings, lineInputWarnings } from '../line/inputWarnings';
 
 // Keep stack preparation in the lazy grid core, outside shared a11y imports.
 function normalizeGridInput(raw: unknown, options?: GridLayoutOptions): ExplicitGridData | MetricStackData {
@@ -26,7 +29,8 @@ export const gridCore: ChartCore<GridInput, GridLayoutOptions, GridMarks, GridDe
   title: 'Grid / multi-tier',
   summary: 'Facets, variance tiers and metric stacks with shared categories and computed readouts',
   aliases: ['facets'],
-  layout: withPaints(allPaints, layoutGrid),
+  // A panel's data is checked before the core of its type may have loaded.
+  layout: withRequestParts({ grid: gridRequest, input: { ...lineInputWarnings, ...comboInputWarnings } }, withPaints(allPaints, layoutGrid)),
   defaults: {},
   annotationKinds: [],
   prepare: normalizeGridInput,
