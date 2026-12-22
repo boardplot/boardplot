@@ -351,6 +351,10 @@ function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnin
         options.missingMark === 'dash' ? 'the category is drawn as an en dash' : 'the category is not drawn');
     }
     const ref = refSeries.vals[ci]!.v;
+    if (ref === null && ac !== null) {
+      warnMissingValue(warnings, `reference series '${refSeries.id}' at '${c.id}'`, { categoryId: c.id },
+        options.missingMark === 'dash' ? 'the variance is drawn as an en dash' : 'the variance is not drawn');
+    }
     acArr[ci] = ac;
     refArr[ci] = ref;
     dAbsArr[ci] = ac === null || ref === null ? null : cleanDiff(ac, ref);
