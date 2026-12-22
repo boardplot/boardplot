@@ -25,7 +25,7 @@ import {
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
   changeLineFont, encodingReserve, wrappedUnitWidth, intrinsicColumnWidth, partialMarkRoom, authoredTrackWidth, authoredWidthWarnings,
   browserSlack, wrapFloorWidth, sectionChipFloor, collapsedHintWidth, headsFit, frameFillAmounts, primeValueBodyWidths,
-  SORT_CHEVRON_RESERVE, DEFAULT_TRACK_GROWTH, headerContentWidth, columnTracks, type TableFonts, type WidthContext, type BodyWidthMeasurements,
+  SORT_CHEVRON_RESERVE, DEFAULT_TRACK_GROWTH, headerContentWidth, columnHeadFont, columnTracks, type TableFonts, type WidthContext, type BodyWidthMeasurements,
 } from './tracks';
 import { maxOf } from '../../arrays';
 import { requestMemo } from '../../layoutPlan';
@@ -171,6 +171,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     const minimumWidths: number[] = [];
     const wrappedOneLines: { index: number; width: number }[] = [];
     const partialRooms: { index: number; need: number; mark: number }[] = [];
+    const faceRooms: { index: number; need: number }[] = [];
     const context: WidthContext = {
       theme, measure, bodyWidths, fonts: faces, cellFont, inlineFont, changeFont: (level, label) => changeLineFont(theme, ladder, level, label), rowIndent, inlineIndent: inlineLabelIndent(theme), padX: cellPadX, padEnd,
       headerText: columnHeaderText,
@@ -234,6 +235,14 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       if (partialRoom !== undefined) partialRooms.push({ index, need: partialRoom.bare + partialRoom.mark, mark: partialRoom.mark });
       if (wrapped) wrappedOneLines.push({ index, width: intrinsicWidth });
       const extra = (col.kind === 'rowLabel' ? labelLead : 0) + endRule;
+      // The faces a theme gives the row-label head and the note lines are measured apart: the room they need beyond the
+      // engine's faces is taken where the frame has it, and never raises the least width of the table.
+      const ownFace = col.kind === 'rowLabel'
+        ? theme.table?.head?.rowLabel?.size === undefined ? undefined : { fonts: { ...faces, header: columnHeadFont(col, theme, faces) } }
+        : col.noteLine === true && theme.table?.inline !== undefined ? { inlineFont: (level: number) => changeLineFont(theme, ladder, level) } : undefined;
+      if (ownFace !== undefined && showsContent && col.width === undefined) {
+        faceRooms.push({ index, need: intrinsicColumnWidth(col, widthRows, { ...context, ...ownFace, bodyWidths: undefined }) + extra });
+      }
       if (extra > 0) for (const target of [widths, minimumWidths]) target[index] = target[index]! + extra;
     }
     // A group heading is drawn over its member tracks, and they pay for it:
@@ -284,7 +293,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       wrapFloors[columnIndex.get(col.id)!] = floor;
       return true;
     });
-    return { widths: widths as readonly number[], minimumWidths: minimumWidths as readonly number[], context, wouldWrap, wrapFloors: wrapFloors as readonly (number | undefined)[], chipFloor, labelFloor, wrappedOneLines, partialRooms };
+    return { widths: widths as readonly number[], minimumWidths: minimumWidths as readonly number[], context, wouldWrap, wrapFloors: wrapFloors as readonly (number | undefined)[], chipFloor, labelFloor, wrappedOneLines, partialRooms, faceRooms };
   }
   /**
    * The narrowest label track at which no row label, inline label or head word is cut and no unit runs past the
@@ -384,7 +393,7 @@ const measureId = (fn: object | undefined): number | undefined => {
 /** Only text and spacing values read by the width pass. Table paints never invalidate measurements. */
 function measurementTheme(theme: Theme) {
   const table = theme.table;
-  return [theme.type, table?.head && [table.head.size, table.head.weight, table.head.tracking, table.head.case, table.head.subLabel?.size],
+  return [theme.type, table?.head && [table.head.size, table.head.weight, table.head.tracking, table.head.case, table.head.subLabel?.size, table.head.rowLabel?.size],
     table?.section && [table.section.size, table.section.weight, table.section.tracking, table.section.case],
     table?.fixedType, rowFace(theme) !== undefined, table?.rows?.weights, table?.inline, table?.weights, table?.driver?.italic, table?.qualifier, table?.operator?.width];
 }
@@ -555,6 +564,14 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
   for (const { index, need } of chosen.partialRooms) {
     const extra = cols[index]!.width === undefined ? need - widths[index]! : 0;
     if (extra > 0 && sumOf(widths) + extra <= available) widths[index] = need;
+  }
+
+  const faceExtras = chosen.faceRooms.map(({ index, need }) => ({ index, extra: Math.max(0, need - widths[index]!) }));
+  const faceTotal = faceExtras.reduce((sum, { extra }) => sum + extra, 0);
+  if (faceTotal > 0) {
+    const share = Math.max(0, Math.min(1, (available - sumOf(widths)) / faceTotal));
+    // A scrolling grid cuts a note its track cannot hold, so that track takes the whole need.
+    for (const { index, extra } of faceExtras) widths[index] = widths[index]! + Math.floor(extra * (view.scroll && cols[index]!.kind !== 'rowLabel' ? 1 : share));
   }
 
   // Flex columns absorb only a width deficit. Canvas slack remains trailing

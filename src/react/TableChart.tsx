@@ -76,6 +76,7 @@ import { strongRow, strongRows, type StrongRows } from '../core/charts/table/lad
 import {
   browserSlack,
   cellPadEnd,
+  columnHeadFont,
   figureFont,
   pinnedColumns,
   trackTemplate,
@@ -1145,7 +1146,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     if (track === undefined || !glued.includes('\u00a0')) return [column.id, glued] as const;
     const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
       - (sortableIds.has(column.id) ? SORT_CHEVRON_RESERVE : 0);
-    const fits = glued.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), measured.fonts.header).width <= room);
+    const fits = glued.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
     return [column.id, fits ? glued : glued.replace(/\u00a0/gu, ' ')] as const;
   })), [measured, allColumns, padX, width.measure, sortableIds, tableOptions]);
   const headFonts = measured?.fonts;

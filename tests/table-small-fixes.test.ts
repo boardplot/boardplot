@@ -2194,3 +2194,32 @@ it('paints a stepped total outside the range of its column in the nearest band',
   expect(fills).toHaveLength(3);
   expect(fills[2]).toBe(fills[0]);
 });
+
+// A theme with a large row-label head drew it over the title: the head row was measured in the size of the other heads.
+it('gives a wrapped row-label head of its own size the height it draws in, and keeps the table at a tight pinned height', () => {
+  const head = (size: object, line?: 'last') => layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Very important measure of the business', width: 120 },
+      { id: 'a', kind: 'value', label: 'A', ...(line === undefined ? {} : { subLabel: 'plan' }) }, { id: 'b', kind: 'value', label: 'B' }],
+    rows: [{ id: 'x', label: 'On', cells: { a: 1, b: 2 } }],
+  }, { size, theme: { overrides: { table: { head: { rowLabel: { size: 24, line } } } } } });
+  for (const [size, line, px] of [[{ width: 720 }, undefined, 24], [{ width: 720 }, 'last', 24], [{ width: 720, height: 150 }, undefined, 12]] as const) {
+    const { scene } = head(size, line);
+    const text = scene.find((node): node is TextNode => node.t === 'text' && node.id === 'header:n')!;
+    const rule = scene.find((node) => node.id === 'rule:header') as Extract<SceneNode, { t: 'line' }>;
+    expect(text.font.size).toBe(px);
+    expect(text.lines.join(' ')).toBe('VERY IMPORTANT MEASURE OF THE BUSINESS');
+    expect(text.y).toBeGreaterThanOrEqual(0);
+    expect(text.y + text.lines.length * px * 1.2).toBeLessThanOrEqual(rule.y1);
+  }
+});
+
+// The note lines of a column ran into the column before it: their track was measured in a lighter, smaller face than they drew in.
+it('gives a note line in the face of the theme the room it draws in', () => {
+  const { scene, marks } = layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Line' }, { id: 'a', kind: 'value', label: 'A' }, { id: 'b', kind: 'value', label: 'B', noteLine: true }],
+    rows: [{ id: 'x', label: 'Online', cells: { a: 1, b: { v: 1, note: 'sum of the months to date' } } }],
+  }, { size: { width: 480 }, frameFill: 'none', theme: { overrides: { table: { inline: { size: 16, weight: 800 } } } } });
+  const note = scene.find((node): node is TextNode => node.t === 'text' && node.part === 'tableCellNote')!;
+  const track = (marks as unknown as TableMarks).columns.find((column) => column.id === 'b')!;
+  expect(note.x - defaultMeasurer(note.lines[0]!, note.font).width).toBeGreaterThanOrEqual(track.x);
+});
