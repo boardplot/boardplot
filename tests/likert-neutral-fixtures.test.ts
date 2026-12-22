@@ -118,3 +118,11 @@ it('likert comparisons of the same two waves share one bracket beside the net va
   const arrow = result.scene.find((node) => node.part === 'bracket') as { d: string };
   expect(Number(/^M([\d.]+)/.exec(arrow.d)![1])).toBeGreaterThan(Math.max(...nets));
 });
+
+// A net head wider than its column, on the statements' side of the bars, printed over the first statement.
+it('likert keeps the net head clear of the statements where the net column stands before the bars', () => {
+  const fixture = getFixtures('likert').find((item) => item.id === 'torture-long-labels')!;
+  const { labels } = layoutLikert(fixture.data as never, { ...(fixture.options as object), columnOrder: ['net', 'plot', 'base'], size: { width: 700 } } as never);
+  const [head, first] = ['likert:netHead', 'category:credit'].map((id) => labels.find((label) => label.id === id)!.rect);
+  expect(first!.x + first!.w).toBeLessThanOrEqual(head!.x);
+});

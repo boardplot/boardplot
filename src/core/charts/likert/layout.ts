@@ -1190,10 +1190,12 @@ function netColumn(geo: Furnished, theme: Theme, measure: TextMeasurer, options:
   }
   if (!text) return;
   const top = statementTop ?? minOf(geo.marks.rows.flatMap((row) => row.bars.map((bar) => bar.rect.y)));
+  // A head wider than its column, left of the bars, runs over the bars' side, not over the statements.
+  const headX = Math.max(alignedRight(right, track, size.width, override?.headAlign ?? override?.align ?? 'right') - size.width, right <= geo.plot.x ? right - track : -Infinity);
   // The head is a column title, quieter than the bold nets under it.
   const head: PlacedLabel = {
     id: 'likert:netHead', kind: 'series', owner: {}, text, lines: [text], slot: 'columnHead', slots: ['columnHead'], pinned: false, priority: PRIORITY.endpoint,
-    ink: { token: 'inkMuted' }, rect: { x: alignedRight(right, track, size.width, override?.headAlign ?? override?.align ?? 'right') - size.width, y: top - 4 - size.height, w: size.width, h: size.height },
+    ink: { token: 'inkMuted' }, rect: { x: headX, y: top - 4 - size.height, w: size.width, h: size.height },
   };
   geo.labels.push(head);
   geo.scene.push(...labelsToNodes(theme, [head], () => font));
