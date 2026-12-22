@@ -191,11 +191,13 @@ function laneRight(occupied: OccupiedIndex, plotRight: number, y: number, anchor
  * point below another line. The lane's top is then that other mark, so a leg
  * from there would read as the growth of the total or of the other series.
  */
-function buried(occupied: OccupiedIndex, anchor: AnchorResolution, kind: 'cagr' | 'diff' | 'delta' = 'cagr'): boolean {
+function buried(occupied: OccupiedIndex, anchor: AnchorResolution): boolean {
   const own = anchor.series?.id;
-  return (own !== undefined || anchor.underLines === true && kind !== 'cagr') && occupied.snapshot().some(({ kind, owner, rect }) =>
-    kind === 'mark' && owner.seriesId !== undefined && owner.seriesId !== own &&
-    anchor.x >= rect.x && anchor.x <= rect.x + rect.w && rect.y < anchor.y - 1);
+  if (own === undefined && anchor.underLines !== true) return false;
+  const over = occupied.snapshot().filter(({ rect }) => anchor.x >= rect.x && anchor.x <= rect.x + rect.w && rect.y < anchor.y - 1);
+  // Over a column total that a shorter bracket reaches, the longer one ends above that bracket, as on column.
+  if (own === undefined && over.some(({ part }) => part === 'arrowHead' || part === 'leg')) return false;
+  return over.some(({ kind, owner }) => kind === 'mark' && owner.seriesId !== undefined && owner.seriesId !== own);
 }
 
 /**
@@ -280,10 +282,13 @@ function drawLiftedCagrArm(
 ): void {
   const { input, nodes, nid } = pass;
   const { font, tsize } = measureArmLabel(input, text);
+  const tight = tightForm(input.annotations);
+  // In its tightest form a growth rate of the columns ends over the line: a leg down to them takes the seat of a change of the line.
+  if (tight && kind === 'cagr') [a, b] = [{ ...a, underLines: false }, { ...b, underLines: false }];
   // An anchor inside a stack or under another line gets a leg down to itself;
   // in a stack the leg steps beside the labels above it, the start leftward, the arrow rightward.
-  const buriedA = buried(input.occupied, a, kind);
-  const buriedB = buried(input.occupied, b, kind);
+  const buriedA = buried(input.occupied, a);
+  const buriedB = buried(input.occupied, b);
   const outward = a.x <= b.x ? 1 : -1;
   if (buriedA) a = { ...a, x: besideLabels(input, a, -outward) };
   if (buriedB) b = { ...b, x: besideLabels(input, b, outward) };
@@ -294,7 +299,6 @@ function drawLiftedCagrArm(
   const look = armLook(input.theme);
   // A difference drawn as the growth bracket prints on its run too, as on column.
   const compact = input.cagrLabelOnArm === true || kind !== 'cagr';
-  const tight = tightForm(input.annotations);
   const earlier = tight ? [] : pass.labelRequests;
   // The text of a shorter bracket under this one has no box yet: a leg stops above the seat it takes on its run.
   // Two brackets from one column share the start leg, which breaks around text on the run instead.
@@ -388,8 +392,10 @@ function drawLiftedCagrArm(
     // (a column's, under a line) keeps the gap it has on a column that nothing stands over. A leader is no value.
     const reach = (anchor: AnchorResolution, valueGap: number) => {
       const value = anchor.lineAnchored ? undefined : input.occupied.hitsWhich({ x: anchor.x - look.half, y: anchor.y - 8, w: look.half * 2, h: 7 }, 0)
-        .find(({ kind, rect }) => kind === 'label' && rect.w > look.half && rect.y + rect.h <= anchor.y);
-      return value ? value.rect.y - valueGap : anchor.y - (anchor.lineAnchored ? 6 : 4);
+        .find(({ kind, rect }) => kind === 'label' && rect.w > look.half && rect.y + rect.h <= anchor.y)
+        // A chart that seats its values with its brackets has not placed this one yet: the leg leaves its first seat free.
+        ?? (anchor.underLines ? input.labelRequests?.find((request) => request.kind === 'grandTotal' && !request.redundant && request.owner.categoryId === anchor.owner.categoryId)?.candidates[0] : undefined);
+      return value && value.rect.y < anchor.y ? value.rect.y - valueGap : anchor.y - (anchor.lineAnchored ? 6 : 4);
     };
     const legStartY = buriedA ? reach(a, ARM_START_GAP) : fromY - ARM_START_GAP;
     const tipY = buriedB ? reach(b, endGap) : toY - endGap;
@@ -457,7 +463,8 @@ function drawStraightCagrArrow(
     return false;
   };
   // A line from over the column would read as the growth of the whole stack.
-  if (!horizontal && (buried(input.occupied, a) || buried(input.occupied, b))) return giveWay('an anchor sits under another series');
+  // A slanted arrow runs over the lines of a combo.
+  if (!horizontal && [a, b].some((anchor) => buried(input.occupied, { ...anchor, underLines: false }))) return giveWay('an anchor sits under another series');
   if (a.row) a = { ...a, y: a.row.y + a.row.h / 2 };
   if (b.row) b = { ...b, y: b.row.y + b.row.h / 2 };
   const { font, tsize } = measureArmLabel(input, text);

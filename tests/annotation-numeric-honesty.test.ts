@@ -1246,9 +1246,9 @@ it('keeps the percent of a difference arrow apart from the total on its line', (
   }
 });
 
-// A difference between two far columns of a combo found no gap between the columns and was not drawn.
-it('draws a far difference on a combo as a bracket down to its columns', () => {
-  for (const [kind, ends] of [['diff', { from: 'y2019', to: 'y2023' }], ['delta', { vs: 'y2019', at: 'y2023' }]] as const) for (const width of [340, 640]) {
+// A difference between two far columns of a combo found no gap between the columns and was not drawn, and a growth bracket ended at the line, whose growth it does not state.
+it('draws a far difference and a growth rate on a combo as a bracket down to its columns', () => {
+  for (const [kind, ends] of [['diff', { from: 'y2019', to: 'y2023' }], ['cagr', { from: 'y2019', to: 'y2023' }], ['delta', { vs: 'y2019', at: 'y2023' }]] as const) for (const width of [340, 640]) {
     const geometry = annotated('combo', width, [REVENUE, MARGIN], [{ kind, ...ends }]);
     const label = geometry.labels.find((l) => l.kind === 'annotation')!;
     const value = geometry.labels.find((l) => l.text === '149')!;
