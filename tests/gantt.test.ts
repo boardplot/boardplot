@@ -417,6 +417,21 @@ it('gantt minimal density does not take the height of milestone flags', () => {
   expect(minimal.size.height).toBeLessThan(layout('smart').size.height);
 });
 
+// The flag rows chosen at a first, lower card height hid two names that print at the final height.
+it('gantt with an open height chooses its flag rows at the final height', () => {
+  const fixture = getFixtures('gantt').find(f => f.id === 'product-launch')!;
+  const added: Record<string, [string, string][]> = {
+    prep: [['2026-04-12', 'Board decision'], ['2026-04-21', 'Go-live']],
+    test: [['2026-05-29', 'Budget approved'], ['2026-05-31', 'Freeze']],
+    launch: [['2026-06-23', 'Read-out'], ['2026-06-28', 'Sign-off'], ['2026-06-23', 'Go-live'], ['2026-07-03', 'Pilot start'], ['2026-07-12', 'Go-live']],
+  };
+  const data = { ...fixture.data, rows: fixture.data.rows.map((row: { id: string; items: object[] }) => ({ ...row, items: [...row.items,
+    ...(added[row.id] ?? []).map(([start, label], i) => ({ id: `${row.id}-${i}`, kind: 'milestone' as const, start, label }))] })) };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data, options: { ...fixture.options, size: { width: 433 } } }));
+  if (geometry.refused) throw new Error('gantt refused');
+  expect(geometry.labels.filter(label => !label.hidden).map(label => label.owner.segmentId)).toEqual(expect.arrayContaining(['launch-go', 'launch-2']));
+});
+
 // An event at an item id marks the boundary where that item starts; a mid-day rule sat half a day inside the new span.
 it('gantt draws an event rule at an item id on the item start edge, and through a milestone diamond', () => {
   const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: { rows: [
