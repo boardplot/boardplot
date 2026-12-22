@@ -408,20 +408,19 @@ function totalsAdd(domain: ColumnDomain): boolean {
   return domain.dataSeries.length === 1 || (domain.variant !== 'grouped' && domain.partsAdd);
 }
 
-
 /**
  * A sliver whose digits fit its segment prints there, at the cap height, once every other
  * label, annotation and lane entry holds its seat: the seat takes only room nothing else
  * wanted, so no other label moves. The size searches see it as hidden (DIGIT_SEAT), so the
- * chart keeps the height it had without the seat.
+ * chart keeps the height it had without the seat. Returns how many warnings it put in.
  */
 function seatDigits(
-  digits: DigitSeats, solved: SolveResult, occupied: OccupiedIndex, ctx: SolveCtx, warnings: LintWarning[], rules: PaintWarningRule[],
+  digits: DigitSeats, solved: SolveResult, occupied: OccupiedIndex, ctx: SolveCtx, warnings: LintWarning[],
   /** Whether the note would name this value without its seat. */
   noted: (id: string) => boolean,
   /** The lines drawn so far: digits that would break one (the zero line) take no seat. */
   lines: readonly SceneNode[],
-): void {
+): number {
   const seated = new Set<string>();
   // The seat is the digits' cap height, so their baseline is its bottom edge (labelsToNodes).
   const clear = digits.requests.filter((request) => {
@@ -448,8 +447,7 @@ function seatDigits(
   const warning: LintWarning[] = [];
   warnSliverLabels(warning, names);
   warnings.splice(digits.warningAt, 0, ...warning);
-  // The paint rules came later and count the warnings before them.
-  for (const rule of rules) rule.before += warning.length;
+  return warning.length;
 }
 
 /** Phase 5, for the accepted pass alone: label nodes, the category axis, the receipts and the accessible text. */
@@ -1351,9 +1349,8 @@ function layoutColumnPass(
     axisProbe!.checked = true;
     if (unnumberedColumn(data, options, { labels: solved.placed, marks: scene.marks })) throw AXIS_FALLBACK;
   }
-  // Adjacency and its paint-rule positions precede the label warnings on a completed draw.
-  const paintWarningRules: PaintWarningRule[] = [];
-  if (!measuring) pushAll(warnings, rectSeriesAdjacentWarnings(scene.nodes, paints.css, 'vertical', domain.highlights, theme, { rules: paintWarningRules, before: warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss'].includes(warning.code)).length }));
+  const colorWarningsAt = warnings.length;
+  const colorRulesAfter = warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss'].includes(warning.code)).length;
   pushAll(warnings, labelWarnings);
   const staircase = runStaircase(theme, options.categoryLabels, options, stair, solved.placed, occupied, scene.nodes, warnings);
   applyValueAxisTitleInk(solved.placed);
@@ -1395,7 +1392,7 @@ function layoutColumnPass(
       ? [`segment:${a.at.seriesId}:${a.at.categoryId}`] : []));
   // A grid panel names no value in its own note (its grid does), nor does a chart name one a callout points at.
   const inPanel = panelTypeClass(options) !== undefined;
-  seatDigits(digits, solved, occupied, solveCtx, warnings, paintWarningRules, (id) => !inPanel && !pointedAt.has(id),
+  const digitWarnings = seatDigits(digits, solved, occupied, solveCtx, warnings, (id) => !inPanel && !pointedAt.has(id),
     [...scene.nodes, ...annotated.nodes, ...(lane?.nodes ?? [])]);
   const placed: PlacedLabel[] = [...solved.placed, ...annotated.labels];
   clearStraightLeaders(placed, scene.bars, theme);
@@ -1425,6 +1422,8 @@ function layoutColumnPass(
     valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir,
     unseated: unseatedLabels.length, seatNeed, ...(staircase ? { staircase } : {}),
     finish: () => {
+      const paintWarningRules: PaintWarningRule[] = [];
+      if (!measuring) warnings.splice(colorWarningsAt + digitWarnings, 0, ...rectSeriesAdjacentWarnings(scene.nodes, paints.css, 'vertical', domain.highlights, theme, { rules: paintWarningRules, before: colorRulesAfter + digitWarnings }));
       const geometry = assembleColumnGeometry(domain, area, scene, solved, annotated, tierState, pointFont, growthPoints, ratioTierResult, occupied, warnings, paintWarningRules, lane, measuring, placed, pass.floorPlot);
       if (crossed) geometry.scene = raiseOverRules(geometry.scene, crossed);
       if (measuring) measuredColumnHeights.add(geometry);
