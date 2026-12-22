@@ -260,6 +260,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `diagram-route-degraded` | warn |  | diagram |
 | `diagram-route-unresolved` | error |  | diagram |
 | `diagram-secondary-label-unplaced` | warn |  | diagram |
+| `diagram-shared-run-ambiguous` | warn |  | diagram |
 | `diagram-size-too-small` | error |  | diagram |
 | `diagram-tone-unexplained` | info |  | diagram |
 | `diagram-track-conflict` | error |  | diagram |
