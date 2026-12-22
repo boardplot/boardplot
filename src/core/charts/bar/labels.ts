@@ -39,10 +39,10 @@ function emphasizedSeries(domain: BarDomain, s: NormSeries): boolean {
 
 /**
  * Whether the stack has parts on both sides of zero: its total stands past the positive end and is not
- * the length of that side. A caller's own totals column and the net line name the net themselves.
+ * the length of that side. The net line and a survey's column head name the net themselves.
  */
 export function namesNet({ options, variant, netLineOn, grandTotalsOn, rowEnds }: BarDomain, ci: number): boolean {
-  return variant === 'stacked' && grandTotalsOn && !netLineOn && !(TOTAL_COLUMN in options) && !(PLAIN_FORM in options)
+  return variant === 'stacked' && grandTotalsOn && !netLineOn && !(PLAIN_FORM in options)
     && rowEnds[ci]!.pos > 0 && rowEnds[ci]!.neg < 0;
 }
 
