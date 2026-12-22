@@ -95,3 +95,5 @@ export const slopeOptionsSchema = baseOptionsSchema
       ctx.addIssue({ code: 'custom', path: ['columnOverrides'], message: DIVERGING_COLUMN_OVERRIDES_REFUSAL, params: { refused: true } });
     }
   }) as unknown as z.ZodType<SlopeOptions>;
+
+export { retiredSettings } from './retired';

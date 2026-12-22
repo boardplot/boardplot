@@ -10,6 +10,7 @@ import type { ChartCore } from '../../registry';
 import type { ChartData } from '../../types/data';
 import { layoutBar, type BarDerived, type BarMarks } from './layout';
 import type { BarOptions } from '../../types/options';
+import { retiredSettings } from './retired';
 
 export const barCore: ChartCore<ChartData, BarOptions, BarMarks, BarDerived> = {
   type: 'bar',
@@ -19,6 +20,7 @@ export const barCore: ChartCore<ChartData, BarOptions, BarMarks, BarDerived> = {
   layout: (data, options) => layoutBar(prepareFractionData(data), options),
   categoryLabels: calendarCategories,
   defaults: { variant: 'grouped', referenceStyle: 'tick' },
+  retired: retiredSettings,
   annotationKinds: ['valueLine', 'indicator100', 'callout', 'note', 'delta', 'abs', 'diff', 'band', 'cagr', 'text', 'line', 'arrow', 'box'],
   prepare: prepareRangeData
 };

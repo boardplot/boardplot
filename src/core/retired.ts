@@ -30,11 +30,31 @@ export interface RetiredSetting {
   use?: string;
 }
 
-/** type -> the retired settings of that type alone, kept in its folder and linked by its core and its schemas. */
-const OWN_SETTINGS = new Map<string, readonly RetiredSetting[]>();
+/**
+ * The settings only some variants of a type draw. The request fills a default
+ * variant only after this runs, and an alias such as dumbbell sets its variant
+ * later too, so the rule reads both itself.
+ */
+export interface VariantRule {
+  /**
+   * The variants by their exact names; under any other text the rule does not run. The schema path accepts a variant in
+   * any case and runs this again after conversion, so it warns there. React reads the raw text and draws another layout.
+   */
+  variants?: readonly string[];
+  drop: (chart: {
+    options: Record<string, unknown>;
+    /** The authored variant; undefined when the options name none. */
+    variant?: string;
+    /** The authored type name, which can be an alias. */
+    name: unknown;
+  }, ignore: (on: string, ...settings: string[]) => void) => void;
+}
+
+/** type -> the settings of that type alone, kept in its folder and linked by its core and its schemas. */
+const OWN_SETTINGS = new Map<string, readonly (RetiredSetting | VariantRule)[]>();
 
 /** Called by the registry when a chart's core or schemas register: the type's own retired settings join the shared ones. */
-export function linkRetiredSettings(type: string, settings: readonly RetiredSetting[] | undefined): void {
+export function linkRetiredSettings(type: string, settings: readonly (RetiredSetting | VariantRule)[] | undefined): void {
   if (settings) OWN_SETTINGS.set(type, settings);
 }
 
@@ -158,19 +178,6 @@ export function valueLabelsIgnoredWarning(type: 'bar' | 'column', variant: strin
   };
 }
 
-/**
- * Settings that only some variants of a type draw, so `retired.ts` reads them
- * per variant. A spec without any of them reads no table below.
- */
-const VARIANT_SCOPED_KEYS: ReadonlySet<string> = new Set([
-  'annotations', 'arrow', 'averageMarker', 'averages', 'baseValue', 'cap', 'cascade', 'cohortSizeLabel', 'colors', 'connectors', 'currentValue', 'designatedPeriod', 'diverging',
-  'excludeCurrentPeriod', 'exhibitLabel', 'formatScope', 'gapColumn', 'grandTotalLabels', 'heightFill', 'netLine', 'rebase100', 'rounding', 'showPercentSign',
-  'stageShade', 'targetColumns', 'tornado', 'totalCvr', 'worstDropCallout',
-]);
-
-/** Cohort exhibit settings: the heatmap variant does not run the exhibit layout. */
-const COHORT_EXHIBIT_ONLY = ['cohortSizeLabel', 'exhibitLabel', 'heightFill', 'showPercentSign', 'formatScope', 'excludeCurrentPeriod'] as const;
-
 type Settle = (type: string, chart: { options?: unknown; data?: unknown }) => { chart: unknown; warnings: LintWarning[] };
 
 /** A grid's explicit panels and its repeat template are charts of their own type: the chart with each settled, and their warnings pointed into it. */
@@ -227,10 +234,11 @@ export function ignoreChartSettings<C extends { options?: unknown; data?: unknow
     const refused = isRecord(value) && path === 'valueAxis' && schemaRefusedKeys(type).valueAxis.some((key) => value[key] !== undefined);
     if (types.includes(type) && value !== undefined && !refused) ignore(field, 'warn', type, does);
   }
+  const rules = (OWN_SETTINGS.get(type) ?? []).filter((entry): entry is VariantRule => 'drop' in entry);
   // Most requests carry none of these settings: leave before any table is read.
   const currentOptions = readAt(next, ['options']) as Record<string, unknown>;
   const authored = Object.keys(currentOptions);
-  if (!Object.hasOwn(chart, 'annotations') && !authored.some((key) => IGNORED_OPTION_KEYS.has(key) || VARIANT_SCOPED_KEYS.has(key) || key === 'valueAxis' || key === 'legend' || key === 'valueLabels')) return { chart: next as C, warnings };
+  if (rules.length === 0 && !authored.some((key) => IGNORED_OPTION_KEYS.has(key) || key === 'valueAxis' || key === 'legend' || key === 'valueLabels')) return { chart: next as C, warnings };
   if (authored.some((key) => IGNORED_OPTION_KEYS.has(key))) {
     for (const key of schemaRefusedKeys(type).options) {
       if (IGNORED_OPTION_KEYS.has(key) && currentOptions[key] !== undefined) {
@@ -264,95 +272,20 @@ export function ignoreChartSettings<C extends { options?: unknown; data?: unknow
       warnings.push(valueLabelsIgnoredWarning(type, variant));
     }
   }
-  ignoreVariantSettings(type, chart, readAt(next, ['options']) as Record<string, unknown>, ignore);
-  return { chart: next as C, warnings };
-}
-
-/**
- * Drops what the chosen variant has no part for. The request fills a default
- * variant only after this runs, and an alias such as dumbbell sets its variant
- * later too, so both are read here: an omitted cohort variant is heatmap, an
- * omitted bar variant is grouped.
- */
-const VARIANT_NAMES: Readonly<Record<string, readonly string[]>> = {
-  cohort: ['heatmap', 'pure', 'stepped'],
-  bar: ['grouped', 'stacked', 'stacked100', 'football-field', 'tornado'],
-  bartable: ['panels', 'cascade'],
-  dot: ['dot', 'dumbbell', 'lollipop'],
-  funnel: ['rows', 'centered'],
-  heatmap: ['value', 'harvey', 'bubble'],
-  line: ['line', 'area', 'stacked-area', 'stacked100-area', 'bump'],
-  slope: ['lines', 'diverging'],
-  waterfall: ['vertical', 'horizontal'],
-};
-
-function ignoreVariantSettings(type: string, chart: unknown, options: Record<string, unknown>, ignore: (field: string[], severity: 'warn' | 'info', on: string) => void): void {
-  // The schema path accepts a variant in any case and runs this again after conversion, so it warns there. React reads the raw text and draws another layout.
-  if (typeof options.variant === 'string' && VARIANT_NAMES[type] && !VARIANT_NAMES[type].includes(options.variant)) return;
-  const name = readAt(chart, ['type']);
-  const drop = (field: string[], variant: string) => ignore(field, 'warn', `${type} variant '${variant}'`);
-  const set = (key: string) => options[key] !== undefined;
-  const dropAll = (keys: readonly string[], variant: string) => { for (const key of keys) if (set(key)) drop(['options', key], variant); };
-  // Root annotations enter the options only later in the request, so both places are read. An empty list draws what no list draws and warns nothing.
-  const authored = (list: unknown) => Array.isArray(list) ? list.length > 0 : list !== undefined;
-  const dropAnnotations = (variant: string) => {
-    if (authored(options.annotations)) drop(['options', 'annotations'], variant);
-    if (authored(readAt(chart, ['annotations']))) drop(['annotations'], variant);
-  };
-  const dropSegments = (variant: string) => { if (isRecord(options.sort) && options.sort.segments !== undefined) drop(['options', 'sort', 'segments'], variant); };
-  if (type === 'cohort') {
-    const variant = typeof options.variant === 'string' ? options.variant : 'heatmap';
-    if (variant === 'heatmap') {
-      dropAll(COHORT_EXHIBIT_ONLY, variant);
-      // Sort.segments 'reverse' puts the newest cohort first, and the other reorderings would scramble the staircase.
-      if (isRecord(options.sort)) {
-        if (options.sort.categories !== undefined) drop(['options', 'sort', 'categories'], variant);
-        if (options.sort.segments === 'asc' || options.sort.segments === 'desc') drop(['options', 'sort', 'segments'], variant);
+  for (const { variants, drop } of rules) {
+    const options = readAt(next, ['options']) as Record<string, unknown>;
+    const variant = typeof options.variant === 'string' ? options.variant : undefined;
+    if (variant !== undefined && variants && !variants.includes(variant)) continue;
+    drop({ options, variant, name: readAt(chart, ['type']) }, (on, ...settings) => {
+      for (const setting of settings) {
+        const field = setting.split('.');
+        const value = readAt(next, field);
+        // An empty annotation list draws what no list draws and warns nothing. Root annotations enter the options later in the request.
+        if (value !== undefined && !(field.at(-1) === 'annotations' && Array.isArray(value) && value.length === 0)) ignore(field, 'warn', `${type} ${on}`);
       }
-    }
-    // false stays with its own refusal, which names the one variant that takes it.
-    if (variant !== 'pure' && typeof options.designatedPeriod === 'number') drop(['options', 'designatedPeriod'], variant);
-    if (variant !== 'heatmap' && set('averages')) drop(['options', 'averages'], variant);
-    if (variant === 'pure') dropAll(['legend', 'formatScope', 'colors'], variant);
-  } else if (type === 'bar') {
-    const variant = typeof options.variant === 'string' ? options.variant : 'grouped';
-    if (variant !== 'tornado') dropAll(['tornado', 'baseValue'], variant);
-    if (variant === 'tornado' || variant === 'football-field') {
-      if (isRecord(options.topN) && options.topN.showRestCount !== undefined) drop(['options', 'topN', 'showRestCount'], variant);
-      dropAnnotations(variant);
-      dropSegments(variant);
-    }
-    if (variant === 'tornado') dropAll(['currentValue', 'connectors', 'netLine', 'grandTotalLabels', 'averageMarker'], variant);
-    else if (variant === 'football-field') dropAll(['legend'], variant);
-    else dropAll(['currentValue', ...(variant === 'grouped' ? ['connectors', 'netLine', 'grandTotalLabels'] : [])], variant);
-  } else if (type === 'dot') {
-    const variant = typeof options.variant === 'string' ? options.variant : name === 'dumbbell' || name === 'lollipop' ? name : 'dot';
-    if (variant !== 'dumbbell') dropAll(['arrow', 'gapColumn'], variant);
-  } else if (type === 'funnel') {
-    if (options.variant === 'centered') dropAll(['worstDropCallout', 'bandFraction'], 'centered');
-    else dropAll(['totalCvr', 'stageShade'], 'rows');
-  } else if (type === 'slope') {
-    if (options.variant === 'diverging') {
-      dropAll(['legend'], 'diverging');
-      dropAnnotations('diverging');
-    } else dropAll(['diverging'], 'lines');
-  } else if (type === 'waterfall') {
-    // An omitted variant with annotations stays vertical, so only the named one has no part for them.
-    if (options.variant === 'horizontal') dropAnnotations('horizontal');
-  } else if (type === 'heatmap') {
-    if (options.variant === 'harvey') dropAll(['cap'], 'harvey');
-  } else if (type === 'bartable') {
-    // 'sum-consistent' keeps its own refusal; under a cascade the share settings decide.
-    if (options.variant !== 'cascade' && options.rounding === 'nearest') drop(['options', 'rounding'], typeof options.variant === 'string' ? options.variant : 'panels');
-    // A share change needs no years: only a CAGR reads them.
-    const growth = isRecord(options.cascade) && isRecord(options.cascade.growth) ? options.cascade.growth : undefined;
-    if (growth?.measure === 'share-change' && growth.years !== undefined) ignore(['options', 'cascade', 'growth', 'years'], 'warn', "bartable growth measure 'share-change'");
-  } else if (type === 'line') {
-    const percent = isRecord(options.valueAxis) && options.valueAxis.percent;
-    if (options.variant === 'stacked100-area' || (percent && options.variant !== 'bump')) dropAll(['rebase100'], 'stacked100-area');
-  } else if (type === 'bullet' && options.sharedScale === 'percentOfTarget' && set('targetColumns')) {
-    ignore(['options', 'targetColumns'], 'warn', "bullet with sharedScale 'percentOfTarget'");
+    });
   }
+  return { chart: next as C, warnings };
 }
 
 /**
@@ -372,7 +305,7 @@ export function retireChartSettings<C extends { options?: unknown; data?: unknow
     at: retiredWords.map(key => `options.strings.${key}`),
   } satisfies SharedRetiredSetting] : RETIRED_SETTINGS;
   for (const entry of [...settings, ...OWN_SETTINGS.get(type) ?? []]) {
-    if (entry.types && !entry.types.includes(type)) continue;
+    if (!('at' in entry) || (entry.types && !entry.types.includes(type))) continue;
     for (const path of [entry.at].flat()) for (const at of places(next, path.split('.')).reverse()) {
       const value = readAt(next, at);
       // An empty annotation list draws what no list draws: it goes without a warning.
