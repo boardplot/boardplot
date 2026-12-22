@@ -356,9 +356,10 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const leftSeat = ci === 0 && !skips(ci) && tsize.width + 4 > band.bandwidth && strokes.length > 0 && above && leftX >= LEFT_SEAT_MIN_X
       ? [{ slot: 'aboveStackLeft', rect: { x: leftX, y: edgeY - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 2 }] : [];
     // Over that first point, the total lifts only as far as the rising curve and its marker need,
-    // short of the seat two rows up.
+    // short of the seat two rows up. The curve's slice boxes over-claim, so a few steps follow the first lift.
     const lift = curveStartsOnTop && above ? clearLift({ ...at('aboveStack', edgeY - tsize.height - 4, 0).rect }, strokes, 2 * tsize.height + 4) : undefined;
-    const liftedSeat = lift !== undefined && lift >= MARKER_R ? [at('aboveStackLifted', edgeY - tsize.height - 4 - lift - 2, 1)] : [];
+    const liftedSeats: SlotCandidate[] = [];
+    if (lift !== undefined && lift >= MARKER_R) for (let dy = lift + 2; dy === lift + 2 || dy < tsize.height + 4; dy += 2) liftedSeats.push({ ...at('aboveStackLifted', edgeY - tsize.height - 4 - dy, 1), pad: 0 });
     // The total prints the stack's sum, so its request names that claim (claims/browser.ts stackTotalClaims).
     const named = { noteText: `${domain.columns.length === 1 ? noteName(domain.columns[0]!) : chartString(domain.options, 'total')} ${text}${words ? ` ${words.lines[1]}` : ''} (${noteName(c)})`,
       claimIds: [`stack:total:${c.id}`] };
@@ -403,7 +404,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
         // An average marker across this seat does not move the total: it
         // crosses the rule on a halo, as on column.
         { ...at(above ? 'aboveStack' : 'belowStack', above ? edgeY - tsize.height - 4 : edgeY + 4, 0), ...(crossesRules ? { overRules: true } : {}) },
-        ...(curveStartsOnTop ? [...leftSeat, ...liftedSeat] : []),
+        ...(curveStartsOnTop ? [...leftSeat, ...liftedSeats] : []),
         { ...shiftedClear(at(above ? 'aboveStackShifted' : 'belowStackShifted', above ? edgeY - 2 * tsize.height - 8 : edgeY + tsize.height + 8, 1), ci), ...(crossesRules ? { overRules: true } : {}) },
         ...(curveStartsOnTop ? [] : leftSeat),
       ], edgeY, lineYs(ci), insideEnd,
@@ -526,15 +527,16 @@ function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
  * nearer a line mark stay as the last resort, so a total is never lost. The
  * solver still keeps every outer seat inside the plot and one step from the first.
  */
-function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: number[], inside: SlotCandidate | undefined, tieIsOwn: boolean, insideLast: readonly SlotCandidate[] = []): SlotCandidate[] {
+function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: number[], inside: SlotCandidate | undefined, stacked: boolean, insideLast: readonly SlotCandidate[] = []): SlotCandidate[] {
   const own = (c: SlotCandidate) => {
     const cy = c.rect.y + c.rect.h / 2;
     // A line point on the column top (within half a pixel) is a tie: the column's own mark where
-    // tieIsOwn, else a rival, never decided by float noise (a total-scaled Pareto starts its curve there).
-    return lineYs.every((ly) => Math.abs(ly - edgeY) < 0.5 ? tieIsOwn : Math.abs(cy - ly) > Math.abs(cy - edgeY));
+    // the columns stack, else a rival, never decided by float noise (a total-scaled Pareto starts its curve there).
+    return lineYs.every((ly) => Math.abs(ly - edgeY) < 0.5 ? stacked : Math.abs(cy - ly) > Math.abs(cy - edgeY));
   };
-  return [...outer.filter(own), ...(inside ? [inside] : []), ...outer.filter((c) => !own(c)).map(c => ({ ...c, lastResort: true as const })),
-    ...insideLast].map((c, penalty) => ({ ...c, penalty }));
+  const far = outer.filter((c) => !own(c)).map(c => ({ ...c, lastResort: true as const }));
+  // Inside a stack a deep total reads as a segment's value; in a single column it reads as the column's.
+  return [...outer.filter(own), ...(inside ? [inside] : []), ...(stacked ? [...far, ...insideLast] : [...insideLast, ...far])].map((c, penalty) => ({ ...c, penalty }));
 }
 
 /**

@@ -2,7 +2,7 @@ import './helpers/link-core';
 import { expect, it } from 'vitest';
 import '../src/core/charts';
 import { layoutCombo } from '../src/core/charts/combo/layout';
-import { boxGap, round2, type Rect } from '../src/core/geometry';
+import { boxGap, rectContains, round2, type Rect } from '../src/core/geometry';
 import { requireGeometry } from '../src/core/sizing';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { renderSvg } from '../src/core/svg/renderSvg';
@@ -437,4 +437,34 @@ it('prints every reference value beside its own mark', () => {
     const nearest = [...marks].sort((a, b) => boxGap(value.rect, a.rect) - boxGap(value.rect, b.rect))[0]!;
     expect(nearest.categoryId).toBe(value.owner.categoryId);
   }
+});
+
+// With the dual-axis anatomy, a last-year mark on the column top hid the column's own value.
+it('prints a column value of the anatomy under a reference mark on its top', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id })), series: [
+      { id: 'spend', label: 'Spend', values: [96, 101, 99, 110] },
+      { id: 'before', label: 'Last year', role: 'reference', values: [95, 97, 98, 100] },
+      { id: 'rate', label: 'Rate', kind: 'line', axis: 'secondary', values: [4.1, 4.3, 3.9, 4.5] },
+    ] },
+    options: { size: { width: 720 }, dualAxis: { anatomy: true } },
+  } as never)));
+  const texts = (kind: string) => geometry.labels.filter((label) => label.kind === kind && label.hidden === undefined).map((label) => label.text).sort();
+  expect(texts('grandTotal')).toEqual(['101', '110', '96', '99']);
+  expect(texts('tick')).toEqual(['100', '95', '97', '98']);
+});
+
+// A line point on the column top sent the column's value two rows up, where it read as the line's.
+it('keeps a column value in its column when a line point sits on the column top', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((id) => ({ id, label: id })), series: [
+      { id: 'revenue', label: 'Revenue', values: [41, 43, 46, 44, 48, 55, 58, 57, 49, 47, 50, 53] },
+      { id: 'rolling', label: 'Average', kind: 'line', values: [null, null, 43, 44, 46, 49, 54, 57, 55, 51, 49, 50] },
+    ] },
+    options: { size: { width: 960, height: 540 }, target: 'slide', valueLabels: 'none', averageMarker: true },
+  } as never))) as Geometry<{ columns: { categoryId: string; rect: Rect }[] }>;
+  const value = geometry.labels.find((label) => label.id === 'grandTotal:Aug')!;
+  expect(rectContains(geometry.marks.columns.find((column) => column.categoryId === 'Aug')!.rect, value.rect, 0)).toBe(true);
 });
