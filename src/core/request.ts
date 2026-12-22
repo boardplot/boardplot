@@ -1084,7 +1084,7 @@ function dashOnActualWarnings(data: unknown, options: RequestOptions & { variant
 function requestInputWarnings(type: string, data: unknown, options: RequestOptions, annotationsPath = ''): LintWarning[] {
   if (type !== 'grid') return [
     ...percentScaleWarnings(data, options, type),
-    ...fractionLineWarnings(data, options.annotations, annotationsPath),
+    ...fractionLineWarnings(data, type === 'sparkline' ? options as { reference?: unknown } : { annotations: options.annotations }, annotationsPath),
     ...(type === 'line' ? [
       ...categoryDateWarnings(data, options),
       ...lineSecondaryAxisWarnings(data),

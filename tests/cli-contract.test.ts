@@ -1095,6 +1095,10 @@ it('warns for undeclared fraction-sized percent series and keeps declared fracti
     expect(suspect(sparkline(false))).toHaveLength(1);
     expect(suspect(sparkline(true))).toHaveLength(0);
   }
+  // A goal of 0.025 on a sparkline of 2.1% to 2.7% drew at 0.025%, at the foot, with no warning.
+  const goal = (reference: number) => render({ spec: { type: 'sparkline', data: { valueKind: 'fraction', values: [0.021, 0.027] }, options: { reference } } }).body;
+  expect(suspect(goal(0.025))).toMatchObject([{ fix: [{ op: 'replace', path: '/options/reference', value: 2.5 }] }]);
+  expect(suspect(goal(2.5))).toHaveLength(0);
   const data = { categories: ['a', 'b'], series: [{ id: 'rate', values: [0.2, 0.8] }] };
   for (const [type, options] of [['column', { variant: 'stacked100' }], ['bar', { variant: 'stacked100' }], ['line', { variant: 'stacked100-area' }], ['mekko', {}], ['pie', {}], ['waffle', {}]] as const) {
     const composed = render({ spec: { type, data, options: { ...options, format: '0%' } } }).body;
