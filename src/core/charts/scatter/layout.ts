@@ -48,7 +48,8 @@ import type { ScatterData } from '../../types/data';
 import type { Geometry, LintWarning, Paint, PlacedLabel, SceneNode } from '../../types/scene';
 import { pointCountText } from '../clamp';
 import { inView, resolveScatterDomain, resolveScatterEnv } from './domain';
-import { planScatterLabels, scatterSolveCtx } from './labels';
+import { NAME_GAP, planScatterLabels, scatterSolveCtx } from './labels';
+import type { NameMark } from '../../label/ownership';
 import { DENSE_POINTS, layoutScatterMarks, quadrantBoxRect, sizeMarkerOf, type ScatterMarkGeometry } from './marks';
 import { plotSizeKey, sizeKeyForm, sizeKeyTitleExceedsPlot, sizeKeyItems, type PlotSizeKey } from './sizeKey';
 import { QUADRANT_BOXES, quadrantBoxName, type ScatterDerived, type ScatterDomain, type ScatterEnv, type ScatterPaints, type ScatterMarks, type ScatterPlotArea } from './model';
@@ -482,12 +483,13 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
   });
   /** The seats where each name stands clear, with the claims in the way of each. */
   let looked = new Map<PlacedLabel, ClearSeat[]>();
+  const withHits = (label: PlacedLabel, seats: SlotCandidate[]) => seats.map((seat): ClearSeat => {
+    let hits: OccupiedClaim[] | undefined;
+    return { seat, hits: () => (hits ??= index.hitsWhich(seat.rect, seat.pad ?? pad, own(label, seat))) };
+  });
   const clearSeats = (label: PlacedLabel): ClearSeat[] => {
     let seats = looked.get(label);
-    if (!seats) looked.set(label, seats = !anyFree(label, true) ? [] : seatsOf(label)!.clear().map((seat) => {
-      let hits: OccupiedClaim[] | undefined;
-      return { seat, hits: () => (hits ??= index.hitsWhich(seat.rect, seat.pad ?? pad, own(label, seat))) };
-    }));
+    if (!seats) looked.set(label, seats = !anyFree(label, true) ? [] : withHits(label, seatsOf(label)!.clear()));
     return seats;
   };
   /** Seats the names anew, all or none. */
@@ -517,18 +519,27 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
     looked = new Map();
     return true;
   };
+  /** Whether the mark's own name is on the plot; with `led` false, only a name that stands at the mark counts. */
+  const printed = (mark: NameMark, led = true) => result.placed.some((other) => isName(other) && other.owner.pointId === mark.id && (led || !other.leader));
+  const bare = (mark: NameMark) => !printed(mark, false);
   for (const { id } of result.placed) {
     const label = result.placed.find((entry) => entry.id === id)!;
-    const beside = movable(label) ? seatsOf(label)?.astray(label) : undefined;
+    if (!movable(label)) continue;
+    const away = seatsOf(label)?.astray(label), beside = away ?? seatsOf(label)?.astray(label, bare);
     if (!beside) continue;
     // Beside a point that prints no name of its own, the name is read as that point's: then any leader is better, and
-    // up to two other names make room. Beside a named point it is only hard to pair: no other name moves for it, and it
-    // takes no long leader, except a dot's name that already has one.
-    const wrong = !beside.length || beside.some((mark) => !result.placed.some((other) => isName(other) && other.owner.pointId === mark.id));
-    const allowed = ({ slot }: SlotCandidate) => wrong || (!!label.leader && !bubbles) || !/Steep|Far(3Half|4)/.test(slot);
-    if (!wrong && !anyFree(label, false, allowed)) continue;
-    const seats = clearSeats(label).filter(({ seat }) => allowed(seat));
+    // up to two other names make room. Beside a named point it is only hard to pair, and so is a name that stands next to
+    // its own mark too: no other name moves for it, and it takes no long leader, except a dot's name that already has one.
+    const wrong = !!away && (!away.length || away.some((mark) => !printed(mark)));
+    const allowed = ({ rect, slot, leaderFrom }: SlotCandidate) => (wrong || (!!label.leader && !bubbles) || !/Steep|Far(3Half|4)/.test(slot))
+      && (!!leaderFrom || !seatsOf(label)!.astray({ ...label, rect, slot, leader: undefined }, bare));
+    const seats = wrong || anyFree(label, false, allowed) ? clearSeats(label).filter(({ seat }) => allowed(seat)) : [];
     if (seats.some(({ hits }) => !hits().length) && reseat(new Map([[label, seats]]))) continue;
+    if (away && !wrong) continue;
+    // Where one line fits nowhere, a bubble's name may take two. Close over or under another name they read as one text.
+    const twoLine = seatsOf(label)!.twoLine().filter((seat) => allowed(seat) && !result.placed.some((other) => other !== label && isName(other)
+      && rectsOverlap({ ...seat.rect, y: seat.rect.y - NAME_GAP, h: seat.rect.h + 2 * NAME_GAP }, other.rect)));
+    if (reseat(new Map([[label, withHits(label, twoLine)]]))) continue;
     if (wrong) for (const at of seats) {
       const { seat } = at, hits = at.hits();
       const blockers = result.placed.filter((other) => other !== label && movable(other) && hits.some((claim) => claim.kind === 'label' && claim.owner === other.owner));

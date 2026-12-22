@@ -107,8 +107,12 @@ export interface ScatterMarkGeometry {
    * the memo lives as long as this geometry, one run.
    */
   seatMemo?: Map<string, SlotCandidate[]>;
-  /** By point id: the marks a placed name stands beside, if it has to move, every seat round its point, and those where it stands clear (labels.ts). */
-  nameSeats?: Map<Id, { astray(label: PlacedLabel): NameMark[] | undefined; all(): SlotCandidate[]; clear(): SlotCandidate[] }>;
+  /**
+   * By point id (labels.ts): the marks a placed name stands beside, if it has to move, every seat round its point, those
+   * where it stands clear, and those next to a bubble where it stands clear on two lines. With `bare`, which tells a mark
+   * with no name at it, a name next to its own mark counts too when it also reads as that mark's.
+   */
+  nameSeats?: Map<Id, { astray(label: PlacedLabel, bare?: (mark: NameMark) => boolean): NameMark[] | undefined; all(): SlotCandidate[]; clear(): SlotCandidate[]; twoLine(): SlotCandidate[] }>;
   /** A point's label paints, by point id, worked out once per run (labels.ts), and for a bubble's value whether it fits inside. */
   paintMemo?: Map<Id, { inside?: Paint; fill?: string; fillKnown?: true; valueInside?: boolean }>;
 }

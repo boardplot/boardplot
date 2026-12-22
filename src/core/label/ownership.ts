@@ -30,7 +30,7 @@ export interface NameMark {
 }
 
 /** The gap from a box to a circle's edge: 0 when they touch or overlap. */
-function circleGap(rect: Rect, m: NameMark): number {
+export function circleGap(rect: Rect, m: NameMark): number {
   const dx = Math.max(rect.x - m.cx, 0, m.cx - rect.x - rect.w);
   const dy = Math.max(rect.y - m.cy, 0, m.cy - rect.y - rect.h);
   return Math.max(0, Math.hypot(dx, dy) - m.r);
