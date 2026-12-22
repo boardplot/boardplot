@@ -680,3 +680,19 @@ it('keeps the net change on one line where a second line costs step values', () 
   if (chart.refused) throw new Error('refused');
   expect(chart.labels.filter((label) => /^(sum|net):/.test(label.id) && label.hidden === undefined)).toHaveLength(6);
 });
+
+// A bridge that hides a value looks for more room before it gives the value up. A shortcut in that search skipped the
+// layouts that print these values, and they left the chart.
+describe('a value without a seat gets the layout that prints it', () => {
+  const printed = (spec: unknown) => {
+    const chart = layoutResolvedRequest(resolveChartRequest(spec as never));
+    if (chart.refused) throw new Error('refused');
+    return chart.labels.flatMap((label) => /^(sum|net):/.test(label.id) && label.hidden === undefined ? [label.id] : []).sort();
+  };
+
+  it('prints the net change past the plot on one line', () => {
+    const item = (id: string, prior: [number, number], current: [number, number]) => ({ id, label: id, prior: { qty: prior[0], revenue: prior[1] }, current: { qty: current[0], revenue: current[1] } });
+    expect(printed({ type: 'pvm', data: { items: [item('Legacy', [250, 12000], [140, 252000]), item('Assistants', [0, 0], [500, 7000]), item('Appliance', [2400, 4200], [0, 0])] },
+      options: { title: 'Revenue grew: volume and new items added more than adverse mix gave back', unit: '$k', target: 'slide', labelPosition: 'insideBase', size: { width: 833, height: 330 } } })).toContain('net:current');
+  });
+});

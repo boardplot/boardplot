@@ -409,6 +409,20 @@ function growthArms(options: WaterfallOptions, data: WaterfallData): boolean {
   return (options.annotations ?? []).some((a) => a.kind === 'cagr' || totalChangeBracket(a, data));
 }
 
+/**
+ * Whether the net change on one line can print a label more. The solver places the net change last, so without an
+ * annotation a hidden one can gain only itself, and only by the one seat it lacks: centred on its bar, past the plot.
+ */
+function oneLineNetHelps({ labels, marks, plot, size }: Geometry<WaterfallMarks, WaterfallDerived>, options: WaterfallOptions): boolean {
+  const net = labels.find((label) => label.id.startsWith('net:'));
+  if (!net?.hidden || options.annotations?.length || options.labelPlacements) return net !== undefined;
+  const theme = chartTheme(options);
+  const { width } = (options.measure ?? defaultMeasurer)(net.text, { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) });
+  const { rect } = marks.bars[marks.bars.length - 1]!;
+  const right = rect.x + (rect.w + width) / 2;
+  return right > plot.x + plot.w && right <= size.width;
+}
+
 function layoutVerticalWaterfall(
   data: WaterfallData,
   options: WaterfallOptions,
@@ -420,8 +434,8 @@ function layoutVerticalWaterfall(
     const wide = layoutVerticalSeats(data, { ...options, [NO_CLOSING_ROOM]: true } as WaterfallOptions, false);
     if (stepValues(wide) > stepValues(geometry)) geometry = wide;
   }
-  // A net change on two lines takes the line over the closing bar that an annotation can need. Where that costs a label, it keeps to one line.
-  if (options.annotations?.length && geometry.labels.some((label) => label.id.startsWith('net:') && label.lines.length > 1 && !label.hidden) && hiddenCount(geometry) > 0) {
+  // A net change on two lines needs a line more over the closing bar. Where that costs a label, it keeps to one line.
+  if (hiddenCount(geometry) > 0 && oneLineNetHelps(geometry, options)) {
     const oneLine = layoutVerticalSeats(data, options, true);
     if (missesLabel(oneLine.labels, geometry.labels)) return oneLine;
   }
