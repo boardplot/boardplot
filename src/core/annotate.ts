@@ -325,6 +325,8 @@ export interface AnnotatePassInput {
    */
   ySecondaryScale?: (v: number) => number;
   meanValue?: number;
+  /** The name of the series a mean reads, where the plot draws several and the mean reads one. */
+  meanSeries?: (seriesId?: Id) => string | undefined;
   /** Why meanValue is absent where data was plotted (a stack whose parts do not add). */
   meanMissing?: string;
   /**
@@ -1598,6 +1600,7 @@ function valueLineLabel(
   const span = input.meanSpan?.({ from: ann.from, to: ann.to });
   const isMean = ann.value === 'mean' || ann.value === undefined;
   const valueText = (isMean ? s.run.statFmt : s.run.fmt)(v);
+  const measured = [input.strings?.average ?? localeStrings(input.locale).average, input.meanSeries?.(ann.seriesId)].filter(Boolean).join(' ');
   const font = { family: input.theme.type.family, ...input.theme.type.label };
   // A named line whose number a printed value beside its end already shows ("53%" at the series end)
   // prints its name alone. A label that places the number itself ("${value}") keeps it.
@@ -1607,7 +1610,7 @@ function valueLineLabel(
   const labelText =
     ann.label === false || input.valueLineLabels === false ? '' : typeof ann.label === 'string' && nameOnly ? ann.label
       : ann.label !== undefined ? namedLineText(ann.label, valueText, v, id)
-      : (isMean ? `${input.strings?.average ?? localeStrings(input.locale).average} ${valueText}${span ? ` (${span})` : ''}` : valueText);
+      : (isMean ? `${measured} ${valueText}${span ? ` (${span})` : ''}` : valueText);
   if (!labelText) return labelText;
   const row = input.valueLineRows?.get(id);
   if (row) {

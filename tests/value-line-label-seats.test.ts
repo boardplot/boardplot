@@ -280,3 +280,20 @@ it('prints both bounds and the name of a band on narrow bar charts', () => {
     expect(labels.filter((label) => !label.hidden).length, `${id} ${width}`).toBe(3);
   }
 });
+
+// "Average 14" beside two lines was the mean of the first one only, and nothing on the chart said so.
+it('names the series a computed mean reads on a line chart with several series', () => {
+  const draw = (label: string, annotation: object, width = 720) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line',
+      data: { categories: ['2021', '2022', '2023', '2024'], series: [{ id: 'a', label, values: [12, 13, 15, 16] }, { id: 'b', label: 'South', values: [50, 53, 57, 60] }] },
+      options: { size: { width } }, annotations: [{ kind: 'valueLine', value: 'mean', ...annotation }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const mean = geometry.labels.find((l) => l.kind === 'valueLine')!;
+    return mean.hidden ?? mean.lines.join(' ');
+  };
+  expect(draw('North', {})).toBe('Average North 14');
+  expect(draw('North', { seriesId: 'b' })).toBe('Average South 55');
+  expect(draw('North', { label: 'Norm' })).toBe('Norm 14');
+  // A name with no free seat gives way: the average itself still prints.
+  expect(draw('Average revenue per user after discounts and refunds', {}, 320)).toBe('Average 14');
+});

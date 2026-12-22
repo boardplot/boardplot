@@ -478,6 +478,7 @@ function annotateLine(
     yScale: y,
     meanValue: scene.meanValue,
     meanValueFor: scene.meanValueFor,
+    meanSeries: (id) => domain.drawnSeries.length < 2 || (options as { [PLAIN_MEAN]?: true })[PLAIN_MEAN] ? undefined : (id === undefined ? domain.drawnSeries[0]! : domain.drawnSeries.find((s) => s.id === id))?.label,
     // A mean keeps every source period, and its label names them where the plot draws fewer.
     meanSpan: viewportMeanSpan(domain.population),
     ...categoryTargetFields(cats.map((c) => c.id), area.forecastPlot, xOf, 'x'),
@@ -886,6 +887,15 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // The continuous-axis domain resolves numeric x anchors before the annotation pass reads category ids.
   let options = withLocaleStrings(authoredOptions as LineOptions);
   let geometry = layoutLinePass(data, options, gridKey);
+  // A computed mean names its series only where that costs no annotation its seat; otherwise it prints as short as it can.
+  const shortenMeans = () => {
+    if ((options as { [PLAIN_MEAN]?: true })[PLAIN_MEAN] || data.series.length < 2
+      || !options.annotations?.some((a) => a.kind === 'valueLine' && a.label === undefined && typeof a.value !== 'number')
+      || !geometry.labels.some((label) => label.hidden === 'collision' && label.owner.annotationId !== undefined)) return;
+    options = { ...options, [PLAIN_MEAN]: true } as LineOptions;
+    geometry = layoutLinePass(data, options);
+  };
+  shortenMeans();
   // Labels right of the plot end at the frame margin and narrow it. Where a point value or a callout has no seat beside its point then,
   // the end names, the anomaly values and the last value keep their own air to the canvas edge.
   if (!keepsRightMargin(options)) {
@@ -923,6 +933,7 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   }
   // a right valueLine label with no seat gets the margin it needs.
   // Measured in the bold label font the valueLine text is drawn in.
+  shortenMeans();
   const env = resolveLineEnv(options, []);
   const labelFont = { family: env.theme.type.family, ...env.theme.type.label, weight: emphasisWeight(env.theme) };
   const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width, labelEdgeAir(env.theme, options, env.size.width, 4));
@@ -1006,6 +1017,9 @@ function withoutInlineFallback(options: LineOptions): LineOptions {
   const { seriesLabels: _drop, ...rest } = options;
   return { ...rest, [INLINE_FALLBACK]: false } as LineOptions;
 }
+
+/** Internal: a computed mean does not name the series it reads. */
+const PLAIN_MEAN = Symbol('plainMean');
 
 /** Internal: solve the diff labels before the chart labels. */
 const DIFF_FIRST = Symbol('diffFirst');
