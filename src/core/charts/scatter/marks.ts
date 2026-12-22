@@ -14,9 +14,10 @@ import type { Rect } from '../../geometry';
 import { layoutValueAxis } from '../../axis';
 import { createOccupiedIndex, sharePolygonProjection, type OccupiedIndex } from '../../label/occupied';
 import { requestMemo } from '../../layoutPlan';
+import type { NameMark } from '../../label/ownership';
 import type { Id } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
-import type { AxisGeometry, LintWarning, Paint, SceneDisplay, SceneNode } from '../../types/scene';
+import type { AxisGeometry, LintWarning, Paint, PlacedLabel, SceneDisplay, SceneNode } from '../../types/scene';
 import { clippedMarker, pointMarkerOutline } from '../clamp';
 import { clampStateOf } from './clamp';
 import { DeferredShownMarks } from '../../shownMarks';
@@ -106,6 +107,8 @@ export interface ScatterMarkGeometry {
    * the memo lives as long as this geometry, one run.
    */
   seatMemo?: Map<string, SlotCandidate[]>;
+  /** By point id: the marks a placed name stands beside, if it has to move, and the seats where it stands clear (labels.ts). */
+  nameSeats?: Map<Id, { astray(label: PlacedLabel): NameMark[] | undefined; clear(): SlotCandidate[] }>;
   /** A point's label paints, by point id, worked out once per run (labels.ts). */
   paintMemo?: Map<unknown, { inside?: Paint; fill?: string; fillKnown?: true }>;
 }
