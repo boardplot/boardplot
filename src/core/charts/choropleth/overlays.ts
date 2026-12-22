@@ -40,6 +40,8 @@ interface RenderGeoOverlaysInput {
   ignoredBaseParts: ReadonlySet<string>;
   /** Only the seats beside the glyph, no leader seats (tile maps: a leader would cross other tiles). */
   adjacentOnly?: boolean;
+  /** How far the glyphs rose out of their tiles: the text beside a glyph stays level with its tile. */
+  rise?: number;
   /** Overlays whose text an earlier pass moved to a note: their glyph is drawn, their text is not. */
   textless?: ReadonlySet<string>;
   /** Crowded choropleth glyphs move to the note together with their labels. */
@@ -314,7 +316,7 @@ export function renderGeoOverlays(input: RenderGeoOverlaysInput): GeoOverlayRend
       ...visibleGlyphs.filter((other) => other.overlay.id !== overlay.id).map((other) => other.rect),
       ...labels.filter((label) => !label.hidden).map((label) => label.rect),
     ];
-    const candidates = textCandidates(anchor, rect.w, measured.width, measured.height).filter((candidate) =>
+    const candidates = textCandidates(anchor, rect.w, measured.width, measured.height, input.rise).filter((candidate) =>
       (input.adjacentOnly || (!visibleGlyphs.some(other => rectsOverlap(candidate.rect, other.rect)) &&
         visibleGlyphs.every(other => other.overlay.id === overlay.id || boxGap(candidate.rect, rect) <= boxGap(candidate.rect, other.rect)))) &&
       (!candidate.leaderFrom || (!input.adjacentOnly && !others.some((other) => segmentHitsRect(anchor, leaderTerminus(candidate.rect, anchor), other)))));
@@ -495,11 +497,12 @@ function textCandidates(
   diameter: number,
   width: number,
   height: number,
+  rise = 0,
 ): SlotCandidate[] {
   const edge = diameter / 2 + GLYPH_LABEL_GAP;
   const out: SlotCandidate[] = [
-    { slot: 'right', rect: { x: anchor.x + edge, y: anchor.y - height / 2, w: width, h: height }, penalty: 0, needsBacking: true },
-    { slot: 'left', rect: { x: anchor.x - edge - width, y: anchor.y - height / 2, w: width, h: height }, penalty: 1, needsBacking: true },
+    { slot: 'right', rect: { x: anchor.x + edge, y: anchor.y + rise - height / 2, w: width, h: height }, penalty: 0, needsBacking: true },
+    { slot: 'left', rect: { x: anchor.x - edge - width, y: anchor.y + rise - height / 2, w: width, h: height }, penalty: 1, needsBacking: true },
     { slot: 'above', rect: { x: anchor.x - width / 2, y: anchor.y - edge - height, w: width, h: height }, penalty: 2, needsBacking: true },
     { slot: 'below', rect: { x: anchor.x - width / 2, y: anchor.y + edge, w: width, h: height }, penalty: 3, needsBacking: true },
   ];

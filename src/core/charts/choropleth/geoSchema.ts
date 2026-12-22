@@ -74,7 +74,7 @@ export const geoOverlaySchema = z.strictObject({
   at: overlayAtSchema.describe('Region or longitude/latitude anchor for the overlay.'),
   glyph: overlayGlyphSchema.describe('Overlay mark and its semantic data.'),
   label: z.string().min(1).describe('Readable name for this overlay or pie share.'),
-  size: z.enum(['sm', 'md', 'lg']).optional().describe('Glyph size tier; defaults to md.'),
+  size: z.enum(['sm', 'md', 'lg']).optional().describe('Glyph size tier; defaults to md. A tile map draws the marks smaller where they would cover the text of their tiles.'),
   a11y: z.string().min(1).optional().describe('Authored accessible description for the overlay.'),
 }).describe('One identified geographic overlay with a label.') as unknown as z.ZodType<GeoOverlay>;
 

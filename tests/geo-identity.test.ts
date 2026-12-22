@@ -488,3 +488,17 @@ test('steps every code of a small tile down together, so a wide code keeps its s
   const sizes = new Set(map.scene.flatMap((node) => (node.t === 'text' && node.part === 'category' ? [node.font.size] : [])));
   expect(sizes.size).toBe(1);
 });
+
+// On a card, the marks covered the code or the value of exactly the states that the chart is about.
+test('a mark on a small tile gives way to the code and the value', () => {
+  const marked = ['US-AK', 'US-MO', 'US-RI', 'US-HI'];
+  const print = (width: number) => {
+    const map = layoutTilemap({ pack: 'us-states', regions: marked.map((id, i) => ({ id, value: 40 + i })),
+      overlays: marked.map((region, i) => ({ id: region, label: 'Site', at: { region }, size: i ? 'lg' as const : 'md' as const, glyph: { kind: 'harvey' as const, value: 0.5 } })) },
+    { size: { width } });
+    expect(map.marks.overlays).toHaveLength(marked.length);
+    return marked.map((id) => map.labels.find((label) => label.id === `category:${id}` && !label.hidden)?.text);
+  };
+  expect(print(500)).toEqual(['AK 40', 'MO 41', 'RI 42', 'HI 43']);
+  expect(print(400)).toEqual(['AK', 'MO', 'RI', 'HI']);
+});

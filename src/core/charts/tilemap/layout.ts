@@ -42,7 +42,7 @@ import type {
 import { buildGeoScale, decimalsOf, geoLabelFont, quietLandPaint, ingestGeoRegions, type ScaleModel, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoScaleHints, KEY_BESIDE_GAIN } from '../geoScale';
 import { compareText } from '../../text';
 import { geoOverlayDiameter, geoOverlayLegend, renderGeoOverlays, reserveGeoOverlayGlyphs } from '../choropleth/overlays';
-import type { GeoOverlay } from '../choropleth/overlayTypes';
+import type { GeoOverlay, GeoOverlaySize } from '../choropleth/overlayTypes';
 import { geoOptionRefusals } from '../choropleth/geoRefusals';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
 import { disclosureNote } from '../../notes';
@@ -64,6 +64,8 @@ type TileLabelSolveResult = SolveResult & {
 };
 
 const TILE_GAP = 2;
+/** A mark stands this far inside its tile's upper right corner. */
+const GLYPH_INSET = 2;
 const GRID_PAD = 4;
 const MAX_LAYOUT_PASSES = 32;
 const AUTOMATIC_FRAME = Symbol('tilemap.automaticFrame');
@@ -330,11 +332,11 @@ function layoutTilemapPass(
   }
   const fittingOverlays = (tileSize: number) => drawableOverlays.filter((overlay, index) => {
     const regionId = resolveTilemapOverlayRegion(overlay, index, pack.id, idIndex);
-    const minimum = geoOverlayDiameter(overlay) + 4;
+    const minimum = smallestDiameter(overlay) + 2 * GLYPH_INSET;
     if (tileSize >= minimum) return true;
     warnings.push({ code: 'geo-overlay-no-space', severity: 'warn',
       message: `overlay '${overlay.id}' omitted: region '${regionId}' needs a tile at least ${minimum}px wide and high to contain its glyph`,
-      suggest: 'give the tile map more room or use a smaller overlay size' });
+      suggest: 'give the tile map more room' });
     return false;
   });
   for (;;) {
@@ -468,8 +470,13 @@ function layoutTilemapPass(
     plot: gridFrame,
     labelPad: 0,
   });
-  reserveGeoOverlayGlyphs(drawableOverlays,
-    (overlay, index) => resolveTilemapOverlayAnchor(overlay, index, pack.id, idIndex, marks.regions), occupied);
+  // The mark gives way to the text of its tile: it draws smaller, then rises over the tile's corner.
+  const glyphs = glyphsBesideText(drawableOverlays, tileSize,
+    new Map(labelPlans.map((plan) => [plan.id, plan.variants.map((variant) => variant.request.candidates[1]?.rect)])),
+    (overlay, index) => resolveTilemapOverlayRegion(overlay, index, pack.id, idIndex));
+  const glyphAnchor = (overlay: GeoOverlay, index: number) =>
+    resolveTilemapOverlayAnchor(overlay, index, pack.id, idIndex, marks.regions, glyphs.rise);
+  reserveGeoOverlayGlyphs(glyphs.overlays, glyphAnchor, occupied);
   const solved = labelEnabled
     ? solveTileLabels(labelPlans, occupied, solveCtx)
     : { placed: [], decisions: [], warnings: [], fontByLabel: new Map<string, FontSpec>() };
@@ -491,9 +498,9 @@ function layoutTilemapPass(
     });
   }
   const overlayResult = renderGeoOverlays({ options,
-    overlays: drawableOverlays,
-    resolveAnchor: (overlay, index) =>
-      resolveTilemapOverlayAnchor(overlay, index, pack.id, idIndex, marks.regions),
+    overlays: glyphs.overlays,
+    resolveAnchor: glyphAnchor,
+    rise: glyphs.rise,
     occupied,
     solveCtx,
     theme,
@@ -591,6 +598,7 @@ function resolveTilemapOverlayAnchor(
   packId: GeoPackId,
   idIndex: ReturnType<typeof geoRegionIdIndex>,
   regions: TilemapMarks['regions'],
+  rise: number,
 ): { x: number; y: number } {
   const regionId = resolveTilemapOverlayRegion(overlay, index, packId, idIndex);
   const mark = regions.find((region) => region.id === regionId);
@@ -602,17 +610,57 @@ function resolveTilemapOverlayAnchor(
     );
   }
   const radius = geoOverlayDiameter(overlay) / 2;
-  const inset = radius + 2;
+  const inset = radius + GLYPH_INSET;
   if (mark.rect.w < 2 * inset || mark.rect.h < 2 * inset) {
     throw new NormalizeError('geo-overlay-no-space', `overlays[${index}].size`,
       `overlay '${overlay.id}' needs a tile at least ${2 * inset}px wide and high to stay inside region '${regionId}'`,
       'give the tile map more room or use a smaller overlay size');
   }
-  // One tile owns the whole glyph. Region labels solve around this slot.
+  // One tile owns the glyph. Region labels solve around this slot.
   return {
-    x: mark.rect.x + mark.rect.w - inset,
-    y: mark.rect.y + inset,
+    x: mark.rect.x + mark.rect.w - inset + Math.min(rise, GLYPH_INSET + TILE_GAP),
+    y: mark.rect.y + inset - rise,
   };
+}
+
+/** The overlay drawn no larger than this size. */
+const cappedOverlay = (overlay: GeoOverlay, size: GeoOverlaySize): GeoOverlay => {
+  const capped = { ...overlay, size };
+  return geoOverlayDiameter(overlay) > geoOverlayDiameter(capped) ? capped : overlay;
+};
+const smallestDiameter = (overlay: GeoOverlay) => geoOverlayDiameter(cappedOverlay(overlay, 'sm'));
+
+/**
+ * The marks of a map at one size cap and one rise, so that the text of every marked tile keeps its
+ * lower-left seat: first code and value, else the code alone. The marks step down through the overlay
+ * sizes, and the smallest then rises out of its tile, never into the text of the tile above and never
+ * past the gap to the tile beside it. Where no step makes the room, the marks take the largest size that fits a tile.
+ */
+function glyphsBesideText(
+  overlays: readonly GeoOverlay[], tile: number,
+  /** Each tile's lower-left text seats, code and value first, the code alone last. */
+  seats: ReadonlyMap<string, readonly (Rect | undefined)[]>,
+  regionOf: (overlay: GeoOverlay, index: number) => string,
+): { overlays: readonly GeoOverlay[]; rise: number } {
+  if (!overlays.length) return { overlays, rise: 0 };
+  const marked = overlays.map((overlay, index) => seats.get(regionOf(overlay, index)) ?? []);
+  const tallest = maxOf([0, ...[...seats.values()].map((forms) => forms[0]?.h ?? 0)]);
+  const steps = (['lg', 'md', 'sm'] as const).map((size) => overlays.map((overlay) => cappedOverlay(overlay, size)))
+    .filter((step) => step.every((overlay) => geoOverlayDiameter(overlay) + 2 * GLYPH_INSET <= tile));
+  for (const form of [0, -1]) {
+    for (const step of steps) {
+      const rise = maxOf([0, ...step.map((overlay, index) => {
+        const seat = marked[index]!.at(form);
+        if (!seat) return 0;
+        const reach = geoOverlayDiameter(overlay) + GLYPH_INSET - tile + 0.01;
+        const sideways = reach + seat.w + 2;
+        return Math.min(reach + seat.h + 1, sideways <= GLYPH_INSET + TILE_GAP ? sideways : Infinity);
+      })]);
+      const most = step === steps.at(-1) ? Math.min(smallestDiameter(step[0]!) / 2 + GLYPH_INSET, GLYPH_INSET + TILE_GAP + (tile - tallest) / 2) : 0;
+      if (rise <= most) return { overlays: step, rise };
+    }
+  }
+  return { overlays: steps[0]!, rise: 0 };
 }
 
 function resolveTilemapOverlayRegion(

@@ -43,10 +43,10 @@ it('releases fitted map frames when the layout returns', () => {
   expect(cachedFittedOutlineFrames(pack)).toBe(0);
 });
 
-// A key column the layout chose beside the tiles must not refuse a canvas that draws with the key row:
-// the larger tiles kept overlay glyphs that hide the codes, and the short canvas then had no smaller lattice.
+// A key column the layout chose beside the tiles must not refuse a canvas that draws with the key row,
+// and the overlay glyphs of its larger tiles must not hide the codes.
 describe('tile map key column on a short canvas with overlays', () => {
-  it('draws with the key row where the column would leave the codes hidden', () => {
+  it('draws every code and every mark', () => {
     const codes = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' ');
     const tones = ['good', 'bad', 'warn', 'neutral', 'info'] as const;
     const request = {
@@ -59,7 +59,8 @@ describe('tile map key column on a short canvas with overlays', () => {
       options: { title: 'Value by region', subtitle: { measure: 'Value by region', period: 'FY26' }, unit: '%', source: 'Invented data', classes: 7, scale: { kind: 'sequential' }, size: { width: 600, height: 328 }, overlayTones: { good: 'Ahead', bad: 'Behind', warn: 'At risk', neutral: 'Not started', info: 'Other' } },
     };
     const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest(request as never)));
-    expect(geo.legend!.rect.x / geo.size.width).toBeLessThan(0.5);
+    expect(geo.labels.filter((label) => label.id.startsWith('category:') && label.hidden)).toEqual([]);
+    expect((geo.marks as { overlays?: unknown[] }).overlays).toHaveLength(tones.length);
   });
 });
 
