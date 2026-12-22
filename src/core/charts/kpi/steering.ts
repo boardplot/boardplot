@@ -19,7 +19,7 @@ import type { Rect } from '../../geometry';
 import type { LabelRequest } from '../../label/solver';
 import { PRIORITY } from '../../label/solver';
 import { lineBox } from '../../label/fitText';
-import { arrowHeadPath } from '../../svgPath';
+import { caretBox, caretPath } from '../../svgPath';
 import type { FontSpec, TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
 import type { ColumnOverride } from '../../types/options';
@@ -127,9 +127,7 @@ export function planSteering(input: SteeringInput): SteeringPlan | undefined {
   const rowCap = cap(rowFont);
   const rowH = measure('0', rowFont).height;
   const pitch = Math.round(lineBox(rowFont) + 8);
-  const caretSize = rowSize * 0.44;
-  const caretW = 2 * caretSize * Math.sin(0.15 * Math.PI);
-  const caretH = caretSize * Math.cos(0.15 * Math.PI);
+  const caretW = caretBox(rowSize).w;
   const textInset = input.comparisons.some((c) => c.caretDir) ? caretW + CARET_GAP : 0;
 
   const bodyWidth = (c: SteeringComparison) => {
@@ -262,10 +260,9 @@ export function planSteering(input: SteeringInput): SteeringPlan | undefined {
       const capCy = baseline - rowCap / 2;
       // The caret goes with its number, wherever the column seats it.
       const caretLeft = body.x === x ? left : body.x - textInset;
-      const tip = { x: caretLeft + caretW / 2, y: comparison.caretDir === 'up' ? capCy - caretH / 2 : capCy + caretH / 2 };
       marks.push({
         t: 'path', id: `mark:compare:${index}:caret`,
-        d: arrowHeadPath(tip, comparison.caretDir === 'up' ? -Math.PI / 2 : Math.PI / 2, caretSize),
+        d: caretPath(caretLeft, capCy, comparison.caretDir, rowSize),
         fill: comparison.tone === 'neutral' ? { token: 'inkMuted' } : { token: comparison.tone },
         owner: { categoryId: 'kpi', seriesId: comparison.id, segmentId: comparison.id }, part: 'caret',
       });
