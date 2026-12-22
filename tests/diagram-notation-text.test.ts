@@ -193,6 +193,29 @@ describe('diagram sibling order', () => {
   });
 });
 
+describe('issue tree edge labels', () => {
+  // An edge label was lost beside free width, or stood on the trunk that all children share, so it read as the label of every child.
+  it.each([480, 560, 700, 830, 1100])('stands on the run of its own child at %i px', (width) => {
+    const edges = [['Operating profit', 'Revenue', 'plus 4%'], ['Operating profit', 'Cost', 'minus 2%'], ['Revenue', 'Price per unit', 'price effect'],
+      ['Revenue', 'Units sold', 'volume effect'], ['Cost', 'Fixed cost', 'rent and staff'], ['Cost', 'Variable cost', 'materials']] as const;
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram', data: {
+      nodes: ['Operating profit', 'Revenue', 'Cost', 'Price per unit', 'Units sold', 'Fixed cost', 'Variable cost'].map((label) => ({ id: label, kind: 'issue', shape: { kind: 'roundedRect' }, label })),
+      edges: edges.map(([source, target, label], index) => ({ id: `e${index}`, source: { nodeId: source }, target: { nodeId: target }, label })),
+    }, options: { variant: 'issue-tree', title: 'Profit', target: 'dashboard', size: { width } } } as never)) as any;
+    const rects = new Map<string, any>(geometry.marks.nodes.map((node: any) => [node.id, node.rect]));
+    edges.forEach(([source, target, text], index) => {
+      const label = geometry.labels.find((item: any) => item.id === `edge-label:e${index}`);
+      expect(label.hidden, text).toBeFalsy();
+      const [parent, child] = [rects.get(source), rects.get(target)];
+      const trunk = geometry.marks.edges.find((edge: any) => edge.id === `e${index}`).route.segments.find(({ from, to }: any) => from.x === to.x).from.x;
+      expect(trunk, text).toBeGreaterThan(parent.x + parent.w);
+      expect(label.rect.x, text).toBeGreaterThanOrEqual(trunk);
+      expect(label.rect.x + label.rect.w, text).toBeLessThanOrEqual(child.x);
+      expect(label.rect.y + label.rect.h, text).toBeLessThanOrEqual(child.y + child.h / 2);
+    });
+  });
+});
+
 describe('diagram cycle arrows', () => {
   // Rings of six and more steps lost the direction of the cycle: the discs left no room for the arrowheads.
   it.each([[6, 300], [6, 420], [7, 640], [8, 400], [10, 480], [10, 900], [12, 1200]])('draws the arrowhead of all %i steps at %i px', (count, width) => {

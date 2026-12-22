@@ -335,7 +335,13 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
     };
     const labelSize = edge.label ? input.labelSizes.get(edge.id) : undefined;
     if (edge.label && labelSize && input.preset !== 'circular-process') {
-      const labelBox = chooseEdgeLabelBox(points, labelSize, hard, reserved, input.plot, input.clearance);
+      // A label beside the trunk of an issue tree would read as the label of every child, so the edge's own run comes first.
+      const trunk = input.preset === 'issue-tree' && edge.target.portId === 'auto:tree-in' ? edge.waypoints?.[1] : undefined;
+      const run = trunk && [{ x: input.plot.x + trunk.x * input.plot.w, y: targetEndpoint.point.y }, targetEndpoint.point];
+      // A label wider than its run goes to the side that the trunk does not pass.
+      const labelBox = run && chooseEdgeLabelBox(run, labelSize, hard, reserved, input.plot, input.clearance, false,
+        labelSize.width > run[1]!.x - run[0]!.x && run[1]!.y > sourceEndpoint.point.y)
+        || chooseEdgeLabelBox(points, labelSize, hard, reserved, input.plot, input.clearance);
       if (labelBox) {
         edgeResult.labelBox = labelBox;
         labelBoxes.set(edge.id, labelBox);
@@ -1011,6 +1017,7 @@ function chooseEdgeLabelBox(
   plot: Rect,
   clearance: number,
   extraSeats = false,
+  belowFirst = false,
 ): Rect | undefined {
   if (extraSeats) size = { width: Math.ceil(size.width * 2) / 2, height: Math.ceil(size.height * 2) / 2 };
   const segments = points
@@ -1030,6 +1037,7 @@ function chooseEdgeLabelBox(
       { x: centre.x - size.width / 2, y: centre.y - size.height - clearance, w: size.width, h: size.height },
       { x: centre.x - size.width / 2, y: centre.y + clearance, w: size.width, h: size.height },
     ];
+    if (belowFirst) candidates.reverse();
     if (extraSeats) {
       const dx = segment.to.x - segment.from.x;
       const dy = segment.to.y - segment.from.y;

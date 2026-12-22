@@ -56,8 +56,8 @@ interface PresetContext {
   titleFont: FontSpec;
   /** The font of a structural heading (strategy house roof, pillar heads, foundation). */
   headFont?: FontSpec;
-  /** The closest ring a cycle can take; see `circularRing`. */
-  tightRing?: boolean;
+  /** The closest ring a cycle can take, or the plain columns of an issue tree with edge labels. */
+  closeSpacing?: boolean;
   /** Body sizes when `sizes` holds body-and-caption envelopes (reserved presets). */
   bodySizes?: Map<string, Size>;
 }
@@ -505,6 +505,14 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
       return [rank, width];
     }),
   );
+  const labelWidths = new Map<number, number>();
+  for (const edge of result.edges) {
+    const rank = ranks.get(edge.target.nodeId) ?? 0;
+    if (edge.label && !context.closeSpacing && placementEdges.has(edge.id)) {
+      labelWidths.set(rank, Math.max(labelWidths.get(rank) ?? 0, context.measure(edge.label, context.font).width + 2 * context.u));
+    }
+  }
+  const lefts = issueColumnLefts(widths, labelWidths, count, context.plot.w, context.u);
   // Reserve the actual wrapped primary and secondary lines at the column width.
   for (const node of context.data.nodes) {
     if (!node.secondaryLabel) continue;
@@ -531,6 +539,20 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
   };
   const root = columns.get(0)![0]!;
   let totalHeight = subtreeHeight(root.id);
+  if (labelWidths.size > 0) {
+    // Half a card holds the label above its run, so the first label stays in the plot. A height that is too small keeps the plain cards.
+    const plain = new Map(context.sizes);
+    const taller = 2 * (context.lineHeight + context.u) + 1;
+    for (const [id, size] of plain) context.sizes.set(id, { ...size, height: Math.max(size.height, taller) });
+    subtreeHeights.clear();
+    const labelled = subtreeHeight(root.id);
+    if (labelled <= context.plot.h + 0.5) totalHeight = labelled;
+    else {
+      for (const [id, size] of plain) context.sizes.set(id, size);
+      subtreeHeights.clear();
+      subtreeHeight(root.id);
+    }
+  }
   if (totalHeight > context.plot.h) {
     // Secondary text may use spare height, but cannot displace a primary label.
     const heights = context.data.nodes.map(node => {
@@ -582,7 +604,7 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     result.nodeRects.set(
       node.id,
       qRect({
-        x: context.plot.x + rank * cellW + context.u,
+        x: context.plot.x + lefts[rank]!,
         y: centre - size.height / 2,
         w: widths.get(rank)!,
         h: size.height,
@@ -609,12 +631,14 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
   placeAuthored(result, context);
   // Every child of a node leaves it through one trunk, halfway to the
   // child column, so no link enters a child from below its neighbour.
+  // The trunk stands closer to the parent where an edge label needs the run to its child.
   result.edges = result.edges.map((edge) => {
     if (!placementEdges.has(edge.id) || edge.waypoints?.length || edge.source.portId || edge.target.portId) return edge;
     const source = result.nodeRects.get(edge.source.nodeId);
     const target = result.nodeRects.get(edge.target.nodeId);
     if (!source || !target || target.x <= source.x + source.w) return edge;
-    const trunkX = source.x + source.w + (target.x - source.x - source.w) / 2;
+    const gap = target.x - source.x - source.w;
+    const trunkX = target.x - Math.max(gap / 2, Math.min(labelWidths.get(ranks.get(edge.target.nodeId) ?? 0) ?? 0, gap - context.u));
     ensurePort(nodes, edge.source.nodeId, { id: 'auto:tree-out', at: { side: 'right' }, intent: 'out' });
     ensurePort(nodes, edge.target.nodeId, { id: 'auto:tree-in', at: { side: 'left' }, intent: 'in', capacity: 1 });
     return {
@@ -629,6 +653,32 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     };
   });
   return result;
+}
+
+/**
+ * The left edge of each issue-tree column. The columns stand in equal cells. Where
+ * the run from a trunk to its child is too short for an edge label, its gap takes
+ * the free width of the plot and the spare width of the other gaps.
+ */
+function issueColumnLefts(widths: ReadonlyMap<number, number>, labels: ReadonlyMap<number, number>, count: number, plotW: number, u: number): number[] {
+  const cellW = plotW / count;
+  const lefts = Array.from({ length: count }, (_, rank) => rank * cellW + u);
+  if (labels.size === 0) return lefts;
+  const free = plotW - 2 * u - [...widths.values()].reduce((sum, width) => sum + width, 0);
+  const cells = lefts.slice(1).map((_, index) => cellW - widths.get(index)!);
+  const needs = cells.map((_, index) => (labels.get(index + 1) ?? 0) + 3 * u);
+  const total = (gaps: readonly number[]) => gaps.reduce((sum, gap) => sum + gap, 0);
+  const wanted = cells.map((cell, index) => Math.max(cell, needs[index]!));
+  const spare = total(wanted) - total(needs);
+  const share = spare > 0 ? clamp((free - total(needs)) / spare, 0, 1) : 0;
+  // The lines alone take 3u of each gap. A plot too narrow for the labels takes the rest away from all gaps alike.
+  const lines = 3 * u * cells.length;
+  const shrink = clamp((free - lines) / (total(needs) - lines), 0, 1);
+  for (let rank = 1; rank < count; rank++) {
+    const need = needs[rank - 1]!;
+    lefts[rank] = lefts[rank - 1]! + widths.get(rank - 1)! + 3 * u + (need - 3 * u) * shrink + (wanted[rank - 1]! - need) * share;
+  }
+  return lefts;
 }
 
 /** Adds an automatic port to a node once. */
@@ -941,7 +991,7 @@ export function circularLabelBand(font: FontSpec, u: number): number {
 function layoutCircular(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
   const steps = context.data.nodes;
-  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges, context.tightRing);
+  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges, context.closeSpacing);
   const centre = { x: context.plot.x + context.plot.w / 2, y: context.plot.y + context.plot.h / 2 };
   steps.forEach((node, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2) / steps.length;
