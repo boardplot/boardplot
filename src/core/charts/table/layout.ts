@@ -60,7 +60,7 @@ import {
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { qualifierFont, tableInk, tableRuleInk } from './statement';
 import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
-import type { SparklineDomain } from '../sparkline/layout';
+import { thinSparkColumns, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
@@ -2423,6 +2423,11 @@ function prepareTableCandidate(
     columns: cols.map((c) => ({ id: c.id, ...colX.get(c.id)! })),
     rows: rows.map((r) => ({ id: r.id, ...rowY.get(r.id)! })),
   };
+
+  for (const [index, col] of table.columns.entries()) {
+    if (col.encoding?.kind !== 'column') continue;
+    pushAll(warnings, thinSparkColumns(nodes.find((node) => node.part === 'tableSparkColumn' && node.owner?.colId === col.id), ['data', 'columns', index, 'encoding']));
+  }
 
   // Text on an authored ground on the other side of the page's lightness that keeps no tone, or reads under 4.5:1: warn, in every theme it is painted in.
   const paintWarningRules: PaintWarningRule[] = [];

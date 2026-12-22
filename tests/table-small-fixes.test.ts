@@ -2223,3 +2223,23 @@ it('gives a note line in the face of the theme the room it draws in', () => {
   const track = (marks as unknown as TableMarks).columns.find((column) => column.id === 'b')!;
   expect(note.x - defaultMeasurer(note.lines[0]!, note.font).width).toBeGreaterThanOrEqual(track.x);
 });
+
+// A year of days as sparkline columns drew bars of 0.1 px, a grey smear, and nothing said so.
+it('warns about sparkline columns under 1 px wide and offers a line, in a table and on a KPI card', () => {
+  const warned = (days: number) => {
+    const values = Array.from({ length: days }, (_, i) => 20 + (i % 7));
+    const ids = values.map((_, i) => `d${i}`);
+    return [
+      layout('table', {
+        columns: [{ id: 'n', kind: 'rowLabel', label: 'Area' }, ...ids.map((id) => ({ id, kind: 'value', label: id })), { id: 't', kind: 'encoding', label: 'Trend', encoding: { type: 'sparkline', kind: 'column', sourceColumns: ids } }],
+        rows: [{ id: 'a', label: 'North', cells: Object.fromEntries(ids.map((id, i) => [id, values[i]])) }],
+      }, { columnVisibility: Object.fromEntries(ids.map((id) => [id, false])) }),
+      layout('kpi', { value: 26, label: 'Orders', spark: { kind: 'column', values } }),
+    ].map(({ warnings }) => warnings.filter((warning) => warning.code === 'spark-columns-thin').map((warning) => warning.fix));
+  };
+  expect(warned(365)).toEqual([
+    [[{ op: 'replace', path: '/data/columns/366/encoding/kind', value: 'line' }]],
+    [[{ op: 'replace', path: '/data/spark/kind', value: 'line' }]],
+  ]);
+  expect(warned(12)).toEqual([[], []]);
+});
