@@ -1133,8 +1133,6 @@ function layoutMapPass(
   // texts chooses the list and the map size. So the texts move only where the same ones print.
   if (onOneFill?.labels.every((label, index) => !label.hidden === !overlayResult.labels[index]!.hidden)) overlayResult = onOneFill;
   else occupied = nearest;
-  // Every text of the map has its seat by now, so a region label that moves takes none from a marker text.
-  solved.shorten?.(occupied);
   pushAll(warnings, overlayResult.warnings);
   if (overlayResult.marks.length) marks.overlays = overlayResult.marks;
 
@@ -1192,6 +1190,8 @@ function layoutMapPass(
   };
   const debug = geometry.debug!;
   finishSelectedMap.set(debug, () => {
+    // Every text of the map has its seat by now, so a region label that moves takes none from a marker text.
+    solved.shorten?.(occupied);
     small.appendNodes(nodes);
     pushAll(nodes, tableDrawn?.nodes ?? []);
     for (const node of labelsToNodes(theme, solved.placed, (label) => solved.fontByLabel.get(label.id)!)) {
