@@ -106,7 +106,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `cellNotApplicable` | `n/a` | bartable |
 | `cellNote` | `One cell = {value}` | shared |
 | `cells` | `Cells` | a11y-businessRecords |
-| `change` | `Change` | waterfall |
+| `change` | `Change` | a11y-structuralRecords |
 | `changeHead` | `Change` | slope |
 | `changeUnavailable` | `Change unavailable.` | creative |
 | `chartData` | `Chart data` | a11y-accessibility |
@@ -691,7 +691,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `valueLineTolerance` | `Tolerance` | a11y-valueLineRecords |
 | `valueLineValue` | `Value` | a11y-valueLineRecords |
 | `valueMissing` | `Value missing` | choropleth |
-| `valueName` | `Value` | pareto |
+| `valueName` | `Value` | a11y-accessibility |
 | `valueUnavailable` | `Unavailable ({v1})` | a11y-valueText |
 | `valueWithheld` | `Value withheld` | a11y-statisticsRecords |
 | `varianceTone` | `{v1} than {v2}{v3}` | variance |
