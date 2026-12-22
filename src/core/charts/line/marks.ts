@@ -465,7 +465,7 @@ function renderSeries(input: RenderLineMarksInput, series: NormSer, dataIdx: num
   return geometry;
 }
 
-/** The ring r 4.5 on the last observed point, in the highlight. */
+/** The ring r 4.5 on the last observed point, never a forecast or plan one, in the highlight. */
 const LATEST_RING_R = 4.5;
 const LATEST_DOT_R = 2;
 /** How far the ring's paint reaches from its centre: the claim, and what the plot ends reserve for it. */
@@ -550,6 +550,10 @@ function renderInvalidComposition(input: RenderLineMarksInput): void {
   });
 }
 
+/** The stroke pattern of a reference series, in the plot and in its key: the reference dash unless its lineStyle names another. */
+export const referenceDash = (theme: Theme, series: NormSer): { dash?: number[]; lineCap?: 'round' } => series.lineStyle === 'solid' ? {}
+  : series.lineStyle === 'dotted' ? { dash: dashToken(theme, 'dotted'), lineCap: 'round' } : { dash: dashToken(theme, 'reference') };
+
 function renderReferences(input: RenderLineMarksInput, claims: ClaimContext): Map<NormSer, Point> {
   const ends = new Map<NormSer, Point>();
   input.refSeries.forEach((series) => {
@@ -572,7 +576,7 @@ function renderReferences(input: RenderLineMarksInput, claims: ClaimContext): Ma
       if (points.length < 2) return;
       ends.set(series, points[points.length - 1]!);
       const curve = geometry.monotoneByRun?.get(points) ?? [];
-      input.nodes.push({ t: 'path', id: `ref:${series.id}${runIndex === 0 ? '' : `:${runIndex}`}`, d: interpolation === 'monotone' ? curvePathFromSegments(curve) : pathFor(points, interpolation), stroke: input.refPaintOf(series), width: strokeToken(input.theme, 'rule'), dash: dashToken(input.theme, 'reference'), owner: { seriesId: series.id }, part: 'referenceLine' });
+      input.nodes.push({ t: 'path', id: `ref:${series.id}${runIndex === 0 ? '' : `:${runIndex}`}`, d: interpolation === 'monotone' ? curvePathFromSegments(curve) : pathFor(points, interpolation), stroke: input.refPaintOf(series), width: strokeToken(input.theme, 'rule'), ...referenceDash(input.theme, series), owner: { seriesId: series.id }, part: 'referenceLine' });
       if (interpolation === 'monotone') claims.monotoneRun(points, curve, series.id);
       else for (let index = 0; index + 1 < points.length; index++) claims.linePair(points[index]!, points[index + 1]!, input.cats[points[index]!.ci]!.id, input.cats[points[index + 1]!.ci]!.id, series.id, interpolation);
       if (series.interpolateGaps) markBridgedGaps(input, series, 0, geometry, points, runIndex);

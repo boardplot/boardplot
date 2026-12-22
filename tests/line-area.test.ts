@@ -8,7 +8,7 @@ import { requireGeometry } from '../src/core/sizing';
 import type { LineMarks } from '../src/core/charts/line/layout';
 import { lineDataSchema } from '../src/core/charts/line/schema';
 import { contrastRatio } from '../src/core/color';
-import { paintColor, resolveTheme, strokeToken } from '../src/core/theme';
+import { dashToken, paintColor, resolveTheme, strokeToken } from '../src/core/theme';
 import { arrowLook } from '../src/core/annotationArrow';
 import type { LineSeries } from '../src/core/types/data';
 import type { Geometry, Paint } from '../src/core/types/scene';
@@ -613,4 +613,18 @@ it('rings the last actual point, never a forecast or plan point', () => {
   expect(ring([['AC', 10], ['AC', 12], ['FC', 13], ['FC', 15]], 'line')).toBe('feb');
   expect(ring([['AC', 10], ['AC', 12], ['AC', 13], ['PL', 15]], 'area')).toBe('mar');
   expect(ring([['FC', 10], ['FC', 12], ['FC', 13], ['FC', 15]], 'line')).toBeUndefined();
+});
+
+// A reference set to a solid line stayed dashed, in the plot and in the key, and nothing said so.
+it('draws a reference series in its own line style, in the plot and in the key', () => {
+  const dash = (lineStyle: string | undefined, theme = resolveTheme(undefined)) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+      data: { categories: ['jan', 'feb', 'mar'], series: [{ id: 'a', values: [30, 32, 35] }, { id: 'norm', role: 'reference', ...(lineStyle ? { lineStyle } : {}), values: [33, 33, 33] }] },
+      options: { legend: 'top', size: { width: 720 } } } as never))) as Geometry;
+    const line = geometry.scene.find(node => node.id === 'ref:norm') as { dash?: number[] };
+    const key = geometry.legend!.items.find(item => item.id === 'norm')!.swatchNodeId;
+    expect((geometry.scene.find(node => node.id === key) as { dash?: number[] }).dash).toEqual(line.dash);
+    return line.dash === undefined ? 'solid' : `${line.dash}` === `${dashToken(theme, 'dotted')}` ? 'dotted' : 'dashed';
+  };
+  expect([undefined, 'solid', 'dotted', 'dashed'].map(style => dash(style))).toEqual(['dashed', 'solid', 'dotted', 'dashed']);
 });

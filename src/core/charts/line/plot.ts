@@ -47,7 +47,7 @@ import { gapFillPaint } from './difference';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
 import { withUnit } from '../../unitJoin';
 import { defaultValueContent, endUnitSuffix, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, END_NAME_AIR, END_VALUE_ROOM, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelEndRoom, pointLabelSelection, prepareEndpointLabels, usesEndLabelKey, valueUnit, pointLabelsFollowShape } from './labels';
-import { latestRingReach } from './marks';
+import { latestRingReach, referenceDash } from './marks';
 import { forecastBoundaryX } from './shared';
 import { rangeRuns } from './range';
 import { outerFanEdge } from './fan';
@@ -335,7 +335,7 @@ function lineLegend(theme: Theme, domain: LineDomain, paints: LinePaints, _text:
         ...(paints.lineHollowOf(s) ? { hollow: true, width: paints.lineWidthOf(s) } : {}),
         ...(!isArea && paints.legendDashOf(s, i) ? { dash: paints.legendDashOf(s, i), lineCap: paints.legendDashOf(s, i)?.join(',') === dashToken(theme, 'dotted').join(',') ? 'round' as const : 'butt' as const } : {}) }];
     }),
-    ...refSeries.map((s) => ({ id: s.id, label: s.label, paint: paints.ref(s), key: 'line' as const, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference') })),
+    ...refSeries.map((s) => ({ id: s.id, label: s.label, paint: paints.ref(s), key: 'line' as const, width: strokeToken(theme, 'rule'), ...referenceDash(theme, s) })),
     // Band keys after the data series, outermost first, only for bands that
     // paint. The ladder is measured for a WASH; at 9x9px adjacent rungs read as
     // one smudge, so each chip gets an edge in the centre's own ink.
