@@ -225,6 +225,7 @@ function corridorLabel(
   ann: Extract<Annotation, { kind: 'band' }>,
   rect: Rect,
   nodeIds: Id[],
+  bounds: { low: number; high: number },
 ): void {
   const text = ann.label ?? '';
   const labelId = text ? `annotation:${ctx.id}` : undefined;
@@ -276,6 +277,10 @@ function corridorLabel(
       rect: { x: rect.x + 4, y: rect.y + rect.h - size.height - 4, w: size.width, h: size.height },
       penalty: 2,
     });
+    // On rows the bounds print over the two edges: where the name does not fit between them, it leaves them
+    // the row and stands at the band's foot.
+    const widths = [bounds.low, bounds.high].map((value) => ctx.input.measure(boundText(ctx, value), font).width);
+    if (!alongY && size.width + (widths[0]! + widths[1]!) / 2 + 8 > rect.w) candidates.unshift(candidates.pop()!);
     ctx.labelRequests.push({
       id: labelId!,
       kind: 'annotation',
@@ -470,7 +475,7 @@ function placeCorridorOrTolerance(
   pushAll(ctx.nodes, edges);
   const gaps = planRange ? edgeKnockouts(ctx, rect, mapper.axis) : [];
   pushAll(ctx.nodes, gaps);
-  corridorLabel(ctx, ann, rect, [bandId, ...edges.map((node) => node.id), ...gaps.map((node) => node.id)]);
+  corridorLabel(ctx, ann, rect, [bandId, ...edges.map((node) => node.id), ...gaps.map((node) => node.id)], bounds);
   boundLabels(ctx, rect, bounds, mapper, ann.priority ?? PRIORITY.valueLine);
   ctx.placed[ctx.placed.length - 1]!.derivation = {
     basis: 'authored',

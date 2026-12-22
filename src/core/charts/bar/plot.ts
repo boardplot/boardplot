@@ -331,8 +331,8 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     ? features.nameTrack(options, nameColumn, plot0.w, warnings) : (options as { [NAME_TRACK]?: number })[NAME_TRACK];
   const capW = nameTrack ?? (namesAbove ? plot0.w : Math.max(24, plot0.w * 0.28));
   const categoryTitle = planCategoryTitle(options, tickFont, measure, plot0.w, warnings);
-  // A target line from the shared pass seats its label above the plot as a local line does.
-  const annPad = (domain.localAnns.length > 0 || domain.passAnns.some(valueLineHasTargetExtras) ? 26 : 8)
+  // A target line or band from the shared pass seats its name and bounds above the plot as a local line does.
+  const annPad = (domain.localAnns.length > 0 || domain.passAnns.some((ann) => valueLineHasTargetExtras(ann) || (ann.kind === 'band' && (ann.style === 'corridor' || ann.style === 'tolerance'))) ? 26 : 8)
     + (categoryTitle?.bandHeight ?? 0);
   // The title of a drawn value axis sits in its tick row, or under it (barPlotArea).
   const axisTitle = options.valueAxis?.show && axisTitleAllowed(options.labels)

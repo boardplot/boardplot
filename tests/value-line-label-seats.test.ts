@@ -229,3 +229,11 @@ it('paints an attainment fill as wide as its column or bar, over it past the tar
     expect(rect('attainment')[size], type).toBeGreaterThan(rect('segment')[size]);
   }
 });
+
+// The name of a narrow band took the row over it, and the two bounds the row was for did not print.
+it('prints both bounds and the name of a band on narrow bar charts', () => {
+  for (const id of ['plan-corridor', 'tolerance-band']) for (const width of [340, 480]) {
+    const labels = layout('bar', id, { averageMarker: false, size: { width, unit: 'px' } }).labels.filter((label) => label.owner.annotationId);
+    expect(labels.filter((label) => !label.hidden).length, `${id} ${width}`).toBe(3);
+  }
+});
