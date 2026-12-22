@@ -33,7 +33,7 @@ import type { Theme, ThemeRef } from './types/theme';
 import type { GridMarks } from './grid/layoutGrid';
 import type { InteractionScope } from './a11y/types';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
-import { timeAnnotationAnchors } from './timeAxis';
+import { timeAnnotationAnchors } from './timeAnchors';
 import { parseISODate } from './isoDate';
 import { retireChartSettings } from './retired';
 import { PROVIDER_ONLY_STRINGS } from './schema/unknownKeys';

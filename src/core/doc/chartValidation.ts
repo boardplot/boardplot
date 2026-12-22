@@ -20,7 +20,7 @@ import type { DocChart, BoardplotDoc, DocumentEnvelope } from './document';
 import { diagramKindError } from '../schema/diagramKind';
 import type { DiagramData, DiagramOptions } from '../types/diagram';
 import { pushAll } from '../arrays';
-import { timeAnnotationAnchors } from '../timeAxis';
+import { timeAnnotationAnchors } from '../timeAnchors';
 import { retireChartSettings } from '../retired';
 import { normalizeOptionShapes } from '../normalize/optionShapes';
 import { formatNotExampleWarning } from '../formatSpec';
