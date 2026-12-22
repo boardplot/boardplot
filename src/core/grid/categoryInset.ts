@@ -32,6 +32,12 @@ const COLUMN_SHARE = Symbol('columnShare');
 export const columnShareOf = (options: object | undefined): number | undefined =>
   (options as { [COLUMN_SHARE]?: number } | undefined)?.[COLUMN_SHARE];
 
+/** The space over the plot of a column panel, inside its frame, for its top value labels. */
+export const COLUMN_TOP_PAD = 8;
+
+/** The height of the category row of a column, by its plot: only where that row and COLUMN_TOP_PAD are all it takes from the frame, at every height. */
+export const columnNameBand = new WeakMap<object, number>();
+
 /** The options a panel's relayout reads the settled inset, gaps and column share from. */
 export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[]; columnShare?: number } | undefined): object => ({
   ...(anchored?.categoryInset && (anchored.categoryInset.left > 0 || anchored.categoryInset.right > 0) ? { [CATEGORY_INSET]: { ...anchored.categoryInset } } : {}),

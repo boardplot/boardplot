@@ -616,7 +616,7 @@ function ceilSizing(value: number): number {
  * A floor in whole px, unless that whole px would refuse a received size the floor fits in. Some
  * layouts measure their floor at the received width (320.01 px), and 321 px would refuse it.
  */
-function ceilFloor(value: number, received: number): number {
+export function ceilFloor(value: number, received: number): number {
   const whole = ceilSizing(value);
   return value <= received && whole > received + SIZE_TOLERANCE ? received : whole;
 }

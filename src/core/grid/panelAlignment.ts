@@ -1,5 +1,5 @@
 import { MIN_PLOT_H } from '../frame';
-import { plotForFloor } from '../sizing';
+import { ceilFloor, plotForFloor } from '../sizing';
 import { canvasMargin, resolveTheme } from '../theme';
 import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
@@ -361,6 +361,17 @@ function keepFloors(geometry: Geometry, floors: PanelFloors): void {
   }
   geometry.frame.minHeight = lower(geometry.frame.minHeight, floors.frameMinHeight);
   geometry.frame.plotMinHeight = lower(geometry.frame.plotMinHeight, floors.plotMinHeight);
+}
+
+/** Whether the height floor of a panel is the one its plot floor sets, in whole px. */
+export const floorIsPlotFloor = ({ frame, sizing, size }: Geometry): boolean =>
+  sizing?.minHeight === ceilFloor(frame.plotMinHeight ?? -1, size.height) && sizing.measuredMinHeight === sizing.minHeight;
+
+/** Give a panel that was drawn with `room` under its heading the floors it has without that room (see floorIsPlotFloor). */
+export function dropHeadRoomFloors(geometry: Geometry, room: number): void {
+  const { frameMinHeight, plotMinHeight } = floorsOf(geometry, room);
+  const minHeight = ceilFloor(plotMinHeight!, geometry.size.height);
+  keepFloors(geometry, { minHeight, measuredMinHeight: minHeight, frameMinHeight, plotMinHeight });
 }
 
 /**
