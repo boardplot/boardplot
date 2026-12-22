@@ -989,3 +989,11 @@ it('prints every step value of a narrow bridge, further out where neighbours mee
   const values = chart.refused ? [] : chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined);
   expect(values.map((label) => label.text)).toEqual(steps.map((value) => `+${value}`));
 });
+
+// The bracket with the total change, which the author asked for, gave way to the step values of a narrow bridge.
+it('keeps a requested total change on a narrow bridge', () => {
+  const names = ['Volume', 'Price', 'Mix', 'Churn', 'New customers', 'Currency', 'Raw material cost inflation', 'One-off legal settlement'];
+  const labels = printed([{ id: 's', label: 'FY24', type: 'total', value: 1200 }, ...[-101, -188, 1128, -876, 789, 39, 210, -460].map((value, i) => ({ id: `d${i}`, label: names[i]!, value })),
+    { id: 't', label: 'FY25', type: 'total' }], { title: 'Run-rate bridge', unit: '$m', valueAxis: { break: 'auto' }, target: 'slide', annotations: [{ kind: 'diff', from: 's', to: 't' }], size: { width: 480 } });
+  expect([...labels.keys()].filter((id) => id.startsWith('annotation:'))).toHaveLength(1);
+});

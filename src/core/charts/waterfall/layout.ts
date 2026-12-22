@@ -409,6 +409,27 @@ function layoutVerticalWaterfall(
   data: WaterfallData,
   options: WaterfallOptions,
 ): Geometry<WaterfallMarks, WaterfallDerived> {
+  let geometry = layoutVerticalSeats(data, options, false);
+  // The room beside a closing mixed total narrows the steps. Where that costs step values, the chart keeps its width.
+  const stepValues = (chart: typeof geometry) => chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined).length;
+  if (data.items[data.items.length - 1]?.segments?.length && geometry.labels.some((label) => label.id.startsWith('sum:') && label.hidden === 'density')) {
+    const wide = layoutVerticalSeats(data, { ...options, [NO_CLOSING_ROOM]: true } as WaterfallOptions, false);
+    if (stepValues(wide) > stepValues(geometry)) geometry = wide;
+  }
+  // A net change on two lines needs a line more over the closing bar. Where that costs a label, it keeps to one line.
+  if (geometry.labels.some((label) => label.id.startsWith('net:')) && geometry.labels.some((label) => label.hidden !== undefined && label.hidden !== 'redundant')) {
+    const oneLine = layoutVerticalSeats(data, options, true);
+    const printed = new Set(geometry.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+    if (oneLine.labels.some((label) => label.hidden === undefined && !printed.has(label.id))) return oneLine;
+  }
+  return geometry;
+}
+
+function layoutVerticalSeats(
+  data: WaterfallData,
+  options: WaterfallOptions,
+  oneLineNet: boolean,
+): Geometry<WaterfallMarks, WaterfallDerived> {
   // The annotate pass reports how much vertical headroom was missing to give
   // every CAGR drop leg its minimum length (without it the end leg turns into
   // a stub on closing-heavy bridges). One deterministic
@@ -436,7 +457,7 @@ function layoutVerticalWaterfall(
   // The bars and their running levels do not depend on the annotation band.
   // A custom measurer can change its inputs between calls.
   const prepared = isCachedTextMeasurer(options.measure ?? defaultMeasurer) ? prepare() : undefined;
-  const lay = (band: number, enforceBreakOrder: boolean, raiseSteps?: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut, raiseSteps);
+  const lay = (band: number, enforceBreakOrder: boolean, raiseSteps?: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut, { raiseSteps, oneLineNet });
   let pass = lay(pad, !options.annotations?.length);
   const hiddenCount = (geometry: Pick<BridgePass, 'labels'>) => geometry.labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length;
   // Two wide bracket labels can meet on the shared row, and the top row seats only one of them. Where
@@ -444,7 +465,7 @@ function layoutVerticalWaterfall(
   if (options.bracketRow !== 'span' && options.annotations?.some((a) => a.kind === 'bracket')
     && pass.labels.some((label) => label.id.startsWith('annotation:') && label.hidden !== undefined && label.hidden !== 'redundant')) {
     const own = prepareWaterfall(data, { ...options, bracketRow: 'span' })(pad, !options.annotations.length);
-    if (hiddenCount(own) < hiddenCount(pass)) return layoutVerticalWaterfall(data, { ...options, bracketRow: 'span' });
+    if (hiddenCount(own) < hiddenCount(pass)) return layoutVerticalSeats(data, { ...options, bracketRow: 'span' }, oneLineNet);
   }
   // The brackets' row can stand lower than the top row the bracket room holds. The empty part goes
   // back to the plot in one round: the taller plot lifts the bars, so a cut of the whole gap is
@@ -513,8 +534,8 @@ function layoutVerticalWaterfall(
   // The growth bracket takes the band over the bridge. Where that hides a label, and the arrow at
   // the bars hides fewer, the total change keeps its arrow (placement 'label').
   if (hiddenCount(pass) > 0 && options.annotations?.some((a) => totalChangeBracket(a, data))) {
-    const arrow = layoutVerticalWaterfall(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) });
-    if (hiddenCount(arrow) < hiddenCount(pass)) return arrow;
+    const arrow = layoutVerticalSeats(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) }, oneLineNet);
+    if (hiddenCount(arrow) < hiddenCount(pass) && (unseated(pass) || !unseated(arrow as Pick<BridgePass, 'labels'>))) return arrow;
   }
   // One step value without a seat takes the row of step values with it. Two things give it one, and each is kept only
   // where it prints more labels and loses none:
@@ -1050,7 +1071,10 @@ interface BridgePass {
   repairBreak?: () => BridgePass;
 }
 
-type WaterfallBandDraw = (extraAnnPad: number, enforceBreakOrder?: boolean, bracketCut?: number, raiseSteps?: boolean) => BridgePass;
+/** The seats one pass gives: step values clear of their neighbours, and the net change on one line first even where that is too wide. */
+interface BridgeSeats { raiseSteps?: boolean; oneLineNet?: boolean }
+
+type WaterfallBandDraw = (extraAnnPad: number, enforceBreakOrder?: boolean, bracketCut?: number, seats?: BridgeSeats) => BridgePass;
 
 function prepareWaterfall(data: WaterfallData, options: WaterfallOptions, categoryRow = true): WaterfallBandDraw {
   const build = () => prepareWaterfallData(data, options, categoryRow);
@@ -1613,10 +1637,10 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   for (const note of checkValueNotes) disclosureNote(note);
   const frames = growthBand && isCachedTextMeasurer(measure)
     ? new Map<string | undefined, { result: FrameResult; claims: OccupiedClaim[] }>() : undefined;
-  return (pad, enforceBreakOrder = true, cut = 0, raiseSteps = false) => drawBridge(options, pad, cut, undefined, enforceBreakOrder, raiseSteps);
+  return (pad, enforceBreakOrder = true, cut = 0, seats = {}) => drawBridge(options, pad, cut, undefined, enforceBreakOrder, seats);
 
   // Break repairs reuse the normalized items, running levels, segments and paints.
-  function drawBridge(options: WaterfallOptions, extraAnnPad: number, bracketCut: number, automaticOverride?: LinearBreak, enforceBreakOrder = true, raiseSteps = false): BridgePass {
+  function drawBridge(options: WaterfallOptions, extraAnnPad: number, bracketCut: number, automaticOverride?: LinearBreak, enforceBreakOrder = true, seats: BridgeSeats = {}): BridgePass {
   const warnings = preparedWarnings.slice();
   // ---- scales & frame ----
   let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
@@ -1886,11 +1910,11 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const drawn = [...allItems.flatMap(it => [traversalExtrema[it.id]!.min, traversalExtrema[it.id]!.max]),
           ...(() => { const line = valueLineExtent(options.annotations); return line ? [line.lo, line.hi] : []; })()];
         if (!automaticOverride && !invalidLinearBreakReason([dLo, dHi], moved, drawn)) {
-          return drawBridge(options, extraAnnPad, bracketCut, moved, true, raiseSteps);
+          return drawBridge(options, extraAnnPad, bracketCut, moved, true, seats);
         }
       }
       // Rebuild the whole frame so the rejected break leaves no disclosure.
-      const result = drawBridge({ ...options, valueAxis: { ...options.valueAxis, break: false } }, extraAnnPad, bracketCut, undefined, true, raiseSteps);
+      const result = drawBridge({ ...options, valueAxis: { ...options.valueAxis, break: false } }, extraAnnPad, bracketCut, undefined, true, seats);
       if (requestedBreak) result.warnings.push(axisBreakHeightOrderWarning());
       return result;
     }
@@ -2334,6 +2358,15 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       const netAtBar = valuesOff;
       const netY = netAtBar ? (negative ? outsideY : yTop - netSize.height - 4) : negative ? outsideY + tsize.height + 2 : outsideY - netSize.height - 2;
       boldValueIds.add(netId);
+      const oneLine = { slot: outsideSlot, rect: { x: Math.min(bx + bw / 2 - netSize.width / 2, seats.oneLineNet ? Infinity : plot.x + plot.w - netSize.width), y: netY, w: netSize.width, h: netSize.height } };
+      // Too wide for its own column: the change and its percent stand on two lines over the bar.
+      const twoLines = closingNet.lines.length === 2 ? [(() => {
+        const w = Math.max(...closingNet.lines.map((line) => measure(line, strongFont).width));
+        const h = netSize.height * 2;
+        return { slot: outsideSlot, rect: { x: bx + bw / 2 - w / 2, y: netAtBar ? (negative ? outsideY : yTop - h - 4) : negative ? outsideY + tsize.height + 2 : outsideY - h - 2, w, h }, lines: closingNet.lines };
+      })()] : [];
+      // One line ends at the plot's edge at the latest. It comes first where it stays beside the column of the bar before it.
+      const oneLineClear = oneLine.rect.x >= bx - (band.step - bw) + 2;
       const netRequest: LabelRequest = {
         id: netId,
         kind: 'total',
@@ -2346,16 +2379,11 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         // A step's own value outranks the difference of the totals, which a note can carry.
         priority: PRIORITY.interior,
         candidates: [
-          { slot: outsideSlot, rect: { x: bx + bw / 2 - netSize.width / 2, y: netY, w: netSize.width, h: netSize.height }, penalty: 0 },
-          // Wider than the room beside the last bar: it hangs inward from the bar's outer edge.
-          { slot: outsideSlot, rect: { x: bx + bw - netSize.width, y: netY, w: netSize.width, h: netSize.height }, penalty: 1 },
-          // Still too wide: the change and its percent stand on two lines over the bar.
-          ...(closingNet.lines.length === 2 ? [(() => {
-            const w = Math.max(...closingNet.lines.map((line) => measure(line, strongFont).width));
-            const h = netSize.height * 2;
-            return { slot: outsideSlot, rect: { x: bx + bw / 2 - w / 2, y: netAtBar ? (negative ? outsideY : yTop - h - 4) : negative ? outsideY + tsize.height + 2 : outsideY - h - 2, w, h }, penalty: 2, lines: closingNet.lines };
-          })()] : []),
-        ],
+          ...(oneLineClear || seats.oneLineNet ? [oneLine] : [...twoLines, oneLine]),
+          // It hangs inward from the bar's outer edge.
+          { slot: outsideSlot, rect: { x: bx + bw - netSize.width, y: netY, w: netSize.width, h: netSize.height } },
+          ...(oneLineClear || seats.oneLineNet ? twoLines : []),
+        ].map((candidate, penalty) => ({ ...candidate, penalty })),
       };
       if (hasLabelPosition(options) && !segmentedMark && !valuesOff && !options.labelPlacements?.[netId]) {
         // The net shares the total's anchor; a leader to the bar would cross the total's value.
@@ -2469,7 +2497,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     plot,
     labelPad: 2,
   });
-  if (raiseSteps) clearNeighbourValues(labelRequests);
+  if (seats.raiseSteps) clearNeighbourValues(labelRequests);
   const rowValues = labelRequests.filter(request => /^(sum|total):/.test(request.id) && !authoredValueIds.has(request.id));
   const valueRows = [...new Set(rowValues.map(request => `${request.kind}:${request.owner.seriesId ?? ''}`))].map(role => ({
       ids: rowValues.filter(request => `${request.kind}:${request.owner.seriesId ?? ''}` === role).map(request => request.id),
@@ -2703,7 +2731,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     .filter((label) => bracketLabels.has(label.id) && label.hidden === undefined)
     .every((label) => label.rect.y + label.rect.h + 3 >= bracketRow! - 0.5);
   return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, plotW: plot.w, minPlotW, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
-    ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut) } : {}) };
+    ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut, undefined, true, seats) } : {}) };
   }
 
   };

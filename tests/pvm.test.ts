@@ -650,3 +650,25 @@ it('reads each printed effect from its step label', () => {
     expect([claim.output.displayed, claim.nodeId], claim.id).toEqual([step.text, `label:${step.id}`]);
   }
 });
+
+// At 320 px the net change ran over the bar before the closing total and 13 px into the page margin.
+it('keeps the net change over its own bar and inside the margin on a narrow bridge', () => {
+  const item = (id: string, qty: [number, number], revenue: [number, number]) => ({ id, label: id, prior: { qty: qty[0], revenue: revenue[0] }, current: { qty: qty[1], revenue: revenue[1] } });
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'pvm', data: { quantityUnit: 'units', items: [
+    item('A', [100, 120], [500, 660]), item('B', [80, 70], [240, 217]), item('C', [40, 55], [320, 418]), item('D', [0, 20], [0, 90]), item('E', [15, 0], [75, 0]),
+  ] }, options: { title: 'Revenue bridge', unit: '$m', size: { width: 320 } } } as never));
+  if (chart.refused) throw new Error('refused');
+  const net = chart.labels.find((label) => label.id === 'net:current')!;
+  const lost = (chart.marks as { bars: { id: string; rect: { x: number; w: number } }[] }).bars.at(-2)!.rect;
+  expect(net.lines).toEqual(['+250', '(+22%)']);
+  expect(net.rect.x + net.rect.w).toBeLessThanOrEqual(chart.plot.x + chart.plot.w);
+  expect(net.rect.x).toBeGreaterThan(lost.x + lost.w);
+});
+
+// On a short card the second line of the net change left no room for the step values, and all five disappeared.
+it('keeps the net change on one line where a second line costs step values', () => {
+  const fixture = fixtures.find((entry) => entry.id === 'dated-revenue-growth')!;
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'pvm', data: fixture.data, options: { ...fixture.options, size: { width: 375, height: 300 } } } as never));
+  if (chart.refused) throw new Error('refused');
+  expect(chart.labels.filter((label) => /^(sum|net):/.test(label.id) && label.hidden === undefined)).toHaveLength(6);
+});
