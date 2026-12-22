@@ -9,6 +9,7 @@ import { belowTableViewportFloor, columnHeadText } from '../core/charts/table/wi
 import { tableScrollRung } from '../core/charts/table/need';
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -25,7 +26,7 @@ import {
 } from 'react';
 import { useIsomorphicLayoutEffect as useLayoutEffect } from './useIsomorphicLayoutEffect';
 import { resolveCanvasOptions, resolveSize } from '../core/normalize/shared';
-import { canvasMargin, themeRegistrations } from '../core/theme';
+import { canvasMargin, emphasisWeight, themeRegistrations } from '../core/theme';
 import { measureResolvedRequest, resolveChartRequest, type ResolvedChartRequest } from '../core/request';
 import { AUTHORED_EXAMPLES, UNIT_STAND_INS } from '../core/formatPrecision';
 import { asFirstFrame, DeferredCoreError, type DeferredName } from '../core/deferred';
@@ -2059,7 +2060,9 @@ function TableCaption({ frame, keyEntries, arrowEntries, theme }: {
       {frame.markerNotes ? <sup className="bp-footnote-marker" aria-label={frame.markerNotes}>1</sup> : null}
     </span> : null}
     {frame.title && frame.subtitle ? ' ' : null}
-    {frame.subtitle ? <span className="bp-subtitle">{inlineBold(frame.subtitle.segments.map((segment) => segment.text).join(''), theme, theme.type.subtitle.weight ?? 400)}</span> : null}
+    {frame.subtitle ? <span className="bp-subtitle">{frame.subtitle.segments.map((segment, index) => segment.bold
+      ? <strong key={index} style={{ fontWeight: emphasisWeight(theme) }}>{plainText(segment.text)}</strong>
+      : <Fragment key={index}>{inlineBold(segment.text, theme, theme.type.subtitle.weight ?? 400)}</Fragment>)}</span> : null}
     {keyed ? <span className="bp-key" role="list" aria-label="Key">
       {keyEntries.map((entry) => <span key={entry.id} role="listitem">
         <i aria-hidden="true" style={{ background: resolvePaint(entry.fill, theme) }} />{entry.label}

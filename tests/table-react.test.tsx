@@ -1063,6 +1063,8 @@ describe('TableChart carries the unit (the third surface of the twin)', () => {
       root.render(<TableChart data={uniform} subtitle={{ measure: 'Revenue' }} />);
     });
     expect(container.querySelector('.bp-subtitle')!.textContent).toBe('Revenue in $M');
+    // The grid drew the whole subtitle regular; the SVG sets the measure apart in the emphasis weight.
+    expect(container.querySelector('.bp-subtitle strong')!.textContent).toBe('Revenue');
     const headers = Array.from(
       container.querySelectorAll<HTMLElement>('.bp-columns [role="columnheader"]'),
     ).map((cell) => cell.textContent);
