@@ -699,14 +699,17 @@ function legendKeyNode(
       part: 'swatch',
     };
   }
+  // A point drawn hollow keys hollow: the page colour inside a ring in its own colour.
+  const fill: Paint = item.hollow ? { token: 'background' } : item.paint;
+  const stroke = item.hollow ? item.paint : item.stroke;
   if (item.key === 'diamond') {
     // A scatter group drawn as a diamond is keyed as one, filled or ringed as the mark is.
     return {
       t: 'path',
       id,
       d: diamondPath(x + SWATCH / 2, cy, item.radius && item.radius * 1.3),
-      fill: item.paint, ...(item.separation ? { separation: item.separation } : {}),
-      ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
+      fill, ...(item.separation ? { separation: item.separation } : {}),
+      ...(stroke ? { stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
       part: 'swatch',
     };
@@ -718,8 +721,8 @@ function legendKeyNode(
       t: 'path',
       id,
       d: item.radius ? markerTrianglePath(cx, cy, item.radius) : trianglePath(cx, cy, item.down ? -3.75 : 3.75),
-      fill: item.paint,
-      ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
+      fill,
+      ...(stroke ? { stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
       part: 'swatch',
     };
@@ -731,8 +734,8 @@ function legendKeyNode(
       cx: x + SWATCH / 2,
       cy,
       r: item.radius ?? SWATCH / 2,
-      fill: item.paint,
-      ...(item.stroke ? { stroke: item.stroke, strokeWidth: item.width ?? strokeToken(theme, 'mark') } : {}),
+      fill,
+      ...(stroke ? { stroke, strokeWidth: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
       part: 'swatch',
     };
