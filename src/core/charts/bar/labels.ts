@@ -14,6 +14,7 @@ import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/sol
 import type { DataRange } from '../../rangeRules';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, ShownMark, ShownTexts } from '../../types/scene';
+import type { LabelContent } from '../../types/options';
 import type { FontSpec, TextMeasurer } from '../../text';
 import { SWATCH_RESERVE } from '../../label/emit';
 import { breakParts, compactValueTextSize, acrossValueLines, fitsInside, overValueLines, segmentLabelCandidates, segmentTooShort, steppedInsideSeat, warnSliverLabels } from '../band/labels';
@@ -21,12 +22,12 @@ import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { REFERENCE_MARKER_R } from '../band/ticks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
-import { labelTextsFor, textFor, toDateOnValues, valueSlot, type BarTextCell } from './domain';
+import { labelTextsFor, toDateOnValues, valueSlot } from './domain';
 import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
 import { emphasisWeight } from '../../theme';
-import { PLAIN_FORM, barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
+import { PLAIN_FORM, TICK_VALUE_ONLY, barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
 import { noteName } from '../../calendarData';
 import { onePartDrawn, printsValue } from '../band/stacks';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -457,16 +458,19 @@ function shareRowRequest(area: BarArea, seriesId: Id, catId: Id, ci: number, tex
   };
 }
 
-/** A reference value as it prints beside its tick: the value, then the reference's name ("117 Prior year"). */
-export function referenceLabelText(domain: BarDomain, s: NormSeries, v: number, cell: BarTextCell): string | null {
-  const value = textFor(domain, v, cell, undefined, s);
-  return value === null ? null : `${value} ${s.label}`;
-}
-
-/** The reference label's text and, where it prints its own value, the value text its record states: one formatter call. */
-function referenceLabelTexts(domain: BarDomain, s: NormSeries, v: number, cell: BarTextCell): { text: string | null; shows?: ShownTexts } {
-  const { text: value, base, shows } = labelTextsFor(domain, v, cell, undefined, s);
-  return value === null ? { text: null } : { text: `${value} ${s.label}`, ...(shows ? { shows: { value: base! } } : {}) };
+/**
+ * A reference's text beside its tick: the value, then the reference's name ("117 Prior year"), or the parts
+ * labels.tick lists. `shows` states the value where the text prints it: an authored text without `${value}` does not.
+ * `named` is the value with the name: the plot keeps its room, so shorter parts change no bar.
+ */
+export function referenceLabelTexts(domain: BarDomain, s: NormSeries, v: number, ci: number): { text: string | null; named?: string; shows?: ShownTexts } {
+  const { options, cats } = domain;
+  const { text: value, base, shows } = labelTextsFor(domain, v, s.cells[ci]!, undefined, s);
+  if (value === null) return { text: null };
+  const authored = options.labels !== false && options.labels?.tick;
+  const content: LabelContent = Array.isArray(authored) ? authored : TICK_VALUE_ONLY in options ? ['absolute'] : ['absolute', 'series'];
+  const texts: Partial<Record<LabelContent[number], string>> = { absolute: value, series: s.label, category: cats[ci]!.label ?? cats[ci]!.id };
+  return { text: content.flatMap((part) => texts[part] ?? []).join(' ') || null, named: `${value} ${s.label}`, ...(shows && content.includes('absolute') ? { shows: { value: base! } } : {}) };
 }
 
 /**
@@ -483,8 +487,7 @@ function referenceLabels(domain: BarDomain, area: BarArea): LabelRequest[] {
   for (const s of refSeries) cats.forEach((cat, ci) => {
     const { v } = s.cells[ci]!;
     if (v === null) return;
-    // The reference's value, ahead of its name; an authored text without `${value}` prints none (no shows).
-    const { text, shows } = referenceLabelTexts(domain, s, v, s.cells[ci]!);
+    const { text, shows } = referenceLabelTexts(domain, s, v, ci);
     if (!text) return;
     const size = measure(text, tickFont);
     const cy = band.position(ci) + band.bandwidth / 2 - size.height / 2;

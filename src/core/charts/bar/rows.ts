@@ -49,7 +49,7 @@ import { displayFor, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
 import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL } from './model';
+import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL, TICK_VALUE_ONLY } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -635,6 +635,13 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
     && (tooTall(domain, area) || result.labels.some(({ hidden }) => hidden))) {
     const plain = layoutStandardBar(data, { ...options, [PLAIN_FORM]: true } as BarOptions, features, annotationPass, finish);
     if (tooTall(domain, area) || losesLabel(plain, result)) return plain;
+  }
+  // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
+  const [reference, second] = domain.refSeries;
+  if (reference && !second && !(TICK_VALUE_ONLY in options) && !(options.labels && Array.isArray(options.labels.tick))
+    && area.frame.legend?.items.some(({ id }) => id === reference.id) && result.labels.some(({ kind, hidden }) => kind === 'tick' && hidden)) {
+    const short = layoutStandardBar(data, { ...options, [TICK_VALUE_ONLY]: true } as BarOptions, features, annotationPass, finish);
+    if (losesLabel(short, result) && !losesLabel(result, short)) return short;
   }
   rows?.save(result);
   // A bracket, a difference, a callout or a note without a seat beside the bars gets the width it lacks, once, as long as the names

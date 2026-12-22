@@ -283,6 +283,19 @@ it('a keyed plan tick drops its name where the named value has no seat beside it
   expect(named.every((label) => / (Plan|Target)$/.test(label.text))).toBe(true);
 });
 
+// On a narrow bar chart a named prior-year value ("117 Prior year") found no seat and its number was missing, and
+// labels.tick content parts changed nothing on bars.
+it('a keyed reference on a bar chart drops its name where a named value has no seat', () => {
+  const data = { categories: ['Germany', 'United Kingdom', 'France', 'Sweden'].map((label) => ({ id: label, label })), series: [
+    { id: 'ac', label: 'This year', values: [128, 96, 84, 41] }, { id: 'py', label: 'Prior year', role: 'reference', values: [117, 104, 78, 44] }] };
+  const ticks = (width: number, options: object) => (getChartDefinition('bar')!.layout(data as never, { size: { width, height: 300 }, ...options } as never) as unknown as
+    { labels: { kind: string; text: string; hidden?: unknown }[] }).labels.filter((label) => label.kind === 'tick' && label.hidden === undefined).map((label) => label.text);
+  expect(ticks(340, {}).sort()).toEqual(['104', '117', '44', '78']);
+  expect(ticks(720, {})).toContain('117 Prior year');
+  expect(ticks(720, { labels: { tick: ['absolute'] } })).toContain('117');
+  expect(ticks(340, { labels: { tick: ['absolute', 'series'] } })).toContain('104 Prior year');
+});
+
 // A plan tick drew over its column on a page-colour band: the band cut a light line through every column above
 // plan, and two columns short of plan put their values in different seats (one in the gap, one inside).
 // The tick now draws behind its column, and every column short of plan prints its value inside its end.

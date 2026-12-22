@@ -68,6 +68,8 @@ export const INSIDE_ENDS = Symbol('insideEnds');
 export const TOTAL_COLUMN = Symbol('totalColumn');
 /** Marks the layout without the word before a net total and without the key a range brings, for a canvas where they would cost a label. */
 export const PLAIN_FORM = Symbol('plainForm');
+/** The reference values print without the reference's name, which the key prints. */
+export const TICK_VALUE_ONLY = Symbol('tickValueOnly');
 /**
  * Internal option: with the value axis hidden, the domain is the data extent
  * plus the label room, not snapped to round ticks nobody sees, so the bars

@@ -43,7 +43,7 @@ import { bandSteps, type BarArea, type BarDomain, CAGR_INSET_ROOM, CAGR_ROOM, ca
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
-import { referenceLabelText, SHARE_ROW_SWATCH, stackTotalText } from './labels';
+import { referenceLabelTexts, SHARE_ROW_SWATCH, stackTotalText } from './labels';
 import { textScaleOf } from '../../typeFloors';
 import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
 import { HARD_MINIMUM, NARROW_FORM } from '../../sizing';
@@ -281,9 +281,9 @@ function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: 
   // A reference value prints after the bar's own value on its row (bar/labels.ts referenceLabels).
   if (variant !== 'stacked100' && labelOn(options, 'tick')) {
     const tickFont: FontSpec = { family: domain.theme.type.family, ...domain.theme.type.axis };
-    const refW = Math.max(0, maxOf(domain.refSeries.flatMap((s) => s.cells.map((cell) => {
-      const text = cell.v === null ? null : referenceLabelText(domain, s, cell.v, cell);
-      return text ? measure(text, tickFont).width : 0;
+    const refW = Math.max(0, maxOf(domain.refSeries.flatMap((s) => s.cells.map((cell, ci) => {
+      const { text, named } = cell.v === null ? { text: null } : referenceLabelTexts(domain, s, cell.v, ci);
+      return text && named ? Math.max(measure(text, tickFont).width, measure(named, tickFont).width) : 0;
     }))));
     if (refW > 0) maxPosW += 10 + refW;
   }
