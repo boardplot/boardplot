@@ -625,7 +625,8 @@ function layoutMapPass(
   if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h
     && [baseSmallIds, ...(pass >= ROOMY_PASS ? [smallIds] : [])].some((ids) => {
       const { beside, under } = mapWidths(ids, ids === smallIds ? keyBase.more : undefined);
-      return beside > KEY_BESIDE_GAIN * under;
+      // On a very low plot `under` is negative; a key that does not fit beside the map (0) must not win against it.
+      return beside > Math.max(0, KEY_BESIDE_GAIN * under);
     })) position = 'right';
   // A key the spec put beside the map stays there while the map keeps its share of the width; else it stands in the row above.
   if (named && (position === 'right' || position === 'left')) {
