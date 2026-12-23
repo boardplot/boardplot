@@ -612,6 +612,19 @@ describe('chart layout edge cases', () => {
     expect(keyFill([red, red, red, undefined])).toBeUndefined();
   });
 
+  // A fill that equals the series colour in the light theme only kept the series colour in the key after a repaint to dark.
+  it.each(['column', 'bar', 'combo'])('keys a series in the same fill in a light and a dark theme (%s)', (type) => {
+    const [first, red] = ['#075A8E', '#c0392b'];
+    const keyFill = (theme: string) => {
+      const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['a', 'b', 'c', 'd'], series: [
+        { id: 'net', label: 'Net', values: [first, red, red, red].map((fill, i) => ({ number: i + 2, fill })) },
+        { id: 'other', label: 'Other', values: [3, 5, 4, 6], ...(type === 'combo' ? { kind: 'line' } : {}) },
+      ] }, options: { legend: 'top' }, theme } as never)) as any;
+      return layout.scene.find((node: any) => node.id === layout.legend.items.find((item: any) => item.id === 'net').swatchNodeId).fill.css;
+    };
+    expect([keyFill('standard'), keyFill('standard-dark')]).toEqual([red, red]);
+  });
+
   // A series with values only in the running month had a hatched key beside the hatched key of that month.
   it.each(['column', 'bar'])('keys a series of the running period alone without that period\'s hatch (%s)', (type) => {
     const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: [{ id: 'jan' }, { id: 'feb' }, { id: 'mar', partial: true }], series: [
