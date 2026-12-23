@@ -1,6 +1,6 @@
 import { chartString } from '../strings/a11y-statisticsRecords';
 import type { BoxData, BoxDerived, BoxMarks } from '../charts/box/types';
-import type { CohortData, CohortDerived, CohortMarks, CohortCellMark, CohortRowDerived } from '../charts/cohort/types';
+import type { CohortData, CohortDerived, CohortOptions, CohortMarks, CohortCellMark, CohortRowDerived } from '../charts/cohort/types';
 import type { HistogramData, HistogramDerived, HistogramMarks } from '../charts/histogram/types';
 import type { ScatterMarks } from '../charts/scatter/layout';
 import type { ChoroplethData, ChoroplethMarks, ChoroplethOptions } from '../charts/choropleth/types';
@@ -47,7 +47,7 @@ function scatterRecords(ctx: RecordContext): InteractionRecord[] {
     if (point.size !== undefined) fields.push(field('size', sizeName || 'size', numericValue(point.size)));
     if (point.group !== undefined) fields.push(field('group', chartString(ctx.request.options, 'group'), textValue(point.group)));
     return makeRecord(ctx, { pointId: point.id }, y, {
-      label: point.label ?? point.id, fields,
+      label: point.label ?? point.id, fields, names: { column: axisTitles?.y },
       ...(point.scenario ? { scenario: normalizeScenario(point.scenario, `points[${point.id}].scenario`) } : {}),
       ...(mark ? { anchor: { x: mark.cx, y: mark.cy } } : {}),
       // A dot of a dense cloud is drawn in its colour's shared path, which owns no point.
@@ -211,19 +211,22 @@ function cohortCell(ctx: RecordContext, mark: CohortCellMark, derived: CohortDer
   if (displayed?.includes('%') || (displayed && /\d/.test(displayed) && ctx.request.options.format === undefined)) value.displayed = displayed;
   const owner = { seriesId: mark.rowId, categoryId: mark.periodId };
   const word = (key: Parameters<typeof chartString>[1]) => chartString(ctx.request.options, key);
-  const heading = (text: string) => text.replace(/^\p{L}/u, letter => letter.toLocaleUpperCase());
   const known = observed && !(aggregate && missing);
   return makeRecord(ctx, owner, value, {
-    label: `${mark.rowLabel} / ${mark.periodLabel}`,
+    label: `${mark.rowLabel} / ${mark.periodLabel}`, names: { row: mark.periodLabel, column: mark.rowLabel },
     anchor: mark.rect,
     fields: [field('period', (ctx.request.data as CohortData).periodLabel || word('periodName'), numericValue(period)),
       field('active', word('activeLabel'), numericValue(known ? numerator : null)),
       field('denominator', word('denominatorLabel'), numericValue(known ? den : null)),
-      field('base', heading(word('cohortBasis')), numericValue(row?.base ?? (aggregate && !missing ? contributors.reduce((sum, item) => sum + item.base, 0) : undefined))),
+      field('base', sentenceStart(word('cohortBasis')), numericValue(row?.base ?? (aggregate && !missing ? contributors.reduce((sum, item) => sum + item.base, 0) : undefined))),
       field('basis', word('basis'), { ...textValue(derived.basis), displayed: word(derived.basis === 'cohort' ? 'cohortBasis' : 'previousBasis') }),
       ...(aggregate ? [field('support', word('cohortsLabel'), numericValue(contributors.length))] : [])],
     ...(aggregate ? { members: contributors.map(item => ({ seriesId: item.id, categoryId: mark.periodId })) } : {}),
   });
+}
+
+function sentenceStart(text: string): string {
+  return text.replace(/^\p{L}/u, letter => letter.toLocaleUpperCase());
 }
 
 function cohortRecords(ctx: RecordContext): InteractionRecord[] {
@@ -231,9 +234,11 @@ function cohortRecords(ctx: RecordContext): InteractionRecord[] {
   const derived = ctx.geometry.derived as unknown as CohortDerived;
   const displayed = new Map(ctx.geometry.scene.map(node => [node.id, node.display?.value]));
   const cells = marks.cells.map(mark => cohortCell(ctx, mark, derived, displayed.get(mark.nodeId)));
+  const { columnOverrides, cohortSizeLabel } = ctx.request.options as CohortOptions;
+  const sizeHead = columnOverrides?.size?.label ?? cohortSizeLabel ?? sentenceStart(chartString(ctx.request.options, 'cohortBasis'));
   const sizes = (marks.sizeCells ?? []).map(mark => makeRecord(ctx,
     { seriesId: mark.rowId, categoryId: 'cohort-size' }, numericValue(mark.value), {
-      label: chartString(ctx.request.options, 'cohortSizeLabel', { v1: mark.rowLabel }), anchor: mark.rect,
+      label: chartString(ctx.request.options, 'cohortSizeLabel', { v1: mark.rowLabel }), names: { row: sizeHead, column: mark.rowLabel }, anchor: mark.rect,
       ...(mark.kind === 'total' ? { members: derived.cohorts.map(row => ({ seriesId: row.id, categoryId: 'cohort-size' })) } : {}),
     }));
   return [...cells, ...sizes];

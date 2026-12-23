@@ -8,7 +8,7 @@ import { typeClassCap } from '../../theme';
 import { chartTheme } from '../chartEnv';
 import { missesSize, reportWidthFloor, tightSpacingWarning } from '../tableFit';
 import { isCohortDensity } from './ladder';
-import { ENGINE_NOTES, INDENT_BASE, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, cellPadStart, cellPadX as trackCellPadX } from './tracks';
+import { ENGINE_NOTES, INDENT_BASE, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, cellPadStart, CELL_PAD_X } from './tracks';
 import type { Geometry, LintWarning } from '../../types/scene';
 import type { ResolvedTable, TableData, TableDerived, TableOptions } from '../../types/table';
 import type { TableMarks } from './layout';
@@ -78,7 +78,7 @@ export function executeTableFit<G extends FitLayout = TableGeometry>(authoredDat
       warning.code === 'table-overflow' && warning.fix?.length ? widthRepair : warning);
     return drawn;
   };
-  const pad = cellPadStart(options.cellPadX) ?? trackCellPadX(full.marks.columns.length);
+  const pad = cellPadStart(options.cellPadX) ?? CELL_PAD_X;
   const margin = { ...options.margin, left: Math.min(options.margin?.left ?? CARD_GUTTER, CARD_GUTTER), right: Math.min(options.margin?.right ?? CARD_GUTTER, CARD_GUTTER) };
   // The gutter rung: the full table with 12 px sides, where the frame's own margin is wider.
   const gutterHelps = full.plot.x > margin.left + 0.5 || full.size.width - (full.plot.x + full.plot.w) > margin.right + 0.5;

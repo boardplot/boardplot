@@ -330,6 +330,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Accessibility
 
+- The data table of `options.a11y.table` heads every column and row with the name the chart uses. Before, many chart types printed internal ids. An answer drawn in two halves is one column. Two columns never share a head.
 - In a chart that scrolls sideways, the arrow keys scroll to the mark that they reach. Before, the hover card could name a mark out of view. A linked chart in a `HoverGroup` does not scroll, and it shows no card for a mark out of view.
 - The reading of a two-line label, such as a series name with its growth rate on grouped bars, now gives the whole printed text. Before, it gave the name only.
 
@@ -389,6 +390,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+- Table and KPI: the new warning `spark-columns-thin` reports sparkline columns under 1 px wide. Its fix sets `kind` to `'line'`. In React, `onWarnings` of a table receives it too. Before, only the command line reported it on a table. The drawing does not change.
 - `unit-not-shown` also warns when a unit is set only on data series and no text prints it. This covers a single chart whose series all share one `data.series[].unit` and the data series of a grid panel. The fix sets `options.unit`. The picture does not change.
 - `options.axisTitles.primary` on a chart without a value axis warns `option-ignored`. Where the chart can draw the axis, the fix sets `valueAxis.show: true`. Before, the title disappeared without a warning.
 - A scatter chart whose `options.axisFormat` is set no longer warns `unlabeled-units`.

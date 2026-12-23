@@ -1025,7 +1025,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   /** The deepest statement line: by measure, members open after the whole statement. */
   const statementDepth = Math.max(1, maxOf(data.measures.filter(inStatement).map(lineLevel)));
   let sections=0;
-  const section=(label:string,id=`dimswitch:section:${++sections}`) => rows.push({id,label,role:'section',kind:'section'});
+  const section=(label:string) => rows.push({id:`dimswitch:section:${++sections}`,label,role:'section',kind:'section'});
   /** The last result of each statement block takes the closing rule. */
   const closeResults = (from: number) => { const last = rows.slice(from).filter(r => r.kind === 'result' && !r.inline).pop(); if (last) last.final = true; };
   // Statements keep the same child order in each view. Only the by-measure view adds members at the leaves.

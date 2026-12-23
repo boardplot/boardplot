@@ -54,7 +54,7 @@ export function creativeRecords(ctx: RecordContext): InteractionRecord[] | undef
     fields: [{ key: 'spendToDate', label: chartString(ctx.request.options, 'spendToDate'), value: numericValue(data.facts.spendToDate, data.facts.currency) }] }));
   records.push(makeRecord(ctx, { seriesId: 'fatigue', categoryId: data.id }, fatigue.status === 'unavailable'
     ? { kind: 'text', raw: null, state: 'unavailable', reason: fatigue.reason } : textValue(fatigue.status), {
-    label: chartString(ctx.request.options, 'fatigueRule'), nodeIds: ['label:creative:fatigue:0'],
+    label: chartString(ctx.request.options, 'fatigueRule'), names: { row: data.facts.name, column: chartString(ctx.request.options, 'fatigueRule') }, nodeIds: ['label:creative:fatigue:0'],
     claimIds: ctx.claims.filter(claim => claim.id.startsWith('creative:fatigue:')).map(claim => claim.id),
     fields: [{ key: 'changePct', label: chartString(ctx.request.options, 'dailyMeanChange'), value: derivedPercent(fatigue.changePct) },
       { key: 'baselineN', label: chartString(ctx.request.options, 'baselineObservations'), value: numericValue(fatigue.baseline.inputs.length) },

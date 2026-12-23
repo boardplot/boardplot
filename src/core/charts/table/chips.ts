@@ -12,9 +12,13 @@ import { semanticPalettePaint } from '../../palettePaint';
 
 type ChipTone = 'good' | 'bad' | 'warn' | 'neutral';
 
+/** Whether a column holds figures, supplied or computed. */
+export const isFigureColumn = <C extends { kind: string }>(column: C | undefined): column is C & { kind: 'value' | 'computed' } =>
+  column?.kind === 'value' || column?.kind === 'computed';
+
 /** Only drawn figures take a tone ground; status chips carry their own ground. */
 export function isFigureCell(cell: ResolvedCell, column: ResolvedColumn): boolean {
-  return (column.kind === 'value' || column.kind === 'computed') && cell.state === 'value';
+  return isFigureColumn(column) && cell.state === 'value';
 }
 
 export function hasPolarityBadge(cell: ResolvedCell, column: ResolvedColumn): boolean {

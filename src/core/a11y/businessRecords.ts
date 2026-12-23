@@ -117,6 +117,7 @@ function waterfall(ctx: RecordContext): InteractionRecord[] {
   if (data.cases?.length) return waterfallCases(ctx, data, geo);
   const membership = waterfallMembership(data, geo.derived);
   const order = segmentOrder(data);
+  const segmentNames = new Map(data.items.flatMap(item => item.segments ?? []).flatMap(part => part.label === undefined ? [] : [[part.id, part.label]]));
   const segmentValue = (member: OwnerRef) => cellValue(normalizeCell(data.items.find(item => item.id === member.categoryId)?.segments?.find(part => part.id === member.segmentId)?.value, 'value')) ?? 0;
   return geo.marks.bars.flatMap(bar => {
     const item = data.items.find(item => item.id === bar.id)!;
@@ -134,6 +135,7 @@ function waterfall(ctx: RecordContext): InteractionRecord[] {
         : derived(ctx, total);
       return makeRecord(ctx, { categoryId: bar.id, ...(source || segmentedTotal ? { segmentId: segment.id } : {}) }, value, {
         label: source?.label ?? item.label ?? item.id, anchor: segment.rect,
+        names: { row: item.label ?? item.id, column: source || segmentedTotal ? segmentNames.get(segment.id) ?? segment.id : undefined },
         scenario: source?.scenario ?? item.scenario,
         ...(basis && !basis.authored && !source ? { members: segmentedTotal ? operands : members } : {}),
         // A whole total or subtotal bar rises from zero to its value: a Start and End would repeat the value.
@@ -177,7 +179,7 @@ function waterfallCases(ctx: RecordContext, data: WaterfallData, geo: Geometry<W
     // The bar draws the cell's scenario first, so the record names it too.
     const scenario = (typeof cell === 'object' && cell !== null && 'scenario' in cell ? cell.scenario : undefined) ?? item.scenario;
     return [makeRecord(ctx, { categoryId: item.id, seriesId: c.id }, value, {
-      label: `${item.label ?? item.id}, ${c.label ?? c.id}`, anchor: bar.rect, scenario,
+      label: `${item.label ?? item.id}, ${c.label ?? c.id}`, anchor: bar.rect, scenario, names: { row: item.label ?? item.id, column: c.label ?? c.id },
       fields: isLevel(item.type) ? [] : [field('start', chartString(ctx.request.options, 'start'), derived(ctx, geo.derived.levels[key]?.start)),
         field('end', chartString(ctx.request.options, 'end'), derived(ctx, geo.derived.levels[key]?.end))],
     })];
@@ -237,8 +239,9 @@ function sparkline(ctx: RecordContext): InteractionRecord[] {
       label: point.label ?? point.id,
       ...(point.label === undefined ? {} : { categoryLabel: point.label }),
       // The metric's name names each value on the hover card ("Orders: 18"). An
-      // unlabelled point keeps its id as its row name in the data table.
+      // unlabelled point is its position in the data table.
       ...(data.label === undefined ? {} : { seriesLabel: data.label, categoryLabel: point.label ?? point.id }),
+      ...(point.label === undefined ? { names: { row: `${chartString(ctx.request.options, 'position')} ${point.index + 1}` } } : {}),
       anchor: { x: point.x - SPARKLINE_RING_RADIUS, y: point.y - SPARKLINE_RING_RADIUS, w: 2 * SPARKLINE_RING_RADIUS, h: 2 * SPARKLINE_RING_RADIUS },
       fields: point.label === undefined ? [field('position', chartString(ctx.request.options, 'position'), numericValue(point.index + 1))] : [],
     });
@@ -332,6 +335,7 @@ function funnel(ctx: RecordContext): InteractionRecord[] {
     return makeRecord(ctx, { categoryId: row.categoryId, seriesId: segment.id }, value, {
       label: source.categories.find(category => category.id === row.categoryId)?.label ?? row.categoryId,
       ...(segmentLabel === undefined ? {} : { valueLabel: segmentLabel }),
+      names: { column: source.series.find(series => series.id === segment.id)?.label ?? segment.id },
       anchor: segment.rect, scenario: source.series.find(series => series.id === segment.id)?.scenario,
       fields: [field('stageTotal', chartString(ctx.request.options, 'stageTotal'), derived(ctx, geo.derived.stageTotals[row.categoryId] ?? undefined)),
         field('conversion', chartString(ctx.request.options, 'stageConversion'), conversion ? derivedPercent(conversion.rate * 100) : unavailable(chartString(ctx.request.options, 'noPrecedingStage'))),
@@ -430,14 +434,14 @@ function pareto(ctx: RecordContext): InteractionRecord[] {
   const records = geo.marks.columns.flatMap(column => column.segments.map(segment => {
     const value = (summed(column.categoryId) ? derived : number)(ctx, geo.derived.values[column.categoryId]);
     return makeRecord(ctx, { categoryId: column.categoryId, seriesId: segment.seriesId }, value, {
-      ...details(column.categoryId), anchor: segment.rect,
+      ...details(column.categoryId), anchor: segment.rect, names: { column: chartString(ctx.request.options, 'valueName') },
       share: share(value, geo.derived.total, geo.derived.total > 0 ? (geo.derived.values[column.categoryId]! / geo.derived.total) * 100 : undefined),
       fields: [field('cumulative', chartString(ctx.request.options, 'cumulativeShare'), derivedPercent(geo.derived.cumulativeShare[column.categoryId]))],
     });
   }));
   return [...records, ...geo.marks.lines.flatMap(line => line.points.map(point => makeRecord(ctx,
     { categoryId: point.categoryId, seriesId: line.seriesId }, derivedPercent(geo.derived.cumulativeShare[point.categoryId]), {
-      ...details(point.categoryId), valueLabel: chartString(ctx.request.options, 'cumulativeShare'), anchor: { x: point.x, y: point.y }, nodeIds: point.markerNodeId ? [point.markerNodeId] : [line.nodeId],
+      ...details(point.categoryId), valueLabel: chartString(ctx.request.options, 'cumulativeShare'), names: { column: chartString(ctx.request.options, 'cumulativeShare') }, anchor: { x: point.x, y: point.y }, nodeIds: point.markerNodeId ? [point.markerNodeId] : [line.nodeId],
       fields: [field('cumulative', chartString(ctx.request.options, 'cumulativeAmount'), derived(ctx, geo.derived.cumulative[point.categoryId]))],
     })))];
 }
@@ -469,7 +473,7 @@ function waffle(ctx: RecordContext): InteractionRecord[] {
     const node = mark.segments.find(item => item.seriesId === segment.seriesId)?.nodeId;
     const series = data.series.find(item => item.id === segment.seriesId);
     return makeRecord(ctx, { categoryId: panel.categoryId, seriesId: segment.seriesId }, numericValue(segment.value, '%', series?.format ?? ctx.request.options.format), {
-      label: many ? `${panel.label} / ${series?.label ?? segment.seriesId}` : panel.label, anchor: mark.rect, ...(node ? { nodeIds: [node] } : {}),
+      label: many ? `${panel.label} / ${series?.label ?? segment.seriesId}` : panel.label, names: { row: panel.label, column: series?.label ?? segment.seriesId }, anchor: mark.rect, ...(node ? { nodeIds: [node] } : {}),
       fields: square ? [] : [field('cells', chartString(ctx.request.options, 'cells'), textValue(segment.cardReading ?? segment.reading))],
     });
   }));
@@ -484,7 +488,7 @@ function treemap(ctx: RecordContext): InteractionRecord[] {
     const group = item.group === undefined ? undefined : groups.get(item.group);
     const nodeId = geo.marks.cells.find(cell => cell.id === item.id)?.nodeId;
     return makeRecord(ctx, { ...(item.group !== undefined ? { seriesId: item.group } : {}), categoryId: item.id }, value, {
-      label: item.label, ...(nodeId ? { nodeIds: [nodeId] } : {}), share: share(value, geo.derived.total, item.share),
+      label: item.label, names: { column: group ?? item.group }, ...(nodeId ? { nodeIds: [nodeId] } : {}), share: share(value, geo.derived.total, item.share),
       ...(group !== undefined ? { fields: [field('group', chartString(ctx.request.options, 'group'), textValue(group))] } : {}),
     });
   });
@@ -552,6 +556,7 @@ function pyramid(ctx: RecordContext): InteractionRecord[] {
     const whole = geo.derived.basis === 'shareOfGroup' ? geo.derived.totals[groupId]! : geo.derived.grandTotal;
     return makeRecord(ctx, { categoryId: mark.id, seriesId: groupId }, value, {
       label: data.bands.find(band => band.id === mark.id)?.label ?? mark.id, anchor: mark.rect,
+      names: { column: data.groups.find(group => group.id === groupId)?.label ?? groupId },
       share: share(value, whole, typeof value.raw === 'number' && whole > 0 ? value.raw / whole * 100 : undefined),
     });
   }));
@@ -589,7 +594,7 @@ function likert(ctx: RecordContext): InteractionRecord[] {
       ? (item.values as { optionId: string; value: number | null }[]).find(value => value.optionId === option.id)?.value : entry;
     const value = numericValue(raw, options.values === 'percent' ? '%' : countUnit);
     return makeRecord(ctx, { categoryId: row.id, seriesId: bar.seriesId }, value, {
-      label: `${item.label ?? item.id} / ${option.label ?? option.id}`, anchor: bar.rect,
+      label: `${item.label ?? item.id} / ${option.label ?? option.id}`, anchor: bar.rect, names: { row: item.label ?? item.id, column: option.label ?? option.id },
       // A count of answers says what it counts; a percent value is the response share itself.
       ...(options.values === 'percent' ? {} : { valueLabel: chartString(ctx.request.options, 'responses') }),
       fields: [field('share', chartString(ctx.request.options, 'responseShare'), shareValue(geo.derived.shares[row.id]?.[option.id], options.format, options.values === 'percent')),

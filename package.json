@@ -47,6 +47,7 @@
   "sideEffects": [
     "**/core/charts/index.ts",
     "**/core/charts/*/fixtures.ts",
+    "**/geo/packs/all.ts",
     "**/geo/packs/dach.ts",
     "**/geo/packs/de-states.ts",
     "**/geo/packs/eu27.ts",

@@ -31,6 +31,7 @@ import { useChartFrame, useCard } from './RefusalBoundary';
 import { freezeValue, useStableValue } from './useStableValue';
 import { useRowsGate } from './rowsGate';
 import type { ContainerSizeOptions } from './useContainerSize';
+import { useLatest } from './useLatest';
 
 export interface DimSwitchView { variant: DimSwitchVariant; depth: number; splits: boolean; collapsed: string[] }
 export type DimSwitchViewReason = 'variant' | 'depth' | 'splits' | 'collapsed';
@@ -229,7 +230,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   },[start,depthDefaults,manual.folds]);
   const collapsed=changed ? depthDefaults : own ?? kept;
   const previous=useRef({variant,depth,splits});
-  const callback=useRef(onViewChange); callback.current=onViewChange;
+  const callback=useLatest(onViewChange);
   useEffect(()=>{
     if(refused) return;
     const before=previous.current;
@@ -251,7 +252,7 @@ export function createDimSwitchChart(checkKeys?: OptionKeyCheck, linked?: readon
   const compiledOptions=compiled?.options;
   const tableRequest=useMemo(()=>compiledOptions && {request:floorRequest,options:compiledOptions,selectionParents:compiled?.selectionParents,printed:readPrinted},[floorRequest,compiledOptions,compiled?.selectionParents,readPrinted]);
   const readTable=useCallback((next:LintWarning[])=>setTableWarnings(before=>before!==undefined && JSON.stringify(before)===JSON.stringify(next) ? before : next),[]);
-  const warningsCallback=useRef(onWarnings); warningsCallback.current=onWarnings;
+  const warningsCallback=useLatest(onWarnings);
   const reported=useRef<string|undefined>(undefined);
   const wantsWarnings=onWarnings!==undefined;
   useEffect(()=>{

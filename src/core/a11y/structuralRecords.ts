@@ -16,7 +16,7 @@ import type { Rect } from '../geometry';
 import type { OwnerRef } from '../types/cell';
 import type { GanttData, GanttItem } from '../types/data';
 import type { DiagramData, DiagramMarks } from '../types/diagram';
-import type { ResolvedCell, ResolvedColumn, TableData, TableDerived, TableRow, TableOptions } from '../types/table';
+import type { ResolvedCell, ResolvedColumn, ResolvedRow, TableData, TableDerived, TableRow, TableOptions } from '../types/table';
 import { resolveChartRequest, type RequestOptions } from '../request';
 import { derivedValue, makeRecord, numericValue, statedValue, targetId, textValue, type RecordContext } from './recordsShared';
 import { DERIVED_PERCENT_FORMAT, displayedValueText } from './valueText';
@@ -148,16 +148,36 @@ function bandFields(options: RecordContext['request']['options'], cell: Resolved
   return cell.band?.label === undefined || cell.state !== 'value' ? [] : [{ key: 'band', label: chartString(options, 'band'), value: textValue(cell.band.label) }];
 }
 
+/** The heads of the table's rows and columns: a label that two of them share, or that is blank, leads with what the reader sees above it. */
+function tableNames({ rows, columns, columnGroups }: Omit<TableDerived['table'], 'provenance'>, options: RecordContext['request']['options']): (row: ResolvedRow, column: ResolvedColumn) => InteractionRecord['names'] {
+  const above = new Map(columnGroups.flatMap(group => group.columnIds.map(id => [id, group.label])));
+  const repeated = (items: readonly { label: string }[]) => {
+    const labels = items.map(item => item.label);
+    return new Set(['', ...labels.filter((label, i) => labels.indexOf(label) < i)]);
+  };
+  const manyRows = repeated(rows), manyColumns = repeated(columns);
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const nameOf = (row: ResolvedRow): string => {
+    const parent = byId.get(row.parentId!);
+    const label = row.label || (row.inlineGroup === 'change' ? chartString(options, 'change') : row.id);
+    return manyRows.has(row.label) && parent ? `${nameOf(parent)} / ${label}` : label;
+  };
+  const names = new Map(rows.map(row => [row, nameOf(row)]));
+  return (row, column) => ({ column: names.get(row), row: manyColumns.has(column.label)
+    ? [above.get(column.id), column.label].filter(Boolean).join(' / ') || column.id : column.label });
+}
+
 /** Typed table records for HTML preparation, without SVG geometry or artifact claims. */
 export function preparedTableRecords(
   table: TableDerived['table'], data: TableData, scope: InteractionScope, options: TableOptions = {},
 ): InteractionRecord[] {
+  const names = tableNames(table, options);
   return tableRecordCells(table, data, options).map(({ row, column, cell, value }) => {
     const owner = { rowId: row.id, colId: column.id };
     const target = { ...scope, owner };
     return {
       id: targetId(target), target, value,
-      label: `${row.label} / ${column.label}`,
+      label: `${row.label} / ${column.label}`, names: names(row, column),
       ...(cell.scenario ? { scenario: cell.scenario } : {}),
       fields: bandFields(options, cell), comparisons: [], annotations: [], claimIds: [], nodeIds: [],
     };
@@ -166,9 +186,10 @@ export function preparedTableRecords(
 
 function tableRecords(ctx: RecordContext): InteractionRecord[] {
   const { table } = ctx.geometry.derived as unknown as TableDerived;
+  const names = tableNames(table, ctx.request.options);
   return tableRecordCells(table, ctx.request.data as TableData, ctx.request.options as TableOptions).map(({ row, column, cell, value }) =>
     makeRecord(ctx, { rowId: row.id, colId: column.id }, value, {
-      label: `${row.label} / ${column.label}`,
+      label: `${row.label} / ${column.label}`, names: names(row, column),
       ...(cell.scenario ? { scenario: cell.scenario } : {}),
       fields: bandFields(ctx.request.options, cell),
       // Withheld cells must not disclose operands or authored notes.
@@ -187,7 +208,7 @@ function statusRecords(ctx: RecordContext): InteractionRecord[] {
     const colName = options.columnOverrides?.[mark.col]?.label ?? col?.label ?? mark.col;
     return makeRecord(ctx, { seriesId: mark.row, categoryId: mark.col },
       { ...textValue(mark.sourceState ?? (mark.missing ? null : mark.state)), ...(state && { displayed: state.label }) }, {
-        label: `${row?.label ?? mark.row} / ${colName}`,
+        label: `${row?.label ?? mark.row} / ${colName}`, names: { row: colName, column: row?.label ?? mark.row },
         fields: state ? [{ key: 'stateLabel', label: chartString(ctx.request.options, 'state'), value: textValue(state.label), card: false }] : [],
         nodeIds: [mark.nodeId], anchor: mark.rect,
       });
@@ -269,7 +290,7 @@ function ganttItemRecord(ctx: RecordContext, rowId: string, rowLabel: string, it
   const what = item.label ?? item.colorLabel ?? ganttString(ctx.request.options,
     item.kind === 'bracket' ? 'overallSpan' : item.kind === 'milestone' ? 'milestone' : 'task');
   return makeRecord(ctx, { categoryId: rowId, segmentId: item.id }, textValue(what), {
-    label: item.label ? `${rowLabel} / ${item.label}` : rowLabel,
+    label: item.label ? `${rowLabel} / ${item.label}` : rowLabel, names: { row: rowLabel, column: what },
     fields: [{ key: 'start', label: chartString(ctx.request.options, 'start'), value: start },
       ...(mark || item.end ? [{ key: 'end', label: chartString(ctx.request.options, 'end'), value: textValue(mark?.end ?? item.end, 'date') }] : [])],
     ...(mark ? { nodeIds: [mark.nodeId], anchor: mark.rect } : {}),
@@ -283,7 +304,7 @@ function ganttRecords(ctx: RecordContext): InteractionRecord[] {
     const sublabel = row.sublabel?.trim().split(/\s+/).join(' ');
     const name = sublabel ? `${row.label}, ${sublabel}` : row.label;
     return row.kind === 'cadence'
-      ? row.events.map(event => makeRecord(ctx, { categoryId: row.id, segmentId: event.id }, textValue(event.date, 'date'), { label: name }))
+      ? row.events.map(event => makeRecord(ctx, { categoryId: row.id, segmentId: event.id }, textValue(event.date, 'date'), { label: name, names: { row: name, column: ganttString(ctx.request.options, 'recurringEvent') } }))
       : row.items.map(item => ganttItemRecord(ctx, row.id, name, item));
   });
 }
@@ -298,6 +319,7 @@ function ganttRecords(ctx: RecordContext): InteractionRecord[] {
 function diagramRecords(ctx: RecordContext): InteractionRecord[] {
   const data = ctx.request.data as DiagramData;
   const marks = ctx.geometry.marks as unknown as DiagramMarks;
+  const nodeName = (id: string) => data.nodes.find(node => node.id === id)?.label ?? id;
   const unprinted = (labelId: string) => {
     const label = ctx.geometry.labels.find(item => item.id === labelId);
     return !label || label.hidden !== undefined || label.title !== undefined;
@@ -318,6 +340,7 @@ function diagramRecords(ctx: RecordContext): InteractionRecord[] {
     const edge = data.edges?.find(item => item.id === mark.id);
     return makeRecord(ctx, { segmentId: mark.id }, textValue(edge?.label), {
       label: edge?.label ?? `${mark.source.nodeId} / ${mark.target.nodeId}`,
+      names: { row: `${nodeName(mark.source.nodeId)} → ${nodeName(mark.target.nodeId)}` },
       nodeIds: mark.sceneNodeIds, anchor: mark.route.bounds,
       fields: [{ key: 'source', label: chartString(ctx.request.options, 'recordSource'), value: textValue(mark.source.nodeId) },
         { key: 'target', label: chartString(ctx.request.options, 'recordTarget'), value: textValue(mark.target.nodeId) }],
@@ -344,7 +367,7 @@ function gridRecords(ctx: RecordContext, childRecords?: (ctx: RecordContext) => 
         const state = partial?.wording ?? (panel.states[i] === 'mature' ? '' : panel.states[i]!);
         const value = hidden ? numericValue(null, source.unit) : derivedValue(raw, source.unit);
         return {
-          id: targetId(target), target, label: `${source.title} / ${name}`, seriesLabel: source.title, categoryLabel: name,
+          id: targetId(target), target, label: `${source.title} / ${name}`, seriesLabel: source.title, categoryLabel: name, names: { panel: source.title },
           // Every stack figure is an expression over the measures: computed, so it reads without float residue.
           value: { ...value, displayed: panel.displayed[i],
             ...(hidden ? { state: 'unavailable' as const, reason: chartString(ctx.request.options, 'maturingHidden') } : {}),
@@ -368,9 +391,12 @@ function gridRecords(ctx: RecordContext, childRecords?: (ctx: RecordContext) => 
     const options = { ...prepared.options as RequestOptions, [UNIT_STAND_INS]: formats[UNIT_STAND_INS], [AUTHORED_EXAMPLES]: formats[AUTHORED_EXAMPLES] };
     const request = resolveChartRequest({ type: panel.type, data: input.data, options, fontMetrics: ctx.request.fontMetrics });
     const records = childRecords({ request: { ...request, data: withBlankCategoryLabelsOmitted(request.data) }, geometry: prepared.geometry, scope, claims: [] });
+    // The heading the grid drew over the panel, which can be one it composed.
+    const heading = ctx.geometry.scene.find(node => node.id === panel.titleNodeId);
+    const title = heading?.t === 'text' ? heading.title ?? heading.lines.join(' ') : [input.title, input.options?.title].find(text => typeof text === 'string') as string | undefined ?? panel.id;
     return records.map(record => {
       const nodeIds = record.nodeIds.map(id => prefix + id);
-      return { ...record, nodeIds,
+      return { ...record, nodeIds, names: { panel: title, ...record.names },
         // A claim the child record names itself (a histogram bin) stays, also when no node of the record draws it.
         claimIds: record.value.state === 'suppressed' ? [] : [...new Set([
           ...ctx.claims.filter(claim => claim.nodeId && nodeIds.includes(claim.nodeId)).map(claim => claim.id),

@@ -4,6 +4,7 @@ import type { ResolvedChartRequest } from '../core/request';
 import type { PreparedChart, RenderGeometry } from './prepared';
 import type { CardFollower, HoverModel, HoverSelection, HoverView } from './hover/engine';
 import { HoverGroupContext } from './hoverGroupContext';
+import { useLatest } from './useLatest';
 
 /**
  * Which card a hovered mark opens. `'label'` is the record's own facts, the
@@ -80,8 +81,8 @@ export function useOptionalModule<T>(provided: T | undefined, enabled: boolean, 
 }
 
 /** A table with hover on loads the shared engine after mount; hydration starts without it. */
-export function useHoverEngine(enabled = true): HoverEngine | undefined {
-  return useOptionalModule(undefined, enabled, loadHoverEngine);
+export function useHoverEngine(): HoverEngine | undefined {
+  return useOptionalModule(undefined, true, loadHoverEngine);
 }
 
 /** The record the keyboard rests on: its place in the reading order, and whether the last input was a key. */
@@ -217,8 +218,7 @@ export function useHover(input: { request: ResolvedChartRequest; geometry: Rende
     again(count => count + 1);
   });
   // The page hears each change of the hovered records, also a new layout under a resting pointer, and one empty list at the end.
-  const listener = useRef(onHoverChange);
-  listener.current = onHoverChange;
+  const listener = useLatest(onHoverChange);
   useEffect(() => { if (engine && model) engine.reportHover(refs, model, asked ? selection : undefined, listener.current, group); },
     [engine, model, selection, asked !== undefined, group]);
   useEffect(() => () => {
