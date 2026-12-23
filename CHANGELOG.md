@@ -228,6 +228,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - React: a banded column and the column dividers run through the section rows, as in the image. Before, the band stopped at every section heading.
 - React: with `options.signs: 'operators'`, a change line and a note start under their row label. Before, they started left of it.
 - React: a sortable column head stands on the same line as the other heads. Before, it stood 4 px higher.
+- Table: a size refusal at a fixed height names the narrowest width that draws, and `render`, `canDraw` and `measure` name the same width. Before, the named width could be up to 68 px too wide.
 
 ### Bar table
 
@@ -344,6 +345,11 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Dot
 
 - Dot: a dumbbell chart of 480 px or less keeps its row names where a zero line or a target line crosses them. Before, all names could disappear.
+
+### Histogram
+
+- Histogram: a chart whose bins carry a currency or a unit has no empty strip under its bin numbers. Before, the card kept about 55 px for turned range names that it never printed, and a warning said that the names were turned.
+- Histogram: at a low set height the chart draws down to the same smallest plot as a column chart. Before, it was refused up to 10 px too early.
 
 ### Box
 
@@ -479,6 +485,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - `boardplot fonts build -o` creates a missing output folder. A path that it cannot write to is refused with `out-unwritable` and the cause, as in `render`.
 - `measure` leaves out the minimum and comfortable sizes of a chart that is refused for another reason than size and draws at no size it tried. The library result sets `floorUnverified` for such a chart. Before, the answer named a minimum size at which the chart was refused too.
+- `measure`: the drawn height is the least height that draws the same chart. Before, it was up to 18 px taller for some Gantt charts, bullets, diagrams and waffles.
+- The MCP server names a newer `boardplot` on the path also when that command starts slowly. Before, the server gave up after one second and never asked again.
 
 ### Warnings
 
@@ -510,6 +518,11 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Funnel and slope: a series with `role: 'reference'` that the chart does not draw gives the info warning `reference-ignored`, which names the series.
 - Table: the new warning `sparkline-source-unknown` reports a sparkline whose `sourceColumns` name no column. A typo carries a fix. Before, the chart drew a gap without a message.
 - Table: the new warning `total-without-values` reports a total row without cells, children or a `calc`. It names the ways to fill the row.
+
+### Package size and speed
+
+- Smaller first loads in React. The first chart through `BoardplotChart` is 1% (grid) to 11% (waffle) smaller, 6.5% on average, and `boardplot/react/spec` validates a spec with 56 kB gzip instead of 74 kB. Every other entry is smaller too.
+- `measure` takes about 11% less time over all sample charts, and a chart that is refused at a small set size about 24% less. Diagrams draw in half the time. A circle of 12 steps draws in about 60 ms instead of 1.2 s and measures in about 60 ms instead of 9 s. A line chart with thousands of daily values takes longer, because it now prints its last values.
 
 ### Python
 
