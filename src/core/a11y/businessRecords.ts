@@ -117,7 +117,8 @@ function waterfall(ctx: RecordContext): InteractionRecord[] {
   if (data.cases?.length) return waterfallCases(ctx, data, geo);
   const membership = waterfallMembership(data, geo.derived);
   const order = segmentOrder(data);
-  const segmentNames = new Map(data.items.flatMap(item => item.segments ?? []).flatMap(part => part.label === undefined ? [] : [[part.id, part.label]]));
+  // As on the chart, the first name of an id wins.
+  const segmentNames = new Map(data.items.flatMap(item => item.segments ?? []).flatMap(part => part.label === undefined ? [] : [[part.id, part.label]] as const).reverse());
   const segmentValue = (member: OwnerRef) => cellValue(normalizeCell(data.items.find(item => item.id === member.categoryId)?.segments?.find(part => part.id === member.segmentId)?.value, 'value')) ?? 0;
   return geo.marks.bars.flatMap(bar => {
     const item = data.items.find(item => item.id === bar.id)!;

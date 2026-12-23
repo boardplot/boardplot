@@ -848,7 +848,7 @@ function layoutHorizontalWaterfall(
       ? { insideFill: effectiveFill(paintColor(theme, segmentNode.fill), segmentNode.pattern, theme), insidePaint: segmentNode.fill, insidePattern: segmentNode.pattern }
       : { needsBacking: true };
     const cut = segment && scene.find((node) => node.t === 'line' && node.part === 'barBreak' && node.owner.categoryId === categoryId && node.y1 < rowCenter && rowCenter < node.y2);
-    const parts = cut?.t === 'line' ? breakParts('horizontal', segment!.rect, { width: transformed.w, height: transformed.h }, (cut.x1 + cut.x2) / 2, [segment!.rect], false) ?? [] : [];
+    const parts = cut?.t === 'line' ? breakParts('horizontal', segment!.rect, { width: transformed.w, height: transformed.h }, (cut.x1 + cut.x2) / 2, () => [segment!.rect], false) ?? [] : [];
     if (segment && stackedRow && siblings.length > 0 && label.hidden !== 'redundant'
       && segmentTooShort(options.labelDensity ?? 'smart', box!.w, transformed.w, options.labelPlacements?.[label.id], 8)) slivers.add(label.id);
     const mixedTotal = segment !== undefined && !stackedRow && /total$/.test(data.items.find((item) => item.id === categoryId)?.type ?? '');
@@ -2212,7 +2212,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const nextRect = nextSpan && { x: nextCase ? bx + bw + CASE_GAP : cases.length > 0 ? band.position(i + 1) : barAt(i + 1).x, y: y(nextSpan.max), w: bw, h: y(nextSpan.min) - y(nextSpan.max) };
         const onSegment = { insideFill: effectiveFill(paintColor(theme, paint), pattern, theme), insidePaint: paint, insidePattern: pattern };
         const stacked = stackSegmentCandidates(rect, tsize, fits, onSegment.insideFill, { tightLast: true, insidePaint: paint, insidePattern: pattern,
-          parts: breakParts('vertical', rect, tsize, activeBreak ? y.break?.position : undefined, [rect], seg.value < 0) })
+          parts: breakParts('vertical', rect, tsize, activeBreak ? y.break?.position : undefined, () => [rect], seg.value < 0) })
           .filter((candidate) => !candidate.slot.startsWith('outside')
             || (candidate.slot.startsWith('outsideRight') && (!nextRect || boxGap(candidate.rect, rect) < boxGap(candidate.rect, nextRect))));
         // On a vertical bridge a value whose line box

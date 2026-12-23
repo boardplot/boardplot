@@ -30,23 +30,22 @@ export function spliceAnnotationNodes(nodes: SceneNode[], annotationNodes: Scene
   const at = washes.length > 0 ? washes[washes.length - 1]!.i + 1 : 0;
   const marks = rest.filter((node) => node.part === 'bar' || node.part === 'segment');
   const stacked = new Set(marks.map((node) => node.part === 'segment' ? node.owner?.seriesId : undefined)).size > 1;
-  const over = new Map<SceneNode, SceneNode>();
+  const over = new Map<SceneNode, SceneNode[]>();
   for (const fill of stacked ? [] : fills) {
     if (fill.part !== 'attainment' || fill.t !== 'rect') continue;
     const mark = marks.find((node) => node.t === 'rect' && rectContains(node.rect, fill.rect, -0.5));
     if (!mark) continue;
-    over.set(mark, fill);
+    over.set(mark, [...over.get(mark) ?? [], fill]);
     for (const label of labels) if (!label.hidden && rectContains(fill.rect, label.rect)) label.ink = contrastInkPaint(fill.fill);
   }
-  const painted = new Set(over.values());
+  const painted = new Set([...over.values()].flat());
   const behind = fills.filter((node) => !painted.has(node));
   pushAll(nodes, behind.filter(covers));
   pushAll(nodes, rest.slice(0, at));
   pushAll(nodes, behind.filter((node) => !covers(node)));
   for (const node of rest.slice(at)) {
     nodes.push(node);
-    const fill = over.get(node);
-    if (fill) nodes.push(fill);
+    pushAll(nodes, over.get(node) ?? []);
   }
   pushAll(nodes, annotationNodes.filter((node) => !isFill(node)));
 }

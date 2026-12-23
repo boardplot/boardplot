@@ -260,6 +260,19 @@ it('keeps a faded Others area at the page floor on a dark page', () => {
   for (const css of fills) expect(contrastRatio(css, dark.color.background)).toBeGreaterThanOrEqual(1.4);
 });
 
+// Two highlighted layers gave a faded layer beside them the colour that sets highlights apart, not its own.
+it('keeps the own colour of a faded layer when two layers are highlighted', () => {
+  const fill = (highlight: string[]) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', theme: 'standard',
+      data: { categories: ['Q1', 'Q2', 'Q3'], series: ['a', 'b', 'c', 'd'].map((id, i) => ({ id, label: id, values: [20 + i, 22 + i, 24 + i] })) },
+      options: { variant: 'stacked-area', highlight, highlightMode: 'fade' } } as never));
+    if (geometry.refused) throw new Error('refused');
+    return geometry.scene.filter(node => node.t === 'path' && node.owner?.seriesId === 'd' && node.fill).map(node => paintColor(resolveTheme('standard'), (node as { fill: Paint }).fill));
+  };
+  expect(fill(['a']).length).toBeGreaterThan(0);
+  expect(fill(['a', 'b'])).toEqual(fill(['a']));
+});
+
 // With no outline round a fill, a pale fill is the page: each recipe holds its own light-page floor too.
 const light = resolveTheme('standard');
 

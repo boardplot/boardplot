@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import '../src/core/charts';
 import '../src/core/geo/packs';
+import { measure } from '../src';
 import { getFixtures } from '../src/fixtures';
 import { cachedFittedOutlineFrames } from '../src/core/geo/decode';
 import { getGeoPack } from '../src/core/geo/packs';
@@ -26,6 +27,17 @@ describe('map key beside the map on a wide slot', () => {
       expect(row.x).toBeLessThan(0.5);
     });
   }
+});
+
+// `measure` looks for the smallest size of a chart, where the plot of a map is a few pixels high. A key that
+// did not fit beside such a map was put there all the same, and `measure` refused the whole map.
+it('measures a map whose key marks do not fit beside a very low plot', () => {
+  const measured = measure({
+    type: 'choropleth',
+    data: { pack: 'de-states', regions: [{ id: 'DE-BY', value: 82.1 }] },
+    options: { title: 'State margins vary by more than ten percentage points', classes: 5, format: '1.1%', scale: { kind: 'diverging', midpoint: 15 } },
+  } as never);
+  expect(measured.minWidth).toBe(160);
 });
 
 // Resizing a map can leave finished layouts' projected outlines and label guards in memory.

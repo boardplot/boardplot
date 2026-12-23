@@ -86,6 +86,15 @@ it('keeps grouped bar and column auto output, pins and plot geometry', () => {
   }
 });
 
+// A line along the column tops sent the values asked for outside into their columns, with no word to the author.
+it('keeps a combo value outside its column where a line runs along the column top', () => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], series: [
+    { id: 'a', label: 'Actual', kind: 'column', values: [100, 80, 120, 90, 130, 110] }, { id: 'p', label: 'Plan', kind: 'line', values: [101, 82, 122, 92, 131, 112] }] },
+    options: { size: { width: 640, height: 400 }, labelPosition: 'outsideEnd' } } as never));
+  if (geometry.refused) throw new Error('refused');
+  for (const id of ['Jan', 'Mar', 'May']) expect(geometry.labels.find((l) => l.id === `grandTotal:${id}`)!.slot, id).toBe('aboveStackShifted');
+});
+
 // An annotation through an authored inside seat must move the value clear of the line.
 it('falls back outside when a value line blocks a requested column center', () => {
   const result = layoutResolvedRequest(resolveChartRequest({ type: 'column',
@@ -273,6 +282,18 @@ it('paints an attainment fill as wide as its column or bar, over it past the tar
   }
 });
 
+// Two targets on one column: only the last fill was painted over it, and the part between the two targets stayed behind the column.
+it('paints the part of a column past each of two targets', () => {
+  const data = { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'Orders', values: [80, 125] }] };
+  for (const type of ['column', 'combo', 'bar']) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [100, 110].map((value) => ({ id: `goal-${value}`, kind: 'valueLine', value, attainment: true })) } as never));
+    if (geometry.refused) throw new Error('refused');
+    const parts = geometry.scene.filter((node) => node.owner.categoryId === 'Q2').map((node) => node.part);
+    const mark = parts.findIndex((part) => part === 'bar' || part === 'segment');
+    expect(parts.slice(mark + 1).filter((part) => part === 'attainment'), type).toHaveLength(2);
+  }
+});
+
 // The name of a narrow band took the row over it, and the two bounds the row was for did not print.
 it('prints both bounds and the name of a band on narrow bar charts', () => {
   for (const id of ['plan-corridor', 'tolerance-band']) for (const width of [340, 480]) {
@@ -403,7 +424,7 @@ const endNames = (values: number[][], options: object = {}) => {
   const years = ['1990', '2000', '2005', '2010', '2015', '2020', '2022', '2024'];
   const geometry = layoutResolvedRequest(resolveChartRequest({
     type: 'line',
-    data: { categories: years.slice(-values[0]!.length), series: values.map((row, i) => ({ id: 'ab'[i], label: ['Urban', 'Rural'][i], values: row })) },
+    data: { categories: years.slice(-values[0]!.length), series: values.map((row, i) => ({ id: 'abc'[i], label: ['Urban', 'Rural', 'Other'][i], values: row })) },
     options: { title: 'Share', size: { width: 720, unit: 'px' }, ...options },
   } as never));
   if (geometry.refused) throw new Error('refused');
@@ -430,6 +451,11 @@ it('stacks the names of two lines that end on one value in the order the lines a
   expect(names).toEqual(['Urban 24', 'Rural 24']);
   const y = (id: string) => geometry.labels.find((l) => l.id === `series:${id}`)!.rect.y;
   expect(y('b')).toBeLessThan(y('a'));
+  // A line listed between the two kept the sort from comparing them.
+  const three = endNames([[10, 14, 13, 18, 20, 24], [42, 48, 44, 42, 47, 50], [30, 27, 29, 26, 25, 24]]).geometry;
+  const at = (id: string) => three.labels.find((l) => l.id === `series:${id}`)!.rect.y;
+  expect(at('b')).toBeLessThan(at('c'));
+  expect(at('c')).toBeLessThan(at('a'));
 });
 
 // On a rank chart the tie key stands at that end too: the second name found no seat, and nothing named its line.

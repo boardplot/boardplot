@@ -32,7 +32,7 @@ import { requestClaims, withUnprintedClaims, type ClaimedRequest } from '../../c
 import type { TickBandDerived } from '../../label/tickRow';
 import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighlight, resolveSize, resolveSubtitle } from '../../normalize/shared';
 import { authoredNotes, frameTextOptions, legendOff, legendRequired, normalizeLegendOption, solveFrame, textCarriesUnit, plotHeightAfter, authoredFootnoteCount, type FrameResult, type KeyRequiredType, type LegendItemInput } from '../../frame';
-import { defaultMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../../text';
+import { defaultMeasurer, ellipsize, wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import { sequentialShare } from '../../colorRecipes';
 import { niceBelow, niceStep } from '../../scale';
 import {
@@ -1627,7 +1627,7 @@ export function layoutHeatmap(
   if (shortNotes) for (const row of rows) {
     if (highlights.has(row.id)) continue;
     const tops = annResult.labels.filter((l) => !l.hidden && belowNotes.some((a) => a.id === l.owner.annotationId && 'at' in a && typeof a.at === 'object' && 'seriesId' in a.at && a.at.seriesId === row.id)).map((l) => l.rect.y);
-    if (tops.length > 0) nodes.push({ t: 'text', id: `noteRow:${row.id}`, x: round2(plot0.x + rowBandW), y: round2(minOf(tops)), lines: [row.label], align: 'end', font: labelFont, ink: { token: 'inkMuted' }, typeRole: 'label', owner: { seriesId: row.id }, part: 'annotation' });
+    if (tops.length > 0) nodes.push({ t: 'text', id: `noteRow:${row.id}`, x: round2(plot0.x + rowBandW), y: round2(minOf(tops)), lines: [ellipsize(row.label, labelFont, rowBandW, measure).text], align: 'end', font: labelFont, ink: { token: 'inkMuted' }, typeRole: 'label', owner: { seriesId: row.id }, part: 'annotation' });
   }
   // A wrapped row label is right-aligned line by line to the grid edge.
   const labelRects = new Map(allLabels.map((label) => [`label:${label.id}`, label.rect]));

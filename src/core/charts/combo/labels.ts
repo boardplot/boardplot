@@ -394,7 +394,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
       ], edgeY, lineYs(ci), insideEnd,
       domain.columns.length > 1,
       // Last of all, one step further in: a line marker just inside the column top blocks the inside end by a fraction of a pixel.
-      lowered(insideEnd)),
+      lowered(insideEnd), domain.columns.length > 1 || domain.options.labelPosition === 'outsideEnd'),
     });
   });
 }
@@ -511,7 +511,7 @@ function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
  * nearer a line mark stay as the last resort, so a total is never lost. The
  * solver still keeps every outer seat inside the plot and one step from the first.
  */
-function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: number[], inside: SlotCandidate | undefined, stacked: boolean, insideLast: readonly SlotCandidate[] = []): SlotCandidate[] {
+function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: number[], inside: SlotCandidate | undefined, stacked: boolean, insideLast: readonly SlotCandidate[] = [], outerFirst = stacked): SlotCandidate[] {
   const own = (c: SlotCandidate) => {
     const cy = c.rect.y + c.rect.h / 2;
     // A line point on the column top (within half a pixel) is a tie: the column's own mark where
@@ -519,8 +519,9 @@ function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: numb
     return lineYs.every((ly) => Math.abs(ly - edgeY) < 0.5 ? stacked : Math.abs(cy - ly) > Math.abs(cy - edgeY));
   };
   const far = outer.filter((c) => !own(c)).map(c => ({ ...c, lastResort: true as const }));
-  // Inside a stack a deep total reads as a segment's value; in a single column it reads as the column's.
-  return [...outer.filter(own), ...(inside ? [inside] : []), ...(stacked ? [...far, ...insideLast] : [...insideLast, ...far])].map((c, penalty) => ({ ...c, penalty }));
+  // Inside a stack a deep total reads as a segment's value; in a single column it reads as the column's,
+  // unless the value was asked for outside.
+  return [...outer.filter(own), ...(inside ? [inside] : []), ...(outerFirst ? [...far, ...insideLast] : [...insideLast, ...far])].map((c, penalty) => ({ ...c, penalty }));
 }
 
 /**
@@ -768,10 +769,12 @@ export function raiseStackTotals(solved: SolveResult, requests: LabelRequest[], 
     const cap = ctx.measure!.capHeight?.(font) ?? font.size * 0.72;
     // The figures stand in the middle of their line box.
     const air = (label.rect.h - cap) / 2;
+    // On or over a reference mark, the total would read as the reference value.
+    const under = maxOf(geometry.marks.referenceTicks.flatMap(({ categoryId, rect }) => categoryId === label.owner.categoryId && rect.y < top ? [rect.y + rect.h] : []));
     for (let gap = air + 3; gap >= TIGHT_TOTAL_GAP; gap -= 0.5) {
       const rect = { ...label.rect, y: top - gap - cap - air };
       const figures = { ...rect, y: top - gap - cap, h: cap };
-      if (strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
+      if (figures.y < under + TIGHT_TOTAL_GAP || strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
         || points.some((point) => markerGap(figures, point, MARKER_R) < TIGHT_TOTAL_GAP)
         || occupied.some(figures, 2, (claim) => claim.kind !== 'mark' && !(claim.kind === 'label' && sameOwner(claim.owner, label.owner)))) continue;
       moveLabel(occupied, label, rect);

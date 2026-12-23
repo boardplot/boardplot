@@ -315,6 +315,20 @@ describe('diagram cycle arrows', () => {
     for (const node of geometry.marks.nodes) expect(away(geometry.labels.find((label: any) => label.id === `node-label:${node.id}`).rect), node.id).toBeGreaterThan(away(node.rect));
   });
 
+  // A circle takes the shorter side of its box, and the arrows ended at the longer one: beside a wide box they pointed at nothing.
+  it('ends every arrow on the circle of a step whose box is wider than tall', () => {
+    const at = [[0.5, 0.12], [0.85, 0.5], [0.5, 0.88], [0.15, 0.5]];
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'diagram',
+      data: { nodes: at.map(([x, y], order) => ({ id: `s${order}`, kind: 'step', shape: { kind: 'circle' }, label: `Step ${order + 1}`, order, position: { x, y }, size: { width: 200, height: 40 } })) },
+      options: { variant: 'circular-process', title: 'Cycle', size: { width: 720 } } } as never)) as any;
+    const rects = new Map<string, any>(geometry.marks.nodes.map((node: any) => [node.id, node.rect]));
+    expect(geometry.marks.edges).toHaveLength(4);
+    for (const edge of geometry.marks.edges) for (const { nodeId, point } of [edge.source, edge.target]) {
+      const rect = rects.get(nodeId);
+      expect(Math.hypot(point.x - rect.x - rect.w / 2, point.y - rect.y - rect.h / 2), `${edge.id} at ${nodeId}`).toBeCloseTo(Math.min(rect.w, rect.h) / 2, -1);
+    }
+  });
+
   // The room for the arrows can cost a long name its seat on a narrow card. The ring closes up before it is refused.
   it('keeps every name of 12 steps at 400 px', () => {
     const names = ['Sense\nRead market signals', 'Plan\nSet the response', 'Execute\nRun the system', 'Learn\nLock in gains', 'Adapt\nChange the plan', 'Fund\nMove the money',

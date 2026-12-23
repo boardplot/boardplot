@@ -9,13 +9,15 @@ export function keyLook<P extends string>(
 ): { paint?: Paint; pattern?: P } {
   const [first] = looks;
   if (!first) return {};
+  // Two theme colours that agree in one theme can differ in the next, so a repaint would keep a wrong choice.
+  const name = (paint: Paint) => 'css' in paint ? css(paint) : JSON.stringify(paint);
   const worn = new Map<string, { paint: Paint; count: number }>();
   for (const { paint } of looks) {
-    const color = css(paint);
+    const color = name(paint);
     const entry = worn.get(color);
     if (entry) entry.count++;
     else worn.set(color, { paint, count: 1 });
   }
   if (worn.size === 1 && looks.every((look) => look.pattern === first.pattern && look.outline === first.outline)) return { paint: first.paint, pattern: first.pattern };
-  return worn.has(css(own)) ? {} : { paint: [...worn.values()].reduce((most, entry) => entry.count > most.count ? entry : most).paint };
+  return worn.has(name(own)) ? {} : { paint: [...worn.values()].reduce((most, entry) => entry.count > most.count ? entry : most).paint };
 }

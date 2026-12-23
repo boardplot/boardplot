@@ -24,6 +24,7 @@ import { getFixtures } from '../src/fixtures';
 import { resolvePaint } from '../src/core/svg/paint';
 import { resolveTheme } from '../src/core/theme';
 import type { Geometry } from '../src/core/types/scene';
+import { accessibleDataTable } from '../src/core/a11y/accessibility';
 import { interactionRecords } from '../src/core/a11y/records';
 
 // colorblindSafe was refused on KPI, waterfall and pvm although all three paint a good/bad pair, and on every chart that paints none.
@@ -848,6 +849,16 @@ it('paints a segment id in its first authored fill on every bar, in the key and 
   const north = drawn.scene.flatMap((node) => node.t === 'rect' && (node.owner?.segmentId === 'n' || node.owner?.seriesId === 'n') ? [[node.owner.categoryId ?? node.part, node.fill]] : []);
   expect(north).toEqual(['swatch', 'q1', 'q2', 'q3', 'year'].map((owner) => [owner, { css: '#1F6F8B' }]));
   expect(drawn.warnings.filter((warning) => warning.code === 'segment-identity-mismatch')).toHaveLength(1);
+});
+
+// The data table headed a part with its last name, while the chart and its key print the first one.
+it('names a segment id in the data table as the chart does when its names differ', () => {
+  const request = resolveChartRequest({ type: 'waterfall', data: { items: [
+    { id: 'up', segments: [{ id: 'w', label: 'Europe', value: 20 }, { id: 'e', label: 'Asia', value: 10 }] },
+    { id: 'down', segments: [{ id: 'w', label: 'EMEA', value: -5 }, { id: 'e', label: 'Asia', value: -4 }] }, { id: 'end', type: 'total' },
+  ] } } as never);
+  const records = interactionRecords({ request, geometry: layoutResolvedRequest(request), scope: request.scope, claims: [] } as never);
+  expect(accessibleDataTable(records).columns.map((column) => column.label)).toEqual(['Europe', 'Asia']);
 });
 
 type BridgeItem = { id: string; label?: string; type?: string; value?: number; segments?: { id: string; label?: string; value: number }[] };
