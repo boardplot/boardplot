@@ -27,8 +27,23 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Table and DimSwitch: the unit of a wrapped row name stays behind its last word. It takes a line of its own only where it does not fit there. A name on one line is not broken for a unit of several words. Before, the unit of a wrapped name stood alone under the name. There is no option to bring back the old lines.
 - Table and DimSwitch: on a row with change lines, a wrapped row name starts level with its value. Before, it started higher than the value. There is no option to bring back the old position.
+- React: a column with `emphasis: 'strong'` prints its cells bold, as in the SVG. The row names of the benchmark variant are bold too. To keep the weight of the row, in the SVG too, set `theme: { overrides: { table: { weights: { blockFigure: 'row' } } } }`.
+- React: the in-cell bars of a column start at one place and share one longer scale, as in the SVG. There is no option to bring back the old bars.
 - React: in a table that scrolls on a narrow page, a long unit wraps with its row name, so the first figures stay in view. Before, the label column was as wide as the unit on one line.
 - Table and DimSwitch: a shaded row no longer breaks the divider beside the labels, and the rule over a shaded row keeps its weight.
+- React: a column with `pin: 'end'` stays in view in a table with more than 40 columns.
+- React: a page can pass `sort` or `collapsed` as an inline value and store `onScrollChange` in state. Before, the table then rendered without end.
+- React: rows that the reader folded stay folded when new values change the ranking. The header sort, the column toggles and the change lines keep their state too.
+- React: a table draws its new column widths at once when its card changes width. Columns slide only while one opens or closes. Before, a narrower card cut off the last columns for a moment and showed a scrollbar.
+- React: a table reports its scroll state after a column has opened or closed. Before, a table that no longer scrolled kept its scroll region, its tab stop and its old scroll width.
+- React: a table with a sparkline logs no key errors in the console.
+- React: a table sparkline draws the bridge over a missing period dotted, outlines its ring and draws the end point of a theme that uses a ring. Before, the bridge was solid, the ring had no outline and the end point was missing. The SVG already drew all of them.
+- React: two long row names that differ only at the end stay apart. The cell keeps the end of the name, as in the SVG. The full name stays in the title and for a screen reader.
+- React: a text or status cell that does not wrap has its full text in a title.
+- React: the subtitle of a table sets its bold parts in bold, as the image does.
+- React: a banded column and the column dividers run through the section rows, as in the image. Before, the band stopped at every section heading.
+- React: with `options.signs: 'operators'`, a change line and a note start under their row label. Before, they started left of it.
+- React: a sortable column head stands on the same line as the other heads. Before, it stood 4 px higher.
 
 ### DimSwitch
 
@@ -85,6 +100,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - A diagram that is too small for its labels shows the "This chart needs more room." card and calls `onRefused` with the size it needs. Before, it showed the error card and did not call `onRefused`.
 - The "This chart needs more room." card grows to show its whole headline and hint when neither the page nor the `size` option sets a height. Before, the card could cut them.
 - `BoardplotChart`: the placeholder of a line, column, combo or other 16:9 chart without a height reserves nearly the height that the chart draws at, so the page below moves less. Before, it reserved only the smallest height of the chart.
+- React: a card refused for wrong data says that the chart cannot be shown, in every chart component. Before, it asked the reader for more room. Such a card now takes its words from `strings.failureMessage` and `strings.failureHint`. The refusal code, the details and `onRefused` stay the same.
 - A chart with its own hover card content no longer logs a React style error in development.
 
 ### Hover

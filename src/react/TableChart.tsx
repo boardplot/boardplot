@@ -9,6 +9,7 @@ import { belowTableViewportFloor, columnHeadText } from '../core/charts/table/wi
 import { tableScrollRung } from '../core/charts/table/need';
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -25,7 +26,7 @@ import {
 } from 'react';
 import { useIsomorphicLayoutEffect as useLayoutEffect } from './useIsomorphicLayoutEffect';
 import { resolveCanvasOptions, resolveSize } from '../core/normalize/shared';
-import { canvasMargin, themeRegistrations } from '../core/theme';
+import { canvasMargin, emphasisWeight, themeRegistrations } from '../core/theme';
 import { measureResolvedRequest, resolveChartRequest, type ResolvedChartRequest } from '../core/request';
 import { AUTHORED_EXAMPLES, UNIT_STAND_INS } from '../core/formatPrecision';
 import { asFirstFrame, DeferredCoreError, type DeferredName } from '../core/deferred';
@@ -53,6 +54,7 @@ import {
   expansionRootsHidden,
   groupSpans,
   heatColumn,
+  cellDrawsTabular,
   inCellBarMaxima,
   numericCell,
   printsFigures,
@@ -73,6 +75,7 @@ import { strongRow, strongRows, type StrongRows } from '../core/charts/table/lad
 import {
   browserSlack,
   cellPadEnd,
+  figureFont,
   pinnedColumns,
   trackTemplate,
   trackTotal,
@@ -91,6 +94,7 @@ import { heatEncodingRefusals } from '../core/charts/table/encodings/heatOptions
 import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparkline/layout';
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
+import { distinctCut } from '../core/label/fitText';
 import type { LintWarning, Paint, RefusedLayout, SceneNode } from '../core/types/scene';
 import { defaultMeasurer, isCachedTextMeasurer, splitNameBreaks, TEXT_ASCENT, wrapText, type FontSpec, type TextMeasurer } from '../core/text';
 import type { Id } from '../core/types/cell';
@@ -783,13 +787,14 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    *
    * The reset key is the table's STRUCTURAL identity, not its values: replacing
    * the document resets, while new numbers in the same shape keep the reader's
-   * expansions where they put them. Reset happens during render, which is React's
+   * expansions where they put them, also when they rank the rows anew: the rows
+   * count without their order. Reset happens during render, which is React's
    * documented way to adjust state on a prop change — an effect would paint one
    * frame of the wrong table first.
    */
   const structureKey = useMemo(
     () => resolved === undefined ? '' :
-      encodeStructuralIds(resolved.table.rows.map((row) => row.id)) +
+      encodeStructuralIds(resolved.table.rows.map((row) => row.id).sort()) +
       encodeStructuralIds(resolved.table.columns.map((column) => column.id)) +
       encodeStructuralIds(resolved.table.columnToggles.map((toggle) => toggle.id)),
     [resolved?.table],
@@ -829,7 +834,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       ),
     [currentColumnVisibility, resolved?.table.columnToggles],
   );
-  const sort = isSortControlled ? (isColumnSort(controlledSort) ? controlledSort : null) : uncontrolledSort;
+  // By content, as `collapsed` below: an inline `sort={{ … }}` made new rows on every host render, and a host that stores
+  // `onScrollChange` in state then rendered without end.
+  const sort = useStableValue(isSortControlled ? (isColumnSort(controlledSort) ? controlledSort : null) : uncontrolledSort);
   const sortedTable = useMemo(() => {
     if (resolved === undefined) return undefined;
     const sorted = sortRows(resolved.table, sort, request?.locale?.language);
@@ -866,7 +873,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    * and nothing offers a pointer. The rows still fold where the host says.
    */
   const readOnlyTree = (isCollapsedControlled && onCollapsedChange === undefined) || !interactions;
-  const collapsed = isCollapsedControlled ? controlledCollapsed : uncontrolledCollapsed;
+  const collapsed = useStableValue(isCollapsedControlled ? controlledCollapsed : uncontrolledCollapsed);
   // A foldable: false parent stays open whatever the host's state names.
   const collapsedSet = useMemo(() => {
     const fixed = new Set((table?.rows ?? []).filter((row) => row.foldable === false).map((row) => row.id));
@@ -1031,10 +1038,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     observer?.observe(sample);
     return () => observer?.disconnect();
   }, [containRowPages, grid.tableRef, rows]);
-  const hiddenColumns = useMemo(() => {
+  // By content: the head animates the tracks when this set changes, and new data alone must not.
+  const hiddenColumns = useStableValue(useMemo(() => {
     const drawn = new Set(columns.map((column) => column.id));
     return new Set(allColumns.filter((column) => !drawn.has(column.id)).map((column) => column.id));
-  }, [allColumns, columns]);
+  }, [allColumns, columns]));
   const reuseGrid = resolved !== undefined && !exposed && (metricMeasure === defaultMeasurer || isCachedTextMeasurer(metricMeasure));
   // A warning listener can retain the records it received, even after it detaches.
   const reportedWarnings = useRef(false);
@@ -1261,8 +1269,15 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       x += trackWidth(column.id);
     }
     // A group a spacer stands off draws no divider on the SVG: the gap is the separation.
-    return { left, end: x, groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && trackWidth(`bp-spacer:${id}`) <= 0) };
-  }, [trackWidth, allColumns, hiddenColumns, groupMarks, roomBefore, snapRoom]);
+    const drawn = (id: Id): SectionMark => {
+      const at = gridTracks.findIndex((track) => track.id === id);
+      return { id, track: at + (roomTrack !== undefined && at >= roomTrack ? 2 : 1), width: trackWidth(id) };
+    };
+    const endPins = endPinVars === undefined ? undefined : groupMarks.endPins;
+    return { left, end: x, bands: [...groupMarks.banded].filter((id) => left.has(id) && !endPins?.has(id)).map(drawn),
+      endPins: [...endPins?.keys() ?? []].filter((id) => left.has(id)).map(drawn),
+      groupStart: [...groupMarks.groupStart].filter((id) => left.has(id) && !endPins?.has(id) && trackWidth(`bp-spacer:${id}`) <= 0).map(drawn) };
+  }, [trackWidth, allColumns, hiddenColumns, groupMarks, roomBefore, snapRoom, gridTracks, roomTrack, endPinVars]);
   const gridStyle = useMemo(() => ({
     ...(manyLabelLines ? { '--bp-label-lines': tableOptions?.rowLabelLines } : {}),
     // Under 'frame' the empty track is at least the right margin wide.
@@ -1342,9 +1357,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const scrollListener = useRef(onScrollChange);
   scrollListener.current = onScrollChange;
   const scrollLabel = useRef('');
+  // The head calls it once the tracks of an opened or closed column have their final width.
+  const reportScroll = useRef<() => void>(undefined);
   useEffect(() => {
     if (scroller === null) return undefined;
-    const report = () => {
+    const report = reportScroll.current = () => {
       if (scroller.clientWidth > 0) setScrollWidth(before => (before ?? container.size.width) === scroller.clientWidth ? before : scroller.clientWidth);
       if (fillHeight && scroller.clientWidth > 0) {
         const gutter = scroller.offsetWidth - scroller.clientWidth;
@@ -1438,7 +1455,9 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     if (!windowed || printing) return undefined;
     const key = viewKey ?? viewRange(0, 0);
     const [first, last] = key.split('\u0000');
-    const ids = new Set<Id>([...pinned.keys()]);
+    // Pinned columns of both sides are always built, and they pull in no neighbours.
+    const held = new Set<Id>([...pinned.keys(), ...(endPinVars === undefined ? [] : groupMarks.endPins!.keys())]);
+    const ids = new Set<Id>(held);
     if (focusColumn !== undefined) ids.add(focusColumn);
     let inside = false;
     for (const span of trackSpans) {
@@ -1448,12 +1467,12 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     }
     // Whole blocks of WINDOW_BLOCK columns: a block outside the window keeps its light cells while the reader scrolls.
     const blocks = new Set<number>();
-    allColumns.forEach((column, index) => { if (ids.has(column.id) && !pinned.has(column.id)) blocks.add(Math.floor(index / WINDOW_BLOCK)); });
+    allColumns.forEach((column, index) => { if (ids.has(column.id) && !held.has(column.id)) blocks.add(Math.floor(index / WINDOW_BLOCK)); });
     allColumns.forEach((column, index) => { if (blocks.has(Math.floor(index / WINDOW_BLOCK))) ids.add(column.id); });
     const before = windowRef.current;
     if (before !== undefined && before.size === ids.size && [...ids].every((id) => before.has(id))) return before;
     return windowRef.current = ids;
-  }, [windowed, printing, viewKey, viewRange, pinned, focusColumn, trackSpans, allColumns]);
+  }, [windowed, printing, viewKey, viewRange, pinned, endPinVars, groupMarks.endPins, focusColumn, trackSpans, allColumns]);
   // The columns a row draws, in order: an index for a drawn cell, a range for a run of light cells (one per block).
   const columnPlan = useMemo(() => {
     if (windowIds === undefined) return undefined;
@@ -1630,6 +1649,49 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     () => table && inCellBarMaxima(rows, columns),
     [table, rows, columns],
   );
+  // The widest number of each bar column, so every bar of a column starts and scales alike, as the SVG reserves it.
+  const barRooms = useMemo(() => {
+    const bars = measured && theme ? columns.filter((column) => column.cellEncoding?.type === 'inCellBar') : [];
+    return bars.length === 0 ? noColumnScale : new Map(bars.map((column) => [column.id, Math.ceil(Math.max(0, ...rows.map((row) => {
+      const cell = row.cells[column.id];
+      if (cell === undefined) return 0;
+      const font = figureFont(measured!.cellFont(cell), cellDrawsTabular(theme!, column.kind, cell.displayed));
+      const drawn = width.measure(cell.displayed, font).width;
+      return width.browser ? drawn : drawn + browserSlack(font, drawn);
+    })))]));
+  }, [measured, theme, columns, rows, width]);
+  // CSS cuts a long name at its end. Where the start left over also starts another name, the row prints the SVG's cut, which keeps the end.
+  const labelCuts = useMemo((): ReadonlyMap<Id, string> => {
+    const cuts = new Map<Id, string>();
+    const column = columns.find((candidate) => candidate.kind === 'rowLabel');
+    if (measured === undefined || column === undefined) return noColumnScale;
+    const measure: TextMeasurer = width.browser ? width.measure : (text, font) => {
+      const drawn = width.measure(text, font);
+      return { ...drawn, width: drawn.width + browserSlack(font, drawn.width) };
+    };
+    const named = rows.filter((row) => row.role !== 'section' && row.cells[column.id] !== undefined);
+    const names = named.map((row) => row.cells[column.id]!.displayed);
+    // One character stands for the lead mark, which takes its width from the first line.
+    const lead = '\ufffc';
+    const measureLead: TextMeasurer = (text, font) => {
+      if (!text.startsWith(lead)) return measure(text, font);
+      const drawn = measure(text.slice(1), font);
+      return { ...drawn, width: drawn.width + rowLabelLead!.width };
+    };
+    for (const row of named) {
+      const cell = row.cells[column.id]!;
+      const font = measured.cellFont(cell);
+      const room = Math.floor((measured.widths.get(column.id) ?? 0) - padX - cellPadEnd(tableOptions ?? {}, padX, column) - measured.rowIndent(measured.indentStep(cell)));
+      if (room < 20 || measure(cell.displayed, font).width + (rowLabelLead?.width ?? 0) <= room) continue;
+      const mark = rowLabelLead !== undefined && leadBox(rowLabelLead, row) !== undefined ? lead : '';
+      const drawn = mark === '' ? measure : measureLead;
+      const lines = wrapText(mark + cell.displayed, font, room, tableOptions?.rowLabelLines ?? 2, drawn, true).lines;
+      const last = distinctCut(mark + cell.displayed, lines, names.map((name) => mark + name), font, room, drawn, true);
+      const cut = last === undefined ? undefined : [...lines.slice(0, -1), last].join('\n');
+      if (cut?.startsWith(mark)) cuts.set(row.id, cut.slice(mark.length));
+    }
+    return cuts.size > 0 ? cuts : noColumnScale;
+  }, [measured, columns, rows, width, padX, tableOptions, rowLabelLead]);
   // The sparkline cell draws the same mini chart the SVG does: one
   // domain per column over the drawn rows, and the box is the column's own
   // track, so the two surfaces put the same point in the same place.
@@ -1825,6 +1887,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       windowIds={windowIds}
       wideGroups={wideGroups}
       hidden={!headsShown}
+      onMoved={reportScroll}
     />
   );
   const deferLabelLines = manyLabelLines && measured !== undefined ? (row: ResolvedRow) => {
@@ -1848,9 +1911,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
     paintOffscreenRows: tableOptions.paintOffscreenRows === true,
     oneLineLabel: tableOptions.rowLabelLines === 1,
     deferLabelLines,
+    labelCuts,
     anchorWash: tableOptions.anchorWash === true,
     strong,
     barMaxima: reuseGrid && !barMaxima?.size ? noColumnScale : barMaxima!,
+    barRooms,
     grounds,
     groundMode: tableOptions.groupGround ?? theme.table?.groupGround ?? 'expanded',
     heatLanes: reuseGrid && !heatLanes.size ? noColumnScale : heatLanes,
@@ -2002,7 +2067,9 @@ function TableCaption({ frame, keyEntries, arrowEntries, theme }: {
       {frame.markerNotes ? <sup className="bp-footnote-marker" aria-label={frame.markerNotes}>1</sup> : null}
     </span> : null}
     {frame.title && frame.subtitle ? ' ' : null}
-    {frame.subtitle ? <span className="bp-subtitle">{inlineBold(frame.subtitle.segments.map((segment) => segment.text).join(''), theme, theme.type.subtitle.weight ?? 400)}</span> : null}
+    {frame.subtitle ? <span className="bp-subtitle">{frame.subtitle.segments.map((segment, index) => segment.bold
+      ? <strong key={index} style={{ fontWeight: emphasisWeight(theme) }}>{plainText(segment.text)}</strong>
+      : <Fragment key={index}>{inlineBold(segment.text, theme, theme.type.subtitle.weight ?? 400)}</Fragment>)}</span> : null}
     {keyed ? <span className="bp-key" role="list" aria-label="Key">
       {keyEntries.map((entry) => <span key={entry.id} role="listitem">
         <i aria-hidden="true" style={{ background: resolvePaint(entry.fill, theme) }} />{entry.label}
@@ -2174,6 +2241,8 @@ interface TableHeadProps {
   wideGroups: ReadonlySet<Id>;
   /** `columnHeads: false`. */
   hidden: boolean;
+  /** What runs once a column has opened or closed. */
+  onMoved: { readonly current: (() => void) | undefined };
 }
 
 /** A group header starts at its leftmost reachable member: `columnGroups[].columns` need not follow display order. */
@@ -2204,6 +2273,7 @@ const TableHead = memo(function TableHead({
   windowIds,
   wideGroups,
   hidden,
+  onMoved,
 }: TableHeadProps): ReactElement {
   // A sub-label is a second line under the label. Where one column
   // in the row has one, every other head cell reserves the same line, so the
@@ -2232,6 +2302,8 @@ const TableHead = memo(function TableHead({
     togglesByGroup.set(groupId, toggles);
   }
 
+  // The tracks slide only while a column opens or closes (`data-bp-columns-moving` on the grid, set before the
+  // browser styles the new tracks); a resize or new data draws them at once.
   // A head cell whose track opens from zero grows over the layout transition.
   // It keeps its label on one line (`data-bp-opening`) until the track is
   // full width, so the head row does not stretch while the track is narrow.
@@ -2243,17 +2315,22 @@ const TableHead = memo(function TableHead({
     if (was === hiddenColumns) return;
     const head = headRef.current;
     const row = head?.querySelector('[role="row"]');
-    if (!head || !row) return;
+    const grid = head?.closest('.bp-table-grid');
+    if (!head || !row || !grid) return;
+    grid.setAttribute('data-bp-columns-moving', '');
     const ms = parseFloat(getComputedStyle(row).transitionDuration) * 1000;
-    if (!(ms > 0)) return;
     const opened = (ids: readonly Id[]) => ids.every((id) => was.has(id)) && ids.some((id) => !hiddenColumns.has(id));
     const cells = [...head.querySelectorAll<HTMLElement>('[data-col-id],[data-group-id]')].filter((cell) =>
       cell.dataset.colId !== undefined
         ? opened([cell.dataset.colId])
         : opened(groupById.get(cell.dataset.groupId!)?.columnIds ?? []));
     cells.forEach((cell) => cell.setAttribute('data-bp-opening', ''));
-    const done = () => cells.forEach((cell) => cell.removeAttribute('data-bp-opening'));
-    const timer = setTimeout(done, ms);
+    const done = () => {
+      grid.removeAttribute('data-bp-columns-moving');
+      cells.forEach((cell) => cell.removeAttribute('data-bp-opening'));
+    };
+    if (!(ms > 0)) return done();
+    const timer = setTimeout(() => { done(); onMoved.current?.(); }, ms);
     return () => { clearTimeout(timer); done(); };
   }, [hiddenColumns]);
 
@@ -2399,6 +2476,9 @@ function headCellStyle(
   } as CSSProperties;
 }
 
+/** A column whose band or divider runs through the section rows, with its grid line. */
+interface SectionMark { id: Id; track: number; width: number }
+
 interface SharedRowProps {
   reuseGrid: boolean;
   palette?: string;
@@ -2412,6 +2492,8 @@ interface SharedRowProps {
   oneLineLabel: boolean;
   /** Label lines past the first that a deferred row reserves; only under `rowLabelLines` above 2. */
   deferLabelLines: ((row: ResolvedRow) => number) | undefined;
+  /** The printed lines of a name whose end cut reads like another name. */
+  labelCuts: ReadonlyMap<Id, string>;
   /** Rows that draw a closing rule (view.finalClosers). */
   closers: ReadonlySet<Id>;
   columns: readonly ResolvedColumn[];
@@ -2420,6 +2502,8 @@ interface SharedRowProps {
   anchorWash: boolean;
   strong: StrongRows;
   barMaxima: ReadonlyMap<Id, number>;
+  /** px the numbers of an in-cell bar column take. */
+  barRooms: ReadonlyMap<Id, number>;
   grounds: ReadonlyMap<Id, 'emphasis' | 'band'>;
   /** `options.groupGround`, else the theme key. */
   groundMode: 'expanded' | 'always' | 'none';
@@ -2455,7 +2539,7 @@ interface SharedRowProps {
   /** 1-based track of each column, on a grid with spacer tracks only. */
   trackColumn: ReadonlyMap<Id, number> | undefined;
   /** Each drawn column's left edge from the grid's start, and the columns that open a group. */
-  columnEdges: { left: ReadonlyMap<Id, number>; end: number; groupStart: readonly Id[] };
+  columnEdges: { left: ReadonlyMap<Id, number>; end: number; bands: readonly SectionMark[]; endPins: readonly SectionMark[]; groupStart: readonly SectionMark[] };
   /** Each column's start and width in the track list, for the runs outside the column window. */
   liteSlots?: ReadonlyMap<Id, { start: number; width: number }>;
   /** The drawn columns by index, and the runs outside the window, while the columns are windowed. */
@@ -2671,7 +2755,7 @@ function TableGridRow({ rowIndex, final, ...content }: GridRowProps): ReactEleme
 /** A row that moves changes its accessible index and keeps its cells. */
 const TableRowCells = memo(function TableRowCells({
   reuseGrid, palette, oneLineLabel, row, columnIndices, light, floating, columns, hiddenColumns, collapsed, hidden,
-  barMaxima, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
+  labelCuts, barMaxima, barRooms, heatLanes, sparkDomains, sparkWidths, theme, measure, groupMarks, levelNouns, childCounts,
   inlineVisibility, onToggleRow, staticMarks, labelLead, fillers, focus, pinned, trackColumn, columnEdges,
   figures, liteSlots, columnPlan, foldable, toggles, selects, foldsOnRow,
 }: Omit<GridRowProps, 'rowIndex' | 'final'> & {
@@ -2709,14 +2793,25 @@ const TableRowCells = memo(function TableRowCells({
   // empty width (`--bp-section-spill`): it reads against the table, as on the SVG.
   const pinnedSpan = row.role === 'section' && theme.table?.blockRule === 'rule' && trackColumn === undefined && pinned.size > 0
     ? columns.findIndex((column) => !pinned.has(column.id)) : -1;
-  // The dividers a section heading's cells draw, at their offsets inside each
-  // cell. A pinned heading cell draws the pinned group starts, the rest of
-  // its row the others; a heading across the grid draws the ones that
-  // scroll with it, and a pinned one only where nothing pins.
+  // The column bands and the dividers a section heading's cells draw, on the row's own tracks. A pinned heading cell
+  // draws those of the pinned columns, the rest of its row the others. A heading across the grid draws them all: the
+  // stylesheet covers them where they scroll under the pinned label, and a pinned band stays at its place.
   const restStart = pinnedSpan > 0 ? columnEdges.left.get(columns[pinnedSpan]!.id) ?? 0 : 0;
-  const sectionRules = (inPinned: boolean, start: number) => row.role !== 'section' ? null
-    : columnEdges.groupStart.filter((id) => (pinnedSpan > 0 ? pinned.has(id) === inPinned : !pinned.has(id)))
-      .map((id) => <span key={id} aria-hidden="true" className="bp-section-rule" style={{ insetInlineStart: `${columnEdges.left.get(id)! - start}px` }} />);
+  const sectionMarks = (inPinned: boolean, start: number) => {
+    const bands = columnEdges.bands.filter(({ id }) => pinnedSpan <= 0 || pinned.has(id) === inPinned);
+    const rules = columnEdges.groupStart.filter(({ id }) => pinned.has(id) === (pinnedSpan > 0 && inPinned));
+    // A column pinned to the right end covers what scrolls under it, as its data cells do.
+    const endPins = pinnedSpan > 0 && inPinned ? [] : columnEdges.endPins;
+    return bands.length + rules.length + endPins.length === 0 ? null : <span aria-hidden="true" className="bp-section-marks" style={{ insetInlineStart: `${-start}px` }}>
+      {bands.map(({ id, track, width }) => {
+        const pin = pinnedSpan > 0 ? undefined : pinned.get(id);
+        return <i key={id} style={pin === undefined ? { gridColumn: track } : { gridColumn: '1 / -1', position: 'sticky', zIndex: 1, insetInlineStart: `${columnEdges.left.get(id)!}px`, width: `${width}px` }} />;
+      })}
+      {rules.map(({ id, track }) => <b key={id} style={{ gridColumn: track }} />)}
+      {endPins.map(({ id, track, width }) => <i key={id} data-bp-pin-end="" data-bp-band={groupMarks.banded.has(id) ? '' : undefined} data-bp-group-start={groupMarks.groupStart.has(id) ? '' : undefined}
+        style={{ gridColumn: `1 / ${track + 1}`, width: `${width}px`, '--bp-pin-right': `var(--bp-pin-right-${groupMarks.endPins!.get(id)},0px)` } as CSSProperties} />)}
+    </span>;
+  };
 
   return (
     <>
@@ -2735,7 +2830,7 @@ const TableRowCells = memo(function TableRowCells({
             ...(pinnedSpan > 0 ? { '--bp-section-spill': `${columnEdges.end - restStart}px` } : {}),
             gridColumn: pinnedSpan > 0 ? `1 / ${pinnedSpan + 1}` : '1 / -1' } as CSSProperties}
         >
-          {sectionRules(true, 0)}
+          {sectionMarks(true, 0)}
           {row.badge === undefined ? (
             <CellContent
               cell={row.cells[rowLabel.id]!}
@@ -2760,7 +2855,7 @@ const TableRowCells = memo(function TableRowCells({
           )}
         </div>
       ) : null}
-      {pinnedSpan > 0 ? <div aria-hidden="true" data-bp-section-rest="" style={{ gridColumn: `${pinnedSpan + 1} / -1` }}>{sectionRules(false, restStart)}</div> : null}
+      {pinnedSpan > 0 ? <div aria-hidden="true" data-bp-section-rest="" style={{ gridColumn: `${pinnedSpan + 1} / -1` }}>{sectionMarks(false, restStart)}</div> : null}
       {row.role === 'section' ? null : (
         (columnPlan ?? columns.map((_, index) => index)).map((entry) => {
           // A run of columns outside the window draws as one light box.
@@ -2793,6 +2888,7 @@ const TableRowCells = memo(function TableRowCells({
               gridColumn={trackColumn?.get(column.id)}
               labelNote={labelNote}
               barMaximum={barMaxima.get(column.id)}
+              barRoom={barRooms.get(column.id)}
               sparkDomain={sparkDomains.get(column.id)}
               sparkWidth={sparkWidths.get(column.id)}
               inlineVisibility={inlineVisibility}
@@ -2816,6 +2912,7 @@ const TableRowCells = memo(function TableRowCells({
                 row={row}
                 mark={mark}
                 oneLineLabel={oneLineLabel}
+                cut={labelCuts.get(row.id)}
                 before={labelLead === undefined ? undefined : leadBox(labelLead, row)}
                 barMaximum={barMaxima.get(column.id)}
                 spark={{
@@ -2894,7 +2991,7 @@ function liteText(row: ResolvedRow, column: ResolvedColumn, inlineVisibility: Re
 const liteStyle = (gridColumn: number | undefined): CSSProperties => ({ ...(gridColumn === undefined ? {} : { gridColumn }), overflow: 'hidden', whiteSpace: 'nowrap' });
 
 /** One value cell of a grid row; memoised, so its props are the stable values the row hands down. */
-const GridValueCell = memo(function GridValueCell({ palette, row, column, colIndex, focus, groupMarks, hiddenColumns, hidden, heatLane, theme, measure, figures, pin, gridColumn, labelNote, barMaximum, sparkDomain, sparkWidth, inlineVisibility }: {
+const GridValueCell = memo(function GridValueCell({ palette, row, column, colIndex, focus, groupMarks, hiddenColumns, hidden, heatLane, theme, measure, figures, pin, gridColumn, labelNote, barMaximum, barRoom, sparkDomain, sparkWidth, inlineVisibility }: {
   row: ResolvedRow;
   column: ResolvedColumn;
   colIndex: number | undefined;
@@ -2911,6 +3008,7 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
   gridColumn: number | undefined;
   labelNote: boolean;
   barMaximum: number | undefined;
+  barRoom: number | undefined;
   sparkDomain: SparklineDomain | undefined;
   sparkWidth: number | undefined;
   inlineVisibility: Record<Id, boolean>;
@@ -2927,8 +3025,8 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
     >
       {column.kind !== 'encoding' && column.cellEncoding === undefined && cell.kind !== 'status'
         && cell.note === undefined && cell.href === undefined
-        ? <span className="bp-value">{cell.displayed}</span>
-        : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
+        ? <span className="bp-value" title={fullText(cell, column)}>{cell.displayed}</span>
+        : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} barRoom={barRoom} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
       {labelNote ? <span className="bp-note-spacer" aria-hidden="true" /> : null}
       {inlineLines({ row, column, visibility: inlineVisibility, noteLine: column.noteLine === true ? cell.note : undefined })}
     </div>
@@ -3017,6 +3115,11 @@ function inlineLines({ row, column, visibility, noteLine }: {
 function cellTitle(lineTitle: string | undefined, cell: ResolvedCell): string | undefined {
   const parts = [lineTitle, cell.band?.label].filter((part): part is string => part !== undefined && part !== '');
   return parts.length === 0 ? undefined : parts.join(' · ');
+}
+
+/** The whole text of a cell that a narrow column can cut. A value column never cuts its figure. */
+function fullText(cell: ResolvedCell, column: ResolvedColumn): string | undefined {
+  return column.kind === 'rowLabel' || (column.kind === 'text' || column.kind === 'status') && !column.wrap ? cell.displayed || undefined : undefined;
 }
 
 /** The inline lines under one value as hover text: each line's label and figure. */
@@ -3304,6 +3407,9 @@ interface CellContentProps {
   column: ResolvedColumn;
   row?: ResolvedRow;
   barMaximum?: number;
+  barRoom?: number;
+  /** The lines a cut name prints in place of the CSS cut. */
+  cut?: string;
   spark?: SparkContext;
   /**
    * What prints after the label on the label's own line: the collapsed
@@ -3399,21 +3505,22 @@ function sparklineSummary(row: ResolvedRow, sourceColumns: readonly Id[], missin
 
 /** The four node kinds a sparkline emits, painted the way the SVG paints them. */
 function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
-  const common = { key: node.id, ...sceneAttributes(node) };
+  const common = sceneAttributes(node);
   switch (node.t) {
     case 'path':
-      return <path {...common} d={node.d}
+      return <path key={node.id} {...common} d={node.d}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)}
         stroke={node.stroke === undefined ? undefined : resolvePaint(node.stroke, theme)}
-        strokeWidth={node.width} strokeLinecap="round" strokeLinejoin="round" />;
+        strokeWidth={node.width} strokeDasharray={node.dash?.join(' ')} strokeLinecap="round" strokeLinejoin="round" />;
     case 'rect':
-      return <rect {...common} x={node.rect.x} y={node.rect.y} width={node.rect.w} height={node.rect.h}
+      return <rect key={node.id} {...common} x={node.rect.x} y={node.rect.y} width={node.rect.w} height={node.rect.h}
         fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
     case 'circle':
-      return <circle {...common} cx={node.cx} cy={node.cy} r={node.r}
-        fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
+      return <circle key={node.id} {...common} cx={node.cx} cy={node.cy} r={node.r}
+        fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)}
+        stroke={node.stroke === undefined ? undefined : resolvePaint(node.stroke, theme)} strokeWidth={node.strokeWidth} />;
     case 'text':
-      return <text {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
+      return <text key={node.id} {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
         textAnchor={node.align === 'end' ? 'end' : node.align === 'middle' ? 'middle' : 'start'}
         fontFamily={node.font.family} fontSize={node.font.size} fontWeight={node.font.weight}
         fill={resolvePaint(node.ink, theme)}>{node.lines.join(' ')}</text>;
@@ -3427,6 +3534,8 @@ function CellContent({
   column,
   row,
   barMaximum = 0,
+  barRoom = 0,
+  cut,
   spark,
   after,
   before,
@@ -3464,7 +3573,7 @@ function CellContent({
     // decides it: 'negative' takes the bad fill, so under lowerIsBetter a
     // rise is the negative side.
     main = (
-      <span className="bp-in-cell-bar" data-bar-sign={cell.raw !== 0 && badSide(cell.raw < 0, cell.polarity) ? 'negative' : 'positive'}>
+      <span className="bp-in-cell-bar" data-bar-sign={cell.raw !== 0 && badSide(cell.raw < 0, cell.polarity) ? 'negative' : 'positive'} style={{ gridTemplateColumns: `minmax(0,1fr) minmax(${barRoom}px,max-content)` }}>
         <span className="bp-in-cell-track" aria-hidden="true">
           <span className="bp-in-cell-fill" style={{ width: `${scale}%` }} />
         </span>
@@ -3476,6 +3585,9 @@ function CellContent({
     // The direction glyph the SVG sets before the change, in its tone:
     // the grid printed the coloured number alone.
     main = <><span className="bp-arrow" aria-hidden="true">{arrowGlyph(printedNumber(cell), barMaximum, column.cellEncoding.scale)}</span>{cell.displayed}</>;
+  } else if (cut !== undefined) {
+    // The full name stays the accessible one.
+    main = <><span className="bp-spark-text">{cell.displayed}</span><span className="bp-label-cut" aria-hidden="true">{cut}</span></>;
   } else if (column.kind === 'rowLabel') {
     // The breaks the SVG may take after _ - / . (NAME_BREAK), so a long name wraps at the same places.
     // A <wbr> breaks under `white-space: nowrap` too, so a one-line label has none.
@@ -3503,7 +3615,7 @@ function CellContent({
     </>
   );
   const href = safeHref(cell.href);
-  const drawn = <span className="bp-value" title={column.kind === 'rowLabel' ? cell.displayed : undefined}>{href === undefined ? content : <a href={href} rel="noopener">{content}</a>}{after}</span>;
+  const drawn = <span className="bp-value" title={fullText(cell, column)}>{href === undefined ? content : <a href={href} rel="noopener">{content}</a>}{after}</span>;
   const value = mark === undefined || mark === null ? drawn : <span className="bp-label-line">{mark}{drawn}</span>;
   if (!underLabel) return value;
   return <>{value}<span className="bp-note-line">{cell.note}</span></>;

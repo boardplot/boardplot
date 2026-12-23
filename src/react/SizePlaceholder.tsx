@@ -6,7 +6,7 @@ import type { OptionsInput } from '../core/types/optionInput';
 import type { BaseOptions } from '../core/types/options';
 import type { Size } from '../core/geometry';
 import type { RefusedLayout } from '../core/types/scene';
-import type { RefusalFinding } from '../core/schema/refusals';
+import { isSizeDependentRefusal, type RefusalFinding } from '../core/schema/refusals';
 import type { DocumentFinding } from '../core/doc/diagnostics';
 import type { Theme, ThemeRef } from '../core/types/theme';
 import { EMPTY_DATA } from '../core/emptyData';
@@ -48,8 +48,10 @@ const unmounted = () => false;
 export function readerText({ kind, result, renderRefused, children }: Pick<ReaderProps, 'kind' | 'result' | 'renderRefused' | 'children'>, language: string | undefined, host: BoardplotStrings | undefined) {
   const defaults = readerStrings(language);
   const strings = { ...defaults, ...host } as typeof defaults & Record<string, string>;
-  const wording = kind === 'refused' ? 'refusal' : kind === 'spec-error' ? 'failure' : kind;
-  const heading = kind === 'refused' && strings.refusalMessage.includes('{') ? defaults.refusalMessage : strings[`${wording}Message`]!;
+  // Only a refusal that room can lift asks the reader for room; wrong data is for the report owner.
+  const needsRoom = kind === 'refused' && (!result || result.warnings.some(isSizeDependentRefusal));
+  const wording = needsRoom ? 'refusal' : kind === 'empty' ? kind : 'failure';
+  const heading = needsRoom && strings.refusalMessage.includes('{') ? defaults.refusalMessage : strings[`${wording}Message`]!;
   const content = kind === 'refused' && result && renderRefused ? renderRefused(result) : children;
   return { strings, heading, hint: strings[`${wording}Hint`]!, content };
 }

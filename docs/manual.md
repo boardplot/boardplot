@@ -609,7 +609,7 @@ The panel shows up to four title lines and ten body lines. A cut title or body r
 
 `options.footnotes` accepts one string as a one-item array. `options.source` accepts an array of strings, joined with `; ` into one source line. An empty array prints no source. Set `options.strings.source: ""` to print the credit without a prefix or colon.
 
-Boardplot sorts every note under a chart by kind. In the live React chart, the render target decides how much of it the frame prints. A React chart with `fit="content"` takes its height from its content and prints all enabled notes in full. It is as tall as `boardplot render` at the same width. Under `notes.placement: 'info'` a "Notes and sources (N)" button opens the notes the image does not print; it sits in the space the image leaves free for it.
+Boardplot sorts every note under a chart by kind. In the live React chart, the render target decides how much of it the frame prints. A React chart with `fit="content"` takes its height from its content and prints all enabled notes in full. It is as tall as `boardplot render` at the same width. A React table is the exception: its rows set its height in the browser and it has no canvas margins, so it can be taller or shorter than the image. Under `notes.placement: 'info'` a "Notes and sources (N)" button opens the notes the image does not print; it sits in the space the image leaves free for it.
 
 Boardplot prints three caveats by default. Column and combo charts name the parts missing from incomplete stack totals. Stacked area charts report missing values drawn as zero. Scatter charts report clipped points. Other engine notes go to the notes list by default. An authored `notes.show` without `'disclosure'`, such as `['note']`, hides the caveats.
 

@@ -8,7 +8,7 @@
  */
 
 import { getFixtures } from '../src/fixtures';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +55,7 @@ import {
 } from '../src/core/charts/table/view';
 import type { Fixture } from '../src/core/registry';
 import type { TableData, TableOptions } from '../src/core/types/table';
-import { DimSwitchChart, TableChart } from '../src/react';
+import { DimSwitchChart, TableChart, type TableScrollState } from '../src/react';
 import { TableChart as TableChartEntry } from '../src/react/charts/table';
 
 const actGlobal = globalThis as typeof globalThis & {
@@ -269,6 +269,40 @@ it('switches many comparison lines without motion and keeps the motion of a smal
   expect(still()).toBe(true);
   draw({ change: false, share: true });
   expect(still()).toBe(false);
+});
+
+// A narrower card slid the columns to their new widths, so the last ones were cut off for a moment. After a column
+// closed, the last scroll report still held the width from before the slide.
+it('moves the column tracks only while a column opens or closes, and then reports the scroll state', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'a', kind: 'value', label: 'A' }, { id: 'b', kind: 'value', label: 'B' }],
+    rows: [{ id: 'r', label: 'Row', cells: { a: 1, b: 2 } }],
+    columnToggles: [{ id: 'more', label: 'More', columns: ['b'], defaultVisible: true }],
+  };
+  const onScrollChange = vi.fn();
+  const draw = (width: number, more: boolean) =>
+    act(() => root.render(<TableChart data={data} size={{ width }} columnVisibility={{ more }} onScrollChange={onScrollChange} />));
+  vi.useFakeTimers();
+  // jsdom resolves no custom property, so the rule's duration is given here.
+  const style = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    new Proxy(style(element, pseudo), { get: (real, key) => key === 'transitionDuration' ? '0.16s' : Reflect.get(real, key) }));
+  try {
+    draw(1000, true);
+    const row = container.querySelector('[role="row"]')!;
+    const rules = Array.from(document.head.querySelector<HTMLStyleElement>('style[data-bp-table-theme]')!.sheet!.cssRules)
+      .filter((entry): entry is CSSStyleRule => entry instanceof CSSStyleRule && entry.style.getPropertyValue('transition').includes('grid-template-columns'));
+    expect(rules).toHaveLength(1);
+    const moves = () => row.matches(rules[0]!.selectorText);
+    draw(800, true);
+    expect(moves()).toBe(false);
+    draw(800, false);
+    expect(moves()).toBe(true);
+    onScrollChange.mockClear();
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(moves()).toBe(false);
+    expect(onScrollChange).toHaveBeenCalledTimes(1);
+  } finally { spy.mockRestore(); vi.useRealTimers(); }
 });
 
 describe('TableChart uncontrolled state', () => {
@@ -490,6 +524,52 @@ describe('TableChart uncontrolled state', () => {
     const updated = { ...data, rows: [{ ...data.rows[0]!, cells: { ...data.rows[0]!.cells, c44: 'Updated & still text' } }] };
     act(() => root.render(<TableChart data={updated} size={{ width: 400 }} />));
     expect(last()?.textContent).toBe('Updated & still text');
+  });
+
+  // Past 40 columns the pinned Total fell into the light cells, which carry no pin, so it scrolled out of view.
+  it('keeps a column pinned to the right end in a table that builds only the columns in view', () => {
+    const periods = Array.from({ length: 45 }, (_, index) => ({ id: `p${index}`, kind: 'value' as const, label: `W${index}`, width: 60 }));
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Item', width: 100 }, ...periods, { id: 'total', kind: 'value', label: 'Total', width: 60, pin: 'end' }],
+      rows: [{ id: 'r', label: 'Item', cells: Object.fromEntries([...periods.map((column) => [column.id, 1]), ['total', 45]]) }],
+    };
+    act(() => root.render(<TableChart data={data} size={{ width: 400 }} />));
+    expect(container.querySelector('[data-bp-lite] [aria-colindex="46"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-col-id="total"][data-bp-pin-end]')).toHaveLength(2);
+  });
+
+  // An inline sort or collapsed made new rows on every render, so a host that stores the scroll state rendered without end.
+  it('settles when the host stores the scroll state and writes sort and collapsed inline', () => {
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Region' }, { id: 'value', kind: 'value', label: 'Orders' }],
+      rows: [{ id: 'n', label: 'North', cells: { value: 30 }, children: [{ id: 'o', label: 'Oslo', cells: { value: 30 } }] }, { id: 's', label: 'South', cells: { value: 80 } }],
+    };
+    let renders = 0;
+    function Host() {
+      renders++;
+      const [, setScroll] = useState<TableScrollState>();
+      return <TableChart data={data} size={{ width: 400 }} sort={{ column: 'value', direction: 'desc' }} collapsed={['n']}
+        onScrollChange={(next) => { if (renders < 20) setScroll(next); }} />;
+    }
+    act(() => root.render(<Host />));
+    expect(renders).toBeLessThan(5);
+  });
+
+  // New numbers that change the ranking of a sorted table opened every row the reader had folded.
+  it('keeps the folded rows when new values change the ranking', () => {
+    const data = (north: number): TableData => ({
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Region' }, { id: 'value', kind: 'value', label: 'Orders' }],
+      rows: [
+        { id: 'n', label: 'North', cells: { value: north }, children: [{ id: 'o', label: 'Oslo', cells: { value: 10 } }] },
+        { id: 's', label: 'South', cells: { value: 80 }, children: [{ id: 'r', label: 'Rome', cells: { value: 50 } }] },
+      ],
+    });
+    const draw = (north: number) => act(() => root.render(<TableChart data={data(north)} sort="desc" expansion={{ depth: 'all' }} />));
+    draw(30);
+    click(container.querySelector('[data-row-id="s"] .bp-tree-toggle')!);
+    draw(99);
+    expect(Array.from(container.querySelectorAll('[data-row-id]')).map((row) => row.getAttribute('data-row-id'))).toEqual(['n', 'o', 's', 'r']);
+    expect(container.querySelector('[data-bp-children="s"]')?.hasAttribute('data-bp-collapsed')).toBe(true);
   });
 
   // Opening a large table must not build hover facts before a pointer reaches a cell, including after data updates.
@@ -983,6 +1063,8 @@ describe('TableChart carries the unit (the third surface of the twin)', () => {
       root.render(<TableChart data={uniform} subtitle={{ measure: 'Revenue' }} />);
     });
     expect(container.querySelector('.bp-subtitle')!.textContent).toBe('Revenue in $M');
+    // The grid drew the whole subtitle regular; the SVG sets the measure apart in the emphasis weight.
+    expect(container.querySelector('.bp-subtitle strong')!.textContent).toBe('Revenue');
     const headers = Array.from(
       container.querySelectorAll<HTMLElement>('.bp-columns [role="columnheader"]'),
     ).map((cell) => cell.textContent);
@@ -1038,6 +1120,48 @@ describe('TableChart presentation mode', () => {
     const css = tableStylesheet(themeForWidth(resolveTargetTheme(undefined, 'dashboard'), 960), 'dashboard');
     expect(css).toContain('--bp-foot-size:11px');
     expect(css).toMatch(/\.bp-table \.bp-footnotes\{[^}]*padding-inline:var\(--bp-note-indent,0\)[^}]*font-size:var\(--bp-foot-size\)/);
+  });
+
+  // A text cell cut to its column's width gave the reader no way to read the rest.
+  // The ground of a banded column stopped at every section row, so the column read as separate blocks.
+  it('runs a column band through the section rows, pinned label or not', () => {
+    const banded: TableData = {
+      columns: [{ id: 'kpi', kind: 'rowLabel', label: 'KPI' }, { id: 'week', kind: 'value', label: 'Week 1' }, { id: 'ytd', kind: 'value', label: 'YTD', band: true }],
+      rows: [{ id: 'sales', label: 'Sales', role: 'section', children: [{ id: 'orders', label: 'Orders', cells: { week: 90, ytd: 900 } }] }],
+    };
+    const bands = () => Array.from(container.querySelectorAll<HTMLElement>('[data-row-id="sales"] .bp-section-marks > i'), (band) => band.style.gridColumn);
+    act(() => root.render(<TableChart data={banded} size={{ width: 480 }} />));
+    expect(bands()).toEqual(['3']);
+    act(() => root.render(<TableChart data={banded} size={{ width: 480 }} stickyLabels />));
+    expect(bands()).toEqual(['3']);
+    expect(container.querySelector('[data-bp-section-rest] .bp-section-marks > i')).not.toBeNull();
+    // A pinned end column was shaded in the section rows only: the pinned cells painted the page over their band.
+    const pinnedEnd = { ...banded, columns: banded.columns.map((column) => column.id === 'ytd' ? { ...column, pin: 'end' } : column) } as TableData;
+    act(() => root.render(<TableChart data={pinnedEnd} size={{ width: 480 }} />));
+    const ground = (selector: string) => getComputedStyle(container.querySelector(selector)!).background;
+    expect(ground('[data-row-id="orders"] [data-col-id="ytd"]')).toBe(ground('[data-row-id="sales"] .bp-section-marks > [data-bp-band]'));
+  });
+
+  // The lines under a label ignored the room kept for the operators, so they started left of their own label.
+  it('starts a change line and a note after the operator slot, under their label', () => {
+    const data: TableData = {
+      columns: [{ id: 'kpi', kind: 'rowLabel', label: 'KPI' }, { id: 'jan', kind: 'value', label: 'Jan' }],
+      rows: [
+        { id: 'costs', label: 'Costs', operator: '−', cells: { kpi: { v: 'Costs', note: 'Before refunds' }, jan: 40 } },
+        { id: 'orders', label: 'Orders', cells: { jan: 90 }, children: [{ id: 'share', label: 'Share', inline: true, relation: 'displayOnly', cells: { jan: 12 } }] },
+      ],
+    };
+    act(() => root.render(<TableChart data={data} signs="operators" size={{ width: 480 }} />));
+    const line = (row: string, kind: string) => getComputedStyle(container.querySelector(`[data-row-id="${row}"] [role="rowheader"] ${kind}`)!).marginInlineStart;
+    expect([line('costs', '.bp-note-line'), line('orders', '.bp-line')]).toEqual(['14px', '14px']);
+  });
+
+  it('keeps the full text of a text cell and a status cell in a title', () => {
+    const data: TableData = { columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'subject', kind: 'text', width: 110 }, { id: 'state', kind: 'status', width: 60 }, { id: 'long', kind: 'text', wrap: true }],
+      rows: [{ id: 'a', label: 'North', cells: { subject: 'Your quarterly plan offer ends tonight', state: 'off-track', long: 'A comment that wraps' } }] };
+    act(() => root.render(<TableChart data={data} size={{ width: 700 }} />));
+    expect([...container.querySelectorAll('[role="gridcell"] .bp-value')].map((cell) => cell.getAttribute('title')))
+      .toEqual(['Your quarterly plan offer ends tonight', 'off-track', null]);
   });
 
   // Narrow row labels must wrap at spaces, ellipsize an oversized word, and keep the full label in a title.
@@ -1328,6 +1452,12 @@ describe('TableChart reads the footer rule notes model', () => {
     expect(head()).toMatch(/^week\u00a01$/iu);
     act(() => root.render(<TableChart data={weeks(76)} target="report" frameFill="none" sortable />));
     expect(head()).toMatch(/^week 1$/iu);
+  });
+
+  // The 24 px sort target centred its text, so a sortable head stood 4 px above a plain one.
+  it('stands the text of a sortable head at the bottom of its target, on the line of the plain heads', () => {
+    act(() => root.render(<TableChart data={data} sortable />));
+    expect(getComputedStyle(container.querySelector('.bp-sort')!).alignContent).toBe('end');
   });
 
   // The React source line doubled a bold source word ("Source: **Source:** …") and printed a bare colon under an empty source word.
@@ -1714,7 +1844,11 @@ describe('the sparkline cell', () => {
 
   beforeEach(() => {
     const selected = sparklineFixture();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     act(() => { root.render(<TableChart data={selected.data} {...selected.options} />); });
+    // Every table with a sparkline filled a development console with "key prop is being spread" errors.
+    expect(errors.mock.calls).toEqual([]);
+    errors.mockRestore();
   });
 
   it('draws the mini chart and keeps the sentence for a reader', () => {
@@ -1756,6 +1890,9 @@ describe('the sparkline cell', () => {
     const paths = Array.from(cellOf('nps').querySelectorAll('path')).map((path) => path.getAttribute('d'));
     const drawn = expected.filter((node) => node.t === 'path').map((node) => (node as { d: string }).d);
     expect(paths).toEqual(drawn);
+    // The bridge over a missing period drew solid, and its marker without a ring.
+    expect(cellOf('nps').querySelectorAll('path[stroke-dasharray]')).toHaveLength(expected.filter((node) => node.t === 'path' && node.dash !== undefined).length);
+    expect(cellOf('nps').querySelectorAll('circle[stroke][stroke-width]')).toHaveLength(2);
   });
 
   /**
@@ -2535,4 +2672,45 @@ it('draws rows of one level at one weight and one air, and by their children und
   act(() => root.render(<DimSwitchChart data={data} {...options} />));
   const parent = gridElement().querySelector('[data-has-children][data-bp-step="1"]>[role="rowheader"]')!;
   expect(getComputedStyle(parent).fontWeight).toBe('600');
+});
+
+// A strong column printed its figures in the regular weight on every row without a row kind, so the option did nothing in React.
+it('prints the figures of a strong column in the emphasis weight and leaves a missing mark regular', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'plan', kind: 'value', label: 'Plan' }, { id: 'actual', kind: 'value', label: 'Actual', emphasis: 'strong' }],
+    rows: [{ id: 'a', label: 'Alpha', cells: { plan: 10, actual: 12 } }, { id: 'b', label: 'Beta', cells: { plan: 20, actual: null } }],
+  };
+  act(() => root.render(<TableChart data={data} />));
+  const weight = (rowId: string, columnId: string) => getComputedStyle(gridElement().querySelector(`[data-row-id="${rowId}"]>[data-col-id="${columnId}"]`)!).fontWeight;
+  expect([weight('a', 'plan'), weight('a', 'actual'), weight('b', 'actual')]).toEqual(['400', '600', '400']);
+});
+
+// Each cell gave the bar the room its own number left, so the bars of one column started at different places.
+it('starts the in-cell bars of a column at one place, beside the widest number', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'value', kind: 'value', label: 'Value' }],
+    rows: [{ id: 'a', label: 'Alpha', cells: { value: 20 } }, { id: 't', label: 'Total', role: 'total', cells: { value: 2120 } }],
+  };
+  act(() => root.render(<TableChart data={data} encodings={{ value: 'inCellBar' }} />));
+  const rooms = Array.from(container.querySelectorAll<HTMLElement>('.bp-in-cell-bar'), (bar) => Number(/minmax\((\d+)px, ?max-content/.exec(bar.style.gridTemplateColumns)?.[1]));
+  expect(rooms).toHaveLength(2);
+  expect(rooms[0]).toBe(rooms[1]);
+  expect(rooms[0]).toBeGreaterThan(defaultMeasurer('212', { family: 'Arial', size: 12, weight: 400 }).width);
+});
+
+// Two names that differ only at their end were both cut there by CSS, so the two rows read the same.
+it('keeps the end of a cut name where another name starts alike, and the full name for a screen reader', () => {
+  const { data, options } = getFixtures('table').find((entry) => entry.id === 'long-campaign-names')! as Fixture<TableData, TableOptions>;
+  act(() => root.render(<TableChart data={data} {...options} size={{ width: 720 }} />));
+  const cuts = [...container.querySelectorAll('.bp-label-cut')];
+  expect(cuts.map((cut) => cut.textContent!.slice(-3))).toEqual(['…Q4', '…Q3']);
+  expect(cuts.every((cut) => cut.getAttribute('aria-hidden') === 'true')).toBe(true);
+  expect(cuts.map((cut) => cut.previousElementSibling!.textContent!.slice(-7))).toEqual(['Wave_Q4', 'Wave_Q3']);
+  // A mark before the name takes room from the first line; a cut that ignored it was cut again by CSS.
+  const flights: TableData = { columns: [{ id: 'name', kind: 'rowLabel', width: 200 }, { id: 'v', kind: 'value' }],
+    rows: ['first', 'second'].map((flight, v) => ({ id: flight, label: `Shopping Autumn collection for returning customers in Northern Europe, ${flight} flight`, cells: { v } })) };
+  act(() => root.render(<TableChart data={flights} size={{ width: 640 }} rowLabelLead={{ width: 60, render: () => <i /> }} />));
+  const led = [...container.querySelectorAll('.bp-label-cut')].map((cut) => cut.textContent!.split('\n'));
+  expect(led.map((lines) => lines[1]!.slice(-9))).toEqual(['st flight', 'nd flight']);
+  for (const [first] of led) expect(defaultMeasurer(first!, { family: 'Arial', size: 13, weight: 400 }).width).toBeLessThan(125);
 });
