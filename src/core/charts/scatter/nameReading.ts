@@ -119,7 +119,8 @@ export function marksBeside(rect: Rect, led: boolean, own: NameMark, marks: read
   const ownX = Math.max(x - own.cx, 0, own.cx - x - w), ownY = Math.max(y - own.cy, 0, own.cy - y - h);
   if (!led && Math.min(ownX, ownY) <= ALIGNED) return [];
   const reach = Math.min(fontSize * 1.2, Math.hypot(ownX, ownY) - own.r + (led ? -NEARER_BY : NEARER_BY));
-  return clumpFor(own, marks).apart.filter(({ id, cx, cy, r }) => {
+  const clump = clumpFor(own, marks);
+  return (y - reach > clump.top && y + h + reach < clump.bottom ? nearbyRows(clump) : clump.apart).filter(({ id, cx, cy, r }) => {
     if (cy + r + reach < y || cy - r - reach > y + h) return false; // most marks of a dense chart
     const dx = Math.max(x - cx, 0, cx - x - w), dy = Math.max(y - cy, 0, cy - y - h);
     return id !== own.id && r > 0 && Math.min(dx, dy) <= ALIGNED && Math.hypot(dx, dy) - r < reach;

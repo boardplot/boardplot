@@ -56,6 +56,11 @@ const NAME_PRIORITY = PRIORITY.endpoint + 1;
 
 export { END_LABEL_KEY };
 export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
+/**
+ * Internal: the names move to the key at once where a last value has no seat or two lines end on one point.
+ * On a drawing: its names kept the line ends in such a case, so it is compared with the drawing that has the key.
+ */
+export const KEY_FIRST = Symbol('lineKeyFirst');
 /** Internal retry: centred endpoint room gives a hidden point value the plot width it needs. */
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
 /** The inline names stand in for end names that did not fit (layout.ts). */
@@ -632,16 +637,16 @@ function endpointAnchor(label: EndLabel, marks: LineMarks, cats: Category[], isS
 /**
  * A name in its line's paint: the colour and the order of the names match it to
  * its end, so it needs no leader within one line height of that end, while no
- * other line ends as near.
+ * other line ends as near. A line that ends on the same point does not count.
  */
-interface OwnPaintName { lineHeight: number; otherEnds: number[] }
+interface OwnPaintName { lineHeight: number; otherEnds: number[]; tiesLed?: boolean }
 
 function endpointCandidate(input: { slot: string; rect: Rect; penalty: number; size: { width: number; height: number }; outsideRankBand: (rect: Rect) => boolean; leaderFrom?: Point; leaderClearsAreaFill: boolean; isArea: boolean; isStacked: boolean; keepLeader?: boolean; desiredY: number; ownPaint?: OwnPaintName }): SlotCandidate | null {
   const { rect, size, leaderFrom, ownPaint } = input;
   if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > size.width || rect.y + rect.h > size.height || input.outsideRankBand(rect)) return null;
   const centre = rect.y + rect.h / 2;
   const dy = Math.abs(centre - input.desiredY);
-  const matched = dy <= ENDPOINT_LEADER_MIN_DY || ownPaint !== undefined && dy <= ownPaint.lineHeight && ownPaint.otherEnds.every((end) => Math.abs(centre - end) > dy);
+  const matched = dy <= ENDPOINT_LEADER_MIN_DY || ownPaint !== undefined && dy <= ownPaint.lineHeight && ownPaint.otherEnds.every((end) => !ownPaint.tiesLed && Math.abs(end - input.desiredY) < 1e-6 || Math.abs(centre - end) > dy);
   return {
     slot: input.slot,
     rect,
@@ -715,6 +720,8 @@ export function placeEndpointLabels(input: {
   crowdedEnds?: boolean;
   /** A rank ladder: names stand on their rank rows (nameSpreadSize). */
   rankLadder?: boolean;
+  /** Names of lines that end on one point take a leader (KEY_FIRST). */
+  tiesLed?: boolean;
   /** Keep the name within three label line heights of its endpoint. */
   bounded?: { lineHeight: number; fallback: boolean; wide: boolean; widen: boolean; edgeAir: number };
   /**
@@ -770,7 +777,10 @@ export function placeEndpointLabels(input: {
   const early = endsEarly.map((ends) => ends && input.atLineEnd === true);
   const sizes = nameSpreadSizes(input.endLabels.map((label) => label.h), input.rankLadder ? anchors.map((anchor) => anchor?.y) : undefined);
   let items = anchors.map((anchor, index) => ({ desired: anchor?.y ?? input.plot.y + input.plot.h / 2, size: sizes[index]! }));
-  const edgeIndices = items.flatMap((_, index) => (early[index] ? [] : [index]));
+  // Names of lines that end on one point stand in the order in which the lines arrive there.
+  const arrival = (index: number) => input.marks.series.find((mark) => mark.seriesId === input.endLabels[index]!.s.id)?.points.at(-2)?.y ?? 0;
+  const edgeIndices = items.flatMap((_, index) => (early[index] ? [] : [index]))
+    .sort((a, b) => Math.abs(items[a]!.desired - items[b]!.desired) < 1e-6 ? arrival(a) - arrival(b) : 0);
   let edgeItems = edgeIndices.map((index) => items[index]!);
   // A column inside the plot keeps clear of the baseline's claim and the 2px pad.
   const range: [number, number] = [input.plot.y, input.plot.y + input.plot.h - (input.columnX < input.plot.x + input.plot.w ? 3 : 0)];
@@ -815,7 +825,7 @@ export function placeEndpointLabels(input: {
     const leaderFrom = anchor ? { x: Math.min(anchor.x + ENDPOINT_LEADER_CLEARANCE, rect.x - 2), y: anchor.y } : undefined;
     if (leaderFrom) leaders.set(label.id, leaderFrom);
     const common = { size: input.size, outsideRankBand: input.outsideRankBand, leaderFrom, leaderClearsAreaFill: !input.isArea || !input.paintedAreaCats.has(label.s.id) || label.ci === input.cats.length - 1 && input.paintedAreaCats.get(label.s.id)?.has(label.ci) === true, isArea: input.isArea, isStacked: input.isStacked, keepLeader: endsEarly[index]!, desiredY,
-      ...(input.inOwnPaint(label) ? { ownPaint: { lineHeight: label.h / Math.max(1, label.lines.length),
+      ...(input.inOwnPaint(label) ? { ownPaint: { lineHeight: label.h / Math.max(1, label.lines.length), tiesLed: input.tiesLed,
         otherEnds: anchors.flatMap((other, k) => (other && input.endLabels[k]!.s.id !== label.s.id ? [other.y] : [])) } } : {}) };
     // Beside the series' own last point: right of it, then above and below
     // it to the right. The ring of a latest point is 4.5px, so the text

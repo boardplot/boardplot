@@ -1181,9 +1181,9 @@ it('reports the input cause and judges only semantic paints that draw', () => {
   expect(used.errors).toContainEqual(expect.objectContaining({ code: 'warn-bad-similar', message: expect.stringMatching(/risk-series.*loss-series/) }));
 });
 
-// Prevents a categorical palette override from being silently ignored by a stacked column.
-it('discloses the stack palette without changing its paint', () => {
-  const draw = (variant: string, color: object, extra = {}) => render({ spec: { type: 'column',
+// Prevents a categorical palette override from being silently ignored by a stacked column or bar.
+it.each(['column', 'bar'])('discloses the stack palette of a %s chart without changing its paint', (type) => {
+  const draw = (variant: string, color: object, extra = {}) => render({ spec: { type,
     data: { categories: ['a', 'b'], series: [{ id: 's', values: [12, 17] }, { id: 't', values: [9, 8] }] },
     options: { variant, ...extra, theme: { preset: 'standard', overrides: { color } } },
   }, return: ['svg'] }).body;
@@ -1200,7 +1200,7 @@ it('discloses the stack palette without changing its paint', () => {
     expect(withoutDescScope(explicit.svg)).toBe(withoutDescScope(draw(variant, { stack: series }).svg));
   }
   expect(draw('grouped', { series }).warnings).not.toContainEqual(expect.objectContaining({ code: 'stack-palette-used' }));
-  const panel = { id: 'parts', type: 'column', data: { categories: ['a', 'b'], series: [{ id: 's', values: [12, 17] }, { id: 't', values: [9, 8] }] }, options: { variant: 'stacked100' } };
+  const panel = { id: 'parts', type, data: { categories: ['a', 'b'], series: [{ id: 's', values: [12, 17] }, { id: 't', values: [9, 8] }] }, options: { variant: 'stacked100' } };
   const theme = { preset: 'standard', overrides: { color: { series } } };
   for (const [data, options] of [
     [{ panels: [{ ...panel, options: { ...panel.options, theme } }] }, {}],

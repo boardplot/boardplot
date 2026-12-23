@@ -12,7 +12,7 @@
 import type { Rect } from './geometry';
 import { defaultAnnotationId, type Annotation } from './types/annotations';
 import type { Id } from './types/cell';
-import type { PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
+import type { LegendGeometry, PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import { maxOf } from './arrays';
 import type { AnnotatePassResult } from './annotate';
 
@@ -88,18 +88,20 @@ export function keepsLabels(before: readonly PlacedLabel[], after: readonly Plac
 /** Internal geometry key: px of top headroom a growth bracket lacks whose label found no seat. */
 const BRACKET_ROOM = Symbol('bracketRoom');
 
-/** The room a pass reports for a bracket it lost, as fields for its geometry. */
-export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>): object {
-  return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
+/** The room a pass reports for a bracket it lost, as fields for its geometry. The tightest form asks for none. */
+export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>, annotations: readonly Annotation[] = []): object {
+  return legDeficit > 0 && !tightForm(annotations) && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
 }
 
-/** Whether a label that the first layout draws is not drawn in the second. */
-export function losesLabel(before: { labels: PlacedLabel[] }, after: { labels: PlacedLabel[] }): boolean {
+/** Whether a label that the first layout draws is not drawn in the second. A name or value that the second prints in its key is drawn. */
+export function losesLabel(before: { labels: PlacedLabel[] }, after: { labels: PlacedLabel[]; legend?: LegendGeometry; scene?: SceneNode[] }): boolean {
   const drawn = new Set(after.labels.filter(({ hidden }) => !hidden).map(({ id }) => id));
-  return before.labels.some(({ id, hidden }) => !hidden && !drawn.has(id));
+  const keyed = (label: PlacedLabel) => after.legend?.items.some(({ id, labelId }) => id === label.owner.seriesId
+    && after.scene?.some((node) => node.id === labelId && node.t === 'text' && node.lines.join(' ').includes(label.text)));
+  return before.labels.some((label) => !label.hidden && !drawn.has(label.id) && !keyed(label));
 }
 
-/** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it or another label pays for it. */
+/** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it, another label pays for it or no more labels draw. */
 export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G, layout: (pad: number) => G): G {
   const room = (g: G) => (g as { [BRACKET_ROOM]?: number })[BRACKET_ROOM] ?? 0;
   let next = geometry;
@@ -110,7 +112,7 @@ export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G
     next = layout(pad);
     paid = losesLabel(geometry, next);
   }
-  const kept = room(next) > 0 || paid ? geometry : next;
+  const kept = room(next) > 0 || paid || !losesLabel(next, geometry) ? geometry : next;
   delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
   return kept;
 }
@@ -161,21 +163,24 @@ export function tightForm(annotations: readonly Annotation[]): boolean {
 }
 
 /**
- * The annotations of a column or combo chart, marked to take the least room: a growth rate in its run however short that is, brackets in
- * list order, and on a combo a difference as the arrow between its columns. Undefined where that form cannot print more than this layout:
+ * The annotations of a column, combo or line layout, marked to take the least room: a growth rate in its run however short that is, brackets
+ * in list order, and on a combo a difference as the arrow between its columns. Undefined where that form cannot print more than this layout:
  * every label has its seat and no difference on a combo took room over the plot, or the only comparison is a growth rate with room in its run.
- * A rate over its run leaves other room beside the columns, which can cost category names.
+ * Room for a comparison beside the marks can cost category names, and room over them can refuse a chart of a fixed height.
  */
-export function inTightForm(annotations: readonly Annotation[] | undefined, { labels, annotations: placed }: { labels: readonly PlacedLabel[]; annotations: readonly PlacedAnnotation[] }, type: string): Annotation[] | undefined {
+export function inTightForm(annotations: readonly Annotation[] | undefined, layout: { refused?: false; labels: readonly PlacedLabel[]; annotations: readonly PlacedAnnotation[] } | { refused: true }, host: 'column' | 'combo' | 'line'): Annotation[] | undefined {
   const isDifference = ({ kind }: { kind: string }) => kind === 'diff' || kind === 'delta';
   const comparisons = annotations?.filter((ann) => ann.kind === 'cagr' || isDifference(ann)) ?? [];
   if (comparisons.length === 0 || annotations!.some((ann) => TIGHT_FORM in ann || NO_ARROW_SEAT in ann)) return undefined;
-  const onCombo = type === 'combo' && comparisons.some(isDifference);
+  const onCombo = host === 'combo' && comparisons.some(isDifference);
+  const marked = () => annotations!.map((ann) => ({ ...ann, [TIGHT_FORM]: true, ...(onCombo && isDifference(ann) ? { placement: 'label' } : {}) }) as unknown as Annotation);
+  if (layout.refused) return marked();
+  const { labels, annotations: placed } = layout;
   const overRun = labels.some(({ slots }) => slots[0] === 'aboveArm');
   if (comparisons.length === 1 && comparisons[0]!.kind === 'cagr' && !overRun) return undefined;
   const brackets = new Set(onCombo ? placed.flatMap((ann) => (isDifference(ann) ? ann.labelId ?? [] : [])) : []);
-  if (!labels.some(({ id, kind, hidden, slots }) => hidden === 'collision' || overRun && kind === 'category' && hidden || brackets.has(id) && slots.includes('aboveArm'))) return undefined;
-  return annotations!.map((ann) => ({ ...ann, [TIGHT_FORM]: true, ...(onCombo && isDifference(ann) ? { placement: 'label' } : {}) }) as unknown as Annotation);
+  if (!labels.some(({ id, kind, hidden, slots }) => hidden === 'collision' || kind === 'category' && hidden || brackets.has(id) && slots.includes('aboveArm'))) return undefined;
+  return marked();
 }
 
 /**

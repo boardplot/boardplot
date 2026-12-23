@@ -54,6 +54,12 @@ describe('chart layout edge cases', () => {
     expect(!label || label.hidden).toBeTruthy();
   });
 
+  // A point name that found no clear seat kept the places it had tried, and those blocked the free seats of other names.
+  it('a scatter name takes no place beyond its own when it finds no clear seat (story-use-case-matrix)', () => {
+    const geometry = layoutFixture('scatter', 'story-use-case-matrix', { labels: { value: true }, trend: { label: 'Trend' }, size: { width: 318 } });
+    // The name and the value.
+    expect(geometry.debug.occupied.filter((claim: any) => claim.kind === 'label' && claim.owner.pointId === 'code-review')).toHaveLength(2);
+  });
   // A dot scatter lost two names with free room: a seat across the 2x2 divider was dropped
   // before its copy slid to the point's side, and a name ranked first kept the seat a later name needed.
   it('scatter keeps every point name where room is free (log-both-stores-revenue)', () => {

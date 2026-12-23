@@ -1,7 +1,7 @@
 import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMemo, withPlanInputs } from './layoutPlan';
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
-import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, OWN_EDGE_AIR, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
+import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
 import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { localeStrings, singleStops } from './strings';
@@ -9,7 +9,7 @@ import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout 
 import type { ChartSizing, ResolvedSizing } from './types/sizing';
 import type { BaseOptions, RenderTarget } from './types/options';
 import { compactOptions, MOVED_SUBTITLE, omittedCompactNotes } from './compact';
-import { COMPACT_SOURCE_LINES, NO_BARE_ROOM, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
+import { COMPACT_SOURCE_LINES, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
 import { withSourceLineCheck } from './frameText';
 import { currentSmallValues, formatScopeKey } from './formatPrecision';
 import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER_TOLERANCE } from './aspect';
@@ -903,7 +903,8 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
       // Give them their own result, while the fixed evaluator keeps its frame.
       const fitted = fitOrRepair(definition, data, options, at);
       const owned = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY] && isPlanned(fitted);
-      const retained = (options as { [RETAIN_TABLE_RESULT]?: boolean })[RETAIN_TABLE_RESULT] === true;
+      // Only a table plan needs the deep copy: another chart's plan shares its payloads as its finished layout does.
+      const retained = memoKeys === undefined || (options as { [RETAIN_TABLE_RESULT]?: boolean })[RETAIN_TABLE_RESULT] === true;
       const selected = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY]
         ? materializeLayout(fitted, retained) : fitted;
       // A retained plan needs only the writable registry fields here. The public request makes the complete copy.
@@ -1346,7 +1347,7 @@ export const FULL_LAYOUT_PROBE = Symbol('boardplot.fullLayoutProbe');
 /** Only explicit measurement may spend layouts to verify repair advice. */
 export const VERIFY_ADVICE = Symbol('boardplot.verifyAdvice');
 export type LayoutCall<O extends ChartOptions = ChartOptions, M extends object = object, DV extends object = object>
-  = ((options?: O) => LayoutResult<M, DV>) & { finish(): void; accepts(data: unknown, options?: O): boolean; probe(options?: O): LayoutResult<M, DV> };
+  = ((options?: O) => LayoutResult<M, DV>) & { finish(): void; accepts(data: unknown, options?: O): boolean; probe(options?: O): LayoutResult<M, DV>; card: CardHeightMemo };
 
 export const FORCE_COMPACT = Symbol('boardplot.forceCompact');
 
@@ -1456,12 +1457,17 @@ export function compactReplacesRefusal<D, O extends ChartOptions, M extends obje
   return !(requested.fixed.height && !fitsSize(requested.sizePx, declaredSizing(definition, options)));
 }
 
+/** Marks a wider card that only lends its height: it draws its first form and tries no other. */
+export const ONE_FORM = Symbol('boardplot.oneForm');
+
 /** Shared only by the owning top-level call and its wider-card probes. */
 export const CARD_HEIGHT_MEMO = Symbol('boardplot.cardHeightMemo');
 export interface CardHeightMemo {
   type: string;
   active: boolean;
   heights: Map<string, number | undefined>;
+  /** The canvas of the first form without its event lane. The other forms of the chart start there. */
+  first?: { width: number; height: number };
   references?: { data: unknown; options: ChartOptions; height: number | undefined; restore?: () => void }[];
 }
 
@@ -1528,6 +1534,8 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   // top key and the narrower card's mode. The host asked for the automatic key either way.
   if (AUTO_LEGEND in own) delete raw.mode;
   if (AUTO_LEGEND in own || ('legend' in raw && raw.legend === undefined)) raw.legend = 'auto';
+  // Only the height is read, so the passes that finish the drawing are left out. A table plans its own card.
+  if (definition.type !== 'table' && definition.type !== 'dimswitch') (raw as Record<symbol, unknown>)[PLAN_ONLY] = true;
   const scope = (options as { [CARD_HEIGHT_MEMO]?: CardHeightMemo })[CARD_HEIGHT_MEMO];
   const memo = scope?.active && scope.type === definition.type ? scope : undefined;
   // JSON, not String(): an authored legend is an object, often without a prototype.
@@ -1536,7 +1544,7 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   if (memo?.heights.has(key)) return memo.heights.get(key);
   const layout = getChart(definition.type)?.layout ?? ((d: D, o: O) => fitLayout(definition, d, o));
   if (memo) (raw as Record<symbol, unknown>)[CARD_HEIGHT_MEMO] = memo;
-  for (const kept of [NO_BARE_ROOM, OWN_EDGE_AIR]) if (kept in own) (raw as Record<symbol, unknown>)[kept] = true;
+  (raw as Record<symbol, unknown>)[ONE_FORM] = true;
   let height: number | undefined;
   try {
     // The 480 px reference lays out in its own class, not in the class a flipped card is forced into.
@@ -1757,7 +1765,9 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       // Height floor: a narrower canvas is never shorter than a wider one. A card (narrower than
       // CARD_CLASS_WIDTH) starts at the height the chart takes at the next wider card step, full or compact.
       const ownStart = height;
-      if (width < CARD_CLASS_WIDTH) height = Math.max(height, cardClassHeight(definition, data, options, width, true) ?? 0);
+      const started = (options as { [CARD_HEIGHT_MEMO]?: CardHeightMemo })[CARD_HEIGHT_MEMO]?.first;
+      if (started?.width === width) height = Math.max(height, started.height);
+      else if (width < CARD_CLASS_WIDTH) height = Math.max(height, cardClassHeight(definition, data, options, width, true) ?? 0);
       // A bridge asked for an 'auto' break that finds none is a whole-axis bridge, so it keeps that plot allowance.
       // The probe is the search's own first layout (same start height), so the layout memo serves the search; it runs
       // only where a whole-bridge allowance exists.

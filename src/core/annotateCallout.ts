@@ -179,12 +179,15 @@ export function valueEdgeToward(value: Rect, text: Rect): Point {
  * With `anchor`, the value printed at that mark does not count: the leader starts at its edge.
  */
 export function leaderCrossesLabel(d: string, occupied: OccupiedIndex, anchor?: OwnerRef): boolean {
+  // A leader stays in the box between its two ends: most have no label there.
+  const near = occupied.hitsWhich(leaderBox(leaderPieces(d, 1)), 0.5, (claim) => claim.kind !== 'label' || (anchor !== undefined && printsAnchor(claim, anchor)));
+  if (near.length === 0) return false;
   const covered = new Map<OccupiedClaim, number>();
   for (const [a, b] of leaderPieces(d, 32)) {
     const box = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
-    for (const claim of occupied.hitsWhich(box, 0)) {
+    for (const claim of near) {
       const { x, y, w, h } = claim.rect;
-      if (claim.kind !== 'label' || !segmentHitsRect(a, b, { x, y: y + h * 0.11, w, h: h * 0.78 }) || (anchor && printsAnchor(claim, anchor))) continue;
+      if (!segmentHitsRect(a, b, { x, y: y + h * 0.11, w, h: h * 0.78 }) || !occupied.some(box, 0, (hit) => hit === claim)) continue;
       const run = (covered.get(claim) ?? 0) + Math.hypot(b.x - a.x, b.y - a.y);
       if (run >= h / 2) return true;
       covered.set(claim, run);

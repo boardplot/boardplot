@@ -11,7 +11,7 @@ import { emphasisWeight, strokeToken } from '../../theme';
 import type { Rect } from '../../geometry';
 import { rectContains, rectsOverlap } from '../../geometry';
 import { wrapText } from '../../text';
-import { labelCtx, leaderFor, leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
+import { labelCtx, leaderFor, sideLeaderEnd, leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
 import { marksBeside, middleNearerOther, nameReadsAsOwn } from './nameReading';
 import type { Id } from '../../types/cell';
 import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
@@ -573,14 +573,16 @@ function pointLabelRequests(
       }
       return boxed;
     };
-    const seats = (text: string, insideFill: string | undefined, fine: boolean | 'all' = false, font = area.fonts.label, block?: { width: number; height: number }, name = false): SlotCandidate[] => {
+    const beside = (rect: Rect, led: boolean) => (led || !bubbleMode ? marksBeside(rect, led, ownMark, marks, area.fonts.label.size) : []);
+    /** `fine: 'all'` offers only the seats that stand beside no other mark (clearOtherMarks in layout.ts). */
+    const seats = (text: string, insideFill: string | undefined, fine: boolean | 'all' = false, font = area.fonts.label, block?: { width: number; height: number }, name = false, raw?: SlotCandidate[]): SlotCandidate[] => {
       const key = `${String(p.id)}\u0000${text}\u0000${insideFill}\u0000${fine}\u0000${font.size}/${font.weight}\u0000${block ? `${block.width}x${block.height}` : ''}\u0000${name}`;
       const known = seatMemo.get(key);
       if (known) return [...known];
-      const built = buildSeats(text, insideFill, fine, font, block)
+      const built = (raw ?? buildSeats(text, insideFill, fine, font, block))
         // A name takes only seats where it reads as this point's
         // name (nameReading.ts); with none left, the note names the point.
-        .filter((c) => !name || nameReadsAsOwn(c.rect, c.leaderFrom, ownMark, marks, font.size, bubbleMode));
+        .filter((c) => !name || (fine !== 'all' || (c.rect.y >= area.plot.y && beside(c.rect, !!c.leaderFrom).length === 0)) && nameReadsAsOwn(c.rect, c.leaderFrom, ownMark, marks, font.size, bubbleMode));
       // A bubble name over, under or slanted off its bubble with its middle
       // nearer a neighbour stands between the two: such a seat comes after
       // every other seat, so the name takes it only where it would be hidden.
@@ -710,6 +712,7 @@ function pointLabelRequests(
     // Tier 1 keeps a value only inside its bubble.
     // Tier 2 keeps none. A value left off the plot is named in the
     // page note (no value is hidden without its name on the page).
+    if (bubbleMode && value !== undefined) memo.valueInside = fitsInside;
     const dropped = bubbleMode && (((env.valueTier === 1 || env.valueInsideOnly?.has(p.id) === true) && !fitsInside) || env.valueTier === 2);
     const joined = named && value !== undefined && !fitsInside && !dropped ? value : undefined;
     if (named) {
@@ -748,16 +751,17 @@ function pointLabelRequests(
           ? { width: Math.max(...lines.map((line) => env.measure(line, nameFont).width)), height: lines.length * lineH }
           : undefined;
       // For clearOtherMarks (layout.ts). A far seat whose leader is not drawn is astray too.
-      const beside = (rect: Rect, led: boolean) => (led || !bubbleMode ? marksBeside(rect, led, ownMark, marks, font.size) : []);
-      let clearSeats: SlotCandidate[] | undefined;
+      let allSeats: SlotCandidate[] | undefined, clearSeats: SlotCandidate[] | undefined;
+      const all = () => (allSeats ??= buildSeats(name, undefined, 'all', nameFont, block));
       nameSeats?.set(p.id, {
         astray: ({ rect, slot, leader }) => {
           const others = beside(rect, !!leader);
           return others.length || (!leader && slot.includes('Far')) ? others : undefined;
         },
-        clear: () => (clearSeats ??= seats(name, undefined, 'all', nameFont, block, true)
+        all,
+        clear: () => (clearSeats ??= seats(name, undefined, 'all', nameFont, block, true, all())
           .map((c) => (c.leaderFrom ? { ...c, leaderVertical: true } : c))
-          .filter((c) => c.rect.y >= area.plot.y && c.penalty !== BETWEEN_TIER && !c.leaderFrom === !leaderFor(c) && beside(c.rect, !!c.leaderFrom).length === 0)),
+          .filter((c) => c.penalty !== BETWEEN_TIER && (!c.leaderFrom || !!sideLeaderEnd(c.rect, c.leaderFrom) || !!leaderFor(c)))),
       });
       requests.push({
         id: `point:${p.id}`,

@@ -754,6 +754,14 @@ describe('bridged gaps on a line', () => {
     const rings = geometry.scene.filter((node) => node.part === 'gapMarker').map((node) => node.owner.categoryId);
     expect([bridge?.t === 'path' && bridge.dash !== undefined, rings]).toEqual([true, ['b', 'c']]);
   });
+
+  // The highlight lifted the line over its own bridge, so the estimated stretch read as measured.
+  it('draw the bridge of a highlighted line over the line', () => {
+    const categories = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+    const geometry = lay('line', { categories, series: [{ id: 's', values: [1, null, null, 4], interpolateGaps: true }, { id: 'o', values: [2, 2, 3, 3] }] }, { highlight: 's' });
+    const order = geometry.scene.map((node) => node.id);
+    expect(order.findIndex((id) => id.startsWith('bridge:s'))).toBeGreaterThan(order.indexOf('mark:line:s:0'));
+  });
 });
 
 // beside an n.m. category, the one valid 100% category drew nothing but two loose shares.

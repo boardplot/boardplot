@@ -57,7 +57,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, CROSSED_IN_TURN, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
+import { END_LABEL_KEY, END_LABEL_WIDE, KEY_FIRST, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, CROSSED_IN_TURN, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
 import type { LineAnomaly, LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
@@ -1097,9 +1097,6 @@ function withoutInlineFallback(options: LineOptions): LineOptions {
 /** Internal: a computed mean does not name the series it reads. */
 const PLAIN_MEAN = Symbol('plainMean');
 
-/** Internal: a lost end value moves the names to the key at once. On a drawing: its names kept the line ends only through room in the plot. */
-const KEY_FIRST = Symbol('keyFirst');
-
 /** Internal: solve the diff labels before the chart labels. */
 const DIFF_FIRST = Symbol('diffFirst');
 
@@ -1381,7 +1378,7 @@ function layoutLinePass(
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });
-  Object.assign(geometry, lostBracketRoom(annResult));
+  Object.assign(geometry, lostBracketRoom(annResult, options.annotations));
   // The tie key seat over a bump plot sits in the header gap.
   // When the word for the ring has no seat, the plot gives it half a line more
   // headroom (layoutLine adds the pad at most twice), instead of hiding it.
@@ -1391,6 +1388,11 @@ function layoutLinePass(
       const need = Math.ceil((tie.rect?.h ?? text.labelH) / 2) + 2;
       Object.assign(geometry, { [BAND_PAD]: Math.max((geometry as { [BAND_PAD]?: number })[BAND_PAD] ?? 0, need) });
     }
+  }
+  // The names of lines that end on one point kept the line ends without leaders.
+  if (!env.isBump && !(KEY_FIRST in options)) {
+    const ends = scene.marks.series.flatMap(({ seriesId, points }) => points.length > 0 && geometry.labels.some((label) => label.id === `series:${seriesId}` && !label.hidden) ? [points[points.length - 1]!] : []);
+    if (ends.some((end, i) => ends.some((other, k) => k < i && other.x === end.x && Math.abs(other.y - end.y) < 1e-6))) Object.assign(geometry, { [KEY_FIRST]: true });
   }
   // The open-side end room must not cost a label the centred room prints. A pass
   // that hides no label cannot; one that hides any is laid out once more on the

@@ -35,6 +35,8 @@ const ARM_END_GAP = 12;
 const ARM_END_GAP_ON_ARM = 4;
 /** The air the run leaves beside a label seated on it (REFERENCE_LABEL_CLEARANCE). */
 const ON_ARM_CLEARANCE = 3;
+/** The start leg of a bracket that floats over a line. */
+const STUB = 10;
 /** The shortest run that still reads as a line on each side of a label seated on it. */
 const MIN_RUN_BESIDE_LABEL = 8;
 /**
@@ -331,13 +333,18 @@ function drawLiftedCagrArm(
     : input.plot.y + tsize.height + 6;
   let armY = Math.max(endpointCeiling, armFloor);
   let bandOvershoot = 0;
-  // The rate over an earlier bracket has no box yet either: this bracket keeps off that seat.
+  // Floating stubs keep a line's arm off the plot frame; an arm that names
+  // one series of several runs its legs to that series' points instead,
+  // unless a leg would pass another series' point on the way.
+  const stubs = a.lineAnchored && b.lineAnchored && (!a.series && !b.series || buriedA || buriedB);
+  // The rate over an earlier bracket has no box yet either: this bracket keeps off that seat, also with the arrowhead and the stub of a run over a line.
   const seats = earlier.flatMap(({ candidates }) => candidates.slice(0, 1).filter(({ slot }) => slot === 'aboveArm').map(({ rect }) => rect));
   for (let i = 0; i < MAX_LIFTS; i++) {
     const armRect: Rect = { x: spanX0, y: armY - 3, w: spanX1 - spanX0, h: 6 };
     const labelRect: Rect = labelAt(armY);
     const blocked = input.occupied.hits(armRect, 2) || input.occupied.hits(labelRect, 2)
-      || seats.some((seat) => rectsOverlap(seat, armRect, 2) || rectsOverlap(seat, labelRect, 2));
+      || seats.some((seat) => rectsOverlap(seat, armRect, stubs ? 4 : 2) || rectsOverlap(seat, labelRect, 2)
+        || stubs && rectsOverlap(seat, { x: a.x - 3, y: armY - 3, w: 6, h: STUB + 6 }, 2));
     if (armY <= endpointCeiling && !blocked) break;
     // A blocked label that has left the band over the plot runs
     // into the header. Report the overshoot, so a chart that can grow its band
@@ -346,10 +353,6 @@ function drawLiftedCagrArm(
     armY -= ARM_STEP;
   }
   if (bandOvershoot > 0 && labelAt(armY).y < input.plot.y) pass.addLegDeficit(bandOvershoot);
-  // Floating stubs keep a line's arm off the plot frame; an arm that names
-  // one series of several runs its legs to that series' points instead,
-  // unless a leg would pass another series' point on the way.
-  const stubs = a.lineAnchored && b.lineAnchored && (!a.series && !b.series || buriedA || buriedB);
   if (!stubs) {
     // A leg keeps 16 px past the shaft's end in either look (the arm carries the length): the larger
     // head of the standard takes it from the shaft, so a bracket asks no more room than before.
@@ -374,7 +377,6 @@ function drawLiftedCagrArm(
   const pathId = nid('arm');
   const headId = nid('arrowHead');
   if (stubs) {
-    const STUB = 10;
     const armEnd = b.x - direction * look.shaftEnd;
     nodes.push({
       t: 'path', id: pathId, d: `M${a.x} ${armY + STUB}L${a.x} ${armY}L${armEnd} ${armY}`,

@@ -34,8 +34,9 @@ export interface OccupiedIndex {
   /**
    * Takes back a claim that `hitsWhich` returned, for a layout that seats a
    * label and then moves it: no query meets it and `snapshot` leaves it out.
+   * The returned call puts it back in its place in the claim order.
    */
-  release?(claim: OccupiedClaim): void;
+  release?(claim: OccupiedClaim): () => void;
   /**
    * The value axis's tick label columns. Only the label solver
    * reads them, for values (a bare number there reads as a tick); names,
@@ -255,11 +256,17 @@ export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'sca
     },
     release(claim) {
       const index = rects.indexOf(claim);
-      if (index < 0) return;
+      if (index < 0) return () => {};
+      const { rect, polygon } = claim;
       released.add(index);
       // The claim stays in its cells, but its rect now lies where no query reaches.
       claim.rect = { x: -1e9, y: -1e9, w: 0, h: 0 };
       claim.polygon = undefined;
+      return () => {
+        released.delete(index);
+        claim.rect = rect;
+        claim.polygon = polygon;
+      };
     },
   };
 }
