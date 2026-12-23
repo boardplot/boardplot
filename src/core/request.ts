@@ -5,7 +5,7 @@ import { colorVariableWarnings } from './colorVariables';
 import { drawnRequest } from './drawnRequest';
 import { PLAN_ONLY, RETAIN_TABLE_RESULT, withPlanInputs, requestMemo, contentKey, copyPlannedValue, repeatedResult } from './layoutPlan';
 import { loadedDeferred } from './deferred';
-import { INTERACTIVE_LAYOUT } from './footer';
+import { carry, INTERACTIVE_LAYOUT } from './footer';
 import { askedNotesOffWarning, shownNoteKinds, withAuthorNotesOnly } from './notes';
 import { getChart, type DiscardRepair } from './registry';
 import { ACCEPTANCE_PROBE, CARD_MIN_WIDTH, chartSizing, compactFallbackApplies, declaredSizing, fitsSize, FIXED_SIZE_PROBE, FULL_LAYOUT_PROBE, NARROW_FORM, NARROW_FORM_TYPES, SIZE_TOLERANCE, LAYOUT_CALL, type LayoutCall, plotFloorHeight, plotRepairHeight, resolveSizing, sizeGate, sizeRefusal, VERIFY_ADVICE, verifiedSizeRepair, TABLE_WIDTH_TEST, WIDTH_PROBE } from './sizing';
@@ -358,15 +358,17 @@ function afterFirstLayout(request: ResolvedChartRequest, first: LayoutResult, la
   const stepped = smallerClass(final, last, plainLayout) ?? last;
   // A bar's refusal in that form can stand, so it names its size as fully as the first one.
   const drawnLast = typeStepped(result, narrowerForm(final, stepped, request.type === 'bar' ? layout : plainLayout) ?? stepped);
-  const below = marginBelowRequest(request, drawnLast);
-  const marginStepped = below && drawsAtSize(below) ? afterFirstLayout(below, layout(below), layout, probe, plainLayout) : undefined;
-  const settled = marginStepped && !isRefused(marginStepped) ? (drawnStep(marginStepped) ? marginStepped : drawnBy(marginStepped, 'marginStep')) : drawnLast;
-  const flip = classFlipRequest(request, settled);
-  const flipped = flip && drawsAtSize(flip) ? afterFirstLayout(flip, layout(flip), layout, probe, plainLayout) : undefined;
-  const done = flipped && !isRefused(flipped) ? drawnBy(flipped, 'classFlip') : settled;
-  const narrow = lastFormRequest(request, done);
-  const narrowed = narrow && drawsAtSize(narrow) ? afterFirstLayout(narrow, layout(narrow), layout, probe, plainLayout) : undefined;
-  return narrowed && !isRefused(narrowed) ? drawnBy(narrowed, 'narrowerForm') : done;
+  // The last three steps lay the chart out in another form, each only where the chart is still refused.
+  const again = (form: ResolvedChartRequest | undefined): LayoutResult | undefined => {
+    const result = form && drawsAtSize(form) ? afterFirstLayout(form, layout(form), layout, probe, plainLayout) : undefined;
+    return result && !isRefused(result) ? result : undefined;
+  };
+  const marginStepped = again(marginBelowRequest(request, drawnLast));
+  const settled = marginStepped ? (drawnStep(marginStepped) ? marginStepped : drawnBy(marginStepped, 'marginStep')) : drawnLast;
+  const flipped = again(classFlipRequest(request, settled));
+  const done = flipped ? drawnBy(flipped, 'classFlip') : settled;
+  const narrowed = again(lastFormRequest(request, done));
+  return narrowed ? drawnBy(narrowed, 'narrowerForm') : done;
 }
 
 /**
@@ -766,7 +768,6 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
     const steps = TYPE_CLASS_STEPS.filter(width => width > hi && width < verifiedFrom);
     const step = steps.find(width => !at(width).draws);
     if (step !== undefined) {
-      if (step > limit) return undefined;
       [low, hi, probe, named] = [step, step, at(step), true];
       continue;
     }
@@ -774,7 +775,6 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
     // and it can draw compact there first.
     const upper = Math.max(0, ...[hi, ...steps].map(width => at(width).upper ?? 0).filter(width => width > hi && width < verifiedFrom));
     if (upper === 0 || at(upper).draws) break;
-    if (upper > limit) return undefined;
     [low, hi, probe, named] = [upper - 1, upper, at(upper), true];
   }
   if (!probe.draws) return undefined;
@@ -858,8 +858,7 @@ function drawnAdvice(request: ResolvedChartRequest, result: LayoutResult, layout
   }
   const advised = Object.assign(advisedRefusal(result, found, request.fixed.height), full);
   // The advice keeps the asked size and names a wider width, so the smaller-class attempt advice made holds for it too.
-  const step = classSteps.get(result);
-  if (step && advised !== result) classSteps.set(advised, step);
+  carry(classSteps, result, advised);
   return advised;
 }
 

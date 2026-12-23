@@ -16,7 +16,7 @@ import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER
 import { isVarianceTier } from './grid/varianceTiers';
 import { isRefused } from './schema/refusals';
 import { AUTO_LEGEND } from './legendPolicy';
-import { copyFrame, hardPlotFloor, laneRoomOf, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
+import { carry, copyFrame, hardPlotFloor, laneRoomOf, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
 import { disclosuresShown, shownNoteKinds, withEngineNotes } from './notes';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { defaultMeasurer, isCachedTextMeasurer, type TextMeasurer, withWrappedTexts } from './text';
@@ -879,8 +879,7 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
     }
     // fitAt changes naturalHeight, but must not change the fixed frame.
     const copy = { ...result, ...(result.sizing ? { sizing: { ...result.sizing } } : {}) };
-    const floor = plotChromeFloor.get(result);
-    if (floor !== undefined) plotChromeFloor.set(copy, floor);
+    carry(plotChromeFloor, result, copy);
     const source = singleLineRefusals?.get(result);
     if (source && source.options === runOptions) singleLineRefusals!.set(copy, source);
     origins.set(copy, result);
@@ -2002,9 +2001,9 @@ export function withoutCallState<O extends ChartOptions>(options: O | undefined)
  * result outlives the request or reaches another data or options object.
  */
 // One entry per key: the layout, when it did not read the plot share, or its layouts by share.
-let layoutMemo: Map<string, { result?: LayoutResult<object, object>; byShare?: Map<number | undefined, LayoutResult<object, object>>; readsHard?: boolean; held?: HeldDrawing }> | undefined;
-/** The drawing of a chart refused at its comfortable floor, kept for the check at the hard minimum. */
-interface HeldDrawing { result?: LayoutResult<object, object>; share?: number; readsShare?: boolean; readsHard?: boolean }
+let layoutMemo: Map<string, { result?: LayoutResult<object, object>; byShare?: Map<number | undefined, LayoutResult<object, object>>; readsHard?: boolean }> | undefined;
+/** The drawing of a chart refused at its comfortable floor, by that refusal, for the check at the hard minimum. */
+const refusedDrawings = new WeakMap<object, LayoutResult<object, object>>();
 let singleLineRefusals: WeakMap<object, { options: ChartOptions; state: string }> | undefined;
 
 function sourceLimitState(options: ChartOptions): string {
@@ -2129,8 +2128,7 @@ let memoKeyData: unknown;
 /** A result for one caller: the fields callers change are its own, the rest is shared. */
 function memoCopy<M extends object, DV extends object>(result: LayoutResult<M, DV>): LayoutResult<M, DV> {
   const copy = { ...result, warnings: [...result.warnings], ...(result.sizing ? { sizing: { ...result.sizing } } : {}) } as LayoutResult<M, DV>;
-  const floor = plotChromeFloor.get(result);
-  if (floor !== undefined) plotChromeFloor.set(copy, floor);
+  carry(plotChromeFloor, result, copy);
   if (measuredColumnHeights.has(result)) measuredColumnHeights.add(copy);
   return copy;
 }
@@ -2187,27 +2185,23 @@ function fitSizeMemo<D, O extends ChartOptions, M extends object, DV extends obj
   }
   const outer = shareRead;
   const outerHard = hardRead;
-  shareRead = false;
-  hardRead = false;
+  shareRead = hardRead = false;
   let result: LayoutResult<M, DV>;
   let readsShare = true;
-  const twin = hard ? memo.get(plainKey)?.held : undefined;
-  const held: HeldDrawing | undefined = !hard ? { share } : twin && (!twin.readsShare || twin.share === share) ? twin : undefined;
+  const twin = hard ? memo.get(plainKey) : undefined;
+  const drawn = refusedDrawings.get((twin?.result ?? twin?.byShare?.get(share))!);
   try {
-    result = fitSize(definition, data, options, compactFallback, held);
-    readsShare = shareRead || (hard && held?.readsShare === true);
+    result = fitSize(definition, data, options, compactFallback, drawn as LayoutResult<M, DV> | undefined);
+    readsShare = shareRead || (drawn !== undefined && !twin!.result);
   } finally {
     shareRead = outer || readsShare;
+    entry.readsHard ||= hardRead;
     hardRead ||= outerHard;
   }
   const copy = memoCopy(result) as LayoutResult<object, object>;
+  carry(refusedDrawings, result, copy);
   if (readsShare) (entry.byShare ??= new Map()).set(share, copy);
   else entry.result = copy;
-  if (!hard && held) {
-    entry.readsHard ||= held.readsHard;
-    held.readsShare = readsShare;
-    entry.held = held.result && held;
-  }
   memo.set(key, entry);
   return result;
 }
@@ -2283,14 +2277,13 @@ export function panelMinHeight({ sizing, frame }: Pick<Geometry, 'sizing' | 'fra
 
 function measuredFrameRefusal(type: string, title: string, size: Size, sizing: ResolvedSizing, frame: FrameGeometry): RefusedLayout {
   const refusal = sizeRefusal(type, title, size, sizing);
-  const chrome = plotChromeFloor.get(frame);
-  if (chrome !== undefined) plotChromeFloor.set(refusal, chrome);
+  carry(plotChromeFloor, frame, refusal);
   return refusal;
 }
 
 /** Lay out one fixed size. Height searches never enter the search again. */
 function fitSize<D, O extends ChartOptions, M extends object, DV extends object>(
-  definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean, held?: HeldDrawing,
+  definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean, drawn?: LayoutResult<M, DV>,
 ): LayoutResult<M, DV> {
   const requested = resolveSize(options?.size, options?.target);
   const nested = panelTypeClass(options) !== undefined;
@@ -2298,15 +2291,15 @@ function fitSize<D, O extends ChartOptions, M extends object, DV extends object>
     const ref = options.theme;
     const theme = dashboardCardTheme(resolveTargetTheme(ref, 'dashboard'));
     const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme }, [CARD_OWN_THEME]: ref };
-    return withTypeClassCap('XS', () => fitCanvas(definition, data, card, compactFallback, requested, held));
+    return withTypeClassCap('XS', () => fitCanvas(definition, data, card, compactFallback, requested, drawn));
   }
   return typeClassCap() === 'XS'
-    ? withTypeClassCap(panelTypeClass(options), () => fitCanvas(definition, data, options, compactFallback, requested, held))
-    : fitCanvas(definition, data, options, compactFallback, requested, held);
+    ? withTypeClassCap(panelTypeClass(options), () => fitCanvas(definition, data, options, compactFallback, requested, drawn))
+    : fitCanvas(definition, data, options, compactFallback, requested, drawn);
 }
 
 function fitCanvas<D, O extends ChartOptions, M extends object, DV extends object>(
-  definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean, requested: Size, held?: HeldDrawing,
+  definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean, requested: Size, drawn?: LayoutResult<M, DV>,
 ): LayoutResult<M, DV> {
   const declared = declaredSizing(definition, options);
   const nested = panelTypeClass(options) !== undefined;
@@ -2374,24 +2367,20 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
     && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === true && hasCompleteTextWidths(options.measure ?? defaultMeasurer)
     ? { unchanged: true, state: sourceLimitState(options) } : undefined;
   const hard = isHardMinimum(options);
-  const kept = hard ? held?.result as LayoutResult<M, DV> | undefined : undefined;
-  let geometry = kept ?? (sourceCheck ? withSourceLineCheck(sourceCheck, () => layout(rawOptions)) : layout(rawOptions));
+  let geometry = drawn ?? (sourceCheck ? withSourceLineCheck(sourceCheck, () => layout(rawOptions)) : layout(rawOptions));
   // The fixed-slot drop order in fitOrRepair keeps a subtitle that does not fit in the notes list.
   const heightShort = tight && requested.height < declared.minHeight;
-  if (kept) {
+  if (drawn) {
     // It is at its content height already.
-    held!.result = undefined;
-    const floor = kept.refused ? undefined : hardPlotFloor.get(kept.frame);
-    if (floor !== undefined && !kept.refused) kept.frame.plotMinHeight = floor;
+    if (!drawn.refused && hardPlotFloor.has(drawn.frame)) drawn.frame.plotMinHeight = hardPlotFloor.get(drawn.frame);
   } else if (definition.atContentHeight && !geometry.refused) {
     geometry = definition.atContentHeight(geometry, data, layoutOptions ?? {} as O, layout, options?.size === undefined && !nested);
   }
-  if (held && !hard) held.readsHard = hardRead;
   // The check below writes to the drawing. A refused one waits as it is now for the check at the hard minimum.
-  const raw = held && !hard && !hardRead
-    ? { ...memoCopy(geometry), ...(geometry.refused ? {} : { a11y: { ...geometry.a11y } }) } as LayoutResult<object, object> : undefined;
+  const raw = hard || hardRead ? undefined
+    : { ...memoCopy(geometry), ...(geometry.refused ? {} : { a11y: { ...geometry.a11y } }) } as LayoutResult<object, object>;
   if (geometry.refused) {
-    if (raw) held!.result = raw;
+    if (raw) refusedDrawings.set(geometry, raw);
     return geometry;
   }
   if (definition.type === 'gantt' && mode === 'full' && options?.target === 'report' && options.footnotes === undefined
@@ -2442,8 +2431,8 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   // refusal and its measured repair instead of replacing it with a generic one.
   if (nested || geometry.warnings.some(w => w.code === 'invalid-options')
     || (definition.type === 'diagram' && isRefused(geometry)) || fitsSize(geometry.size, gate)) return geometry;
-  if (raw) held!.result = raw;
   const refusal = measuredFrameRefusal(definition.type, definition.title, geometry.size, gate, geometry.frame);
+  if (raw) refusedDrawings.set(refusal, raw);
   if (sourceCheck?.unchanged && options) (singleLineRefusals ??= new WeakMap()).set(refusal, { options, state: sourceCheck.state });
   return refusal;
 }
