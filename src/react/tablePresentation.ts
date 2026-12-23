@@ -833,8 +833,10 @@ function optionRules(theme: Theme, extras: TableGridExtras | undefined): string 
       '.bp-table-grid.bp-table-grid[data-bp-pin-end] [data-bp-rowgroup="head"] [role="row"]>[data-bp-pin-end]{z-index:4}');
   }
   if (extras.bandFill) {
-    const inks = farGroundInks(theme, { token: 'neutral' });
-    rules.push(`${GRID_OVER} [role="row"]>[data-bp-band-fill]{background:var(--bp-neutral)${inks === undefined ? '' : `;${inks}`}}`);
+    const inks = farGroundInks(theme, { token: 'neutral' }, false);
+    // A judged figure keeps its tone in the step that reads on the block, as the SVG prints it.
+    rules.push(`${GRID_OVER} [role="row"]>[data-bp-band-fill]{background:var(--bp-neutral)${inks === undefined ? '' : `;${inks}`}}`,
+      ...(inks === undefined ? [] : [`${GRID_OVER} [role="row"]>[data-bp-band-fill]:not([data-tone]){color:var(--bp-ink)}`]));
   }
   if (extras.snap) {
     // The grid carries `data-bp-pin-end` while its end pins hold; in a frame too narrow for them those columns scroll and snap too.

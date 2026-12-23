@@ -1870,16 +1870,17 @@ describe('the sparkline cell', () => {
     const { table } = resolveTable(sparklineFixture().data, sparklineFixture().options);
     const rows = visibleRows(table);
     const column = table.columns.find((candidate) => candidate.id === 'trend')!;
-    const domains = sparklineDomains(table.columns, rows);
+    // The type the frame's width class sets, as the SVG table takes it.
+    // The React default now resolves report typography.
+    const theme = themeForWidth(resolveTargetTheme(undefined, 'report'), 558);
+    const domains = sparklineDomains(table.columns, rows, theme, defaultMeasurer);
     const row = rows.find((candidate) => candidate.id === 'nps')!;
     const width = Number(cellOf('nps').querySelector('svg')!.getAttribute('width'));
     const expected = emitSparkline(
       {
         cell: row.cells.trend!,
         box: { x: 0, y: 0, w: width, h: 28 },
-        // The type the frame's width class sets, as the SVG table takes it.
-        // The React default now resolves report typography.
-        theme: themeForWidth(resolveTargetTheme(undefined, 'report'), 558),
+        theme,
         measure: defaultMeasurer,
         nodeId: (suffix) => `${suffix}:${row.id}:${column.id}`,
         owner: { rowId: row.id, colId: column.id },

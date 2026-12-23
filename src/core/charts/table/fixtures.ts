@@ -2350,7 +2350,7 @@ fixtures.push({
  */
 fixtures.push({
   id: 'row-missing-blank',
-  title: 'A change line that stays blank where it has no value, and a real gap that prints n/a',
+  title: 'A change line that stays blank where it has no value, and a real gap that prints a dash',
   kind: 'example',
   data: {
     columnGroups: [
@@ -2395,7 +2395,7 @@ fixtures.push({
         ],
       },
       // The returns feed has not delivered September: a real gap, and it
-      // prints the n/a word.
+      // prints the dash.
       { id: 'returns', label: 'Returns', format: '1,234', cells: { jul: 96, aug: 104, sep: null, ytd: { v: 200, note: 'sum' } } },
     ],
   },
@@ -2404,7 +2404,7 @@ fixtures.push({
     size: { width: 560, height: 416 },
     title: 'Sessions and orders grew every month; September returns are not in yet',
     subtitle: { measure: 'Monthly demand', period: 'FY26 Q1' },
-    source: 'Illustrative steering block; the year-on-year line is blank where it has no value, the missing month prints n/a',
+    source: 'Illustrative steering block; the year-on-year line is blank where it has no value, the missing month prints a dash',
   },
 });
 

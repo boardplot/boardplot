@@ -408,7 +408,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | steering-week-grain | table.steering | example | Week grain: fixed tracks, ISO weeks under the dates, chevron on the sorted column |
 | row-extent-frame | table.steering | example | Rows that reach the frame edge in a card wider than the table |
 | column-groups-no-heading | table.steering | example | Column groups that keep their meaning and draw no heading |
-| row-missing-blank | table.steering | example | A change line that stays blank where it has no value, and a real gap that prints n/a |
+| row-missing-blank | table.steering | example | A change line that stays blank where it has no value, and a real gap that prints a dash |
 | steering-theme-conventions | table.steering | example | Theme table conventions with two open months and a heat-free cell |
 | table-head-authored-case | table.hierarchy | example | Column heads in their authored case |
 | table-frame-open-end | table.steering | example | Rows that end on the card edge, with no end hairline and a light close |

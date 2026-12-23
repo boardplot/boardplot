@@ -3,6 +3,7 @@ import { inlineBold } from './ChartFooter';
 import { safeHref } from './safeHref';
 import type { EngineNoteMeta } from '../core/notes';
 import type { OptionsInput } from '../core/types/optionInput';
+import { maxOf } from '../core/arrays';
 import { hasPolarityBadge, isFigureCell, polarityBadgeInk } from '../core/charts/table/chips';
 import { chartString } from '../core/strings/table';
 import { belowTableViewportFloor, columnHeadText } from '../core/charts/table/widths';
@@ -87,11 +88,11 @@ import {
   type TableFonts,
 } from '../core/charts/table/tracks';
 import { DEFAULT_EMPTY_MESSAGE } from '../core/emptyData';
-import { emitSparkline, sparklineDomains, sparklineSourceValues } from '../core/charts/table/encodings/sparkline';
-import { arrowGlyph, arrowKey, printedNumber, type ArrowKeyEntry } from '../core/charts/table/encodings/arrow';
+import { emitSparkline, sparklineDomains, sparklineLastText, sparklineSourceValues } from '../core/charts/table/encodings/sparkline';
+import { arrowGlyph, arrowKey, arrowScale, printedNumber, type ArrowKeyEntry } from '../core/charts/table/encodings/arrow';
 import { badSide, heatKey, heatPaint, heatRanges, type HeatKeyEntry, type HeatRange } from '../core/charts/table/encodings/heat';
 import { heatEncodingRefusals } from '../core/charts/table/encodings/heatOptions';
-import { lastObservedIndex, type SparklineDomain } from '../core/charts/sparkline/layout';
+import type { SparklineDomain } from '../core/charts/sparkline/layout';
 import { resolvePaint } from '../core/svg/paint';
 import { sceneAttributes } from './sceneAttributes';
 import { distinctCut } from '../core/label/fitText';
@@ -699,7 +700,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // The options that bring rules of their own: a table without them keeps the stylesheet and the markup it had.
   const authoredPad = tableOptions?.cellPadX;
   const padEndOn = (typeof authoredPad === 'object' && authoredPad.end !== authoredPad.start) || tableOptions?.labelPadEnd !== undefined
-    || (resolved?.table.columns.some(column => column.padEnd !== undefined) ?? false);
+    || (resolved?.table.columns.some(column => column.padEnd !== undefined || column.partialMark !== undefined) ?? false);
   const pinEndOn = resolved?.table.columns.some(column => column.pin === 'end') ?? false;
   const bandFillOn = resolved?.table.columns.some(column => column.band === 'fill') ?? false;
   const dividerOn = typeof stickyLabels === 'object' && stickyLabels !== null && stickyLabels.divider === 'always';
@@ -895,7 +896,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   );
   // Which drawn columns wear the band, and which open a group — the
   // first drawn column of every group after the first carries the divider.
-  const groupMarks = useMemo(() => {
+  const blockMarks = useMemo(() => {
     const banded = new Set<Id>();
     const groupStart = new Set<Id>();
     // The heat lanes that draw their grounds alone: a 22 px track, so their
@@ -1090,7 +1091,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
         scrollBox: frameWidth === undefined ? undefined : scrollBox(frameWidth),
         withMarks: !readOnlyTree || tableOptions?.outlineMarks === true,
         sortable: sortableIds, leadWidth: rowLabelLead?.width,
-        trailingTracking: true, groupStart: groupMarks.groupStart, groupEnd: groupMarks.groupEnd,
+        trailingTracking: true, groupStart: blockMarks.groupStart, groupEnd: blockMarks.groupEnd,
         slack: width.browser ? undefined : browserSlack,
         fit: size === 'container' ? fit : undefined,
       },
@@ -1102,8 +1103,11 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       },
     } });
   }, [table, theme, layoutRequest, width, tableOptions, density, request, inlineVisibility, softLabelCap, labelWrapFloor, reuseGrid,
-    columns, allColumns, defaultColumns, rows, available, frameStart, readOnlyTree, sortableIds, rowLabelLead?.width, groupMarks, size, fit, margin, marginLeft, marginRight, container.size?.width, scrollGutter, checkDisplayWarnings]);
+    columns, allColumns, defaultColumns, rows, available, frameStart, readOnlyTree, sortableIds, rowLabelLead?.width, blockMarks, size, fit, margin, marginLeft, marginRight, container.size?.width, scrollGutter, checkDisplayWarnings]);
   const measured = need?.plan;
+  // A new plan with the same rooms keeps the marks, so a resize does not redraw every row.
+  const hangKey = JSON.stringify([...measured?.hangs ?? []]);
+  const groupMarks = useMemo((): GroupMarks => hangKey === '[]' ? blockMarks : { ...blockMarks, hangs: new Map(JSON.parse(hangKey)) }, [blockMarks, hangKey]);
   // The density of the rung the grid draws: the compact and tight rungs take the compact density.
   const drawnDensity = need?.density ?? density;
   const padX = measured?.cellPadX ?? 12;
@@ -1645,10 +1649,16 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // A bar scales to, and an arrow takes its angle from, the largest value
   // among the rows the grid draws, as the SVG and the arrow key count them:
   // a collapsed subtree's largest change does not set the angles.
-  const barMaxima = useMemo(
-    () => table && inCellBarMaxima(rows, columns),
-    [table, rows, columns],
-  );
+  // A centred column of status squares holds the em width of its widest mark, so
+  // every square starts at one edge.
+  const barMaxima = useMemo(() => {
+    const maxima = table && inCellBarMaxima(rows, columns);
+    const body = measured?.fonts.body;
+    if (maxima && body) for (const column of columns) if (column.statusMark === 'square' && column.align === 'center') {
+      maxima.set(column.id, 1 + maxOf(rows.map(({ cells: { [column.id]: cell } }) => cell?.state === 'value' ? width.measure(cell.displayed, body).width : 0)) / body.size);
+    }
+    return maxima;
+  }, [table, rows, columns, measured?.fonts.body, width.measure]);
   // The widest number of each bar column, so every bar of a column starts and scales alike, as the SVG reserves it.
   const barRooms = useMemo(() => {
     const bars = measured && theme ? columns.filter((column) => column.cellEncoding?.type === 'inCellBar') : [];
@@ -1696,8 +1706,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // domain per column over the drawn rows, and the box is the column's own
   // track, so the two surfaces put the same point in the same place.
   const sparkDomains = useMemo(
-    () => (table ? sparklineDomains(columns, rows) : new Map<Id, SparklineDomain>()),
-    [table, columns, rows],
+    () => (table && theme ? sparklineDomains(columns, rows, theme, request?.fontMetrics ?? defaultMeasurer) : new Map<Id, SparklineDomain>()),
+    [table, columns, rows, theme, request?.fontMetrics],
   );
   // The heat lane per column, so the React cell tints exactly as the SVG
   // rect does: same emission, same ink switch.
@@ -2094,6 +2104,8 @@ interface GroupMarks {
   divided: boolean;
   /** `labelPadEnd`: the row-label column's own end air. */
   labelPadEnd?: number;
+  /** The room right of the figures in which the word of an incomplete total hangs, per column. */
+  hangs?: ReadonlyMap<Id, number>;
   /** The trailing `pin: 'end'` columns, each with its place from the right end (0 is the last column). */
   endPins?: ReadonlyMap<Id, number>;
 }
@@ -2101,13 +2113,14 @@ interface GroupMarks {
 /** What `padEnd`, `pin: 'end'` and `band: 'fill'` put on a column's head and body cells; undefined on every other column. */
 function columnExtras(column: ResolvedColumn, groupMarks: GroupMarks): { pinEnd: '' | undefined; fill: '' | undefined; style: CSSProperties | undefined } | undefined {
   const padEnd = column.padEnd ?? (column.kind === 'rowLabel' ? groupMarks.labelPadEnd : undefined);
-  const rank = groupMarks.endPins?.get(column.id);
-  if (padEnd === undefined && rank === undefined && column.band !== 'fill') return undefined;
+  const rank = groupMarks.endPins?.get(column.id), hang = groupMarks.hangs?.get(column.id);
+  if (padEnd === undefined && hang === undefined && rank === undefined && column.band !== 'fill') return undefined;
   return {
     pinEnd: rank === undefined ? undefined : '',
     fill: column.band === 'fill' ? '' : undefined,
-    style: padEnd === undefined && rank === undefined ? undefined : {
+    style: padEnd === undefined && hang === undefined && rank === undefined ? undefined : {
       ...(padEnd === undefined ? {} : { '--bp-cell-pad-end': `${padEnd}px` }),
+      ...(hang === undefined ? {} : { paddingInlineEnd: `calc(${padEnd === undefined ? 'var(--bp-cell-pad-end)' : `${padEnd}px`} + ${hang}px)` }),
       ...(rank === undefined ? {} : { '--bp-pin-right': `var(--bp-pin-right-${rank},0px)` }),
     } as CSSProperties,
   };
@@ -3025,7 +3038,9 @@ const GridValueCell = memo(function GridValueCell({ palette, row, column, colInd
     >
       {column.kind !== 'encoding' && column.cellEncoding === undefined && cell.kind !== 'status'
         && cell.note === undefined && cell.href === undefined
-        ? <span className="bp-value" title={fullText(cell, column)}>{cell.displayed}</span>
+        ? groupMarks.hangs?.has(column.id) && cell.displayed.endsWith(column.partialMark!)
+          ? <span className="bp-value" title={fullText(cell, column)} style={{ overflow: 'visible' }}>{cell.displayed.slice(0, -column.partialMark!.length)}<span style={{ display: 'inline-block', width: 0, whiteSpace: 'pre' }}>{column.partialMark}</span></span>
+          : <span className="bp-value" title={fullText(cell, column)}>{cell.displayed}</span>
         : <CellContent cell={cell} column={column} row={row} barMaximum={barMaximum} barRoom={barRoom} spark={theme === undefined ? undefined : { domain: sparkDomain, width: sparkWidth, theme, measure, palette }} />}
       {labelNote ? <span className="bp-note-spacer" aria-hidden="true" /> : null}
       {inlineLines({ row, column, visibility: inlineVisibility, noteLine: column.noteLine === true ? cell.note : undefined })}
@@ -3454,8 +3469,6 @@ function SparklineCell({ cell, column, row, spark }: {
     return <span className="bp-muted">—</span>;
   }
   const values = sparklineSourceValues(row, encoding.sourceColumns);
-  const last = lastObservedIndex(values);
-  const lastSource = last === undefined ? undefined : encoding.sourceColumns[last];
   const box = { x: 0, y: 0, w: width, h: SPARK_CELL_HEIGHT };
   const nodes = emitSparkline(
     {
@@ -3470,7 +3483,7 @@ function SparklineCell({ cell, column, row, spark }: {
     {
       kind: encoding.kind ?? 'line',
       domain: spark.domain ?? { min: 0, max: 0 },
-      lastText: lastSource === undefined ? undefined : row.cells[lastSource]?.displayed,
+      lastText: sparklineLastText(row, encoding.sourceColumns),
     },
   );
   return (
@@ -3549,7 +3562,8 @@ function CellContent({
     main = <span className="bp-chip bp-polarity-badge" style={{ color: resolvePaint(polarityBadgeInk(spark.theme, cell, column, row, spark.palette), spark.theme) }}>{cell.displayed}</span>;
   } else if (cell.kind === 'status' && cell.state === 'value' && column.statusMark === 'square') {
     main = (
-      <span className="bp-status-mark" data-status={typeof cell.raw === 'string' ? cell.raw : cell.displayed}>
+      <span className="bp-status-mark" data-status={typeof cell.raw === 'string' ? cell.raw : cell.displayed}
+        style={barMaximum > 0 ? { width: `${barMaximum.toFixed(3)}em` } : undefined}>
         <span className="bp-status-square" aria-hidden="true" />
         <span className="bp-status-text">{cell.displayed}</span>
       </span>
@@ -3580,11 +3594,11 @@ function CellContent({
         <span className="bp-in-cell-value">{cell.displayed}</span>
       </span>
     );
-  } else if (column.cellEncoding?.type === 'arrow' && column.kind === 'computed' && column.polarity !== undefined &&
+  } else if (arrowScale(column) !== undefined &&
     cell.state === 'value' && typeof cell.raw === 'number') {
     // The direction glyph the SVG sets before the change, in its tone:
     // the grid printed the coloured number alone.
-    main = <><span className="bp-arrow" aria-hidden="true">{arrowGlyph(printedNumber(cell), barMaximum, column.cellEncoding.scale)}</span>{cell.displayed}</>;
+    main = <><span className="bp-arrow" aria-hidden="true">{arrowGlyph(printedNumber(cell), barMaximum, arrowScale(column)!)}</span>{cell.displayed}</>;
   } else if (cut !== undefined) {
     // The full name stays the accessible one.
     main = <><span className="bp-spark-text">{cell.displayed}</span><span className="bp-label-cut" aria-hidden="true">{cut}</span></>;

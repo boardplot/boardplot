@@ -547,7 +547,41 @@ describe('composition share invariant', () => {
 
 });
 
+describe('bartable part values', () => {
+  // A part value with a thousands comma or a dollar sign was missing from its bar, while the smaller 800 beside it printed.
+  it.each([['1,234', ['9,400', '800']], ['$1,234', ['$9,400', '$800']]])('prints every part of %s on one line', (format, texts) => {
+    const geometry = requireGeometry(getChart('bartable')!.layout({
+      categories: [{ id: 'n', label: 'North' }], series: [{ id: 'run', label: 'Run' }, { id: 'grow', label: 'Grow' }],
+      panels: [{ id: 'a', label: 'Revenue', format, values: { run: [9400], grow: [800] } }],
+    } as BarTableData, { size: { width: 900 } }));
+    const parts = geometry.labels.filter((label) => label.id.startsWith('part:'));
+    expect(parts.map((label) => label.lines[0]).sort()).toEqual([...texts].sort());
+    expect(new Set(parts.map((label) => label.rect.y)).size).toBe(1);
+  });
+});
+
 describe('bartable Total row', () => {
+  // On a narrow table the rule under the Total broke into dashes around the figures above it.
+  const narrow = (height?: number) => {
+    const spec = getFixtures('bartable').find((fixture) => fixture.id === 'columns-reordered')!;
+    return requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'bartable', data: spec.data, options: { ...spec.options, size: { width: 340, height } } } as never)));
+  };
+  it('closes a narrow table with one unbroken rule', () => {
+    const geometry = narrow();
+    expect(geometry.scene.filter((node) => node.part === 'tableTotalRule').map((node) => node.t)).toEqual(['line', 'line']);
+  });
+  // The Total row of a narrow table read "Total 245 84": nothing said which measure each figure belongs to.
+  it('names the measure of each total on a narrow table, and still draws at the smallest height', () => {
+    const lineOf = (geometry: ReturnType<typeof narrow>, id: string) => geometry.labels.find((label) => label.id === id);
+    const open = narrow();
+    for (const [id, name] of [['sales', 'Sales, $m'], ['margin', 'Gross margin, $m']]) {
+      expect(lineOf(open, `total:name:${id}`)?.lines).toEqual([name]);
+      expect(lineOf(open, `total:name:${id}`)?.rect.y).toBeCloseTo(lineOf(open, `total:${id}`)!.rect.y, 0);
+    }
+    const pinned = narrow(open.sizing!.measuredMinHeight);
+    expect(lineOf(pinned, 'total:margin')?.lines).toEqual(['84']);
+  });
+
   // An explicit rounding policy must disclose when there is no share calculation that can use it.
   it('warns when rounding nearest has no share calculation', () => {
     const bartable = getChart('bartable')!;

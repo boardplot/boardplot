@@ -288,7 +288,8 @@ export function layoutSparkline(
     domain,
     // The mark owns its own padding: the ring must fit inside the box, and
     // nothing else claims room here.
-    style: { padding: ringPad, strokeWidth: options.stroke ?? strokeToken(theme, 'data'), dotRadius: SPARKLINE_RING_RADIUS },
+    // The label's x below counts the ring already, so the plot reserves no radius for it.
+    style: { padding: ringPad, strokeWidth: options.stroke ?? strokeToken(theme, 'data'), dotRadius: 0 },
   };
   let plot = plotSparkline({
     ...plotInput,

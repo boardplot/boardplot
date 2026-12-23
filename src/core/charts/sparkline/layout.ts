@@ -36,6 +36,8 @@ export type TableSparklineShape = 'line' | 'column';
 export interface SparklineDomain {
   min: number;
   max: number;
+  /** The widest end label of the rows that share the domain: each row keeps its room, so one period stands at one x. */
+  labelW?: number;
 }
 
 export interface SparklineStyle {
@@ -50,9 +52,11 @@ const KPI_SPARK_STYLE: SparklineStyle = { padding: 3, dotRadius: 2.5 };
 /** A spark's style under its theme: a ring at the last point needs its own reach inside the box. */
 export function sparkStyle(theme: Theme, style: SparklineStyle): SparklineStyle {
   if (theme.marks?.sparkEnd !== 'ring') return style;
-  return { ...style, padding: Math.max(style.padding, SPARKLINE_RING_RADIUS + strokeToken(theme, 'mark') / 2) };
+  const reach = SPARKLINE_RING_RADIUS + strokeToken(theme, 'mark') / 2;
+  return { ...style, padding: Math.max(style.padding, reach), dotRadius: reach };
 }
 
+/** Air between the edge of the last mark and the end label beside it. */
 const LABEL_GAP = 4;
 const COLUMN_INNER = 0.28;
 const COLUMN_OUTER = 0.08;
@@ -169,7 +173,7 @@ export function plotSparkline(input: {
     const cut = cutWithTitle(input.lastText, input.font, maxLabel, measure);
     const text = cut.text;
     const size = measure(text, input.font);
-    labelReserve = size.width + LABEL_GAP;
+    labelReserve = Math.max(size.width, Math.min(maxLabel, domain.labelW ?? 0)) + LABEL_GAP + (input.shape === 'column' ? 0 : style.dotRadius);
     label = {
       x: box.x + box.w - style.padding,
       y: box.y + (box.h - size.height) / 2,

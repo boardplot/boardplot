@@ -44,6 +44,7 @@ import {
   defaultSetSpec,
 } from '../../formatSpec';
 import { NormalizeError, resolveHighlight, resolveSubtitle } from '../../normalize/shared';
+import { namesWord } from '../../seriesIdentity';
 import { resolveTheme } from '../../theme';
 import { localeStrings } from '../../strings';
 import { chartString } from '../../strings/table';
@@ -79,7 +80,7 @@ import type {
 } from '../../types/table';
 import { previousColumnInGroup, readCalcInput, resolveCalcRef } from './calcRef';
 import { cleanDiff, cleanSum } from '../../geometry';
-import { calcFlipsWithInputs, calcIsLinear, calcPreservesScale, calcYieldsPoints, columnOwnsFormat } from '../../tableCalc';
+import { calcFlipsWithInputs, calcIsLinear, calcPreservesScale, calcRowFormatReaches, calcYieldsPoints, columnOwnsFormat } from '../../tableCalc';
 import {
   additiveRankKey,
   assertTableRankOptions,
@@ -260,11 +261,14 @@ function cellRoundsToZero(value: number, spec: NumberFormatSpec): boolean {
 const floatNoise = (a: number, b: number): number => 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 export function columnHeaderAffix(column: {
+  label: string;
   scenario?: string;
   unitLabel?: string;
   partial?: true;
 }): string {
-  const affix = [column.scenario, column.unitLabel].filter(Boolean).join(', ');
+  // A label that already names its code ("Apr PY") does not repeat it.
+  const scenario = column.scenario && namesWord(column.label, column.scenario) ? undefined : column.scenario;
+  const affix = [scenario, column.unitLabel].filter(Boolean).join(', ');
   // The partial-aggregate note names the column it is about.
   return `${affix ? ` (${affix})` : ''}${column.partial ? ` ${PARTIAL_MARKER}` : ''}`;
 }
@@ -689,6 +693,24 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   // One warning per key keeps the response small on a wide row set.
   const columnIds = data.columns.map((column) => column.id);
   const columnIdSet = new Set(columnIds);
+  // A sparkline reads its source columns, not the row's cells: an id that names no column leaves a gap in every row.
+  data.columns.forEach((column, index) => {
+    if (column.kind !== 'encoding') return;
+    const { sourceColumns } = column.encoding;
+    const unknown = sourceColumns.filter((id) => !columnIdSet.has(id));
+    if (unknown.length === 0) return;
+    const renamed = sourceColumns.map((id) => { const nearest = columnIdSet.has(id) ? undefined : closestKey(id, columnIds); return nearest?.near ? nearest.key : id; });
+    const typo = renamed.every((id) => columnIdSet.has(id)) && new Set(renamed).size === renamed.length;
+    warnings.push({
+      code: 'sparkline-source-unknown',
+      severity: 'warn',
+      message: `the sparkline of column '${column.id}' reads ${unknown.map((id) => `'${id}'`).join(', ')}, which ${unknown.length === 1 ? 'names no column, so that point is' : 'name no columns, so those points are'} missing in every row`,
+      owner: { colId: column.id },
+      field: ['data', 'columns', index, 'encoding', 'sourceColumns'],
+      ...(typo ? { suggest: `Name the columns ${renamed.map((id) => `'${id}'`).join(', ')}.`, fix: [{ op: 'replace' as const, path: `/data/columns/${index}/encoding/sourceColumns`, value: renamed }] }
+        : { suggest: "Declare each id in data.columns with kind 'value'. A columnToggle hides the columns and keeps the sparkline." }),
+    });
+  });
   // closestKey depends on the key alone, so each distinct key is measured once, not once per row.
   const nearColumn = new Map<string, string | undefined>();
   const unknownKeys = new Map<string, { row: TableData['rows'][number]; rowPath: (string | number)[]; near: string; rows: number }>();
@@ -930,6 +952,17 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     for (const col of valueCols) {
       states.set(col.id, evalValueCell(row, col));
     }
+  }
+  // A total adds only its children: without them, cells or a calc it prints the missing mark in every column.
+  for (const row of flat) {
+    if (row.role !== 'total' || row.calc !== undefined || summandsOf(row.id).length > 0 || valueCols.length === 0 || valueCols.some((col) => Object.hasOwn(row.cells, col.id))) continue;
+    warnings.push({
+      code: 'total-without-values',
+      severity: 'warn',
+      message: `total row '${row.id}' has no cells, no children and no calc, so it prints no value: a total adds its children, not the rows beside it`,
+      owner: { rowId: row.id },
+      suggest: `Nest the rows it adds under '${row.id}' as children, or give '${row.id}' cells or a calc.`,
+    });
   }
   // A total row restates its siblings. Where it prints the sum of the siblings
   // that carry a value while one is missing or partial, it is that partial sum.
@@ -1366,9 +1399,11 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   const toggledOff = (colId: Id): boolean => (data.columnToggles ?? []).some(toggle => toggle.columns.includes(colId) && (options.columnVisibility?.[toggle.id] ?? toggle.defaultVisible ?? false) === false);
   const rowCellsUncached = (row: FlatRow) => valueCols.filter(col => col.format === undefined && cellFormat(row.cells[col.id]) === undefined && !toggledOff(col.id)).flatMap(col => { const raw = rawState.get(row.id)?.get(col.id)?.raw; return typeof raw === 'number' ? [[col.id, raw] as const] : []; });
   const largest = (values: number[]) => values.reduce((n,v)=>Math.max(n,Math.abs(v)),0);
-  /** The figures a row prints through its own format: a calc or inline row in every column, a data row where the column names no format. */
+  /** A calc or inline row prints through its own format, over a column's, wherever calcRowFormatReaches says so. */
+  const overridesColumns = (row: FlatRow | undefined): boolean => row?.calc !== undefined || row?.inline === true;
+  /** The figures a row prints through its own format; a data row does where the column names no format. */
   const rowRuleValues = (row: FlatRow): number[] => [...valueCols, ...computedCols].flatMap((col) => {
-    if ((row.calc === undefined && row.inline !== true && columnOwnsFormat(col)) || cellFormat(row.cells[col.id]) !== undefined || toggledOff(col.id)) return [];
+    if ((overridesColumns(row) ? !calcRowFormatReaches(col) : columnOwnsFormat(col)) || cellFormat(row.cells[col.id]) !== undefined || toggledOff(col.id)) return [];
     const raw = rawState.get(row.id)?.get(col.id)?.raw;
     return typeof raw === 'number' && Number.isFinite(raw) ? [raw] : [];
   });
@@ -1598,7 +1633,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
         if (!changeLine && group === undefined && !exactRow) {
           const inRow = new Map<Id, NumberFormatSpec>();
           for (const col of [...valueCols, ...computedCols]) {
-            if ((row.calc === undefined && columnOwnsFormat(col)) || cellFormat(row.cells[col.id]) !== undefined || !rowScaleReaches(row.id, col.id)) continue;
+            if ((row.calc === undefined ? columnOwnsFormat(col) : !calcRowFormatReaches(col)) || cellFormat(row.cells[col.id]) !== undefined || !rowScaleReaches(row.id, col.id)) continue;
             const value = rawState.get(row.id)?.get(col.id)?.raw;
             if (typeof value === 'number' && value !== 0 && roundedNumber(value, spec) === 0) {
               inRow.set(col.id, { ...spec, decimals: nonzeroDecimals(value / MAGNITUDE_DIVISOR[spec.magnitude], spec.decimals) });
@@ -1731,6 +1766,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   // whatever its row prints in, and a row's '$1.2m' never turns it into "$0.0M".
   // A mul or div by a literal keeps its row's scale and currency.
   const ownFormatColumns = new Set<Id>([...valueCols, ...computedCols].filter(columnOwnsFormat).map(col => col.id));
+  const calcRowStops = new Set<Id>(computedCols.filter((col) => !calcRowFormatReaches(col)).map((col) => col.id));
   const rowFormattedColumns = new Set<Id>();
   for (const row of flat) {
     if (row.calc || !rowSpecs.has(row.id)) continue;
@@ -1782,9 +1818,10 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     return decimals > 1 ? `0${locale.decimal}${'1234'.slice(0, decimals)}` : `1${locale.decimal}2`;
   }
 
+  const rowOverridesColumn = (rowId: Id, colId: Id): boolean => overridesColumns(rowById.get(rowId)) && !calcRowStops.has(colId);
   /** Whether a cell prints through its row's format, which carries its own unit and precision. */
   const printsThroughRow = (row: FlatRow, colId: Id): boolean =>
-    rowSpecs.has(row.id) && (row.calc !== undefined || row.inline === true || (!ownFormatColumns.has(colId) && rowScaleReaches(row.id, colId)));
+    rowSpecs.has(row.id) && (rowOverridesColumn(row.id, colId) || (!ownFormatColumns.has(colId) && rowScaleReaches(row.id, colId)));
   /** Whether a cell prints through its column's spec: a row or cell format carries its own unit and precision. */
   const printsThroughColumn = (row: FlatRow, colId: Id): boolean => !printsThroughRow(row, colId) && !cellSpecs.get(row.id)?.has(colId);
   // Nonzero stays nonzero, as on a money row: a column of $42 and $71 under a forced thousand
@@ -1892,11 +1929,6 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   const rowFormatsFor = (colId: Id, rowId?: Id) => rowId !== undefined && keptRowFormats.specs.has(rowId) && !authoredColumns.has(colId)
     ? keptRowFormats : baseRowFormats;
 
-  const rowOverridesColumn = (rowId: Id): boolean => {
-    const row = rowById.get(rowId);
-    return row?.calc !== undefined || row?.inline === true;
-  };
-
   /** A row's or column's face without its default set: a cell's own authored decimals print through it. */
   const unruled = new Map<NumberFormatSpec, NumberFormatSpec>();
   const withoutRule = (spec: NumberFormatSpec): NumberFormatSpec => {
@@ -1915,7 +1947,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     if (cellSpec) return cellSpec;
     const formats = rowFormatsFor(colId, rowId);
     const rowSpec = rowId ? formats.specs.get(rowId) : undefined;
-    return rowSpec && (rowOverridesColumn(rowId!) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId))) ? formats.cells.get(rowId!)?.get(colId) ?? rowSpec : specs.get(colId)!;
+    return rowSpec && (rowOverridesColumn(rowId!, colId) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId))) ? formats.cells.get(rowId!)?.get(colId) ?? rowSpec : specs.get(colId)!;
   };
   // Final display specs belong to this model. Repeated cells share a compiled formatter without public mutation checks.
   const displayFormats = new Map<NumberFormatSpec, Map<string, (value: number) => string>>();
@@ -1937,11 +1969,11 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     const cellSpec = rowId ? cellSpecs.get(rowId)?.get(colId) : undefined;
     const formats = rowFormatsFor(colId, rowId);
     const rowSpec = rowId ? formats.specs.get(rowId) : undefined;
-    // A calc or inline row uses its own spec; other data rows only where
+    // A calc or inline row uses its own spec, except in a column that leaves its unit; other data rows only where
     // the column names no format of its own (an authored '+1.1%' YoY column
     // keeps its percent on a row that prints its months in $M; a chart-level
     // `options.format` yields to the row).
-    const rowPath = rowSpec !== undefined && (rowOverridesColumn(rowId!) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId)));
+    const rowPath = rowSpec !== undefined && (rowOverridesColumn(rowId!, colId) || (!ownFormatColumns.has(colId) && rowScaleReaches(rowId!, colId)));
     // A cell's own format prints whole: its unit is not the one the column
     // or the row hoists. One that names the same unit and changes only the
     // decimals prints as its row or column does, so a hoisted unit is not
@@ -1965,7 +1997,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   function commonRowFormat(row: FlatRow): ((value: number) => string) | undefined {
     const spec = rowSpecs.get(row.id);
     if (!row.id || !spec || cellSpecs.has(row.id) || groupCellSpecs.has(row.id) || keptRowFormats.specs.has(row.id)
-      || (!rowOverridesColumn(row.id) && (ownFormatColumns.size || (ownScaleExamples.has(row.id) && scaleChangingColumns.size)))) return undefined;
+      || (overridesColumns(row) ? calcRowStops.size > 0 : (ownFormatColumns.size || (ownScaleExamples.has(row.id) && scaleChangingColumns.size)))) return undefined;
     const print = displayFormat(spec, spec.decimals, spec.automatic, hoistedRowUnits.has(row.id));
     return groupOf(row) === undefined ? print : raw => raw === 0 ? '0' : print(raw);
   }
@@ -2314,7 +2346,12 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
           const signed = negate && s.raw !== 0 ? -s.raw : s.raw;
           displayed = rowFormat ? rowFormat(signed) : formatNumber(signed, col.id, row.id);
           // The head's † and its note say it where they print (disclosures shown, a head drawn, a column that skipped a child); else the cell says it.
-          if (s.partial && !(headMarksPartial && partialColumnIds.has(col.id))) displayed = `${displayed} ${options.strings?.incomplete ?? localeStrings(options.locale?.language).incomplete}`;
+          if (s.partial && !(headMarksPartial && partialColumnIds.has(col.id))) {
+            const mark = ` ${options.strings?.incomplete ?? localeStrings(options.locale?.language).incomplete}`;
+            displayed += mark;
+            const column = resolvedColumns.find((candidate) => candidate.id === col.id)!;
+            if (column.align === 'right' && column.cellEncoding === undefined) column.partialMark = mark;
+          }
         }
         // Value bands: an explicit tone beats them, they beat the sign judgement.
         const band = obj?.bands !== undefined && s.state === 'value' && typeof s.raw === 'number' ? bandFor(s.raw, obj.bands) : undefined;

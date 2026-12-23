@@ -73,6 +73,8 @@ const calcSchema: z.ZodType = z.lazy(() =>
 const FORMAT_DOC = /* @schemaText */
   "Number format example. Examples: '€1.2m', '1,234', '+1.2%', '1.2pp', '$1.2bn', '(1.0)'. " + MAGNITUDE_WORDS_DOC + " A table holds an authored magnitude: under '$1.2k', 2,496,000 prints as 2,496.0 thousand, not as $2.5M. Percent values are authored in POINTS: 6.2 with format '1.2%' renders '6.2%'. A difference of two percent levels uses 'pp', not '%'. A separator followed by exactly three digits after a nonzero integer part is a thousands mark: '1.000' groups thousands with a dot and prints decimals with a comma; write '0.000' for three decimals.";
 
+/** The encodings a column takes by name: the option reference lists only the fields of an object form. */
+export const ENCODINGS_DOC = /* @schemaText */ "Per-column opt-in visual encodings, keyed by column id. 'heat' tints the cell by its value, 'inCellBar' draws a magnitude bar behind the value, 'arrow' sets a direction glyph before it, 'polarityBadge' lays a badge in the figure's tone behind it. Only heat and arrow take an object, such as { type: 'heat', steps: 5 }.";
 /** A value or computed column's format, with where its unit prints. */
 const COLUMN_FORMAT_DOC = FORMAT_DOC + /* @schemaText */ " The format's unit, $M for '$1.2m', prints once beside subtitle.measure when every value column shares it; without a measure, or with mixed units, each value head carries it, as 'Q1 ($M)'. unitShown true drops it from the heads too.";
 
@@ -216,7 +218,7 @@ const rowSchema: z.ZodType = z.lazy(() =>
       .describe("derive: computed from children (authored value linted). validate (default when a value is authored): authored value displays, difference vs the computed sum is reported — verify ≠ overwrite. source: trusted, no comparison."),
     calc: calcSchema.optional()
       .describe('Calculation per numeric column. Same algebra as computed columns. Requires relation ofWhich or displayOnly. Cross-row refs { row } and { row, previous: true } are for this field.'),
-    format: formatExample.optional().describe(FORMAT_DOC + " On a row: a calc row (and an inline row) prints its result through it everywhere, so a MoM subrow prints +1.2% in a money column; a data row prints its cells through it on every column that names no format of its own, so KPI rows carry their own units across month columns. A computed column that is not additive (percent change, share, multiply, divide) keeps its own kind: a data row's format does not reach it."),
+    format: formatExample.optional().describe(FORMAT_DOC + " On a row: a calc row (and an inline row) prints its result through it, so a MoM subrow prints +1.2% in a money column; a data row prints its cells through it on every column that names no format of its own, so KPI rows carry their own units across month columns. A computed column that is not additive (percent change, share, multiply, divide) keeps its own kind: a data row's format does not reach it, and on a calc row the column's format wins, so the percent change of a $ row prints +12.5%."),
     polarity: z.enum(['higherIsBetter', 'lowerIsBetter']).optional().describe('Row judgment direction. It overrides the column polarity in every column that judges a change, and judges every cell of a calc or inline row; a level column without a polarity stays uncoloured. A table that colours both directions prints a note naming the rows that read the other way.'),
     inline: z.literal(true).optional()
       .describe("Line below the parent value. Its row label stays on that baseline; it has no row of its own. Requires relation 'displayOnly'. Its values carry data-id cellline:<parentRow>:<column>:<line> (not cell:<row>:<column>). Scene-ID components escape % as %25 and : as %3A. Authored IDs stay unchanged."),
@@ -373,7 +375,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
       z.literal('inCellBar')
         .describe('Horizontal magnitude bar behind a right-aligned value, with reserved text space.'),
       z.literal('arrow')
-        .describe("Direction glyph before a computed value with polarity. On a percent column the change itself is cut: a rise over 10 is a strong arrow, over 2 a weak one. Elsewhere the cut is the change's share of the column's largest change. The key says which rule applies."),
+        .describe("Direction glyph before each figure of a value or computed column. It takes the tone of the figure where the column has a polarity, else the ink. On a percent column the change itself is cut: a rise over 10 is a strong arrow, over 2 a weak one. Elsewhere the cut is the change's share of the column's largest change. The key says which rule applies."),
       z.strictObject({
         type: z.literal('arrow').describe('Select the arrow lane.'),
         scale: z.enum(['absolute', 'relative']).optional().describe("'absolute' cuts the change itself at 10 and 2 (points on a percent column); 'relative' cuts its share of the column's largest change at 10% and 2%. Default 'absolute' on a percent column, 'relative' elsewhere."),
@@ -402,11 +404,11 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
       }).describe('Heat lane with an authored cap, alpha, totals rule, band ramp and scale.'),
     ]).describe('Visual encoding applied to this column.'),
   ).optional()
-    .describe('Per-column opt-in visual encodings.'),
+    .describe(ENCODINGS_DOC),
   totalPosition: z.enum(['top', 'bottom']).optional()
     .describe('Total-row position; variant supplies the default.'),
   density: z.enum(['compact', 'regular', 'relaxed', 'cohort', 'cohort-small']).optional().describe("Cell spacing. 'compact' keeps half of each row's regular air, rounded down (theme table.compactStep sets a fixed step instead), and 'relaxed' adds 2 px above and below; type, heads and cell air keep their size. Before a size refusal, the static table retries with compact spacing, tight margins and automatic height unless belowMinimum is 'refuse'. Where a fixed width or height still misses, cell air, column gaps and margins shrink to 2 px air and 4 px gaps, and row air to 1 px where the height misses; a 'table-tight-spacing' warning names the size for compact spacing. 'cohort' and 'cohort-small' are the fixed matrix grids of a cohort table: rows of 26 px (20 px) whatever the level, cells one (two) steps under the label, heads on the axis step, and value columns centred unless the column names its own alignment."),
-  nulls: z.enum(['blank', 'dash']).optional().describe("What a MISSING cell prints. 'dash' (the default) keeps the em dash; 'blank' leaves it empty, which is what a cohort staircase needs — a cohort acquired in May has not been observed at M8, and a triangle of dashes is noise. The explicit states na, nm and suppressed keep their glyphs."),
+  nulls: z.enum(['blank', 'dash']).optional().describe("What a MISSING cell prints. 'dash' (the default) keeps the em dash; 'blank' leaves it empty, which is what a cohort staircase needs — a cohort acquired in May has not been observed at M8, and a triangle of dashes is noise. A missing text cell is always empty. The explicit states na, nm and suppressed keep their glyphs."),
   figures: z.boolean().optional().describe('Print the cell figures; default true. false draws the heat grounds alone in 22 px cells, over any width authored for the figures, on 14 px rows or the line box of the text a row still prints where that is taller, so a sixty-column triangle fits one screen. The heads keep their labels and the numbers stay in the markup for a reader who cannot see the grounds. Refused on a table without a heat lane in encodings.'),
   expansion: z
     .strictObject({

@@ -46,7 +46,7 @@ import type { Theme } from '../../types/theme';
 import type { Id } from '../../types/cell';
 import type { Geometry, SceneNode, LintWarning, Paint, PaintWarningRule } from '../../types/scene';
 import type { ColumnKind, ResolvedCell, ResolvedColumn, ResolvedRow, RowRole, TableData, TableDerived, TableOptions } from '../../types/table';
-import { arrowKey, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineSourceValues, tableSparklineDomain } from './encodings';
+import { arrowKey, arrowScale, emitArrow, emitHeat, emitInCellBar, emitSparkline, heatKey, heatRanges, sparklineDomains, sparklineLastText, sparklineSourceValues, tableSparklineDomain } from './encodings';
 import { tableCellKey, tableCellNodeId } from './cellKey';
 import { isCohortDensity, levelLadder, lineBoxAt, strongRow, strongRows } from './ladder';
 import { presetLanguage } from './presets';
@@ -60,7 +60,7 @@ import {
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { qualifierFont, tableInk, tableRuleInk } from './statement';
 import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
-import { lastObservedIndex, type SparklineDomain } from '../sparkline/layout';
+import type { SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
@@ -90,6 +90,9 @@ export interface TableMarks {
 const CRISP = 0.5;
 /** Constant gap between the column headers and the rule under them. */
 const HEADER_RULE_GAP = 7;
+/** The focus edge of a highlighted row, and its least distance to the row name. */
+const ROW_EDGE_W = 3;
+const ROW_EDGE_GAP = 4;
 /**
  * The default group row in the terms of `theme.table.groupPad`: its
  * line box plus 9 px is 6 px of air, the line box, the 1 px hairline and
@@ -596,7 +599,7 @@ function prepareTableCandidate(
   function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
     const gridX = Math.round(plot.x);
     const cellPadX = widthPlan.cellPadX;
-    const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
+    const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + (widthPlan.hangs.get(col.id) ?? 0);
     const { fonts, regularFonts, columnHeaderText, cellFont, indentStep, rowIndent, hasChanges: hasChangesById } = widthPlan;
   // Status labels cut to their track, by column, with the rows of a label drawn as the square alone: the notes list names each in full.
   const statusCuts = new Map<Id, Map<string, { shown: string; full: string; rows: string[] }>>();
@@ -1049,7 +1052,8 @@ function prepareTableCandidate(
   // warnings belong only to the final numeric frame.
   let warnings = [...preparedWarnings];
   let cellPadX = initialCellPadX;
-  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col);
+  const hangOf = (col: ResolvedColumn): number => widthPlan.widthMiss ? 0 : widthPlan.hangs.get(col.id) ?? 0;
+  const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + hangOf(col);
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   let framePlan = frameAt(size, margin, cellPadX, engineNotes);
   let frame = framePlan.frame;
@@ -1107,6 +1111,7 @@ function prepareTableCandidate(
   }
   const rowModel = rowsAt(options, widthPlan, size, plot);
   const { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headerFits, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
+  const squareGroups = new Map<Id, number>();
   const cutNotes = rowModel.cutNotes.map(disclosureNote).filter(note => !engineNotes.includes(note));
   if (!sizingOnly && cutNotes.length > 0) {
     engineNotes = [...engineNotes, ...cutNotes];
@@ -1255,7 +1260,7 @@ function prepareTableCandidate(
       signed,
     });
   }
-  const sparkDomains = sparklineDomains(cols, rows);
+  const sparkDomains = sparklineDomains(cols, rows, theme, measure);
 
   // ---- header nodes ----
   if (hasGroupHeads) {
@@ -1411,6 +1416,7 @@ function prepareTableCandidate(
   for (const col of headsDrawn ? cols : []) {
     if (!col.label && col.kind === 'rowLabel') continue;
     const { x: cx, w } = colX.get(col.id)!;
+    const headGround = col.band === 'fill' ? fillBandPaint : undefined;
     const headAlign = col.headAlign ?? col.align;
     const align = headAlign === 'right' ? 'end' : headAlign === 'center' ? 'middle' : 'start';
     // The label column's header text starts where the level-0 labels start:
@@ -1434,7 +1440,7 @@ function prepareTableCandidate(
       ...(headFit.title ? { title: label } : {}),
       align,
       font: headFont,
-      ink: ownHead?.ink === undefined ? tableInk('head') : { token: ownHead.ink },
+      ink: groundInk(headGround, ownHead?.ink === undefined ? tableInk('head') : { token: ownHead.ink }),
       owner: { colId: col.id },
       part: 'tableHeader',
     });
@@ -1448,7 +1454,7 @@ function prepareTableCandidate(
       ...(subFits.get(col.id)!.title ? { title: col.subLabel } : {}),
       align,
       font: fonts.sub,
-      ink: tableInk('subLabel'),
+      ink: groundInk(headGround, tableInk('subLabel')),
       owner: { colId: col.id },
       part: 'tableHeaderSub',
     });
@@ -1573,6 +1579,7 @@ function prepareTableCandidate(
     token: 'neutral',
     theme: { kind: 'mix', from: { token: 'ink' }, to: totalGroundPaint, weight: surface.bandTint },
   };
+  const sectionGroundPaint: Paint = { token: 'background', theme: { kind: 'table-ground', ground: 'section' } };
   const grounds = rowGrounds(table);
   // The column band each row draws under a banded column, by row and column: the ground that column's text reads on.
   const columnBandFills = new Map<string, Paint>();
@@ -1633,7 +1640,7 @@ function prepareTableCandidate(
     else if (ri > 0 && row.divider) nodes.push(rule(`rule:divider:${row.id}`, ry, { token: 'rule' }, strokeToken(theme, 'rule'), 'tableDividerRule'));
     const customGround = authoredGround(row, isTotal);
     // `table.grounds.section`: the section row's own ground, across the full row.
-    if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { token: 'background', theme: { kind: 'table-ground', ground: 'section' } }, owner: { rowId: row.id }, part: 'tableSectionGround' });
+    if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: sectionGroundPaint, owner: { rowId: row.id }, part: 'tableSectionGround' });
     if (row.kind === 'result' && theme.table?.resultRule !== 'none') nodes.push(rule(`rule:result:${row.id}`, ry, { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, strokeToken(theme, 'hair'), 'tableResultRule'));
     if (ground !== undefined && customGround === undefined && !(isTotal && totalGroundless)) {
       const part = isTotal ? 'tableTotalGround' : ground === 'emphasis' ? 'tableGroupGround' : 'tableGroupBand';
@@ -1681,6 +1688,8 @@ function prepareTableCandidate(
     }
 
     if (row.highlightTone) {
+      // The edge keeps ROW_EDGE_GAP to the row name. Tight cell air has no room for it, so the edge hangs into the side margin.
+      const edgeX = Math.max(0, Math.min(rowX, gridX + cellPadX - ROW_EDGE_GAP - ROW_EDGE_W));
       const tone = row.highlightTone;
       // A highlighted row with no judgment takes the focus colour, which
       // resolves to the highlight on a theme without the role.
@@ -1693,7 +1702,7 @@ function prepareTableCandidate(
       nodes.push({
         t: 'rect',
         id: `rowtint:${row.id}`,
-        rect: { x: rowX, y: ry, w: rowW, h: rh },
+        rect: { x: edgeX, y: ry, w: rowX + rowW - edgeX, h: rh },
         fill: rowWash,
         owner: { rowId: row.id },
         part: 'tableRowTint',
@@ -1701,7 +1710,7 @@ function prepareTableCandidate(
       nodes.push({
         t: 'rect',
         id: `rowedge:${row.id}`,
-        rect: { x: rowX, y: ry, w: 3, h: rh },
+        rect: { x: edgeX, y: ry, w: ROW_EDGE_W, h: rh },
         fill: edgePaint,
         owner: { rowId: row.id },
         part: 'tableRowEdge',
@@ -1794,7 +1803,34 @@ function prepareTableCandidate(
     return (kind !== 'member' && kind !== 'measure') || theme.table?.weights?.figures?.[kind] === undefined;
   }
 
-  /** A status track too narrow for the cut floor draws the tone square alone, centred, with the full label as its title. */
+  /** The status label a cell draws in its track, or null where only the square fits. */
+  function statusLabel(col: ResolvedColumn, displayed: string, w: number): ReturnType<typeof statusFit> {
+    const square = statusSquare(fonts.body.size);
+    const [font, own] = col.statusMark === 'square' ? [fonts.body, square.side + square.gap] : [fonts.chip, 2 * CHIP_PAD_X];
+    return statusFit(col, displayed, font, w - cellPadX - padEnd(col) - own, w - own);
+  }
+  /** The widest square and label a column draws. A centred column starts every square at that group's left edge. */
+  function squareGroup(col: ResolvedColumn, w: number): number {
+    let widest = squareGroups.get(col.id);
+    if (widest === undefined) {
+      const square = statusSquare(fonts.body.size);
+      widest = maxOf(rows.map((row) => {
+        const cell = row.cells[col.id];
+        const label = cell?.kind === 'status' && cell.state === 'value' ? statusLabel(col, cell.displayed, w) : null;
+        return label === null ? 0 : square.side + square.gap + measure(label.text, fonts.body).width;
+      }));
+      squareGroups.set(col.id, widest);
+    }
+    return widest;
+  }
+  /** Where a mark `markW` wide starts in its track, by the column's `align`. */
+  function statusX(col: ResolvedColumn, cx: number, w: number, markW: number): number {
+    const x = col.align === 'left' ? cx + cellPadX : col.align === 'right' ? cx + w - padEnd(col) - markW
+      : cx + (w - (col.statusMark === 'square' ? Math.max(markW, squareGroup(col, w)) : markW)) / 2;
+    return Math.round(Math.max(cx, Math.min(x, cx + w - markW)));
+  }
+
+  /** A status track too narrow for the cut floor draws the tone square alone, with the full label as its title. */
   function emitStatusMark(cell: ResolvedCell, row: ResolvedRow, col: ResolvedColumn, cx: number, w: number, ry: number, rh: number): void {
     const owner = { rowId: row.id, colId: col.id };
     const square = statusSquare(fonts.body.size);
@@ -1802,7 +1838,7 @@ function prepareTableCandidate(
     nodes.push({
       t: 'rect',
       id: tableCellNodeId('chip', row.id, col.id),
-      rect: { x: Math.round(cx + (w - side) / 2), y: Math.round(ry + (rh - side) / 2), w: side, h: side },
+      rect: { x: statusX(col, cx, w, side), y: Math.round(ry + (rh - side) / 2), w: side, h: side },
       fill: statusSquarePaint(cell.tone),
       owner,
       part: 'tableChip',
@@ -1871,13 +1907,14 @@ function prepareTableCandidate(
     // inside the line box.
     const toneFill = figureCell && cell.tone !== 'neutral' && theme.table?.tones === 'fill' && !isTotal ? tableGround(cell.tone === 'good' && cell.strong ? 'goodStrong' : cell.tone) : undefined;
     if (toneFill !== undefined) nodes.push({ t: 'rect', id: tableCellNodeId('toneground', rowId, colId), rect: tintBox, fill: toneFill, owner, part: 'tableToneGround' });
-    // Plain cells keep the shared ink. Only the strong column band needs its own ink without an authored row ground.
+    // Plain cells keep the shared ink. A section's own ground, the strong column band and a column on the neutral
+    // fill need their own ink without an authored row ground.
     // An authored row still uses its topmost ground: a row wash, a column band, else the authored ground.
     // A tone fill or a heat band takes over where drawn.
     const rowGround = authoredGround(row, isTotal);
     const columnBand = columnBandFills.get(`${rowId}\0${colId}`);
-    let textGround: Paint | undefined = toneFill ?? (rowGround === undefined
-      ? (columnBand === strongColumnBandPaint && !rowWashes.has(rowId) ? columnBand : undefined)
+    let textGround: Paint | undefined = toneFill ?? (isSection ? (theme.table?.grounds?.section === undefined ? undefined : sectionGroundPaint) : rowGround === undefined
+      ? ((columnBand === strongColumnBandPaint || columnBand === fillBandPaint) && !rowWashes.has(rowId) ? columnBand : undefined)
       : rowWashes.get(rowId) ?? columnBand ?? { css: rowGround });
     if (figureCell && cell.bar !== undefined && cell.bar > 0) {
       const top = (inline.extra + head > 0 ? blockTop : ry + (rh - ruleSpace - valueBox) / 2) + 2;
@@ -1898,15 +1935,15 @@ function prepareTableCandidate(
     const contentW = isSection ? tableW - (cx - gridX) - 2 * cellPadX : w - cellPadX - padEnd(col);
 
     if (cell.kind === 'status' && cell.state === 'value' && col.statusMark === 'square') {
-      // The quiet mark: a small tone square before the label in ink, centred as one group.
+      // The quiet mark: a small tone square before the label in ink.
       // A label wider than the track is cut there, as a text cell is, and keeps its full text as the title.
       const square = statusSquare(fonts.body.size);
-      const fit = statusFit(col, cell.displayed, fonts.body, w - cellPadX - padEnd(col) - square.side - square.gap, w - square.side - square.gap);
+      const fit = statusLabel(col, cell.displayed, w);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
       const groupW = square.side + square.gap + measure(label, fonts.body).width;
-      const markX = Math.round(cx + (w - groupW) / 2);
+      const markX = statusX(col, cx, w, groupW);
       nodes.push({
         t: 'rect',
         id: tableCellNodeId('chip', rowId, colId),
@@ -1933,14 +1970,14 @@ function prepareTableCandidate(
     }
     if (cell.kind === 'status' && cell.state === 'value') {
       // Publisher badge anatomy: bg-tone wash + ink-mixed tone text
-      const fit = statusFit(col, cell.displayed, fonts.chip, w - cellPadX - padEnd(col) - 2 * CHIP_PAD_X, w - 2 * CHIP_PAD_X);
+      const fit = statusLabel(col, cell.displayed, w);
       if (fit === null) return emitStatusMark(cell, row, col, cx, w, ry, rh);
       const { text: label, title } = fit;
       if (title !== undefined) noteStatusCut(col, row, label, title);
       const tw = measure(label, fonts.chip).width;
       const chipW = Math.round(tw + 2 * CHIP_PAD_X);
       const chipH = chipHeight(rh, fonts.chip.size);
-      const chipX = Math.round(cx + (w - chipW) / 2);
+      const chipX = statusX(col, cx, w, chipW);
       const chipY = Math.round(ry + (rh - chipH) / 2);
       const chip = chipPaints(theme, cell.tone, options.palette);
       nodes.push({
@@ -2031,12 +2068,16 @@ function prepareTableCandidate(
       cell, col.kind, isSection, font, maxW, wrappedCell, cutTitles.get(key), measure, theme.table?.section?.case,
     );
     const lines = wrappedCell ?? [text];
+    // The word of an incomplete total hangs right of the edge the column's figures share.
+    if (col.partialMark !== undefined && align === 'end' && hangOf(col) > 0 && text.endsWith(col.partialMark)) tx += measure(col.partialMark, font).width / WIDTH_SAFETY;
     // A section heading spans the table, and its text and chip align across it as one group, as
     // the grid's flex line aligns them: the chip follows the text's own end, never the
     // anchor of a right or centred text. The unit affix between them is part of the group.
     const sectionLabel = isSection && col.kind === 'rowLabel';
+    /** The widest drawn line of a heading; the unit follows the last one. */
+    const headingW = () => Math.max(...lines.map((line, index) => measure(line, font).width / WIDTH_SAFETY + (index === lines.length - 1 ? lineAffix : 0)));
     if (sectionLabel && align !== 'start') {
-      const groupW = measure(lines[lines.length - 1] ?? text, font).width / WIDTH_SAFETY + lineAffix + badgeReserve;
+      const groupW = headingW() + badgeReserve;
       const start = contentX + indent;
       tx = align === 'end' ? contentX + contentW - groupW : start + (contentX + contentW - start - groupW) / 2;
     }
@@ -2065,7 +2106,8 @@ function prepareTableCandidate(
       box,
       theme,
       ...(options.palette === undefined ? {} : { palette: options.palette }),
-      ...(cell.tone === 'neutral' || enc?.type !== 'arrow' ? {} : { toneInk: toneInk(textGround, cell.tone) }),
+      // Without a polarity a change is neither good nor bad: its arrow takes the figure's ink.
+      ...(enc?.type !== 'arrow' || (cell.tone === 'neutral' && col.polarity) ? {} : { toneInk: cell.tone === 'neutral' ? groundInk(textGround, tableInk('figure')) : toneInk(textGround, cell.tone) }),
       measure,
       nodeId: (suffix: string) => tableCellNodeId(suffix, rowId, colId),
       owner,
@@ -2093,8 +2135,11 @@ function prepareTableCandidate(
           textReserve: stats.textReserve,
         }),
       );
-    } else if (col.kind === 'computed' && col.polarity && enc?.type === 'arrow' && stats) {
-      nodes.push(...emitArrow(context, { scale: enc.scale, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: cx + w - padEnd(col) }));
+    } else if (stats && arrowScale(col) !== undefined) {
+      const textW = measure(cell.displayed, font).width;
+      // A left-aligned figure moves right for its arrow, as in the grid.
+      if (align === 'start') tx += measure('↗', font).width + 4;
+      nodes.push(...emitArrow(context, { scale: arrowScale(col)!, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: align === 'end' ? tx : align === 'middle' ? tx + textW / 2 : tx + textW }));
     }
 
     // polarityBadge encoding: tinted backing behind the number
@@ -2251,11 +2296,9 @@ function prepareTableCandidate(
       // The chip sits on the drawn end of the heading. The measurer adds WIDTH_SAFETY so a text never
       // overflows its box; here that margin would be extra air growing with the heading, 1.6 px after
       // a cut 18-letter one against 0.4 px after "COST", so it comes off.
-      const chipX = Math.round(tx + measure(lines[lines.length - 1] ?? text, font).width / WIDTH_SAFETY + lineAffix + BADGE_GAP);
-      // An 11 px heading line is shorter than an 18 px chip. On a wrapped heading the chip
-      // keeps clear of the line above it, or its fill runs into that line's text box.
-      const clearAbove = lines.length > 1 ? Math.ceil(textTop + (lines.length - 2) * font.size * 1.2 + font.size) : -Infinity;
-      const chipY = Math.max(clearAbove, Math.round(textTop + (lines.length - 1) * font.size * 1.2 + (font.size * 1.2 - chipH) / 2));
+      const chipX = Math.round(tx + headingW() + BADGE_GAP);
+      // Beside a wrapped heading the chip is centred on the lines, clear of each of them, as the grid seats it.
+      const chipY = Math.round(textTop + (lines.length * font.size * 1.2 - chipH) / 2);
       nodes.push({
         t: 'rect', id: `sectionbadge:${rowId}`, rect: { x: chipX, y: chipY, w: badgeW, h: chipH }, fill: chip.fill,
         radius: language.squareChips ? 0 : surface.chipRadius, owner, part: 'tableSectionBadge',
@@ -2275,7 +2318,7 @@ function prepareTableCandidate(
       const count = childCount.get(rowId) ?? 0;
       if (noun !== undefined && count > 0) {
         const word = count === 1 ? noun.one : noun.other;
-        const hintX = tx + measure(lines[lines.length - 1] ?? text, font).width + lineAffix + badgeReserve + HINT_GAP;
+        const hintX = tx + (badge !== undefined && lines.length > 1 ? headingW() : measure(lines[lines.length - 1] ?? text, font).width + lineAffix) + badgeReserve + HINT_GAP;
         // the label track pays for the hint at its natural width. A frame that squeezes the
         // track cuts the hint to the room the label cell has left, keeping the count ("· 2…"), and
         // leaves it out where not even that fits, so it never runs on into the next column.
@@ -2474,8 +2517,6 @@ function encodingSparklineNodes(
 ): SceneNode[] {
   if (row.role === 'section' || col.encoding?.type !== 'sparkline') return [];
   const values = sparklineSourceValues(row, col.encoding.sourceColumns);
-  const last = lastObservedIndex(values);
-  const lastSource = last === undefined ? undefined : col.encoding.sourceColumns[last];
   return emitSparkline(
     {
       cell: row.cells[col.id]!,
@@ -2490,7 +2531,7 @@ function encodingSparklineNodes(
     {
       kind: col.encoding.kind ?? 'line',
       domain: domain ?? tableSparklineDomain([row], col.encoding.sourceColumns, col.encoding.kind ?? 'line'),
-      lastText: lastSource === undefined ? undefined : row.cells[lastSource]?.displayed,
+      lastText: sparklineLastText(row, col.encoding.sourceColumns),
       language,
     },
   );

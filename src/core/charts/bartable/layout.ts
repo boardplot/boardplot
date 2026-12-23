@@ -18,7 +18,6 @@ import { structureCount } from '../../structureCounts';
  */
 
 import { accumulateStack } from '../band/stacks';
-import { digitSeat, digitSeatEdge } from '../band/labels';
 import { deriveCascade } from './cascade';
 import { requestMemo } from '../../layoutPlan';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
@@ -97,12 +96,22 @@ const PART_PAD = 3;
 const PART_AIR = 4;
 const HEAD_GAP = 6;
 const TOTAL_GAP = 6;
+const TOTAL_AIR = 4;
 const RANGE_KEY = '__range';
 const RESIDUAL_KEY = '__residual';
 const RANGE_FILL: Paint = { token: 'neutralLight' };
 // The outline keeps the extension apart from a light segment: the grey ramps
 // of the notation themes end in a light grey as well.
 const RANGE_STROKE: Paint = { token: 'neutral' };
+/**
+ * The seat of a part's value in a bar shorter than the line box: its digits centred on the bar. The tail of a
+ * comma and the ends of a dollar sign use the air, so every value of a row stands on one line.
+ */
+function capSeat(rect: Rect, w: number, cap: number | undefined): Rect | undefined {
+  if (cap === undefined || cap + PART_AIR > rect.h) return undefined;
+  return { x: rect.x + (rect.w - w) / 2, y: rect.y + (rect.h - cap) / 2, w, h: cap };
+}
+
 /** The Total row's id in the records and hover (BARTABLE_TOTAL_ROW in a11y/structuralRecords.ts). */
 const BARTABLE_TOTAL_ROW = '__total';
 
@@ -959,11 +968,18 @@ export function layoutBarTable(
   const totalIn = (p: number) => showTotal && (compact && !interleaved
     ? panels[p]!.totalText !== undefined || (p === 0 && (numberColumns.some((column) => column.totalText !== undefined) || !!growth?.texts[rows.length]))
     : panels.some((panel) => panel.totalText !== undefined) || numberColumns.some((column) => column.totalText !== undefined) || !!growth?.texts[rows.length]);
-  // Interleaved Total: its name line, then under cascade a dark bar per summed panel; else the totals print on the name line.
-  const totalBars = panels.map((_entry, p) => p).filter((p) => cascade && panels[p]!.totalText !== undefined);
-  const compactTotalH = interleaved ? totalLineH + totalBars.length * barLineH : totalLineH + barLineH;
-  const compactBlockH = (p: number) => headH + headGap + rowsSpan + (showTotal ? TOTAL_GAP : 0) + (totalIn(p) ? compactTotalH : 0);
-  const compactRowsH = interleaved ? compactBlockH(0) : panels.reduce((sum, _entry, p) => sum + compactBlockH(p), 0) + (panels.length - 1) * BLOCK_GAP;
+  // Interleaved Total: its name line, then a line per summed panel: a dark bar under cascade, else the panel's name and its total.
+  const totalRows = panels.map((_entry, p) => p).filter((p) => panels[p]!.totalText !== undefined);
+  const compactTotalFloor = totalLineH + (tight ? 0 : interleaved ? totalRows.length * barLineH : barLineH);
+  const compactBlockH = (p: number, totalH: number) => headH + headGap + rowsSpan + (showTotal ? TOTAL_GAP : 0) + (totalIn(p) ? totalH : 0);
+  const compactRowsAt = (totalH: number) => interleaved ? compactBlockH(0, totalH) : panels.reduce((sum, _entry, p) => sum + compactBlockH(p, totalH), 0) + (panels.length - 1) * BLOCK_GAP;
+  // The air keeps the closing rule out of the last figure's clearance, which would cut it.
+  // A pinned height without room for the air and the lines still draws: the totals then follow the Total name on its line.
+  const compactTotalRoom = compactTotalFloor + (interleaved ? TOTAL_AIR : 0) + (tight ? totalRows.length * totalLineH : 0);
+  const compactNaturalH = compactRowsAt(compactTotalRoom);
+  const compactTotalH = fixedHeightCanvas(options) && plot.h < compactNaturalH - 0.5 ? compactTotalFloor : compactTotalRoom;
+  const compactRowsH = compactRowsAt(compactTotalH);
+  const namedTotals = tight && compactTotalH > compactTotalFloor;
   // A pinned canvas with height to spare gives it to the rows, up to a quarter over the natural pitch,
   // and the bar thickens with them (14 px in a 28 px row, 20 px in a 35 px row). A theme row is fixed.
   const spareRowH = options.heightFill !== 'none' && fixedHeightCanvas(options) && !compact && !house ? Math.floor(Math.min(naturalRowH * MAX_ROW_GROWTH, (plot.h - blockH) / rowCount)) : 0;
@@ -979,7 +995,7 @@ export function layoutBarTable(
   const totalTop = rowsBottom + TOTAL_GAP;
   const tableH = compact ? compactRowsH : blockH + rowCount * rowH;
   const chromeH = size.height - plot.h;
-  const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH, rowsH: compact ? compactRowsH : blockH + rowCount * naturalRowH });
+  const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH, rowsH: compact ? compactNaturalH : blockH + rowCount * naturalRowH });
   if (grow !== undefined) return layoutBarTable(authored, { ...options, size: { width: size.width, height: grow } });
 
   const scene: SceneNode[] = [...frame.nodes];
@@ -1019,7 +1035,7 @@ export function layoutBarTable(
    * name line, that line's height, and the top of its bar line. Outside the
    * compact form every panel shares one row band.
    */
-  const blockTop = (p: number) => tableTop + (compact ? panels.slice(0, p).reduce((sum, _entry, q) => sum + compactBlockH(q) + BLOCK_GAP, 0) : 0);
+  const blockTop = (p: number) => tableTop + (compact ? panels.slice(0, p).reduce((sum, _entry, q) => sum + compactBlockH(q, compactTotalH) + BLOCK_GAP, 0) : 0);
   const rowsTopOf = (p: number) => blockTop(p) + headH + headGap;
   // Total first: the rows start below the Total, and everything else keeps its place in the block.
   const totalLead = (p: number) => (options.totalPosition === 'top' && totalIn(p) ? (compact ? compactTotalH : rowH) + TOTAL_GAP : 0);
@@ -1031,7 +1047,7 @@ export function layoutBarTable(
         return { labelTop: top, labelH: tight ? nameBoxH(r) : lineBox(cellFont), barTop: top + nameH(r) + p * barLineH };
       }
       const top = totalLead(0) > 0 ? rowsTopOf(0) : rowsBottomOf(0) + TOTAL_GAP;
-      return { labelTop: top, labelH: totalLineH, barTop: top + totalLineH + Math.max(0, totalBars.indexOf(p)) * barLineH };
+      return { labelTop: top, labelH: totalLineH, barTop: top + (tight && !namedTotals ? 0 : totalLineH + Math.max(0, totalRows.indexOf(p)) * (tight ? totalLineH : barLineH)) };
     }
     if (!compact) {
       const top = r < rows.length ? rowsTop + totalLead(0) + r * rowH : totalLead(0) > 0 ? rowsTop : totalTop;
@@ -1223,7 +1239,7 @@ export function layoutBarTable(
         if (box.width + 2 * PART_PAD > rect.w) return;
         const seat = box.height + 2 <= rect.h
           ? { x: rect.x + (rect.w - box.width) / 2, y: rect.y + (rect.h - box.height) / 2, w: box.width, h: box.height }
-          : digitSeat(rect, text, box, measure.capHeight?.(partFont), partFont.size, Math.max(PART_AIR, digitSeatEdge(theme, undefined)));
+          : capSeat(rect, box.width, measure.capHeight?.(partFont));
         if (!seat) return;
         const partId = `part:${track.panel.id}:${row.id}:${seriesId}`;
         const fill = rowPaint(r, s);
@@ -1326,7 +1342,13 @@ export function layoutBarTable(
       }
     });
     const side = place(0, rows.length);
-    let totalX = plot.x + width(totalLabel, totalFont) + CELL_AIR;
+    // Each named total line: the panel's head, or its label alone where the head does not fit beside the totals; the totals start at one x.
+    const totalNameRoom = Math.max(1, plot.w - maxOf(totalWidths) - CELL_AIR);
+    const totalNames = panels.map((entry, p) => {
+      const text = width(entry.head, cellFont) <= totalNameRoom ? entry.head : periodTexts[p]!;
+      return { text, fit: fitText(text, cellFont, totalNameRoom, 1, measure, { target: options.target, typeRole: 'label' }) };
+    });
+    let totalX = plot.x + (namedTotals ? maxOf(totalRows.map((p) => totalNames[p]!.fit.w)) : width(totalLabel, totalFont)) + CELL_AIR;
     numberTracks.forEach((track) => {
       if (track.totalText === undefined) return;
       const id = `total:${track.column.id}`;
@@ -1338,7 +1360,7 @@ export function layoutBarTable(
     });
     panelTracks.forEach((track, p) => {
       if (track.totalText === undefined) return;
-      const totalTop = interleaved && !cascade ? place(p, rows.length).labelTop : place(p, rows.length).barTop;
+      const totalTop = place(p, rows.length).barTop;
       if (cascade) {
         // A full dark bar per panel, the total inside it.
         const bar: Rect = { x: track.origin, y: totalTop + (rowH - totalBarH) / 2, w: track.trackW, h: totalBarH };
@@ -1349,11 +1371,15 @@ export function layoutBarTable(
         marks.cells.push({ colId: track.panel.id, kind: 'total', value: track.stackTotal, text: track.totalText, rect: bar });
         return;
       }
-      // Interleaved: the totals follow the Total name on its line.
+      if (namedTotals) {
+        const name = totalNames[p]!;
+        mutedInk.add(`total:name:${track.panel.id}`);
+        label(`total:name:${track.panel.id}`, 'category', { colId: track.panel.id }, name.text, cellFont, { ...rowText1(name.fit.lines[0]!, cellFont, totalTop, { left: plot.x }, totalLineH), w: name.fit.w }, name.fit);
+      }
       const rect = interleaved
         ? rowText1(track.totalText, totalFont, totalTop, { left: totalX }, totalLineH)
         : rowText1(track.totalText, totalFont, totalTop, { left: track.origin });
-      if (interleaved) totalX += rect.w + CELL_AIR;
+      if (interleaved && !namedTotals) totalX += rect.w + CELL_AIR;
       label(`total:${track.panel.id}`, 'grandTotal', { colId: track.panel.id }, track.totalText, totalFont, rect);
       const range = typeof track.total === 'object' && track.total !== null ? track.total : undefined;
       marks.cells.push({ colId: track.panel.id, kind: 'total', value: range?.low ?? track.stackTotal, ...(range ? { range } : {}), text: track.totalText, rect });
@@ -1437,7 +1463,7 @@ export function layoutBarTable(
   return {
     type: 'bartable',
     size,
-    sizing: rowSizing('bartable', size, { chromeH, minimumRowsH: compact ? compactRowsH : minimumBlockH + rowCount * floorRowH, naturalRowsH: compact ? compactRowsH : blockH + rowCount * naturalRowH, minWidth, ...(sizeHint ? { hint: sizeHint } : {}) }),
+    sizing: rowSizing('bartable', size, { chromeH, minimumRowsH: compact ? compactRowsAt(compactTotalFloor) : minimumBlockH + rowCount * floorRowH, naturalRowsH: compact ? compactNaturalH : blockH + rowCount * naturalRowH, minWidth, ...(sizeHint ? { hint: sizeHint } : {}) }),
     plot: { x: plot.x, y: tableTop, w: plot.w, h: tableH },
     scene: withSegmentSeams(scene, theme),
     labels: solved.placed,

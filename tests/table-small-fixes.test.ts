@@ -328,6 +328,23 @@ it('keeps a computed column in its own kind under a row format and honours a com
   expect(['ac', 'fc', 'rr'].map(col => scaled[0]!.cells[col]!.displayed)).toEqual(['$2.5m', '$2.6m', '$0.2m']);
 });
 
+// A calculated row's own money format printed its percent change as "$0.0m" and "$50.00", on the cell and in the reading.
+it('prints the percent change of a formatted calc row as a percent, and its sums in the row format', () => {
+  const data: TableData = {
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'ac', kind: 'value' }, { id: 'py', kind: 'value' },
+      { id: 'pct', kind: 'computed', format: '+1.2%', calc: { op: 'percentDelta', a: 'ac', b: 'py' } },
+      { id: 'run', kind: 'computed', format: '1,234', calc: { op: 'mul', a: { ref: 'ac' }, b: { lit: 2 } } }],
+    rows: [
+      { id: 'rev', format: '$1.2m', cells: { ac: 1200000, py: 1000000 } },
+      { id: 'cost', format: '$1.2m', cells: { ac: 700000, py: 720000 } },
+      { id: 'ebitda', relation: 'displayOnly', format: '$1.2m', calc: { op: 'sub', a: { ref: { row: 'rev' } }, b: { ref: { row: 'cost' } } } }],
+  };
+  const table = resolveTable(data, {}).table;
+  expect(['ac', 'pct', 'run'].map(col => table.rows[2]!.cells[col]!.displayed)).toEqual(['$0.5m', '+78.6%', '$1.0m']);
+  const read = preparedTableRecords(table, data, { chartId: 't' } as never, {}).find(record => record.target.owner.rowId === 'ebitda' && record.target.owner.colId === 'pct')!;
+  expect(interactionValueText(read.value)).toBe('78.57%');
+});
+
 // A large Range total made unequal weekly counts and money both print as 0.2B.
 it('keeps scaled weekly levels accurate beside a large range total', () => {
   const cells = { range: 5_705_293_076, w1: 188_633_562, w2: 195_633_562, zero: 0 };
@@ -791,6 +808,28 @@ it('prints table tone text at 4.5:1 or more on its ground', () => {
     const ratio = contrastRatio(paintColor(theme, node.ink), ground ? paintColor(theme, ground.fill!) : theme.color.background);
     expect(ratio, `${node.id} on ${ground?.part ?? 'page'}`).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+// The ink of the page printed 3.2:1 on the dark neutral block of a `band: 'fill'` column, a judged figure 1.0:1.
+it("prints the head, the figures and the tones of a band: 'fill' column at 4.5:1 or more on its block", () => {
+  const theme = resolveTheme(undefined);
+  const scene = layout('table', {
+    columns: [
+      { id: 'name', kind: 'rowLabel', label: 'Region' },
+      { id: 'a', kind: 'value', label: 'Q1' },
+      { id: 'b', kind: 'value', label: 'Q2' },
+      { id: 'd', kind: 'computed', label: 'Change', subLabel: 'vs. Q1', band: 'fill', polarity: 'higherIsBetter', calc: { op: 'percentDelta', a: 'b', b: 'a' } },
+    ],
+    rows: [
+      { id: 'n', label: 'North', cells: { a: 120, b: 140 } },
+      { id: 's', label: 'South', cells: { a: 90, b: 80 } },
+      { id: 't', label: 'Total', kind: 'result', cells: { a: 210, b: 220 } },
+    ],
+  }, { title: 'North grew' }).scene;
+  const texts = scene.filter((node): node is Extract<SceneNode, { t: 'text' }> => node.t === 'text' && node.owner?.colId === 'd');
+  const block = scene.find((node): node is Extract<SceneNode, { t: 'rect' }> => node.t === 'rect' && node.part === 'tableColumnBand')!;
+  expect(texts.length).toBeGreaterThanOrEqual(5);
+  for (const node of texts) expect(contrastRatio(paintColor(theme, node.ink), paintColor(theme, block.fill!)), node.id).toBeGreaterThanOrEqual(4.5);
 });
 
 // A theme-authored total ground must not leave a toned figure under 4.5:1 on it.
@@ -1431,6 +1470,20 @@ it('leaves the unit in the cells when a cell format names another one', () => {
   expect(byRow.rows[0]!.cells.w!.displayed).toMatch(/^€/);
 });
 
+// 'arrow' on a column of supplied changes, or on a column without a polarity, drew nothing and said nothing.
+it('draws the arrow on a supplied column, in the ink where the column has no polarity', () => {
+  const data = (polarity?: 'higherIsBetter') => ({
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'yoy', label: 'YoY', kind: 'value', format: '+1.2%', ...(polarity ? { polarity } : {}) }],
+    rows: [{ id: 'a', label: 'A', cells: { yoy: 12.4 } }, { id: 'b', label: 'B', cells: { yoy: -4.1 } }],
+  });
+  for (const polarity of [undefined, 'higherIsBetter'] as const) {
+    const geometry = layout('table', data(polarity), { encodings: { yoy: 'arrow' }, size: { width: 480 } });
+    const arrows = geometry.scene.filter((node) => node.t === 'text' && node.part === 'tableArrow') as { lines: string[]; ink: unknown }[];
+    expect(arrows.map((node) => node.lines[0])).toEqual(['↑', '↘']);
+    if (polarity === undefined) expect(arrows.map((node) => node.ink)).toMatchObject([{ token: 'ink' }, { token: 'ink' }]);
+  }
+});
+
 // The accessible table read the percent change under a money row format as "$25" while the cell printed 25.0%.
 it('reads a percent change under a row format as a percent, as it reads one without the row format', () => {
   const data: TableData = {
@@ -1458,6 +1511,27 @@ it('warns about a cell key that names no column and offers the nearest column id
   expect(found).toHaveLength(1);
   expect(found[0]!.owner).toEqual({ rowId: 'a' });
   expect(found[0]!.suggest).toContain("'amount'");
+});
+
+// A sparkline over ids that name no column drew a dash in every row and said nothing.
+it('warns about sparkline source ids that name no column, with a patch for a typo', () => {
+  const found = (sourceColumns: string[]) => resolveTable({
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'jan', kind: 'value' }, { id: 'feb', kind: 'value' }, { id: 'trend', kind: 'encoding', encoding: { type: 'sparkline', sourceColumns } }],
+    rows: [{ id: 'a', label: 'North', cells: { jan: 3, feb: 5, t1: 1, t2: 2 } }],
+  }).warnings.filter((w) => w.code === 'sparkline-source-unknown');
+  expect(found(['jan', 'feb'])).toEqual([]);
+  expect(found(['t1', 't2'])).toEqual([expect.objectContaining({ owner: { colId: 'trend' }, message: expect.stringContaining("'t1', 't2'") })]);
+  expect(found(['Jan', 'Feb'])[0]!.fix).toEqual([{ op: 'replace', path: '/data/columns/3/encoding/sourceColumns', value: ['jan', 'feb'] }]);
+});
+
+// A total beside flat rows printed a dash in every column and said nothing, also under totalPolicy 'derive'.
+it('warns about a total row without cells, children or a calc', () => {
+  const found = (total: object, children?: TableData['rows']) => resolveTable({
+    columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'rev', kind: 'value' }],
+    rows: [{ id: 'a', cells: { rev: 500 } }, { id: 'b', cells: { rev: 300 } }, { id: 't', role: 'total', ...total, ...(children ? { children } : {}) }],
+  } as TableData).warnings.filter((w) => w.code === 'total-without-values').map((w) => w.owner);
+  expect(found({ totalPolicy: 'derive' })).toEqual([{ rowId: 't' }]);
+  expect([found({ cells: { rev: 800 } }), found({}, [{ id: 'c', cells: { rev: 2 } }])]).toEqual([[], []]);
 });
 
 // A table that filters its columns on purpose got one cell-column-unknown warning per row and key, so the response grew with the row count.
@@ -2012,4 +2086,100 @@ it('prints each unformatted row at its own scale where one column magnitude does
   const minus = new Map(layout('table', { columns, rows: [{ id: 'revenue', label: 'Revenue', cells: { jan: 3_800_000, feb: -3_600_000 } }, { id: 'rate', label: 'Rate', cells: { jan: -2.3, feb: 1.1 } }] },
     { size: { width: 480, height: 200 }, locale: { minusGlyph: '-' } }).scene.flatMap((node) => node.t === 'text' ? [[node.id, node.lines.join(' ')] as const] : []));
   expect([minus.get('cell:revenue:feb'), minus.get('cell:rate:jan')]).toEqual(['-3.6M', '-2.3']);
+});
+
+const scenarioHeads = () => render({ spec: { type: 'table', data: {
+  columns: [{ id: 'name', kind: 'rowLabel' }, { id: 'budget', kind: 'value', label: 'Budget', scenario: 'PL' }, { id: 'py', kind: 'value', label: 'Apr PY', scenario: 'PY' }],
+  rows: [{ id: 'a', label: 'Revenue', cells: { budget: 28, py: 26 } }],
+}, options: { title: 'Revenue beat budget' } }, return: ['svg'] }).body as { svg: string; warnings: { code: string }[] };
+
+// The check reported "no visible explanation" for a scenario that the column head names.
+it('counts a column head as the explanation of its scenario', () => {
+  expect(scenarioHeads().warnings.map((warning) => warning.code)).not.toContain('scenario-unexplained');
+});
+
+// A column labelled "PY" printed "PY (PY)".
+it('does not repeat a scenario code that the column label already holds', () => {
+  expect(scenarioHeads().svg.match(/[^>]*\((?:PL|PY)\)/gi)).toEqual(['BUDGET (PL)']);
+});
+
+// "Contribution margin" printed as "Contribu… margin" beside two number columns with 40 px of free room each.
+it('takes width from authored number columns before it cuts a row name', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'contribution-margin-statement')!;
+  const narrow = layout('table', fixture.data, { ...fixture.options, size: { width: 330 } });
+  const columns = (narrow.marks as { columns: { id: string; w: number }[] }).columns;
+  expect(narrow.scene.flatMap((node) => (node.t === 'text' ? node.lines : [])).filter((line) => line.includes('…'))).toEqual([]);
+  expect(narrow.warnings.map((warning) => warning.code)).not.toContain('table-column-clipped');
+  expect(columns[1]!.w).toBeLessThan(100);
+  expect(Math.abs(columns[1]!.w - columns[2]!.w)).toBeLessThanOrEqual(1);
+  // The side margins give way before the number columns: "On-premises" broke over two lines beside 24 px margins.
+  const report = getFixtures('table').find((item) => item.id === 'management-report-compact')!;
+  const lines = layout('table', report.data, { ...report.options, size: { width: 700 } }).scene.flatMap((node) => (node.t === 'text' ? node.lines : []));
+  expect(lines).toContain('On-premises');
+});
+
+// In a tight table the 3 px edge of a highlighted row touched the first letter of its name.
+it('keeps 4 px between the edge of a highlighted row and its name in a tight table', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'department-steering-mini')!;
+  const { scene } = layout('table', fixture.data, { ...fixture.options, size: { width: 460 } });
+  const edge = scene.find((node) => node.part === 'tableRowEdge') as Extract<SceneNode, { t: 'rect' }>;
+  const name = scene.find((node): node is TextNode => node.t === 'text' && node.lines[0] === 'Account management')!;
+  expect(name.x - edge.rect.x - edge.rect.w).toBeGreaterThanOrEqual(4);
+});
+
+// A wide group heading pushed only the last of its columns to the right.
+it('shares the room of a wide group heading among all columns under it', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'group-span-row-spacer')!;
+  const { scene } = layout('table', fixture.data, { ...fixture.options, size: { width: 480 } });
+  const right = (text: string) => scene.filter((node): node is TextNode => node.t === 'text' && node.lines[0] === text).at(-1)!.x;
+  expect(Math.abs(right('M3') - right('M2') - (right('M2') - right('M1')))).toBeLessThanOrEqual(1);
+});
+
+// Each status square stood at its own x, and `align` moved the head but not the marks.
+it('starts every status square of a column at one x and follows its align', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'table-status-square')!;
+  const marks = (align?: 'left' | 'right', mark = 'square') => {
+    const data = { ...fixture.data, columns: fixture.data.columns.map((column: any) => column.kind === 'status' ? { ...column, mark, ...(align && { align }) } : column) };
+    const { scene } = layout('table', data, { ...fixture.options, size: { width: 720 } });
+    const head = scene.find((node): node is TextNode => node.t === 'text' && node.part === 'tableHeader' && node.lines[0] === 'DELIVERY')!;
+    return { head: head.x, rects: scene.flatMap((node) => node.t === 'rect' && node.part === 'tableChip' ? [node.rect] : []) };
+  };
+  expect(new Set(marks().rects.map((rect) => rect.x)).size).toBe(1);
+  const left = marks('left');
+  expect(left.rects.every((rect) => Math.abs(rect.x - left.head) <= 1)).toBe(true);
+  const right = marks('right', 'chip');
+  expect(right.rects.every((rect) => Math.abs(rect.x + rect.w - right.head) <= 1)).toBe(true);
+});
+
+// "(partial)" pushed its figure out of the column, so the digits did not line up.
+it('hangs the word of an incomplete total right of the figures, and keeps the row names whole on a narrow table', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'nulls-policy')!;
+  const texts = (width: number) => layout('table', fixture.data, { ...fixture.options, size: { width } }).scene.filter((node): node is TextNode => node.t === 'text');
+  const wide = texts(720);
+  const at = (text: string) => wide.find((node) => node.lines[0] === text)!;
+  const total = at('19.5 (partial)');
+  const word = defaultMeasurer(' (partial)', total.font).width;
+  expect(Math.abs(total.x - word - at('11.4').x)).toBeLessThanOrEqual(1);
+  expect(at('Q3 (skip)').x).toBe(at('11.4').x);
+  expect(texts(340).some((node) => node.lines[0] === 'United Kingdom')).toBe(true);
+  // The word's room came out of its own column, so that column stood nearer to the one before it.
+  const quarters = ['q1', 'q2', 'q3', 'q4'];
+  const even = layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Region' }, ...quarters.map((id) => ({ id, kind: 'value', label: id, nulls: 'skip' }))],
+    rows: [{ id: 't', label: 'Total', children: [{ id: 'a', label: 'North', cells: { q1: 10, q2: 12, q3: 90, q4: 15 } }, { id: 'b', label: 'South', cells: { q1: 20, q2: 22, q3: null, q4: 28 } }] }],
+  } as never, { size: { width: 640 } }).scene.filter((node): node is TextNode => node.t === 'text');
+  const [q1, q2, q3, q4] = quarters.map((id) => even.find((node) => node.id.includes(id) && node.lines[0]?.toLowerCase() === id)!.x);
+  expect(Math.abs((q3! - q2!) - (q2! - q1!))).toBeLessThanOrEqual(1);
+  expect(Math.abs((q4! - q3!) - (q3! - q2!))).toBeLessThanOrEqual(1);
+});
+
+// The end dot of a sparkline in a table cell stood 2 px from the value beside it.
+it('keeps 4 px between the end dot of a sparkline and its value', () => {
+  const fixture = getFixtures('table').find((item) => item.id === 'kpi-trend-sparkline')!;
+  for (const theme of ['standard', { preset: 'standard', overrides: { marks: { sparkEnd: 'ring' } } }]) {
+    const { scene } = layout('table', fixture.data, { ...fixture.options, theme, size: { width: 720 } });
+    const dots = scene.flatMap((node) => node.t === 'circle' && node.part === 'tableSparkDot' ? [node.cx + node.r + (node.strokeWidth ?? 0) / 2] : []);
+    const values = scene.flatMap((node) => node.t === 'text' && node.part === 'tableSparkLast' ? [node.x - defaultMeasurer(node.lines[0]!, node.font).width] : []);
+    expect(Math.min(...values) - Math.max(...dots)).toBeGreaterThanOrEqual(4 - 1e-6);
+  }
 });

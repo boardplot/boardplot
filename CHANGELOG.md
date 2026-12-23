@@ -78,10 +78,22 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Table
 
+- Table: the sparklines of one column share one plot width, so one period stands at the same place in every row. Before, the width of each end label moved it. There is no option to bring back the old widths.
+- Table and KPI: the end value of a small trend line starts clear of the end dot and its ring. Before, the dot stood about 2 px from the digits. There is no option to bring back the smaller gap.
+- Table: the head, the sub-label, the figures and the tones of a `band: 'fill'` column read on their block in the SVG too. A section heading reads on the section ground of the theme. In React, a judged figure keeps its tone on the block. There is no option to bring back the old colours.
+- Table: a column head prints its scenario code once. Before, a column labelled "PY" or "Apr PY" repeated the code in brackets. A plan or prior-year column whose head prints the scenario no longer gets the warning `scenario-unexplained`. There is no option to bring back the second code.
+- Table: in a frame narrower than the authored widths, number columns give their spare room to a row name before the name is cut. The warning `table-column-clipped` then suggests a wider frame or smaller widths. There is no option to bring back the cut names.
+- Table: a group heading that is wider than its columns widens them evenly. Before, the last column took all of the room. There is no option to bring back the uneven widths.
+- Table: the status squares of a column line up, and status marks follow the `align` of the column. Before, each row centred its own square, and `align` moved only the head in the SVG. There is no option to bring back the old squares.
+- Table: the word "(partial)" hangs right of the figures where the table has the room, so the head and the figures of the column share one right edge. Before, the word pushed its figure out of the column. There is no option to bring back the old position.
 - Table and DimSwitch: the unit of a wrapped row name stays behind its last word. It takes a line of its own only where it does not fit there. A name on one line is not broken for a unit of several words. Before, the unit of a wrapped name stood alone under the name. There is no option to bring back the old lines.
 - Table and DimSwitch: on a row with change lines, a wrapped row name starts level with its value. Before, it started higher than the value. There is no option to bring back the old position.
 - React: a column with `emphasis: 'strong'` prints its cells bold, as in the SVG. The row names of the benchmark variant are bold too. To keep the weight of the row, in the SVG too, set `theme: { overrides: { table: { weights: { blockFigure: 'row' } } } }`.
 - React: the in-cell bars of a column start at one place and share one longer scale, as in the SVG. There is no option to bring back the old bars.
+- Table: a calculated row prints a percent change and a share as percents, and keeps the own format of a column. Value, sum and delta columns still print in the format of the row. Before, a result row in `$1.2m` printed its change column as `$0.0m`.
+- Table: the `arrow` encoding draws on supplied value columns and on columns without a polarity. Without a polarity the arrow takes the text colour. Before, such a column drew no arrow.
+- Table: the coloured edge of a highlighted row keeps clear of the row name in a tight table. Before, it touched the first letter.
+- Table: the badge of a two-line section heading is centred beside both lines. Before, it followed the last line and touched the line above.
 - React: in a table that scrolls on a narrow page, a long unit wraps with its row name, so the first figures stay in view. Before, the label column was as wide as the unit on one line.
 - Table and DimSwitch: a shaded row no longer breaks the divider beside the labels, and the rule over a shaded row keeps its weight.
 - React: a column with `pin: 'end'` stays in view in a table with more than 40 columns.
@@ -97,6 +109,12 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - React: a banded column and the column dividers run through the section rows, as in the image. Before, the band stopped at every section heading.
 - React: with `options.signs: 'operators'`, a change line and a note start under their row label. Before, they started left of it.
 - React: a sortable column head stands on the same line as the other heads. Before, it stood 4 px higher.
+
+### Bar table
+
+- Bar table: the rule under the Total of a narrow table is one unbroken line. Before, it broke into dashes around the figures. A table with a fixed height that has no room for the line draws as before. There is no option to bring back the old position.
+- Bar table: a narrow table with several panels names the measure of each total, each on its own line under Total. Before, the row read, for example, "Total 245 84". A table with a fixed height that has no room for the lines keeps the totals on one line. There is no option to bring back the single line.
+- Bar table: a segment prints its value when the number has a thousands comma or a dollar sign. Every value whose digits fit the bar prints, all on one line. Before, `9,400` was missing while `800` beside it printed, and a `$1,234` panel printed no segment value.
 
 ### Status board
 
@@ -238,6 +256,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Price-volume-mix: the hover card names the opening and closing totals with the period names on the axis. Before, it read "prior" or "current".
 - Scatter: the hover card names its numbers by the axis titles and the size key label, such as "Spend: 1,200" and "Stores: 80". It prints the y value once.
 - The hover card names the ends of a forecast range "Low", "High" and "Midpoint", in the chart's language. `options.strings` can replace each word.
+- Table: the sparkline card of a column group draws only the columns in the unit of the hovered column. Before, a percent change in a group of months was drawn as one more month.
 - Table: the sparkline card names the column with its unit and its sub label, such as "Sep ($M) · to 13 Sep". Before, it read only "Sep" beside a number without a unit.
 - Table: the hover card and the data records of a sparkline cell read its first and last value, such as "$40k → $60k". A row without values stays missing. Before, the cell read "Unavailable (no observation)".
 - Table: the hover card and the data records read an `n.m.` cell as "Not meaningful" and an `n/a` cell as "Not applicable". Before, they read "nm" and "na".
@@ -272,10 +291,16 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - The `vs-not-reference` warning now says that the values of the `variance.vs` series also count in the total that is compared with it. This applies with `variance.of: 'total'`, the default. The warning carries a `fix` that adds `role: 'reference'`.
 - Butterfly, slope, dumbbell and Likert: a chart under 576 px wide gives the warning `column-needs-width` when you ask for a difference, change, gap or base column. The warning names the option and the width. A chart on its default settings stays silent.
 - Funnel and slope: a series with `role: 'reference'` that the chart does not draw gives the info warning `reference-ignored`, which names the series.
+- Table: the new warning `sparkline-source-unknown` reports a sparkline whose `sourceColumns` name no column. A typo carries a fix. Before, the chart drew a gap without a message.
+- Table: the new warning `total-without-values` reports a total row without cells, children or a `calc`. It names the ways to fill the row.
 
 ### Python
 
 - A pandas `Period` column, such as the result of `dt.to_period("M")`, arrives as its own text: `2025-01`, `2025Q1` or `2025`. Before, the package refused the column.
+
+### Docs
+
+- Docs: the options reference and `describe` name the four table encodings: `heat`, `inCellBar`, `arrow` and `polarityBadge`, for a table and for a DimSwitch.
 
 ## 0.70.2
 

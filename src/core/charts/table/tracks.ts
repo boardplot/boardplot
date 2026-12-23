@@ -18,6 +18,7 @@ import type { LevelLadder, TableDensity } from './ladder';
 import { groupHeadingFloors, type GroupHeadingCell, type GroupHeadingFaces } from './groupHeading';
 import { qualifierFont } from './statement';
 import { statusSquare } from './chips';
+import { arrowScale } from './encodings/arrow';
 import { readerFloorPx, tableHeadFloorPx } from '../../typeFloors';
 import { scaleTextPx } from '../../target';
 import { SPARK_LABEL_SHARE } from '../sparkline/share';
@@ -607,6 +608,26 @@ export function intrinsicColumnWidth(
   return column.kind === 'rowLabel' && column.width === undefined && column.maxWidth !== undefined ? Math.min(natural, column.maxWidth) : natural;
 }
 
+/**
+ * The room of a column with an incomplete total ("19.5 (partial)"): what it needs with the word left out, and the
+ * word's own width. Where a track holds both, the word hangs right of the edge its head and figures share.
+ */
+export function partialMarkRoom(column: ResolvedColumn, rows: readonly ResolvedRow[], ctx: WidthContext): { bare: number; mark: number } | undefined {
+  const { partialMark } = column;
+  if (partialMark === undefined) return undefined;
+  // A note or a link shares the word's line: that column keeps its figures and words as one text.
+  if (rows.some((row) => { const cell = row.cells[column.id]; return cell !== undefined && (cell.note !== undefined || cell.href !== undefined) && cell.displayed.endsWith(partialMark); })) return undefined;
+  let mark = 0;
+  const bareRows = rows.map((row) => {
+    const cell = row.cells[column.id];
+    if (!cell?.displayed.endsWith(partialMark)) return row;
+    const font = ctx.cellFont(cell), width = ctx.measure(partialMark, font).width;
+    mark = Math.max(mark, Math.ceil(width + (ctx.slack?.(font, width) ?? 0)));
+    return { ...row, cells: { ...row.cells, [column.id]: { ...cell, displayed: cell.displayed.slice(0, -partialMark.length) } } };
+  });
+  return mark === 0 ? undefined : { bare: intrinsicColumnWidth(column, bareRows, { ...ctx, bodyWidths: undefined }), mark };
+}
+
 /** The widest an authored row-label width grows so that no label is cut. */
 export const LABEL_WIDTH_GROWTH_CAP = 180;
 
@@ -653,6 +674,8 @@ export function authoredWidthWarnings(col: ResolvedColumn, index: number, track:
     });
   }
   if (track < minimumWidth) {
+    // The authored width would hold the content: the frame narrowed it.
+    const byFrame = track < col.width && minimumWidth <= col.width;
     // A value or computed track already holds its widest figure, so what a
     // shortfall cuts there is the head, or a note or reserve beside the figures.
     const figuresFit = col.kind !== 'text' && col.kind !== 'status' && col.kind !== 'rowLabel';
@@ -664,11 +687,11 @@ export function authoredWidthWarnings(col: ResolvedColumn, index: number, track:
     warnings.push({
       code: 'table-column-clipped',
       severity: 'warn',
-      message: `column '${col.id}' is ${track} px wide and its content needs ${minimumWidth} px — ${cut} cut at ${col.kind === 'rowLabel' && track > col.width ? `the ${track} px label cap` : 'the authored width'}${figuresFit ? ' (the figures print whole)' : ''}`,
+      message: `column '${col.id}' is ${track} px wide and its content needs ${minimumWidth} px — ${cut} cut at ${col.kind === 'rowLabel' && track > col.width ? `the ${track} px label cap` : byFrame ? 'this frame width' : 'the authored width'}${figuresFit ? ' (the figures print whole)' : ''}`,
       owner: { colId: col.id },
       field: ['data', 'columns', index, 'width'],
       detail: { width: track, natural: minimumWidth },
-      suggest: `Set the width to ${minimumWidth} px or more, or remove it so the column takes the width its content needs.`,
+      suggest: byFrame ? 'Give the table a wider frame, or give its columns smaller widths.' : `Set the width to ${minimumWidth} px or more, or remove it so the column takes the width its content needs.`,
     });
   }
   return warnings;
@@ -921,7 +944,7 @@ export function encodingReserve(column: ResolvedColumn, measure: TextMeasurer, f
   if (encoding?.type === 'inCellBar' && (column.kind === 'value' || column.kind === 'computed')) {
     return BAR_VISUAL_RESERVE;
   }
-  if (encoding?.type === 'arrow' && column.kind === 'computed' && column.polarity) {
+  if (arrowScale(column) !== undefined) {
     return measure('↗', fonts.body).width + 4;
   }
   return 0;

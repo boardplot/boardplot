@@ -100,3 +100,12 @@ export function calcYieldsPoints(calc: Calc): boolean {
 export function columnOwnsFormat(col: TableColumn): boolean {
   return ('format' in col && col.format !== undefined) || (col.kind === 'computed' && calcYieldsPoints(col.calc));
 }
+
+/**
+ * Whether a calc or inline row prints this column through its own format. Not where the column has a format
+ * of its own and its calc leaves the row's unit: a percent change or a ratio of two cells of a money row is
+ * no money. Scaling by a literal keeps the unit.
+ */
+export function calcRowFormatReaches(col: TableColumn): boolean {
+  return col.kind !== 'computed' || !columnOwnsFormat(col) || calcPreservesScale(col.calc) || calcIsLinear(col.calc);
+}

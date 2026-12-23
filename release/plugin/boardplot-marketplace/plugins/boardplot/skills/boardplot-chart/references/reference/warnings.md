@@ -856,6 +856,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `sort-segments-ignored` | info |  | butterfly |
 | `spark-scale-mismatch` | error |  | kpi |
 | `sparkline-label-count` | warn |  | sparkline |
+| `sparkline-source-unknown` | warn | yes | table |
 | `sparkline-value-label-cut` | warn |  | sparkline |
 | `spec-must-be-object` | error |  | core/inputError.ts |
 | `spec-parsed-from-string` | info | yes | core/inputError.ts |
@@ -944,6 +945,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `total-not-computed` | warn |  | column |
 | `total-reconciliation` | warn |  | table |
 | `total-weighted` | info |  | column |
+| `total-without-values` | warn |  | table |
 | `total100-nonpositive` | warn |  | bar |
 | `treemap-area-error` | warn |  | treemap |
 | `treemap-circle-too-many-items` | error |  | treemap |
