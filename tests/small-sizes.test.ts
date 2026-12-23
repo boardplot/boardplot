@@ -1786,6 +1786,16 @@ describe('type steps toward the reader floor before a size refusal', () => {
     expect(measured.warnings.map(w => w.code)).toContain('type-stepped');
   });
 
+  // Prevents advice that changes nothing: the note named a canvas one pixel wider, where the text is stepped down again.
+  it('names a size that draws the full type sizes', () => {
+    for (const [id, asked] of [['segment-migration', 360], ['sales-stages', 605]] as const) {
+      const { data, options } = getFixtures('sankey').find(f => f.id === id)!;
+      const note = (width: number) => run({ type: 'sankey', data, options: { ...options, target: 'slide', size: { width } } }).warnings.find(w => w.code === 'type-stepped');
+      const advised = Number(/at (\d+) ×/.exec(note(asked)!.suggest!)![1]);
+      expect(note(advised)).toBeUndefined();
+    }
+  });
+
   it('keeps the refusal when the author sets the text size or the refusal', () => {
     // bandFraction holds the gap between the groups, which would close otherwise.
     expect(run(half({ textScale: 1, bandFraction: 0.7 })).refused).toBe(true);
