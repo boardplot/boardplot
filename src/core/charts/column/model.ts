@@ -304,7 +304,6 @@ export interface ColumnMarkGeometry {
 
 export { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H } from './anomaly';
 
-
 /**
  * Set on a grid panel's options when the grid key names the panel's series
  * and references. A registered symbol, so the grid sets it without importing
@@ -320,8 +319,10 @@ export function tickKeyed(options: AnomalyColumnOptions, legend: { items: { id: 
 
 /** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
-
-
+/** The rank mapping or the cut names the category row gave to the notes. */
+export const CATEGORY_NOTES = Symbol('categoryNotes');
+/** Px the CAGR arm row takes over its 30 px, where the arm could not rise high enough for its minimum shaft. */
+export const CAGR_PAD = Symbol('cagrPad');
 /** Within a category the taller column's value takes its seat first, so a value lifted clear of that column does not stand on it. */
 export const TALLER_FIRST = Symbol('tallerFirst');
 /** The last value, which the plot edge would push over a taller neighbour, stays over its own column in the margin right of the plot: 'after' that neighbour's value has its seat, or 'first'. */

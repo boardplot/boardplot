@@ -64,7 +64,7 @@ import { MARKER_MAX_CATS } from '../line/shared';
 import type { LabelContent, LabelKind, LegendOptions } from '../../types/options';
 import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
 import { planComboAxisTitles } from './axisTitles';
-import { comboValueLabels, endpointGutters, FIRST_END_BELOW_TOTALS, INSIDE_ENDPOINT_IDS, insideEndpointGutters, prepareComboEndpointTexts, type EndpointGutters } from './endpoints';
+import { comboValueLabels, endpointGutters, drawsShares, INSIDE_ENDPOINT_IDS, insideEndpointGutters, prepareComboEndpointTexts, type EndpointGutters } from './endpoints';
 import type { ForecastBoundary } from '../line/forecast';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboPaints, type GrowthItem, type NormSer, type NormVal } from './model';
 import { formatShare } from '../../format';
@@ -86,19 +86,12 @@ const RIGHT_TICK_GAP = 8;
 const GROWTH_GAP = 12;
 /** Canvas width under which the growth statements leave the plot's side for a note line. */
 const GROWTH_NOTE_BELOW = 600;
-/**
- * The widest share of the canvas a one-line growth statement ("+128% Units
- * sold") may take beside the plot; a longer one breaks the name under the
- * figure.
- */
+/** The widest share of the canvas a one-line growth statement ("+128% Units sold") may take; a longer one breaks the name under the figure. */
 const GROWTH_ONE_LINE_SHARE = 0.2;
 
 /**
- * Each series' growth from its first to its last value, the line's first.
- * The columns' growth is that of the stack total. A series whose first value
- * is not positive has no growth rate and states none. A partial category, or a stack total that lacks a part, is no end of a
- * growth rate; the rate runs between complete categories, and its name says the span when that span
- * does not reach both axis ends.
+ * Each series' growth from its first to its last value, the line's first, the columns' as their stack total. A first value that is not
+ * positive states no rate. The rate runs between complete categories and names its span where that does not reach both axis ends.
  */
 function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[] {
   const { cats, columns, lines, stackTotals, anyByCat, incompleteCats } = domain;
@@ -128,36 +121,25 @@ function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[
   return items.map(({ rate, ...item }) => ({ ...item, text: formatWithSpec(rate, spec) }));
 }
 
-/**
- * The anatomy's growth statements and where they stand. Beside the plot they
- * take a column right of the line end; on a card narrower than
- * GROWTH_NOTE_BELOW they move to one note line, "Units sold +128%, Revenue
- * +33%, 2019–2024.", and the plot keeps the width.
- */
+/** The anatomy's growth statements: a column right of the line end, or one note line on a card narrower than GROWTH_NOTE_BELOW. */
 function growthStatements(env: ComboEnv, domain: ComboDomain): {
-  items: GrowthItem[]; valueFont: FontSpec; nameFont: FontSpec; reserve: number; inNote: boolean; oneLine: boolean; note?: string;
+  items: GrowthItem[]; font: FontSpec; reserve: number; inNote: boolean; oneLine: boolean; note?: string;
 } {
   const { options } = domain;
   const { theme, measure, size } = env;
-  const labelFont: FontSpec = { family: theme.type.family, ...theme.type.label };
-  // Figure and name stand in the label face at the emphasis weight, on one line where it fits.
-  const valueFont: FontSpec = { ...labelFont, weight: emphasisWeight(theme) };
-  const nameFont: FontSpec = valueFont;
+  const font: FontSpec = { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) };
   const items = domain.anatomy && options.dualAxis?.growth ? growthItems(domain, options.locale?.language) : [];
-  const oneLineW = items.length > 0 ? GROWTH_GAP + maxOf(items.map((item) => measure(growthLine(item), valueFont).width)) : 0;
+  const oneLineW = items.length > 0 ? GROWTH_GAP + maxOf(items.map((item) => measure(growthLine(item), font).width)) : 0;
   const oneLine = items.length > 0 && oneLineW <= size.width * GROWTH_ONE_LINE_SHARE;
   const reserve = items.length === 0 ? 0 : oneLine ? oneLineW
-    : GROWTH_GAP + maxOf(items.flatMap((item) => {
-      const name = item.short;
-      return [measure(item.text, valueFont).width, name ? measure(name, nameFont).width : 0];
-    }));
+    : GROWTH_GAP + maxOf(items.flatMap((item) => [item.text, item.short].map((text) => (text ? measure(text, font).width : 0))));
   const inNote = items.length > 0 && size.width < GROWTH_NOTE_BELOW;
-  if (!inNote) return { items, valueFont, nameFont, reserve, inNote, oneLine };
+  if (!inNote) return { items, font, reserve, inNote, oneLine };
   const { cats } = domain;
   const spans = items.every((item) => !item.name.includes('–'));
   const period = spans && cats.length > 1 ? `, ${cats[0]!.label ?? cats[0]!.id}–${cats[cats.length - 1]!.label ?? cats[cats.length - 1]!.id}` : '';
   const note = `${items.map((item) => `${item.name} ${item.text}`.trim()).join(', ')}${period}.`;
-  return { items, valueFont, nameFont, reserve, inNote, oneLine, note };
+  return { items, font, reserve, inNote, oneLine, note };
 }
 
 /** The one-line growth statement beside the plot: "+128% Units sold". */
@@ -172,12 +154,8 @@ export function growthLine(item: GrowthItem): string {
 const STACK_RAMP = [1, 45 / 26, 70 / 26, 100 / 26];
 
 /**
- * The tint amount of one stacked column series under `marks.comboColumnTint`
- * The top series takes the theme's tint and the series below it
- * step down the stacked-area ramp, capped at the full focus: at 0.74 the
- * bands run 26 / 45 / 70 / 100 % from the top. So the lightest band is on
- * top and the line over the stack stays the story. Past four series the
- * lower bands keep the ramp's last step.
+ * The tint of one stacked column series under `marks.comboColumnTint`: the lightest band is on top, so the line over the stack stays the
+ * story, and the bands below step down the stacked-area ramp, capped at the full focus.
  */
 function stackTint(tint: number, count: number, index: number): number {
   const fromTop = count - 1 - Math.max(0, index);
@@ -186,21 +164,15 @@ function stackTint(tint: number, count: number, index: number): number {
   return Math.round((1 - alpha) * 100) / 100;
 }
 
-/**
- * The lead line a theme draws in the ink (`marks.comboLine: 'ink'`):
- * the first line series, with no authored paint, highlight, palette or PY.
- */
+/** The lead line a theme draws in the ink (`marks.comboLine: 'ink'`): the first line series, with no authored paint, highlight, palette or PY. */
 export function inkLeadLine(env: ComboEnv, s: NormSer, li: number): boolean {
   return env.theme.marks?.comboLine === 'ink' && li === 0 && s.kind === 'line' && !s.fill && !s.colorRole &&
     !env.highlights.has(s.id) && !env.palette && s.scenario !== 'PY';
 }
 
 /**
- * The marker a combo line draws, and whether it draws it at every point
- * (`full`) or only at a partial period (hollow). The anatomy's line carries a
- * ringed dot on every point, a theme without default markers included. A theme
- * without default markers, or a line denser than line's cutoff, keeps only the
- * partial-period one. An authored marker wins. The key shows a full marker.
+ * The marker a combo line draws, at every point (`full`, which the key shows) or only at a partial period (hollow), as a theme without
+ * default markers and a line denser than line's cutoff do. An authored marker wins.
  */
 export function comboLineMarkers(env: ComboEnv, domain: ComboDomain, s: NormSer): { shape: MarkerShape; anatomyDots: boolean; full: boolean } {
   const shape: MarkerShape = s.marker ?? (s.kind === 'line' ? 'circle' : 'none');
@@ -215,12 +187,8 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
   const css = (p: Paint): string => paintColor(theme, p);
   const columnTint = theme.marks?.comboColumnTint;
   /**
-   * A theme's column series, any scenario, with no authored fill,
-   * colorRole or palette. The scenario look wins: an actual column is a
-   * focus tint, a plan outline and a forecast hatch draw in the full focus
-   * (a pale tint would lose the outline and the hatch), and a prior year
-   * keeps its own scenario colour. A single series takes the tint itself;
-   * stacked series take a ramp of it (`stackTint`).
+   * A theme's column series with no authored fill, colorRole or palette. A plan outline and a forecast hatch draw in the full focus: a pale
+   * tint would lose them. A prior year keeps its own scenario colour.
    */
   const tinted = (s: NormSer, scenario: string | undefined): Paint | undefined => {
     if (columnTint === undefined || palette || s.fill || s.colorRole || scenario === 'PY') return undefined;
@@ -294,15 +262,12 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
     // A prior year recedes, and still reaches 3:1 on the page.
     if (s.scenario === 'PY') return mutedMarkPaint();
     if (inkLeadLine(env, s, li)) return { token: 'markInk' };
-    // the accent waits for an authored highlight. The
-    // lines take the ranks after the columns, so the lead line stands apart
-    // from the series-1 columns.
+    // The lines take the ranks after the columns, so the lead line stands apart from the series-1 columns.
     if (!palette) return themeSeriesPaint(columns.length + li);
     return themeSeriesPaint(li, palette);
   };
   const dash = (s: NormSer): number[] | undefined => {
-    if (s.scenario === 'FC') return dashToken(theme, 'reference');
-    if (s.lineStyle === 'dashed') return dashToken(theme, 'reference');
+    if (s.scenario === 'FC' || s.lineStyle === 'dashed') return dashToken(theme, 'reference');
     if (s.lineStyle === 'dotted') return dashToken(theme, 'dotted');
     if (s.scenario === 'PL' && !lineHollow(s)) return dashToken(theme, 'reference');
     return undefined;
@@ -321,13 +286,7 @@ function scenarioPattern(s: NormSer, val: Pick<NormVal, 'scenario'>): 'hatch45' 
   return scenarioFillPattern(val.scenario ?? s.scenario);
 }
 
-/**
- * Internal option: what a highlight on categories means, as pareto knows it
- * (the causes that reach the threshold, and the rest), and where its key
- * goes. The key names the two column colours and nothing else, and it is
- * drawn whatever `legend` says. It does not look at the colours: a layout
- * never depends on the scheme it is painted in. Authored JSON cannot set it.
- */
+/** Internal option: what a highlight on categories means to pareto, and its key, drawn whatever `legend` says. Authored JSON cannot set it. */
 export const HIGHLIGHT_KEY = Symbol('highlightKey');
 export interface HighlightKey {
   highlighted: string; rest: string; legend: LegendOptions;
@@ -335,14 +294,7 @@ export interface HighlightKey {
   line?: string;
 }
 
-/**
- * The legend. Every pattern the COLUMN cells will paint, from `pattern` — the
- * predicate the segment loop uses — over the cells its guards admit
- * (non-null, non-zero). Scenario is a cell property and a series key can only
- * read the series, so a per-cell `scenario: 'FC'` paints a hatch no series key
- * carries; the scenario key names it. Line series carry their scenario in the
- * dash, which their own `line` key already mirrors.
- */
+/** The legend. A per-cell scenario paints a pattern that no series key carries, so the scenario key reads the cells the marks draw. */
 function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): FrameInput['legend'] {
   const { theme } = env;
   const { options, columns, lines, refs, cats } = domain;
@@ -435,12 +387,7 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   return { options: legendOpts, items };
 }
 
-/**
- * The dual-axis key rule: on a combo with a second value scale,
- * an authored axis title over exactly one series carries
- * that series' swatch, so the series is keyed there and the key row lists
- * only what no title names (references, scenarios, anomaly marks).
- */
+/** On a second value scale an authored axis title over exactly one series carries its swatch, and the key row leaves that series out. */
 function axisKeyedSeries(domain: ComboDomain): Set<Id> {
   const keyed = new Set<Id>();
   // Pareto's highlight key paints its columns in two colours: no single swatch names them.
@@ -472,19 +419,8 @@ function comboFrameMargins(env: ComboEnv, domain: ComboDomain) {
     if (options.margin?.right === undefined) margin.right = Math.min(margin.right, gutter);
   }
 
-  // A `side: 'left'` valueLine label lives in the air LEFT of the plot, and
-  // nothing else reserved for it: with the axis hidden (pareto's default) the
-  // pareto "80%" measured 25px against 28px of base margin, every candidate
-  // started 1px off-canvas, and the emergency clamp in annotate.ts printed it
-  // flush to the canvas edge — the one piece of ink ignoring the margin.
-  // Reserve what the widest such label measures ON TOP of the margin in
-  // force (an authored margin.left stays the author's baseline, the label's
-  // air is added to it), so the label anchors at that margin like everything
-  // else. Only annotations annotate.ts will actually render count: a string
-  // label known this early, and — for `axis: 'secondary'` — an active
-  // secondary axis with a numeric value (annotate.ts rejects the rest with a
-  // warning, and a reserve for a rejected line is a permanently blank
-  // gutter). Mean-derived texts keep the annotate.ts clamp as their backstop.
+  // A left valueLine label needs its width on top of the margin in force, or the clamp in annotate.ts prints it flush to the canvas edge.
+  // Only the lines that annotate.ts draws count: a reserve for a rejected one is a blank gutter. A mean's text is not known yet.
   const leftLineLabelW = Math.max(
     0,
     maxOf((options.annotations ?? []).flatMap((a) =>
@@ -610,12 +546,7 @@ export function netInsideStack(domain: ComboDomain, ci: number): boolean {
     && contentOf(domain, 'grandTotal', ['absolute']) !== null;
 }
 
-/**
- * The partial categories whose column total prints the to-date words under it
- * ("316" over "to date"), so the value itself says the period runs. A stack
- * with segment values, the anatomy's inside value and a name that says
- * "to date" already keep the hatch key.
- */
+/** The partial categories whose column total prints the to-date words under it, so that the value itself says the period runs. */
 export function toDateOnTotals(env: ComboEnv, domain: ComboDomain): Set<Id> {
   const ids = new Set<Id>();
   if (partialKeyForced(domain.options) || domain.running.size === 0) return ids;
@@ -644,20 +575,13 @@ export function partialNamedOnTotals(env: ComboEnv, domain: ComboDomain): boolea
 
 export function kindSetting(domain: ComboDomain, kind: LabelKind): boolean | LabelContent {
   const l = domain.options.labels;
-  // `labels: false` turns the optional data labels off; an authored axis
-  // title names its scale and stays (labels.axisTitle: false removes it), and
-  // so do the category names (labelsOffKeepsNames).
+  // `labels: false` turns the data labels off; an axis title names its scale and stays, and so do the category names.
   if (l === false) return kind === 'axisTitle' || (kind === 'category' && labelsOffKeepsNames(domain.options));
   const v = l?.[kind];
   return v === undefined ? true : v;
 }
 
-/** The label's parts as lines: a value and its share (`value.share`, a stacked segment's) one over the other. */
-/**
- * The label's parts, each with its text, and the record values they print
- * (ShownTexts): the value (an authored percent prints it as its percent part
- * too) and its share of the stack.
- */
+/** The label's parts, each with its text and the record values it prints: the value and its share of the stack. */
 export function composeParts(
   domain: ComboDomain,
   content: LabelContent,
@@ -684,26 +608,13 @@ export function composeParts(
   return { parts, shows: Object.keys(shows).length > 0 ? shows : undefined };
 }
 
-export function composeLines(...args: Parameters<typeof composeParts>): string[] {
-  return valueShareLines(composeParts(...args).parts);
-}
-
-/**
- * A label's composed text and the record values it prints, from one
- * composeParts call. An authored text prints the values where it says
- * `${value}`, none without it; `label: false` prints none. The text is the
- * composed text before an authored text replaces `${value}` in it.
- */
+/** A label's composed text and the record values it prints: an authored text prints them where it says `${value}`, `label: false` none. */
 export function composeWithShows(override: string | false | undefined, ...args: Parameters<typeof composeParts>): { text: string; shows: ShownTexts | undefined } {
   const { parts, shows } = composeParts(...args);
   return {
     text: valueShareLines(parts).join(' '),
     shows: override === false || (typeof override === 'string' && !override.includes('${value}')) ? undefined : shows,
   };
-}
-
-export function composeText(...args: Parameters<typeof composeLines>): string {
-  return composeLines(...args).join(' ');
 }
 
 /** Axis titles, end-label texts and the band layout that needs them, then the plot rect and scales. */
@@ -725,23 +636,16 @@ export function comboPlotArea(
   const strongFont: FontSpec = { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) };
   const gtH = measure('0', strongFont).height;
   const gtContent = columns.length > 0 && domain.columnsAdd ? contentOf(domain, 'grandTotal', ['absolute']) : null;
-  // The row over the plot for the column totals. The anatomy seats a single
-  // column series' value inside its column top (grandTotalLabels), or over a
-  // column too short to hold it, below the tallest column's top: the row held
-  // nothing there. Other combos keep it: their lines take the first seat over
-  // a column, and a Pareto's threshold, drawn after the labels, runs through
-  // a total pushed inside.
-  // When the scale already leaves the row's
-  // height of air over the tallest column, the totals print in that air and the row goes back
-  // to the plot (pareto: the share scale runs to the grand total, the columns to 40% of it).
+  // The row over the plot for the column totals. The anatomy seats a single column's value inside its top, so it needs none. It also goes
+  // back to the plot where the scale already leaves its height of air over the tallest column (pareto).
   const tallest = Math.max(0, maxOf(domain.posTop));
   const estPlotH = frame.plot.h - 8 - 4 * gtH;
   const totalsAirInScale = domain.dHi > domain.dLo && tallest > 0
     && (domain.dHi - tallest) / (domain.dHi - domain.dLo) * estPlotH >= gtH + 6 + 4
     // A total seats inside its column only where the column holds it; a narrow column puts it over
     // the top, where a line through the column top (a Pareto's first share point) takes the seat.
-    && frame.plot.w / Math.max(1, cats.length) * 0.6 >= Math.max(0, maxOf(cats.map((c, ci) => measure(composeText(domain, gtContent ?? ['absolute'],
-      { abs: domain.stackTotals[c.id] ?? 0, isPct: domain.totalColumns[ci]?.vals[ci]?.isPct ?? false }, c.label ?? c.id, '', domain.totalFmtOf(ci)), strongFont).width))) + 8;
+    && frame.plot.w / Math.max(1, cats.length) * 0.6 >= Math.max(0, maxOf(cats.map((c, ci) => measure(composeWithShows(undefined, domain, gtContent ?? ['absolute'],
+      { abs: domain.stackTotals[c.id] ?? 0, isPct: domain.totalColumns[ci]?.vals[ci]?.isPct ?? false }, c.label ?? c.id, '', domain.totalFmtOf(ci)).text, strongFont).width))) + 8;
   const totalsRow = gtContent && !(domain.anatomy && columns.length === 1) && (keylessLimit || !totalsAirInScale) ? gtH + 6 : 0;
   // A tinted column fill is no text colour: its axis title takes the ink.
   const columnTitlePaint = (paint: Paint): Paint => ('tint' in paint && paint.tint !== undefined ? { token: 'ink' } : paint);
@@ -788,13 +692,7 @@ export function comboPlotArea(
   let topPad = 8 + axisTitles.height + forecastRow + totalsRow + (hasCagr ? cagrRoom : 0) + (stair ? staircaseState(options).pad : 0);
   // Room the on-run growth label leaves free under its 30 px goes to the plot at an engine-chosen height.
   if (hasCagr && cagrRoom < 30) recordFreedChrome(frame.frame, 'cagr-headroom', 30 - cagrRoom);
-  // End-label text is measured before the plot is final, so a gutter can be
-  // reserved for a label placed beside the plot. A line end label is
-  // the value at its mark; the series name is the author's to add
-  // (`labels.point: ['series', 'absolute']`), never composed.
-  // valueLabels says which ends the engine labels ('last' the last only,
-  // 'none' or `labels.point: false` neither); an authored cell label there
-  // still prints, its `${value}` as the plain value.
+  // End-label text is measured before the plot is final, so a gutter can be reserved beside it. The series name is the author's to add.
   const pointContent = contentOf(domain, 'point', ['absolute']);
   const valueLabels = comboValueLabels(options, domain.anatomy, domain.cats.length, domain.lineFloat !== undefined);
   const texts = prepareComboEndpointTexts(
@@ -816,16 +714,15 @@ export function comboPlotArea(
     : 0;
   const growthPlan = growthStatements(env, domain);
   const growthList = growthPlan.inNote ? [] : growthPlan.items;
-  const { valueFont: growthValueFont, nameFont: growthNameFont } = growthPlan;
   const growthReserve = growthList.length > 0 ? growthPlan.reserve : 0;
   // A gutter only for a label placed beside the plot, only as wide as
   // it overflows; a second run drops a gutter the solver left empty.
   const axisW = showPrimaryAxis ? Math.max(10, frame.plot.w - leftAxisReserve) : frame.plot.w;
-  const sharesOnColumns = (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true;
+  const sharesOnColumns = drawsShares(domain.options);
+  // A combo line end stays inside the plot; Pareto's share curve keeps its gutter.
+  const outside = (ends: typeof texts.first) => new Map([...ends].filter(([id]) => sharesOnColumns || lines.find(s => s.id === id)?.kind !== 'line'));
   const gutters = gutterOverride ?? endpointGutters({
-    // A combo line end stays inside the plot; Pareto's share curve keeps its gutter.
-    first: new Map([...texts.first].filter(([id]) => sharesOnColumns || lines.find(s => s.id === id)?.kind !== 'line')),
-    last: new Map([...texts.last].filter(([id]) => sharesOnColumns || lines.find(s => s.id === id)?.kind !== 'line')), count: cats.length, font: labelFont, measure, markerR: MARKER_R,
+    first: outside(texts.first), last: outside(texts.last), count: cats.length, font: labelFont, measure, markerR: MARKER_R,
     width: axisW - rightAxisReserve - growthReserve,
     adjacent: { first: showPrimaryAxis, last: rightAxisActive },
   });
@@ -893,7 +790,6 @@ export function comboPlotArea(
   const dateNames = isDateNumericTickSequence(categoryNames);
   const periodRow = cats.some(category => (category as { calendar?: unknown }).calendar) || dateNames
     || calendarLike(categoryNames) || categoryNames.every(label => /^[MWT]\d+$/i.test(label));
-  // categoryAxis.dateTicks sets the interval; without it a long day row names its months.
   const authored = authoredDateTicks(cats, options, warnings);
   bandedCrossesBetween(options, warnings);
   const chronological = (options as { [CATEGORY_ROW_FROM_END]?: boolean })[CATEGORY_ROW_FROM_END] !== false;
@@ -916,9 +812,7 @@ export function comboPlotArea(
       measure,
       // A complete calendar row is always upright. Only rotated names use plot height.
       plotHeight: measure === defaultMeasurer && row.calendar?.length === row.labels.length && row.calendar.every(Boolean) ? undefined : frame.plot.h,
-      // A name the rotated row cuts takes the next note number after the author's.
-      // A cut name takes a note mark only where its note prints.
-      // Nominal names keep one name per column (rotate, then ellipsis).
+      // A name the rotated row cuts takes the next note number after the author's, and only where its note prints.
       ...(disclosuresShown(options) ? { cutMarkFrom: authoredFootnoteCount(options) + 1 } : { everyName: true }),
       ...ticked?.plan,
       // An authored interval counts back from the latest period, as on a line.
@@ -959,21 +853,16 @@ export function comboPlotArea(
   const hangingEnd = underLine ? Math.min(lowestLine, stackEnd) : stackEnd;
   const rawBandPad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
   const baseTopPad = topPad;
-  const plotH0NoBand = frame.plot.h - catBandH - baseTopPad;
-  const hangingReserveNoBand = hangingLabelReserve(plotH0NoBand, [domain.dLo, domain.dHi], hangingEnd, hangingRoom);
+  const heightAt = (pad: number) => frame.plot.h - catBandH - (baseTopPad + pad);
+  const hangingAt = (height: number, end = hangingEnd) => hangingLabelReserve(height, [dLo, dHi], end, hangingRoom);
+  const plotH0NoBand = heightAt(0);
+  const hangingReserveNoBand = hangingAt(plotH0NoBand);
   const minRawH = Math.max(10, options.mode === 'compact' ? 80 : 0);
   let bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, Math.floor(plotH0NoBand - hangingReserveNoBand - minRawH))) : 0;
-  while (
-    bandPad > 0 &&
-    frame.plot.h - catBandH - (baseTopPad + bandPad) -
-      hangingLabelReserve(frame.plot.h - catBandH - (baseTopPad + bandPad), [domain.dLo, domain.dHi], hangingEnd, hangingRoom) <
-      minRawH
-  ) {
-    bandPad--;
-  }
+  while (bandPad > 0 && heightAt(bandPad) - hangingAt(heightAt(bandPad)) < minRawH) bandPad--;
   topPad = baseTopPad + bandPad;
-  const plotH0 = frame.plot.h - catBandH - topPad;
-  const hangingReserve = hangingLabelReserve(plotH0, [domain.dLo, domain.dHi], hangingEnd, hangingRoom);
+  const plotH0 = heightAt(bandPad);
+  const hangingReserve = hangingAt(plotH0);
   // Shrink the plot to the pre-measured reserves, in this order.
   const plot = {
     x: frame.plot.x + gutters.first,
@@ -984,7 +873,7 @@ export function comboPlotArea(
   // keep room for the value labels and for separated anomaly labels.
   const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
   frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot
-    - (plotH0NoBand - (pinned ? hangingLabelReserve(plotH0NoBand, [dLo, dHi], stackEnd, hangingRoom) : hangingReserveNoBand)));
+    - (plotH0NoBand - (pinned ? hangingAt(plotH0NoBand, stackEnd) : hangingReserveNoBand)));
   if (showPrimaryAxis) {
     plot.x += leftAxisReserve;
     plot.w = Math.max(10, plot.w - leftAxisReserve);
@@ -1019,7 +908,7 @@ export function comboPlotArea(
     catRowY: dateNumericTicks ? plotBottom : y(lowestMark) <= y(lowest) + 0.5 || lowestLine < lowest && !underLine ? categoryRowTop(y, lowest, hangingEnd, hangingRoom)
       : showPrimaryAxis || rightAxisActive ? plotBottom : Math.min(plotBottom, y(lowestMark) + hangingRoom),
     showCatTickRow, catBandH, plot,
-    ...(pinned && underLine ? { floorPlot: { ...plot, h: plot.h + hangingReserve - hangingLabelReserve(plotH0, [dLo, dHi], stackEnd, hangingRoom) } } : {}),
+    ...(pinned && underLine ? { floorPlot: { ...plot, h: plot.h + hangingReserve - hangingAt(plotH0, stackEnd) } } : {}),
     // The names may rise to the frame top, under the axis titles.
     ...(stair ? { stairTop: frame.plot.y + axisTitles.height } : {}),
     rightTickX: plot.x + plot.w + RIGHT_TICK_GAP,
@@ -1029,7 +918,7 @@ export function comboPlotArea(
     y2,
     ...(growthList.length > 0 ? {
       growth: {
-        x: plot.x + plot.w + rightAxisReserve + GROWTH_GAP - 2, valueFont: growthValueFont, nameFont: growthNameFont, oneLine: growthPlan.oneLine,
+        x: plot.x + plot.w + rightAxisReserve + GROWTH_GAP - 2, font: growthPlan.font, oneLine: growthPlan.oneLine,
         // Each statement takes its series' text twin: the line's ink, or the single column's.
         items: growthList.map((item) => {
           const line = lines.find((s) => s.id === item.seriesId);

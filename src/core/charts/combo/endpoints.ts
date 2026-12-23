@@ -249,6 +249,10 @@ const ON_COLUMN_ORDER = ['aboveEnd', 'belowEnd', 'right', 'aboveEndLeft', 'below
  * share, so its value ranks below the bar totals. Combo keeps both ends high.
  */
 export const FIRST_END_BELOW_TOTALS = Symbol('firstEndBelowTotals');
+export const drawsShares = (options: object): boolean => (options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true;
+
+/** No end label leaves the frame at a side (x0, x1), nor the plot at its foot (y1). One that clears the columns stays inside the plot (y0). */
+interface EndBounds { x0: number; x1: number; y0?: number; y1: number }
 
 interface EndpointRequestInput {
   s: EndpointSeries;
@@ -265,22 +269,19 @@ interface EndpointRequestInput {
   adjacentAxisActive: boolean;
   highlights: Set<Id>;
   first: boolean;
-  /** The first end ranks below the column totals (Pareto). */
-  firstBelowTotals?: boolean;
-  /** Pareto: its share curve reads on its columns, so its ends keep the on-column seats. */
-  sharesOnColumns?: boolean;
+  /** A Pareto's share curve: it reads on its columns, so its ends keep the on-column seats, and its first end ranks below the totals. */
+  shares: boolean;
   /** Pinned or signed scales keep a nearby on-column seat when the line cannot clear the columns. */
-  allowOnColumn?: boolean;
-  /** No candidate leaves the frame at a side (x0, x1), nor the plot at its foot (y1). */
-  bounds: { x0: number; x1: number; y0?: number; y1: number };
+  allowOnColumn: boolean;
+  bounds: EndBounds;
   /** Every drawn line; no candidate touches one. */
   strokes: readonly PolylineQueries[];
   /** Every drawn column segment; an on-column seat stays inside one. */
   fills: readonly Rect[];
   /** The inside seats of the segment values that fit their segment; an on-column seat keeps off them. */
-  segmentSeats?: readonly Rect[];
+  segmentSeats: readonly Rect[];
   /** Column-total seats a line end lifted over the columns must leave free (the note pass names them). */
-  totalSeats?: readonly Rect[];
+  totalSeats: readonly Rect[];
   /** The dual-axis anatomy: above the point first, on a halo, at the label role weight, never on a column. */
   anatomy?: boolean;
 }
@@ -300,7 +301,7 @@ export function markerGap(rect: Rect, point: { x: number; y: number }, r: number
  * or lies more than ENDPOINT_MAX_GAP from the marker is dropped; one displaced
  * by more than a label height carries a leader back to the marker.
  */
-function atThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: { x0: number; x1: number; y0?: number; y1: number }): SlotCandidate[] {
+function atThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: EndBounds): SlotCandidate[] {
   return candidates.flatMap((candidate) => {
     const { rect } = candidate;
     if (rect.x < bounds.x0 - 0.5 || rect.x + rect.w > bounds.x1 + 0.5) return [];
@@ -320,7 +321,7 @@ function atThePoint(candidates: SlotCandidate[], point: { x: number; y: number }
  * axis labels (the solver keeps it off those labels). Without it a value one
  * column wide at the plot's end has no seat beside its point at all.
  */
-function seatsAtThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: { x0: number; x1: number; y0?: number; y1: number }, w: number): SlotCandidate[] {
+function seatsAtThePoint(candidates: SlotCandidate[], point: { x: number; y: number }, r: number, h: number, bounds: EndBounds, w: number): SlotCandidate[] {
   const wide = { ...bounds, x0: bounds.x0 - w, x1: bounds.x1 + w };
   return candidates.flatMap((c) => atThePoint([c], point, r, h, c.slot.includes('PastColumn') ? wide : bounds));
 }
@@ -329,66 +330,59 @@ function seatsAtThePoint(candidates: SlotCandidate[], point: { x: number; y: num
 const TICK_AIR = 4;
 
 /** A seat past its column that reaches over the plot's side edge (seatsAtThePoint). */
-function leavesPlot(candidate: SlotCandidate, bounds: { x0: number; x1: number }): boolean {
+function leavesPlot(candidate: SlotCandidate, bounds: EndBounds): boolean {
   return candidate.slot.includes('PastColumn') && (candidate.rect.x < bounds.x0 - 0.5 || candidate.rect.x + candidate.rect.w > bounds.x1 + 0.5);
 }
 
-/** The seats that keep off the lines, one-fill seats first. */
-function rankedSeats(seats: SlotCandidate[], strokes: readonly PolylineQueries[], fills: readonly Rect[]): SlotCandidate[] {
-  const kept = withinOneFill(clearOfStrokes(seats, strokes), fills);
-  return kept;
-}
-
 export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest {
-  const { s, last, lastCat, text, measure, MARKER_R, hasColumns, band, adjacentAxisActive, highlights, anatomy } = input;
+  const { s, last, lastCat, text, measure, MARKER_R, hasColumns, band, adjacentAxisActive, highlights, anatomy, shares, bounds, fills, totalSeats } = input;
   const labelFont = anatomy ? { ...input.labelFont } : input.labelFont;
   const tsize = measure(text || '0', labelFont);
   const w = tsize.width;
   const h = tsize.height;
+  // A combo line end never overlaps a column and stays inside the plot.
+  const clearsColumns = s.kind === 'line' && !shares;
   const beside = last.x + MARKER_R + SIDE_GAP;
-  const right: SlotCandidate = { slot: 'right', rect: { x: beside, y: last.y - h / 2, w, h }, penalty: 0 };
-  const rightUp: SlotCandidate = { slot: 'rightShiftedUp', rect: { x: beside, y: last.y - h / 2 - h - 3, w, h }, penalty: 1 };
-  const rightDown: SlotCandidate = { slot: 'rightShiftedDown', rect: { x: beside, y: last.y + h / 2 + 3, w, h }, penalty: 1 };
+  const at = (slot: string, x: number, y: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y, w, h }, penalty });
+  const right = at('right', beside, last.y - h / 2, 0);
+  const rightUp = at('rightShiftedUp', beside, last.y - h / 2 - h - 3, 1);
+  const rightDown = at('rightShiftedDown', beside, last.y + h / 2 + 3, 1);
   // Two ends a label height apart each keep a seat beside their own
   // point; a few pixels off centre reads as that point's, a whole row does not.
-  const rightNudgedDown: SlotCandidate = { slot: 'rightNudgedDown', rect: { x: beside, y: last.y - h / 2 + 3, w, h }, penalty: 0.5 };
-  const rightNudgedUp: SlotCandidate = { slot: 'rightNudgedUp', rect: { x: beside, y: last.y - h / 2 - 3, w, h }, penalty: 0.5 };
+  const rightNudgedDown = at('rightNudgedDown', beside, last.y - h / 2 + 3, 0.5);
+  const rightNudgedUp = at('rightNudgedUp', beside, last.y - h / 2 - 3, 0.5);
   // A point a few pixels off the plot edge (a rate near zero over the baseline): the seat beside it
   // moves just clear of the edge line, so the value stays at its own point and touches no line
   // (an unambiguous label on the chart beats a named note). Only when the
   // shift is larger than a nudge; a smaller one is rightNudgedUp/Down.
   const edgeAir = 3;
-  const clearY = Math.min(Math.max(last.y - h / 2, (input.bounds.y0 ?? -Infinity) + edgeAir), input.bounds.y1 - h - edgeAir);
+  const clearY = Math.min(Math.max(last.y - h / 2, (bounds.y0 ?? -Infinity) + edgeAir), bounds.y1 - h - edgeAir);
   const rightClear: SlotCandidate[] = Math.abs(clearY - (last.y - h / 2)) > 3 && Math.abs(clearY - (last.y - h / 2)) < h
-    ? [{ slot: 'rightClear', rect: { x: beside, y: clearY, w, h }, penalty: 0.75 }] : [];
+    ? [at('rightClear', beside, clearY, 0.75)] : [];
   // A line end inside its own column (a partial last week): the seat beside the point lies on
   // the column's edge, so the value moves just past the column, level with its point, still
   // nearer its own point than any other (on the chart before the note).
-  const ownColumnEdge = Math.max(-Infinity, maxOf(input.fills.filter((fill) => fill.x <= last.x && last.x <= fill.x + fill.w).map((fill) => fill.x + fill.w)));
+  const ownColumnEdge = Math.max(-Infinity, maxOf(fills.filter((fill) => fill.x <= last.x && last.x <= fill.x + fill.w).map((fill) => fill.x + fill.w)));
   const past = ownColumnEdge + edgeAir;
-  const rightPast: SlotCandidate[] = s.kind === 'line' && input.sharesOnColumns !== true && hasColumns && Number.isFinite(ownColumnEdge) && past > beside && past - beside < w
+  const rightPast: SlotCandidate[] = clearsColumns && hasColumns && Number.isFinite(ownColumnEdge) && past > beside && past - beside < w
     ? [
-      { slot: 'rightPastColumn', rect: { x: past, y: last.y - h / 2, w, h }, penalty: 0.6 },
-      { slot: 'rightPastColumnUp', rect: { x: past, y: last.y - h / 2 - 3, w, h }, penalty: 0.7 },
-      { slot: 'rightPastColumnDown', rect: { x: past, y: last.y - h / 2 + 3, w, h }, penalty: 0.7 },
+      at('rightPastColumn', past, last.y - h / 2, 0.6),
+      at('rightPastColumnUp', past, last.y - h / 2 - 3, 0.7),
+      at('rightPastColumnDown', past, last.y - h / 2 + 3, 0.7),
       ...rightClear.map((seat) => ({ ...seat, slot: 'rightPastColumnClear', rect: { ...seat.rect, x: past }, penalty: 0.8 })),
-      { slot: 'rightPastColumnShiftedUp', rect: { x: past, y: last.y - h / 2 - h - 3, w, h }, penalty: 1.1 },
-      { slot: 'rightPastColumnShiftedDown', rect: { x: past, y: last.y + h / 2 + 3, w, h }, penalty: 1.1 },
+      at('rightPastColumnShiftedUp', past, last.y - h / 2 - h - 3, 1.1),
+      at('rightPastColumnShiftedDown', past, last.y + h / 2 + 3, 1.1),
     ] : [];
-  // The two-row shifts (rightShiftedUp2/Down2) are gone: their nearest edge
-  // lies 1.5 label heights plus 6px from the point, past ENDPOINT_MAX_GAP at
-  // every type size the themes ship.
-  // Above and below the point, right-aligned to it at the end (the mirror
-  // makes them left-aligned at the start).
-  const aboveEnd: SlotCandidate = { slot: 'aboveEnd', rect: { x: last.x - w + 2, y: last.y - h - MARKER_R - 4, w, h }, penalty: 2 };
-  const belowEnd: SlotCandidate = { slot: 'belowEnd', rect: { x: last.x - w + 2, y: last.y + MARKER_R + 4, w, h }, penalty: 2 };
+  // Right-aligned to the point at the end; the mirror makes them left-aligned at the start.
+  const aboveEnd = at('aboveEnd', last.x - w + 2, last.y - h - MARKER_R - 4, 2);
+  const belowEnd = at('belowEnd', last.x - w + 2, last.y + MARKER_R + 4, 2);
   // An area's value half a row deeper in its fill, clear of an edge that rises into the end.
-  const belowEndDeep: SlotCandidate = { slot: 'belowEndDeep', rect: { x: last.x - w + 2, y: last.y + MARKER_R + 4 + h / 2, w, h }, penalty: 2 };
+  const belowEndDeep = at('belowEndDeep', last.x - w + 2, last.y + MARKER_R + 4 + h / 2, 2);
   // fully left of the marker: survives when grand totals own the band
   // straight above the endpoint (the total rhythm) and the tick column owns the
   // right side
-  const aboveEndLeft: SlotCandidate = { slot: 'aboveEndLeft', rect: { x: last.x - MARKER_R - 12 - w, y: last.y - h - MARKER_R - 4, w, h }, penalty: 3 };
-  const belowEndLeft: SlotCandidate = { slot: 'belowEndLeft', rect: { x: last.x - MARKER_R - 12 - w, y: last.y + MARKER_R + 4, w, h }, penalty: 3 };
+  const aboveEndLeft = at('aboveEndLeft', last.x - MARKER_R - 12 - w, last.y - h - MARKER_R - 4, 3);
+  const belowEndLeft = at('belowEndLeft', last.x - MARKER_R - 12 - w, last.y + MARKER_R + 4, 3);
   // line ends inside the final stacked column: leader-routed slot past the
   // column edge, kept only while that edge is near the point
   const colEdge = hasColumns ? band.position(last.ci) + band.bandwidth : last.x;
@@ -396,19 +390,16 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
     slot: 'outsideRight', rect: { x: colEdge + 8, y: last.y - h / 2, w, h }, penalty: 4,
     leaderFrom: { x: last.x + MARKER_R, y: last.y },
   };
-  // The anatomy centres the value over its point, on a halo.
-  // A combo line end never overlaps a column and stays inside the plot.
-  const clearsColumns = s.kind === 'line' && input.sharesOnColumns !== true;
-  const centredX = clearsColumns ? Math.max(input.bounds.x0, Math.min(last.x - w / 2, input.bounds.x1 - w)) : last.x - w / 2;
+  const centredX = clearsColumns ? Math.max(bounds.x0, Math.min(last.x - w / 2, bounds.x1 - w)) : last.x - w / 2;
   // The anatomy's end values keep the interior values' offset over their points.
-  const aboveCenter: SlotCandidate = { slot: 'aboveCenter', rect: { x: centredX, y: last.y - h - (anatomy ? ANATOMY_ABOVE_GAP : MARKER_R + 4), w, h }, penalty: 0 };
+  const aboveCenter = at('aboveCenter', centredX, last.y - h - (anatomy ? ANATOMY_ABOVE_GAP : MARKER_R + 4), 0);
   const aboveRaised: SlotCandidate = { ...aboveCenter, slot: 'aboveRaised', rect: { ...aboveCenter.rect, y: aboveCenter.rect.y - 4 }, penalty: 0.5, ...(anatomy ? { needsBacking: true } : {}) };
   // Where the line clips the anatomy's seat over the point by a few pixels, the
   // value lifts by just that much and still goes before every side seat, so
   // every point keeps one small offset.
   const lift = anatomy ? clearLift(aboveCenter.rect, input.strokes, h) : undefined;
   const aboveLifted: SlotCandidate[] = lift === undefined ? [] : [{ ...aboveCenter, slot: 'aboveLifted', rect: { ...aboveCenter.rect, y: aboveCenter.rect.y - lift } }];
-  const belowCenter: SlotCandidate = { slot: 'belowCenter', rect: { x: centredX, y: last.y + MARKER_R + 4, w, h }, penalty: 1 };
+  const belowCenter = at('belowCenter', centredX, last.y + MARKER_R + 4, 1);
   const belowLowered: SlotCandidate = { ...belowCenter, slot: 'belowLowered', rect: { ...belowCenter.rect, y: belowCenter.rect.y + 4 }, penalty: 1.5 };
   // At the plot's end the centred seats are pushed inward onto the neighbour's column; centred on
   // the point they reach into the gutter instead (a last resort, as the seats past the column).
@@ -441,20 +432,20 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
   // segment value inside its column gets. These slots follow every free one;
   // text still blocks them, so a label is dropped only when it would touch
   // other text wherever it goes.
-  const onColumn = hasColumns && (!anatomy || input.allowOnColumn) && (!clearsColumns || input.allowOnColumn)
+  const onColumn = hasColumns && (input.allowOnColumn || (!anatomy && !clearsColumns))
     ? [...ON_COLUMN_ORDER.flatMap((slot) => mirrored.filter((c) => c.slot === (input.first ? firstSlots[slot] : slot))),
       // Centred on the point, the seat most likely to lie wholly on its column.
       aboveCenter, aboveRaised, belowCenter, belowLowered]
       .map((c) => ({ ...c, slot: `${c.slot}OnColumn`, penalty: c.penalty + 10, needsBacking: true, overColumns: true }))
       // A segment that carries its own value inside keeps that seat.
-      .filter((c) => !(input.segmentSeats ?? []).some((seat) => rectsOverlap(seat, c.rect, 2)))
+      .filter((c) => !input.segmentSeats.some((seat) => rectsOverlap(seat, c.rect, 2)))
     : [];
   // A line ending over a running (partial) column: the value sits centred under its point, in
   // the room the short column leaves, at every width (beside it, it jumps sides as the card narrows).
   // A running category without a column keeps the main placement.
   const bandX = band.position(last.ci);
   // Half a pixel in: a neighbour's fill that only touches this band (bandFraction 1) is not its column.
-  const ownColumn = input.fills.some(fill => fill.x < bandX + band.bandwidth - 0.5 && fill.x + fill.w > bandX + 0.5);
+  const ownColumn = fills.some(fill => fill.x < bandX + band.bandwidth - 0.5 && fill.x + fill.w > bandX + 0.5);
   const partialFirst: SlotCandidate[] = !input.first && !anatomy && clearsColumns && ownColumn && lastCat.partial === true
     ? [{ ...belowCenter, penalty: 0 }, { ...belowLowered, penalty: 0.5 }] : [];
   // A line end can lie inside a column. Keep its text above the crossed
@@ -462,25 +453,32 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
   const aboveColumns: SlotCandidate[] = [];
   let totalOnLeader = false;
   if (clearsColumns && hasColumns) {
-    const x = Math.max(input.bounds.x0, Math.min(last.x - w / 2, input.bounds.x1 - w));
-    const across = (rect: Rect) => rect.x < x + w + 2 && rect.x + rect.w > x - 2;
-    const crossed = input.fills.filter(across);
+    const across = (rect: Rect) => rect.x < centredX + w + 2 && rect.x + rect.w > centredX - 2;
+    const crossed = fills.filter(across);
     // The leader runs straight up from the point: through the first column's total it pushes that
     // total off its column (leaderClear) to the seat left of the line's start, and the two numbers
     // stack on one vertical. Such a lifted seat is a last resort, behind the seats on the column, so the
     // value still prints where no other seat is free. Elsewhere a crossed total has no seat beside its column
     // and drops, so the lifted value keeps its rank (combo.dense-12-months at 400 x 300 keeps '99').
-    totalOnLeader = last.ci === 0 && (input.totalSeats ?? []).some(seat => seat.x < last.x && seat.x + seat.w > last.x && seat.y < last.y);
+    totalOnLeader = last.ci === 0 && totalSeats.some(seat => seat.x < last.x && seat.x + seat.w > last.x && seat.y < last.y);
     if (crossed.length > 0) {
       // A kept column total keeps its seat over the stack: the lifted end starts above it.
-      const top = Math.min(minOf(crossed.map(fill => fill.y)), minOf((input.totalSeats ?? []).filter(across).map(seat => seat.y)));
+      const top = Math.min(minOf(crossed.map(fill => fill.y)), minOf(totalSeats.filter(across).map(seat => seat.y)));
       for (let step = 0; step < 3; step++) for (const raise of [0, 4]) aboveColumns.push({
-        slot: `aboveColumn${step}${raise ? 'Raised' : ''}`, rect: { x, y: top - h - 4 - step * (h + 4) - raise, w, h }, penalty: (totalOnLeader ? LAST_RESORT_PENALTY : 0) + 5 + step + raise / 8,
+        slot: `aboveColumn${step}${raise ? 'Raised' : ''}`, rect: { x: centredX, y: top - h - 4 - step * (h + 4) - raise, w, h }, penalty: (totalOnLeader ? LAST_RESORT_PENALTY : 0) + 5 + step + raise / 8,
         // A point under the label's own span still gets its leader, straight down to it.
         leaderFrom: { x: last.x, y: last.y }, leaderVertical: true,
       });
     }
   }
+  const seats = withinOneFill(clearOfStrokes(seatsAtThePoint([...partialFirst, ...mirrored, ...(clearsColumns ? [aboveCenter, aboveRaised, ...(partialFirst.length > 0 ? [] : [belowCenter, belowLowered])] : []), ...(totalOnLeader ? [] : aboveColumns), ...onColumn, ...centredPast, ...(totalOnLeader ? aboveColumns : [])], last, MARKER_R, h, bounds, w), input.strokes), fills)
+    .filter(candidate => !totalSeats.some(seat => rectsOverlap(seat, candidate.rect, 2)))
+    .filter(candidate => !clearsColumns || candidate.overColumns || (!fills.some(fill => rectsOverlap(fill, candidate.rect, 2)) && candidate.rect.y >= bounds.y0!))
+    // Under the baseline a value stands in the category row and reads as a category's label ('0.12%' where '7 Sep' would stand).
+    .filter(candidate => candidate.rect.y + candidate.rect.h <= bounds.y1)
+    .map(candidate => ({ ...candidate, outsidePlot: !clearsColumns && /^(right|left|outsideRight|outsideLeft)/.test(candidate.slot) }))
+    // Past the plot's edge a value a row off its point reads as the column's or the axis's.
+    .filter(candidate => !(leavesPlot(candidate, bounds) && candidate.slot.includes('Shifted')));
   return {
     id: `point:${s.id}:${lastCat.id}`,
     kind: 'point',
@@ -493,10 +491,10 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
     // A line's end value seats before an area's, which has its fill to sit on.
     priority:
       s.vals[last.ci]!.priority ??
-      (input.first && input.firstBelowTotals ? PRIORITY.endpoint : PRIORITY.reference) + (s.kind === 'area' ? 0 : 0.5) + (highlights.has(s.id) ? PRIORITY.highlightBonus : 0),
+      (input.first && shares ? PRIORITY.endpoint : PRIORITY.reference) + (s.kind === 'area' ? 0 : 0.5) + (highlights.has(s.id) ? PRIORITY.highlightBonus : 0),
     redundant: s.vals[last.ci]!.labelOverride === false,
     // A Pareto's first share repeats its first bar: without a seat beside the total it drops as density.
-    ...(input.first && input.firstBelowTotals && s.vals[last.ci]!.labelOverride === undefined ? { quietWhenCrowded: true as const } : {}),
+    ...(input.first && shares && s.vals[last.ci]!.labelOverride === undefined ? { quietWhenCrowded: true as const } : {}),
     // A line end's leader keeps its end clear of later labels.
     // Over a running column the hollow marker is the mark the value names, so the nearest-mark
     // rule measures from its edge: the line's own last segment beside the seat is no rival.
@@ -504,21 +502,7 @@ export function comboEndpointRequest(input: EndpointRequestInput): LabelRequest 
     // A value lifted over the columns hangs on a long leader: no column total sits on it, and it
     // crosses none (a total on the leader stacks two numbers on one vertical).
     ...(aboveColumns.length > 0 ? { leaderClear: true } : {}),
-    candidates: rankedSeats(seatsAtThePoint([...partialFirst, ...mirrored, ...(clearsColumns ? [aboveCenter, aboveRaised, ...(partialFirst.length > 0 ? [] : [belowCenter, belowLowered])] : []), ...(totalOnLeader ? [] : aboveColumns), ...onColumn, ...centredPast, ...(totalOnLeader ? aboveColumns : [])], last, MARKER_R, h, input.bounds, w), input.strokes, input.fills)
-      .filter(candidate => !(input.totalSeats ?? []).some(seat => rectsOverlap(seat, candidate.rect, 2)))
-      .filter(candidate => !clearsColumns || candidate.overColumns ||
-        (!input.fills.some(fill => rectsOverlap(fill, candidate.rect, 2)) &&
-          (input.bounds.y0 === undefined || candidate.rect.y >= input.bounds.y0)))
-      // Under the baseline a value stands in the category label row and reads as a category's label
-      // ('0.12%' where '7 Sep' would stand).
-      .filter(candidate => candidate.rect.y + candidate.rect.h <= input.bounds.y1)
-      .map(candidate => ({ ...candidate, outsidePlot: !clearsColumns && /^(right|left|outsideRight|outsideLeft)/.test(candidate.slot) }))
-      // Past the plot's edge a value stands by the axis labels: only level with its point does it
-      // read as the point's, a row off it reads as the column's or the axis's.
-      .filter(candidate => !(leavesPlot(candidate, input.bounds) && candidate.slot.includes('Shifted')))
-      // A line end stays inside the plot: a seat past its column that leaves the plot is
-      // the last seat before the note, after every seat on the column and every led seat.
-      .map((candidate, i, all) => [candidate, leavesPlot(candidate, input.bounds) ? all.length + i : i] as const)
-      .sort((a, b) => a[1] - b[1]).map(([candidate]) => leavesPlot(candidate, input.bounds) ? { ...candidate, penalty: candidate.penalty + LAST_RESORT_PENALTY, tickAir: TICK_AIR } : candidate),
+    // A seat past its column that leaves the plot is the last before the note.
+    candidates: [...seats.filter((candidate) => !leavesPlot(candidate, bounds)), ...seats.filter((candidate) => leavesPlot(candidate, bounds)).map((candidate) => ({ ...candidate, penalty: candidate.penalty + LAST_RESORT_PENALTY, tickAir: TICK_AIR }))],
   };
 }

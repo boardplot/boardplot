@@ -558,10 +558,7 @@ export function planColumnValueLabels(
   return labelFont;
 }
 
-/**
- * The rule sentence. This IS the feature: a reader can see WHY a column is
- * flagged instead of trusting a coloured rectangle.
- */
+/** The rule sentence: it tells the reader why a column is flagged. */
 function anomalyRuleRequest(domain: ColumnDomain, area: ColumnArea, requests: LabelRequest[], warnings: LintWarning[]): void {
   const { anomaly } = domain;
   const { tickFont, frame, plot } = area;
@@ -619,10 +616,7 @@ function anomalyRuleRequest(domain: ColumnDomain, area: ColumnArea, requests: La
   });
 }
 
-/**
- * Category labels (prose wraps 2 lines; date/numeric ticks: one row,
- * centred on their bands, no stagger).
- */
+/** Category labels: words wrap to two lines, dates and numbers keep one row. */
 function categoryRequests(domain: ColumnDomain, area: ColumnArea, requests: LabelRequest[]): void {
   const { cats, anomaly } = domain;
   const { band } = area;

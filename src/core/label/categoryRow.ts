@@ -871,8 +871,10 @@ export function planCategoryRow(input: CategoryRowInput, cache = true): Category
   if (!rowPlans || !cache) { const cascade = planCategoryRowCascade(input); return spreadUpright(input, cascade) ?? cascade; }
   let plans = rowPlans.get(input.measure);
   if (!plans) rowPlans.set(input.measure, plans = new Map());
-  const key = JSON.stringify({ ...input, measure: undefined, typeClass: typeClassCap() });
-  let plan = plans.get(key);
+  // Only a turned row reads the height of the plot, so an upright one holds at every height.
+  const anyHeight = JSON.stringify({ ...input, measure: undefined, plotHeight: undefined, typeClass: typeClassCap() });
+  let key = `${input.plotHeight}:${anyHeight}`;
+  let plan = plans.get(anyHeight) ?? plans.get(key);
   if (!plan) {
     let shapes: Map<string, RotatedRowMeasures | null> | undefined;
     let shapeKey: string | undefined;
@@ -893,6 +895,7 @@ export function planCategoryRow(input: CategoryRowInput, cache = true): Category
       const remember = shapes && row !== null && !row?.fit ? (f: FitRotation) => { fit = f; } : undefined;
       const cascade = planCategoryRowCascade(input, remember);
       plan = spreadUpright(input, cascade) ?? cascade;
+      if (cascade.rotation === 0) key = anyHeight;
       if (shapes && shapeKey && row === undefined && plan.rotation === 45) {
         row = plan.typeRole === 'axis' && plan.keep.every(Boolean) ? prepareRotatedRow(input) : null;
         shapes.set(shapeKey, row);

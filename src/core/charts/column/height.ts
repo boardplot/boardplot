@@ -31,16 +31,14 @@ const openingOptions = new Set(['size', 'variant', 'referenceStyle', 'mode', 'ta
 const openingMarkers = new Set([AUTO_LEGEND, LEGEND_HEIGHT, TARGET_SIZE, PLOT_SHARE, LOCALE_STRINGS, REMOVED_NAMES, AUTHORED_EXAMPLES, UNIT_LINE]);
 type StackOpening = { plot: number; freed: number; part: number; certifiedChrome: number };
 
-/** These plain stacks keep the same values, scale and series colors when the axis appears. */
+/** The plain stack without and with its value axis. Both keep the same values, scale and series colors. */
 function heightAxes(data: ChartData, options: ColumnOptions) {
-  const prepared = prepareFractionData(data);
   const base = withValueLabelDefaults(withLocaleStrings(options), 'column', 'stacked', []);
   const warnings: LintWarning[] = [];
-  const hidden = resolveColumnDomain(prepared, { ...base, valueAxis: undefined }, warnings);
+  const hidden = resolveColumnDomain(prepareFractionData(data), { ...base, valueAxis: undefined }, warnings);
   const paints = columnPaints(hidden, warnings);
   const valueAxis = { show: true };
-  const shown = { ...hidden, options: { ...base, valueAxis }, va: valueAxis };
-  return { domains: [hidden, shown], paints, warnings };
+  return { domains: [hidden, { ...hidden, options: { ...base, valueAxis }, va: valueAxis }], paints, warnings };
 }
 
 /** The height search discards the opening when the measured plot is too short. Plain dated

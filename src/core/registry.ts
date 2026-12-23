@@ -1,5 +1,5 @@
 import type { ParetoDerived } from './charts/pareto/layout';
-import { PLAN_ONLY, UNPAINTED } from './layoutPlan';
+import { PLAN_ONLY, UNPAINTED, marginRoom } from './layoutPlan';
 import { categoryTitleDropped } from './label/categoryWarnings';
 import { defaultMeasurer } from './text';
 /**
@@ -840,8 +840,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       let geo = drawForm(authored);
       if (!geo.refused) card[CARD_HEIGHT_MEMO].first = { width: geo.size.width, height: geo.size.height - laneRoomOf(geo.frame) };
       if (authored && ONE_FORM in authored && !geo.refused) return geo;
-      const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean): boolean => {
-        const next = drawForm({ ...form, ...card } as unknown as O);
+      const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean, alike?: O): boolean => {
+        let next = alike && !marginRoom().taken ? drawForm({ ...alike, ...card } as unknown as O) : undefined;
+        if (!next || alike && marginRoom().taken) next = drawForm({ ...form, ...card } as unknown as O);
         if (next.refused || isRefused(next) || !wins(next)) return false;
         [geo, authored] = [next, form];
         return true;
@@ -851,7 +852,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       // labels for that, they keep their own air to the edge.
       if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && labelsBesidePlot(geo, authored, def.type)) {
         const first = geo;
-        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => dropsLabel(next, first));
+        // A combo that took no room for the margin draws the same either way, so the layouts of the first form answer.
+        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => dropsLabel(next, first), def.type === 'combo' ? authored : undefined);
       }
       // The side margin below a bare plot gives way when it would hide a label.
       if (authored && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && lacksRoom(geo)

@@ -52,7 +52,7 @@ import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { boxGap, rectsOverlap, type Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
-import { layoutSeats } from '../band/seatTrial';
+import { layoutSeats, losesLabel } from '../band/seatTrial';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
@@ -65,7 +65,7 @@ import type { ChartData } from '../../types/data';
 import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, ShownMark, ShownTexts } from '../../types/scene';
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
-import { comboValueLabels, FIRST_END_BELOW_TOTALS, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
+import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
 import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
@@ -78,10 +78,17 @@ import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, anomalyReceipt, columnCorridorPaint, 
 import { lastTickOverflow, TICK_LABEL_RESERVE } from '../column/model';
 import type { AnomalyDerived } from '../column/types';
 import type { LineAnomaly } from '../line/model';
-import { fillShadingKinds, fillShadings, regroundOnShadings, withoutEvents } from '../line/shared';
-import { bandHatch } from '../line/shared';
+import { bandHatch, fillShadingKinds, fillShadings, regroundOnShadings, withoutEvents } from '../line/shared';
 import { pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { marginRoom, requestMemo } from '../../layoutPlan';
+import { layoutStepKey } from '../../theme';
+import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
+import { sameContent } from '../../sizing';
+import { resolveSize } from '../../normalize/shared';
+import { LEGEND_HEIGHT, comparableOptions } from '../../frame';
+import { AUTO_LEGEND } from '../../legendPolicy';
+import { TARGET_SIZE } from '../../target';
 
 export interface ComboMarks {
   /** One stacked group per category (single column series ⇒ one segment). */
@@ -371,7 +378,6 @@ const CATEGORY_NOTED = Symbol('categoryNoted');
 export function layoutCombo(
   data: ChartData,
   options: ComboOptions = {},
-  gutterOverride?: EndpointGutters,
 ): Geometry<ComboMarks, ComboDerived> {
   if (hasLabelPosition(options)) {
     const columns = data.series.filter(series => series.role !== 'reference' && (series.kind ?? 'column') === 'column');
@@ -380,26 +386,23 @@ export function layoutCombo(
   }
   const base = withLocaleStrings(options);
   const draw = (seats?: ReferenceSeats) => layoutSeats(seats ? { ...base, [REFERENCE_SEATS]: seats } as ComboOptions : base, options => keepBandTotals(options, next => {
-    let current = next;
-    let result = layoutComboPass(data, current, gutterOverride);
+    let pad = (next as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+    const at = (room: number) => layoutComboPass(data, { ...next, [BAND_PAD]: room } as ComboOptions);
+    let result = at(pad);
     for (let step = 0; step < 2; step++) {
       const bandNeed = Math.ceil((result as { [BAND_PAD]?: number })[BAND_PAD] ?? 0);
       if (bandNeed <= 0) break;
-      const prior = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
-      current = { ...current, [BAND_PAD]: prior + bandNeed } as ComboOptions;
-      result = layoutComboPass(data, current, gutterOverride);
+      result = at(pad += bandNeed);
     }
     // A tolerance band that ends over the plot gets the headroom it lacks, kept only where it costs no label.
     // The size checks read the plot without that headroom, so the band changes no chart size.
-    const toleranceNeed = (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
-    if (toleranceNeed) {
-      const prior = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
-      const padded = { ...current, [BAND_PAD]: prior + Math.ceil(toleranceNeed) } as ComboOptions, roomy = layoutComboPass(data, padded, gutterOverride);
-      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) { result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) }); current = padded; }
+    const toleranceNeed = Math.ceil((result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED] ?? 0);
+    if (toleranceNeed > 0) {
+      const roomy = at(pad + toleranceNeed);
+      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) { result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) }); pad += toleranceNeed; }
       else delete (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
     }
-    const seated = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
-    result = withBracketRoom(result, (pad) => layoutComboPass(data, { ...current, [BAND_PAD]: seated + pad } as ComboOptions, gutterOverride));
+    result = withBracketRoom(result, (room) => at(pad + room));
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;
   }));
@@ -414,10 +417,7 @@ const seated = (label: PlacedLabel): boolean => label.hidden === undefined && (l
 const hidesLabels = (geometry: ComboGeometry): boolean => geometry.labels.some((label) => !seated(label) && label.hidden !== 'redundant');
 
 /** Whether `geometry` prints every label that `other` prints. */
-function printsAll(geometry: ComboGeometry, other: ComboGeometry): boolean {
-  const printed = new Set(geometry.labels.flatMap((label) => seated(label) ? [label.id] : []));
-  return other.labels.every((label) => !seated(label) || printed.has(label.id));
-}
+const printsAll = (geometry: ComboGeometry, other: ComboGeometry): boolean => !losesLabel(other.labels.filter(seated), geometry.labels.filter(seated));
 
 /** The reference values beside their own marks, unless a label is lost that prints with every value named in the nearest free seat. */
 function seatReferences(draw: (seats?: ReferenceSeats) => ComboGeometry): ComboGeometry {
@@ -435,6 +435,26 @@ interface ComboFrameSeed {
   warnings: LintWarning[];
 }
 
+interface ComboPrepared { shape: object; env: ComboEnv; domain: ComboDomain; paints: ComboPaints; warnings: LintWarning[] }
+
+/** The series, formats, scales and paints of a pass. They read neither the height nor the key, so a size search works them out once per width. */
+function prepareCombo(data: ChartData, options: ComboOptions): ComboPrepared {
+  const size = resolveSize(options.size);
+  const shape = comparableOptions({ ...options, size: undefined, legend: undefined }, LEGEND_HEIGHT, AUTO_LEGEND, TARGET_SIZE, BAND_PAD);
+  const known = requestMemo<ComboPrepared[]>(data, `combo:${size.width}:${layoutStepKey()}:${currentSmallValues()}:${formatScopeKey(options)}`, () => []);
+  // A window rewrites more of the options than the annotations.
+  let same = options.window || options.viewDomain ? undefined : known.find((entry) => sameContent(entry.shape, shape));
+  if (!same) {
+    const warnings: LintWarning[] = [];
+    const env = resolveComboEnv(options, warnings);
+    const domain = resolveComboDomain(data, options, warnings, env.theme);
+    known.push(same = { shape, env, domain, paints: comboPaints(env, domain), warnings });
+    if (options.window || options.viewDomain) return same;
+  }
+  const { annotations } = same.domain.options;
+  return { ...same, env: { ...same.env, size }, domain: { ...same.domain, options: annotations === options.annotations ? options : { ...options, annotations } } };
+}
+
 /** A note can change its text without changing the plot or any mark. */
 function layoutComboPass(
   data: ChartData,
@@ -442,11 +462,8 @@ function layoutComboPass(
   /** Internal: the end-label gutters of a second run (see unusedEndpointGutters). */
   gutterOverride?: EndpointGutters,
 ): Geometry<ComboMarks, ComboDerived> {
-  const warnings: LintWarning[] = [];
-  const env = resolveComboEnv(options, warnings);
-  const domain = resolveComboDomain(data, options, warnings, env.theme);
-  const paints = comboPaints(env, domain);
-  return layoutComboFramePass(data, options, gutterOverride, env, domain, paints, warnings, undefined);
+  const { env, domain, paints, warnings } = prepareCombo(data, options);
+  return layoutComboFramePass(data, options, gutterOverride, env, { ...domain }, paints, warnings, undefined);
 }
 
 function comboLabelContext(options: ComboOptions, env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry): SolveCtx {
@@ -506,6 +523,9 @@ function layoutComboFramePass(
   frameSeed?: ComboFrameSeed,
 ): Geometry<ComboMarks, ComboDerived> {
   const warnings = [...domainWarnings];
+  /** The chart from its data on, and from the frame on with the scales and paints of this pass. */
+  const redo = (patch: object) => layoutComboPass(data, { ...options, ...patch }, gutterOverride);
+  const again = (patch: object) => layoutComboFramePass(data, { ...options, ...patch }, gutterOverride, env, { ...domain, options: { ...domain.options, ...patch } }, paints, domainWarnings, frameSeed);
   const canRetainGutterFrame = domain.options === options && !domain.withLineBandClearance;
   const { size } = env;
   const hasEvents = domain.options.annotations?.some(annotation => annotation.kind === 'event');
@@ -574,7 +594,7 @@ function layoutComboFramePass(
       // when it picks the same scales and this pass can finish as it stands.
       options = { ...options, [LINE_BAND_CLEARANCE]: measured, [FLOAT_BAND_CLEARANCE]: floatMeasured } as ComboOptions;
       if (next) {
-        domain = next.domain;
+        domain = { ...next.domain, options: domain.options };
         domainWarnings = next.warnings;
         warnings.length = 0;
         pushAll(warnings, domainWarnings);
@@ -592,13 +612,12 @@ function layoutComboFramePass(
   if (categoryNotes.length > 0 && !(CATEGORY_NOTED in options)) {
     const current = authoredNotes(options);
     const authored = (options as InternalFootnoteOptions).authoredFootnotes ?? current;
-    return layoutComboPass(data, { ...withAuthoredFootnotes(options, [...current, ...categoryNotes], authored),
-      [CATEGORY_NOTED]: true, [POINTED_NOTES]: categoryNotes } as ComboOptions, gutterOverride);
+    return redo({ ...withAuthoredFootnotes(options, [...current, ...categoryNotes], authored), [CATEGORY_NOTED]: true, [POINTED_NOTES]: categoryNotes });
   }
   // A Pareto share cannot fill a gutter if all its candidates stay on the plot, even before collision checks.
   // Keep the full trial if an earlier sizing retry, authored move or annotation can change that decision.
   if (!gutterOverride && (area.gutters.first > 0 || area.gutters.last > 0)
-    && (options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS]
+    && drawsShares(options)
     && hasCompleteTextWidths(env.measure) && !(COLLECT_IDENTITIES in options)
     && !Object.keys(options.labelOffsets ?? {}).length && area.stairTop === undefined
     && (domain.showPrimaryAxis || domain.options.valueAxis?.show !== undefined) && !domain.running.size
@@ -614,7 +633,7 @@ function layoutComboFramePass(
     && !domain.options.annotations?.length && !domain.anomaly && !(HOST_CLAIMS in options)
     && !area.forecast.length && !domain.cats.some(c => c.partial) && options.categoryLabels !== 'staircase'
     && hasCompleteTextWidths(env.measure) && stackNeedsTotalsAxis(env, domain, area)) {
-    return layoutComboPass(data, { ...options, [TOTALS_AXIS]: true } as ComboOptions, gutterOverride);
+    return redo({ [TOTALS_AXIS]: true });
   }
   const geometry = layoutComboMarks(env, domain, area, paints);
   const anomalyMarks = domain.anomaly ? comboAnomalyMarks(env, domain, domain.anomaly, area, geometry) : undefined;
@@ -622,7 +641,7 @@ function layoutComboFramePass(
   commitClaims(occupied, settled.framed.claims);
   commitClaims(occupied, geometry.claims);
   const insideBefore = (options as { [INSIDE_ENDPOINT_IDS]?: Set<Id> })[INSIDE_ENDPOINT_IDS];
-  const tryInside = !(options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] && insideBefore === undefined;
+  const tryInside = !drawsShares(options) && insideBefore === undefined;
   // A dense chart can decide its endpoint gutter before preparing interior line seats.
   // Author moves, the staircase, forecasts and partial periods can change an earlier seat or retry.
   // A floated line already has its own band, so place its ends in the ordinary pass.
@@ -654,11 +673,8 @@ function layoutComboFramePass(
     earlyRetry = retry.ids;
     return true;
   } : undefined);
-  if (earlyRetry) {
-    domain.options = { ...domain.options, [INSIDE_ENDPOINT_IDS]: earlyRetry } as ComboOptions;
-    return layoutComboFramePass(data, { ...options, [INSIDE_ENDPOINT_IDS]: earlyRetry } as ComboOptions, gutterOverride, env, domain, paints, domainWarnings, frameSeed);
-  }
-  if (!requests) return layoutComboPass(data, { ...options, [TOTALS_AXIS]: true } as ComboOptions, gutterOverride);
+  if (earlyRetry) return again({ [INSIDE_ENDPOINT_IDS]: earlyRetry });
+  if (!requests) return redo({ [TOTALS_AXIS]: true });
   const stair = area.stairTop === undefined ? undefined : seatStaircase({
     categories: domain.cats, band: area.band, top: area.stairTop, left: area.plot.x, right: area.plot.x + area.plot.w,
     floor: area.y0, above: domain.options.labels !== false ? area.gtH + 4 : 0, font: area.tickFont, measure: env.measure,
@@ -699,7 +715,7 @@ function layoutComboFramePass(
       } : undefined);
   } catch (error) {
     if (error !== EVENT_TOTAL_NEEDS_AXIS) throw error;
-    return layoutComboPass(data, { ...options, [TOTALS_AXIS]: true } as ComboOptions, gutterOverride);
+    return redo({ [TOTALS_AXIS]: true });
   }
   if (annotatedFirst) {
     annotatedFirst.labels = annotatedFirst.labels.filter(label => !chartIds.has(label.id));
@@ -708,12 +724,12 @@ function layoutComboFramePass(
   // options.categoryLabels 'staircase': the names take the height they need, or the chart falls back to the row.
   const staircase = runStaircase(env.theme, options.categoryLabels, options, stair, solved.placed, occupied, geometry.nodes, warnings);
   const nextStair = nextStaircase(options, staircase);
-  if (nextStair) return layoutComboPass(data, { ...options, [STAIRCASE]: nextStair } as ComboOptions, gutterOverride);
+  if (nextStair) return redo({ [STAIRCASE]: nextStair });
   // A running period keeps a cue: a to-date total without a seat, or words wider than the drawn column, bring the hatch key back.
   const toDate = toDateOnTotals(env, domain);
   if (toDate.size > 0 && (!toDateFits(options.strings?.toDate ?? chartString(options, 'toDate'), env.theme, env.measure, toDateRoom(area.band.bandwidth))
     || solved.placed.some(l => l.kind === 'grandTotal' && l.hidden !== undefined && toDate.has(l.owner.categoryId ?? '')))) {
-    return layoutComboPass(data, { ...options, [PARTIAL_KEY]: true } as ComboOptions, gutterOverride);
+    return redo({ [PARTIAL_KEY]: true });
   }
   // A reference value that took the only seat of another label gives it back, once.
   if ((options as { [REFERENCE_SEATS]?: ReferenceSeats })[REFERENCE_SEATS] === 'yield' && !(REFERENCE_YIELDS in options)) {
@@ -721,33 +737,35 @@ function layoutComboFramePass(
     const lost = new Set(solved.placed.filter((label) => label.kind !== 'tick' && label.hidden !== undefined && label.hidden !== 'redundant').map((label) => label.id));
     const wanted = requests.filter((request) => lost.has(request.id)).flatMap((request) => request.candidates);
     const yields = new Set(ticks.filter((tick) => wanted.some((seat) => boxGap(seat.rect, tick.rect) < 2)).map((tick) => tick.id));
-    if (yields.size > 0) return layoutComboPass(data, { ...options, [REFERENCE_YIELDS]: yields } as ComboOptions, gutterOverride);
+    if (yields.size > 0) return redo({ [REFERENCE_YIELDS]: yields });
   }
   // Totals stand in for the value axis only while every one of them prints; one without a seat brings the axis back.
   if (!domain.showPrimaryAxis && domain.options.valueAxis?.show === undefined
     && solved.placed.some((l) => (l.kind === 'grandTotal' || (domain.ticksFromLabels === true && l.kind === 'point'))
       && l.hidden !== undefined && l.hidden !== 'redundant')) {
-    return layoutComboPass(data, { ...options, [TOTALS_AXIS]: true } as ComboOptions, gutterOverride);
+    return redo({ [TOTALS_AXIS]: true });
   }
   const retry = tryInside ? failedEndpointGutters(solved.placed, ends ?? comboEndpointIds(area, domain), area, domain, env) : undefined;
+  if (retry?.resize) return again({ [INSIDE_ENDPOINT_IDS]: retry.ids });
   if (retry) {
     // A zero reserve keeps the same plot. Retain which ends failed for later frame changes.
     options = { ...options, [INSIDE_ENDPOINT_IDS]: retry.ids } as ComboOptions;
     domain.options = { ...domain.options, [INSIDE_ENDPOINT_IDS]: retry.ids } as ComboOptions;
-    if (retry.resize) return layoutComboFramePass(data, options, gutterOverride, env, domain, paints, domainWarnings, frameSeed);
   }
   // A second run also gives back the inside room of end labels that still found no seat.
   if (insideBefore?.size) {
     const printed = new Set(solved.placed.filter(label => insideBefore.has(label.id) && label.hidden === undefined).map(label => label.id));
-    if (printed.size < insideBefore.size) {
-      options = { ...options, [INSIDE_ENDPOINT_IDS]: printed } as ComboOptions;
-      domain.options = { ...domain.options, [INSIDE_ENDPOINT_IDS]: printed } as ComboOptions;
-      return layoutComboFramePass(data, options, gutterOverride, env, domain, paints, domainWarnings, frameSeed);
-    }
+    if (printed.size < insideBefore.size) return again({ [INSIDE_ENDPOINT_IDS]: printed });
   }
   // A second run drops an end-label gutter the solver left empty.
   const gutters = gutterOverride ? undefined : unusedEndpointGutters(area.gutters, solved, area.plot);
   if (gutters) return layoutComboPass(data, domain.options, gutters);
+  // A right valueLine label with no seat on its line gets the gutter it needs, once.
+  // Only right labels offer insideStart; a right gutter cannot seat a left one.
+  if (annotatedFirst && !(VALUE_LINE_RESERVE in options)) {
+    const reserve = hiddenValueLineReserve(annotatedFirst.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
+    if (reserve > 0) return again({ [VALUE_LINE_RESERVE]: reserve });
+  }
   flagDroppedEndpointLabels(solved);
   lowerLiftedValues(solved, geometry, occupied, solveCtx, area.labelFont.size);
   raiseStackTotals(solved, requests, domain, area, geometry, occupied, solveCtx);
@@ -762,19 +780,13 @@ function layoutComboFramePass(
   const annotated = annotatedFirst ?? annotateCombo(env, domain, area, geometry, occupied, solveCtx);
   // annotation rules arrive after value placement; larger values need their crossing halo too.
   for (const id of haloOverRules(solved.placed, occupied, new Set(['referenceLine', 'valueLine']))) crossed.add(id);
-  // A right valueLine label with no seat on its line gets the gutter it needs, once.
-  // Only right labels offer insideStart; a right gutter cannot seat a left one.
-  if (!(VALUE_LINE_RESERVE in options)) {
-    const reserve = hiddenValueLineReserve(annotated.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
-    if (reserve > 0) return layoutComboPass(data, { ...options, [VALUE_LINE_RESERVE]: reserve } as ComboOptions, gutterOverride);
-  }
   // A reference value beside the last column that passes the frame margin gets the room to end there, unless a label would lose its seat for it.
   if (!(TICK_LABEL_RESERVE in options) && !keepsRightMargin(options)) {
     const reserve = lastTickOverflow(solved.placed, domain.cats.at(-1)?.id, size.width - labelEdgeAir(env.theme, options, size.width, 2));
     if (reserve > 0) {
-      const reserved = layoutComboPass(data, { ...options, [TICK_LABEL_RESERVE]: reserve } as ComboOptions, gutterOverride);
+      const reserved = again({ [TICK_LABEL_RESERVE]: reserve });
       const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length;
-      if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) return reserved;
+      if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) { marginRoom().taken = true; return reserved; }
     }
   }
   pushAll(warnings, annotated.warnings);

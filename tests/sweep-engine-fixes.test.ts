@@ -631,6 +631,14 @@ describe('chart layout edge cases', () => {
     expect(labels.some((label: any) => !label.hidden && label.owner.categoryId === 'W16' && label.text === '930')).toBe(true);
   });
 
+  // The change arrow over a net total made the plot smaller, and a value then too thin for its segment was lost.
+  it('a net total takes no room that costs a segment its value', () => {
+    const { data } = getFixtures('column').find((f) => f.id === 'net-ticks-on-core')!;
+    const { labels } = layoutResolvedRequest(resolveChartRequest({ type: 'column', data, annotations: [{ kind: 'diff', from: { categoryId: 'q1' }, to: { categoryId: 'q5' } }],
+      options: { variant: 'stacked', netLine: { seriesId: 'core', connectors: false }, size: { width: 380, height: 280 } } } as never)) as any;
+    expect(labels.find((label: { id: string }) => label.id === 'segment:headwinds:q4').hidden).toBeUndefined();
+  });
+
   // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
   it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
     const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];

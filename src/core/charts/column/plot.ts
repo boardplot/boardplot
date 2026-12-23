@@ -1,4 +1,3 @@
-import { bandedCategoryStyle, calendarLike, categoryHeightLimit, withCategoryTitle } from '../../label/categoryRow';
 import { hiddenKey } from '../../hiddenSeries';
 import { chartString } from '../../strings/column';
 import { stringFields } from '../../strings';
@@ -14,7 +13,6 @@ import { axisTitleAllowed, measureValueAxisWidth, planCategoryTitle, planValueAx
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import { formatAutomaticPercent, notApplicableGlyph } from '../../format';
-import { percentCellsOnly } from '../../annotatePass';
 import {
   frameTextOptions,
   fixedPlotChrome,
@@ -32,9 +30,9 @@ import {
 import { copyFrame, staticFrame } from '../../footer';
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
-import { columnHeightSearch, measureColumnHeight, sameContent, type ColumnHeightTrial } from '../../sizing';
+import { columnHeightSearch, measureColumnHeight, NARROW_SHARE_WIDTH, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare, sameContent, type ColumnHeightTrial } from '../../sizing';
 import type { Rect } from '../../geometry';
-import { categoryRowTop, hangingLabelReserve, measuredRotatedNames, openingRotatedNames, planCategoryRow, yieldToRotatedName } from '../../label/categoryRow';
+import { bandedCategoryStyle, calendarLike, categoryHeightLimit, categoryRowTop, hangingLabelReserve, measuredRotatedNames, openingRotatedNames, planCategoryRow, withCategoryTitle, yieldToRotatedName } from '../../label/categoryRow';
 import { categoryGapAfter, columnGroupRow } from '../../label/categoryGroups';
 import { fitText } from '../../label/fitText';
 import { createOccupiedIndex, type OccupiedClaim, type OccupiedIndex } from '../../label/occupied';
@@ -45,12 +43,12 @@ import { bandScale, brokenLinearScale, linearScale, seatRoom } from '../../scale
 import { defaultMeasurer, type FontSpec } from '../../text';
 import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
 import type { Annotation } from '../../types/annotations';
-import { percentLevels } from '../../annotatePass';
+import { percentCellsOnly, percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
 import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
-import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
+import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, CAGR_PAD, CATEGORY_NOTES, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
@@ -65,7 +63,6 @@ import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '
 import { textScaleOf } from '../../typeFloors';
 import { compactValueLabelFont } from '../band/labels';
 import { groupedOffsets } from '../band/groups';
-import { NARROW_SHARE_WIDTH, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare } from '../../sizing';
 import { stackTotalText } from './labels';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryGapsOf, categoryInsetOf, COLUMN_TOP_PAD, columnNameBand, insetRange } from '../../grid/categoryInset';
@@ -73,20 +70,6 @@ import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */
 export const TILED_BANDS = Symbol('tiledBands');
-
-/**
- * Internal option: the segment values a first pass could not print on their
- * columns, which the note line names. Set by
- * `layoutColumn` on its second pass; authored JSON cannot.
- */
-/** Internal option: the rank mapping or the cut names the category row gave to the notes. */
-export const CATEGORY_NOTES = Symbol('categoryNotes');
-/**
- * Px the CAGR arm row takes over its 30 px, set by a second pass when the
- * arm could not rise high enough to give its arrow end its minimum shaft
- * (the arm reports the shortfall as its leg deficit).
- */
-export const CAGR_PAD = Symbol('cagrPad');
 
 /** The look a series' key takes from its drawn columns (band/keyLook.ts), with the ground of its hatch. A running period has its own key, so its hatch is left out. */
 function cellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number, own: Paint): Pick<LegendItemInput, 'pattern' | 'hatchGround'> & { paint?: Paint } {
@@ -99,19 +82,13 @@ function cellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, 
   return { ...look, ...(hatchGround ? { hatchGround } : {}) };
 }
 
-/**
- * The legend items: the series (two sign keys each under signColor), the
- * scenario and partial-period keys, the references and the anomaly marks.
- */
+/** The legend items: the series, the scenario and partial-period keys, the references and the anomaly marks. */
 function columnLegendItems(domain: ColumnDomain, paints: ColumnLegendPaints): LegendItemInput[] {
   const { dataSeries, refSeries, variant, refStyle, anomaly, corridorShown, statFmt } = domain;
   const legendUsesSeriesIdentity = domain.uniformScenario.size > 0;
   // A series whose name the edge cannot be trusted to print keeps its CAGR in the key.
   const edgePrinted = new Set((domain.options as { [KEY_EDGE_SERIES]?: true })[KEY_EDGE_SERIES] ? [] : rightEdgeSeriesLabels(domain).map((series) => series.id));
-  // A sign-coloured series has no single swatch: one key in the series'
-  // identity colour would be a legend that lies about the encoding it is
-  // explaining. It gets the two keys it actually
-  // paints instead, in the tones the columns actually carry.
+  // A sign-coloured series has no single swatch: it gets the two keys its columns paint.
   const seriesItems: LegendItemInput[] = domain.signColor
     ? dataSeries.flatMap((s) => [
         {
@@ -226,18 +203,7 @@ export function columnPassText(domain: Pick<ColumnDomain, 'options' | 'valueSpec
   };
 }
 
-/**
- * The legend input (the legend is a layout participant).
- *
- * signColor and the anomaly furniture are ENCODINGS, not decoration: red vs
- * green by sign (inverted under lowerIsBetter) and an olive flag/corridor
- * that carries the verdict. An opt-in legend meant every shipped exhibit
- * rendered those encodings with nothing naming them — the reader decodes by
- * guessing. They now bring their own legend.
- *
- * `legend: 'none'` still suppresses it — an explicit instruction is honoured —
- * but that suppression is disclosed rather than silent.
- */
+/** The legend input. Colours by sign and the anomaly marks carry meaning, so they bring a legend; `legend: 'none'` drops it with a warning. */
 function columnLegend(
   domain: ColumnDomain,
   paints: ColumnLegendPaints,
@@ -962,7 +928,7 @@ export function columnPlotArea(
   const axisTitleBand = valueAxisTitleBand(axisTitle, theme, measure, headerRows);
   if (!stair && options.categoryLabels !== 'staircase' && ['fit', 'wrap', 'font-down', 'stride'].includes(catPlan().step)
     && !options.annotations?.some(annotation => annotation.kind === 'cagr' || annotation.kind === 'event' || bracketsOverColumns(annotation, domain))
-    && ![CAGR_PAD, VALUE_LINE_RESERVE, TICK_LABEL_RESERVE, BAND_PAD].some(marker => marker in options)) {
+    && ![CAGR_PAD, BAND_PAD].some(marker => marker in options)) {
     fixedPlotChrome(frame);
     const chrome = plotChromeFloor.get(frame.frame);
     if (chrome !== undefined) {
