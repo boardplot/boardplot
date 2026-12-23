@@ -63,7 +63,7 @@ import { columnPaints } from './paints';
 import { columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
 import { leadShiftedTotals } from '../band/crowdedRow';
-import { layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
+import { drawnAlike, layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
 import { disclosuresShown } from '../../notes';
 import { brokenAxisEnds, drawnExtent } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -751,7 +751,7 @@ function layoutColumnWithNotes(
     }
     axis.on = true;
   }
-  return layoutColumnSettled(data, withValueAxis(options), keepEachValue, probe, undefined, heightAxes)!;
+  return drawnAlike(options, () => layoutColumnSettled(data, withValueAxis(options), keepEachValue, probe, undefined, heightAxes)!);
 }
 
 /** The settled column; undefined when `stopAfterFirst` says so after the first pass. */
@@ -845,13 +845,15 @@ function layoutColumnSettled(
   // Two values of one category can want the same seat. Then the taller column's value seats first, with up to one row
   // more over the plot for the lifted one, where every other label keeps its seat.
   let seatRoom = 0;
-  const values = options.variant === 'grouped' ? pass.labels.filter((label) => label.kind === 'point') : [];
+  const values = options.variant === 'grouped' && !(ONE_FORM in options) ? pass.labels.filter((label) => label.kind === 'point') : [];
   if (values.some((lost) => lost.hidden === 'collision' && values.some((label) => !label.hidden && label.owner.categoryId === lost.owner.categoryId
     && rectsOverlap(label.rect, lost.rect, 6)))) {
     // A leader routed around a number, or cut by one.
     const broken = ({ labels }: ColumnPass) => labels.filter((label) => !label.hidden && label.leader && /L.*[LM]/.test(label.leader.d)).length;
     const { h } = pass.plot;
-    if ([0, 6, 18].some((room) => attempt({ [TALLER_FIRST]: true, ...(room ? padded(room) : {}) },
+    // Without two labels of one category at the same priority the order stays, and only more room can change a seat.
+    const tied = values.some((value) => pass.labels.some((other) => other !== value && other.priority === value.priority && other.owner.categoryId === value.owner.categoryId));
+    if ([...(tied ? [0] : []), 6, 18].some((room) => attempt({ [TALLER_FIRST]: true, ...(room ? padded(room) : {}) },
       (before) => losesNoText(before) && losesLabel(pass.labels, before.labels) && broken(pass) <= broken(before), false))) {
       seatRoom = h - pass.plot.h;
       minimumChrome += seatRoom;
@@ -1164,11 +1166,12 @@ function layoutColumnPass(
   // Staircase names fill the room over the columns, so there a callout or note keeps that strip.
   const bare = !domain.va.show && !domain.activeBreak && whole[0] < 0 && domain.va.min === undefined && !domain.anomaly
     && !(options.categoryLabels === 'staircase' && domain.annList.some((a) => a.kind === 'callout' || a.kind === 'note'));
-  if ((bare || domain.activeBreak && !domain.stepTicks) && triesSeat(options)) {
+  const ends = domain.activeBreak && !domain.stepTicks
+    ? brokenAxisEnds(whole, domain.axisValues, domain.activeBreak, [0.08, 0.08], domain.va.show === true, domain.va, domain.annList)
+    : bare ? [drawnExtent(whole, domain.axisValues, domain.annList)?.[0] ?? whole[0], whole[1]] as [number, number] : whole;
+  if ((ends[0] !== whole[0] || ends[1] !== whole[1]) && triesSeat(options)) {
     domain.wholeAxis = whole;
-    [domain.dLo, domain.dHi] = domain.activeBreak
-      ? brokenAxisEnds(whole, domain.axisValues, domain.activeBreak, [0.08, 0.08], domain.va.show === true, domain.va, domain.annList)
-      : [drawnExtent(whole, domain.axisValues, domain.annList)?.[0] ?? whole[0], whole[1]];
+    [domain.dLo, domain.dHi] = ends;
   } else [domain.dLo, domain.dHi] = whole;
   const { size, theme } = domain;
   // Grouped values cannot return after the solver. Stacks have late digit seats;
