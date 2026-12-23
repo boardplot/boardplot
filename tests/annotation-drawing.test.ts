@@ -655,3 +655,11 @@ it('a callout on the last point of an area stands beside its number', () => {
   const note = geometry.labels.find((label) => label.id === 'annotation:note')!;
   expect(geometry.plot.x + geometry.plot.w - note.rect.x - note.rect.w).toBeLessThan(40);
 });
+
+// The strip under the axis was cut away as empty. With names over every column it is the only room for a note.
+it('a callout on a staircase chart with parts below zero stands under the axis', () => {
+  const sample = getFixtures('column').find(({ id }) => id === 'staircase-labels-stacked-auto-height')!;
+  const first = sample.data.categories[0]!;
+  const geometry = drawn('column', sample.data, { ...sample.options, annotations: [{ kind: 'callout', id: 'note', at: typeof first === 'object' ? first.id : first, text: 'First note' }] });
+  expect(geometry.labels.find((label) => label.id === 'annotation:note')!.rect.y).toBeGreaterThan(Math.max(...geometry.marks.bars[0]!.segments!.map(({ rect }) => rect.y + rect.h)));
+});
