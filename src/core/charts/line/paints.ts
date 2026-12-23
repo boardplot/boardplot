@@ -485,7 +485,7 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
     if (s.id === stackGrey) return mutedMarkPaint();
     if (stackGreys.includes(s.id)) return neutralRampPaint(stackGreys.indexOf(s.id), stackGreys.length);
     if (dataSeries.length === 1) return themeSeriesPaint(dataIdx, palette, s.scenario);
-    if (focusSteps && stepsAccent(dataSeries, highlights)) return stackApartPaint(dataSeries.map((x) => x.fill ? { css: x.fill } : focusSteps.get(x.id)), dataIdx, slots[dataIdx] ?? dataIdx, palette);
+    if (grey && focusSteps && stepsAccent(dataSeries, highlights)) return stackApartPaint(dataSeries.map((x) => x.fill ? { css: x.fill } : focusSteps.get(x.id)), dataIdx, slots[dataIdx] ?? dataIdx, palette);
     return themeSeriesPaint(slots[dataIdx] ?? dataIdx, palette);
   };
   const areaFill = (s: NormSer, dataIdx: number, forecast = false): Paint => faded(areaFillOwn(s, dataIdx, forecast), s);
