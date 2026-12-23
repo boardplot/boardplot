@@ -298,9 +298,6 @@ function headerRow(
     const named = startDay ? dateFromDay(Math.max(dayNum(starts[i]!), d0Day)) : starts[i]!;
     return cellFmts.map((f) => formatDate(named, f)).find((candidate) => sized(candidate).width + 6 <= span * cells[i]!.w);
   };
-  // A minor tier whose cells hold no name prints every k-th cell, k the least that holds one.
-  let stride = 1;
-  if (kindTag === 'minor') while (stride < starts.length && !starts.some((_, i) => i % stride === 0 && nameOf(i, stride) !== undefined)) stride++;
   const place = (i: number, span: number) => {
     const text = nameOf(i, span);
     if (text === undefined) return undefined;
@@ -310,14 +307,12 @@ function headerRow(
     // A spanning name stays inside the tier.
     return { text, x: span > 1 ? Math.max(cells[0]!.x, Math.min(at, last.x + last.w - w)) : at, y: cell.y + (headerRowH - h) / 2, w, h };
   };
-  let prevRight = -Infinity;
-  const names = starts.map((_, i) => {
-    const name = i % stride === 0 ? place(i, stride) : undefined;
-    // Clamping a last spanning name into the tier can push it onto the name before it: that name stays unprinted.
-    if (!name || name.x < prevRight + 4) return undefined;
-    prevRight = name.x + name.w;
-    return name;
-  });
+  const row = (span: number) => starts.map((_, i) => (i % span === 0 ? place(i, span) : undefined));
+  const clear = (list: ReturnType<typeof row>) => { const drawn = list.filter((name) => name !== undefined); return drawn.every((name, n) => n === 0 || name.x >= drawn[n - 1]!.x + drawn[n - 1]!.w + 4); };
+  // A minor tier whose cells hold no name prints every k-th cell, k the least that holds one and keeps every name clear of the one before it.
+  let stride = 1;
+  let names = row(1);
+  if (kindTag === 'minor') while (stride < starts.length && (!names.some(Boolean) || (stride > 1 && !clear(names)))) names = row(++stride);
   // Where only short week names fit ('W1' and not 'W52'), the row also names every k-th week in step with them, k the least that holds every name.
   let step = stride;
   if (unit === 'week' && !startDay) while (step < starts.length && !electorate.every((i) => nameOf(i, step) !== undefined)) step++;
@@ -484,6 +479,8 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
   const spans = r.items.filter((it) => it.kind === 'bar' || it.kind === 'chevron');
   const touching = new Set(spans.filter((a) => spans.some((b) => b !== a && b.startDay <= a.endDay && a.startDay <= b.endDay)).map((a) => a.id));
   const items: ItemPlace[] = [];
+  // Diamonds paint after the bars and arrows of their row, whatever order the items are listed in.
+  const diamonds: SceneNode[] = [];
   for (const it of r.items) {
     // A shared milestone keeps the identity of the row that authored it.
     const owner: OwnerRef = { categoryId: it.rowId, segmentId: it.id };
@@ -522,7 +519,7 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
       place.cx = x(it.startDay + 0.5);
       place.rr = diamondRadius(rowH);
       place.rect = { x: place.cx - place.rr, y: cy - place.rr, w: 2 * place.rr, h: 2 * place.rr };
-      nodes.push(milestoneMark(ctx, r, place, cy, nodeId));
+      diamonds.push(milestoneMark(ctx, r, place, cy, nodeId));
     } else {
       // bracket: open square bracket spanning start→end at the row top, in ink
       const armH = (place.armH = Math.max(3, Math.min(6, rowH * 0.22)));
@@ -534,6 +531,7 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
     claims.claim(place.rect, 'mark', owner);
     itemNodes.push({ ...itemDates(env, it), id: it.id, kind: it.kind, nodeId, rect: place.rect });
   }
+  nodes.push(...diamonds);
   marks.rows.push({ id: r.id, y: ctx.band.rowY[i]!, h: ctx.band.stacked ? ctx.band.rowY[i + 1]! - ctx.band.rowY[i]! : ctx.band.rowHs[i]!, itemNodes, cadenceNodes });
   return { row: r, index: i, cy, items };
 }

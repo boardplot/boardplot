@@ -59,7 +59,7 @@ import type { Geometry, LintWarning, PlacedLabel, SceneNode } from '../../types/
 import { dayNum } from './calendar';
 import { resolveGanttDomain, resolveGanttEnv } from './domain';
 import { badgeFill, badgeLevels, layoutGanttAnnotations, ruleNodes, type GanttAnnotationLayer } from './events';
-import { flagRowPitch, ganttSpanBlockers, planGanttLabels, planRowFlags } from './labels';
+import { flagRowPitch, ganttSpanBlockers, planGanttLabels, planRowFlags, runsAlongBar } from './labels';
 import { flagRowItems, ganttPaints, layoutGanttMarks, type GanttMarkGeometry } from './marks';
 import { COLUMN_PLAN, columnPlan, ganttColumnWarnings, resolveGanttColumns, type GanttColumnOverride, type GanttColumnPlan } from './columns';
 import { BADGE_LEVELS, LABEL_PAD, MIN_ROW_H, NO_LANE, rowTextFloor, RULE_LABEL_GAP, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv } from './model';
@@ -151,6 +151,8 @@ const spills = (label: PlacedLabel, bar: Rect): boolean => label.slot === 'insid
 const stackedForms = new WeakSet<Geometry<GanttMarks, GanttDerived>>();
 // Internal trials compare labels, widths and warnings. Only the selected trial exports a scene.
 const trialScenes = new WeakMap<Geometry<GanttMarks, GanttDerived>, () => SceneNode[]>();
+// The draw that lists the hidden milestone names of a layout in its notes.
+const unlistedNames = new WeakMap<Geometry<GanttMarks, GanttDerived>, () => Geometry<GanttMarks, GanttDerived>>();
 
 function assembleGanttGeometry(input: {
   env: GanttEnv;
@@ -184,8 +186,8 @@ function assembleGanttGeometry(input: {
     // A span name that an event or today rule hid retries inside its mark, across the rule.
     if (label.hidden) return label.hidden === 'collision' && ((span.item.it.kind === 'chevron'
       && !span.row.items.some(item => item.it.kind === 'milestone')) || body.ruleClaims.length > 0);
-    // A name backed over a bar it is wider than spills past it: it retries for a seat beside the bar.
-    return spills(label, span.item.rect) || ganttSpanBlockers(span.row, { id: span.item.it.id, rect: label.rect })
+    // A name backed over a bar it is wider than spills past it: it retries for a seat beside the bar. So does a name left of the timeline, where it reads as a part of the row name.
+    return spills(label, span.item.rect) || label.rect.x < body.bodyX || ganttSpanBlockers(span.row, { id: span.item.it.id, rect: label.rect })
       .some(rect => rectsOverlap(label.rect, rect, 2)) || (!rectContains(span.item.rect, label.rect)
         && solved.placed.some(other => other !== label && !other.hidden && other.kind === 'item'
           && other.owner.categoryId === label.owner.categoryId
@@ -210,7 +212,7 @@ function assembleGanttGeometry(input: {
       canvas: { x: 0, y: 0, w: size.width, h: size.height }, darkInk: env.theme.color.ink, lightInk: env.theme.color.inkInverse, labelPad: LABEL_PAD,
     });
     // A hidden arrow name that still finds no seat stays hidden, and a backed name keeps its seat; neither undoes the other repairs.
-    const retried = new Set(solved.placed.filter(label => unsafe.has(label.id) && (label.hidden || spills(label, spans.get(label.owner.segmentId ?? '')!.item.rect))).map(label => label.id));
+    const retried = new Set(solved.placed.filter(label => unsafe.has(label.id) && (label.hidden || label.rect.x < body.bodyX || spills(label, spans.get(label.owner.segmentId ?? '')!.item.rect))).map(label => label.id));
     if (repair.placed.length === unsafe.size && repair.placed.every(label => !label.hidden || retried.has(label.id))) {
       const moved = new Map(repair.placed.filter(label => !label.hidden).map(label => [label.id, label]));
       solved = { ...solved, placed: solved.placed.map(label => moved.has(label.id) ? { ...label, halo: undefined, ...moved.get(label.id)!, hidden: undefined } : label),
@@ -311,8 +313,8 @@ function gridAroundLabels(nodes: readonly SceneNode[], placed: SolveResult['plac
 // reference does not inherit compact spacing or minimal label density.
 const fullCardOptions = new WeakMap<GanttData, GanttOptions>();
 
-/** Rows that retry with stacked milestone flags; in open height, the lane height each needs, and whether unused flag height is already trimmed. */
-interface FlagPass { rows: ReadonlySet<string>; pitch?: ReadonlyMap<string, number>; trimmed?: boolean; comparison?: boolean }
+/** Rows that retry with stacked milestone flags; the lane height each needs, whether unused flag height is already trimmed, whether the rows keep their height, and whether the milestone lane stays or goes. */
+interface FlagPass { rows: ReadonlySet<string>; pitch?: ReadonlyMap<string, number>; trimmed?: boolean; flat?: boolean; lane?: boolean | 'off' }
 
 interface GanttPreparation {
   frameMeasurements?: GanttFrameMeasurements;
@@ -357,10 +359,10 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   const domain = prepared ? { ...pass.domain, milestones: { ...pass.domain.milestones, flagPitch: new Map<string, number>() } } : pass.domain;
   const warnings = prepared ? [...pass.warnings] : pass.warnings;
   const heightOpen = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
-  if (heightOpen && flags.pitch) for (const [id, pitch] of flags.pitch) domain.milestones.flagPitch.set(id, pitch);
+  if (flags.pitch) for (const [id, pitch] of flags.pitch) domain.milestones.flagPitch.set(id, pitch);
   const keyEntries = [...domain.milestones.byId.values()].filter(entry => keyed.has(entry.item.id));
   // Under footnotes: false there is no key: a milestone that needs it
-  // keeps its diamond, its label is left off, and the frame names its key
+  // keeps its diamond, its label is reported as hidden, and the frame names its key
   // entry in the footnotes-off lint with the other notes it left off.
   // The key is engine text: it prints only where `notes.show` lists
   // 'disclosure'. Else the milestones take the same path, and the key
@@ -392,50 +394,33 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     // needs. Brackets and cluster leaders sit inside it.
     rowsH: band.naturalRowsH,
   });
-  if (grow !== undefined) return layoutGanttPass(data, { ...options, size: { width: size.width, height: grow } }, prepared, keyed, autoHeight, flags);
+  const grown = () => layoutGanttPass(data, { ...options, size: { width: size.width, height: grow! } }, prepared, keyed, autoHeight, flags);
+  // The flag plan reads the rows at their natural height: extra canvas height does not change it.
+  const planning = flags.rows.size > 0 && !flags.pitch;
+  if (grow !== undefined && !(planning && grow < size.height)) return grown();
   const body = ganttBody(env, domain, frame, band, warnings);
   // Badges that crowd on the drawn timeline stack up: lay the chart out again with the strip they need.
   const badgeLevelCount = 1 + Math.max(0, ...badgeLevels(env, domain, body.x).values());
   if (badgeLevelCount > ((options as { [BADGE_LEVELS]?: number })[BADGE_LEVELS] ?? 1)) {
     return layoutGanttPass(data, { ...options, [BADGE_LEVELS]: badgeLevelCount } as GanttOptions, prepared, keyed, autoHeight, flags);
   }
-  // Open height: plan the flag levels on the drawn timeline, then lay the chart out with those row heights.
-  if (heightOpen && flags.rows.size && !flags.pitch) {
+  // Plan the flag levels on the drawn timeline, then lay the chart out with those row heights.
+  if (planning) {
     // Preserve the drawing's callback order when the caller measures text.
     const rows = env.measure === defaultMeasurer
       ? domain.rows.filter(row => flags.rows.has(row.id)).map(row => ({ row, items: flagRowItems(env, band, body, row) }))
       : layoutGanttMarks(env, domain, band, body, paints, warnings).rows.filter(place => flags.rows.has(place.row.id));
     const pitch = new Map(rows
-      .map(place => [place.row.id, flagRowPitch(planRowFlags(domain, body, place))] as const).filter(([, pitch]) => pitch > 0));
-    const draw = () => layoutGanttPass(data, options, prepared, keyed, autoHeight, { rows: flags.rows, pitch });
-    // Settling a flag alternative first grows its ordinary rows. Different starting
-    // heights can arrive at the same frame and flag plan. This geometry is private
-    // to the comparison; the caller returns its original draw if the flags win.
-    if (!flags.comparison || env.measure !== defaultMeasurer || options.mode === 'compact'
-      || (options as { [FORCE_COMPACT]?: boolean })[FORCE_COMPACT] || size.width >= 480) return draw();
-    const scope = (options as { [CARD_HEIGHT_MEMO]?: object })[CARD_HEIGHT_MEMO];
-    if (!scope) return draw();
-    const key = JSON.stringify(['settled-gantt-flags', [...flags.rows],
-      staticFrame.pinned, staticFrame.live, staticFrame.countable, layoutStepKey(),
-      currentSmallValues(), formatScopeKey(options)]);
-    type Trial = { data: GanttData; options: GanttOptions; geometry: ReturnType<typeof draw>;
-      full?: GanttOptions; countable: boolean };
-    const trials = requestMemo(scope, key, () => [] as Trial[]);
-    const known = trials.find(trial => trial.data === data && sameContent(trial.options, options));
-    if (known) {
-      if (known.full) fullCardOptions.set(data, known.full);
-      else fullCardOptions.delete(data);
-      staticFrame.countable = known.countable;
-      return known.geometry;
-    }
-    const result = draw();
-    trials.push({ data, options, geometry: result, full: fullCardOptions.get(data), countable: staticFrame.countable });
-    return result;
+      .map(place => [place.row.id, flagRowPitch(planRowFlags(env, domain, body, place))] as const).filter(([, pitch]) => pitch > band.lanePitch));
+    flags = { rows: flags.rows, pitch, lane: flags.lane };
+    if (pitch.size) return layoutGanttPass(data, options, prepared, keyed, autoHeight, flags);
+    // With no row to grow this pass is the draw.
+    if (grow !== undefined) return grown();
   }
   const geometry = layoutGanttMarks(env, domain, band, body, paints, warnings);
   commitClaims(occupied, geometry.claims);
   const requests = planGanttLabels(env, domain, band, body, geometry, paints, keyNumbers, flags.rows)
-    .filter(request => !(notesOff && request.kind === 'item' && keyed.has(request.owner.segmentId ?? '')));
+    .map(request => (notesOff && request.kind === 'item' && keyed.has(request.owner.segmentId ?? '') ? { ...request, candidates: [] } : request));
   const annotated = layoutGanttAnnotations(env, domain, band, body, geometry.headNames);
   commitClaims(occupied, annotated.claims);
   const solved = solveLabels([...requests, ...annotated.requests], occupied, {
@@ -468,12 +453,12 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   if (nextKey.size > keyed.size) return layoutGanttPass(data, options, prepared, nextKey, autoHeight, flags);
   // A flag the solver could not seat gives its height back. A squeezed probe
   // canvas seats fewer flags than the natural height, so it trims nothing.
-  if (heightOpen && flags.pitch && !flags.trimmed && domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5)) {
+  if (flags.pitch && !flags.trimmed && (!heightOpen || domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5))) {
     const used = new Map<string, number>();
     for (const place of geometry.rows) {
       if (!flags.pitch.has(place.row.id)) continue;
-      const seated = solved.placed.filter(label => !label.hidden && label.slot?.startsWith('flag') && place.items.some(item => item.it.id === label.owner.segmentId));
-      const pitch = flagRowPitch(planRowFlags(domain, body, place), seated.map(label => label.owner.segmentId!));
+      const seated = solved.placed.filter(label => !label.hidden && /^flag|Bar$/.test(label.slot ?? '') && place.items.some(item => item.it.id === label.owner.segmentId));
+      const pitch = flagRowPitch(planRowFlags(env, domain, body, place), seated.map(label => label.owner.segmentId!));
       if (pitch > 0) used.set(place.row.id, pitch);
     }
     if ([...flags.pitch].some(([id, pitch]) => (used.get(id) ?? 0) < pitch - 0.5)) return layoutGanttPass(data, options, prepared, keyed, autoHeight, { ...flags, pitch: used, trimmed: true });
@@ -482,17 +467,22 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   // the lane does not pay: the chart is laid out again without it, and that
   // run stands when it hides fewer labels, or as many while no item label
   // sat in the lane.
-  if (body.laneEnabled && !(options as { [NO_LANE]?: true })[NO_LANE]) {
+  if (body.laneEnabled && flags.lane !== true && !(options as { [NO_LANE]?: true })[NO_LANE]) {
     const hidden = solved.placed.filter((label) => label.hidden).length;
     // A bar name that runs past the plot is no use of the lane: the wider timeline holds it.
     const laneUsed = solved.placed.some((label) => label.kind === 'item' && !label.hidden && domain.milestones.laneIds.has(label.owner.segmentId ?? '') && label.rect.x + label.rect.w > body.bodyX + body.bodyW + 0.5);
-    // Without the lane the timeline is wider: the flags are planned again.
-    const wide = layoutGanttPass(data, { ...options, [NO_LANE]: true } as GanttOptions, prepared, keyed, autoHeight, { rows: flags.rows });
+    // Without the lane the timeline is wider: the flags and the key are planned again.
+    const wide = layoutGanttPass(data, { ...options, [NO_LANE]: true } as GanttOptions, prepared, flags.rows.size ? new Set() : keyed, autoHeight, flags.flat ? flags : { rows: flags.rows });
     const wideHidden = wide.refused ? Infinity : wide.labels.filter((label) => label.hidden).length;
-    const flagsFit = flags.rows.size > 0 && [...domain.milestones.byId].every(([id, entry]) =>
-      wide.labels.some(label => !label.hidden && label.owner.segmentId === id && label.text === entry.text));
-    if (wideHidden < hidden || (wideHidden === hidden && (!laneUsed || flagsFit))) return wide;
+    const flagsFit = (): boolean => {
+      if (!flags.rows.size) return false;
+      const unread = unreadItems(wide, options).size;
+      return !unread || unread < unreadItems({ labels: solved.placed, marks: geometry.marks, warnings: [...warnings, ...solved.warnings] }, options).size;
+    };
+    if (flags.lane === 'off' || wideHidden < hidden || (wideHidden === hidden && (!laneUsed || flagsFit()))) return wide;
   }
+  // The chosen layout is drawn once more to list the milestone names without a clear seat with the key entries.
+  const unseated = !notesOff ? [] : solved.placed.flatMap(({ owner: { segmentId: id }, hidden }) => (hidden === 'collision' && id && !keyed.has(id) && domain.milestones.byId.has(id) ? [id] : []));
   pushAll(warnings, solved.warnings);
   pushAll(warnings, ganttColumnWarnings(env, domain.rows, band.stacked, body.authoredWidths));
   // Content sizing needs the same card-height rule as fill sizing. Compare
@@ -522,7 +512,10 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
       return () => { if (full) fullCardOptions.set(data, full); else fullCardOptions.delete(data); };
     });
   }
-  return assembleGanttGeometry({ env, domain, frame, band, body, geometry, annotated, solved, occupied, warnings, keyRowHeight, cardHeight, flagRows: flags.rows });
+  const assembled = assembleGanttGeometry({ env, domain, frame, band, body, geometry, annotated, solved, occupied, warnings, keyRowHeight, cardHeight, flagRows: flags.rows });
+  // A start height below the natural height is drawn again, so its list is not needed. Flag rows can settle below their natural height.
+  if (unseated.length && !(heightOpen && !flags.rows.size && assembled.sizing!.naturalHeight > size.height + 0.5)) unlistedNames.set(assembled, () => layoutGanttPass(data, options, prepared, new Set([...keyed, ...unseated]), autoHeight, { ...flags, lane: true }));
+  return assembled;
 }
 
 /** The labels a column setting must not hide: metadata cells, bar and milestone labels, row names. A stacked cell carries its separator. */
@@ -583,8 +576,31 @@ function layoutAuthoredColumns(data: GanttData, options: GanttOptions): Geometry
   return stands(capped) ? capped : plain;
 }
 
+/**
+ * The items whose label does not name its mark: a hidden name, a key number, a
+ * leader across another label, or a milestone label away from its diamond that
+ * has no leader or whose way there runs along a bar of the row.
+ */
+function unreadItems(geo: Pick<Geometry<GanttMarks, GanttDerived>, 'labels' | 'marks' | 'warnings'>, options: GanttOptions): Set<Id> {
+  const labels = new Map(geo.labels.filter(label => label.kind === 'item').map(label => [label.owner.segmentId, label]));
+  const crossings = new Set(geo.warnings.filter(warning => warning.code === 'label-leader-crossing').map(warning => warning.owner?.segmentId));
+  const keyed = geo.warnings.some(warning => warning.code === 'milestone-numbered-key');
+  return new Set(geo.marks.rows.flatMap(row => row.itemNodes.filter(mark => {
+    const label = labels.get(mark.id);
+    if (!label) return false;
+    // labelDensity: 'minimal' drops a label on request; flags would only add empty height.
+    if (label.hidden) return label.hidden !== 'density' || options.labelDensity !== 'minimal';
+    if (mark.kind !== 'milestone') return false;
+    const gap = Math.max(label.rect.x - mark.rect.x - mark.rect.w, mark.rect.x - label.rect.x - label.rect.w);
+    return crossings.has(mark.id) || (keyed && isKeyNumber(label)) || (!label.pinned && gap > label.rect.h && (!label.leader
+      || runsAlongBar(mark.rect, label.rect, row.itemNodes.filter(item => item.kind === 'bar' || item.kind === 'chevron').map(item => item.rect))));
+  }).map(mark => mark.id)));
+}
+
 export function layoutGantt(data: GanttData, options: GanttOptions = {}): Geometry<GanttMarks, GanttDerived> {
-  const geo = columnPlan(options) === undefined && resolveGanttColumns(options).layoutAuthored ? layoutAuthoredColumns(data, options) : layoutGanttLabelled(data, options);
+  const plain = columnPlan(options) === undefined && resolveGanttColumns(options).layoutAuthored ? layoutAuthoredColumns(data, options) : layoutGanttLabelled(data, options);
+  const geo = unlistedNames.get(plain)?.() ?? plain;
+  if (geo !== plain) geo.sizing!.naturalHeight = Math.max(geo.sizing!.naturalHeight, plain.sizing!.naturalHeight);
   const chosen = sideKeyGivesWay(options, geo, (keyAbove) => layoutGantt(data, keyAbove));
   const scene = trialScenes.get(chosen);
   if (scene) {
@@ -594,7 +610,7 @@ export function layoutGantt(data: GanttData, options: GanttOptions = {}): Geomet
   return chosen;
 }
 
-/** Keep clear layouts unchanged; retry only rows whose final layout loses a milestone's identity. */
+/** Keep clear layouts unchanged; retry only rows with a milestone whose final layout loses the name of a milestone, a bar or an arrow. */
 function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geometry<GanttMarks, GanttDerived> {
   // A custom measurer can change between calls. Keep its full callback sequence.
   const measure = options.measure ?? defaultMeasurer;
@@ -607,59 +623,109 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // This open-height probe reads only width acceptance, not the repaired labels or height.
   if ((options as { [ACCEPTANCE_PROBE]?: boolean })[ACCEPTANCE_PROBE]
     && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && first.size.width >= first.sizing!.minWidth) return first;
-  const labels = new Map(first.labels.filter(label => label.kind === 'item').map(label => [label.owner.segmentId, label]));
-  const crossings = new Set(first.warnings.filter(warning => warning.code === 'label-leader-crossing').map(warning => warning.owner?.segmentId));
-  const suspects = first.marks.rows.flatMap(row => row.itemNodes.filter(mark => {
-    if (mark.kind !== 'milestone') return false;
-    const label = labels.get(mark.id);
-    // labelDensity: 'minimal' drops a milestone label on request; flags would only add empty height.
-    if (options.labelDensity === 'minimal' && label?.hidden === 'density') return false;
-    return !label || label.hidden || crossings.has(mark.id) || label.slot === 'rightPast' || label.slot === 'leftPast'
-      || first.warnings.some(warning => warning.code === 'milestone-numbered-key');
-  }).map(mark => ({ row, mark })));
-  if (!suspects.length) return first;
-  const { env, domain } = prepared ?? prepareGantt(data, options);
-  const flagRows = new Set(suspects.filter(({ mark }) => {
-    const entry = domain.milestones.byId.get(mark.id);
-    if (!entry) return false;
-    const label = labels.get(mark.id);
-    return !label || label.hidden || crossings.has(mark.id) || label.text !== entry.text
-      || Math.max(label.rect.x - mark.rect.x - mark.rect.w, mark.rect.x - label.rect.x - label.rect.w) > env.fonts.label.size;
-  }).map(({ row }) => row.id));
-  if (!flagRows.size) return first;
+  if (!unreadItems(first, options).size) return first;
+  const { env } = prepared ?? prepareGantt(data, options);
   const autoHeight = heightOmitted(options.size);
   // A constrained canvas must not lose a bar name or another full label to make room for flags.
-  const keeps = (before: Geometry<GanttMarks, GanttDerived>, after: Geometry<GanttMarks, GanttDerived>): boolean => {
+  const dropped = (before: Geometry<GanttMarks, GanttDerived>, after: Geometry<GanttMarks, GanttDerived>): PlacedLabel[] => {
     const kept = new Map(after.labels.filter(label => !label.hidden).map(label => [label.id, label.text]));
-    return before.labels.every(label => label.hidden || kept.get(label.id) === label.text
-      || (domain.milestones.byId.has(label.owner.segmentId ?? '') && label.text !== domain.milestones.byId.get(label.owner.segmentId!)!.text));
+    return before.labels.filter(label => !label.hidden && kept.get(label.id) !== label.text && !(isKeyNumber(label) && kept.has(label.id)));
   };
   // Open height: the sizing code lays a chart out at a first card height and
   // then at the natural height it reports. Judge both layouts at the height
   // they settle at, so every probe and the final size take the same choice.
   const settle = (geo: Geometry<GanttMarks, GanttDerived>, flags: FlagPass): Geometry<GanttMarks, GanttDerived> => {
     for (let round = 0; round < 3 && !geo.refused && geo.sizing && geo.sizing.naturalHeight > geo.size.height + 0.5; round++) {
+      const { height } = geo.size;
       geo = layoutGanttPass(data, { ...options, size: { width: geo.size.width, height: geo.sizing.naturalHeight } }, prepared, new Set(), true, flags);
+      // The rows took their height again: another round draws the same.
+      if (geo.size.height === height) break;
     }
     return geo;
   };
-  // Full milestone labels: the whole text, drawn, with no leader across another label.
-  const full = (geo: Geometry<GanttMarks, GanttDerived>): number => geo.refused ? -1 : geo.labels.filter(label => !label.hidden && label.kind === 'item'
-    && label.text === domain.milestones.byId.get(label.owner.segmentId ?? '')?.text
-    && !geo.warnings.some(warning => warning.code === 'label-leader-crossing' && warning.owner?.segmentId === label.owner.segmentId)).length;
   const openHeight = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
-  let before: Geometry<GanttMarks, GanttDerived> | undefined;
-  // Flags must increase the number of full milestone titles. Each milestone has one item label.
   // A custom measurer can change between calls, so keep its original draw order.
-  if (openHeight && isCachedTextMeasurer(env.measure)) {
-    before = settle(first, { rows: new Set() });
-    if (full(before) === domain.milestones.byId.size) return first;
+  let before = openHeight && isCachedTextMeasurer(env.measure) ? settle(first, { rows: new Set() }) : undefined;
+  if (before?.refused) before = undefined;
+  // The rows to retry are those that lose a name at the height the chart settles at.
+  const lost = unreadItems(before ?? first, options);
+  const flagRows = new Set(first.marks.rows.filter(row => row.itemNodes.some(mark => lost.has(mark.id))
+    && row.itemNodes.some(mark => mark.kind === 'milestone')).map(row => row.id));
+  if (!flagRows.size) return first;
+  // A retry must show more names at their marks: one that only moves labels could still take more height.
+  // It draws at the settled height first: most retries end there.
+  const base = before ?? (openHeight ? settle(first, { rows: new Set() }) : first);
+  const unread = unreadItems(base, options).size;
+  // The final size must hold the rows the comparison settled at.
+  const hold = (retry: Geometry<GanttMarks, GanttDerived>, natural: number) => {
+    if (!retry.refused) retry.sizing!.naturalHeight = Math.max(retry.sizing!.naturalHeight, natural);
+    return retry;
+  };
+  // Every start height of one call that settles at the same height takes the same choice.
+  type Trial = { data: GanttData; options: GanttOptions; flags?: FlagPass; natural: number; full?: GanttOptions; countable: boolean };
+  const scope = (options as { [CARD_HEIGHT_MEMO]?: object })[CARD_HEIGHT_MEMO];
+  const inLane = (geo: Geometry<GanttMarks, GanttDerived>) => geo.labels.some(label => !label.hidden && label.slot?.endsWith('Lane'));
+  const laned = inLane(first);
+  const settledOptions = { ...options, size: base.size };
+  const trials = scope && openHeight && !base.refused && env.measure === defaultMeasurer
+    ? requestMemo(scope, JSON.stringify(['settled-gantt-flags', [...flagRows], laned, staticFrame.pinned, staticFrame.live, staticFrame.countable,
+      layoutStepKey(), currentSmallValues(), formatScopeKey(options)]), () => [] as Trial[]) : undefined;
+  const known = trials?.find(trial => trial.data === data && sameContent(trial.options, settledOptions));
+  if (known) {
+    const chosen = known.flags ? hold(layoutGanttPass(data, options, prepared, new Set(), autoHeight, known.flags), known.natural) : first;
+    if (known.full) fullCardOptions.set(data, known.full);
+    staticFrame.countable = known.countable;
+    return chosen;
   }
-  const retry = layoutGanttPass(data, options, prepared, new Set(), autoHeight, { rows: flagRows });
-  if (!openHeight) return keeps(first, retry) ? retry : first;
-  before ??= settle(first, { rows: new Set() });
-  const after = settle(retry, { rows: flagRows, comparison: true });
-  // In open height the flags must show more full milestone labels: a retry
-  // that only moves labels could still report a taller natural height.
-  return full(after) > full(before) && keeps(before, after) ? retry : first;
+  let lostRows = new Set<Id | undefined>();
+  let retryLaned = false;
+  let left = Infinity;
+  // Where every taller form costs one name, the form that prints the most names stands.
+  let most: { left: number; take: () => Geometry<GanttMarks, GanttDerived> } | undefined;
+  const attempt = (flags: FlagPass): Geometry<GanttMarks, GanttDerived> | undefined => {
+    const early = base.size.height > first.size.height + 0.5 ? undefined : layoutGanttPass(data, options, prepared, new Set(), autoHeight, flags);
+    const after = openHeight ? settle(early ?? layoutGanttPass(data, { ...options, size: base.size }, prepared, new Set(), true, flags), flags) : early!;
+    const lostLabels = after.refused ? [] : dropped(base, after);
+    lostRows = new Set(lostLabels.map(label => label.owner.categoryId));
+    retryLaned = !after.refused && inLane(after);
+    left = after.refused ? Infinity : unreadItems(after, options).size;
+    if (left >= unread) return undefined;
+    const trial: Trial = { data, options: settledOptions, flags, natural: after.sizing!.naturalHeight, full: fullCardOptions.get(data), countable: staticFrame.countable };
+    const take = () => {
+      if (trial.full) fullCardOptions.set(data, trial.full);
+      staticFrame.countable = trial.countable;
+      // First, because the form taken last is the choice of this call.
+      trials?.unshift(trial);
+      // The sizing code reads only the height from a start height that is too low, so the settled draw answers it.
+      return openHeight ? hold(early ?? after, trial.natural) : early!;
+    };
+    if (!lostRows.size) return take();
+    if (openHeight && left < (most?.left ?? unread) && lostLabels.every(label => label.kind === 'item')) most = { left, take };
+    return undefined;
+  };
+  // The lane goes only where that costs no name.
+  let cost = false;
+  for (const lane of [false, 'off', true] as const) {
+    if (lane && !cost) break;
+    if (lane && !(lane === 'off' ? retryLaned : laned)) continue;
+    const tried = new Set(flagRows);
+    // A row that loses a name in the retry joins it once, and leaves it when it loses the name there too.
+    for (let rows = flagRows; rows.size;) {
+      const retry = attempt({ rows, lane });
+      if (retry) return retry;
+      cost ||= lostRows.size > 0;
+      const joined = first.marks.rows.filter(row => lostRows.has(row.id) && !tried.has(row.id) && row.itemNodes.some(mark => mark.kind === 'milestone')).map(row => row.id);
+      const next = new Set([...[...rows].filter(id => !lostRows.has(id)), ...joined]);
+      if (next.size === rows.size && !joined.length) break;
+      for (const id of joined) tried.add(id);
+      rows = next;
+    }
+  }
+  // The timeline that took the lane's room was chosen before the bar names had their last seats: the lane can print more names.
+  if (!laned) { const retry = attempt({ rows: new Set(), lane: true }); if (retry) return retry; }
+  // Without taller rows a label away from its diamond can still get a leader.
+  const led = openHeight && !cost ? undefined : attempt({ rows: flagRows, pitch: new Map(), flat: true });
+  if (most && !(led && left <= most.left)) return most.take();
+  if (!led) trials?.push({ data, options: settledOptions, natural: 0, full: fullCardOptions.get(data), countable: staticFrame.countable });
+  return led ?? first;
 }

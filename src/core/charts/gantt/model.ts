@@ -171,6 +171,8 @@ export interface GanttBand {
   colHeaderH: number;
   /** The widest stacked name line (name, gap, cells), for the width floor; 0 in the table form. */
   stackedLineW: number;
+  /** The natural height of a row without flags or a wrapped name. */
+  lanePitch: number;
   /** The rows' height at their natural pitch: what the canvas grows to when its height is open. */
   naturalRowsH: number;
 }

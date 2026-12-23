@@ -12,7 +12,6 @@ import { CROSSABLE_RULE_PART, PRIORITY, type LabelRequest, type SlotCandidate } 
 import type { Rect } from '../../geometry';
 import type { OwnerRef } from '../../types/cell';
 import type { Paint, PlacedAnnotation, SceneNode } from '../../types/scene';
-import { dayNum } from './calendar';
 import { fmtDay } from './marks';
 import { BADGE_LEVELS, laneTop, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv } from './model';
 import { composedTextRole } from '../../textRole';
@@ -268,24 +267,6 @@ export function layoutGanttAnnotations(env: GanttEnv, domain: GanttDomain, band:
   const text = chartString(env.options, 'todayDate', { v1: fmtDay(env, todayDay) });
   const tsize = env.measure(text, strong);
   const ty = headerTop - strong.size - 3;
-  const nearMinorBoundary = domain.minorStarts.some((boundary) => Math.abs(body.x(dayNum(boundary)) - tx) <= 6);
-  const boundaryNudge = nearMinorBoundary ? 12 : 4;
-  const leftCandidate: SlotCandidate = {
-    slot: 'aboveLineLeft',
-    rect: { x: tx - tsize.width - boundaryNudge, y: ty, w: tsize.width, h: strong.size },
-    penalty: nearMinorBoundary ? 0 : 1,
-    ...(nearMinorBoundary ? { leaderFrom: { x: tx, y: ty + strong.size } } : {}),
-  };
-  const rightCandidate: SlotCandidate = {
-    slot: 'aboveLineRight',
-    rect: { x: tx + boundaryNudge, y: ty, w: tsize.width, h: strong.size },
-    penalty: nearMinorBoundary ? 0 : 2,
-    ...(nearMinorBoundary ? { leaderFrom: { x: tx, y: ty + strong.size } } : {}),
-  };
-  const shiftedCandidates =
-    tx + boundaryNudge + tsize.width <= body.plot.x + body.plot.w
-      ? [rightCandidate, leftCandidate]
-      : [leftCandidate, rightCandidate];
   if (env.labelOn('valueLine')) {
     layer.requests.push({
       id: 'valueLine:today',
@@ -296,13 +277,14 @@ export function layoutGanttAnnotations(env: GanttEnv, domain: GanttDomain, band:
       lines: [text],
       font: strong,
       priority: PRIORITY.valueLine,
-      candidates: nearMinorBoundary
-        ? shiftedCandidates
-        : [
-            { slot: 'aboveLine', rect: { x: tx - tsize.width / 2, y: ty, w: tsize.width, h: strong.size }, penalty: 0 },
-            leftCandidate,
-            rightCandidate,
-          ],
+      candidates: [
+        { slot: 'aboveLine', rect: { x: tx - tsize.width / 2, y: ty, w: tsize.width, h: strong.size }, penalty: 0 },
+        // Beside the line, then a little further where an event label stands close.
+        ...[4, 12].flatMap((gap): SlotCandidate[] => [
+          { slot: 'aboveLineLeft', rect: { x: tx - tsize.width - gap, y: ty, w: tsize.width, h: strong.size }, penalty: 1 },
+          { slot: 'aboveLineRight', rect: { x: tx + gap, y: ty, w: tsize.width, h: strong.size }, penalty: 2 },
+        ]),
+      ],
     });
   }
   layer.placed.push({
