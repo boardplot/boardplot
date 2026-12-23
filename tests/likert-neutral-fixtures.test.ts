@@ -118,3 +118,30 @@ it('likert comparisons of the same two waves share one bracket beside the net va
   const arrow = result.scene.find((node) => node.part === 'bracket') as { d: string };
   expect(Number(/^M([\d.]+)/.exec(arrow.d)![1])).toBeGreaterThan(Math.max(...nets));
 });
+
+// A net head wider than its column, on the statements' side of the bars, printed over the first statement.
+it('likert keeps the net head clear of the statements where the net column stands before the bars', () => {
+  const fixture = getFixtures('likert').find((item) => item.id === 'torture-long-labels')!;
+  const { labels } = layoutLikert(fixture.data as never, { ...(fixture.options as object), columnOrder: ['net', 'plot', 'base'], size: { width: 700 } } as never);
+  const [head, first] = ['likert:netHead', 'category:credit'].map((id) => labels.find((label) => label.id === id)!.rect);
+  expect(first!.x + first!.w).toBeLessThanOrEqual(head!.x);
+});
+
+// A share past the end of its bar printed in the card margin or over a base value.
+it('likert keeps an outside share inside the card and clear of the columns', () => {
+  for (const [id, options, width, label] of [
+    ['dated-survey-comparison', {}, 480, 'segment:likert:sd:after'],
+    ['customer-effort-7pt', { columnOrder: ['net', 'plot', 'base'] }, 500, 'segment:likert:vlow:renewal'],
+    ['column-overrides', { columnOrder: ['base', 'net', 'plot'], summary: 'none' }, 600, 'segment:likert:sd:growth'],
+  ] as const) {
+    const fixture = getFixtures('likert').find((item) => item.id === id)!;
+    const result = layoutResolvedRequest(resolveChartRequest({ type: 'likert', data: fixture.data, options: { ...(fixture.options as object), ...options, size: { width } } } as never));
+    if (result.refused) throw new Error(`${id} refused`);
+    const { rect, hidden } = result.labels.find((item) => item.id === label)!;
+    expect(hidden, id).toBeUndefined();
+    expect(rect.x, id).toBeGreaterThanOrEqual(15.5);
+    expect(rect.x + rect.w, id).toBeLessThanOrEqual(width - 15.5);
+    const over = result.labels.filter((item) => !item.hidden && item.id !== label && item.rect.x < rect.x + rect.w && item.rect.x + item.rect.w > rect.x && item.rect.y < rect.y + rect.h && item.rect.y + item.rect.h > rect.y);
+    expect(over.map((item) => item.text), id).toEqual([]);
+  }
+});

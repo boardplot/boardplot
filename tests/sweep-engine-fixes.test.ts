@@ -873,3 +873,18 @@ describe('chart layout edge cases', () => {
     expect(notes).toContain('South peer not shown');
   });
 });
+
+// The key of a plan or forecast group showed a filled mark while every point of the group is hollow, so key and point looked like two things.
+it('keys a scatter group of hollow points with a hollow mark in each shape', () => {
+  const shapes = ['circle', 'triangle', 'diamond'] as const;
+  const { scene } = layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: {
+    groups: [{ id: 'actual', label: 'Actual' }, ...shapes.map(marker => ({ id: marker, label: `Plan ${marker}`, marker }))],
+    points: [{ id: 'a', x: 1, y: 1, group: 'actual' }, ...shapes.map((group, i) => ({ id: `p${i}`, x: i + 2, y: i + 2, group, scenario: 'PL' }))],
+  }, options: { size: { width: 480 } } } as never)) as unknown as { scene: { part: string; owner: { seriesId?: string; pointId?: string }; fill?: unknown; stroke?: unknown }[] };
+  shapes.forEach((shape, i) => {
+    const key = scene.find(node => node.part === 'swatch' && node.owner.seriesId === shape)!;
+    const point = scene.find(node => node.part === 'point' && node.owner.pointId === `p${i}`)!;
+    expect([key.fill, key.stroke], shape).toEqual([{ token: 'background' }, point.stroke]);
+  });
+  expect(scene.find(node => node.part === 'swatch' && node.owner.seriesId === 'actual')!.fill).not.toEqual({ token: 'background' });
+});

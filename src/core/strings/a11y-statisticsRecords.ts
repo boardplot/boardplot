@@ -25,6 +25,10 @@ export const EN = {
   "notMeaningful": "Not meaningful",
   "notApplicableName": "Not applicable",
   "spanText": "{v1} to {v2}",
+  "overlayGood": "Good",
+  "overlayBad": "Bad",
+  "overlayWarn": "Warning",
+  "overlayNeutral": "Neutral",
 } as const;
 const DE: { [K in keyof typeof EN]: string } = {
   // reader-facing wording linked only by its consumers.
@@ -51,6 +55,10 @@ const DE: { [K in keyof typeof EN]: string } = {
   "notMeaningful": "Nicht aussagekräftig",
   "notApplicableName": "Nicht anwendbar",
   "spanText": "{v1} bis {v2}",
+  "overlayGood": "Gut",
+  "overlayBad": "Schlecht",
+  "overlayWarn": "Warnung",
+  "overlayNeutral": "Neutral",
 };
 
 export const { chartString } = chartStrings(EN, DE);

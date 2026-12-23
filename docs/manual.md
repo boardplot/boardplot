@@ -1020,7 +1020,7 @@ Four annotation kinds draw on data positions, so a drawing stays on its data at 
 | `text` | `at`, `text`, `id`, `priority` | Text on the point, or above, below, right or left of it, 8 px away, or past the value printed at a mark: above it on a column or line, below it under a negative column, beside it on a row. Text inside a bar gets a halo, and text never straddles a bar's edge. Text that finds no seat, such as on a pie slice or a filled heatmap cell, goes to the note with a warning. `${value}` prints as written. |
 | `line` | `from`, `to`, `dashed`, `id` | A straight line. |
 | `arrow` | `from`, `to`, `dashed`, `id` | A straight arrow, with its head at `to`. |
-| `box` | `from`, `to`, `dashed`, `id` | An unfilled box, with `from` and `to` as opposite corners. A corner given by category takes the outer edge of that category's band, so the box wraps whole bars and their values. `from` and `to` may name one category. |
+| `box` | `from`, `to`, `dashed`, `id` | An unfilled box, with `from` and `to` as opposite corners. A corner given by category takes the outer edge of that category's band, so the box wraps whole bars and their values. A corner with a `value` stands at that value. Without a `value` the box reaches past the marks and values drawn in its categories and past the series names at the line ends, or in the series that both corners name. `from` and `to` may name one category. |
 
 A point is an anchor such as `"q2"`, `{ "categoryId": "q2", "seriesId": "plan" }` or `{ "pointId": "p7" }`, or a category with a value in axis units: `{ "categoryId": "q2", "value": 120 }`. A `line` or `arrow` end given by category sits on the category's centre.
 

@@ -40,18 +40,20 @@ export type DrawingCuts = Map<Id, { headId: Id; tip: Point; look: ArrowLook }>;
 
 /**
  * A resolved point. `band` is the span of its category along the category axis, for a point given as { categoryId, value }.
- * `mark` is the radius of the mark the point sits on (0 for a bar end) and `owner` its data, for a point given by a data anchor.
+ * `mark` is the radius of the mark the point sits on (0 for a bar end) and `owner` its data, for a point given by a data anchor; `seriesId` is the series that anchor names.
  */
-type Resolved = (Point & { band?: [number, number]; mark?: number; owner?: OwnerRef }) | { error: string };
+type Resolved = (Point & { band?: [number, number]; mark?: number; owner?: OwnerRef; value?: number; seriesId?: Id }) | { error: string };
 
 /** The air a box keeps outside a category band, the solver's label pad. */
 const BOX_BAND_PAD = 2;
+/** The air a box keeps past the bars and values it wraps. */
+const BOX_VALUE_PAD = 4;
 
 /** The point in the plot, or why there is none. A value never extends the axis. */
 export function resolveDrawingPoint(input: AnnotatePassInput, point: DrawingPoint): Resolved {
   if (typeof point !== 'object' || point === null || !('value' in point)) {
     const found = input.resolve(point as never);
-    return found ? { x: found.x, y: found.y, mark: found.lineAnchored ? found.markerRadius ?? POINT_MARKER_R : 0, owner: found.owner } : { error: 'unresolvable anchor' };
+    return found ? { x: found.x, y: found.y, mark: found.lineAnchored ? found.markerRadius ?? POINT_MARKER_R : 0, owner: found.owner, ...(typeof point === 'object' && point !== null && 'seriesId' in point ? { seriesId: point.seriesId as Id } : {}) } : { error: 'unresolvable anchor' };
   }
   const mapper = valueMapper(input);
   if (!mapper) return { error: `this chart has no value scale, so it has no place for value ${point.value}` };
@@ -62,7 +64,7 @@ export function resolveDrawingPoint(input: AnnotatePassInput, point: DrawingPoin
   const category = categoryPosition(input, point.categoryId);
   if (category === undefined) return { error: 'unresolvable category' };
   const band = categorySpan(input, point.categoryId);
-  return { ...(mapper.axis === 'y' ? { x: category, y: mapped } : { x: mapped, y: category }), ...(band ? { band } : {}) };
+  return { ...(mapper.axis === 'y' ? { x: category, y: mapped } : { x: mapped, y: category }), value: point.value, ...(band ? { band } : {}) };
 }
 
 /** A category's band along its axis, where the chart gives bands. */
@@ -72,21 +74,105 @@ function categorySpan(input: AnnotatePassInput, categoryId: Id): [number, number
   return isCategoryAlongY(band) ? [band.y, band.y + band.h] : [band.x, band.x + band.w];
 }
 
+/** Whether a box end takes its place from what is drawn there: a data anchor without a value. */
+const wrapsCategory = (point: Resolved): boolean => !('error' in point) && point.value === undefined && point.owner?.categoryId !== undefined;
+
+/** Whether a box waits until every label has its place: it wraps marks and values, so nothing gives way to it. */
+export function boxWraps(from: Resolved, to: Resolved): boolean {
+  return !('error' in from) && !('error' in to) && (wrapsCategory(from) || wrapsCategory(to));
+}
+
 /**
- * A box's two corners. An end given by category spans that category's whole band, with a small pad, so
+ * A box's two corners. An end given by category spans that category's whole band, so
  * the box wraps whole bars, their values and line markers; both ends on one category wrap that category.
+ * Along the value axis an end with a value keeps it. Without a value it takes the edge of the marks and
+ * values drawn in the box's categories; ends that name one series wrap that series only.
  */
 export function boxCorners(input: AnnotatePassInput, from: Resolved, to: Resolved): [Resolved, Resolved] {
-  if ('error' in from || 'error' in to || (!from.band && !to.band)) return [from, to];
+  if ('error' in from || 'error' in to) return [from, to];
   const alongX = valueMapper(input)?.axis === 'y';
-  const reach = (point: Point & { band?: [number, number] }): [number, number] => {
-    const at = alongX ? point.x : point.y;
-    return point.band ? [point.band[0] - BOX_BAND_PAD, point.band[1] + BOX_BAND_PAD] : [at, at];
+  const ends = [from, to].map((point) => wrapsCategory(point)
+    ? { ...point, wraps: true, band: slotOf(input, point.owner!.categoryId!) } : { ...point, wraps: false });
+  if (!ends.some((end) => end.band)) return [from, to];
+  const spans = ends.map((end): [number, number] => {
+    const at = alongX ? end.x : end.y;
+    // Beside a wrapped category the edge keeps the middle of the gap, clear of the next bar and of a label past the plot.
+    const pad = end.wraps ? 0 : BOX_BAND_PAD;
+    return end.band ? [end.band[0] - pad, end.band[1] + pad] : [at, at];
+  });
+  const span: [number, number] = [Math.min(spans[0]![0], spans[1]![0]), Math.max(spans[0]![1], spans[1]![1])];
+  let [a, b] = [from, to].map((point) => alongX ? point.y : point.x) as [number, number];
+  const series = ends.map((end) => end.wraps ? end.seriesId : undefined);
+  const drawn = ends.some((end) => end.wraps && end.band) ? drawnReach(input, span, alongX, series.includes(undefined) ? undefined : series as Id[]) : undefined;
+  if (drawn) {
+    const far = (at: number): number => Math.abs(drawn[0] - at) > Math.abs(drawn[1] - at) ? drawn[0] : drawn[1];
+    if (ends[0]!.wraps && ends[1]!.wraps) [a, b] = drawn;
+    else if (ends[0]!.wraps) a = far(b);
+    else b = far(a);
+  }
+  // On a plot that fills the canvas the outer edge keeps its whole stroke.
+  const canvas = input.solveCtx.canvas;
+  const hold = ({ x, y }: Point): Point => canvas ? { x: Math.max(canvas.x + 1, Math.min(x, canvas.x + canvas.w - 1)), y: Math.max(canvas.y + 1, Math.min(y, canvas.y + canvas.h - 1)) } : { x, y };
+  return alongX ? [hold({ x: span[0], y: a }), hold({ x: span[1], y: b })] : [hold({ x: a, y: span[0] }), hold({ x: b, y: span[1] })];
+}
+
+/** The span of a box's category: its band, or on a continuous axis, where a period has no width, its slot. */
+function slotOf(input: AnnotatePassInput, categoryId: Id): [number, number] | undefined {
+  const band = categorySpan(input, categoryId);
+  if (!band || band[1] - band[0] >= 1) return band;
+  const slot = input.resolvePeriodSlot?.(categoryId);
+  return slot && 'x' in slot ? [slot.x, slot.x + slot.w] : band;
+}
+
+/**
+ * How far the marks and values of the categories inside `span` reach along the value axis, with air on a side that is
+ * no baseline. A text that runs past the plot widens the span, and an edge moves out past a text or value line it would meet.
+ */
+function drawnReach(input: AnnotatePassInput, span: [number, number], alongX: boolean, series?: readonly Id[]): [number, number] | undefined {
+  const { plot, bandPlot = plot } = input;
+  const across = (rect: Rect): [number, number] => alongX ? [rect.x, rect.x + rect.w] : [rect.y, rect.y + rect.h];
+  const along = (rect: Rect): [number, number] => alongX ? [rect.y, rect.y + rect.h] : [rect.x, rect.x + rect.w];
+  const [start, end] = across(plot);
+  const [low, high] = span;
+  const inside = (at: number): boolean => at >= low && at <= high;
+  const claims = input.occupied.snapshot();
+  const cuts = ([from, to]: [number, number], at: number): boolean => from < at + CUT_CLEARANCE && to > at - CUT_CLEARANCE;
+  let [near, far] = [Infinity, -Infinity];
+  for (const { rect, kind, owner } of claims) {
+    if (kind !== 'mark' && kind !== 'label') continue;
+    const { annotationId, categoryId, seriesId } = owner;
+    if (annotationId === undefined && series && !(seriesId !== undefined && series.includes(seriesId))) continue;
+    const [from, to] = across(rect);
+    // A name at the end of a line has no category.
+    const slot = categoryId === undefined || annotationId !== undefined ? undefined : slotOf(input, categoryId);
+    const own = inside(slot ? (slot[0] + slot[1]) / 2 : (from + to) / 2);
+    const [near0, far0] = along(rect);
+    // A category name or an axis title stands outside the plot.
+    const [top, bottom] = along(slot ? plot : bandPlot);
+    if (near0 >= bottom || far0 <= top) continue;
+    if (kind === 'label' && (own || (slot === undefined && annotationId === undefined && seriesId !== undefined))
+      && ((cuts([from, to], high) && to > end - CUT_CLEARANCE) || (cuts([from, to], low) && from < start + CUT_CLEARANCE))) {
+      span[0] = Math.min(span[0], from - BOX_VALUE_PAD);
+      span[1] = Math.max(span[1], to + BOX_VALUE_PAD);
+    } else if (!own || slot === undefined) continue;
+    if (annotationId !== undefined) continue;
+    near = Math.min(near, near0);
+    far = Math.max(far, far0);
+  }
+  if (near > far) return undefined;
+  // Rows with a scale each have no common baseline.
+  const base = valueMapper(input)?.scale(0) ?? NaN;
+  const texts = claims.flatMap(({ rect, kind, part }) => {
+    const [from, to] = across(rect);
+    return (kind === 'label' && inside((from + to) / 2)) || (part === 'referenceLine' && from < high && to > low) ? [along(rect)] : [];
+  });
+  const edge = (at: number, out: -1 | 1): number => {
+    if (Math.abs(at - base) < 1) return base;
+    let reach = at + out * BOX_VALUE_PAD;
+    for (let text; (text = texts.find((span) => cuts(span, reach)));) reach = text[out < 0 ? 0 : 1] + out * BOX_VALUE_PAD;
+    return reach;
   };
-  const [a, b] = [reach(from), reach(to)];
-  const low = Math.min(a[0], b[0]);
-  const high = Math.max(a[1], b[1]);
-  return alongX ? [{ x: low, y: from.y }, { x: high, y: to.y }] : [{ x: from.x, y: low }, { x: to.x, y: high }];
+  return [edge(near, -1), edge(far, 1)];
 }
 
 /** A category's position along its axis: the middle of its band where the chart gives bands, else its anchor. */

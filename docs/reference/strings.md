@@ -416,19 +416,19 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `overToInclusive` | `Over {v1} to {v2} inclusive` | geoScale |
 | `overToUnder` | `Over {v1} to under {v2}` | geoScale |
 | `overallSpan` | `Overall span` | gantt |
-| `overlayBad` | `Bad` | choropleth |
+| `overlayBad` | `Bad` | a11y-statisticsRecords |
 | `overlayCoordinateLocation` | `at longitude {v1}, latitude {v2}` | choropleth |
-| `overlayGood` | `Good` | choropleth |
+| `overlayGood` | `Good` | a11y-statisticsRecords |
 | `overlayHarveyDesc` | `{v1}: {v2} percent Harvey fill {v3}` | choropleth |
 | `overlayIconDesc` | `{v1}: {v2} icon {v3}` | choropleth |
 | `overlayInfo` | `Info` | choropleth |
 | `overlayMarkerDesc` | `{v1}: {v2} marker {v3}` | choropleth |
-| `overlayNeutral` | `Neutral` | choropleth |
+| `overlayNeutral` | `Neutral` | a11y-statisticsRecords |
 | `overlayPieDesc` | `{v1}: pie with {v2} {v3}` | choropleth |
 | `overlayPlain` | `Other` | choropleth |
 | `overlayRegionLocation` | `at region {v1}` | choropleth |
 | `overlayStatusDesc` | `{v1}: {v2} status {v3}` | choropleth |
-| `overlayWarn` | `Warning` | choropleth |
+| `overlayWarn` | `Warning` | a11y-statisticsRecords |
 | `overlaysSentence` | `Overlays: {v1} ` | tilemap |
 | `ownScale` | `· each line on its own scale` | creative |
 | `panelsCount` | `{v1} {v2}` | waffle |

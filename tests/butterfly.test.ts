@@ -259,3 +259,22 @@ it('draws two comparisons on each side of a wide butterfly', () => {
   expect(drawnTexts('butterfly', { categories: [{ id: '2019' }, { id: '2020' }], series: [{ id: 'a', label: 'Online', values: [20, 37] }, { id: 'b', label: 'Store', values: [53, 70] }] },
     { a: 'a', b: 'b', title: 'T', unit: '$m', size: { width: 1200 }, annotations: ['a', 'b'].flatMap((s) => (['diff', 'cagr'] as const).map((kind) => ({ id: s + kind, kind, ...on(s) }))) })).toHaveLength(4);
 });
+
+// A bracket's text was measured larger than it is drawn, so 10 px and more beside it stayed empty and the bars were shorter.
+it('gives the bars the room that a butterfly comparison text does not use', () => {
+  const data = { categories: ['2020', '2023'].map((year) => ({ id: year, label: `FY${year.slice(2)}`, date: `${year}-12-31` })),
+    series: [{ id: 'online', label: 'Online', values: [120, 180] }, { id: 'store', label: 'Store', values: [90, 170] }] };
+  const annotations = ['online', 'store'].map((seriesId) => ({ id: seriesId, kind: 'cagr', from: { categoryId: '2020', seriesId }, to: { categoryId: '2023', seriesId } }));
+  // The full form at 520 px keeps one comparison: smaller texts must not bring the second one back and refuse the chart.
+  for (const [width, mode, drawn] of [[720, undefined, 2], [520, 'full', 1]] as const) {
+    const g = layoutResolvedRequest(resolveChartRequest({ type: 'butterfly', data, options: { a: 'online', b: 'store', title: 'T', size: { width }, annotations, ...(mode ? { mode } : {}) } } as never));
+    if (g.refused) throw new Error('refused');
+    const texts = g.labels.filter((label) => label.kind === 'annotation' && !label.hidden);
+    expect(texts).toHaveLength(drawn);
+    for (const { id, text, rect } of texts) {
+      const node = g.scene.find((item) => item.id === `label:${id}`) as { font: Parameters<typeof measureText>[1] };
+      expect(rect.w).toBeCloseTo(measureText(text, node.font).width, 0);
+      expect(rect.x < width / 2 ? rect.x - g.plot.x : g.plot.x + g.plot.w - rect.x - rect.w).toBeCloseTo(0, 0);
+    }
+  }
+});

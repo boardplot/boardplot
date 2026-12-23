@@ -382,7 +382,7 @@ export const scenarioField = (/** @schemaText */ meaning: string) =>
   }).optional().describe(`AC, PY, PL, FC (or ACT, BUD, FCST, LY for last year). Codes and aliases accept any case.${meaning ? ` ${meaning}` : ''}`);
 
 export const cellMetaSchema = {
-  fill: z.string().optional().describe('Authored cell fill colour; overrides the inherited series fill. Lines, areas, slopes, funnels, waffles and tornado bars take one colour per series and warn option-ignored.'),
+  fill: z.string().optional().describe('Authored cell fill colour; overrides the inherited series fill. Lines, areas, slopes, funnels, waffles, tornado bars and reference series take one colour per series and warn option-ignored.'),
   format: formatExample.optional().describe('Format-by-example for this value, overriding the series or chart format.'),
   label: z.union([
     z.string().describe('Authored value label; ${value} inserts the formatted value. On a slope it replaces only the value part of the end label and keeps the series name. On a line or combo it draws at that point whatever valueLabels asks of the rest, and replaces the series end label when the point is the series end.'),

@@ -361,6 +361,46 @@ it('opens a card with a dash on an empty column slot', () => {
   expect(labelCardContent(hit[0]!).rows.map(row => row.text)).toEqual(['B', 'S: –']);
 });
 
+// A metric stack opened a card only on a mark, so the card went away between two bars.
+it('opens the card of the nearest category between two bars of a metric stack', () => {
+  const fixture = getFixtures('grid').find(candidate => candidate.id === 'metric-stack-volume')!;
+  const { request, geometry } = build({ type: 'grid', data: fixture.data, options: fixture.options });
+  const model = hoverModel(request, geometry);
+  const [first, second] = model.records;
+  const bar = (id: string) => (geometry.scene.find(node => node.t === 'rect' && node.id === id) as { rect: { x: number; w: number } }).rect;
+  const a = bar(first!.nodeIds[0]!), b = bar(second!.nodeIds[0]!);
+  const plot = (geometry.derived as { metricStack: { panels: { plot: { y: number } }[] } }).metricStack.panels[0]!.plot;
+  const at = (x: number) => hoverTargets(model, request, { point: { x, y: plot.y + 2 } }).map(record => record.id);
+  const gap = b.x - a.x - a.w;
+  expect(gap).toBeGreaterThan(1);
+  expect(at(a.x + a.w + gap * 0.4)).toEqual([first!.id]);
+  expect(at(a.x + a.w + gap * 0.6)).toEqual([second!.id]);
+});
+
+// The actual value of a bullet row was the only number on its card without a name.
+it('names the actual value on a bullet card by its column', () => {
+  const card = (options: object) => {
+    const { request, geometry } = build({ type: 'bullet', data: { rows: [{ id: 'o', label: 'Orders', value: 7863, target: 8410 }] }, options: { size: { width: 640 }, ...options } });
+    return labelCardContent(hoverModel(request, geometry).records[0]!).rows[1]!.text;
+  };
+  expect(card({})).toBe('Actual: 7,863');
+  expect(card({ columnOverrides: { actual: { label: 'Shipped' } } })).toBe('Shipped: 7,863');
+});
+
+// The two halves of a split neutral answer read as two series, so the card listed the answer twice under internal ids.
+it('lists the split neutral answer of a Likert chart once', () => {
+  const { request, geometry } = build({ type: 'likert', data: { scale: [{ id: 'd', label: 'Disagree' }, { id: 'n', label: 'Neutral', role: 'neutral' }, { id: 'a', label: 'Agree' }],
+    items: [{ id: 'q', label: 'Q', values: [100, 200, 300] }] }, options: { values: 'counts', size: { width: 720 } } });
+  const model = hoverModel(request, geometry);
+  const halves = model.records.filter(record => record.target.owner.seriesId?.startsWith('likert:n:'));
+  expect(halves).toHaveLength(2);
+  for (const nodeId of halves[0]!.nodeIds) {
+    const hit = hoverTargets(model, request, { nodeId });
+    expect(hit).toHaveLength(1);
+    expect(labelCardContent(hit[0]!).rows.slice(0, 2).map(row => row.text)).toEqual(['Q / Neutral', 'Responses: 200']);
+  }
+});
+
 // A host's extra facts must reach the card in their declared label, format and order, with no key dropped.
 it('lists cell details in the card through detailFields, then the undeclared keys', () => {
   const { request, geometry } = build({ type: 'column', data: {
@@ -844,7 +884,21 @@ describe('default card rows', () => {
     const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 50 }],
       overlays: [{ id: 'p', at: { region: 'US-TX' }, label: 'Audit', glyph }] }, options: { size: { width: 720, height: 714 } } });
     const marker = hoverModel(request, geometry).records.find(record => record.target.owner.categoryId === 'overlay:p')!;
-    expect(labelCardContent(marker).rows.slice(2).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
+    expect(labelCardContent(marker).rows.slice(1).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
+  });
+
+  // A marker's card printed the engine's status key ("good"), and the label of a marker without a number twice.
+  it('prints the status of a map marker in the words of the key, and a label once', () => {
+    const at = (region: string) => ({ region });
+    const cards = (options: object) => {
+      const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 5 }], overlays: [
+        { id: 'a', at: at('US-TX'), label: 'Site A', glyph: { kind: 'status', status: 'warn' } }, { id: 'b', at: at('US-ME'), label: 'Site B', glyph: { kind: 'status', status: 'good' } },
+        { id: 'c', at: at('US-CA'), label: 'Site C', glyph: { kind: 'marker' } }] }, options: { size: { width: 720, height: 714 }, ...options } });
+      return hoverModel(request, geometry).records.filter(record => record.target.owner.categoryId?.startsWith('overlay:'))
+        .map(record => labelCardContent(record).rows.slice(0, -1).map(row => row.text));
+    };
+    expect(cards({ overlayTones: { good: 'Live' } })).toEqual([['Site A', 'Warning'], ['Site B', 'Live'], ['Site C']]);
+    expect(cards({ locale: 'de' })[0]).toEqual(['Site A', 'Warnung']);
   });
 
   // A bar mekko printed "Share: 100.0% of 12.5%".

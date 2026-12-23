@@ -77,7 +77,7 @@ import { DEFAULT_TARGET, TARGET_SIZE, targetFloorsPx, type TargetSizeOptions } f
 import { seriesTextPaint } from '../../theme';
 import { annotationRef, defaultAnnotationId } from '../../types/annotations';
 import { disclosureNote } from '../../notes';
-import { maxOf, pushAll } from '../../arrays';
+import { maxOf, minOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { semanticPalettePaint } from '../../palettePaint';
 import { MARK_CONTRAST_FLOOR } from '../../colorDistance';
@@ -136,6 +136,8 @@ export function layoutButterfly(
     bracketRoom?: { left: number; right: number };
     /** A side gave its bracket up: no side takes room again. */
     roomSettled?: boolean;
+    /** The minimum width of the chart whose brackets are settled: they are now measured in the row type that draws them. */
+    settledMinWidth?: number;
     /** False for a caller that is not a row type (the pyramid): it keeps its canvas. */
     rowDriven?: boolean;
     /**
@@ -1236,7 +1238,8 @@ export function layoutButterfly(
       rows.length >= 2 ? { from: rows[0]!.id, to: rows[rows.length - 1]!.id } : undefined,
     occupied,
     plot,
-    theme: emphasisLabelTheme(theme),
+    theme: emphasisLabelTheme(comparison?.settledMinWidth === undefined ? theme
+      : { ...theme, type: { ...theme.type, label: { ...theme.type.label, size: labelFont.size } } }),
     plainLabelWeight: theme.type.label.weight,
     calloutRowPitch: rowDriven ? band.step : undefined,
     calloutLeavesRow: true,
@@ -1308,7 +1311,7 @@ export function layoutButterfly(
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
   const leftMinimum = minimumPane('a', leftBracket ? room.left : 0);
   const rightMinimum = minimumPane('b', rightBracket ? room.right : 0);
-  const minWidth = size.width - plot.w + centerW + (comparisonRun === 20
+  const minWidth = comparison?.settledMinWidth ?? size.width - plot.w + centerW + (comparisonRun === 20
     ? leftMinimum + rightMinimum : 2 * Math.max(leftMinimum, rightMinimum));
   // A kept bracket whose room lifts the floor above the asked width goes to the note list, as at a narrower width.
   // Only compact, the last form before a refusal, gives it up: a full chart that does not fit still falls back to compact.
@@ -1319,6 +1322,20 @@ export function layoutButterfly(
     const bracketRoom = left && (!right || room.left <= room.right) ? { left: 0, right: room.right }
       : right ? { left: room.left, right: 0 } : { left: 0, right: 0 };
     return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
+  }
+  // Which brackets draw is settled in the theme's label size. The row type draws their texts smaller, so the bars take
+  // the room the texts leave: at least that of the shortest text, and all of it where a side stacks two brackets.
+  const settled = comparison?.settledMinWidth !== undefined;
+  const shrink = settled ? 0 : 1 - labelFont.size / theme.type.label.size;
+  if (rowDriven && (settled || shrink > 0) && (leftBracket || rightBracket)) {
+    const fitted = (side: 'left' | 'right') => {
+      const texts = annResult.labels.filter((label) => label.slot === 'bracket' && (side === 'left') === (label.rect.x < centerX0));
+      return room[side] && texts.length ? Math.min(room[side], reach[side] + BRACKET_CLEAR - shrink * minOf(texts.map((label) => label.rect.w))) : room[side];
+    };
+    const bracketRoom = { left: fitted('left'), right: fitted('right') };
+    if (!settled || room.left - bracketRoom.left > 0.5 || room.right - bracketRoom.right > 0.5) {
+      return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true, settledMinWidth: minWidth });
+    }
   }
   pushAll(nodes, annResult.nodes);
   pushAll(nodes, labelsToNodes(theme, allLabels, (l) =>

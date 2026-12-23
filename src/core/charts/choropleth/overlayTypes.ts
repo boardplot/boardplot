@@ -5,6 +5,8 @@ import type { PlaceDecision, PlacedLabel, SceneNode, LintWarning } from '../../t
 
 export type GeoOverlaySize = 'sm' | 'md' | 'lg';
 export type GeoOverlayTone = 'good' | 'bad' | 'warn' | 'neutral' | 'info';
+/** The string key of each tone's word, for the key and the hover card. */
+export const OVERLAY_TONE_KEYS = { good: 'overlayGood', bad: 'overlayBad', warn: 'overlayWarn', neutral: 'overlayNeutral', info: 'overlayInfo' } as const;
 /** The key words for each overlay tone a map uses. */
 export type GeoOverlayToneNames = Partial<Record<GeoOverlayTone, string>>;
 

@@ -33,7 +33,7 @@ import { arrowLook } from './annotationArrow';
 import { anchorValueBox, arrowSeats, calloutArrowLook, calloutArrowReach, finishCalloutHeads, leaderCrossesLabel, leadersOffAnchorValues, valueEdgeToward, type CalloutHeadPlan } from './annotateCallout';
 import { composedTextRole, computedTextRole } from './textRole';
 import { drawCagrArm, drawDiffArm, drawSpanBracket, trimAnnotationGuides, type ArmDrawPass } from './annotateArms';
-import { boxCorners, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeatPastValue, textSeats, type DrawingCuts } from './annotateDrawing';
+import { boxCorners, boxWraps, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeatPastValue, textSeats, type DrawingCuts } from './annotateDrawing';
 import type { ComparisonLayout } from './annotateLinks';
 import type { GapBracketFrame, GapBracketPlan } from './annotateGapBracket';
 import { wrapText, type FontSpec, type TextMeasurer } from './text';
@@ -492,6 +492,8 @@ interface AnnotateRun {
   drawings?: DrawingCuts;
   /** Lines and arrows with an end on a text annotation, drawn once that text has its seat. */
   textDrawings?: TextDrawing[];
+  /** Draws each box that wraps categories, after the solve. */
+  lateBoxes?: (() => void)[];
   /** Callouts with a headline or an arrow, finished after the solve. */
   calloutHeads: Map<Id, CalloutHeadPlan>;
   gapBrackets: GapBracketPlan[];
@@ -560,7 +562,7 @@ function percentChangeText(s: AnnotationScope, kind: PercentChangeKind, pct: num
 interface AnnotationScope extends ArmDrawPass {
   id: Id;
   warnings: LintWarning[];
-  bandSpans: { id: Id; rect: Rect }[];
+  bandSpans: { id: Id; rect: Rect; periodShade?: boolean }[];
   eraBands: EraBandPlan[];
   addToleranceNeed: (pixels: number) => void;
   run: AnnotateRun;
@@ -661,7 +663,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     legDeficit: 0,
     toleranceNeed: 0,
   };
-  const bandSpans: { id: Id; rect: Rect }[] = [];
+  const bandSpans: { id: Id; rect: Rect; periodShade?: boolean }[] = [];
   const order = armOrder(input);
   const place = (ann: Annotation, n: number) => {
     const id = defaultAnnotationId(ann, n);
@@ -1886,6 +1888,24 @@ function placeDrawing(s: AnnotationScope, ann: Extract<Annotation, { kind: 'line
     return;
   }
   const ends = [resolveDrawingPoint(input, ann.from as DrawingPoint), resolveDrawingPoint(input, ann.to as DrawingPoint)] as const;
+  // A box that wraps bars and values waits for their final places, and takes none from another annotation.
+  if (ann.kind === 'box' && boxWraps(...ends)) {
+    const record: PlacedAnnotation = { id, kind: 'box', computedText: '', tone: 'neutral', nodeIds: [] };
+    s.placed.push(record);
+    (run.lateBoxes ??= []).push(() => {
+      const [from, to] = boxCorners(input, ...ends);
+      const failure = drawingFailure('box', from, to);
+      if (failure !== undefined) {
+        s.placed.splice(s.placed.indexOf(record), 1);
+        return warn(s, 'bad-anchor', `box '${id}': ${failure}`);
+      }
+      // The frame lies under the other annotations, so a label with a ground of its own covers it.
+      const frame: SceneNode[] = [];
+      record.nodeIds = drawDrawing(ann, id, from as Point, to as Point, input.theme, input.occupied, frame, s.nid, run.drawings ??= new Map());
+      s.nodes.unshift(...frame);
+    });
+    return;
+  }
   const [from, to] = ann.kind === 'box' ? boxCorners(input, ...ends) : ends;
   const failure = drawingFailure(ann.kind, from, to);
   if (failure !== undefined) return warn(s, 'bad-anchor', `${ann.kind} '${id}': ${failure}`);
@@ -2514,6 +2534,7 @@ function finishAnnotatePass(
   if (leaderAnchors.size > 0) leadersOffAnchorValues(solved.placed, leaderAnchors, input.occupied);
   trimAnnotationGuides(nodes, input.occupied);
   for (const drawing of run.textDrawings ?? []) drawFromText(input, run, drawing, solved.placed, nodes, warnings);
+  for (const draw of run.lateBoxes ?? []) draw();
   if (run.drawings) cutDrawingsAroundText(nodes, placed, input.occupied, warnings, run.drawings);
   pruneOrphanAnnotationArms(nodes, placed, solved.placed);
   input.annotations.forEach((annotation, index) => {

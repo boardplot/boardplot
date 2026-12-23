@@ -7,6 +7,7 @@
 
 import { type CSSProperties, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
+import { drawnSeries } from '../../core/adjacentSeries';
 import { interactionRecords } from '../../core/a11y/records';
 import type { SmallValues } from '../../core/formatPrecision';
 import { withChartFormats } from '../../core/formatSpec';
@@ -488,8 +489,12 @@ export function hoverTargets(model: HoverModel, request: ResolvedChartRequest, p
   // Over the dotted line of an event that sits on a category, the pointer reads the period under it: its card lists the event.
   const rule = !activation && pick.nodeId?.endsWith(':rule') && records.some(record => record.event?.categoryId !== undefined && record.nodeIds.includes(pick.nodeId!));
   const owners = pick.nodeId === undefined || rule ? [] : records.filter(record => record.nodeIds.includes(pick.nodeId!));
-  if (new Set(owners.map(record => record.target.owner.seriesId)).size > 1) return owners;
+  // The two halves of a split Likert neutral are one answer, so the card lists it once.
+  if (new Set(owners.map(record => drawnSeries(record.target.owner.seriesId ?? ''))).size > 1) return owners;
   const nodeRecord = owners[0];
+  // A metric stack lists no panel plots. Off its marks the pointer's column names the category, and the card adds the other panels.
+  const column = !nodeRecord && placement?.stackBand && pick.point && focusBandTargets(records, placement.stackBand, pick.point)[0];
+  if (column) return [column];
   const panel = nodeRecord?.target.panel
     ? placement?.panels?.find(entry => entry.panel === nodeRecord.target.panel)
     : pick.point ? panelAtPoint(placement?.panels ?? [], pick.point) : undefined;

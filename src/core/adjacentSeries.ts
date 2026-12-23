@@ -63,7 +63,7 @@ function visibleStackSpans(samples: readonly SeriesColorSample[]): SeriesColorSa
  * axis into 'likert:<id>:neg' and 'likert:<id>:pos': two halves of one
  * response, in one colour, which the lint read as two neighbours that match.
  */
-function drawnSeries(id: Id): Id {
+export function drawnSeries(id: Id): Id {
   return id.replace(/^(likert:.+):(?:neg|pos)$/, '$1');
 }
 
