@@ -84,6 +84,9 @@ it('a highlighted bin the row leaves out says its name with its value', () => {
   const spec = { type: 'column', data: { categories, series: [{ id: 'a', label: 'Orders', values: [3, 6, 11, 19, 30, 44, 58, 66, 63, 52, 39, 27, 17, 10, 5, 2] }] }, options: { highlight: ['b11'] } };
   const body = render({ spec, format: 'svg', target: 'dashboard', width: '334px', height: '320px' }).body as any;
   expect(body.svg.replace(/<\/?tspan[^>]*>/g, ' ')).toMatch(/> *210-220 +27 *</);
+  // A value that the spec pins to its place kept neither the place nor a warning.
+  const pinned = render({ spec: { ...spec, options: { ...spec.options, labelPlacements: { 'point:a:b11': 'outsideTop' } } }, format: 'svg', target: 'dashboard', width: '334px', height: '320px' }).body as any;
+  expect(pinned.svg.replace(/<\/?tspan[^>]*>/g, ' ')).toMatch(/> *27 *</);
 });
 
 // Codes joined by a hyphen look like ranges; read as bins, a narrow card would leave most of them without a name.
