@@ -152,8 +152,8 @@ export interface ChartCore<
   prepareLayout?(data: D, options?: O): LayoutFn<D, O, M, DV>;
   /** Height-search inputs shared by every possible label outcome of a discarded opening. */
   openingPlot?(data: D, options: O, size: { width: number; height: number }): { plot: number; freed: number; part: number; certifiedChrome?: number } | undefined;
-  /** Returns the slope reference plot height when the chart can measure it without drawing. */
-  referencePlotHeight?(data: D, options?: O): number | undefined;
+  /** Draws a chart of an `open` size at the height its content takes, and reports that height (slope). */
+  atContentHeight?(geometry: Geometry<M, DV>, data: D, options: O, layout: (options: O) => LayoutResult<M, DV>, open: boolean): LayoutResult<M, DV>;
   /** The full one-row key when every automatic candidate can only omit its entries. */
   coveringKey?(data: D, options: O, baseline: Geometry<M, DV>): Pick<Geometry, 'scene' | 'legend'> | undefined;
   /** True when the one taller fixed candidate must retain at least as many noted labels. */

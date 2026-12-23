@@ -82,6 +82,8 @@ export function freedChromeOf(frame: FrameGeometry | undefined): number {
  * height ignores it.
  */
 const partNeeds = new WeakMap<FrameGeometry, number>();
+/** The plot floor at the hard minimum, beside the comfortable one that the frame holds (notePlotFloor in sizing.ts). */
+export const hardPlotFloor = new WeakMap<FrameGeometry, number>();
 export function recordPartNeed(frame: FrameGeometry, px: number): void {
   if (px > (partNeeds.get(frame) ?? 0)) partNeeds.set(frame, px);
 }
@@ -93,6 +95,12 @@ export function partNeedOf(frame: FrameGeometry | undefined): number {
 /** A grid whose natural height is what its tiers ask for in their slots: an automatic height grows to it until the tiers fit. */
 export const slotDemandHeight = new WeakSet<FrameGeometry>();
 
+/** Keeps a side note of one object on the copy that takes its place. */
+export function carry<K extends object, V>(notes: WeakMap<K, V>, from: K, to: K): void {
+  const note = notes.get(from);
+  if (note !== undefined) notes.set(to, note);
+}
+
 /** Keep the static footer plan, the freed room and the part need when layout copies its frame. */
 export function copyFrame(frame: FrameGeometry, patch?: Partial<FrameGeometry>): FrameGeometry {
   return retainFrameState(frame, { ...frame, ...patch });
@@ -100,16 +108,13 @@ export function copyFrame(frame: FrameGeometry, patch?: Partial<FrameGeometry>):
 
 /** Keep chart-owned measurements when the footer is solved again on the same canvas. */
 export function retainFrameState(frame: FrameGeometry, copy: FrameGeometry): FrameGeometry {
-  const storyFit = storyFrameFit.get(frame);
-  if (storyFit) storyFrameFit.set(copy, storyFit);
-  const plan = footerPlans.get(frame);
-  if (plan) footerPlans.set(copy, plan);
+  carry(storyFrameFit, frame, copy);
+  carry(footerPlans, frame, copy);
+  carry(partNeeds, frame, copy);
+  carry(hardPlotFloor, frame, copy);
+  carry(liveFooterExtra, frame, copy);
   const freed = freedChrome.get(frame);
   if (freed) freedChrome.set(copy, new Map(freed));
-  const need = partNeeds.get(frame);
-  if (need) partNeeds.set(copy, need);
-  const extra = liveFooterExtra.get(frame);
-  if (extra) liveFooterExtra.set(copy, extra);
   if (slotDemandHeight.has(frame)) slotDemandHeight.add(copy);
   return copy;
 }

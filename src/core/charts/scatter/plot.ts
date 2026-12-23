@@ -31,7 +31,7 @@ import type { Theme } from '../../types/theme';
 import type { NormGroup, NormPt, ScatterDomain, ScatterEnv, ScatterFonts, ScatterPaints, ScatterPlotArea } from './model';
 import { drawnValueLines } from './valueLines';
 import { bandedAxes, ZONE_BAND_GAP } from './zones';
-import { atHardMinimum, HARD_COMPACT_PLOT, plotFloorRows, sameContent } from '../../sizing';
+import { HARD_COMPACT_PLOT, notePlotFloor, sameContent } from '../../sizing';
 import { maxOf } from '../../arrays';
 import { inLegendOrder } from '../../legendOrder';
 
@@ -450,7 +450,7 @@ export function scatterPlotArea(
   // reserve a measured plot after notes, including both caption rows.
   const labelH = measure('0', fonts.label).height;
   // Scatter is outside HOLDS_COMPACT_PLOT, so it holds the hard-minimum plot itself.
-  let minPlot = Math.max(plotFloorRows(options) * labelH + 8, atHardMinimum(options) ? HARD_COMPACT_PLOT : 0);
+  let minPlot = 0;
   if (domain.quadrants.derived && options.quadrants?.labels) {
     const split = yScale([dyLo, dyHi], [0, 1])(domain.quadrants.derived.y);
     const shares = [split, 1 - split].filter(share => share > 0 && share < 1);
@@ -470,8 +470,8 @@ export function scatterPlotArea(
   if ((options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && panelTypeClass(options) === undefined && rawHeight < wish) {
     minPlot = Math.max(minPlot, wish);
   }
-  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0,
-    env.size.height + (frame.deficit ?? 0) + minPlot - rawHeight);
+  notePlotFloor(frame.frame, options, (rows) => env.size.height + (frame.deficit ?? 0)
+    + Math.max(rows * labelH + 8, rows === 2 ? HARD_COMPACT_PLOT : 0, minPlot) - rawHeight);
   const rFraction = plot.w < NARROW_PLOT ? MAX_R_FRACTION_NARROW : MAX_R_FRACTION;
   const { bubbleMode, sizeMax } = domain;
   const plotMin = Math.min(plot.w, plot.h);

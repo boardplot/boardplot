@@ -138,13 +138,23 @@ export function drawnHeight(pinned: Geometry, lowest: number, layoutAt: (size: S
   };
   const canvas = pinned.size.height;
   const frame = canvas - growth;
-  let [low, high] = [Math.max(1, Math.floor(lowest)), Math.ceil(frame)];
-  if (high - low <= 1) return canvas;
-  if (!draws(low)) {
-    while (high - low > 1) {
-      const middle = Math.floor((low + high) / 2);
-      if (draws(middle)) high = middle; else low = middle;
-    }
-  } else high = low;
+  let [low, high] = [Math.max(1, Math.floor(lowest)) - 1, Math.ceil(frame)];
+  const natural = Math.ceil(pinned.sizing!.naturalHeight - growth);
+  // Most charts fill their frame: the smallest empty band settles those. A few pixels above its natural height a chart
+  // can still spread, so a natural height that close to the frame is asked too.
+  const tallest = Math.floor(frame - MIN_EMPTY_BAND);
+  if (tallest <= low) return canvas;
+  if (draws(tallest)) high = tallest;
+  else if (natural < tallest - 10) return canvas;
+  // The answer is often the natural height, a pixel or two under it, or the least height. Else the search goes on by halves.
+  for (const height of [natural - 2, natural - 1, natural, low + 1]) {
+    if (height <= low || height >= high) continue;
+    if (draws(height)) { high = height; break; }
+    low = height;
+  }
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (draws(middle)) high = middle; else low = middle;
+  }
   return frame - high >= MIN_EMPTY_BAND ? Math.min(high + growth, canvas) : canvas;
 }

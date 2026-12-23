@@ -171,6 +171,8 @@ export interface ComboArea {
   anomalyLabelX: number;
   axisTitles: ComboAxisTitles;
   topPad: number;
+  /** The plot has no more height to give to a bracket over it. */
+  padFull: boolean;
   valueLineRows: Map<Id, Rect>;
   tickFont: FontSpec;
   labelFont: FontSpec;

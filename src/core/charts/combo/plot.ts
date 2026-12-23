@@ -17,7 +17,7 @@ import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import type { Rect } from '../../geometry';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
-import { PLOT_FLOOR_PX, plotFloorRows, sameContent } from '../../sizing';
+import { notePlotFloor, PLOT_FLOOR_PX, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
 import { layoutStepKey } from '../../theme';
 import { staticFrame } from '../../footer';
@@ -859,7 +859,8 @@ export function comboPlotArea(
   const plotH0NoBand = heightAt(0);
   const hangingReserveNoBand = hangingAt(plotH0NoBand);
   const minRawH = Math.max(10, options.mode === 'compact' ? 80 : 0);
-  let bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, Math.floor(plotH0NoBand - hangingReserveNoBand - minRawH))) : 0;
+  const maxBandPad = Math.floor(plotH0NoBand - hangingReserveNoBand - minRawH);
+  let bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, maxBandPad)) : 0;
   while (bandPad > 0 && heightAt(bandPad) - hangingAt(heightAt(bandPad)) < minRawH) bandPad--;
   topPad = baseTopPad + bandPad;
   const plotH0 = heightAt(bandPad);
@@ -872,8 +873,7 @@ export function comboPlotArea(
     h: plotHeightAfter(frame, size.height, plotH0 - hangingReserve),
   };
   // keep room for the value labels and for separated anomaly labels.
-  const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
-  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot
+  notePlotFloor(frame.frame, options, (rows) => size.height + (frame.deficit ?? 0) + (rows * measure('0', labelFont).height + 8)
     - (plotH0NoBand - (pinned ? hangingAt(plotH0NoBand, stackEnd) : hangingReserveNoBand)));
   if (showPrimaryAxis) {
     plot.x += leftAxisReserve;
@@ -900,7 +900,7 @@ export function comboPlotArea(
   // The engine's own date labels make a date row whatever their words (catPlan.dateNumeric).
   const dateNumericTicks = catPlan.dateNumeric || dateNames;
   return {
-    frame, leftAxisReserve, rightAxisReserve, axisTitles, topPad, tickFont, labelFont, strongFont, gtH, valueLineRows,
+    frame, leftAxisReserve, rightAxisReserve, axisTitles, topPad, padFull: rawBandPad > bandPad || rawBandPad >= maxBandPad, tickFont, labelFont, strongFont, gtH, valueLineRows,
     first: texts.first, last: texts.last, gutters, endpointWidth, band, catPlan,
     ...(authored?.ticks ? { intervalTicks: authored.ticks } : {}),
     dateNumericTicks,

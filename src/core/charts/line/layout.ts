@@ -36,7 +36,7 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
-import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
+import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotFloorOf, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
@@ -1086,7 +1086,7 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
     // a drawing into a refusal: a name the value wraps gives that value back to the note line,
     // and if the floor still passes the height, no value folds.
     const fixedHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
-    const floor = (g: LineGeometry) => Math.max(g.frame.minHeight ?? 0, g.frame.plotMinHeight ?? 0);
+    const floor = (g: LineGeometry) => Math.max(g.frame.minHeight ?? 0, plotFloorOf(g.frame));
     const height = geometry.size.height;
     if (!fixedHeight || floor(refolded) <= height || floor(geometry) > height) return refolded;
     const lines = new Map(geometry.labels.map((label) => [label.id, label.lines.length]));
@@ -1546,7 +1546,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });
-  Object.assign(geometry, lostBracketRoom(annResult, options.annotations));
+  Object.assign(geometry, lostBracketRoom(annResult, options.annotations, area.padFull));
   if (solveCtx.rowsFill) Object.assign(geometry, lastValues);
   // The tie key seat over a bump plot sits in the header gap.
   // When the word for the ring has no seat, the plot gives it half a line more

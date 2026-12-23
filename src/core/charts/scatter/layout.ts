@@ -33,7 +33,7 @@ import { staticFrame, storyFrameFit } from '../../footer';
 import { currentSmallValues, formatScopeKey, withSmallValues } from '../../formatPrecision';
 import { deferLayout, requestMemo } from '../../layoutPlan';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
-import { sameContent } from '../../sizing';
+import { atHardMinimum, sameContent } from '../../sizing';
 import { layoutStepKey, spaceTokens, emphasisWeight, strokeToken, dashToken } from '../../theme';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex, type OccupiedClaim, type OccupiedIndex } from '../../label/occupied';
@@ -822,6 +822,7 @@ function layoutScatterRun(
   if (options.story && staticFrame.pinned && !staticFrame.live && legendPosition !== 'right'
     && !engineNotes && !options.unit && !options.annotations?.length && !options.labelPlacements
     && (!options.measure || options.measure === defaultMeasurer)) {
+    atHardMinimum(options); // The answer below depends on it, so the two checks draw apart.
     storyFrameFit.set(frame.frame, (bottom, width) => {
       const counted = staticFrame.countable;
       const probe = { ...env, options: { ...options, margin: { ...options.margin, bottom } } };

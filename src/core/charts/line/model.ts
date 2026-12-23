@@ -309,6 +309,8 @@ export interface LineArea {
   /** The top of the value-axis title: in its own row at the top of the head band, or in the FC row. */
   axisTitleY: number;
   topPad: number;
+  /** The plot has no more height to give to a bracket over it. */
+  padFull: boolean;
   plot: Rect;
   y: LinearScale;
   /** The drawing position of a line point. The axis scale keeps the true mapping. */

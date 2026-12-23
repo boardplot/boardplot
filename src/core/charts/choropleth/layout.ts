@@ -1297,11 +1297,16 @@ function layoutMapPass(
   // The second floor is lower than the first, so a map drawn for the first one holds there too.
   const counted = new Map<string, typeof geometry>();
   /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
+  const listOf = (must: readonly string[], count?: number) =>
+    [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
+  const leavesWidth = (floor: number, ids: readonly string[], count?: number) => {
+    const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
+    return Math.max(beside, under) >= floor;
+  };
   const roomy = (floor: number, must: readonly string[], count?: number) => {
     for (;;) {
-      const ids = [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
-      const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
-      if (Math.max(beside, under) < floor) return undefined;
+      const ids = listOf(must, count);
+      if (!leavesWidth(floor, ids, count)) return undefined;
       const key = ids.join();
       let next = count === undefined ? undefined : counted.get(key);
       if (!next) try {
@@ -1328,11 +1333,17 @@ function layoutMapPass(
   // It takes the room the map leaves free, and room from the map only where that holds no list.
   const held = drawn.labels.flatMap(({ id, owner }) => (id === `small-member-value:${owner.categoryId}` ? [owner.categoryId!] : []));
   for (const floor of new Set([drawnWidth(drawn.derived.mapFrame), least])) {
-    let best: typeof geometry | undefined;
-    for (let low = Math.max(1, held.length), high = valuesById.size; low <= high;) {
-      const count = (low + high) >> 1;
+    let best: typeof geometry | undefined, low = Math.max(1, held.length), high = valuesById.size;
+    // A list that is too long for its room costs no drawing, and one that fits costs two. So the search starts at the longest
+    // list the widths allow and comes down until one is drawn. Where that one fails, it goes on by halves.
+    for (let from = low; from <= high;) {
+      const count = (from + high) >> 1;
+      if (leavesWidth(floor, listOf(held, count), count)) from = count + 1; else high = count - 1;
+    }
+    for (let halves = false; low <= high;) {
+      const count = halves ? (low + high) >> 1 : high, drawings = counted.size;
       const next = roomy(floor, held, count);
-      if (next) { best = next; low = count + 1; } else high = count - 1;
+      if (next) { best = next; low = count + 1; } else { high = count - 1; halves ||= counted.size > drawings; }
     }
     if (best) return best;
   }

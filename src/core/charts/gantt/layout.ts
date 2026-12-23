@@ -47,7 +47,7 @@ import { disclosureNote, disclosuresShown } from '../../notes';
 import { rectContains, rectsOverlap, segmentHitsRect, type Rect } from '../../geometry';
 import { resolveSize } from '../../normalize/shared';
 import { rowDrivenHeight } from '../../rowCanvas';
-import { ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, cardReferenceHeight, FORCE_COMPACT, heightOmitted, rowSizing, sameContent, sideKeyGivesWay } from '../../sizing';
+import { ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, cardReferenceHeight, fitsSize, FORCE_COMPACT, heightOmitted, rowSizing, sameContent, sideKeyGivesWay } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { getChart } from '../../registry';
 import { AUTO_LEGEND } from '../../legendPolicy';
@@ -622,6 +622,9 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // This open-height probe reads only width acceptance, not the repaired labels or height.
   if ((options as { [ACCEPTANCE_PROBE]?: boolean })[ACCEPTANCE_PROBE]
     && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && first.size.width >= first.sizing!.minWidth) return first;
+  // A set height that is too low for the rows refuses the chart, whatever a retry does for its labels.
+  const openHeight = heightOmitted(options.size) || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
+  if (!openHeight && panelTypeClass(options) === undefined && !fitsSize(first.size, first.sizing!)) return first;
   if (!unreadItems(first, options).size) return first;
   const { env } = prepared ?? prepareGantt(data, options);
   const autoHeight = heightOmitted(options.size);
@@ -641,7 +644,6 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
     }
     return geo;
   };
-  const openHeight = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
   // A custom measurer can change between calls, so keep its original draw order.
   let before = openHeight && isCachedTextMeasurer(env.measure) ? settle(first, { rows: new Set() }) : undefined;
   if (before?.refused) before = undefined;

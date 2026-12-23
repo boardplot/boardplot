@@ -5,13 +5,14 @@ import { INTERACTIVE_LAYOUT, footerPlans, footerType, staticFrame, wrapFootnote 
 import { publishDeferred } from './deferred';
 import { allQuiet, isQuiet, chartNotes, copyNote, engineNoteMeta, keepNoteMeta, notesPanelLabel, printsNote, shownNoteKinds, sourceLine, unprintedNotes, type ChartNote } from './notes';
 import { fittedNote, frameTextSpan } from './frame';
-import { emphasisWeight, panelTypeClass, spaceTokens } from './theme';
+import { emphasisWeight, panelTypeClass, resolveTheme, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
 import { CARD_CLASS_WIDTH, FIXED_SIZE_PROBE, LAYOUT_CALL, heightOmitted } from './sizing';
 import { TEXT_ASCENT } from './text';
-import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from './types/scene';
-import { round2 } from './geometry';
+import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, RefusedLayout, SceneNode } from './types/scene';
+import type { ThemeRef } from './types/theme';
+import { round2, type Size } from './geometry';
 import { maxOf } from './arrays';
 import { missesLabel } from './label/lost';
 
@@ -52,6 +53,12 @@ function notedValuesWarning(geo: Geometry<object, object>): LintWarning | undefi
 /** Whether `other` prints every label of `geometry`: a smaller map leaves names and table rows out without a hidden label. */
 const printsAll = (other: LayoutResult<object, object>, geometry: Geometry<object, object>) => !other.refused && !missesLabel(geometry.labels, other.labels);
 
+/** Whether a refused chart misses no more height than the gaps around its footer: more room than that never comes from below the marks. */
+function missesFooterGaps(refused: RefusedLayout, options: object | undefined): boolean {
+  const { margin, gapAxisFootnote } = spaceTokens(resolveTheme((options as { theme?: ThemeRef } | undefined)?.theme), refused.size.width);
+  return (refused.warnings[0]!.expected!.minimum as Size).height - refused.size.height <= margin.bottom + gapAxisFootnote;
+}
+
 function staticFooterLayout<D, O extends object, M extends object, DV extends object>(
   layout: (data: D, options?: O) => LayoutResult<M, DV>, data: D, options?: O, type?: string,
 ): LayoutResult<M, DV> {
@@ -77,7 +84,7 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
         const held = layout(data, { ...options, [LAYOUT_CALL]: undefined, [FIXED_SIZE_PROBE]: true } as unknown as O);
         if (printsAll(held, geometry)) geometry = held;
       }
-    } else if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor') {
+    } else if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor' && missesFooterGaps(geometry, options)) {
       // Keep an existing exact fit when its footer can use space below the marks.
       staticFrame.pinned = false;
       const prior = layout(data, options);

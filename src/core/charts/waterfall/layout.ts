@@ -415,11 +415,13 @@ function growthArms(options: WaterfallOptions, data: WaterfallData): boolean {
 
 /**
  * Whether the net change on one line can print a label more. The solver places the net change last, so without an
- * annotation a hidden one can gain only itself, and only by the one seat it lacks: centred on its bar, past the plot.
+ * annotation, a focus or an authored priority a printed one keeps no other label out. A hidden one can gain only itself,
+ * and only by the one seat it lacks: centred on its bar, past the plot.
  */
 function oneLineNetHelps({ labels, marks, plot, size }: Geometry<WaterfallMarks, WaterfallDerived>, options: WaterfallOptions): boolean {
   const net = labels.find((label) => label.id.startsWith('net:'));
-  if (!net?.hidden || options.annotations?.length || options.labelPlacements) return net !== undefined;
+  if (!net || options.annotations?.length || options.labelPlacements) return net !== undefined;
+  if (!net.hidden) return options.focus !== undefined || labels.some((label) => lost(label) && label.priority <= net.priority);
   const theme = chartTheme(options);
   const { width } = (options.measure ?? defaultMeasurer)(net.text, { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) });
   const { rect } = marks.bars[marks.bars.length - 1]!;
@@ -604,10 +606,17 @@ function layoutVerticalSeats(
   // - A broken axis keeps little headroom over the top bar: the bars stand lower by the few pixels the value lacks.
   // - A value too close to its neighbour's stands just clear of it, further out from its own bar (clearNeighbourValues).
   if (pass.labels.some((label) => isStepValue(label) && (label.hidden === 'collision' || label.hidden === 'density'))) {
-    const base = stand(pad, true);
-    const rooms = options.valueAxis?.break && canGain(pass, options, base, stand(pad + 16, true)) ? [2, 4, 6, 8, 10, 12, 14, 16] : [];
-    for (const room of [...rooms, 0]) {
-      const trial = room === 0 ? base : stand(pad + room, true);
+    const stands = new Map<number, BridgeStand>();
+    const at = (room: number) => {
+      const made = stands.get(room) ?? stand(pad + room, true);
+      stands.set(room, made);
+      return made;
+    };
+    // The rooms in steps of 2 px, found by halves: a part where no value can gain a seat is left out whole.
+    const roomsIn = (least: number, most: number): number[] => !canGain(pass, options, at(least), at(most)) ? []
+      : most - least > 2 ? [...roomsIn(least, (least + most) / 2), ...roomsIn((least + most) / 2, most)] : [most];
+    for (const room of [...(options.valueAxis?.break ? roomsIn(0, 16) : []), 0]) {
+      const trial = at(room);
       if (room === 0) clearNeighbourValues(trial.requests);
       if (!canGain(pass, options, trial)) continue;
       const next = trial.solve();
