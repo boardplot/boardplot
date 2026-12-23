@@ -87,21 +87,19 @@ export function stackConnectors(input: StackConnectorInput, nodes: SceneNode[], 
         owner: { seriesId: s.id, categoryId: first.id },
         part: 'seriesConnector',
       });
-      // The ink reaches w/2 PERPENDICULAR to the line, so each axis is padded
-      // by that radius projected onto it, not by a flat w/2. The claim owner is
-      // foreign to segment labels, so even the first segment's outside
-      // candidates route around the gap geometry.
+      // The claim is the inked line inside the gap between the two bands: neither the box around a slope nor the
+      // band edges its ends touch block a label. The ink reaches w/2 perpendicular to the line. The claim owner is
+      // foreign to segment labels, so an outside seat still routes around it.
       const pad = strokeBoxPad(strokeToken(theme, 'rule'), x2 - x1, y2 - y1);
+      const [padX, padY] = axis === 'x' ? [pad.x, 0] : [0, pad.y];
+      const slope = (x2 - x1) * (y2 - y1) < 0 ? -1 : 1;
+      const [nx, ny] = [pad.x, -slope * pad.y];
       claims.claim(
-        {
-          x: Math.min(x1, x2) - pad.x,
-          y: Math.min(y1, y2) - pad.y,
-          w: Math.max(Math.abs(x2 - x1) + 2 * pad.x, 1),
-          h: Math.max(Math.abs(y2 - y1) + 2 * pad.y, 1),
-        },
+        { x: Math.min(x1, x2) - padX, y: Math.min(y1, y2) - padY, w: Math.max(Math.abs(x2 - x1) + 2 * padX, 1), h: Math.max(Math.abs(y2 - y1) + 2 * padY, 1) },
         'mark',
         { seriesId: '__seriesConnector', categoryId: first.id },
         'connector',
+        [{ x: x1 - nx, y: y1 - ny }, { x: x1 + nx, y: y1 + ny }, { x: x2 + nx, y: y2 + ny }, { x: x2 - nx, y: y2 - ny }],
       );
     }
   }

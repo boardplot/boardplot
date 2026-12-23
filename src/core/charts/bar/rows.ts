@@ -47,11 +47,11 @@ import type { Geometry, LintWarning, PlacedAnnotation, PlacedLabel, ShownMark } 
 import { layoutBarLocalAnnotations } from './annotations';
 import { displayFor, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
-import { planBarLabels } from './labels';
+import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { barHalves, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, CAT_MAX_LINES, BarTooTall, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, RIGHT_ROOM, STOP_IF_TOO_TALL, type BarArea, type BarDomain, type BarMarkGeometry } from './model';
+import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL, TICK_VALUE_ONLY } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
-import { barPlotArea, solveBarFrame, barPassText } from './plot';
+import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
 import { layoutSeats } from '../band/seatTrial';
 import { keepBandTotals } from '../band/valueNotes';
@@ -135,8 +135,6 @@ export type BarRowsForFrame<R> = (domain: BarDomain, area: BarArea, claims: Occu
   { result: R } | { save: (result: R) => void };
 
 export type BarNaturalMinimum = (width: number, height: number, drawMinimum: () => number | undefined) => number | undefined;
-
-export const LABEL_PAD = 2;
 
 /** Native bars supply the interval layout. A column can reach only the interval refusals. */
 type RowIntervalLayout = (data: ChartData, options: BarOptions, mode: RowIntervalMode) => Geometry<BarMarks, BarDerived>;
@@ -564,12 +562,12 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   const scene = layoutBarMarks(domain, paints, area, needsAnnotationPass);
   const local = layoutBarLocalAnnotations(domain, area, warnings, features.indicator);
   pushAll(scene.nodes, local.nodes);
-  for (const c of [...scene.claims.snapshot(), ...local.claims.snapshot()]) occupied.claim(c.rect, c.kind, c.owner, c.part);
+  for (const c of [...scene.claims.snapshot(), ...local.claims.snapshot()]) occupied.claim(c.rect, c.kind, c.owner, c.part, c.polygon);
   const { size, theme } = domain;
   const solveCtx: SolveCtx = labelCtx(theme, size, options, {
     measure: domain.measure,
     plot: area.plot,
-    labelPad: 2,
+    labelPad: LABEL_PAD,
     // values valueLabels picks are no scatter; each one that cannot sit goes to the note alone.
     seriesUniform: pickedValues(options) ? undefined : bandValueLabelUniformity(),
   });
@@ -631,6 +629,20 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   }
   pushAll(warnings, annotated.warnings);
   const result = finish(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
+  // The word "Net" and the key a range brings give way where their room would cost a label or the chart.
+  const tooTall = (at: BarDomain, rows: BarArea) => standardBarSizing(at, rows, rows.catLines).minHeight > at.size.height + SIZE_TOLERANCE;
+  if (!(PLAIN_FORM in options) && (rangeKeyed(domain) || domain.cats.some((_, ci) => namesNet(domain, ci)))
+    && (tooTall(domain, area) || result.labels.some(({ hidden }) => hidden))) {
+    const plain = layoutStandardBar(data, { ...options, [PLAIN_FORM]: true } as BarOptions, features, annotationPass, finish);
+    if (tooTall(domain, area) || losesLabel(plain, result)) return plain;
+  }
+  // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
+  const [reference, second] = domain.refSeries;
+  if (reference && !second && !(TICK_VALUE_ONLY in options) && !(options.labels && Array.isArray(options.labels.tick))
+    && area.frame.legend?.items.some(({ id }) => id === reference.id) && result.labels.some(({ kind, hidden }) => kind === 'tick' && hidden)) {
+    const short = layoutStandardBar(data, { ...options, [TICK_VALUE_ONLY]: true } as BarOptions, features, annotationPass, finish);
+    if (losesLabel(short, result) && !losesLabel(result, short)) return short;
+  }
   rows?.save(result);
   // A bracket, a difference, a callout or a note without a seat beside the bars gets the width it lacks, once, as long as the names
   // and bars keep the share a plot keeps beside its key. The room stays only where it draws one more label and costs none.

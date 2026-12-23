@@ -1787,8 +1787,9 @@ describe('type steps toward the reader floor before a size refusal', () => {
   });
 
   it('keeps the refusal when the author sets the text size or the refusal', () => {
-    expect(run(half({ textScale: 1 })).refused).toBe(true);
-    expect(run(half({ textSize: 18 })).refused).toBe(true);
+    // bandFraction holds the gap between the groups, which would close otherwise.
+    expect(run(half({ textScale: 1, bandFraction: 0.7 })).refused).toBe(true);
+    expect(run(half({ textSize: 18, bandFraction: 0.7 })).refused).toBe(true);
     expect(run(half({ belowMinimum: 'refuse' })).refused).toBe(true);
   });
 
@@ -2059,4 +2060,47 @@ it('drops the category title when it would hide a label, and keeps an empty titl
   const empty = draw({ title: '' });
   if (empty.refused) throw new Error('refused');
   expect(empty.labels.filter(label => label.hidden).length).toBe(plain.labels.filter(label => label.hidden).length);
+});
+
+// Four groups of three labelled bars were refused on the slide-16x9 preset while the space between the groups stood empty.
+it('closes the gap between the groups of a bar chart before it refuses a low canvas', () => {
+  const request = (height: number, extra: object = {}) => ({ type: 'bar', data: {
+    categories: ['Germany', 'France', 'Italy', 'Spain'].map(label => ({ id: label, label })),
+    series: ['2023', '2024', '2025'].map((label, i) => ({ id: label, label, values: [120, 98, 76, 54].map(value => value + 7 * i) })),
+  }, options: { title: 'Revenue grew across the period', target: 'slide', size: { width: 720, height }, ...extra } }) as never;
+  const drawn = layoutResolvedRequest(resolveChartRequest(request(405)));
+  expect(drawn.refused || drawn.labels.filter(({ kind, hidden }) => kind === 'point' && !hidden).length).toBe(12);
+  expect(measure(request(405)).refused).toBeUndefined();
+  // The refusal names the height the closed form draws at.
+  const floor = canDraw(request(300)).minimum!.height;
+  expect([floor < 405, canDraw(request(floor)).ok]).toEqual([true, true]);
+  expect(canDraw(request(405, { bandFraction: 0.7 })).ok).toBe(false);
+  // A target band gives up the row over the plot for its name and bounds.
+  for (const id of ['plan-corridor', 'tolerance-band']) {
+    const { data, options, annotations } = getFixtures('bar').find((fixture) => fixture.id === id)!;
+    expect(canDraw({ type: 'bar', data, annotations, options: { ...options, size: { width: 340, height: 220 } } } as never).ok, id).toBe(true);
+  }
+});
+
+// The box around each sloped connector hid nine of 25 labels on a half-height slide and lifted one total beside the row above.
+it('keeps every value of a stacked bar with connectors, each total on its own row', () => {
+  const rows = [['North America', 61, 48, 20], ['Western Europe', 57, 62, 35], ['Germany', 120, 90, 60], ['Japan', 41, 45, 31], ['Rest of world', 33, 30, 25]] as const;
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'bar', data: {
+    categories: rows.map(([label]) => ({ id: label, label })),
+    series: ['Hardware', 'Software', 'Services'].map((label, i) => ({ id: label, label, values: rows.map(row => row[i + 1] as number) })),
+  }, options: { title: 'Services take over the mix', variant: 'stacked', connectors: true, target: 'slide', size: { width: 960, height: 300 } } } as never)) as Geometry;
+  expect(result.labels.filter(({ hidden }) => hidden)).toEqual([]);
+  const middle = (id: string) => { const { rect } = result.labels.find(label => label.id === id)!; return rect.y + rect.h / 2; };
+  for (const [label] of rows) expect(middle(`grandTotal:${label}`)).toBeCloseTo(middle(`segment:Hardware:${label}`), 1);
+});
+
+// A net total took the seats of the next columns' names, and a thin part's value beside its bar dropped where a connector starts under it.
+it('keeps the column names and the values past a bar end on mixed-sign stacks with connectors', () => {
+  const names = ['North', 'South', 'East', 'West', 'Centre', 'Export', 'Online', 'Retail', 'Partner', 'Direct', 'Outlet', 'Other'];
+  const values = [[80, 95, 40, 90, -20, 30, 12, 55, -60, 18, 70, 25], [-50, -41, -105, 0, 35, -12, -30, 20, 45, -8, -66, 10]];
+  const hidden = (type: 'bar' | 'column', options: object) => (layoutResolvedRequest(resolveChartRequest({ type, data: {
+    categories: names, series: ['Hardware', 'Software'].map((label, i) => ({ id: label, label, values: values[i]! })),
+  }, options: { title: 'Orders by region', variant: 'stacked', connectors: true, target: 'slide', ...options } } as never)) as Geometry).labels.filter((label) => label.hidden).map(({ id }) => id);
+  expect(hidden('column', { format: '0.0', unit: '€m', size: { width: 960, height: 300 } }).filter((id) => id.startsWith('category:'))).toEqual([]);
+  expect(hidden('bar', { size: { width: 640 } })).not.toContain('segment:Software:Direct');
 });

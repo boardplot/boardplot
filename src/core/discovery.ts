@@ -84,7 +84,7 @@ const ANNOTATION_OPTIONAL: Partial<Record<AnnotationKind, Record<string, Optiona
   arrow: { dashed: 'boolean, default false. Draws the shaft in the dash of a reference line.' },
   box: { dashed: 'boolean, default false. Draws the edges in the dash of a reference line.' },
   bracket: { label: 'string. Name printed before the sum, "Commercial +81". Without it the bracket prints the sum alone.' },
-  indicator100: { side: 'left | right, default left. Side of the plot the 100% mark sits on.' },
+  indicator100: { side: 'left | right, default left. Side of the plot the 100% mark sits on; on bar the side of the tick, default centred.' },
   event: {
     date: { meaning: "ISO date yyyy-mm-dd, in place of at: the event sits at the last category whose date is on or before it, and the block header and the key print its day and month. Every category needs an ISO date; a date outside the categories warns event-out-of-range.", types: LANE_TYPES },
     end: { meaning: 'ISO date, with date: the event is a period, drawn as a thin bar to the end of that day.', types: LANE_TYPES },

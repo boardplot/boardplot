@@ -59,7 +59,7 @@ type RegistryFitLayout<O extends ChartOptions, M extends object, DV extends obje
 
 /** A fixed canvas keeps optional notes only when they leave room for the plot. */
 function fitDefaultCaveats<M extends object, DV extends object>(first: LayoutResult<M, DV>, options: ChartOptions,
-  withoutCaveats: () => LayoutResult<M, DV>): LayoutResult<M, DV> {
+  withoutCaveats: () => LayoutResult<M, DV>, type: string): LayoutResult<M, DV> {
   if (first.refused || isRefused(first)) return withoutCaveats();
   const plot = plotForFloor(first).h;
   const target = options.target ?? DEFAULT_TARGET;
@@ -72,13 +72,16 @@ function fitDefaultCaveats<M extends object, DV extends object>(first: LayoutRes
   const shortPanel = first.size.height < need;
   const grew = options.size === undefined ? first.size.height > resolveTargetSize(target).sizePx.height + 0.01
     : first.warnings.some(warning => warning.code === 'static-footer-grew');
-  if (!shortPlot && !shortPanel && !grew) return first;
+  // The lines of the caveat thin the rows of a bar chart: a label it would cost keeps its place.
+  const hidden = type === 'bar' ? hiddenForSpace(first) : 0;
+  if (!shortPlot && !shortPanel && !grew && hidden === 0) return first;
   const plain = withoutCaveats();
   if (plain.refused || isRefused(plain)) return first;
   const clearsWarning = warned && !plain.warnings.some(warning => warning.code === 'plot-under-floor');
   return clearsWarning || (shortPlot && plotForFloor(plain).h > plot)
     || (shortPanel && panelMinHeight(plain, options) < need)
-    || (grew && plain.size.height < first.size.height) ? plain : first;
+    || (grew && plain.size.height < first.size.height)
+    || (hidden > 0 && hiddenForSpace(plain) < hidden) ? plain : first;
 }
 
 /**
@@ -302,7 +305,7 @@ const dropsLabel = (than: LayoutResult<object, object>, of: Geometry<object, obj
 };
 
 /** Types whose layout paints every good/bad pair from theme.color.colorblind under colorblindSafe. */
-const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['bar', 'dimswitch', 'heatmap', 'kpi', 'status', 'table', 'variance']);
+const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['dimswitch', 'heatmap', 'kpi', 'status', 'table']);
 
 /**
  * The engine-free index beside the chart registry. `BoardplotChart` fills it
@@ -365,7 +368,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
   const canDiscardSize = builtIn && !def.finishLayout && def.type !== 'gantt' && def.type !== 'grid';
   // These charts validate their data and options before choosing a height-dependent drawing.
   const canTryClassBeforeRepair = canDiscardSize && ['cohort', 'combo', 'column', 'likert', 'line', 'scatter'].includes(def.type);
-  const hasDefaultCaveats = builtIn && ['column', 'combo', 'line', 'scatter'].includes(def.type);
+  const hasDefaultCaveats = builtIn && ['bar', 'column', 'combo', 'line', 'scatter'].includes(def.type);
   const prepareLayout = (data: D, authored?: O, fitOnly: DiscardRepair = false): RegistryFitLayout<O, M, DV> => {
     const annotations = prepareFractionAnnotations(authored?.annotations);
     if (annotations !== authored?.annotations) authored = { ...authored, annotations } as O;
@@ -811,7 +814,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           return fitDefaultCaveats(first, options, () => {
             const plain = draw({ ...options, notes: { ...options.notes, show }, [LIVE_NOTE_SHOW]: show });
             return comboDisclosures && isRefused(plain) ? first : plain;
-          });
+          }, def.type);
         }) : draw(options);
       const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
       // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its

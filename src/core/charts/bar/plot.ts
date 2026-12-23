@@ -1,4 +1,4 @@
-import { stringFields } from '../../strings';
+import { authoredStrings, stringFields } from '../../strings';
 /**
  * Standard bar phase 1, frame and scale: the legend and the frame, then the
  * category band, the plot rect, the value scale with its break, the row band
@@ -32,22 +32,28 @@ import { canvasMargin, labelEdgeAir, panelTypeClass, emphasisWeight, resolveThem
 import type { BarOptions, LegendOptions } from '../../types/options';
 import type { LintWarning } from '../../types/scene';
 import { groupedOffsets } from '../band/groups';
-import { knownPartsSharesNote, netLineName } from '../band/stacks';
+import { knownPartsNote, knownPartsSharesNote, netLineName } from '../band/stacks';
 import { breakAxisScale, referenceMarkerKey, stepFitsAxisBreak } from '../band/ticks';
-import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, INSIDE_MIN_H } from '../band/labels';
+import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, INSIDE_MIN_H, segmentTooShort } from '../band/labels';
 import { partialNamedOnValues, textFor } from './domain';
 import { labelOn } from '../labelOn';
 import type { BarRowFeatures } from './rows';
 import { valueFitOf } from '../../grid/valueFit';
-import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
+import { bandSteps, type BarArea, type BarDomain, CAGR_INSET_ROOM, CAGR_ROOM, cagrInset, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, EXACT_DOMAIN, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, rowNameSeats, TOTAL_TRACK } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
-import { referenceLabelText, SHARE_ROW_SWATCH } from './labels';
+import { referenceLabelTexts, SHARE_ROW_SWATCH, stackTotalText } from './labels';
 import { textScaleOf } from '../../typeFloors';
-import { disclosureNote, disclosuresShown } from '../../notes';
-import { HARD_MINIMUM } from '../../sizing';
+import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
+import { HARD_MINIMUM, NARROW_FORM } from '../../sizing';
 import { maxOf, pushAll } from '../../arrays';
+
+/** Whether a drawn range brings its key, as on column. A grid panel leaves it to the grid. */
+export function rangeKeyed({ options, cats, dataSeries, plotRange }: BarDomain): boolean {
+  return options.legend !== 'none' && !(PLAIN_FORM in options) && panelTypeClass(options) === undefined &&
+    dataSeries.some((s, si) => cats.some((_, ci) => s.cells[ci]!.v !== null && plotRange(ci, si) !== undefined));
+}
 
 function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintWarning[]): FrameInput['legend'] {
   const { options, cats, dataSeries, refSeries, referenceStyle, uniformScenario } = domain;
@@ -77,7 +83,8 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
     return partialPattern(cat, pattern, outline) !== pattern;
   }));
   const earlierHatch = panelTypeClass(options) === undefined && hasEarlierPartialHatch(partialHatch, domain.running);
-  const position = options.legend ?? (signColor || referenceDrawn || netLineKeyed || toleranceKeys.length > 0 ? 'top' : undefined);
+  const rangeKey = rangeKeyed(domain);
+  const position = options.legend ?? (signColor || referenceDrawn || netLineKeyed || rangeKey || toleranceKeys.length > 0 ? 'top' : undefined);
   const l = earlierHatch && (position === undefined || position === 'auto') ? 'top' : position;
   if (!l || l === 'none' || l === 'auto') return undefined;
   const legendOptions: LegendOptions = normalizeLegendOption(l);
@@ -115,7 +122,7 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
   // uniform PL row) is the plan notation too, keyed in that treatment.
   const planOutlined = dataSeries.some((s) => s.cells.some((cell, ci) =>
     cell.v !== null && paints.scenario(s, cats[ci]?.id ?? '', cell.meta).outline === true));
-  // A key row that only the band brought does not repeat the name of the one series.
+  // A key row that only a band or a range brought does not repeat the name of the one series.
   const seriesKeyed = (options.legend !== undefined && options.legend !== 'auto') || signColor || referenceDrawn || netLineKeyed || domain.keySeries.length > 1;
   let items: LegendItemInput[] = [
     ...(seriesKeyed ? seriesItems : []),
@@ -142,11 +149,13 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
     ...(planOutlined ? [{ id: '__scenarioPLRow', label: options.strings!.plan!, paint: { token: 'background' } as const, stroke: { token: 'ink' } as const, width: domain.theme.pattern.outlineStrokeWidth }] : []),
     ...scenarioLegendKeys({
       markPatterns: paintedCellPatterns,
-      keyPatterns: seriesItems.map((item) => item.pattern),
+      keyPatterns: seriesKeyed ? seriesItems.map((item) => item.pattern) : [],
       paint: { token: 'neutralMark' }, strings: domain.options.strings,
     }),
     ...partialLegendKeys(partialHatch, options.strings, domain.running, partialNamedOnValues(domain), cats),
     ...toleranceKeys,
+    // An interval whisker is keyed in its shape.
+    ...(rangeKey ? [{ id: '__range', label: options.strings!.range!, paint: { token: 'ink' } as const, key: 'whisker' as const, width: strokeToken(domain.theme, 'rule') }] : []),
   ];
   /**
    * Two keys a reader cannot tell apart are one key that wasted the width of
@@ -173,6 +182,15 @@ export function barPassText(domain: Pick<BarDomain, 'options' | 'valueSpec'>) {
   return { format: domain.options.format, locale: domain.options.locale?.language, levelSpec: domain.valueSpec.spec, strings: domain.options.strings };
 }
 
+/** A printed total that misses a part names it under the chart, as on column. Without totals the note stays in the notes list. */
+function incompleteStacksNote({ options, variant, cats, incompleteRows, dataSeries, grandTotalsOn }: BarDomain): string[] {
+  if (variant !== 'stacked' || incompleteRows.size === 0) return [];
+  if (grandTotalsOn && authoredStrings(options)?.incompleteStacks === undefined) return knownPartsNote(cats, incompleteRows, dataSeries, (s, ci) => s.cells[ci]!.v, options);
+  return [(grandTotalsOn ? caveatNote : disclosureNote)(stringFields(options.strings!.incompleteStacks!, {
+    categories: cappedItems(cats.filter(c => incompleteRows.has(c.id)).map(c => c.label ?? c.id), options).join(', '),
+  }))];
+}
+
 /** The frame (title, subtitle, legend, source measured FIRST); claims into its own index. */
 export function solveBarFrame(domain: BarDomain, paints: BarLegendPaints, warnings: LintWarning[]): { frame: FrameResult; claims: OccupiedIndex } {
   const { options, theme, size, measure, cats } = domain;
@@ -184,9 +202,7 @@ export function solveBarFrame(domain: BarDomain, paints: BarLegendPaints, warnin
       margin: { ...canvasMargin(theme, size.width), ...options.margin },
       ...frameTextOptions(shareUnitOptions('bar', options)),
       footnotes: [...partialFootnotes(cats, options.strings, domain.running, legend?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamedOnValues(domain)),
-        ...(domain.variant === 'stacked' && domain.incompleteRows.size ? [disclosureNote(stringFields(options.strings!.incompleteStacks!, {
-          categories: cappedItems(cats.filter(c => domain.incompleteRows.has(c.id)).map(c => c.label ?? c.id), options).join(', '),
-        }))] : []),
+        ...incompleteStacksNote(domain),
         ...(domain.variant === 'stacked100' ? knownPartsSharesNote(cats, domain.incompleteRows, options) : []),
         ...authoredNotes(options), ...((options as { [CUT_NOTES]?: string[] })[CUT_NOTES] ?? []), ...domain.shareNotes],
       legend,
@@ -225,7 +241,7 @@ export function barChromeFloor(options: BarOptions): number {
 
 /** The widest outside-end label on each side, measured BEFORE the scale so the headroom fits them. */
 function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: FontSpec): { maxPosW: number; maxNegW: number } {
-  const { options, measure, variant, cats, dataSeries, totalFmt, totals } = domain;
+  const { options, measure, variant, cats, dataSeries } = domain;
   let maxPosW = 0;
   let maxNegW = 0;
   if (variant === 'grouped' && labelOn(options, 'point')) {
@@ -246,7 +262,7 @@ function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: 
   // A total the caller seats in a track of its own takes no room past the bars.
   if (domain.grandTotalsOn && (options as { [TOTAL_TRACK]?: boolean })[TOTAL_TRACK] !== true) {
     cats.forEach((_, ci) => {
-      maxPosW = Math.max(maxPosW, measure(totalFmt(totals[ci]!), strongFont).width);
+      maxPosW = Math.max(maxPosW, measure(stackTotalText(domain, ci), strongFont).width);
     });
   }
 
@@ -265,9 +281,9 @@ function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: 
   // A reference value prints after the bar's own value on its row (bar/labels.ts referenceLabels).
   if (variant !== 'stacked100' && labelOn(options, 'tick')) {
     const tickFont: FontSpec = { family: domain.theme.type.family, ...domain.theme.type.axis };
-    const refW = Math.max(0, maxOf(domain.refSeries.flatMap((s) => s.cells.map((cell) => {
-      const text = cell.v === null ? null : referenceLabelText(domain, s, cell.v, cell);
-      return text ? measure(text, tickFont).width : 0;
+    const refW = Math.max(0, maxOf(domain.refSeries.flatMap((s) => s.cells.map((cell, ci) => {
+      const { text, named } = cell.v === null ? { text: null } : referenceLabelTexts(domain, s, cell.v, ci);
+      return text && named ? Math.max(measure(text, tickFont).width, measure(named, tickFont).width) : 0;
     }))));
     if (refW > 0) maxPosW += 10 + refW;
   }
@@ -324,7 +340,9 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const capW = nameTrack ?? (namesAbove ? plot0.w : Math.max(24, plot0.w * 0.28));
   const categoryTitle = planCategoryTitle(options, tickFont, measure, plot0.w, warnings);
   // A target line or band from the shared pass seats its name and bounds above the plot as a local line does.
-  const annPad = (domain.localAnns.length > 0 || domain.passAnns.some((ann) => valueLineHasTargetExtras(ann) || (ann.kind === 'band' && (ann.style === 'corridor' || ann.style === 'tolerance'))) ? 26 : 8)
+  // Before a height refusal (NARROW_FORM) a band gives that row up.
+  const bandRow = !(options as { [NARROW_FORM]?: true })[NARROW_FORM];
+  const annPad = (domain.localAnns.length > 0 || domain.passAnns.some((ann) => valueLineHasTargetExtras(ann) || (bandRow && ann.kind === 'band' && (ann.style === 'corridor' || ann.style === 'tolerance'))) ? 26 : 8)
     + (categoryTitle?.bandHeight ?? 0);
   // The title of a drawn value axis sits in its tick row, or under it (barPlotArea).
   const axisTitle = options.valueAxis?.show && axisTitleAllowed(options.labels)
@@ -399,8 +417,9 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const segmentBar = segmentFloor > 0 ? Math.max(segmentFloor, labelFont.size + 8) : segmentFloor;
   // An authored row (space.barRow) keeps the line box as its floor, as before.
   const heights = catLines.map((label) => label.h);
+  const seats = namesAbove ? heights : rowNameSeats(options, catLines, availH / steps);
   const fixedRow = theme.space.barRow && options.bandFraction !== undefined && features.fixedRow
-    ? features.fixedRow(theme.space.barRow.pitch, heights, segmentFloor, options.bandFraction) : fixedBarRow(theme, heights, segmentFloor);
+    ? features.fixedRow(theme.space.barRow.pitch, seats, segmentFloor, options.bandFraction) : fixedBarRow(theme, seats, segmentFloor);
   const nameBlock = namesAbove ? Math.max(0, maxOf(heights)) : 0;
   const nameSpace = namesAbove ? nameBlock + COMPACT_NAME_GAP + LIVE_NAME_ROW_GAP : 0;
   const fixedRowsH = fixedRow ? (fixedRow.step + nameSpace) * steps : undefined;
@@ -421,7 +440,12 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     // Fixed rows never stretch; a shorter canvas (a grid panel) packs them.
     h: fixedRowsH === undefined ? availH - bandPad : Math.min(availH - bandPad, fixedRowsH),
   };
-  const bandFraction = options.bandFraction ?? fixedRow?.fraction ?? 0.7;
+  const groupedH = variant === 'grouped' && labelOn(options, 'point')
+    ? dataSeries.length * measure('0', labelFont).height + Math.max(0, dataSeries.length - 1) * 4 : 0;
+  const share = options.bandFraction ?? fixedRow?.fraction ?? 0.7;
+  // Before a height refusal (NARROW_FORM) the gap between the rows closes, as little as the labelled bars need, to a tenth of the row.
+  const tightest = (options as { [NARROW_FORM]?: true })[NARROW_FORM] && options.bandFraction === undefined && !fixedRow && !namesAbove ? 0.9 : share;
+  const bandFraction = Math.min(tightest, Math.max(share, Math.max(segmentFloor, groupedH) * steps / plot.h));
   const band = namesAbove ? compactBand(cats.length, plot, nameBlock, (fixedRow?.step ?? plot.h / steps) * bandFraction, LIVE_NAME_ROW_GAP, gapAfter, true)
     : bandScale(cats.length, [plot.y, plot.y + plot.h], {
     paddingInner: 1 - bandFraction, paddingOuter: (1 - bandFraction) / 2, gapAfter,
@@ -445,7 +469,14 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   // A 100 % bar with no axis and nothing printed past its end runs exactly to
   // 100 %, so the bars fill the plot.
   const fullBars = variant === 'stacked100' && maxPosW === 0 && lo >= 0 && !options.valueAxis?.show &&
-    domain.localAnns.length === 0 && domain.passAnns.length === 0 &&
+    // The 100% mark ends with the bars, unless its text is set past them or a share too wide for its part prints there.
+    domain.localAnns.every((ann) => ann.kind === 'indicator100' && ann.side !== 'right') && domain.passAnns.length === 0 &&
+    !(domain.localAnns.length > 0 && labelOn(options, 'segment') && cats.some((cat, ci) => dataSeries.some((s, si) => {
+      const cell = s.cells[ci]!;
+      const share = domain.shares[ci]?.[si] ?? 0;
+      const text = share > 0 ? textFor(domain, cell.v!, cell, share, s, cat.id) : null;
+      return text && segmentTooShort('smart', plot.w * share / 100, measure(text, labelFont).width, undefined);
+    }))) &&
     // An authored label on a zero part prints in the share row past the bar's end.
     !dataSeries.some((s) => s.cells.some((cell) => cell.v === 0 && typeof cell.meta?.label === 'string'));
   const callerExact = (options as { [EXACT_DOMAIN]?: boolean })[EXACT_DOMAIN] === true && !options.valueAxis?.show;
@@ -567,8 +598,6 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     }));
       if (inside) scale = exact;
   }
-  const groupedH = variant === 'grouped' && labelOn(options, 'point')
-    ? dataSeries.length * measure('0', labelFont).height + Math.max(0, dataSeries.length - 1) * 4 : 0;
   return {
     frame, tickFont, labelFont, strongFont,
     // Grouped value labels print in the emphasis weight, so a value inside a
@@ -579,7 +608,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     ...(categoryTitle ? { categoryTitle: categoryTitle.request(plot0.x, plot0.y, 'start', groups?.width) } : {}),
     ...(axisTitle ? { axisTitleAt: { x: titleEnd ?? plot.x + plot.w, y: plot.y + plot.h + 6 + (titleRow ? tickRowH + 2 : 0) } } : {}),
     ...(fixedRowsH === undefined ? {} : { fixedRowsH }),
-    segmentStep: Math.ceil(nameSpace + Math.max(segmentBar, groupedH) / bandFraction),
-    segmentMinStep: namesAbove ? Math.ceil(nameSpace + Math.max(COMPACT_MIN_BAR, segmentFloor)) : Math.ceil(Math.max(segmentFloor, groupedH) / bandFraction),
+    segmentStep: Math.ceil(nameSpace + Math.max(segmentBar, groupedH) / share),
+    segmentMinStep: namesAbove ? Math.ceil(nameSpace + Math.max(COMPACT_MIN_BAR, segmentFloor)) : Math.ceil(Math.max(segmentFloor, groupedH) / tightest),
   };
 }

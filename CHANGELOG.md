@@ -34,6 +34,16 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Bar
 
+- Bar: a stacked bar with a missing part names that part under the chart when it prints totals, as column and combo do. This also applies when a column chart turns into bars. The note stays off the chart where it does not fit or would cost a label. Before, the total looked complete. `notes: { show: ["note"] }` hides the note.
+- Bar: the total of a stack with parts on both sides of zero reads as a net total, such as "Net −56", as on column and combo. `strings.net` sets the word. Where the word would cost a label or the chart, the number stands alone. The net column of a Likert chart prints its figures without the word. There is no option to bring back the number without the word.
+- Bar: a chart with ranges has a key for the range whiskers, and for forecast bars beside them. Before, a chart with one series printed no key. The key stays away where it would cost a label or the chart. `legend: "none"` removes the key.
+- Bar: the `indicator100` mark is a tick that stands on the first bar, with its text centred over it. Where the bars end at the edge of the plot, the text ends at the tick. `side: 'left'` or `side: 'right'` sets the side of the text. There is no option to bring back the old tick beside the text.
+- Bar: where the key names the one reference series, every value of that series can print the number alone, as on column. This happens where a value with its name, such as "117 Prior year", has no place. Before, the value of a row could be missing. `labels: { tick: ["absolute", "series"] }` keeps the name. The content parts of `labels.tick` now work on bar charts.
+- Bar and variance: with `colorblindSafe: true`, series with `colorRole` `good` or `bad` take the colour-blind safe pair, as on column. Before, they stayed green and red.
+- Bar: a chart with a fixed height closes the gap between its rows before it is refused. The bars take up to 90% of each row, only as much as their labels need. A plan corridor or tolerance band then gives up the row over the plot. An authored `bandFraction` keeps its gap, and `belowMinimum: 'refuse'` keeps the refusal for a chart that is only too low.
+- Bar: with a theme row pitch (`space.barRow.pitch`), rows leave 2 px between two row names where the canvas has room. Before, names could disappear on a slide with space to spare.
+- Bar and column: a connector between stacks blocks a label only where its line runs. Values inside bars and totals at the bar ends print. A bar total stays at the end of its bar, and a net total of a column stands over its own column. Before, the area around a sloped connector hid values.
+- Bar: a 100% bar with the `indicator100` mark fills the plot. Before, an empty strip stood on the right. The room stays with `side: 'right'` or where a share needs it.
 - Bar: a growth bracket, difference, callout or note that finds no place beside the bars makes the bars narrower. The names and bars keep at least 68% of the chart width. The bars keep their width where this does not help or costs another label.
 - Bar: a callout on a negative bar stands past the zero line in its own row. Before, it was squeezed beside the bar or dropped.
 
@@ -308,6 +318,12 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Box with `options.format`: each axis tick prints as its own value. Before, a format without decimals could print the ticks as 1, 1, 1, 2, 2, 2.
 - Box with `boxValues: 'all'`: a quartile or whisker end without room is left out on its own row only. Before, it disappeared from every row. A value that ran past the edge of the chart moves back inside where that place is free.
+
+### Bullet
+
+- Bullet: on a card where the gap to the target stands under its value, the gap ends at the same edge as the value. Before, short gap texts ended left of the value column. There is no option to bring back the old position.
+- Bullet: the gap between two percent levels prints in points when `format` adds the percent sign. A value of 4.4% against a target of 3.1% with format `0.0%` prints `+1.3pp`. Before, it printed `+1.3%`.
+- Bullet: with `colorblindSafe: true`, bands with a good or bad tone, the attainment zones and their key take the colour-blind safe pair, as the gap figures do. Before, they stayed green and red.
 
 ### Slope
 

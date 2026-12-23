@@ -14,6 +14,7 @@ import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/sol
 import type { DataRange } from '../../rangeRules';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, ShownMark, ShownTexts } from '../../types/scene';
+import type { LabelContent } from '../../types/options';
 import type { FontSpec, TextMeasurer } from '../../text';
 import { SWATCH_RESERVE } from '../../label/emit';
 import { breakParts, compactValueTextSize, acrossValueLines, fitsInside, overValueLines, segmentLabelCandidates, segmentTooShort, steppedInsideSeat, warnSliverLabels } from '../band/labels';
@@ -21,12 +22,12 @@ import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { REFERENCE_MARKER_R } from '../band/ticks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
-import { labelTextsFor, textFor, toDateOnValues, valueSlot, type BarTextCell } from './domain';
+import { labelTextsFor, toDateOnValues, valueSlot } from './domain';
 import { toDateLabel } from '../../partialPeriod';
 import { chartString } from '../../strings';
 import { labelOn } from '../labelOn';
 import { emphasisWeight } from '../../theme';
-import { barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
+import { PLAIN_FORM, TICK_VALUE_ONLY, barHalves, COMPACT_NAME_GAP, INSIDE_ENDS, LABEL_GAP, TOTAL_COLUMN, type BarArea, type BarDomain, type BarMarkGeometry, type BarPaints, type NormSeries } from './model';
 import { noteName } from '../../calendarData';
 import { onePartDrawn, printsValue } from '../band/stacks';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -35,6 +36,21 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 function emphasizedSeries(domain: BarDomain, s: NormSeries): boolean {
   return domain.variant !== 'grouped' && domain.dataSeries.length > 1 && !s.fill &&
     (s.colorRole === 'highlight' || (!s.colorRole && domain.highlights.has(s.id)));
+}
+
+/**
+ * Whether the stack has parts on both sides of zero: its total stands past the positive end and is not
+ * the length of that side. The net line and a survey's column head name the net themselves.
+ */
+export function namesNet({ options, variant, netLineOn, grandTotalsOn, rowEnds }: BarDomain, ci: number): boolean {
+  return variant === 'stacked' && grandTotalsOn && !netLineOn && !(PLAIN_FORM in options)
+    && rowEnds[ci]!.pos > 0 && rowEnds[ci]!.neg < 0;
+}
+
+/** The total a stack prints past its end: "104", or "Net −56" where the stack mixes signs. */
+export function stackTotalText(domain: BarDomain, ci: number): string {
+  const text = domain.totalFmt(domain.totals[ci]!);
+  return namesNet(domain, ci) ? `${domain.options.strings!.net} ${text}` : text;
 }
 
 /** The bar-family cascade: inside-end → outside-end (mirrored for negatives). */
@@ -247,7 +263,8 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
           pad: 3,
           ...(sliver ? { quietWhenCrowded: true as const, owed: true as const } : {}),
           noteText: `${s.label} ${text} (${noteName(cat)})`,
-          candidates: [endSeat],
+          // A connector that starts at this end runs off just under the row: the value keeps its seat on a halo.
+          candidates: domain.connectorsOn ? [endSeat, { ...endSeat, penalty: 1, overConnectors: true }] : [endSeat],
         });
         continue;
       }
@@ -312,7 +329,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
     }
     // A stack with a missing part prints the sum of its drawn parts, as on column; a 100% bar has no known whole.
     if (variant !== 'grouped' && domain.grandTotalsOn && !domain.nmRows[ci] && !domain.naRows[ci] && !(variant === 'stacked100' && domain.incompleteRows.has(cat.id))) {
-      const text = partText ?? domain.totalFmt(totals[ci]!);
+      const text = partText ?? stackTotalText(domain, ci);
       // The total prints its one part's value: in the total's own text, or in the part's authored text.
       const partShows = partText === undefined ? { [valueSlot(domain)]: text } : partValue;
       if (partOwner && partShows) stated?.set(`grandTotal:${cat.id}`, { owner: partOwner, shows: partShows });
@@ -332,6 +349,8 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         const { paint, pattern } = paints.cell(end.s, cat, cell.meta, cell.v);
         candidates.push({ slot: 'insideEnd', rect: { x: end.rect.x + end.rect.w - LABEL_GAP - tsize.width, y: rowCenter - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 2,
           insideFill: paints.css(paint, pattern), insidePaint: paint, insidePattern: pattern });
+        // Inside its own bar comes before the seat a line higher, beside the next row.
+        candidates.sort((a, b) => a.penalty - b.penalty);
       }
       requests.push({
         id: `grandTotal:${cat.id}`,
@@ -439,16 +458,19 @@ function shareRowRequest(area: BarArea, seriesId: Id, catId: Id, ci: number, tex
   };
 }
 
-/** A reference value as it prints beside its tick: the value, then the reference's name ("117 Prior year"). */
-export function referenceLabelText(domain: BarDomain, s: NormSeries, v: number, cell: BarTextCell): string | null {
-  const value = textFor(domain, v, cell, undefined, s);
-  return value === null ? null : `${value} ${s.label}`;
-}
-
-/** The reference label's text and, where it prints its own value, the value text its record states: one formatter call. */
-function referenceLabelTexts(domain: BarDomain, s: NormSeries, v: number, cell: BarTextCell): { text: string | null; shows?: ShownTexts } {
-  const { text: value, base, shows } = labelTextsFor(domain, v, cell, undefined, s);
-  return value === null ? { text: null } : { text: `${value} ${s.label}`, ...(shows ? { shows: { value: base! } } : {}) };
+/**
+ * A reference's text beside its tick: the value, then the reference's name ("117 Prior year"), or the parts
+ * labels.tick lists. `shows` states the value where the text prints it: an authored text without `${value}` does not.
+ * `named` is the value with the name: the plot keeps its room, so shorter parts change no bar.
+ */
+export function referenceLabelTexts(domain: BarDomain, s: NormSeries, v: number, ci: number): { text: string | null; named?: string; shows?: ShownTexts } {
+  const { options, cats } = domain;
+  const { text: value, base, shows } = labelTextsFor(domain, v, s.cells[ci]!, undefined, s);
+  if (value === null) return { text: null };
+  const authored = options.labels !== false && options.labels?.tick;
+  const content: LabelContent = Array.isArray(authored) ? authored : TICK_VALUE_ONLY in options ? ['absolute'] : ['absolute', 'series'];
+  const texts: Partial<Record<LabelContent[number], string>> = { absolute: value, series: s.label, category: cats[ci]!.label ?? cats[ci]!.id };
+  return { text: content.flatMap((part) => texts[part] ?? []).join(' ') || null, named: `${value} ${s.label}`, ...(shows && content.includes('absolute') ? { shows: { value: base! } } : {}) };
 }
 
 /**
@@ -465,8 +487,7 @@ function referenceLabels(domain: BarDomain, area: BarArea): LabelRequest[] {
   for (const s of refSeries) cats.forEach((cat, ci) => {
     const { v } = s.cells[ci]!;
     if (v === null) return;
-    // The reference's value, ahead of its name; an authored text without `${value}` prints none (no shows).
-    const { text, shows } = referenceLabelTexts(domain, s, v, s.cells[ci]!);
+    const { text, shows } = referenceLabelTexts(domain, s, v, ci);
     if (!text) return;
     const size = measure(text, tickFont);
     const cy = band.position(ci) + band.bandwidth / 2 - size.height / 2;

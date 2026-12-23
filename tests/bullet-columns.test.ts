@@ -24,6 +24,7 @@ describe('bullet target and gap columns', () => {
       { id: 'above', label: 'Above', value: { number: 10.04, format: '1.1' }, target: 10 },
       { id: 'below', label: 'Below', value: { number: 9.96, format: '1.1' }, target: 10 },
       { id: 'rate', label: 'Rate', value: { pct: 6 }, target: { pct: 7.9 } },
+      { id: 'churn', label: 'Churn', value: { number: 4.4, format: '0.0%' }, target: 3.1 },
     ] };
     for (const options of [{ labels: { position: true } }, { targetColumns: false }, { sharedScale: 'percentOfTarget' }] as BulletOptions[]) {
       const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'bullet', data,
@@ -37,6 +38,8 @@ describe('bullet target and gap columns', () => {
       expect(label(geometry, 'point:rate')?.text).toBe('6.0%');
       expect(label(geometry, `${target}rate`)?.text).toContain('7.9%');
       expect(label(geometry, 'delta:rate')?.text).toBe(`−1.9pp${suffix}`);
+      // A percent format on plain numbers printed the gap of two percent levels as a relative change, "+1.3%".
+      expect(label(geometry, 'delta:churn')?.text).toBe(`+1.3pp${suffix}`);
       for (const id of ['above', 'below']) {
         expect(label(geometry, `point:${id}`)?.text).toBe('10.0');
         expect(label(geometry, `delta:${id}`)?.text).toBe(`0.0${options.targetColumns === false ? ' on target' : ''}`);

@@ -28,7 +28,7 @@ import type { Geometry, LintWarning, Paint, PlacedAnnotation, SceneNode, ShownMa
 import type { Theme } from '../../types/theme';
 import type { FootballFieldBarOptions, TornadoBarOptions } from './types';
 import { labelOn as barLabelOn } from '../labelOn';
-import { bandSteps, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LIVE_NAME_ROW_GAP, NO_NAME_COLUMN } from './model';
+import { bandSteps, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LABEL_PAD, LIVE_NAME_ROW_GAP, NO_NAME_COLUMN, rowNameSeats } from './model';
 import { composedTextRole } from '../../textRole';
 import { textScaleOf } from '../../typeFloors';
 import { disclosureNote, disclosuresShown } from '../../notes';
@@ -36,7 +36,7 @@ import { omittedKey } from '../../seriesIdentity';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { ITEM_BUDGET } from '../../itemBudget';
 import { compactValueTextSize } from '../band/labels';
-import { layoutBarRows, barSizing, baseValueIgnored, LABEL_PAD, naturalCategoryHeights, type BarAnnotationPass, type BarNaturalMinimum, type BarDerived, type BarMarks, type TornadoRowDerived } from './rows';
+import { layoutBarRows, barSizing, baseValueIgnored, naturalCategoryHeights, type BarAnnotationPass, type BarNaturalMinimum, type BarDerived, type BarMarks, type TornadoRowDerived } from './rows';
 import { applyBarTopN, barNameTrack, drawBarIndicator, fixedRowWithFraction, positionBarLabels } from './rowOptions';
 import { footballRangeRequired, intervalSeries, tornadoBaseRequired, type RowIntervalMode } from './intervalSeries';
 
@@ -566,7 +566,7 @@ function layoutRows(
     const catLines = fittedCats.labels.map((label, ci) => tornadoHead(cats[ci]!, label)
       ? { ...label, w: Math.max(label.w, measure(label.lines[0]!, { ...label.font, weight: emphasisWeight(theme) }).width) } : label);
     const catBandW = nameTrack ?? Math.max(fittedCats.width, maxOf(catLines.map((label) => label.w)));
-    const fixedRow = fixedBarRow(theme, catLines.map((label) => label.h));
+    const fixedRow = fixedBarRow(theme, noNameColumn ? catLines.map((label) => label.h) : rowNameSeats(options, catLines, availH / steps));
     const fixedRowsH = fixedRow ? (liveNames ? compactStep(fixedRow.step) : fixedRow.step) * steps : undefined;
     const nameW = noNameColumn ? 0 : catBandW + CAT_BAND_GAP;
     const valueBody: Rect = {

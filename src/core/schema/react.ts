@@ -66,7 +66,7 @@ export const boardplotThemeOptionsSchema = z.object({
     net: z.string().optional().describe("Name before a net total."),
     incomplete: z.string().optional().describe("Marker for partial table aggregates and incomplete 100% bar categories."),
     range: z.string().optional().describe("Key for a range whisker."),
-    knownPartsTotals: z.string().optional().describe("Footer heading for incomplete stack totals in column and combo charts."),
+    knownPartsTotals: z.string().optional().describe("Footer heading for incomplete stack totals in column, bar and combo charts."),
     without: z.string().optional().describe("Word before missing stack parts."),
     and: z.string().optional().describe("Word joining missing stack parts."),
     aboveZero: z.string().optional().describe("Positive sign key; {series} and {meaning} are replaced."),

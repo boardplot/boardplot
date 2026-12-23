@@ -199,10 +199,11 @@ function ladderEnds(theme: Theme, palette: string | undefined): { poor: Paint; g
 }
 
 /** A band with a tone, or an attainment wash: the tone's fill washed toward the page in the painting theme (bulletBandPaints). */
-function tonePaint(theme: Theme, palette: string | undefined, tone: NonNullable<NormBand['tone']>): Paint {
-  const { poor, good } = ladderEnds(theme, palette);
-  const [paint] = bulletBandPaints(theme, 1, poor, good, [], false, [tone]);
-  return { token: paint && 'token' in paint ? paint.token : 'neutral', theme: { kind: 'bullet-band', poor, good, count: 1, index: 0, tones: [tone] } };
+function tonePaint(theme: Theme, options: BulletOptions, tone: NonNullable<NormBand['tone']>): Paint {
+  const { poor, good } = ladderEnds(theme, options.palette);
+  const colorblind = options.colorblindSafe === true;
+  const [paint] = bulletBandPaints(theme, 1, poor, good, [], false, [tone], colorblind);
+  return { token: paint && 'token' in paint ? paint.token : 'neutral', theme: { kind: 'bullet-band', poor, good, count: 1, index: 0, tones: [tone], ...(colorblind ? { colorblind: true as const } : {}) } };
 }
 
 function bandLadder(theme: Theme, count: number, palette: string | undefined, warnings: LintWarning[], light: boolean): Paint[] {
@@ -316,8 +317,8 @@ function attainmentKey(options: BulletOptions, theme: Theme): LegendItemInput[] 
   const target = targetWord(options);
   return [
     // The key draws the band's own fill.
-    { id: 'attainment:good', label: lower ? chartString(options, 'bulletBelowLower', { v1: target }) : chartString(options, 'aboveTarget', { v1: target }), paint: tonePaint(theme, options.palette, 'good') },
-    { id: 'attainment:bad', label: lower ? chartString(options, 'aboveTarget', { v1: target }) : chartString(options, 'belowTarget', { v1: target }), paint: tonePaint(theme, options.palette, 'bad') },
+    { id: 'attainment:good', label: lower ? chartString(options, 'bulletBelowLower', { v1: target }) : chartString(options, 'aboveTarget', { v1: target }), paint: tonePaint(theme, options, 'good') },
+    { id: 'attainment:bad', label: lower ? chartString(options, 'aboveTarget', { v1: target }) : chartString(options, 'belowTarget', { v1: target }), paint: tonePaint(theme, options, 'bad') },
   ];
 }
 
@@ -631,11 +632,11 @@ export function layoutBullet(
   /** The value as the row's value label prints it: none where an authored text replaces the number. */
   const valueShows = (row: NormRow): ShownTexts | undefined => row.value === null || row.meta?.label === false
     || (typeof row.meta?.label === 'string' && !row.meta.label.includes('${value}')) ? undefined : columnShows('actual', rowFmt(row)(row.value));
-  /** Signed delta: '+7' / '−1.5pp', and with its comparison '+7 vs target'. */
+  /** Signed delta: '+7' / '−1.5pp' (two percent levels, also by format), and with its comparison '+7 vs target'. */
   const deltaBody = (row: NormRow, d: number): string => {
     const spec = rowSpecs.get(row)!;
     const shown = shownDelta(row, d);
-    const gapSpec = { ...spec, signed: true, ...(row.isPct ? { prefix: '', suffix: 'pp' } : {}) };
+    const gapSpec = { ...spec, signed: true, ...(row.isPct ? { prefix: '', suffix: 'pp' } : { suffix: spec.suffix.replace(/%/g, 'pp') }) };
     const fixedSpec = { ...gapSpec, automatic: false, nonzero: undefined };
     // A nonzero gap that the fixed decimals round to zero (operands in scientific form) prints in the operands' own form.
     return formatWithSpec(shown, shown !== 0 && roundedNumber(shown, fixedSpec) === 0 ? gapSpec : fixedSpec);
@@ -732,7 +733,7 @@ export function layoutBullet(
   }
   const { ladders, paintWarningRules } = buildBandLadders(rows, theme, options.palette, warnings, rowWanted);
   const bandPaint = (row: NormRow, index: number): Paint =>
-    row.bands[index]!.tone ? tonePaint(theme, options.palette, row.bands[index]!.tone!)
+    row.bands[index]!.tone ? tonePaint(theme, options, row.bands[index]!.tone!)
       : ladders.get(row.bands.length)![row.direction === 'lowerIsBetter' ? row.bands.length - 1 - index : index]!;
   const labelsKey = legendItemsForBands(rows, bandPaint);
   // An authored target word heads its column and keys the tick as written; the built-in word has its own head.
@@ -1053,7 +1054,6 @@ export function layoutBullet(
     const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH: size.height - availH, rowsH: rows.length * naturalRowH });
     if (grow !== undefined) return layoutBullet(data, { ...options, size: { width: size.width, height: grow } });
   }
-  const capsuleX = stacked ? plot.x + plot.w - capsuleColW : plot.x + plot.w + CAPSULE_GAP;
 
   // ---- rows band scale (needed before the value font / label headroom) ----
   // Rows pressed below their natural pitch keep the target values' air and
@@ -1569,7 +1569,8 @@ export function layoutBullet(
           {
             slot: 'rowEnd',
             rect: {
-              x: capsuleX,
+              // Under the bars the gap ends with the value above it; beside them it starts one column.
+              x: stacked ? plot.x + plot.w - tsize.width : plot.x + plot.w + CAPSULE_GAP,
               y: stacked ? rowY + bw + 3 : rowCenter - tsize.height / 2,
               w: tsize.width,
               h: tsize.height,
@@ -1772,7 +1773,7 @@ export function layoutBullet(
   // An attainment wash takes the band tones' wash, as its key does.
   for (const node of annResult.nodes) {
     if (node.t !== 'rect' || node.part !== 'attainment' || !('token' in node.fill)) continue;
-    if (node.fill.token === 'goodFill' || node.fill.token === 'badFill') node.fill = tonePaint(theme, options.palette, node.fill.token === 'goodFill' ? 'good' : 'bad');
+    if (node.fill.token === 'goodFill' || node.fill.token === 'badFill') node.fill = tonePaint(theme, options, node.fill.token === 'goodFill' ? 'good' : 'bad');
   }
   spliceAnnotationNodes(nodes, annResult.nodes);
   // attainment paints after placement; outside values read against the actual wash.

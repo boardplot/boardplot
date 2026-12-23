@@ -28,7 +28,7 @@ import {
   type FrameInput,
   type FrameResult,
   type LegendItemInput,
-  authoredFootnoteCount, authoredNotes, caveatNoteLine, noRowUnderPlot, shareUnitOptions } from '../../frame';
+  authoredFootnoteCount, authoredNotes, noRowUnderPlot, shareUnitOptions } from '../../frame';
 import { copyFrame, staticFrame } from '../../footer';
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
@@ -58,7 +58,7 @@ import { keyLook } from '../band/keyLook';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve } from './anomaly';
 import { segmentHatchGround } from './marks';
 import { referenceMarkerKey } from '../band/ticks';
-import { knownPartsSharesNote, netLineName } from '../band/stacks';
+import { knownPartsNote, knownPartsSharesNote, netLineName } from '../band/stacks';
 import { disclosureNote, disclosuresShown, quietMethodNote } from '../../notes';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '../../label/staircase';
@@ -437,7 +437,10 @@ export function columnValueNotes(domain: ColumnDomain): string[] {
   const { options } = domain;
   return [
     ...((options as { [CATEGORY_NOTES]?: string[] })[CATEGORY_NOTES] ?? []),
-    ...knownPartsNote(domain),
+    // A pinned chart keeps its height for the plot: the note is in the list alone.
+    ...knownPartsSharesNote(knownPartsShares(domain), domain.incompleteCats, options, staticFrame.pinned ? quietMethodNote : disclosureNote),
+    ...(domain.variant === 'stacked' && domain.gtContent !== null
+      ? knownPartsNote(domain.cats, domain.incompleteCats, domain.dataSeries, (s, ci) => s.vals[ci]!.v, options) : []),
     ...domain.shareNotes,
   ];
 }
@@ -445,19 +448,6 @@ export function columnValueNotes(domain: ColumnDomain): string[] {
 /** The columns of a 100% stack that miss a part: they fill up to 100% with the known parts alone. */
 export function knownPartsShares(domain: ColumnDomain): ColumnDomain['cats'] {
   return domain.variant !== 'stacked100' ? [] : domain.cats.filter((c) => domain.incompleteCats.has(c.id) && c.total100 === undefined && c.role !== 'total');
-}
-
-/** A total that misses a part adds the known parts; the note names the parts it lacks. A 100% column's note names the column. */
-function knownPartsNote(domain: ColumnDomain): string[] {
-  // A pinned chart keeps its height for the plot: the note is in the list alone.
-  if (domain.variant === 'stacked100') return knownPartsSharesNote(knownPartsShares(domain), domain.incompleteCats, domain.options, staticFrame.pinned ? quietMethodNote : disclosureNote);
-  if (domain.variant !== 'stacked' || domain.gtContent === null || domain.incompleteCats.size === 0) return [];
-  const { options } = domain;
-  return caveatNoteLine(options.strings!.knownPartsTotals!, domain.cats.flatMap((c, ci) => {
-    if (!domain.incompleteCats.has(c.id)) return [];
-    const missing = domain.dataSeries.filter((s) => s.vals[ci]!.v === null).map((s) => s.label);
-    return [`${c.label ?? c.id} ${options.strings!.without} ${missing.join(` ${options.strings!.and} `)}`];
-  }), options);
 }
 
 /** A ribbon chart's narrowest column as a share of the plot width. */

@@ -771,6 +771,8 @@ export function planColumnTotals(
     { x: band.position(n), y: y(posTopP[n]!), w: band.bandwidth, h: y(negBotP[n]!) - y(posTopP[n]!) },
     ...(row[n] && !skips(n) ? [{ ...row[n]!, x: row[n]!.x - 4, w: row[n]!.w + 8 }] : []),
   ]);
+  // Below this line a net beside its column would take the seats of the next names (6 px down, 2 px of air).
+  const namesFrom = domain.connectorsOn && area.showCatRow ? area.catRowY + 4 : 0;
   cats.forEach((c, ci) => {
     const total = totals[ci];
     if (!total) return;
@@ -783,7 +785,7 @@ export function planColumnTotals(
     // column, where it would read as a part.
     const totalCandidates = net
       ? netTotalCandidates(domain.options, tsize, band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
-        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci))
+        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci)).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom)
       : totalLabelCandidates('vertical', { x: cx, y: above ? y(posTopP[ci]!) : y(negBotP[ci]!) }, tsize, above ? 'positive' : 'negative').slice(0, 1)
         // An edge column's total stays on the plot, as a grouped value does. A
         // reference line across the seat does not move it: it crosses the line on a halo.

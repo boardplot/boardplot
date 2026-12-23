@@ -109,6 +109,12 @@ describe('honesty lints', () => {
     expect(body.warnings.map(w => w.code)).not.toContain('height-off-ladder');
     expect(body.warnings.filter(w => w.code === 'dead-band')).toEqual([]);
   });
+  // A 24 px pitch held the name line at the slide size but not the space between two names, so six of nine names dropped on a half-empty slide.
+  it('prints every name of a fixed row pitch on a slide', () => {
+    const { data, options } = getFixtures('bar').find(fixture => fixture.id === 'fixed-row-pitch')!;
+    const spec = { type: 'bar', data, options: { ...options, target: 'slide', size: { width: 960, height: 540 } } };
+    expect((render({ spec }).body as { warnings: { code: string }[] }).warnings.map(w => w.code)).not.toContain('label-hidden');
+  });
   it('partial-period-pairing triggers for unlike periods and clears with a footnote', () => {
     const data = {
       categories: [{ id: 'metric' }],

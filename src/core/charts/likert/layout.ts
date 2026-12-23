@@ -68,7 +68,7 @@ import { rowLabelX, type Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { drawBarIndicator, fixedRowWithFraction, positionBarLabels } from '../bar/rowOptions';
 import { hostedLayout } from '../../normalize/innerRefusal';
-import { DEFER_ADJACENT, EXACT_DOMAIN, INSIDE_ENDS, LEFT_ROOM, NAME_TRACK, NO_NAME_COLUMN, RIGHT_ROOM, TOTAL_COLUMN, TOTAL_TRACK, type BarArea } from '../bar/model';
+import { DEFER_ADJACENT, EXACT_DOMAIN, INSIDE_ENDS, LEFT_ROOM, NAME_TRACK, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, TOTAL_COLUMN, TOTAL_TRACK, type BarArea } from '../bar/model';
 import { labelOn as chartLabelOn } from '../labelOn';
 import { authoredNotes, withAuthoredFootnotes } from '../../frame';
 import { repaintSeparation } from '../../markVisibility';
@@ -939,6 +939,8 @@ export function layoutLikert(
       ...(nameTrack !== undefined ? { [NAME_TRACK]: nameTrack } : {}),
       // No value axis is drawn, so the bars fill the row (the data extent, not round ticks).
       [EXACT_DOMAIN]: true,
+      // The column head names the net, so its values stand alone.
+      [PLAIN_FORM]: true,
       // The adjacent-colour check runs once, from the rebound rules, on the layout kept.
       [DEFER_ADJACENT]: true,
       [INSIDE_ENDS]: insideEnds,

@@ -1,5 +1,5 @@
 import { maxOf } from '../../arrays';
-import { unionRect, type Rect } from '../../geometry';
+import { unionRect } from '../../geometry';
 import { PRIORITY, type LabelRequest } from '../../label/solver';
 import { strokeToken } from '../../theme';
 import type { Annotation } from '../../types/annotations';
@@ -80,37 +80,38 @@ export function positionBarLabels(requests: LabelRequest[], domain: BarDomain, p
   }
 }
 
-/** indicator100: a small tick above the plot at the 100% position, labelled "100%". */
+/**
+ * indicator100: "100%" over a short tick that stands on the first bar at the 100% position. The text is
+ * centred on the tick; where the bars fill the plot, or by the authored side, it ends or starts there.
+ */
 export function drawBarIndicator(domain: BarDomain, area: BarArea, ann: Annotation, out: BarLocalAnnotations): void {
-  const { measure } = domain;
-  const { plot, x, tickFont } = area;
+  const { plot, x, tickFont, band } = area;
   const { nodes, claims, requests, placed } = out;
   const id = ann.id!;
   const vx = x(100);
   const tickId = `ann:${id}:tick`;
+  const top = plot.y - 5;
+  const bottom = band.position(0);
   nodes.push({
     t: 'line',
     id: tickId,
     x1: vx,
-    y1: plot.y - 12,
+    y1: top,
     x2: vx,
-    y2: plot.y - 4,
+    y2: bottom,
     stroke: { token: 'ink' },
     width: strokeToken(domain.theme, 'rule'),
     owner: { annotationId: id },
     part: 'indicator100',
   });
-  claims.claim({ x: vx - 1, y: plot.y - 12, w: 2, h: 8 }, 'annotation', { annotationId: id });
+  claims.claim({ x: vx - 1, y: top, w: 2, h: bottom - top }, 'annotation', { annotationId: id });
   const text = '100%';
-  const tsize = measure(text, tickFont);
-  const side = (ann as { side?: 'left' | 'right' }).side ?? 'left';
-  const leftRect: Rect = {
-    x: vx - tsize.width - 5,
-    y: plot.y - tsize.height - 6,
-    w: tsize.width,
-    h: tsize.height,
-  };
-  const rightRect: Rect = { ...leftRect, x: vx + 5 };
+  const { width: w, height: h } = domain.measure(text, tickFont);
+  const seat = (slot: string, left: number) => ({ slot, rect: { x: left, y: plot.y - h - 6, w, h } });
+  const left = seat('left', vx - w);
+  const right = seat('right', vx);
+  const center = seat('center', vx - w / 2);
+  const side = (ann as { side?: 'left' | 'right' }).side ?? (vx + w / 2 > plot.x + plot.w ? 'left' : undefined);
   requests.push({
     id: `indicator100:${id}`,
     kind: 'percentIndicator',
@@ -119,16 +120,8 @@ export function drawBarIndicator(domain: BarDomain, area: BarArea, ann: Annotati
     lines: [text],
     typeRole: 'label', font: tickFont,
     priority: ann.priority ?? PRIORITY.valueLine,
-    candidates:
-      side === 'left'
-        ? [
-            { slot: 'left', rect: leftRect, penalty: 0 },
-            { slot: 'right', rect: rightRect, penalty: 1 },
-          ]
-        : [
-            { slot: 'right', rect: rightRect, penalty: 0 },
-            { slot: 'left', rect: leftRect, penalty: 1 },
-          ],
+    candidates: (side === 'left' ? [left, right] : side === 'right' ? [right, left] : [center, left, right])
+      .map((candidate, penalty) => ({ ...candidate, penalty })),
   });
   placed.push({
     id,
