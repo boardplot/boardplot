@@ -184,6 +184,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Heatmap: the line of a callout beside the matrix ends at the edge of the matrix and no longer runs through the values. A callout on an inner cell names its column, such as "Apr: Carrier strike".
 - Heatmap: a bubble or Harvey matrix with many narrow columns draws every row name. Before, the second of two wrapped names could disappear.
 - Heatmap: a callout beside the matrix no longer costs it values, column names or size. Where a callout there would cost one of these, it stands under the matrix. Where a set height has no room for the cell names in the note, the line runs to the cell. The row name then stands left of the note.
+- Heatmap: a long row name beside a note of a low heatmap ends with an ellipsis. Before, it ran past the left edge of the chart. The full name stands in its row.
 - Heatmap: two callouts on one row both print when one has a status mark or an icon. Before, the neighbour of the mark could disappear.
 
 ### Cohort
