@@ -1,9 +1,10 @@
 import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
-import { alignCategoryPanels, alignValuePanels, type PanelAnchoring } from './panelAlignment';
-import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
-import { CATEGORY_INSET, panelAnchoring, type CategoryInset } from './categoryInset';
+import { VALUE_FIT, valueFitOf } from './valueFit';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, type PanelAnchoring } from './panelAlignment';
+import { END_LABEL_KEY, endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
+import { categoryAnchorOptions, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
 /**
  * Grid — facets AND variance tiers, one primitive.
@@ -14,7 +15,7 @@ import { chartString } from '../strings/layoutGrid';
  * stays paint-ready; renderers still add nothing.
  */
 
-import { LEFT_OUT_OF_NOTE, panelNoteTexts, type FrameInput } from '../frame';
+import { HEAD_ROOM, LEFT_OUT_OF_NOTE, panelNoteTexts, MIN_PLOT_H, slotDemandHeight, type FrameInput } from '../frame';
 import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from './gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierChromeFloor, varianceTierWeights } from './varianceTiers';
 import { boundsOf, sameRect, type Rect } from '../geometry';
@@ -22,6 +23,7 @@ import { createOccupiedIndex } from '../label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest } from '../label/solver';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
 import { mergeLocale } from '../normalize/optionShapes';
+import { plotForFloor } from '../sizing';
 import { captionSizedPanelLayouts, getChart } from '../registry';
 import { panelNoteData } from '../panelNoteData';
 import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, recordedPanelOptions, smallestKpiValueSize } from './childLayout';
@@ -196,7 +198,7 @@ type GridChild = {
   sameGridKey?: boolean;
   tierCaption?: string;
   tierDetail?: string;
-  /** The category inset the alignment settled; both relayouts below read the same holder. */
+  /** The category inset and head room the alignment settled; both relayouts below read the same holder. */
   anchored?: PanelAnchoring;
 };
 
@@ -314,7 +316,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     panelIndex: number,
     slot: Rect,
     marginLR?: { left?: number; right?: number; bottom?: number },
-    inset?: CategoryInset,
+    anchored?: PanelAnchoring,
     keyTrial?: 'check' | GridChild,
   ): GridChild => {
     const def = getChart(panel.type);
@@ -341,7 +343,10 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       // The value is the panel count, so a tier knows whether it is the only one (isSingleVarianceTier).
       ...(varianceTiers && def.type === 'variance' ? { [VARIANCE_TIER]: data.panels.length } : {}),
       // The categories move inside the plot, so stacked panels keep one plot rectangle.
-      ...(inset && (inset.left > 0 || inset.right > 0) ? { [CATEGORY_INSET]: { left: inset.left, right: inset.right } } : {}),
+      ...categoryAnchorOptions(anchored),
+      ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
+      ...(anchored?.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
+      ...(anchored?.endKey ? { [END_LABEL_KEY]: true } : {}),
       ...(compactTiers
         ? { ...(suppressTitle ? { title: '' } : {}), ...(labels !== undefined ? { labels } : {}) }
         : {}),
@@ -455,16 +460,27 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       margin: (child.recordOptions as { margin?: { left?: number; right?: number; bottom?: number } }).margin ?? {},
       anchored,
       relayout: (margin: { left?: number; right?: number; bottom?: number }) => {
-        Object.assign(child, layoutPanel(data.panels[i]!, i, slots[i]!, margin, anchored.categoryInset));
+        Object.assign(child, layoutPanel(data.panels[i]!, i, slots[i]!, margin, anchored));
         return child.geo;
       },
     };
   });
+  let lostPlot = 0;
   const alignSharedValues = (children: GridChild[]) => {
     const panels = alignedPanels(children);
     const resolved = (options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS];
     if (resolved) {
-      for (const ids of Object.values(resolved)) alignValuePanels(panels.filter((_, i) => ids.includes(data.panels[i]!.id)), theme);
+      for (const ids of Object.values(resolved)) {
+        const members = panels.filter((_, i) => ids.includes(data.panels[i]!.id));
+        const across = members.filter((child) => valueFitOf(child.geometry));
+        alignValueLengths(across);
+        const lost = alignValuePanels(members.filter((child) => !across.includes(child)), theme);
+        // Panels side by side gave up plot for a neighbour's heading: an automatic height settles again with that room.
+        if (lost > 0 && share !== 'category') {
+          slotDemandHeight.add(frameResult.frame);
+          lostPlot = Math.max(lostPlot, lost);
+        }
+      }
       return children;
     }
     const groups = new Set(data.panels.map(panel => (panel.options as { scaleGroup?: { y?: string } })?.scaleGroup?.y));
@@ -475,6 +491,29 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   };
   // A custom measurer can return a new width on a second call.
   const reusePanels = isCachedTextMeasurer(measure);
+  // Facet rows on one scale: a row with a taller heading or name band takes that height from the canvas, not from
+  // its plots, so every row keeps one plot height and no row ends in a blank band.
+  const fitRows = (children: GridChild[]): GridChild[] => {
+    const ids = Object.values((options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS] ?? {});
+    if (rows < 2 || ids.length !== 1 || ids[0]!.length !== n) return children;
+    const chrome = Array.from({ length: rows }, (_, row) => {
+      const plots = children.slice(row * columns, (row + 1) * columns).map((child) => ({ plot: plotForFloor(child.geo), h: child.geo.size.height }));
+      return maxOf(plots.map(({ plot }) => plot.y)) + maxOf(plots.map(({ plot, h }) => h - plot.y - plot.h));
+    });
+    const plot = (area.h - rowGap * (rows - 1) - chrome.reduce((sum, height) => sum + height, 0)) / rows;
+    if (plot < MIN_PLOT_H || chrome.every((height, row) => Math.abs(plot + height - slots[row * columns]!.h) <= 0.25)) return children;
+    let y = area.y;
+    chrome.forEach((height, row) => {
+      for (const slot of slots.slice(row * columns, (row + 1) * columns)) Object.assign(slot, { y, h: plot + height });
+      y += plot + height + rowGap;
+    });
+    const fitted = children.map((child, i) => {
+      const anchored = { ...panelAnchoring(child.def.type, data.panels[i]!.options), endKey: endsInKey(child.geo) };
+      return { ...layoutPanel(data.panels[i]!, i, slots[i]!, undefined, anchored), anchored };
+    });
+    // A lower row can move an end value into a key row, which needs its height too. A key row stays, so this ends.
+    return fitted.some(({ geo, anchored }) => !anchored.endKey && endsInKey(geo)) ? fitRows(fitted) : fitted;
+  };
   const drawChildren = (): GridChild[] => {
     if (share === 'category' && n > 1) {
       let pass1 = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!, baseMargins[i], undefined, 'check'));
@@ -505,7 +544,9 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         if (reusePanels && left === baseMargins[i]!.left && right === baseMargins[i]!.right) return c1;
         return layoutPanel(p, i, slots[i]!, { left, right });
       });
-      alignCategoryPanels(alignedPanels(aligned), theme);
+      const panels = alignedPanels(aligned);
+      alignCategoryPanels(panels, theme);
+      fitVarianceBars(panels);
       return alignSharedValues(aligned);
     }
     let children = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!));
@@ -514,9 +555,14 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       children = children.map((child, i) => reusePanels && child.def.type !== 'line'
         ? child : layoutPanel(data.panels[i]!, i, slots[i]!));
     }
-    return alignSharedValues(children);
+    return alignSharedValues(fitRows(children));
   };
 
+  // The plot height the slots hold over the least one that gives every variance tier its share, read before packing.
+  let tierSpare: number | undefined;
+  // Set when packing leaves a tier squashed: each tier then takes its text rows from the column.
+  let tierRows = false;
+  const spareTiers = (height: number) => { tierSpare ??= height; };
   const balance = (children: GridChild[]): GridChild[] => {
     if (!varianceWeights) return children;
     const clamped = children.some(child => child.geo.plot.h <= 10);
@@ -534,10 +580,14 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       // margin. Even giving every other pixel to the plots can rule out 10 px.
       const available = slots.reduce((sum, slot, i) => sum + slot.h - (varianceTierChromeFloor.get(children[i]!.geo.plot) ?? 0), 0);
       const totalWeight = varianceWeights.reduce((sum, w) => sum + w, 0);
-      if (available * minOf(varianceWeights) / totalWeight < 10 - 1e-6) return children;
+      const need = 10 * totalWeight / minOf(varianceWeights);
+      if (available < (tierRows ? 10 * n : need) - 1e-6) {
+        spareTiers(available - need);
+        return children;
+      }
     }
     if (measure !== defaultMeasurer || !clamped) {
-      return balanceVarianceTierPlots(slots, children, varianceWeights, drawChildren);
+      return balanceVarianceTierPlots(slots, children, varianceWeights, drawChildren, spareTiers, tierRows);
     }
     // Keep the clamped group so a failed taller probe restores its children and
     // shared plot range without re-laying out every panel.
@@ -549,7 +599,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         return saved.children;
       }
       return drawChildren();
-    });
+    }, spareTiers, tierRows);
   };
 
   const measureTierContents = (laidOut: GridChild[]) => {
@@ -663,6 +713,13 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   const requirements = () => gridSizing(size, area, sizingChildren(),
     packedTiers ? [...bottomUpOrder].reverse().map(index => children[index]!.geo.sizing!.minHeight) : rowWeights,
     Array(columns).fill(1), rowGaps, Array(columns - 1).fill(gap), true);
+  const hiddenLabels = () => children.map((child, i) => [...child.geo.labels, ...tierContents.tierLabels[i]?.solved.placed ?? []]
+    .flatMap((label) => label.hidden ? [`${i}/${label.id}`] : []));
+  // Over a stacked column the segment values set the height (withTierPlot).
+  const plainTiers = varianceWeights !== undefined && data.panels.every((panel) => (panel.options as { variant?: unknown } | undefined)?.variant !== 'stacked');
+  /** A variance tier on its plot floor hides its name or a value. */
+  const tierSquashed = () => plainTiers && hiddenLabels().some((hidden, i) =>
+    hidden.length > 0 && children[i]!.def.type === 'variance' && children[i]!.geo.plot.h <= TIER_PLOT_FLOOR);
   let tierRepaired = false;
   let plainFits = () => true;
   const packTiers = (repair: boolean) => {
@@ -792,11 +849,38 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       const fits = plainFits();
       if (!raised && !(fits && droppedValues() < repairedDrops)) restore(repaired);
     }
+    if (tierSquashed()) {
+      const squashed = state();
+      const hidden = hiddenLabels().flat();
+      restore(start);
+      tierRows = true;
+      children = balance(children);
+      tierContents = measureTierContents(children);
+      packTiers(true);
+      const left = hiddenLabels().flat();
+      if (left.length === hidden.length || left.some((id) => !hidden.includes(id))) restore(squashed);
+    }
   } else tierAir = 0;
   const required = requirements();
   // The heading air is asked for, not required: an open height makes room for it, a short canvas does without.
-  const sizing = required.naturalHeight < required.minHeight + airTotal()
-    ? { ...required, naturalHeight: required.minHeight + airTotal() } : required;
+  let natural = Math.max(required.naturalHeight + Math.ceil(lostPlot * rows), required.minHeight + airTotal());
+  // Where packing leaves a tier squashed, an open height grows until every tier takes its share, and the grown canvas
+  // names that height too. A canvas under the natural height is measured there first.
+  const tiersFit = Math.ceil(size.height - (tierSpare ?? Infinity) - 1e-6);
+  if (plainTiers && tiersFit > natural) {
+    slotDemandHeight.add(frameResult.frame);
+    if (size.height === tiersFit || size.height >= natural && tierSquashed()) natural = tiersFit;
+    // At that height the column can miss the last text row that a value needs. Then the canvas grows by that row too.
+    const column = children.findIndex((child) => child.def.type === 'column');
+    const { geo: drawn, recordOptions, anchored } = children[column]!;
+    const rowPx = measure('0', { family: theme.type.family, ...theme.type.label }).height;
+    const grown = tiersFit + Math.ceil(rowPx * varianceWeights!.reduce((sum, value) => sum + value, 0) / varianceWeights![column]!);
+    const hides = (geo: Geometry) => geo.labels.filter((label) => label.kind === 'point' && label.hidden).length;
+    const hidesAt = (change: number) => hides(layoutPanel(data.panels[column]!, column, { ...slots[column]!, h: slots[column]!.h + change },
+      (recordOptions as { margin?: { left?: number; right?: number; bottom?: number } }).margin, anchored).geo);
+    if (size.height === tiersFit ? hides(drawn) > 0 && hidesAt(rowPx) < hides(drawn) : size.height === grown && hidesAt(-rowPx) > hides(drawn)) natural = grown;
+  }
+  const sizing = natural === required.naturalHeight ? required : { ...required, naturalHeight: natural };
   const { tierLabels, localContent } = tierContents;
   const panelY = slots.map((slot) => slot.y);
   if (packedTiers) {

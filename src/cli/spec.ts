@@ -325,6 +325,35 @@ export function loadSpec(spec: unknown, call: CallSizing = {}): LoadedSpec | { e
   }
 }
 
+function scaleGroupsOf(doc: BoardplotDoc): Map<string, DocChart[]> {
+  const groups = new Map<string, DocChart[]>();
+  for (const chart of doc.charts) {
+    const group = (chart.options?.scaleGroup as { y?: unknown } | undefined)?.y;
+    if (typeof group === 'string') groups.set(group, [...(groups.get(group) ?? []), chart]);
+  }
+  return groups;
+}
+
+/**
+ * A scale group shares the axis range. Each chart fits its own title, names and source, so charts of one
+ * height can still draw one value at two lengths: say so, because the reader compares the lengths.
+ */
+export function warnUnequalScaleGroups(doc: BoardplotDoc, envelope: DocumentEnvelope, drawn: readonly { name: string; chart: DrawnChart }[]): void {
+  for (const [group, charts] of scaleGroupsOf(doc)) {
+    const members = charts.flatMap((chart) => drawn.filter((entry) => entry.name === chart.name).map((entry) => ({ chart, geo: entry.chart.geo })));
+    const first = members[0];
+    const other = members.find(({ geo }) => geo.size.height === first!.geo.size.height && Math.abs(geo.plot.h - first!.geo.plot.h) > 1);
+    if (!first || !other) continue;
+    envelope.warnings.push(completeChartDiagnostic(doc, other.chart, {
+      code: 'scale-group-plot-height',
+      severity: 'warn',
+      message: `charts '${first.chart.name}' and '${other.chart.name}' share the axis range of scale group '${group}', but their plots are ${Math.round(first.geo.plot.h)} and ${Math.round(other.geo.plot.h)} px high, so one value has two lengths`,
+      suggest: 'Draw them as panels of one grid with sharedScale: true, or give them titles, category names and sources of equal height.',
+      field: ['options', 'scaleGroup', 'y'],
+    }));
+  }
+}
+
 /**
  * `scaleGroup.y` across the charts of one envelope: the charts that name the
  * same group draw on one shared domain, resolved by the coordinator the grid
@@ -335,12 +364,7 @@ export function loadSpec(spec: unknown, call: CallSizing = {}): LoadedSpec | { e
  */
 export function shareScaleGroups({ doc, envelope, bare }: LoadedSpec): void {
   if (bare) return;
-  const groups = new Map<string, DocChart[]>();
-  for (const chart of doc.charts) {
-    const group = (chart.options?.scaleGroup as { y?: unknown } | undefined)?.y;
-    if (typeof group === 'string') groups.set(group, [...(groups.get(group) ?? []), chart]);
-  }
-  for (const [group, charts] of groups) {
+  for (const [group, charts] of scaleGroupsOf(doc)) {
     // One chart in the group shares with nothing here; the host may share it.
     if (charts.length < 2) continue;
     // Validated copies: the probe lays out normalized data. An invalid member

@@ -64,7 +64,7 @@ import { disclosureNote, disclosuresShown } from '../../notes';
 import { omittedKey } from '../../seriesIdentity';
 import { inLegendOrder } from '../../legendOrder';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryInsetOf, insetRange, NO_CATEGORY_INSET } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, insetRange, NO_CATEGORY_INSET } from '../../grid/categoryInset';
 
 /**
  * RELATIVE quantization for receipt numbers whose scale is the author's, not
@@ -582,7 +582,7 @@ function categoryRow(env: LineEnv, domain: LineDomain, text: LineText, reserves:
     // array. Height cannot change a calendar row's one-line fit or tick stride.
     const scale = textScaleOf(options);
     const key = JSON.stringify(['line-calendar-position', frame.plot.x, frame.plot.w, valueAxisReserve, room,
-      categoryInsetOf(options), options.categoryAxis, options.locale, options.target, scale, text.tickFont,
+      categoryInsetOf(options), categoryGapsOf(options), options.categoryAxis, options.locale, options.target, scale, text.tickFont,
       secondaryFont(env.theme), stepDownFont(env.theme, text.tickFont, 'axis', options.target, scale)]);
     const cached = requestMemo(cats, key, () => {
       const notes: LintWarning[] = [];
@@ -630,6 +630,15 @@ function lineDateTicks(cats: LineDomain['cats'], options: LineDomain['options'],
   return saved.ticks;
 }
 
+/** The points of a grid panel under or over columns with gaps: each stands on its column. */
+function gapGrid(options: LineDomain['options'], n: number): { positions: number[]; span: number } | undefined {
+  const gaps = categoryGapsOf(options);
+  if (gaps?.length !== n - 1) return undefined;
+  const positions = [0];
+  for (const gap of gaps) positions.push(positions.at(-1)! + 1 + gap);
+  return { positions, span: positions.at(-1)! + 1 };
+}
+
 function categoryNameRow(env: LineEnv, domain: LineDomain, text: LineText, room: LineReserves['categoryEndRoom'], frame: FrameResult, valueAxisReserve: number, warnings: LintWarning[], cachedAtWidth = false) {
   const { theme, measure } = env;
   const { options, cats, population } = domain;
@@ -642,7 +651,7 @@ function categoryNameRow(env: LineEnv, domain: LineDomain, text: LineText, room:
   const crossesBetween = options.categoryAxis?.crossesBetween ?? (!domain.isArea || sparseComposition);
   let categoryPlotX = frame.plot.x + valueAxisReserve;
   let categoryPlotWidth = Math.max(10, frame.plot.w - valueAxisReserve);
-  const grid = population ?? domain.timeline;
+  const grid = population ?? domain.timeline ?? gapGrid(options, n);
   // A grid panel can place its categories inside the plot; the plot keeps its edges.
   const inset = categoryInsetOf(options);
   const spanOf = (x0: number, width: number, own = inset) => categorySpan(insetRange(x0, width, own), grid?.span ?? n, crossesBetween, room);
@@ -943,7 +952,7 @@ export function linePlotArea(
   const categoryTitle = !domain.x && planCategoryTitle(options, text.tickFont, measure, plotW, warnings);
   const catPlan = categoryTitle ? withCategoryTitle(row.catPlan, categoryTitle, showCategoryTickRow) : row.catPlan;
   const n = cats.length;
-  const grid = domain.population ?? domain.timeline;
+  const grid = domain.population ?? domain.timeline ?? gapGrid(domain.options, n);
   const span = categorySpan(insetRange(plotX, plotW, categoryInsetOf(options)), grid?.span ?? n, crossesBetween, endRoom);
   const xOf = (ci: number): number => (domain.timeline && !domain.population) || domain.x
     ? round2(liveCategoryX(ci, n, crossesBetween, span, grid))

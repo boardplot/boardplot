@@ -760,13 +760,14 @@ it('keeps the floor of a shared value scale below a frame that draws', () => {
   expect(draws(780)).toBe(true);
 });
 
+const baselineOf = (geometry: Geometry, id: string) => (geometry.scene.find(n => n.id === `${id}/axis:baseline`) as { y1: number }).y1;
+
 // Equal value steps must keep requested baseline anchors, and a panel that left the group must not size the others.
 it('keeps baseline anchors and resolved group membership when it equalizes shared value scales', () => {
   const categories3 = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
   const column = (id: string, values: number[], extra: object = {}) => ({ id, type: 'column', ...extra,
     data: { categories: categories3, series: [{ id: 'v', label: 'Value', values }] },
     options: { scaleGroup: { y: 'g' }, valueAxis: { show: true }, legend: 'none' } });
-  const baselineOf = (geometry: Geometry, id: string) => (geometry.scene.find(n => n.id === `${id}/axis:baseline`) as { y1: number }).y1;
   const anchored = getChart('grid')!.layout({ panels: [column('p1', [10, 20, 30], { row: 0, column: 0, title: 'With heading' }), column('p2', [5, 15, 25], { row: 0, column: 1 })] },
     { size: { width: 1000, height: 500 }, columns: [1, 1], rows: [1], anchors: { baselines: 'row' }, legend: 'none' }) as Geometry;
   expect(baselineOf(anchored, 'p2')).toBeCloseTo(baselineOf(anchored, 'p1'), 5);
@@ -782,6 +783,16 @@ it('keeps baseline anchors and resolved group membership when it equalizes share
       { size: { width: 1200, height: 600 }, sharedAxis: 'none', columns: 3, legend: 'none' }) as Geometry;
   };
   expect(baselineOf(legacy(true), 'c1')).toBeCloseTo(baselineOf(legacy(false), 'c1'), 5);
+});
+
+// The baseline anchor moved a panel by more than its distance, so the two baselines of a row stood 6 px apart.
+it('puts the baselines of a row at one height where the names of one panel wrap', () => {
+  const column = (id: string, names: string[]) => ({ id, type: 'column', data: {
+    categories: names.map((label, index) => ({ id: `c${index}`, label })), series: [{ id: 's', label: 'Sales', values: [40, 47, 54] }] } });
+  const geo = getChart('grid')!.layout({ panels: [column('short', ['North', 'South', 'East']),
+    column('long', ['Direct online sales channel', 'Partner reseller sales channel', 'Retail outlet sales channel'])] },
+  { size: { width: 720 }, columns: 2, sharedScale: false, anchors: { baselines: 'row' } }) as Geometry;
+  expect(baselineOf(geo, 'short')).toBeCloseTo(baselineOf(geo, 'long'), 5);
 });
 
 // Nine facets kept three columns on a 320 px card: every panel dropped its middle year and a title ran into a value.
@@ -989,4 +1000,226 @@ it('puts a panel heading at least twice as far from the tier above as from its o
   const below = Math.min(lower!.plot.y, ...own.map((rect) => rect.y)) - headingBottom;
   expect(below).toBeGreaterThan(0);
   expect(above).toBeGreaterThanOrEqual(2 * below);
+});
+
+// A panel under a wrapped heading or over wrapped names drew a shorter plot than its neighbours on the same scale,
+// so equal values had unequal columns.
+it.each([
+  ['facets', { columns: 3, unit: '$m' }],
+  ['facets in two rows', { columns: 2, unit: '$m' }],
+  ['placed panels', { columns: 3, unit: '$m', gutters: { columns: 20 } }],
+  ['panels on anchored baselines', { columns: 3, unit: '$m', anchors: { baselines: 'row' } }],
+])('draws equal values equally tall on a shared scale under unequal headings: %s', (_name, options) => {
+  const panel = (id: string, title: string, last: string) => ({ id, type: 'column', title, data: {
+    categories: [{ id: 'a', label: '2024' }, { id: 'b', label: last }], series: [{ id: 's', label: 'Sales', values: [30, 46] }] } });
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    panel('p0', 'Nordics', '2025'), panel('p1', 'Central and Eastern Europe with the Baltic states', '2025'), panel('p2', 'Iberia', 'Fiscal year ending in June 2025'),
+  ] }, options: { ...options, size: { width: 480 } } } as never)) as Geometry<{ panels: { plot: { h: number }; chart: { geometry: Geometry<{ bars: { rect: { h: number } }[] }> } }[] }>;
+  const heights = geometry.marks.panels.map(({ chart }) => chart.geometry.marks.bars.map((bar) => bar.rect.h));
+  expect(heights[0]![1]).toBeGreaterThan(20);
+  for (const own of heights) own.forEach((height, index) => expect(height).toBeCloseTo(heights[0]![index]!, 1));
+  const headings = geometry.scene.flatMap((node) => node.t === 'text' && node.part === 'panelTitle' ? [node.y + (node.ty ?? 0)] : []);
+  if (options.columns === 3) expect(Math.max(...headings) - Math.min(...headings)).toBeLessThan(0.01);
+});
+
+// Each bar panel widened the shared domain for its own value labels and names, so one value had two bar lengths.
+it.each([
+  ['shared unit', 'bar', { unit: 'orders' }, {}],
+  ['authored group with a drawn axis', 'bar', {}, { scaleGroup: { y: 'g' }, valueAxis: { show: true } }],
+  ['placed panels', 'bar', { unit: 'orders', gutters: { columns: 20 } }, {}],
+  ['dots', 'dot', { unit: 'orders' }, {}],
+])('gives one value one length in every horizontal panel of a shared scale: %s', (_name, type, options, own) => {
+  const panel = (id: string, names: string[], values: number[]) => ({ id, type, title: id, options: own,
+    data: { categories: names.map((label, index) => ({ id: `c${index}`, label })), series: [{ id: 's', label: 'Orders', values }] } });
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    panel('p0', ['A', 'B'], [1250, 600]), panel('p1', ['Longer name', 'Second name'], [600, 90]), panel('p2', ['C', 'D'], [600, -40]),
+  ] }, options: { ...options, columns: 3, size: { width: 720 } } } as never)) as Geometry<{ panels: { plot: { w: number }; chart: { geometry: Geometry<object> } }[] }>;
+  const perUnit = geometry.marks.panels.map(({ chart }, index) => {
+    const marks = chart.geometry.marks as { rows: { bars?: { rect: { x: number; w: number } }[]; dots?: { cx: number }[] }[] };
+    const ends = marks.rows.map((row) => row.bars ? (index === 2 && row === marks.rows[1] ? row.bars[0]!.rect.x : row.bars[0]!.rect.x + row.bars[0]!.rect.w) : row.dots![0]!.cx);
+    return (ends[0]! - ends[1]!) / [650, 510, 640][index]!;
+  });
+  expect(perUnit[0]).toBeGreaterThan(0);
+  expect(perUnit[1]).toBeCloseTo(perUnit[0]!, 5);
+  expect(perUnit[2]).toBeCloseTo(perUnit[0]!, 5);
+});
+
+// Naming the unit of the columns put the percent tier on the money scale, where every pin stood on the baseline.
+it.each([undefined, true])('keeps a percent variance tier off the scale of the columns: sharedScale %s', (sharedScale) => {
+  const data = { categories: [{ id: 'a', label: 'Q1' }, { id: 'b', label: 'Q2' }], series: [
+    { id: 'ac', label: 'Actual', scenario: 'AC', values: [1240, 1470] }, { id: 'py', label: 'Last year', scenario: 'PY', role: 'reference', values: [1100, 1180] }] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    { id: 'c', type: 'column', data }, { id: 'abs', type: 'variance', data, options: { variant: 'absolute', variance: { vs: 'py' } } },
+    { id: 'rel', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' }, valueAxis: { show: true } } },
+  ] }, options: { unit: '$k', sharedScale, size: { width: 800 } } } as never)) as Geometry<{ panels: { id: string; chart: { geometry: Geometry<object> } }[] }>;
+  const tier = geometry.marks.panels.find((panel) => panel.id === 'rel')!;
+  const ticks = tier.chart.geometry.axes.find((axis) => axis.axis === 'y')!.ticks.map((tick) => Number(tick.at));
+  expect(Math.max(...ticks)).toBeGreaterThan(10);
+  expect(Math.max(...ticks)).toBeLessThan(100);
+  expect(geometry.warnings.some((warning) => warning.code === 'scale-percent')).toBe(sharedScale === true);
+});
+
+// On a phone the raised row of long values over full columns printed on the panel headings.
+it.each([['stacked panels', {}], ['placed panels', { gutters: { rows: 16 } }]])('keeps column values under their panel heading: %s', (_name, options) => {
+  const values = [98350, 98650, 97450, 99000, 98750, 98150, 87250, 76350, 38200, 97650];
+  const panel = (id: string, own: number[]) => ({ id, type: 'column', title: 'Visits by week, all channels and all markets', options: { valueLabels: 'all', format: '1,000' },
+    data: { categories: own.map((_, index) => ({ id: `w${index}`, label: `W${index + 1}` })), series: [{ id: 's', label: 'Visits', values: own }] } });
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [panel('a', values), panel('b', [...values].reverse())] },
+    options: { ...options, columns: 1, sharedAxis: 'none', size: { width: 375 } } } as never)) as Geometry;
+  for (const id of ['a', 'b']) {
+    const heading = geometry.scene.find((node) => node.t === 'text' && node.part === 'panelTitle' && node.id.includes(`panel:${id}`)) as { y: number; ty?: number };
+    const shown = geometry.labels.filter((label) => label.id.startsWith(`${id}/point:`) && !label.hidden);
+    expect(shown.length).toBeGreaterThan(7);
+    expect(Math.min(...shown.map((label) => label.rect.y))).toBeGreaterThan(heading.y + (heading.ty ?? 0));
+  }
+});
+
+// A gap between two periods moved the columns, and the points above them stood up to 32 px off their column.
+it.each(['line', 'area', 'combo', 'variance'])('keeps a %s panel on the centres of columns with gaps', (kind) => {
+  const categories = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+  const values = [30, 42, 38, 45, 41];
+  const second = kind === 'line' || kind === 'area' ? { type: 'line', data: { categories, series: [{ id: 'r', values }] }, options: { variant: kind } }
+    : kind === 'combo' ? { type: 'combo', data: { categories, series: [{ id: 'o', values }, { id: 'r', kind: 'line', values }] } }
+      : { type: 'variance', data: { categories, series: [{ id: 'ac', values }, { id: 'pl', role: 'reference', values: [32, 40, 35, 47, 44] }] }, options: { variant: 'absolute', variance: { vs: 'pl' } } };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [
+    { id: 'columns', type: 'column', data: { categories: categories.map((category) => category.id === 'b' ? { ...category, gapAfter: true } : { ...category, group: category.id < 'd' ? 'H1' : 'H2' }), series: [{ id: 's', values }] } },
+    { id: 'other', ...second },
+  ] }, options: { sharedAxis: 'category', columns: 1, sharedScale: false, size: { width: 1100 } } } as never)) as Geometry;
+  const [columns, other] = geometry.axes.filter((axis) => axis.axis === 'x').map((axis) => axis.ticks.map((tick) => tick.pos)) as [number[], number[]];
+  expect(other).toHaveLength(5);
+  expect(columns[2]! - columns[1]!).toBeGreaterThan((columns[1]! - columns[0]!) * 1.4);
+  other.forEach((x, index) => expect(Math.abs(x - columns[index]!)).toBeLessThan(0.5));
+});
+
+// A steep end pushed the last value of one panel into a key row, and its plot sat lower than its neighbours'.
+it('keeps the last value of a lone line at its point in every facet', () => {
+  const months = Array.from({ length: 12 }, (_, index) => ({ id: `m${index + 1}` }));
+  const rows = { rise: [50, 51, 50, 52, 51, 53, 52, 54, 53, 55, 54, 56], fall: [80, 78, 79, 74, 70, 66, 61, 57, 50, 45, 38, 30], slide: [84, 83, 82, 82, 81, 81, 80, 79, 78, 77, 76, 73] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: Object.entries(rows).map(([id, values]) =>
+    ({ id, type: 'line', title: id, data: { categories: months, series: [{ id: 'v', label: 'Visits', values }] } })) }, options: { columns: 3, size: { width: 900 } } } as never)) as Geometry;
+  for (const [id, values] of Object.entries(rows)) {
+    expect(geometry.labels.find((label) => label.id === `${id}/point:v:m12`), id).toMatchObject({ text: String(values.at(-1)) });
+    expect(geometry.labels.find((label) => label.id === `${id}/point:v:m12`)?.hidden, id).toBeUndefined();
+  }
+  expect(geometry.warnings.map((warning) => warning.code)).not.toContain('line-end-label-key');
+});
+
+// A key row that came and went with the plot height took the room from every plot: the lines stood 10 px high.
+it.each([400, 480])('keeps the plots of line facets tall and level at %i px where some end values need a key row', (width) => {
+  const categories = Array.from({ length: 12 }, (_, index) => ({ id: `2023-${String(index + 1).padStart(2, '0')}` }));
+  const panels = [[-5, -13, -5, 5, 5, 6, 7, 9, 0, 10, 5, 0], [-1, -5, 2, -7, -14, -9, -15, -23, -21, -18, -17, -13], [3, 11, 16, 8, 1, 2, 2, -1, -8, -9, -16, -13],
+    [7, 1, 3, 8, 3, 10, 19, 17, 16, 24, 25, 23], [11, 17, 15, 10, 8, 7, 17, 24, 32, 39, 47, 39], [15, 25, 34, 29, 29, 32, 30, 31, 24, 23, 24, 15]].map((values, index) =>
+    ({ id: `p${index}`, type: 'line', title: `Region ${index}`, data: { categories, series: [{ id: 'v', label: 'Margin', values }] } }));
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels }, options: { title: 'Margin by region', columns: 3, unit: '%', size: { width } } } as never)) as Geometry;
+  const plots = (geometry.marks as unknown as { panels: { chart: { offset: { y: number }; geometry: Geometry } }[] }).panels.map(({ chart }) => ({ h: chart.geometry.plot.h, bottom: chart.offset.y + chart.geometry.plot.y + chart.geometry.plot.h }));
+  expect(Math.min(...plots.map(({ h }) => h))).toBeGreaterThan(40);
+  for (const row of [plots.slice(0, 3), plots.slice(3)]) for (const { bottom } of row) expect(bottom).toBeCloseTo(row[0]!.bottom, 1);
+});
+
+// The key row of a facet whose last value finds no seat touched the facet heading.
+it('keeps a key row clear of the facet heading', () => {
+  const categories = Array.from({ length: 12 }, (_, index) => ({ id: `m${index + 1}` }));
+  const panels = [[60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 31], [50, 51, 50, 52, 51, 53, 52, 54, 53, 55, 54, 56], [50, 51, 50, 52, 51, 53, 52, 54, 53, 55, 54, 56]].map((values, index) =>
+    ({ id: `p${index}`, type: 'line', title: `Panel ${index}`, data: { categories, series: [{ id: 'v', label: 'Visits', values }] } }));
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels }, options: { columns: 3, size: { width: 900 } } } as never)) as Geometry;
+  const key = geometry.debug.occupied.find((claim) => claim.kind === 'legend')!.rect;
+  const heading = geometry.debug.occupied.find((claim) => claim.kind !== 'legend' && claim.rect.x === key.x && claim.rect.y < key.y && claim.rect.y > key.y - 24)!.rect;
+  expect(key.y - heading.y - heading.h).toBeGreaterThanOrEqual(2);
+});
+
+// Plots lowered under wrapped headings ended the height search early, so a narrow card was shorter than a wider one.
+it('keeps a narrow card of headed facets at least as tall as a wider one', () => {
+  const reflow = getFixtures('grid').find((f) => f.id === 'nine-regions-reflow')!;
+  const height = (width: number) => (layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: reflow.data, options: { ...reflow.options, size: { width } } } as never)) as Geometry).size.height;
+  expect(Math.min(height(370), height(380))).toBeGreaterThanOrEqual(height(480));
+});
+
+// Variance tiers over plain columns stood on a 10 px strip on a card: a tier lost its name and most of its values.
+it.each([['at an open height', undefined], ['at a fixed height', 345]])('prints the name and the values of variance tiers over plain columns %s', (_, height) => {
+  const categories = Array.from({ length: 8 }, (_, index) => ({ id: `q${index}`, label: `Q${index % 4 + 1} ${24 + Math.floor(index / 4)}` }));
+  const data = { categories, series: [{ id: 'ac', label: 'Actual', values: [1240, 1310, 1180, 1420, 1390, 1505, 1470, 1610] },
+    { id: 'py', label: 'PY', scenario: 'PY', role: 'reference', values: [1100, 1290, 1260, 1300, 1240, 1310, 1180, 1420] }] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [
+    { id: 'c', type: 'column', data },
+    { id: 'abs', type: 'variance', data, options: { variant: 'absolute', variance: { vs: 'py' } } },
+    { id: 'rel', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' } } },
+  ] }, options: { title: 'Revenue against last year', sharedAxis: 'category', size: { width: 480, ...(height ? { height } : {}) } } } as never)) as Geometry;
+  expect(geometry.labels.filter((label) => label.id.endsWith('tier:caption') && label.hidden)).toEqual([]);
+  const deltas = geometry.labels.filter((label) => label.id.startsWith('abs/') && !label.id.endsWith('tier:caption'));
+  expect(deltas.length).toBeGreaterThanOrEqual(8);
+  expect(deltas.filter((label) => label.hidden)).toEqual([]);
+});
+
+// The grown tiers left the column one text row short, so all twelve column values disappeared from a card.
+it('keeps the column values under variance tiers on a card', () => {
+  const data = { categories: Array.from({ length: 12 }, (_, index) => ({ id: `2023-${String(index + 1).padStart(2, '0')}` })), series: [
+    { id: 'ac', label: 'Actual', values: [1200, 1223, 1142, 1173, 1295, 1232, 1407, 1446, 1531, 1448, 1348, 1467] },
+    { id: 'py', label: 'Last year', scenario: 'PY', role: 'reference', values: [1155, 1390, 1064, 1029, 1144, 1191, 1599, 1407, 1608, 1614, 1168, 1410] }] };
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [
+    { id: 'rel', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' } } },
+    { id: 'abs', type: 'variance', data, options: { variant: 'absolute', variance: { vs: 'py' } } },
+    { id: 'c', type: 'column', data },
+  ] }, options: { title: 'Revenue against last year', unit: '$k', size: { width: 480 } } } as never)) as Geometry;
+  expect(geometry.labels.filter((label) => label.id.startsWith('c/point:') && !label.hidden).length).toBeGreaterThanOrEqual(9);
+});
+
+// Four bar panels side by side cut "Consumer electronics" while each kept an empty margin on both sides.
+it('gives the side margins of bar panels to their row names before it cuts one', () => {
+  const categories = ['Consumer electronics', 'Home appliances', 'Fashion', 'Groceries'].map((label, index) => ({ id: `c${index}`, label }));
+  const panels = [[52, 40, 22, 18], [43, 43, 6, 18], [34, 46, 22, 18], [25, 49, 22, 18]].map((values, index) => ({ id: `p${index}`, type: 'bar', title: `Region ${index}`, data: { categories, series: [{ id: 's', values }] } }));
+  const at = (width: number) => (layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels }, options: { columns: 4, size: { width } } } as never)) as Geometry).labels;
+  expect(at(720).filter((label) => label.title !== undefined || label.hidden)).toEqual([]);
+  // On a card the wider name column would push out the values, so the panels keep their margins and values.
+  expect(at(520).filter((label) => label.kind === 'point' && label.hidden)).toEqual([]);
+});
+
+const years = ['2021', '2022', '2023', '2024'].map((id) => ({ id }));
+const anchoredGrid = (second: object, anchors: object, width = 640) => layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard', data: { panels: [
+  { id: 'columns', type: 'column', title: 'Sales', data: { categories: years, series: [{ id: 'x', label: 'Alpha', values: [10, 12, 15, 19] }] } },
+  { id: 'other', title: 'Other', ...second },
+] }, options: { columns: 1, anchors, size: { width } } } as never)) as Geometry;
+
+// The start names of a rank line were reserved twice, and its plot stood 118 px beside the column plot without a warning.
+it('starts a rank line at the shared plot edge', () => {
+  const data = { categories: years, series: [{ id: 'x', label: 'Alpha', values: [1, 1, 2, 1] }, { id: 'y', label: 'Beta company name', values: [2, 2, 1, 2] }] };
+  const grid = anchoredGrid({ type: 'line', data, options: { variant: 'bump' } }, { plotEdges: 'column' });
+  const [columns, ranks] = (grid.marks as { panels: { plot: { x: number; w: number } }[] }).panels.map((panel) => panel.plot);
+  expect(ranks!.x).toBeCloseTo(columns!.x, 1);
+  expect(ranks!.w).toBeCloseTo(columns!.w, 1);
+  expect(grid.labels.find((label) => label.id === 'other/series-start:y')?.hidden).toBeUndefined();
+});
+
+// Panels that cannot share one plot also lost their shared heading edge: "Sales" and "Other" started 58 px apart.
+it('starts the headings of anchored panels at one x where their plots differ', () => {
+  const grid = anchoredGrid({ type: 'line', data: { categories: years, series: [{ id: 'r', values: [3, 5, 4, 6] }] }, options: { variant: 'area' } }, { plotEdges: 'column', categories: 'column' });
+  const [first, second] = grid.scene.filter((node) => node.t === 'text' && node.part === 'panelTitle').map((node) => (node as { x: number }).x + (node.tx ?? 0));
+  const plots = (grid.marks as { panels: { plot: { x: number } }[] }).panels.map((panel) => panel.plot.x);
+  expect(Math.abs(plots[0]! - plots[1]!)).toBeGreaterThan(20);
+  expect(second).toBeCloseTo(first!, 1);
+});
+
+// A table under a chart kept its own columns although an anchor asked for one alignment, and nothing said so.
+it('names a table panel that an authored column anchor does not align', () => {
+  const grid = anchoredGrid({ type: 'table', data: { columns: [{ id: 'n', kind: 'rowLabel', label: '' }, ...years.map(({ id }) => ({ id: `y${id}`, kind: 'value', label: id }))], rows: [{ id: 'r', label: 'Growth', cells: { y2021: 1, y2022: 2, y2023: 3, y2024: 4 } }] } }, { categories: 'column', plotEdges: 'column' });
+  expect(grid.warnings.filter((warning) => warning.code === 'grid-anchor-incompatible').map((warning) => warning.message)).toEqual([expect.stringContaining("'other' is a table")]);
+});
+
+// Authored row weights set the row, yet a bar panel kept its short content height and left most of its cell empty.
+it('fills an authored row with a bar panel', () => {
+  const data = { categories: ['Alpha', 'Beta', 'Gamma'].map((id) => ({ id })), series: [{ id: 's', values: [30, 20, 10] }] };
+  const heights = (rows?: number[]) => ((layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: { panels: [{ id: 'a', type: 'column', data }, { id: 'b', type: 'bar', data }] },
+    options: { columns: 2, ...(rows ? { rows } : {}), size: { width: 900, height: 450 } } } as never)) as Geometry).marks as { panels: { plot: { h: number } }[] }).panels.map((panel) => panel.plot.h);
+  const [column, bar] = heights([1]);
+  expect(bar).toBeGreaterThanOrEqual(column!);
+  expect(heights()[1]).toBeLessThan(100);
+});
+
+// The key of a stacked card shared the row weights of the charts, so it stood in an empty row as tall as a chart.
+it('gives a legend panel the height of its key in a stacked card', () => {
+  const chart = (id: string) => ({ id, type: 'column', data: { categories: years, series: [{ id: 'x', label: 'Alpha', values: [10, 12, 15, 19] }, { id: 'y', label: 'Beta', values: [8, 9, 9, 11] }] }, options: { legend: 'none' } });
+  const grid = layoutResolvedRequest(resolveChartRequest({ type: 'grid', target: 'dashboard',
+    data: { panels: [{ ...chart('a'), row: 0, column: 0 }, { ...chart('b'), row: 0, column: 1 }, { id: 'key', type: 'legend', row: 1, column: 0, span: { columns: 2 }, data: { from: ['a'] } }] },
+    options: { mode: 'compact', columns: [1, 1], rows: [1, 0.2], legend: 'none', size: { width: 340 } } } as never)) as Geometry;
+  const key = (grid.marks as { panels: { plot: { y: number } }[] }).panels[2]!.plot;
+  expect(grid.size.height - key.y).toBeLessThan(40);
 });

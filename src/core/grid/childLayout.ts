@@ -72,9 +72,10 @@ export function layoutChildChart(
   options: unknown,
   layout: ChildChartLayout,
   panelId: string,
+  fill = false,
 ): LayoutResult {
   try {
-    const geometry = childLayout(data, options, layout);
+    const geometry = childLayout(data, options, layout, fill);
     if (geometry.warnings.some(warning => warning.field || warning.fix)) laidOutPanels.set(geometry, { data, options });
     return geometry;
   } catch (error) {
@@ -83,12 +84,12 @@ export function layoutChildChart(
   }
 }
 
-function childLayout(data: unknown, options: unknown, layout: ChildChartLayout): LayoutResult {
+function childLayout(data: unknown, options: unknown, layout: ChildChartLayout, fill: boolean): LayoutResult {
   let geometry = layout(data, options);
   if (geometry.refused) return geometry;
-  // Content panels stop at their natural height within a larger slot. The
+  // Content panels stop at their natural height within a larger slot, unless they fill it. The
   // grid owns refusal/growth, so retain requirements even on a short probe.
-  if (geometry.sizing?.fit === 'content') {
+  if (geometry.sizing?.fit === 'content' && !fill) {
     const height = geometry.sizing.naturalHeight;
     if (height < geometry.size.height) geometry = layout(data, { ...options as object, size: { width: geometry.size.width, height } });
   }

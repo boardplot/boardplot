@@ -68,7 +68,7 @@ import { groupedOffsets } from '../band/groups';
 import { NARROW_SHARE_WIDTH, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare } from '../../sizing';
 import { stackTotalText } from './labels';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
 import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */
@@ -513,7 +513,8 @@ function columnBandWidth(domain: ColumnDomain, frame: FrameResult, valueAxisRese
   const grouped = domain.variant === 'grouped' && domain.dataSeries.length > 1;
   const panelGroup = options.bandFraction === undefined && !narrow && grouped && panelTypeClass(options) !== undefined;
   let bandFraction = panelGroup ? PANEL_GROUP_FRACTION : options.bandFraction ?? (narrow ? Math.min(0.7, Math.max(ribbonColumn, ribbonFraction)) : domain.pyRef ? (pyTickKeyed(domain, frame.legend) ? 0.5 : 0.42) : grouped ? COLUMN_FRACTION_MAX : columnBandFraction(plotW0, cats.length));
-  const gapAfter = cats.map((cat, i) => categoryGapAfter(cat, cats[i + 1]));
+  const siblingGaps = categoryGapsOf(options);
+  const gapAfter = cats.map((cat, i) => Math.max(categoryGapAfter(cat, cats[i + 1]), siblingGaps?.[i] ?? 0));
   const bandFor = (x0: number, w: number) =>
     bandScale(cats.length, [x0, x0 + w], {
       paddingInner: 1 - bandFraction,

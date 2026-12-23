@@ -124,6 +124,8 @@ export const SIDE_KEY_PLOT_SHARE = 0.68;
 export const COMPACT_SOURCE_LINES = Symbol('compactSourceLines');
 /** Automatic frame budget, or the height left after chart axes have been measured. */
 export const LEGEND_HEIGHT = Symbol('legendHeight');
+/** Internal: px a grid adds between a panel's heading and its plot, so the plots of a shared scale start at one height. */
+export const HEAD_ROOM = Symbol('headRoom');
 export interface LegendBudget {
   height: number | 'auto';
   names: ReadonlyMap<string, string>;
@@ -138,6 +140,7 @@ export interface CompactSourceOptions {
 
 export interface FrameInput extends IdentityCollectionOptions, CompactSourceOptions {
   [LEGEND_HEIGHT]?: LegendBudget;
+  [HEAD_ROOM]?: number;
   /** Internal footer plan: all enabled static text already has room in this frame. */
   fullStaticFooter?: boolean;
   /** Internal: the frame was solved in the narrow dashboard class, so its footer reads the same gaps. */
@@ -380,13 +383,14 @@ function unreferenced(options: object & InternalFootnoteOptions & Pick<BaseOptio
 
 export function frameTextOptions(
   options: Pick<BaseOptions, Exclude<FrameTextKey, 'mode'> | 'textSize'> & InternalFootnoteOptions & CompactSourceOptions
-    & { mode?: unknown; theme?: ThemeRef; [LEGEND_HEIGHT]?: LegendBudget },
-): Pick<FrameInput, FrameTextKey | 'notesShowAuthored' | 'footnotesOff' | 'numberedFootnotes' | 'unreferencedNotes' | 'pointedNotes' | 'legendFont' | 'compactTitleSize' | typeof LEGEND_HEIGHT> & IdentityCollectionOptions & CompactSourceOptions {
+    & { mode?: unknown; theme?: ThemeRef; [LEGEND_HEIGHT]?: LegendBudget; [HEAD_ROOM]?: number },
+): Pick<FrameInput, FrameTextKey | 'notesShowAuthored' | 'footnotesOff' | 'numberedFootnotes' | 'unreferencedNotes' | 'pointedNotes' | 'legendFont' | 'compactTitleSize' | typeof LEGEND_HEIGHT | typeof HEAD_ROOM> & IdentityCollectionOptions & CompactSourceOptions {
   const mode = options.mode === 'full' || options.mode === 'compact' ? options.mode : undefined;
   const unitLine = resolveSubtitle(options.subtitle) === undefined ? unitLineSubtitle(options) : undefined;
   return {
     ...identityCollector(options),
     ...(options[LEGEND_HEIGHT] !== undefined ? { [LEGEND_HEIGHT]: options[LEGEND_HEIGHT] } : {}),
+    ...(options[HEAD_ROOM] ? { [HEAD_ROOM]: options[HEAD_ROOM] } : {}),
     target: options.target,
     ...(options.textScale === undefined && options.textSize === undefined ? {} : { textScale: textScaleOf(options) }),
     title: options.title,
@@ -1829,6 +1833,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     measurements.header = { nodes: nodes.slice(), claims: headerClaims, frame: { ...frame }, warnings: warnings.slice(), top: topY, seq };
     for (const claim of headerClaims) occupied.claim(claim.rect, claim.kind, claim.owner);
   }
+  topY += input[HEAD_ROOM] ?? 0;
   // Header room below the wide width class (12 -> 8 px) is freed; sizing gives it to the plot.
   if (!input.cardGaps && (input.subtitle || input.title) && theme.space.gap?.subtitlePlot === undefined
     && classStepWidth(size.width) < WIDE_CANVAS_MIN_WIDTH) recordFreedChrome(frame, 'header-gap', REFERENCE_SUBTITLE_PLOT_GAP - tokens.gapSubtitlePlot);

@@ -1,5 +1,5 @@
 import type { Rect } from '../geometry';
-import { maxOf } from '../arrays';
+import { maxOf, minOf } from '../arrays';
 import type { GridOptions } from '../types/options';
 
 export const VARIANCE_TIER = Symbol('varianceTier');
@@ -36,9 +36,13 @@ export function isVarianceTier(options: unknown): boolean {
     (options as { [VARIANCE_TIER]?: unknown })[VARIANCE_TIER]);
 }
 
-/** Change slot heights by the measured plot deficit; existing packing preserves the ratio. */
+/**
+ * Change slot heights by the measured plot deficit; existing packing preserves the ratio. `spare` hears how much
+ * plot height the slots hold over the one at which every tier takes its share (negative: that much is missing).
+ * `rows`: slots too short for the shares give each tier its text rows and 10 px of plot, and the column the rest.
+ */
 export function balanceVarianceTierPlots<T extends { geo: { size: { height: number }; plot: Rect } }>(
-  slots: Rect[], children: T[], weights: readonly number[] | undefined, layout: () => T[],
+  slots: Rect[], children: T[], weights: readonly number[] | undefined, layout: () => T[], spare?: (height: number) => void, rows = false,
 ): T[] {
   if (!weights) return children;
   let measured = children;
@@ -56,7 +60,12 @@ export function balanceVarianceTierPlots<T extends { geo: { size: { height: numb
   const chrome = measured.map((child) => child.geo.size.height - child.geo.plot.h);
   const total = slots.reduce((sum, slot, i) => sum + slot.h - chrome[i]!, 0);
   const weight = weights.reduce((sum, value) => sum + value, 0);
-  const heights = weights.map((value) => total * value / weight);
+  spare?.(total - 10 * weight / minOf(weights));
+  let heights = weights.map((value) => total * value / weight);
+  if (rows && heights.some((height) => height < 10)) {
+    const column = weights.indexOf(maxOf(weights));
+    heights = weights.map((_, i) => i === column ? total - 10 * (weights.length - 1) : 10);
+  }
   if (heights.some((height) => height < 10) || heights.every((height, i) => Math.abs(height - children[i]!.geo.plot.h) < 0.001)) return measured === children ? children : layout();
   slots.forEach((slot, i) => { slot.h = chrome[i]! + heights[i]!; });
   return layout();

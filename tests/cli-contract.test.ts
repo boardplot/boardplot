@@ -1222,3 +1222,13 @@ it('groups hidden labels by the id the warning carries, not by its wording', () 
   })));
   expect(grouped).toEqual([expect.objectContaining({ code: 'label-hidden', detail: { kind: 'point', seriesId: 'sales', hidden: ['p1', 'p2'], total: 3 } })]);
 });
+
+// Two charts of one scale group drew the value 150 at 177 and 124 px, and nothing said that only the axis range is shared.
+it('warns when charts of one scale group draw one value at two lengths', () => {
+  const chart = (name: string, title: string) => ({ name, type: 'column', data: { categories: ['a', 'b'], series: [{ id: 's', values: [60, 150] }] },
+    options: { title, scaleGroup: { y: 'g' }, size: { width: 360, height: 270 } } });
+  const codes = (title: string) => (render({ spec: { version: 1, charts: [chart('l', 'Europe'), chart('r', title)] } }).body.warnings as { code: string; path?: string }[])
+    .filter((warning) => warning.code === 'scale-group-plot-height').map((warning) => warning.path);
+  expect(codes('Americas including the Caribbean and all overseas territories')).toEqual(['/charts/1/options/scaleGroup/y']);
+  expect(codes('Asia')).toEqual([]);
+});

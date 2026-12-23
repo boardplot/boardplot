@@ -1,18 +1,30 @@
 import { MIN_PLOT_H } from '../frame';
-import { PLOT_FLOOR_RECT } from '../sizing';
+import { plotForFloor } from '../sizing';
 import { canvasMargin, resolveTheme } from '../theme';
 import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
 import { maxOf, minOf } from '../arrays';
+import { endsInKey } from './lineKeyTrial';
 import type { CategoryInset } from './categoryInset';
+import { valueFitOf, type ValueFit } from './valueFit';
 
 /**
  * Values the grid settles for a panel and its relayout reads: the category inset (only for a type that
- * reads it) and the left edge of its panel label. A panel without this holder moves its plot instead.
+ * reads it), the left edge of its panel label and the room between its heading and its plot (HEAD_ROOM).
+ * A panel without a category inset moves its plot instead.
  */
 export interface PanelAnchoring {
   categoryInset?: CategoryInset;
+  /** The gaps between the columns of a panel on the same category axis, in band steps. */
+  categoryGaps?: readonly number[];
+  /** Variance panels: the share of a band the columns over the same categories fill. */
+  columnShare?: number;
   captionLeft?: number;
+  headRoom?: number;
+  /** Bar and dot panels: the value scale of their group (VALUE_FIT). */
+  valueFit?: ValueFit;
+  /** Line panels: the end values stand in a key row, and stay there while the grid settles the plot heights. */
+  endKey?: boolean;
 }
 
 interface GridPanelLayout {
@@ -100,15 +112,66 @@ export function alignCategoryPanels(
   theme: ReturnType<typeof resolveTheme>,
   insetOnly = false,
 ): number {
+  shareCategoryGaps(children);
   if (keepsOnePlot(children, theme)) return 0;
-  // The group draws as before the inset existed, panel labels included.
+  // The group draws as before the inset existed.
+  const headed = children.filter((child) => child.relayout && child.anchored?.captionLeft !== undefined);
+  const headingsAt = (left: (child: GridPanelLayout) => number | undefined) => {
+    for (const child of headed) {
+      child.anchored!.captionLeft = left(child);
+      child.geometry = child.relayout!(child.margin);
+    }
+  };
+  headingsAt(() => undefined);
+  if (insetOnly) return 0;
+  const moved = movePlotsToCentres(children, theme);
+  // The plots moved, the headings of the group still start at one x: the left edge of its widest y-label column.
+  const x = minOf(headed.map((child) => child.slot.x + (child.margin.left ?? 0)));
+  headingsAt((child) => x - child.slot.x);
+  return moved;
+}
+
+/** A gap between two columns (gapAfter, a new group, an axis break) opens at the same place on every panel with the same categories. */
+function shareCategoryGaps(children: GridPanelLayout[]): void {
+  const gapsOf = (child: GridPanelLayout) => {
+    const ticks = child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
+    const steps = ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos));
+    const step = minOf(steps);
+    return { ids: JSON.stringify(ticks.map((tick) => tick.at)), gaps: steps.map((own) => Math.round((own / step - 1) * 1e4) / 1e4) };
+  };
+  const columns = children.filter((child) => child.geometry.type === 'column').map(gapsOf).filter(({ gaps }) => gaps.some((gap) => gap > 0));
+  if (columns.length === 0) return;
   for (const child of children) {
-    if (!child.relayout || !child.anchored) continue;
-    const reset = child.anchored.captionLeft !== undefined;
-    child.anchored.captionLeft = undefined;
-    if (reset) child.geometry = child.relayout(child.margin);
+    const own = gapsOf(child);
+    const same = columns.filter(({ ids }) => ids === own.ids);
+    const gaps = own.gaps.map((_, index) => maxOf(same.map((column) => column.gaps[index]!)));
+    if (!child.relayout || !child.anchored || same.length === 0 || gaps.every((gap, index) => gap === own.gaps[index])) continue;
+    child.anchored.categoryGaps = gaps;
+    child.geometry = child.relayout(child.margin);
   }
-  return insetOnly ? 0 : movePlotsToCentres(children, theme);
+}
+
+/**
+ * Draw the Δ bars of a variance panel no wider than the columns of the panel above or below it, so a bar
+ * never outweighs the column it explains. An authored bandFraction wins.
+ */
+export function fitVarianceBars(children: GridPanelLayout[]): void {
+  const bars = (child: GridPanelLayout) => (child.geometry.marks as { bars?: { categoryId: string; rect: Rect; cap?: object }[] }).bars ?? [];
+  const ids = (child: GridPanelLayout) => JSON.stringify((child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? []).map((tick) => tick.at));
+  for (const child of children) {
+    if (child.geometry.type !== 'variance' || !child.relayout || !child.anchored) continue;
+    const own = bars(child)[0];
+    const base = own && !own.cap ? children.find((other) => other.geometry.type === 'column' && other.slot.x === child.slot.x && ids(other) === ids(child)) : undefined;
+    const ticks = base?.geometry.axes.find((axis) => axis.axis === 'x')!.ticks ?? [];
+    if (!base || !own || ticks.length < 2) continue;
+    // A group of columns counts as one.
+    const group = bars(base).filter((bar) => bar.categoryId === bars(base)[0]!.categoryId).map((bar) => bar.rect);
+    if (group.length === 0) continue;
+    const width = maxOf(group.map((rect) => rect.x + rect.w)) - minOf(group.map((rect) => rect.x));
+    if (own.rect.w <= width + 0.5) continue;
+    child.anchored.columnShare = width / minOf(ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos)));
+    child.geometry = child.relayout(child.margin);
+  }
 }
 
 /**
@@ -253,19 +316,17 @@ function movePlotsToCentres(children: GridPanelLayout[], theme: ReturnType<typeo
   })));
 }
 
-/** Under a baseline anchor: each panel's top margin, and the share of its plot above its baseline. */
-export interface BaselineKeep<C extends GridPanelLayout> {
-  top: (child: C) => number;
-  above: (child: C) => number;
-}
-
 /** The height floors a panel reports: the grid sums them into its own floor. */
 type PanelFloors = { minHeight?: number; measuredMinHeight?: number; frameMinHeight?: number; plotMinHeight?: number };
 
-const floorsOf = (geometry: Geometry): PanelFloors => ({
-  minHeight: geometry.sizing?.minHeight, measuredMinHeight: geometry.sizing?.measuredMinHeight,
-  frameMinHeight: geometry.frame.minHeight, plotMinHeight: geometry.frame.plotMinHeight,
-});
+/** `slack`: height that the grid added to the panel, which its floors do not count. */
+const floorsOf = (geometry: Geometry, slack = 0): PanelFloors => {
+  const less = (floor: number | undefined) => floor === undefined ? undefined : floor - slack;
+  return {
+    minHeight: less(geometry.sizing?.minHeight), measuredMinHeight: less(geometry.sizing?.measuredMinHeight),
+    frameMinHeight: less(geometry.frame.minHeight), plotMinHeight: less(geometry.frame.plotMinHeight),
+  };
+};
 
 /**
  * The margin that equalises a plot is slack the panel gives up, not chrome it needs: a shorter frame gives a
@@ -284,33 +345,114 @@ function keepFloors(geometry: Geometry, floors: PanelFloors): void {
 }
 
 /**
- * Map one shared domain through equally tall data rectangles, keeping each panel's frame. Under a baseline
- * anchor a plot shrinks around its baseline, so the anchored baselines stay where they are.
+ * Map one shared domain through equally tall data rectangles, keeping each panel's frame. Panels side by side
+ * start their plots at one height: a panel under a shorter heading takes the difference as room below its
+ * heading. `above` gives the share of a plot over its baseline under a baseline anchor: the plot then shrinks
+ * around its baseline, so the anchored baselines stay where they are. Returns the plot height the tallest
+ * member gave up, which an automatic grid height adds again.
  */
-export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme: ReturnType<typeof resolveTheme>, keep?: BaselineKeep<C>): void {
+export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme: ReturnType<typeof resolveTheme>, above?: (child: C) => number): number {
   const members = children.filter(child => child.relayout !== undefined);
-  if (members.length < 2) return;
+  if (members.length < 2) return 0;
   const before = new Map<C, PanelFloors>();
-  const heightOf = (child: GridPanelLayout) =>
-    ((child.geometry as Geometry & { [PLOT_FLOOR_RECT]?: Rect })[PLOT_FLOOR_RECT] ?? child.geometry.plot).h;
-  for (let pass = 0; pass < 3; pass++) {
-    const height = minOf(members.map(heightOf));
-    const off = members.filter(child => heightOf(child) - height > 0.01);
-    if (off.length === 0) break;
+  const rectOf = (child: GridPanelLayout) => plotForFloor(child.geometry);
+  const heightOf = (child: GridPanelLayout) => rectOf(child).h;
+  const tallest = maxOf(members.map(heightOf));
+  // What each panel took on here: room under its heading and cut from its plot. A later pass can give some back.
+  const rooms = new Map<C, number>();
+  const cuts = new Map<C, number>();
+  const taken = (map: Map<C, number>, child: C) => map.get(child) ?? 0;
+  const addHeadRoom = (child: C, room: number) => {
+    child.anchored ??= {};
+    child.anchored.headRoom = (child.anchored.headRoom ?? 0) + room;
+  };
+  // A panel that needs a key row at one height keeps it at every height. Otherwise the row comes and goes with
+  // each cut, and every change of it cuts all plots again.
+  const keepsKey = (child: C) => {
+    if (child.anchored?.endKey || !endsInKey(child.geometry)) return false;
+    (child.anchored ??= {}).endKey = true;
+    return true;
+  };
+  for (const child of members) keepsKey(child);
+  let keyed = false;
+  const relayout = (child: C) => {
+    if (!before.has(child)) before.set(child, floorsOf(child.geometry));
+    child.geometry = child.relayout!(child.margin);
+    if (!keepsKey(child)) return;
+    keyed = true;
+    // The panel needs the height of its key row at every plot height.
+    before.set(child, floorsOf(child.geometry, taken(rooms, child) + taken(cuts, child)));
+  };
+  const levelTops = () => {
+    const tops = new Map<number, number>();
+    const ownTop = (child: C) => rectOf(child).y - taken(rooms, child);
+    for (const child of members) tops.set(child.slot.y, Math.max(tops.get(child.slot.y) ?? 0, ownTop(child)));
+    for (const child of members) {
+      const room = tops.get(child.slot.y)! - rectOf(child).y;
+      if (Math.abs(room) <= 0.01) continue;
+      addHeadRoom(child, room);
+      rooms.set(child, taken(rooms, child) + room);
+      relayout(child);
+    }
+  };
+  if (!above) levelTops();
+  for (let pass = 0; pass < 3 || keyed; pass++) {
+    // A new key row lowers its plot: level the row again. Each panel gains one key row at most, so this ends.
+    if (keyed) {
+      keyed = false;
+      pass = 0;
+      if (!above) levelTops();
+    }
+    const height = minOf(members.map(child => heightOf(child) + taken(cuts, child)));
+    const off = members.filter(child => Math.abs(heightOf(child) - height) > 0.01);
+    if (off.length === 0 && !keyed) break;
     for (const child of off) {
       const cut = heightOf(child) - height;
-      const above = keep ? keep.above(child) : 0;
+      cuts.set(child, taken(cuts, child) + cut);
+      const top = above ? above(child) : 0;
+      if (top > 0) addHeadRoom(child, cut * top);
       const bottom = child.margin.bottom ?? canvasMargin(theme, child.slot.w).bottom;
-      child.margin = { ...child.margin, bottom: bottom + cut * (1 - above), ...(keep ? { top: keep.top(child) + cut * above } : {}) };
+      child.margin = { ...child.margin, bottom: bottom + cut * (1 - top) };
       // The column frame and its plot both clamp at ten pixels. With no room beyond
       // that floor, every remaining pass will take the same cut from this panel.
-      if (!keep && off.length === 1 && child.columnPlotFloor && MIN_PLOT_H - height > 0.01 && child.margin.top !== undefined
+      if (!above && off.length === 1 && child.columnPlotFloor && MIN_PLOT_H - height > 0.01 && child.margin.top !== undefined
         && child.slot.h - child.margin.bottom! - child.margin.top <= MIN_PLOT_H) {
         for (; pass < 2; pass++) child.margin.bottom! += MIN_PLOT_H - height;
       }
-      if (!before.has(child)) before.set(child, floorsOf(child.geometry));
-      child.geometry = child.relayout!(child.margin);
+      relayout(child);
     }
   }
   for (const [child, floors] of before) keepFloors(child.geometry, floors);
+  return before.size > 0 ? tallest - minOf(members.map(heightOf)) : 0;
+}
+
+/**
+ * One length per value across the bar and dot panels of a scale group: equally wide plots that span one domain.
+ * Each panel fits its own domain around its value labels, so the group takes the union of what its panels drew.
+ */
+export function alignValueLengths(children: GridPanelLayout[]): void {
+  const members = children.filter(child => child.relayout !== undefined);
+  if (members.length < 2) return;
+  const fit = (child: GridPanelLayout, change: Partial<ValueFit>) => {
+    child.anchored ??= {};
+    child.anchored.valueFit = { left: 0, right: 0, ...child.anchored.valueFit, ...change };
+    child.geometry = child.relayout!(child.margin);
+  };
+  // Panels on top of each other start their bars at one line; panels side by side keep their names beside their bars.
+  const starts = new Map<number, number>();
+  for (const { slot, geometry: { plot } } of members) starts.set(slot.x, Math.max(starts.get(slot.x) ?? 0, plot.x));
+  const width = minOf(members.map(({ slot, geometry: { plot } }) => plot.x + plot.w - starts.get(slot.x)!));
+  for (const child of members) {
+    const { plot } = child.geometry;
+    const left = starts.get(child.slot.x)! - plot.x;
+    const right = plot.w - left - width;
+    if (left > 0.01 || right > 0.01) fit(child, { left: (child.anchored?.valueFit?.left ?? 0) + left, right: (child.anchored?.valueFit?.right ?? 0) + right });
+  }
+  const drawn = members.flatMap(child => valueFitOf(child.geometry)?.domain ?? []);
+  if (drawn.length === 0) return;
+  const domain: [number, number] = [minOf(drawn), maxOf(drawn)];
+  for (const child of members) {
+    const own = valueFitOf(child.geometry)?.domain;
+    if (own && (own[0] !== domain[0] || own[1] !== domain[1])) fit(child, { domain });
+  }
 }

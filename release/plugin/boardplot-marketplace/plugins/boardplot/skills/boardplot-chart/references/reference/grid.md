@@ -57,7 +57,7 @@ Facets, variance tiers and metric stacks with shared categories and computed rea
 | panels ( branch 1) | array | yes | Panels in deterministic reading order. |
 | panels[].id ( branch 1) | string | yes | Stable panel identifier. |
 | panels[].type ( branch 1) | string | yes | Registered chart type rendered in this panel. |
-| panels[].title ( branch 1) | string |  | Short heading in the fixed slot above the panel. |
+| panels[].title ( branch 1) | string |  | Short heading in the fixed slot above the panel. Default: the title in the options of the panel. |
 | panels[].caption ( branch 1) | string |  | Secondary line below the panel title. |
 | panels[].data ( branch 1) | unknown | yes | Data accepted by the registered panel chart type. |
 | panels[].options ( branch 1) | object |  | Options forwarded to the child chart; inherited grid options follow the composition rules. |
@@ -161,7 +161,7 @@ Facets, variance tiers and metric stacks with shared categories and computed rea
 | gutters | object |  |  | Uniform or per-gap row/column gutters in pixels. |
 | gutters.rows | number \| array |  |  | Vertical spacing between row tracks in layout pixels. |
 | gutters.columns | number \| array |  |  | Horizontal spacing between column tracks in layout pixels. |
-| anchors | object |  |  | Opt-in shared plot edges, baselines, and category columns by row, column, or all panels. |
+| anchors | object |  |  | Opt-in shared plot edges, baselines, and category columns by row, column, or all panels. A table panel keeps its own column positions, and the grid warns that the anchor does not align it. |
 | anchors.plotEdges | string | `'row'`, `'column'`, `'all'` |  | Align panel plot left and right edges within column or all groups. row is accepted but ignored: side-by-side plots do not share x edges. |
 | anchors.baselines | string | `'row'`, `'column'`, `'all'` |  | Align numeric baselines between panels that cover the same rows. all aligns as row does. column is accepted and aligns nothing: stacked plots do not share a baseline. |
 | anchors.categories | string | `'row'`, `'column'`, `'all'` |  | column and all align plot x edges and category ticks with authored column centers. row is accepted but ignored: side-by-side plots do not share x edges. |
@@ -176,7 +176,7 @@ Facets, variance tiers and metric stacks with shared categories and computed rea
 | alignmentRules[].toPanelId | string |  |  | Panel whose bottom or right slot edge ends the guide; omission uses the grid content edge. |
 | sharedAxis | string | `'category'`, `'none'` |  | Metric stacks imply category and use top-down order with independent scales. Otherwise default: category only for exactly one column panel plus one or more variance panels (no integrated variance); none otherwise. none honours columns and array order. category uses one column in bottom-up order with the category-axis owner at the bottom (over variance tiers, the column panel wherever it is listed); it warns if columns or panelOrder are overridden. These column/variance tiers use 4:1 plot heights unless authored tracks or a shared y scale apply. |
 | variancePosition | string | `'above'`, `'below'` |  | Category tiers only: where the variance tiers stand. 'above' (default) puts them over the column panel, with the category labels at the bottom of the exhibit. 'below' puts them under it in authored order, with the category labels between the columns and the tiers. |
-| sharedScale | boolean |  |  | Default: panels share one y scale in every sharedAxis mode only with evidence that they show one measure: every numeric panel names the same non-empty unit and format, the grid names a unit, or the panels come from repeat or a scaleGroup. Without that evidence each panel keeps its own scale, also when all panels are the same chart type. Set true to share panels without a unit, false for independent panel domains. Metric stacks always use independent zero scales and refuse true. |
+| sharedScale | boolean |  |  | Default: panels share one y scale in every sharedAxis mode only with evidence that they show one measure: every numeric panel names the same non-empty unit and format, the grid names a unit, or the panels come from repeat or a scaleGroup. Without that evidence each panel keeps its own scale, also when all panels are the same chart type. A relative variance panel shows percent, so it keeps its own scale beside panels in another unit. Set true to share panels without a unit, false for independent panel domains. Metric stacks always use independent zero scales and refuse true. |
 | panelOrder | string | `'sheet'`, `'lastDesc'`, `'lastAsc'`, `'totalDesc'`, `'totalAsc'` |  | Facet panel order: 'sheet' keeps the authored array (default), 'last*' ranks by each panel's final value, 'total*' by its sum. Panels with no measurable value stay last in both directions. |
 | reflow | boolean |  |  | Facets only: a grid of more panels than a numeric columns count, on a card under 480 px, takes columns as a maximum. Where a panel drops category names for room, it draws with fewer columns, down to two, at the largest count that prints every name and that an authored height seats. Default true; false keeps the authored count. |
 

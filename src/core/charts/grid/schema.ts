@@ -24,7 +24,7 @@ const panelSchema = z
   .strictObject({
     id: z.string().min(1).describe('Stable panel identifier.'),
     type: z.string().min(1).describe('Registered chart type rendered in this panel.'),
-    title: z.string().min(1).optional().describe('Short heading in the fixed slot above the panel.'),
+    title: z.string().min(1).optional().describe('Short heading in the fixed slot above the panel. Default: the title in the options of the panel.'),
     caption: z.string().min(1).optional().describe('Secondary line below the panel title.'),
     data: z.unknown().describe('Data accepted by the registered panel chart type.'),
     options: idRecord(z.string().describe('Option name accepted by the child chart type.'), z.unknown().describe('Value validated by the child chart options schema.')).optional().describe('Options forwarded to the child chart; inherited grid options follow the composition rules.'),
@@ -543,7 +543,7 @@ export const gridOptionsSchema = baseOptionsSchema
         categories: trackScopeSchema.optional().describe('column and all align plot x edges and category ticks with authored column centers. row is accepted but ignored: side-by-side plots do not share x edges.'),
       })
       .optional()
-      .describe('Opt-in shared plot edges, baselines, and category columns by row, column, or all panels.'),
+      .describe('Opt-in shared plot edges, baselines, and category columns by row, column, or all panels. A table panel keeps its own column positions, and the grid warns that the anchor does not align it.'),
     alignmentRules: z
       .array(
         z.strictObject({
@@ -572,7 +572,7 @@ export const gridOptionsSchema = baseOptionsSchema
       .boolean()
       .optional()
       .describe(
-        "Default: panels share one y scale in every sharedAxis mode only with evidence that they show one measure: every numeric panel names the same non-empty unit and format, the grid names a unit, or the panels come from repeat or a scaleGroup. Without that evidence each panel keeps its own scale, also when all panels are the same chart type. Set true to share panels without a unit, false for independent panel domains. Metric stacks always use independent zero scales and refuse true.",
+        "Default: panels share one y scale in every sharedAxis mode only with evidence that they show one measure: every numeric panel names the same non-empty unit and format, the grid names a unit, or the panels come from repeat or a scaleGroup. Without that evidence each panel keeps its own scale, also when all panels are the same chart type. A relative variance panel shows percent, so it keeps its own scale beside panels in another unit. Set true to share panels without a unit, false for independent panel domains. Metric stacks always use independent zero scales and refuse true.",
       ),
     panelOrder: z
       .enum(['sheet', 'lastDesc', 'lastAsc', 'totalDesc', 'totalAsc'])

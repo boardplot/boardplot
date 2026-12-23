@@ -49,6 +49,7 @@ import { labelOn, valueLineLabelsOn } from '../labelOn';
 import { planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
 import { barHalves, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, CAT_MAX_LINES, BarTooTall, CUT_NOTES, DEFER_ADJACENT, NO_NAME_COLUMN, RIGHT_ROOM, STOP_IF_TOO_TALL, type BarArea, type BarDomain, type BarMarkGeometry } from './model';
+import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPlotArea, solveBarFrame, barPassText } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
 import { keepBandTotals } from '../band/valueNotes';
@@ -466,7 +467,8 @@ function assembleBarGeometry(
     if (!text) continue;
     shown.push({ ...text, drawn: true });
   }
-  return {
+  const geometry: Geometry<BarMarks, BarDerived> & { [VALUE_FIT]: ValueFit } = {
+    [VALUE_FIT]: { left: 0, right: 0, domain: area.x.domain },
     type: 'bar',
     size,
     sizing: standardBarSizing(domain, area, area.namesAbove ? area.catLines : naturalCategoryHeights(cats, tickFont, area.capW, measure)),
@@ -507,6 +509,7 @@ function assembleBarGeometry(
       decisions: [...solved.decisions, ...annotated.decisions],
     },
   };
+  return geometry;
 }
 
 /**

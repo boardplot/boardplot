@@ -586,7 +586,8 @@ function lineDerived(
     // The EFFECTIVE plot inset, not the authored margin: grid's two-pass
     // alignment compensates from "the margin the child actually applied",
     // and that is the reserve-widened value the plot honours.
-    leftInset: area.leftMargin + area.categoryOverhang,
+    // Start names stand between the margin and the plot, so a rank line reports the margin: it adds their column again.
+    leftInset: (reserves.startReserve > 0 && area.leftMargin > reserves.indicatorLeftReserve ? Math.max(8, area.margin.left) : area.leftMargin) + area.categoryOverhang,
     ...(ratioTierResult ? { ratioTier: ratioTierResult.geometry } : {}),
     ...(area.showCategoryTickRow
       ? {
