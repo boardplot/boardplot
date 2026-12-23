@@ -1,5 +1,5 @@
 import type { Rect, Size } from '../../geometry';
-import { bandSizing } from '../../sizing';
+import { bandSizing, NARROW_FORM } from '../../sizing';
 import type { ResolvedSizing } from '../../types/sizing';
 import type { PlacedLabel } from '../../types/scene';
 
@@ -110,5 +110,8 @@ export function bandFloorSizing(
     labels: labelIds.flatMap((id) => floorValueLabel(byId.get(id), full) ?? []),
     ...(group === undefined ? {} : { group }),
   }));
-  return bandSizing(type, size, plot.w, step, valueLabelPlotFloor(plot.w, entries, !full));
+  const floor = valueLabelPlotFloor(plot.w, entries, !full);
+  // The label solver seats a value nearer to a neighbour's value or pin than this floor asks. Before a refusal
+  // (NARROW_FORM) that air is enough, so a chart that draws at a width draws at every wider width.
+  return bandSizing(type, size, plot.w, step, NARROW_FORM in options ? Math.min(floor, plot.w) : floor);
 }

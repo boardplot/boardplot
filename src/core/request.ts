@@ -363,15 +363,18 @@ function afterFirstLayout(request: ResolvedChartRequest, first: LayoutResult, la
   const flip = classFlipRequest(request, settled);
   const flipped = flip && afterFirstLayout(flip, layout(flip), layout, probe, plainLayout);
   const done = flipped && !isRefused(flipped) ? drawnBy(flipped, 'classFlip') : settled;
-  const wrap = wrappedTreeRequest(request, done);
-  const wrapped = wrap && afterFirstLayout(wrap, layout(wrap), layout, probe, plainLayout);
-  return wrapped && !isRefused(wrapped) ? drawnBy(wrapped, 'narrowerForm') : done;
+  const narrow = lastFormRequest(request, done);
+  const narrowed = narrow && afterFirstLayout(narrow, layout(narrow), layout, probe, plainLayout);
+  return narrowed && !isRefused(narrowed) ? drawnBy(narrowed, 'narrowerForm') : done;
 }
 
-/** An issue tree that every other step refuses draws its narrow form with wrapped labels. A drawn tree keeps its layout. */
-function wrappedTreeRequest(request: ResolvedChartRequest, result: LayoutResult): ResolvedChartRequest | undefined {
+/**
+ * A chart that every other step refuses draws its narrow form: an issue tree wraps its labels, a variance takes the
+ * label solver's air between its values. A drawn chart keeps its layout.
+ */
+function lastFormRequest(request: ResolvedChartRequest, result: LayoutResult): ResolvedChartRequest | undefined {
   const options = request.options as RequestOptions & { [NARROW_FORM]?: true; [NARROW_MODE]?: NarrowMode; [MARGIN_BELOW]?: true; variant?: string };
-  if (request.type !== 'diagram' || options.variant !== 'issue-tree' || options[NARROW_FORM] || options[NARROW_MODE] || options[MARGIN_BELOW]
+  if ((request.type !== 'variance' && (request.type !== 'diagram' || options.variant !== 'issue-tree')) || options[NARROW_FORM] || options[NARROW_MODE] || options[MARGIN_BELOW]
     || !isRefused(result) || panelTypeClass(options) !== undefined || options.belowMinimum === 'refuse') return undefined;
   return { ...request, options: { ...options, [NARROW_FORM]: true } as RequestOptions };
 }
@@ -1505,7 +1508,11 @@ export function measureResolvedRequest(request: ResolvedChartRequest): ChartMeas
   const first = measureMarginStep(request);
   const flip = first.refused ? classFlipRequest(request, first.refused as LayoutResult) : undefined;
   const flipped = flip && measureMarginStep(flip);
-  return flipped && !flipped.refused ? flipped : first;
+  const done = flipped && !flipped.refused ? flipped : first;
+  // And the same last form.
+  const last = done.refused && lastFormRequest(request, done.refused as LayoutResult);
+  const drawn = last && measureMarginStep(last);
+  return drawn && !drawn.refused ? drawn : done;
 }
 
 function measureMarginStep(request: ResolvedChartRequest): ChartMeasurement {
