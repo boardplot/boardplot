@@ -217,6 +217,12 @@ function schemasSettled(type: string): boolean {
   return getChartSchemas(type) !== undefined || knownType(type) === undefined;
 }
 
+function loadSchemas(type: string): void {
+  load(schemaKey(type), () => schemaLoaders[knownType(type)!]!().then(schemas => {
+    registerChartSchemas(schemas, chartTypeAliases[schemas.type]);
+  }));
+}
+
 /**
  * The schemas of every type one spec is validated against: the chart's own,
  * and for a grid its panels' too. Each is its own chunk and carries no
@@ -230,11 +236,8 @@ function useChartSchemas(wanted: readonly string[] = []): { ready: boolean; fail
   const failedType = useSyncExternalStore(subscribe, () => refusedSchema(wanted), nothingLoaded);
   useEffect(() => {
     for (const type of wanted) {
-      if (schemasSettled(type)) { forget(schemaKey(type)); continue; }
-      const start = schemaLoaders[knownType(type)!]!;
-      load(schemaKey(type), () => start().then(schemas => {
-        registerChartSchemas(schemas, chartTypeAliases[schemas.type]);
-      }));
+      if (schemasSettled(type)) forget(schemaKey(type));
+      else loadSchemas(type);
     }
   });
   return { ready, ...(failedType === undefined ? {} : { failedType, failure: failures.get(schemaKey(failedType)) }) };
@@ -251,16 +254,34 @@ function useChartEngine(type: string | undefined): { ready: boolean; failure?: s
   const failure = useSyncExternalStore(subscribe, () => (type === undefined || engineReady(type) ? undefined : failures.get(type)), nothingLoaded);
   useEffect(() => {
     if (type === undefined) return;
-    if (ready) { forget(type); return; }
-    const start = chartLoaders[type];
-    // An unknown type has no loader; validation has already refused it.
-    if (!start) return;
-    load(type, () => start().then(module => {
-      if (type === 'table') publishTableChart((module as { TableChart: ComponentType<TableChartProps> }).TableChart);
-      if (type === 'dimswitch') publishDimSwitchChart((module as { DimSwitchChart: ComponentType<DimSwitchChartProps> }).DimSwitchChart);
-    }));
+    if (ready) forget(type);
+    else loadEngine(type);
   });
   return { ready, failure };
+}
+
+function loadEngine(type: string): void {
+  const start = chartLoaders[type];
+  // An unknown type has no loader; validation has already refused it.
+  if (!start) return;
+  load(type, () => start().then(module => {
+    if (type === 'table') publishTableChart((module as { TableChart: ComponentType<TableChartProps> }).TableChart);
+    if (type === 'dimswitch') publishDimSwitchChart((module as { DimSwitchChart: ComponentType<DimSwitchChartProps> }).DimSwitchChart);
+  }));
+}
+
+/**
+ * Starts the schema and the engine of the type a bare spec names while the validation chunk still
+ * loads, so a first chart waits for one round trip and not for three. Validation still decides what draws.
+ */
+function useEarlyLoads(spec: unknown): void {
+  const named = (spec as { type?: unknown } | null | undefined)?.type;
+  useEffect(() => {
+    const type = typeof named === 'string' ? knownType(named) : undefined;
+    if (type === undefined) return;
+    if (!schemasSettled(type)) loadSchemas(type);
+    if (!engineReady(type)) loadEngine(type);
+  }, [named]);
 }
 
 /**
@@ -336,8 +357,8 @@ function oneChart<T>(result: { value?: T; errors?: readonly DocumentFinding[] })
 /**
  * The spec-driven chart. It takes the same spec `boardplot_render` validates and
  * draws it with the per-type component of its type. Three things load on
- * demand, in that order: the shared validation chunk, the schemas of the type
- * the spec names, and that type's engine. The entry links none of them. Until
+ * demand, together when the spec names its type at the top: the shared validation
+ * chunk, the schemas of that type and its engine. The entry links none of them. Until
  * they are there, a server pass and the browser draw the busy placeholder, or
  * the chart of a `prepared` SVG value for the same props as a picture. A
  * `dimswitch` spec draws the interactive dimension-switch table. An invalid spec
@@ -364,6 +385,7 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
   const withRows = rows !== undefined || columns !== undefined;
   const spec = withRows ? mapped.spec : authored;
   const { validator, failure } = useSpecValidator();
+  useEarlyLoads(authored);
   const frame = useSpecFrame(spec ?? authored, props);
   // Two steps, because the type has to be read before its schemas can be
   // asked for: the shared chunk selects the chart and names the types, the

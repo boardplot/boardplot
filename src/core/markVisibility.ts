@@ -477,13 +477,17 @@ export function fillEdges(geometry: Pick<Geometry, 'scene' | 'labels'> & { frame
   }
   const segments = geometry.scene.filter((node): node is Extract<SceneNode, { t: 'rect' }> =>
     node.t === 'rect' && node.part === 'segment' && node.tx === undefined && node.ty === undefined);
+  // Neighbours in a stack touch, so each segment reads only the ones beside it, in scene order.
+  const places = createOccupiedIndex({ x: 0, y: 0, w: 0, h: 0 });
+  segments.forEach((node, i) => places.claim(node.rect, 'mark', node.owner, String(i)));
+  const touching = (node: (typeof segments)[number]) => places.hitsWhich(node.rect, 1).map((claim) => segments[Number(claim.part)]!);
   const rule = strokeToken(theme, 'rule');
   geometry.scene = geometry.scene.map((node) => {
     if (!own(node)) return node;
     const category = node.owner.categoryId;
     const isPrinted = node.separation.printed === true || printed.has(markKey(node.owner)) || inFootnote(node.separation.notedAs)
       || (category !== undefined && totals.has(category) && marksIn.get(category) === 1);
-    const bounds = node.t === 'rect' && node.part === 'segment' ? stackBounds(node, segments, rule) : undefined;
+    const bounds = node.t === 'rect' && node.part === 'segment' ? stackBounds(node, touching(node), rule) : undefined;
     if (!isPrinted && !bounds) return node;
     return { ...node, separation: { ...node.separation, ...(isPrinted ? { printed: true as const } : {}), ...(bounds ? { bounds } : {}) } };
   });

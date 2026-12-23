@@ -248,9 +248,8 @@ export function mixColors(a: string, b: string, wa: number): string {
   if (!ca || !cb) return a;
   const w = Math.max(0, Math.min(1, wa));
   const m = (x: number, y: number) => Math.round(x * w + y * (1 - w));
-  return `#${[m(ca.r, cb.r), m(ca.g, cb.g), m(ca.b, cb.b)]
-    .map((c) => c.toString(16).padStart(2, '0'))
-    .join('')}`;
+  const hex = (c: number) => c.toString(16).padStart(2, '0');
+  return `#${hex(m(ca.r, cb.r))}${hex(m(ca.g, cb.g))}${hex(m(ca.b, cb.b))}`;
 }
 
 /** Hue in degrees (0–360) and saturation (0–1) of a colour, for semantic checks. */

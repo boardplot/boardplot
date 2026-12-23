@@ -1486,11 +1486,12 @@ function polyline(path: readonly Run[], geometry: Geometry, offset: (run: Run) =
   return points.map((point) => ({ x: q(point.x), y: q(point.y) }));
 }
 
-function crossings(polylines: readonly Point[][], order: readonly DiagramEdge[]): number {
+/** Crossings between incompatible edges, or only those of the pairs that hold a `moved` edge. */
+function crossings(polylines: readonly Point[][], order: readonly DiagramEdge[], moved?: ReadonlySet<number>): number {
   let total = 0;
   for (let a = 0; a < polylines.length; a++) {
     for (let b = a + 1; b < polylines.length; b++) {
-      if (compatible(order[a]!, order[b]!)) continue;
+      if ((moved && !moved.has(a) && !moved.has(b)) || compatible(order[a]!, order[b]!)) continue;
       forSegments(polylines[a]!, (p, q1) => forSegments(polylines[b]!, (r, s) => {
         const pH = p.y === q1.y;
         const rH = r.y === s.y;
@@ -1517,8 +1518,10 @@ function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: Re
     const members = all.filter((run) => lineKey(run) === key);
     const tracks = counts.get(key)!;
     members.forEach((run) => { run.track = tracks - 1 - run.track; });
-    const trial = runs.map((path) => polyline(path, geometry, (run) => trackOffset(run, counts)));
-    const next = crossings(trial, order);
+    // Only the edges on this corridor move, so only their lines and crossings change.
+    const moved = new Set(members.map((run) => run.edge));
+    const trial = polylines.map((line, edge) => (moved.has(edge) ? polyline(runs[edge]!, geometry, (run) => trackOffset(run, counts)) : line));
+    const next = score - crossings(polylines, order, moved) + crossings(trial, order, moved);
     if (next < score) {
       score = next;
       polylines = trial;

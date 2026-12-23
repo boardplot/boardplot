@@ -7,7 +7,7 @@ import { partialPattern } from '../../partialPeriod';
 import { effectiveFill, neutralRampPaint, paintColor, seriesPaint as themeSeriesPaint, stackApartPaint, stackRampPaint } from '../../theme';
 import { signColorOverrides, signPaint } from '../band/sign';
 import { scenarioFillPattern, scenarioSlotPaint, seriesScenarioRole } from '../../scenarioPairs';
-import type { CellMeta, Id } from '../../types/cell';
+import type { CellMeta, Id, Scenario } from '../../types/cell';
 import type { LintWarning, Paint } from '../../types/scene';
 import { OTHERS_ID, type BarDomain, type BarPaints, type NormCat, type NormSeries } from './model';
 
@@ -49,7 +49,13 @@ export function barPaints(domain: BarDomain, warnings: LintWarning[]): BarLegend
   const stackPlain = (domain.variant === 'stacked' || domain.variant === 'stacked100') && palette === undefined && !marked ? plainParts : [];
   // A plain series of a stack beside authored colours keeps apart from them in the active theme (domain's rampSlots input).
   const stackOwn = stacked && plainParts.length < dataSeries.length ? dataSeries.map((s) => s.ownPaint) : undefined;
-  const seriesIdentityPaint = (s: NormSeries, scenario = barSeriesScenario(s)): Paint => {
+  // Every bar asks for its series' scenario, and the answer reads every cell of the series.
+  const scenarios = new Map<NormSeries, Scenario | undefined>();
+  const scenarioOf = (s: NormSeries): Scenario | undefined => {
+    if (!scenarios.has(s)) scenarios.set(s, barSeriesScenario(s));
+    return scenarios.get(s);
+  };
+  const seriesIdentityPaint = (s: NormSeries, scenario = scenarioOf(s)): Paint => {
     if (s.ownPaint) return s.ownPaint;
     // The plain sibling of a highlight recedes into the full neutral mark, dark
     // enough to carry white value labels inside its bar ends; lines and slopes

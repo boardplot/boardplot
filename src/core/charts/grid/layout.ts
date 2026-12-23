@@ -13,15 +13,14 @@ import { fmtPathNumber as fmtN } from '../../curve';
 import { inferLinearYDomain } from '../../axis';
 import { optionKey, requestMemo } from '../../layoutPlan';
 import { frameTextOptions, normalizeLegendOption, slotDemandHeight, solveFrame, type FrameInput, type LegendItemInput } from '../../frame';
-import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor } from '../../grid/gridKey';
-import { balanceVarianceTierPlots, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
+import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from '../../grid/gridKey';
+import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
 import { scalePanelSemantics } from '../../grid/sharedScale';
 import {
   layoutGrid as composeGrid,
   FACET_GAPS,
   SCALE_GROUP_MEMBERS,
   facetHeadedGaps,
-  gridShare,
   measuredCaption,
   bottomUpTierOrder,
   tierWeights,
@@ -1272,17 +1271,7 @@ function layoutAuthoredGrid(
   }
 
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  const frameResult = solveFrame(
-    {
-      size,
-      margin: { ...canvasMargin(theme, size.width), ...options.margin },
-      ...frameTextOptions(options),
-      legend: legendInput,
-      theme,
-      measure,
-    },
-    occupied,
-  );
+  const frameResult = solveGridFrame(options, legendInput, theme, measure, occupied);
   const area = frameResult.plot;
 
   const authoredColumnCount =

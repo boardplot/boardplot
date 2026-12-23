@@ -14,9 +14,9 @@ import { chartString } from '../strings/layoutGrid';
  * stays paint-ready; renderers still add nothing.
  */
 
-import { frameTextOptions, LEFT_OUT_OF_NOTE, panelNoteTexts, solveFrame, type FrameInput } from '../frame';
-import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor } from './gridKey';
-import { balanceVarianceTierPlots, VARIANCE_TIER, varianceTierChromeFloor, varianceTierWeights } from './varianceTiers';
+import { LEFT_OUT_OF_NOTE, panelNoteTexts, type FrameInput } from '../frame';
+import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from './gridKey';
+import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierChromeFloor, varianceTierWeights } from './varianceTiers';
 import { boundsOf, sameRect, type Rect } from '../geometry';
 import { createOccupiedIndex } from '../label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest } from '../label/solver';
@@ -30,7 +30,7 @@ import { stringsIn } from '../frame';
 import { authoredStrings } from '../strings';
 import { defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../text';
 import { lineBoxes } from '../textClip';
-import { canvasMargin, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
+import { panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
 import type { GridData, GridPanel } from '../types/data';
 import type { ThemeRef } from '../types/theme';
 import type { GridOptions, LegendOptions, LocaleSpec } from '../types/options';
@@ -129,11 +129,6 @@ export function bottomUpTierOrder(panels: { type?: string; options?: object }[],
   if (anchor < 0) return indexes;
   const others = indexes.filter((index) => index !== anchor);
   return position === 'below' ? [...others.reverse(), anchor] : [anchor, ...others];
-}
-
-/** Only variance tiers imply a shared category stack. Facets keep array order. */
-export function gridShare(panels: { type?: string; options?: object }[], share?: GridOptions['sharedAxis']): 'category' | 'none' {
-  return share ?? (varianceTierWeights(panels) ? 'category' : 'none');
 }
 
 function soloPanelReserve(share: GridOptions['sharedAxis'], panels: GridPanel[]): number {
@@ -235,18 +230,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
 
   // ---- grid-level frame ----
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  const margin = { ...canvasMargin(theme, size.width), ...options.margin };
-  const frameResult = solveFrame(
-    {
-      size,
-      margin,
-      ...frameTextOptions(options),
-      legend: legendInput,
-      theme,
-      measure,
-    },
-    occupied,
-  );
+  const frameResult = solveGridFrame(options, legendInput, theme, measure, occupied);
   const area = frameResult.plot;
 
   // ---- panel slots ----

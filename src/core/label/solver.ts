@@ -607,6 +607,8 @@ function* scatterSeatOrder(candidates: readonly SlotCandidate[], crowds: (seat: 
 
 function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx, onHidden?: (label: PlacedLabel) => void): SolveResult {
   const placed: PlacedLabel[] = [];
+  /** The first drawn label of each id. */
+  const drawn = new Map<Id, PlacedLabel>();
   const decisions: PlaceDecision[] = [];
   const warnings: LintWarning[] = [];
   const hiddenWarningByLabel = new Map<Id, LintWarning>();
@@ -654,6 +656,9 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
   };
   const onLeader = (rect: Rect, padding: number): boolean => leaderRuns.some(([a, b]) => segmentHitsRect(a, b, rect, padding));
   for (const queued of order) {
+    // Each request adds one label at most.
+    const last = placed.at(-1);
+    if (last && !last.hidden && !drawn.has(last.id)) drawn.set(last.id, last);
     const pin = pinOf(queued);
     const peakNeighbours = rowPeaks?.admitted.get(queued.id);
     // A hidden label keeps its slot names and first rectangle. Adding a leader
@@ -752,7 +757,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     // equivalent label actually placed first, and name it on the other. The value matches by
     // construction ("42.0" in a per-series format against the total "42"). A total that prints
     // the value alone links back to its segment; a named total ("Net −27") has no link and keeps its word.
-    const replacement = printedIn.size > 0 && req.printedIn !== undefined && placed.find(label => !label.hidden && label.id === req.printedIn);
+    const replacement = printedIn.size > 0 && req.printedIn !== undefined && drawn.get(req.printedIn);
     if (replacement) {
       base.printedIn = replacement.id;
       hide('redundant', `printed in label '${replacement.id}'`);
