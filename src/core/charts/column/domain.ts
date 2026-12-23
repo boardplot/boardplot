@@ -27,18 +27,20 @@ import { applyAxisBounds, applyTickStep, invalidLinearBreakReason, niceDomain, t
 import { stepFitsAxisBreak } from '../band/ticks';
 import { defaultMeasurer, isCachedTextMeasurer } from '../../text';
 import { columnHeightSearch, sameContent } from '../../sizing';
-import { canvasMargin, headingWeight, labelsOffKeepsNames, layoutStepKey, panelTypeClass, resolveTheme, themeForWidth } from '../../theme';
+import { canvasMargin, headingWeight, layoutStepKey, panelTypeClass, resolveTheme, themeForWidth } from '../../theme';
 import { measureValueAxisWidth } from '../../axis';
 import { percentLevels } from '../../annotatePass';
 import type { Annotation } from '../../types/annotations';
 import { type Direction, type Id, type Scenario } from '../../types/cell';
 import type { Category, ChartData } from '../../types/data';
-import type { LabelContent, LabelKind, RenderTarget, ValueAxisOptions } from '../../types/options';
+import type { RenderTarget, ValueAxisOptions } from '../../types/options';
+import { kindContent as contentOf, kindSetting } from '../labelOn';
 import type { LintWarning, PlacedAnnotation } from '../../types/scene';
 import { valueLineExtent, type ValueLineExtent } from '../../valueLineDomain';
 import { applyCategoryViewport, liveWindowOptions, viewportMeanSpan } from '../../viewport';
 import { VALUE_LINE_RESERVE } from '../../annotateParts';
-import { accumulateStack, averageMarkerId, averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope as averageMarkerScopeOf, averageOfUnaddedSums, averageOfWholeShares, grandTotalRequested, compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning, plottedMean, sortSegments, stackTotalFormatter, warnIncompleteStacks, warnShareFormatIgnored, withoutShareMean } from '../band/stacks';
+import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/shares';
+import { accumulateStack, averageMarkerId, averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope as averageMarkerScopeOf, averageOfUnaddedSums, averageOfWholeShares, grandTotalRequested, plottedMean, sortSegments, stackTotalFormatter, warnIncompleteStacks, warnShareFormatIgnored, withoutShareMean } from '../band/stacks';
 import { drawnVariant, NO_STACK_MEAN, stackAdds } from '../../stackAdds';
 import { isIncomplete, warnShareRoundingDrift } from '../../dataGaps';
 import { roundingUnavailable, shareRoundingNotes, sumConsistentShares, type RoundingAdjustment } from '../../shareRounding';
@@ -78,14 +80,6 @@ function resolveColumnEnv(options: AnomalyColumnOptions, warnings: LintWarning[]
   };
 }
 
-/** The label-kind gate: false, true, or the authored content. */
-export function kindSetting(options: AnomalyColumnOptions, kind: LabelKind): boolean | LabelContent {
-  const l = options.labels;
-  if (l === false) return kind === 'category' && labelsOffKeepsNames(options);
-  const v = l?.[kind];
-  return v === undefined ? true : v;
-}
-
 /**
  * Whether the key names the integrated PY reference, so its
  * tick prints the value alone ("82", not "82 PY") and the columns may widen.
@@ -104,12 +98,6 @@ export function integratedTick(domain: ColumnDomain, series: NormSer, ci: number
 export function tickKeyed(options: AnomalyColumnOptions, legend: { items: { id: Id }[] } | undefined, id: Id): boolean {
   if (kindSetting(options, 'tick') !== true) return false;
   return legend?.items.some((item) => item.id === id) === true || (options as { [PANEL_KEYED]?: boolean })[PANEL_KEYED] === true;
-}
-
-export function contentOf(options: AnomalyColumnOptions, kind: LabelKind, dflt: LabelContent): LabelContent | null {
-  const s = kindSetting(options, kind);
-  if (s === false) return null;
-  return Array.isArray(s) ? s : dflt;
 }
 
 /**

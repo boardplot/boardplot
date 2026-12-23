@@ -49,7 +49,7 @@ import {
   valueMapper,
   categorySpanRect,
   type EraBandPlan,
-  type TargetScaleInput,
+  type TargetScaleInput, valuelessFix,
 } from './annotateTargets';
 import { valueLineHasTargetExtras, type CategoryBand } from './annotateFields';
 import type {
@@ -63,7 +63,7 @@ import type {
 } from './types/scene';
 import type { Theme } from './types/theme';
 import { BRACKET_TICK, indicator100LabelRect, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms } from './annotateParts';
-import { SHARES_OF_ONE_WHOLE_FIX, valuelessFix } from './stackAdds';
+import { SHARES_OF_ONE_WHOLE_FIX } from './stackAdds';
 import { maxOf, pushAll } from './arrays';
 
 

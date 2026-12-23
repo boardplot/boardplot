@@ -1,4 +1,5 @@
 import { useContext, useMemo, type ReactElement } from 'react';
+import { linkAllPaintRecipes } from '../core/paints/all';
 import { asFirstFrame } from '../core/deferred';
 import { ENGINE_REV } from '../core/engine';
 import { resolveTargetTheme, themes } from '../core/theme';
@@ -48,6 +49,7 @@ export function usePreparedFirstFrame(spec: unknown, props: BoardplotChartProps,
   }, [chart, frame.theme, target]);
   const result = useMemo(() => chart && preparedResult(chart), [chart]);
   if (!result || !theme) return undefined;
+  linkAllPaintRecipes();
   const body = result.refused ? <SizePlaceholder {...frame} fixedSize={fixedSize} result={result} theme={theme} renderRefused={props.renderRefused} onRefused={quiet} />
     : result.refusals?.length ? <LayoutRefusal {...frame} fixedSize={fixedSize} refusals={result.refusals} theme={theme} size={result.size} />
     // The chart's own wrapper: the drawing never grows past its laid-out width, except a container chart that fills its host.

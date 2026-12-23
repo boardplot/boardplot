@@ -7,7 +7,6 @@ import { emphasisWeight, strokeToken, dashToken } from './theme';
 
 import type { Point, Rect } from './geometry';
 import { PRIORITY, type LabelRequest } from './label/solver';
-import { ovalPath } from './svgPath';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
 import { computedTextRole } from './textRole';
@@ -18,6 +17,7 @@ import type { Theme } from './types/theme';
 import type { TextMeasurer, FontSpec } from './text';
 import type { AnchorResolution, AnnotatePassInput } from './annotate';
 import { maxOf, minOf, pushAll } from './arrays';
+import { fmtPathNumber as fmt } from './curve';
 
 const ARM_CLEARANCE = 10;
 const ARM_STEP = 8;
@@ -1026,4 +1026,10 @@ export function drawDiffArm(
     return;
   }
   drawVerticalLevelDiff(pass, a, b, text, annId, computed, derivation);
+}
+
+/** An ellipse as a closed path; the scene has no ellipse node. */
+export function ovalPath(centre: Point, rx: number, ry: number): string {
+  const arc = (x: number) => `A${fmt(rx)} ${fmt(ry)} 0 1 0 ${fmt(x)} ${fmt(centre.y)}`;
+  return `M${fmt(centre.x - rx)} ${fmt(centre.y)}${arc(centre.x + rx)}${arc(centre.x - rx)}Z`;
 }

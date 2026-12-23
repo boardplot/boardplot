@@ -19,7 +19,8 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, ShownTexts } from '../../types/scene';
-import { compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, STACK_ROOM, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
+import { compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
+import { STACK_ROOM } from '../band/insideMin';
 import { stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
@@ -32,7 +33,8 @@ import { emphasisWeight } from '../../theme';
 import { netInsideStack, outsideTickReach } from './marks';
 import { NET_TICK_REACH } from './netTick';
 import type { IntegratedVariancePoint } from './layout';
-import { contentOf, edgeNameFont, integratedTick, kindSetting, pyTickKeyed, tickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, cellValueFmt, shareTextOf, toDateOnValues } from './domain';
+import { kindContent as contentOf, kindSetting } from '../labelOn';
+import { edgeNameFont, integratedTick, pyTickKeyed, tickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, cellValueFmt, shareTextOf, toDateOnValues } from './domain';
 import { toDateLabel } from '../../partialPeriod';
 import {
   ANOMALY_FLAG_GAP,

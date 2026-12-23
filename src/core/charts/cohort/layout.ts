@@ -29,7 +29,7 @@ import { clamp } from '../../geometry';
 import { layoutHeatmap, type HeatmapLayoutOptions } from '../heatmap/layout';
 import { hostedLayout } from '../../normalize/innerRefusal';
 import { sideKeyGivesWay } from '../../sizing';
-import { paintColor, resolveSemanticPaletteTheme, semanticPalettePaint } from '../../theme';
+import { paintColor, resolveSemanticPaletteTheme } from '../../theme';
 import type { Cell, Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { HeatmapOptions } from '../../types/options';
@@ -46,11 +46,12 @@ import type {
   CohortMarks,
   CohortOptions,
 } from './types';
-import { ruleFormatter } from '../../numberSets';
 import { authoredNotes, withAuthoredFootnotes } from '../../frame';
 import { disclosureNote, keepShownNotes } from '../../notes';
 import { pushAll } from '../../arrays';
 import { claimId, HOST_CLAIMS, type HostClaims } from '../../claims/ids';
+import { ruleFormatter } from '../../ruleFormatter';
+import { semanticPalettePaint } from '../../palettePaint';
 
 /** Options the adapter answers itself rather than forwarding. */
 const ANSWERED_HERE = ['palette', 'sort', 'valueAxis', 'annotations'] as const;

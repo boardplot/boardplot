@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import '../src/core/charts';
 import '../src/core/geo/packs';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
@@ -9,11 +9,12 @@ import { listCharts } from '../src/core/registry';
 import { colorRolePaints, groundTextPaint, paintColor, paintTokenColor, resolveTheme, themes } from '../src/core/theme';
 import { compositeColor, contrastRatio } from '../src/core/color';
 import { markVisibilityFloor, marksOnBands } from '../src/core/markVisibility';
-import { MARK_CONTRAST_FLOOR, palettePerceptualDistance, swatchApart } from '../src/core/themeRules';
-import { markLostOnBandWarnings, refreshPaintWarnings } from '../src/core/paintWarnings';
+import { refreshPaintWarnings } from '../src/core/paintWarningRules';
+import { markLostOnBandWarnings } from '../src/core/paintWarnings';
 import type { Paint, SceneNode } from '../src/core/types/scene';
 import { prepareChart, serializePreparedChart } from '../src/react/prepare';
 import { preparedResult, type PreparedChart } from '../src/react/prepared';
+import { MARK_CONTRAST_FLOOR, palettePerceptualDistance, swatchApart } from '../src/core/colorDistance';
 
 const dark = resolveTheme('standard-dark');
 
@@ -604,5 +605,28 @@ it('keeps every part of a focus stack apart from the page and from the other par
     expect(shown, at).toEqual([...shown].sort((a, b) => b - a));
     expect(shown.at(-1), at).toBeGreaterThan(1.39);
     expect(Math.min(...colors.flatMap((color, i) => colors.slice(i + 1).map(other => palettePerceptualDistance(color, other)))), at).toBeGreaterThan(5);
+  }
+});
+
+// A type that draws a colour whose recipe its own core does not link throws, but only in an app that imports that one chart.
+// A grid links every recipe: its panels can be of any type.
+it('each chart core links the recipes of the colours it draws', async () => {
+  for (const { type } of listCharts().filter(definition => definition.type !== 'grid')) {
+    vi.resetModules();
+    const { registeredType } = await import('../src/react/chartEntry');
+    const { coreLoaders } = await import('../src/react/coreLoaders');
+    const { getChart } = await import('../src/core/registry');
+    const theme = await import('../src/core/theme');
+    await import('../src/core/annotateEngine');
+    await import('../src/core/themeShapeRules');
+    await import('../src/core/geo/packs');
+    registeredType(await coreLoaders[type]!());
+    for (const fixture of getFixtures(type).filter(f => f.kind === 'example')) {
+      const geometry = getChart(type)!.layout(fixture.data, { ...fixture.options, annotations: fixture.annotations ?? fixture.options?.annotations } as never);
+      if (geometry.refused) continue;
+      for (const node of geometry.scene as { fill?: Paint; stroke?: Paint; ink?: Paint }[]) {
+        for (const paint of [node.fill, node.stroke, node.ink]) if (paint) expect(() => theme.paintColor(theme.resolveTheme('standard'), paint), `${type} ${fixture.id}`).not.toThrow();
+      }
+    }
   }
 });

@@ -10,7 +10,6 @@ import { emphasisWeight, strokeToken } from '../../theme';
 
 import type { Rect } from '../../geometry';
 import { rectContains, rectsOverlap } from '../../geometry';
-import { ruleFormatter } from '../../numberSets';
 import { wrapText } from '../../text';
 import { labelCtx, leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
 import { middleNearerOther, nameReadsAsOwn } from './nameReading';
@@ -29,6 +28,7 @@ import {
 } from './model';
 import { gridZones, ZONE_BAND_GAP, type ZoneLabelSite } from './zones';
 import { composedTextRole } from '../../textRole';
+import { ruleFormatter } from '../../ruleFormatter';
 
 /** Ring gaps for the spiral point labeler. */
 const RING1_GAP = 4;

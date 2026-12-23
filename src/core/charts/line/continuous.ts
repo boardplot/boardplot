@@ -9,7 +9,8 @@
 import { seriesRasterFormatter } from '../../formatSpec';
 import { NormalizeError } from '../../normalize/shared';
 import type { LaneScale } from '../../eventLane';
-import { formatTimePattern, instantName, resolveTimes, timeAnnotationAnchors, timePrecision, zoneClock, type TimePrecision, type ZoneClock } from '../../timeAxis';
+import { formatTimePattern, instantName, resolveTimes, timePrecision, type TimePrecision, zoneClock, type ZoneClock } from '../../timeAxis';
+import { timeAnnotationAnchors } from '../../timeAnchors';
 import { annotationRef } from '../../types/annotations';
 import type { Cell } from '../../types/cell';
 import type { Category, LineCategoryData, LineChartData, LineXValue } from '../../types/data';

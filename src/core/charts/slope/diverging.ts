@@ -13,7 +13,6 @@ import { chartTheme } from '../chartEnv';
 import { fitText } from '../../label/fitText';
 import { formatAuthoredPercent, lowBaseKeyLabel, numberRange } from '../../format';
 import { differenceExample, formatterFromExample, formatWithSpec, percentChangeSpec, signedFormatterFromExample } from '../../formatSpec';
-import { ruleFormatter } from '../../numberSets';
 import { cleanDiff, cleanFloat, type Rect } from '../../geometry';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelsToNodes } from '../../label/emit';
@@ -34,6 +33,7 @@ import type { SlopeDerived, SlopeMarks } from './layout';
 import { disclosureNote } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { ruleFormatter } from '../../ruleFormatter';
 
 /** Per group, period 1 then period 2. */
 export interface DivergingGroup {

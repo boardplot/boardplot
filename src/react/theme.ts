@@ -22,7 +22,7 @@ export * from './scale-group';
 export { HoverGroup } from './HoverGroup';
 export type { HoverGroupProps } from './HoverGroup';
 
-export { SceneRenderer } from './SceneRenderer';
+export { SceneRenderer } from './pictureRenderer';
 export type { ChartProps, HoverOption } from './createChartComponent';
 export type { ContainerSizeOptions } from './useContainerSize';
 export type { RefusalProps } from './SizePlaceholder';

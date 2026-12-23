@@ -1,7 +1,6 @@
 /** Mekko data and options schemas, without the chart engine. */
 
 import * as z from 'zod';
-import { notImplemented } from '../../schema/capabilityReasons';
 import {
   colorRoleField,
   addCategorySeriesIdIssues,
@@ -9,6 +8,7 @@ import {
   baseOptionsSchema,
   detailCellSchema,
   idSchema,
+  notImplemented,
   primaryAxisTitleSchema,
   refusedBaseOptions,
   valueKindSchema,

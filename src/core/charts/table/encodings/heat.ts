@@ -1,16 +1,18 @@
 import { sequentialShare } from '../../../colorRecipes';
 import { clamp } from '../../../geometry';
-import { formatExactNumber, intervalText } from '../../../format';
+import { formatExactNumber } from '../../../format';
 import { chartString } from '../../../strings/table';
 import { chartString as sharedString } from '../../../strings';
 import { differenceExample, formatWithSpec, parseFormatExample, specUnitKind, withChartMarks } from '../../../formatSpec';
-import { contrastInkPaint, groundTextPaint, markRolePaint, mixedPaint, semanticPalettePaint, signedFillPaint } from '../../../theme';
+import { contrastInkPaint, groundTextPaint, markRolePaint, mixedPaint, signedFillPaint } from '../../../theme';
 import type { Direction, Id } from '../../../types/cell';
 import type { StringsSpec } from '../../../types/options';
 import type { Paint, SceneNode } from '../../../types/scene';
 import type { EncodingContext, HeatTolerance, ResolvedColumn, ResolvedRow } from '../../../types/table';
 import type { Theme } from '../../../types/theme';
 import { maxOf, minOf } from '../../../arrays';
+import { intervalText } from '../../../intervalText';
+import { semanticPalettePaint } from '../../../palettePaint';
 
 export interface HeatRange {
   min: number;

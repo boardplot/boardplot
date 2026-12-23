@@ -3,7 +3,7 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { SERIES_VALUE_GAP, type LabelRequest } from '../../label/solver';
 import { claimStaircase, staircaseRequests, type StaircaseName } from '../../label/staircase';
 import { hasLabelPosition } from '../band/labelPosition';
-import { kindSetting } from './domain';
+import { kindSetting } from '../labelOn';
 import { planColumnLabels } from './labels';
 import { baselineBounds, eachStackRect } from './marks';
 import type { ColumnArea, ColumnDomain } from './model';

@@ -44,7 +44,8 @@ import type { NormGroup, NormPt, ScatterDomain, ScatterEnv } from './model';
 import { logAxesOf, logDomain, refuseNonPositiveOnLog } from './logAxis';
 import { deriveQuadrants } from './quadrants';
 import { planFrontier } from './frontier';
-import { fitScatterTrends, trendRateTexts } from './trend';
+import { trendRateTexts } from '../trendRates';
+import { fitScatterTrends } from './trend';
 import type { ScatterStrategyOptions } from './types';
 import {
   drawnValueLines,

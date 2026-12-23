@@ -14,7 +14,7 @@ import { fitText } from '../../label/fitText';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { PRIORITY, type LabelRequest } from '../../label/solver';
 import type { FontSpec, TextMeasurer } from '../../text';
-import { strokeToken, canvasMargin, surfaceFloorPaint, ganttRowPaint } from '../../theme';
+import { strokeToken, canvasMargin } from '../../theme';
 import type { RenderTarget } from '../../types/options';
 import type { Id } from '../../types/cell';
 import type { GanttCell } from '../../types/data';
@@ -26,6 +26,7 @@ import { LABEL_PAD, laneTop, MIN_ROW_H, NO_LANE, rowTextFloor, RULE_LABEL_GAP, t
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { sideKeyOff } from '../../sizing';
 import { alignedX, columnPlan, type AuthoredWidths, type GanttColumnSettings } from './columns';
+import { surfaceFloorPaint, ganttRowPaint } from '../../paints/surface';
 
 /** The palest tint a wash swatch in the key takes, so a 12 px swatch reads as filled. */
 const KEY_WASH_TINT = 0.8;

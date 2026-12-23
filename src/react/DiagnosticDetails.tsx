@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { DocumentFinding } from '../core/doc/diagnostics';
 import type { Theme } from '../core/types/theme';
-import { messageText } from '../core/diagnostics/describe';
+import { messageText } from '../core/diagnostics/where';
 
 function json(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);

@@ -1,9 +1,13 @@
+import { linkSpecDetails } from '../core/specDetails';
 import { referencedChartTypes } from '../core/doc/chartValidation';
 import { knownChartType, loadChartTypes } from './loadChartTypes';
 import { beginSpecParse, type ParsedChartSpec } from './specValidation';
 
 export type { ParsedChartSpec, BoardplotSpecSettings } from './specValidation';
 export { specSettings } from './specValidation';
+
+// `BoardplotChart` waits for the words of a refused spec; this parse answers at once (see core/deferred).
+linkSpecDetails();
 
 /**
  * Parse and select without layout. `spec` is a bare chart or an envelope; an

@@ -2,7 +2,7 @@
  * Core modules a browser bundle fetches only when a chart turns out to need
  * them, with a synchronous fast path when the graph already holds them.
  *
- * Two modules qualify, and both are answers to the same measurement: each
+ * Three modules qualify, and all are answers to the same measurement: each
  * costs every entry bytes, and the charts that need it are the minority.
  *
  *   `theme-rules`   the structural theme checker (`core/themeShape`), which
@@ -15,6 +15,10 @@
  *                   minified of placement engine plus the lane, linked by
  *                   every layout that can draw an annotation whether or not
  *                   a chart carries one.
+ *
+ *   `spec-details`  the words and the repairs of a spec that validation refuses,
+ *                   repeated charts and theme objects (`core/specDetails`).
+ *                   A valid spec of one chart needs none of them.
  *
  * `requireDeferred` THROWS `DeferredCoreError` when the module is not here.
  * That is the whole protocol: core code asks for what it needs at the moment
@@ -51,6 +55,7 @@ export interface DeferredCoreModules {
   footer: typeof import('./staticFooter').layoutWithStaticFooter;
   'theme-rules': ThemeShapeRules;
   annotate: AnnotateEngine;
+  'spec-details': import('./specDetails').SpecDetails;
   /** The story pass (options.story); opt-in for React through `boardplot/react/story`, never fetched on its own. */
   story: { applyStory: typeof import('./story').applyStory };
 }

@@ -11,7 +11,10 @@ import type { Category } from './types/data';
 import type { StringsSpec } from './types/options';
 import type { Theme } from './types/theme';
 import { disclosureNote, disclosuresShown } from './notes';
-import { calendarPoint } from './calendarLabels';
+import { calendarPoint } from './calendarPoint';
+import { EARLIER_PARTIAL_LEGEND_ID, RUNNING_PERIOD_LEGEND_ID, saysToDate } from './partialWords';
+
+export { RUNNING_PERIOD_LEGEND_ID, saysToDate };
 
 type PeriodCategory = Pick<Category, 'id' | 'date' | 'partial' | 'role'>;
 
@@ -88,21 +91,10 @@ export function partialAxisWords(strings: StringsSpec | undefined, options: { no
   return keyed || disclosuresShown(options) || strings?.toDate === '' ? undefined : strings?.toDate ?? localeStrings().toDate;
 }
 
-/** The English words for a running period ("to date", "MTD"), which a label may carry under any locale. */
-const TO_DATE_EN = /\bto[\s-]date\b|\b[WMQY]TD\b/i;
-
-/** Whether a running period's own words already say "to date" (any case, the locale's or the English words), so no mark repeats it. */
-export function saysToDate(words: string, toDate: string): boolean {
-  return (toDate !== '' && words.toLowerCase().includes(toDate.toLowerCase())) || TO_DATE_EN.test(words);
-}
-
 /** The ids of the categories marked partial, for the annotation pass. */
 export function partialIds(categories: readonly Pick<Category, 'id' | 'partial'>[]): Set<string> {
   return new Set(categories.filter((category) => category.partial === true).map((category) => category.id));
 }
-
-export const RUNNING_PERIOD_LEGEND_ID = '__partial';
-export const EARLIER_PARTIAL_LEGEND_ID = '__earlierPartial';
 
 export function hasEarlierPartialHatch(hatched: readonly Pick<Category, 'id'>[], running: ReadonlySet<string>): boolean {
   return hatched.some(c => !running.has(c.id));

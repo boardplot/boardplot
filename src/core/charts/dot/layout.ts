@@ -25,10 +25,9 @@ import { percentCellsOnly, percentLevels, runAnnotatePass } from '../../annotate
 import { categoryTargetFields, spliceAnnotationNodes, valueLineHasTargetExtras, valueLineNeedsSharedPass } from '../../annotateFields';
 import { drawnToleranceBands, valueLineExtent, toleranceKeyed, toleranceLegendKeys } from '../../valueLineDomain';
 import { applyValueAxisTitleInk, layoutValueAxis, planValueAxisTitle, valueAxisTitleRequest } from '../../axis';
-import { arrowHeadPath, arrowShaftEnd } from '../../svgPath';
+import { arrowHeadPath } from '../../svgPath';
 import { formatStatWithSpec, formatterFromExample, formatWithSpec, seriesRasterFormatter } from '../../formatSpec';
 import { localeStrings } from '../../strings/dot';
-import { MARK_CONTRAST_FLOOR, palettePerceptualDistance } from '../../themeRules';
 import { hueSaturation } from '../../color';
 import { DEFAULT_TARGET, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { asColumnHeads, columnHeadFont, fitHead, HEAD_PREFIX, headRequest } from '../bullet/columnHead';
@@ -91,6 +90,8 @@ import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { arrowShaftEnd } from '../../annotationArrow';
+import { MARK_CONTRAST_FLOOR, palettePerceptualDistance } from '../../colorDistance';
 
 export interface DotMarks {
   rows: {

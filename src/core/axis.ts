@@ -21,7 +21,7 @@ import type { OwnerRef } from './types/cell';
 import type { BaseOptions } from './types/options';
 import { PRIORITY, type LabelRequest } from './label/solver';
 import { categoryTitleDropped } from './label/categoryWarnings';
-import type { AxisGeometry, Geometry, LintWarning, Paint, PlacedLabel, SceneNode } from './types/scene';
+import type { AxisGeometry, LintWarning, Paint, PlacedLabel, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
 import { maxOf, minOf } from './arrays';
 
@@ -188,22 +188,6 @@ interface BreakGlyphResult {
   rect: Rect;
 }
 
-/** Recover the rendered linear y-domain (or x-domain) from two numeric ticks and the plot bounds. */
-export function inferLinearYDomain(geometry: Geometry<object, object>, axisName: 'x' | 'y' = 'y'): [number, number] | null {
-  const ticks = geometry.axes
-    .find((axis) => axis.axis === axisName)
-    ?.ticks.filter((tick): tick is typeof tick & { at: number } => typeof tick.at === 'number');
-  if (!ticks || ticks.length < 2) return null;
-  const a = ticks[0]!;
-  const b = ticks.find((tick) => tick.pos !== a.pos);
-  if (!b) return null;
-  const valueAt = (position: number) => a.at + ((position - a.pos) * (b.at - a.at)) / (b.pos - a.pos);
-  const roundDomain = (value: number): number => Math.round(value * 1e9) / 1e9;
-  const [start, length] = axisName === 'y' ? [geometry.plot.y, geometry.plot.h] : [geometry.plot.x, geometry.plot.w];
-  const bounds = [valueAt(start), valueAt(start + length)].map(roundDomain);
-  return [Math.min(bounds[0]!, bounds[1]!), Math.max(bounds[0]!, bounds[1]!)];
-}
-
 /** Half the gap between the two strokes of the straight break glyph. */
 const BREAK_HALF_SEPARATION = 2;
 
@@ -308,34 +292,6 @@ export function barBreakCut(mark: Rect, axis: 'x' | 'y', position: number, idPre
     h: Math.abs(y2 - y1) + width,
   };
   return { nodes: [node], nodeIds: [node.id], rect };
-}
-
-/**
- * A value-axis break that a mark already shows as a cut is not drawn again on
- * the axis. The value axis draws no line, so its glyph would float beside the
- * cut as a second break. An axis glyph with no cut at its position (a break no
- * bar crosses, a line chart) stays. Each grid panel runs this on its own
- * layout; panels compare within their own offset.
- */
-export function withoutRepeatedAxisBreaks(geometry: Pick<Geometry, 'scene' | 'axes'>): void {
-  const centre = (node: Extract<SceneNode, { t: 'line' }>) => ({ x: (node.x1 + node.x2) / 2, y: (node.y1 + node.y2) / 2 });
-  const panel = (node: SceneNode) => `${node.tx ?? 0},${node.ty ?? 0}`;
-  if (!geometry.axes.some((axis) => axis.break !== undefined)) return;
-  const cuts = geometry.scene.filter((node): node is Extract<SceneNode, { t: 'line' }> => node.t === 'line' && node.part === 'barBreak');
-  if (cuts.length === 0) return;
-  const drop = new Set<string>();
-  for (const node of geometry.scene) {
-    if (node.t !== 'line' || node.part !== 'axisBreak') continue;
-    const orient = /axis:([xy]):break:\d+$/.exec(node.id)?.[1] as 'x' | 'y' | undefined;
-    if (!orient) continue;
-    const at = centre(node)[orient];
-    if (cuts.some((cut) => panel(cut) === panel(node) && Math.abs(centre(cut)[orient] - at) <= 3)) drop.add(node.id);
-  }
-  if (drop.size === 0) return;
-  geometry.scene = geometry.scene.filter((node) => !drop.has(node.id));
-  for (const axis of geometry.axes) {
-    if (axis.break) axis.break = { ...axis.break, nodeIds: axis.break.nodeIds.filter((id) => !drop.has(id)) };
-  }
 }
 
 export function layoutValueAxis(input: ValueAxisInput, occupied: OccupiedIndex): ValueAxisResult {

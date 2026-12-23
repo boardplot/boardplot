@@ -15,7 +15,7 @@ import { englishSourceFallback, withChartDefaultStrings, withLocaleStrings } fro
 import { withNumberMarks } from './numberMarks';
 import { annotationRef, defaultAnnotationId, type Annotation, type AnnotationKind } from './types/annotations';
 import type { Id, OwnerRef } from './types/cell';
-import type { BaseOptions, RenderTarget } from './types/options';
+import type { BaseOptions } from './types/options';
 import { AUTHORED_EXAMPLES, withChartFormats, withUnitStandIns, writtenExamples } from './formatSpec';
 import { hasFormatRecord } from './formatPrecision';
 import type { Geometry, LayoutResult, LintWarning, RefusedLayout } from './types/scene';
@@ -29,7 +29,7 @@ import { loadedDeferred } from './deferred';
 import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
-import { withoutRepeatedAxisBreaks } from './axis';
+import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
 import { classStepWidth, colorblindRoles, DEFAULT_PRESET, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
 import { DEFAULT_TARGET, resolveTargetSize, TARGET_SIZE, withDefaultTarget } from './target';
@@ -46,6 +46,7 @@ import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngi
 import { addWhereAbsent } from './diagnostics/jsonPatch';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
+import { gridParts } from './requestParts';
 
 /** Chart types may refine shared mode names and label content. */
 export type ChartOptions = Omit<BaseOptions, 'mode' | 'labels'> & { mode?: unknown; labels?: false | Partial<Record<import('./types/options').LabelKind, boolean | string[]>> };
@@ -360,7 +361,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme },
     } as unknown as O))));
     const prepared = def.defaultStrings ? withChartDefaultStrings(localized, def.defaultStrings(localized)) : localized;
-    if (def.type === 'grid') data = inheritGridTarget(data, target, textScale, textSize);
+    if (def.type === 'grid') data = gridParts().inheritGridTarget(data, target, textScale, textSize);
     if (def.categoryLabels) data = withCalendarLabels(data, authored?.locale?.language, def.categoryLabels);
     const origins = new WeakMap<object, object>();
     const layoutDefinition = def.prepareLayout ? { ...def, layout: def.prepareLayout(data, prepared) } : def;
@@ -862,31 +863,6 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
   }
   registryRevision += 1;
   for (const redraw of registryWaiting) redraw();
-}
-
-/** Pass the parent target through both explicit and repeated grid panels.
- * The grid already passes its width class at each measured child width.
- */
-function inheritGridTarget<D>(data: D, target: RenderTarget, textScale: number, textSize?: number): D {
-  if (data === null || typeof data !== 'object') return data;
-  if (Object.hasOwn(data, 'measures') && Object.hasOwn(data, 'categories')) return data;
-  // A panel draws at the grid's text scale, as at its target: the grid's own theme is already scaled.
-  const panel = (value: unknown): unknown => {
-    if (value === null || typeof value !== 'object') return value;
-    const entry = value as { type?: string; options?: object };
-    if (entry.type === 'text' || entry.type === 'legend') return entry;
-    const { textScale: _own, textSize: ownSize, ...options } = (entry.options ?? {}) as { textScale?: number; textSize?: number };
-    // `textSize` on the grid applies to every panel; a panel with another value is refused, not overridden.
-    if (ownSize !== undefined && ownSize !== textSize) {
-      throw new NormalizeError('grid-panel-text-size', 'options.textSize', 'a grid panel cannot set its own textSize', 'set textSize once on the grid', undefined, ['options', 'textSize']);
-    }
-    return { ...entry, options: { ...options, target, ...(textSize !== undefined ? { textSize } : textScale === 1 ? {} : { textScale }) } };
-  };
-  const grid = data as { panels?: unknown[]; template?: unknown };
-  return { ...data,
-    ...(Array.isArray(grid.panels) ? { panels: grid.panels.map(panel) } : {}),
-    ...(grid.template ? { template: panel(grid.template) } : {}),
-  };
 }
 
 /** Height cannot resolve this collision. Name the label and its blockers. */

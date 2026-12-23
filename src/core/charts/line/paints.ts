@@ -1,6 +1,5 @@
 import { chartString } from '../../strings/line';
 import { planLineStyle } from '../../planLineStyle';
-import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../../themeRules';
 import { forecastStroke } from './forecast';
 /**
  * Line phase 1, paints: the hero and context ladder, the bump
@@ -15,11 +14,13 @@ import { formatWithSpec, isExactExample, seriesRasterFormatter } from '../../for
 import { NormalizeError } from '../../normalize/shared';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
-import { bumpStoryPaints } from '../../colorRecipes';
-import { colorRolePaints, dashToken, strokeToken, labelsOffKeepsNames, markRoleToken, mixedPaint, orderedRampPaint, paintColor, rampSlots, secondaryFont, seriesPaint as themeSeriesPaint } from '../../theme';
+import { colorRolePaints, dashToken, strokeToken, markRoleToken, mixedPaint, orderedRampPaint, paintColor, rampSlots, secondaryFont, seriesPaint as themeSeriesPaint } from '../../theme';
+import { bumpStoryPaints } from '../../paints/story';
+import { contextPaintAtShare } from '../../paints/line';
 import type { Id, Scenario } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
 import type { LabelContent, LabelKind } from '../../types/options';
+import { kindContent, kindSetting as labelKindSetting } from '../labelOn';
 import type { LintWarning, Paint } from '../../types/scene';
 import type { NormSer } from './context';
 import { buildFanPaints } from './fan';
@@ -27,6 +28,7 @@ import type { FontSpec } from '../../text';
 import type { LineBandRule, LineDomain, LineEnv, LinePaints, LineText } from './model';
 import { pushAll } from '../../arrays';
 import { MARKER_MAX_CATS } from './shared';
+import { PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from '../../colorDistance';
 
 const BUMP_SHAPES: MarkerShape[] = ['circle', 'square', 'triangle', 'diamond'];
 const BUMP_DASH_ROLES = [undefined, 'reference', 'dotted'] as const;
@@ -59,17 +61,8 @@ const fadedPaint = (paint: Paint): Paint => {
 /** The label-kind gates and the text composer every label path shares. */
 export function lineText(env: LineEnv, domain: LineDomain): LineText {
   const { options, valueSpec, fmt } = domain;
-  const kindSetting = (kind: LabelKind): boolean | LabelContent => {
-    const l = options.labels;
-    if (l === false) return kind === 'category' && labelsOffKeepsNames(options);
-    const v = l?.[kind];
-    return v === undefined ? true : v;
-  };
-  const contentOf = (kind: LabelKind, dflt: LabelContent): LabelContent | null => {
-    const s = kindSetting(kind);
-    if (s === false) return null;
-    return Array.isArray(s) ? s : dflt;
-  };
+  const kindSetting = (kind: LabelKind) => labelKindSetting(options, kind);
+  const contentOf = (kind: LabelKind, usual: LabelContent) => kindContent(options, kind, usual);
   // `unitSuffix` belongs to the number, so it is appended to the formatted
   // absolute value here rather than to the joined string. Appending it at the
   // end read as "25.80 Searchm" whenever the content put the value first.
@@ -349,8 +342,6 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
   const plainGrey = grey && !isBump && (domain.variant === 'line' || areaLead !== undefined) &&
     drawnSeries.every((s) => highlights.has(s.id) || contextRank.has(s.id) || s.colorRole === 'highlight' || areaFilled(s));
   const contextRungCount = Math.min(CONTEXT_LADDER_INK_SHARE.length, contextRank.size);
-  const ladderPaint = (inkShare: number): Paint =>
-    inkShare === 0 ? { token: 'neutralLight' } : mixedPaint({ token: 'neutralLight' }, { token: 'markInk' }, 1 - inkShare, 'neutralLight');
   // Two context lines that cross are told apart by colour alone at the
   // crossing, so they stay as far apart as two steps of a named palette. A
   // ladder whose ends are close (a teal neutralLight under a teal ink) puts
@@ -375,7 +366,7 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
   const crossingPairs: Array<[number, number]> = plainGrey && !isStacked ? contextSeries.flatMap((a, i) =>
     contextSeries.slice(i + 1).filter((b) => linesCross(a, b)).map((b): [number, number] => [darkShare(a), darkShare(b)])) : [];
   const darkLadder = plainGrey && crossingPairs.every(([a, b]) =>
-    palettePerceptualDistance(css(ladderPaint(a)), css(ladderPaint(b))) >= PALETTE_NORMAL_FLOOR);
+    palettePerceptualDistance(css(contextPaintAtShare(a)), css(contextPaintAtShare(b))) >= PALETTE_NORMAL_FLOOR);
   const ladder = darkLadder ? LINE_GREY_LADDER_INK_SHARE : CONTEXT_LADDER_INK_SHARE;
   const top = CONTEXT_LADDER_INK_SHARE[CONTEXT_LADDER_INK_SHARE.length - 1]!;
   const ladderPaintOf = new Map<Id, Paint>();
@@ -394,7 +385,7 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
       continue;
     }
     const share = ladder[rank % ladder.length]!;
-    ladderPaintOf.set(s.id, apartFrom.length === 0 ? ladderPaint(share) : {
+    ladderPaintOf.set(s.id, apartFrom.length === 0 ? contextPaintAtShare(share) : {
       token: 'neutralLight',
       theme: { kind: 'line-apart', share, top, apartFrom },
     });
@@ -406,7 +397,7 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
       css(result);
       return result;
     }
-    return ladderPaintOf.get(s.id) ?? ladderPaint(ladder[rank % ladder.length]!);
+    return ladderPaintOf.get(s.id) ?? contextPaintAtShare(ladder[rank % ladder.length]!);
   };
   // `s.id === heroId`, not `dataIdx === 0`: with a fan the drawn indices are
   // not dataSeries indices, and the thick line and the inked line must be the

@@ -9,7 +9,7 @@ import { furnitureBudget } from './aspect';
 import { resolveSubtitle } from './normalize/shared';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { CARD_CLASS_WIDTH, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, hostlessHeight, prepareFitLayout, requestFloor, type FitLayout } from './sizing';
-import { EARLIER_PARTIAL_LEGEND_ID } from './partialPeriod';
+import { EARLIER_PARTIAL_LEGEND_ID } from './partialWords';
 import { panelTypeClass, resolveTheme } from './theme';
 import type { ChartData } from './types/data';
 import type { ColumnOptions, LabelKind } from './types/options';
@@ -189,13 +189,6 @@ function footnoteRefs(data: unknown): Set<number> {
   };
   walk(data, 0);
   return refs;
-}
-
-export function layoutWithLegendPolicy<D, O extends ChartOptions, M extends object, DV extends object>(
-  definition: ChartCore<D, O, M, DV>, data: D, options?: O,
-): LayoutResult<M, DV> {
-  const run = prepareLegendLayout(definition, data);
-  try { return run(options); } finally { run.finish(); }
 }
 
 /** Explicit legend and unit-line variants; no frame content is a memo key. */

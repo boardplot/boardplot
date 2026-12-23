@@ -321,7 +321,7 @@ it('breaks a key word wider than its area between characters and keeps every cha
 // A provisional stacked column in a grey theme drew both segments' stripes on one grey (notation-dark #606060 and #5E5E5E); notation-dark has no golden.
 it('keeps the stripes of a hatched stack a grey step apart in notation and notation-dark', async () => {
   const { getFixtures } = await import('../src/fixtures');
-  const { palettePerceptualDistance } = await import('../src/core/themeRules');
+  const { palettePerceptualDistance } = await import('../src/core/colorDistance');
   const fixture = getFixtures('grid').find(f => f.id === 'metric-stack-volume')!;
   for (const theme of ['notation', 'notation-dark']) {
     const { svg } = render({ spec: { type: 'grid', data: fixture.data, options: { ...fixture.options, theme, size: { width: 480 } } }, return: ['svg'] }).body as { svg: string };

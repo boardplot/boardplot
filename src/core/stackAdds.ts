@@ -72,10 +72,5 @@ export const NO_STACK_MEAN = 'the stack has no sums to average: its parts are pe
 /** The fix a value-less anchor names: the category annotations and the attainment band. */
 export const VALUELESS_ANCHOR_FIX = 'anchor it on one series ({ categoryId, seriesId }), or set sharesOfOneWhole when every series is a share of the same whole';
 
-/** The fix a value-less anchor names for this reason. */
-export function valuelessFix(reason: string): string {
-  return reason === NO_KNOWN_VALUE ? 'give every part of the category its value (0 when it is known to be none), or anchor on a category that has them all' : VALUELESS_ANCHOR_FIX;
-}
-
 /** The fix both warnings name. */
 export const SHARES_OF_ONE_WHOLE_FIX = 'set sharesOfOneWhole: true when every series is a share of the same whole, or scope it to one series';

@@ -185,3 +185,5 @@ export const barOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions(
     });
   }
 }) as unknown as z.ZodType<BarOptions>;
+
+export { retiredSettings } from './retired';

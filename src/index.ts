@@ -201,7 +201,8 @@ export type { Size } from './core/geometry';
 export { formatWithSpec, parseFormatExample } from './core/formatSpec';
 export { registerTheme, resolveTheme, typeForTarget } from './core/theme';
 export { parseThemeJson } from './core/themeValidate';
-export { PALETTE_CVD_FLOOR, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, validateTheme } from './core/themeRules';
+export { PALETTE_CVD_FLOOR, PALETTE_NORMAL_FLOOR, palettePerceptualDistance } from './core/colorDistance';
+export { validateTheme } from './core/themeRules';
 export { targetFloorsPx } from './core/target';
 export type { ChartNote, NoteKind, NotePlacement, ChartCredit, CreditLink } from './core/notes';
 // Every registered type must name its data and options in the published

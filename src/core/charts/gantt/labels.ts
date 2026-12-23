@@ -12,11 +12,12 @@ import { fittedLabel } from '../../label/rowFit';
 import { seatsPastBlockers } from '../../label/slots';
 import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
 import { rectContains, rectsOverlap, type Rect } from '../../geometry';
-import { markRolePaint, surfaceFloorPaint } from '../../theme';
+import { markRolePaint } from '../../theme';
 import { barSurfaces, type GanttMarkGeometry } from './marks';
 import { laneTop, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv, type GanttPaints, type ItemPlace, type NormItem, type RowPlace } from './model';
 import { stackedCells, stackedGap } from './plot';
 import { maxOf, minOf } from '../../arrays';
+import { surfaceFloorPaint } from '../../paints/surface';
 
 interface LabelCtx {
   env: GanttEnv;

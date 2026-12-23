@@ -12,25 +12,6 @@ import { parseTimeText } from './isoTime';
 
 export { parseTimeText };
 
-/** Numeric annotation x anchors name epoch milliseconds, independent of the axis zone. */
-export function timeAnnotationAnchors(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-  const instant = (value: unknown): unknown => {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return value;
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date.toISOString() : value;
-  };
-  const anchor = (value: unknown): unknown => value && typeof value === 'object' && 'categoryId' in value
-    ? { ...value, categoryId: instant(value.categoryId) } : instant(value);
-  const annotation = { ...raw } as Record<string, unknown>;
-  for (const key of ['at', 'from', 'to', 'date', 'end']) {
-    if (Object.hasOwn(annotation, key)) annotation[key] = anchor(annotation[key]);
-  }
-  // A plain numeric vs is a value, not an x anchor. An object names a reading.
-  if (annotation.kind === 'delta' && typeof annotation.vs === 'object') annotation.vs = anchor(annotation.vs);
-  return annotation;
-}
-
 const MINUTE = 60_000;
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const HOUR = 3_600_000;
@@ -444,12 +425,6 @@ export function offsetChanges(lo: number, hi: number, clock: ZoneClock): { at: n
     previous = offset;
   }
   return changes;
-}
-
-/** 'Sun 25 Oct, 03:00': the wall time a change happened at, read on the clock before it. */
-export function changeMoment(change: { at: number; from: number }, language?: string): string {
-  const wall = new Date(change.at + change.from);
-  return `${weekdayDayMonth(wall, language)}, ${clockText(wall, false)}`;
 }
 
 const PATTERN_TOKEN = /('[^']*')|yyyy|yy|MMMM|MMM|MM|M|dddd|ddd|dd|d|QQQ|QQ|Q|HH|H|hh|h|mm|ss|SSS|a/g;

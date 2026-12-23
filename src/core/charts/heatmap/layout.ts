@@ -42,7 +42,6 @@ import {
   paintColor,
   panelTypeClass,
   resolveSemanticPaletteTheme,
-  semanticPalettePaint,
   emphasisWeight,
   strokeToken,
 } from '../../theme';
@@ -67,7 +66,7 @@ import { rowLabelBand } from '../../label/rowLabels';
 import { type FittedText } from '../../label/fitText';
 import { fittedLabel, gutterBudget, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
 import { capPitch, HARD_MINIMUM, heightOmitted, matrixWidths, NARROW_FORM, rowSizing, sideKeyOff } from '../../sizing';
-import { arrowHeadPath, arrowShaftEnd, harveyWedgePath } from '../../svgPath';
+import { arrowHeadPath, harveyWedgePath } from '../../svgPath';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { readerFloorPx, textScaleOf } from '../../typeFloors';
 import { DEFAULT_TARGET } from '../../target';
@@ -79,6 +78,8 @@ import { bareGridPlot } from './bareGrid';
 import { planHeadTiers } from './headTiers';
 import { matrixTracks, nameTrackRefusals, overrideIgnored, widthCapped, widthFloored } from './columnTracks';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
+import { arrowShaftEnd } from '../../annotationArrow';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface HeatmapMarks {
   cells: { seriesId: Id; categoryId: Id; rect: Rect; nodeId: Id; value: number | null }[];

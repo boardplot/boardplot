@@ -4,7 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import type { LintWarning } from '../core/types/scene';
 import { compileDimSwitch, dimSwitchExpansionIdError, DimSwitchIdError, dimswitchRowId, dimSwitchTableWarnings, foreignRowId, hiddenTotalFoldWarnings, LABELS_ONLY, PARTIAL_NOTE_OFF_FRAME, partialNoteWarning } from '../core/charts/dimswitch/compile';
 import { checkDimSwitchData } from '../core/charts/dimswitch/dataChecks';
-import { atPath } from '../core/diagnostics/describe';
+import { atPath } from '../core/diagnostics/where';
 import { layoutRefusal } from '../core/emptyData';
 import { copyPlannedValue } from '../core/layoutPlan';
 import { engineNoteMeta, withEngineNotes } from '../core/notes';

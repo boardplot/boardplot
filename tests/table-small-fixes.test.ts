@@ -16,8 +16,7 @@ import { authoredTrackWidth, intrinsicColumnWidth, tableFonts, ENCODING_WIDTH } 
 import { levelLadder } from '../src/core/charts/table/ladder';
 import { defaultMeasurer, twoLineWidth } from '../src/core/text';
 import { resolvePaint } from '../src/core/svg/paint';
-import { swatchApart } from '../src/core/themeRules';
-import { cellGrounds, paintColor, registerTheme, resolveTheme, themes } from '../src/core/theme';
+import { paintColor, registerTheme, resolveTheme, themes } from '../src/core/theme';
 import { contrastRatio, hueSaturation, mixColors } from '../src/core/color';
 import { onTableGround, toneTextPaint } from '../src/core/charts/table/chips';
 import { tableStylesheet } from '../src/react/tablePresentation';
@@ -26,6 +25,8 @@ import type { Paint, SceneNode } from '../src/core/types/scene';
 import { getFixtures } from '../src/fixtures';
 import { render } from '../src/cli/render';
 import { AUTHORED_EXAMPLES, unscaledFormatLint, withUnitStandIns } from '../src/core/formatSpec';
+import { swatchApart } from '../src/core/colorDistance';
+import { cellGrounds } from '../src/core/paints/table';
 
 vi.mock('../src/core/schema/unknownKeyWords', async (importActual) => {
   const actual = await importActual<typeof import('../src/core/schema/unknownKeyWords')>();

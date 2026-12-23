@@ -6,7 +6,7 @@
  * text takes its ink against the fill.
  */
 
-import type { Point, Rect } from '../geometry';
+import { polylineYAt, type Point, type Rect } from '../geometry';
 import type { Id } from '../types/cell';
 import type { HatchPattern, Paint } from '../types/scene';
 import { LAST_RESORT_PENALTY, type LabelRequest, type SlotCandidate } from './solver';
@@ -20,17 +20,6 @@ export interface AreaGround {
   paint: Paint;
   /** A hatched forecast stretch. */
   pattern?: HatchPattern;
-}
-
-/** The y of a left-to-right polyline at x, clamped to its ends. */
-export function polylineYAt(line: readonly Point[], x: number): number {
-  if (x <= line[0]!.x) return line[0]!.y;
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1]!;
-    const b = line[i]!;
-    if (x <= b.x) return b.x === a.x ? b.y : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
-  }
-  return line[line.length - 1]!.y;
 }
 
 /**

@@ -4,8 +4,8 @@
  * domain out. Nothing here knows a pixel.
  */
 
-import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/stacks';
-import { mekkoAmount, mekkoStackingMode, poolMekkoCell, restDetailsWarning, restLabel, restSum, topNCut } from '../topN';
+import { compositionBasis, mixedSignsWarning, overfullShareSum, overfullWarning } from '../band/shares';
+import { restDetailsWarning, restLabel, restSum, topNCut } from '../topN';
 import { cellFields, normalizeCategorySeries } from '../categorySeries';
 import { breakUnsupported, chartPalette, chartTheme } from '../chartEnv';
 import { defaultMeasurer } from '../../text';
@@ -30,6 +30,7 @@ import type { MekkoDomain, MekkoEnv, NormSer } from './model';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { isPercentUnit } from '../../frame';
 import { emptyIdRecord } from '../../idRecords';
+import { mekkoAmount, mekkoStackingMode, poolMekkoCell } from '../mekkoRest';
 
 /** Resolve the options once: theme, palette, size, measurer and the number formats. */
 export function resolveMekkoEnv(options: MekkoOptions, warnings: LintWarning[], data?: ChartData): MekkoEnv {

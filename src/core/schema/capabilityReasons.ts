@@ -1,12 +1,13 @@
 /**
  * Why each key in the capability tables is refused where it is (capability.ts).
- * Schema side only: shared.ts and the chart schemas link it, so the CLI, the
- * MCP and BoardplotChart answer with the full reason, and no per-type React
- * entry carries these strings.
+ * The schemas ask for these words (`core/specDetails`) when a spec uses such a
+ * key or a reader wants the descriptions, so the CLI, the MCP and BoardplotChart
+ * answer with the full reason, and a page of valid charts never loads them.
  */
-import { CATEGORY_AXIS_SUPPORT, valueAxisRefusal, type OPTION_CAPABILITY, type VALUE_AXIS_CAPABILITY, type VALUE_AXIS_ONLY } from './capability';
+import { notImplemented } from './shared';
+import { CATEGORY_AXIS_SUPPORT, IGNORED_OPTION_KEYS, LEGEND_DRAWS, valueAxisRefusal, type OPTION_CAPABILITY, type VALUE_AXIS_CAPABILITY, type VALUE_AXIS_ONLY } from './capability';
 
-export const OPTION_REASONS: Readonly<Record<keyof typeof OPTION_CAPABILITY, string>> = {
+const OPTION_REASONS: Readonly<Record<keyof typeof OPTION_CAPABILITY, string>> = {
   labelPosition:
     "this type has no supported bar value labels to position. Set labelPosition on a supported bar chart, or on a grid panel through that panel's options",
   rowLabels:
@@ -47,7 +48,7 @@ const VALUE_AXIS_REASONS: Readonly<Record<keyof typeof VALUE_AXIS_CAPABILITY, st
     'only line, scatter, dot and box draw a log scale',
 };
 
-export const VALUE_AXIS_ONLY_REASONS: Readonly<Record<keyof typeof VALUE_AXIS_ONLY, string>> = {
+const VALUE_AXIS_ONLY_REASONS: Readonly<Record<keyof typeof VALUE_AXIS_ONLY, string>> = {
   box:
     'a box value axis accepts show, min, max, gridlines, break and log',
   sankey:
@@ -95,7 +96,7 @@ export const VALUE_AXIS_ONLY_REASONS: Readonly<Record<keyof typeof VALUE_AXIS_ON
     'a pyramid prints each value at its bar and draws no value axis; both sides already share one scale',
 };
 
-export const LEGEND_REFUSED_REASONS: Readonly<Record<string, string>> = {
+const LEGEND_REFUSED_REASONS: Readonly<Record<string, string>> = {
   box: 'a box plot names every row beside its box and its method note explains the box, whiskers and dots; drop legend',
   dimswitch: 'a dimswitch names every row and column in its table and draws no key; drop legend',
   histogram: 'a histogram has one series, named by its axis title, and draws no key; drop legend',
@@ -110,29 +111,15 @@ export const LEGEND_DRAWS_REASONS: Readonly<Record<string, string>> = {
 };
 
 /** The one key no type implements; the base schema refuses it on every type. */
-export const TRANSPOSE_REFUSED =
+const TRANSPOSE_REFUSED =
   "no chart type implements 'transpose' — orientation is a type, not a flag: use 'bar' for horizontal categories, 'column' for vertical, 'butterfly' for mirrored panes (waterfall has its own 'variant')";
 
-export const TYPE_REFUSED_REASONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+const TYPE_REFUSED_REASONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   slope: {
     seriesLabels: "'seriesLabels' is not accepted on a slope: it labels both ends of every line itself, name and value together; labels.series sets what the end labels show",
     valueLabels: "'valueLabels' is not accepted on a slope: it prints the value at both ends of every line in its end labels; labels.series sets what they show",
   },
 };
-
-/** The sentence a refused key answers with in the schema. */
-export function notImplemented(key: string, type: string, suggest: string): string {
-  if (key === 'sort' || key === 'topN') {
-    const structure: Record<string, string> = {
-      line: 'a time sequence', sparkline: 'a time sequence',
-      waterfall: 'bridge steps', pvm: 'bridge steps', funnel: 'stages',
-      heatmap: 'matrix axes/cells', status: 'matrix axes/cells',
-      histogram: 'histogram bins', box: 'box groups',
-    };
-    if (structure[type]) suggest = `order carries meaning in ${structure[type]}. ${key === 'sort' ? 'Reordering' : 'Dropping'} entries would change that meaning. ${key === 'sort' ? 'Send the data in the order to draw' : 'Filter the data before sending it'}`;
-  }
-  return `'${key}' is not implemented by '${type}' — ${suggest}`;
-}
 
 /** a slope asked to reverse is usually showing ranks, which a bump chart draws. */
 const SLOPE_REVERSE_REASON =
@@ -141,7 +128,7 @@ const SLOPE_REVERSE_REASON =
 const BAR_LOG_ALTERNATIVE = 'plot the data as a dot chart for a bar-like comparison on a log scale, or use valueAxis.break for a broken axis';
 
 /** The schema's reason for refusing the valueAxis sub-key `key` on `type`. */
-export function valueAxisReason(type: string, key: string, why: 'only' | 'capability'): string {
+function valueAxisReason(type: string, key: string, why: 'only' | 'capability'): string {
   if (type === 'slope' && key === 'reverse') return SLOPE_REVERSE_REASON;
   if (key === 'log' && (type === 'bar' || type === 'column')) {
     return `${VALUE_AXIS_REASONS.log}. Bars and columns would distort mark lengths. Drop log, ${BAR_LOG_ALTERNATIVE}.`;
@@ -149,6 +136,50 @@ export function valueAxisReason(type: string, key: string, why: 'only' | 'capabi
   return why === 'only'
     ? VALUE_AXIS_ONLY_REASONS[type as keyof typeof VALUE_AXIS_ONLY]
     : VALUE_AXIS_REASONS[key as keyof typeof VALUE_AXIS_CAPABILITY];
+}
+
+/** What the entries of these types stand in: sort and topN would change what the chart says. */
+const ORDERED_STRUCTURE: Readonly<Record<string, string>> = {
+  line: 'a time sequence', sparkline: 'a time sequence',
+  waterfall: 'bridge steps', pvm: 'bridge steps', funnel: 'stages',
+  heatmap: 'matrix axes/cells', status: 'matrix axes/cells',
+  histogram: 'histogram bins', box: 'box groups',
+};
+
+/** Why `type` refuses the option `key`, a dotted path for a valueAxis sub-key. */
+function refusedReason(type: string, key: string): string {
+  if (key === 'legend') return LEGEND_REFUSED_REASONS[type]!;
+  if (key === 'valueAxis') return VALUE_AXIS_ONLY_REASONS[type as keyof typeof VALUE_AXIS_ONLY];
+  if (key.startsWith('valueAxis.')) {
+    const field = key.slice('valueAxis.'.length);
+    return valueAxisReason(type, field, valueAxisRefusal(type, field)!);
+  }
+  return OPTION_REASONS[key as keyof typeof OPTION_CAPABILITY];
+}
+
+/** The words of the error of an option key that the schema of `type` refuses. */
+export function refusedKeyText(type: string, key: string): string {
+  if (key === 'transpose') return TRANSPOSE_REFUSED;
+  const own = TYPE_REFUSED_REASONS[type]?.[key];
+  if (own !== undefined) return own;
+  const structure = key === 'sort' || key === 'topN' ? ORDERED_STRUCTURE[type] : undefined;
+  if (structure === undefined) return notImplemented(key, type, refusedReason(type, key));
+  const [edit, instead] = key === 'sort' ? ['Reordering', 'Send the data in the order to draw'] : ['Dropping', 'Filter the data before sending it'];
+  return notImplemented(key, type, `order carries meaning in ${structure}. ${edit} entries would change that meaning. ${instead}`);
+}
+
+/** The description that the published schema of `type` gives a key it refuses. */
+export function refusedKeyDescription(type: string, key: string): string {
+  const reason = refusedReason(type, key);
+  const ignored = `Ignored on '${type}' with an option-ignored warning`;
+  if (key === 'valueAxis') return `${ignored}: valueAxis.show and valueAxis.gridlines. Other valueAxis settings are refused: ${reason}`;
+  const warns = key === 'legend' || key === 'valueAxis.show' || key === 'valueAxis.gridlines' || IGNORED_OPTION_KEYS.has(key);
+  return `${warns ? ignored : `Refused on '${type}'`}: ${reason}`;
+}
+
+/** The description of `legend` on a type where only some of its values draw a key (`LEGEND_DRAWS`). */
+export function legendDrawsDescription(type: string): string {
+  return `On '${type}' only ${LEGEND_DRAWS[type]!.map((value) => `'${value}'`).join(' and ')} or a position object draw a key. 'none' and 'auto' are ignored with an option-ignored warning at info level: ${LEGEND_DRAWS_REASONS[type]}. 'right' stays refused.`;
 }
 
 /**

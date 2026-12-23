@@ -215,3 +215,8 @@ export function readDateFormat(text: string | undefined, context: Context, langu
   readCache.set(key, result);
   return result;
 }
+
+/** Date format-by-example → formatDate pattern (tokens in dateFormat.ts). */
+export function datePatternFromExample(example?: string, language?: string): string {
+  return readDateFormat(example, 'table', language).pattern!;
+}

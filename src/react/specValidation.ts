@@ -13,15 +13,12 @@
  */
 
 import { ownedDocumentCopy } from '../core/doc/ownedDocumentCopy';
-import { bareFinding, DocumentSchemaError, isBareChart, parseDocumentInput,
+import { DocumentSchemaError, isBareChart, parseDocumentInput,
   type DocChart, type DocumentEnvelope, type BoardplotDoc } from '../core/doc/document';
 import { referencedChartTypes, validateChartInput } from '../core/doc/chartValidation';
 import { aliasOwners, schemaLoaders } from './schemaLoaders';
-import { adoptThemeObject, isThemeObject, rootContextErrors } from '../core/doc/themeObject';
+import { isThemeObject, rootContextErrors } from '../core/doc/rootContext';
 import { completeDiagnostic } from '../core/doc/diagnostics';
-import { schemaDiagnostic } from '../core/diagnostics/describe';
-import { toJsonPointer } from '../core/diagnostics/jsonPatch';
-import { flattenIssues } from '../core/schema/flattenIssues';
 import { boardplotSpecSettingsSchema } from '../core/schema/spec';
 import type { ChartRequest, RequestOptions } from '../core/request';
 import type { Annotation } from '../core/types/annotations';
@@ -33,8 +30,11 @@ import { BoardplotSpecError } from '../core/doc/specError';
 import { publishSpecValidator } from './specHandover';
 import type { HoverOption } from './useHover';
 import { pushAll } from '../core/arrays';
+import { registerDeferredLoader, requireDeferred } from '../core/deferred';
 import { caseInsensitiveValue } from '../core/inputConversion';
 import { mergeLocale } from '../core/normalize/optionShapes';
+
+registerDeferredLoader('spec-details', () => import('../core/specDetails').then((module) => module.linkSpecDetails()));
 
 /** Serializable BoardplotChart props beside the spec itself. */
 export interface BoardplotSpecSettings extends ContainerSizeOptions {
@@ -67,10 +67,7 @@ export interface SpecParse {
 export function specSettings(settings: BoardplotSpecSettings): BoardplotSpecSettings {
   const result = boardplotSpecSettingsSchema.safeParse(ownedDocumentCopy(settings));
   if (result.success) return result.data;
-  throw new BoardplotSpecError(flattenIssues(result.error.issues).map(issue => schemaDiagnostic(issue, settings, {
-    code: 'invalid-react-options', message: issue.message, path: toJsonPointer(issue.path.map(String)),
-    docs: 'docs/reference/react.md#spec-settings',
-  })));
+  throw new BoardplotSpecError(requireDeferred('spec-details').settingsErrors(result.error, settings));
 }
 
 /**
@@ -94,7 +91,7 @@ export function beginSpecParse(input: unknown, chart?: string): SpecParse {
   // caller sent.
   const bare = isBareChart(spec);
   const rethrow = (error: unknown): never => {
-    if (bare && error instanceof BoardplotSpecError) throw new BoardplotSpecError(error.errors.map(bareFinding));
+    if (bare && error instanceof BoardplotSpecError) throw new BoardplotSpecError(error.errors.map(requireDeferred('spec-details').bareFinding));
     throw error;
   };
   const guarded = <T>(step: () => T): T => {
@@ -108,25 +105,10 @@ export function beginSpecParse(input: unknown, chart?: string): SpecParse {
   };
 
   const selection = guarded(() => selectChart(spec, chart));
-  // `finish` settles once. Validation appends its findings to the selected
-  // envelope, so a second call on the same parse (React Strict Mode runs a
-  // memo twice) must hand back the first outcome, not judge the chart again
-  // and double every diagnostic.
-  let settled: { value: ParsedChartSpec } | { thrown: unknown } | undefined;
   return {
     source: spec,
     types: referencedChartTypes(selection.selected.type, selection.selected.data, staticCanonical),
-    finish: () => {
-      if (!settled) {
-        try {
-          settled = { value: guarded(() => validateSelection(selection)) };
-        } catch (thrown) {
-          settled = { thrown };
-        }
-      }
-      if ('thrown' in settled) throw settled.thrown;
-      return settled.value;
-    },
+    finish: () => guarded(() => validateSelection(selection)),
   };
 }
 
@@ -145,7 +127,7 @@ function selectChart(spec: unknown, chart?: string): Selection {
   const { doc, envelope } = parseDocumentInput(ownedDocumentCopy(spec));
   // A full theme object is adopted under its own name, as the CLI does.
   if (isThemeObject(doc.theme)) {
-    const adopted = adoptThemeObject(doc.theme);
+    const adopted = requireDeferred('spec-details').adoptThemeObject(doc.theme);
     if (!adopted.ok) {
       throw new DocumentSchemaError([completeDiagnostic({ code: adopted.code, message: adopted.message, suggest: adopted.suggest, fix: adopted.fix },
         doc, ['theme'], 'docs/reference/theme.md#theme')]);
@@ -166,7 +148,10 @@ function selectChart(spec: unknown, chart?: string): Selection {
   return { doc, envelope, selected };
 }
 
-function validateSelection({ doc, envelope, selected }: Selection): ParsedChartSpec {
+function validateSelection({ doc, envelope: read, selected }: Selection): ParsedChartSpec {
+  // Validation appends its findings, so each call gets its own lists: React Strict Mode runs a memo
+  // twice, and a refused spec is judged again once the words of its refusal are here.
+  const envelope = { ...read, errors: [...read.errors], warnings: [...read.warnings] };
   const validated = validateChartInput(doc, selected, envelope);
   if (!validated) throw new DocumentSchemaError(envelope.errors);
   const type = validated.definition.type;

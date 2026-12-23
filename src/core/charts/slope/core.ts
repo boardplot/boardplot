@@ -6,6 +6,7 @@ import { SLOPE_SIZING } from './slopeSizing';
 import type { ChartCore } from '../../registry';
 import type { ChartData } from '../../types/data';
 import type { SlopeOptions } from '../../types/options';
+import { retiredSettings } from './retired';
 import { layoutSlope, slopeReferencePlotHeight, type SlopeDerived, type SlopeMarks } from './layout';
 
 export const slopeCore: ChartCore<ChartData, SlopeOptions, SlopeMarks, SlopeDerived> = {
@@ -18,5 +19,6 @@ export const slopeCore: ChartCore<ChartData, SlopeOptions, SlopeMarks, SlopeDeri
   categoryLabels: calendarCategories,
   prepare: prepareFractionData,
   defaults: {},
+  retired: retiredSettings,
   annotationKinds: ['cagr', 'diff', 'delta', 'abs', 'note', 'callout', 'valueLine', 'text', 'line', 'arrow', 'box'],
 };

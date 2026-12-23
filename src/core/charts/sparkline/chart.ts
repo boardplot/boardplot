@@ -20,7 +20,6 @@ import {
   microType,
   resolveSemanticPaletteTheme,
   resolveTheme,
-  semanticPalettePaint,
   strokeToken,
   dashToken,
 } from '../../theme';
@@ -36,6 +35,7 @@ import { ringToneRefusal } from './refusals';
 import { cardSize } from './card';
 import { pushAll } from '../../arrays';
 import { END_LABEL_GAP, SPARKLINE_RING_RADIUS, plotSparkline, sparkGapNodes, sparklineDomain, type SparklineDomain } from './layout';
+import { semanticPalettePaint } from '../../palettePaint';
 
 /** The side margin of a framed sparkline on a render target (28 px at every width). */
 const FRAMED_SIDE_MARGIN = 28;

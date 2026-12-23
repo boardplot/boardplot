@@ -73,7 +73,6 @@ import { defaultMeasurer, type FontSpec } from '../../text';
 import { requestMemo } from '../../layoutPlan';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import {
-  labelsOffKeepsNames,
   canvasMargin,
   colorblindPaint,
   seriesTextPaint,
@@ -84,7 +83,6 @@ import {
   paintColor,
   panelTypeClass,
   resolveSemanticPaletteTheme,
-  semanticPalettePaint,
   signedFillPaint,
   classStepWidth,
   emphasisLabelTheme,
@@ -113,6 +111,8 @@ import { disclosureNote } from '../../notes';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { labelOn } from '../labelOn';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface VarianceMarks {
   /** absolute: plain Δ bars; integrated: AC bars with `cap` carrying REF↔AC. */
@@ -544,12 +544,7 @@ export function layoutVariance(
   const measuredVal = (ci: number): NormVal =>
     ofSeries ? ofSeries.vals[ci]! : dataSeries[0]!.vals[ci]!;
 
-  // ---- label-kind gates ----
-  const kindShown = (kind: LabelKind): boolean => {
-    const l = options.labels;
-    if (l === false) return kind === 'category' && labelsOffKeepsNames(options);
-    return l?.[kind] !== false;
-  };
+  const kindShown = (kind: LabelKind) => labelOn(options, kind);
 
   const partialCats = cats.filter((c, ci) => c.partial === true &&
     (mode === 'integrated' ? acArr[ci] !== null : deltaOf(ci) !== null));

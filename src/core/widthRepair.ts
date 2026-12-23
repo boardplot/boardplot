@@ -1,5 +1,6 @@
 import type { ColumnOverride } from './types/options';
 import type { LintWarning } from './types/scene';
+import { canonicalChartType } from './registry';
 
 /** The types whose authored widths give way before a chart refuses. */
 export const TRACK_WIDTH_TYPES: ReadonlySet<string> = new Set(['bullet', 'dot', 'likert', 'butterfly', 'slope', 'kpi', 'pyramid', 'box', 'funnel', 'bar']);
@@ -76,7 +77,7 @@ export function widthsThatDraw(groups: readonly WidthGroup[], canvasW: number, d
   return { overrides: held, warnings, moved };
 }
 
-const staleWidthWarning = (warning: LintWarning, columns: readonly string[], path: readonly WidthStep[] = []) => {
+export const staleWidthWarning = (warning: LintWarning, columns: readonly string[], path: readonly WidthStep[] = []) => {
   if (!WIDTH_WARNINGS.has(warning.code)) return false;
   // A grid prefixes each warning with the id of the panel it came from, at every depth. A repeat's panels take their ids from its slices.
   let text = warning.message;
@@ -93,35 +94,11 @@ export function movedWidthWarnings(warnings: readonly LintWarning[], fit: MovedW
   return [...warnings.filter((warning) => !staleWidthWarning(warning, fit.moved[0]!)), ...fit.warnings];
 }
 
-interface PanelChart { geometry: GridLevel; warningOffset?: number }
-interface GridLevel { warnings: LintWarning[]; marks: unknown }
-interface StaleWidths { path: readonly WidthStep[]; columns: readonly string[] }
+export interface WidthEntry { id?: string; type?: string; options?: { columnOverrides?: Record<string, ColumnOverride> }; data?: WidthLevel }
 
-/**
- * The warnings a tried width left, gone from this level's list and from every level under it. Each list holds its
- * panels' lists as ranges that repainting a panel replaces, so each later range moves back by what left before it.
- */
-function withoutStaleWidths<G extends GridLevel>(level: G, stale: readonly StaleWidths[]): G {
-  const leaving = level.warnings.flatMap((warning, index) => (stale.some(({ path, columns }) => staleWidthWarning(warning, columns, path)) ? [index] : []));
-  const marks = level.marks as { panels?: { id: string; chart?: PanelChart }[] } | undefined;
-  const panels = marks?.panels?.map((panel) => {
-    const chart = panel.chart;
-    if (chart?.warningOffset === undefined) return panel;
-    const offset = chart.warningOffset;
-    const below = stale.flatMap(({ path, columns }) => {
-      const [step, ...rest] = path;
-      return step !== undefined && (step === 'template' || step.id === panel.id) ? [{ path: rest, columns }] : [];
-    });
-    return { ...panel, chart: { ...chart,
-      warningOffset: offset - leaving.filter((index) => index < offset).length,
-      geometry: below.length > 0 ? withoutStaleWidths(chart.geometry, below) : chart.geometry } };
-  });
-  return { ...level, ...(panels ? { marks: { ...marks, panels } } : {}), warnings: level.warnings.filter((_, index) => !leaving.includes(index)) };
-}
+export interface WidthLevel { panels?: WidthEntry[]; template?: WidthEntry; repeat?: { dimension: string; values: string[] }; bySlice?: Record<string, WidthLevel> }
 
-/** The same for a grid at any depth. What the author's widths did joins the outermost list after all the ranges, so a repaint leaves it alone. */
-export function movedGridWarnings<G extends GridLevel>(grid: G, groups: readonly WidthGroup[], fit: MovedWidths): G {
-  const stale = groups.flatMap((group, at) => (fit.moved[at]!.length > 0 ? [{ path: group.path ?? [], columns: fit.moved[at]! }] : []));
-  const kept = withoutStaleWidths(grid, stale);
-  return { ...kept, warnings: [...kept.warnings, ...fit.warnings] };
-}
+export const hasAuthoredWidth = (overrides: Record<string, ColumnOverride> | undefined): overrides is Record<string, ColumnOverride> =>
+  overrides !== undefined && Object.values(overrides).some((override) => override.width !== undefined);
+
+export const ownWidthGroups = (type: string, options: WidthEntry['options']): WidthGroup[] => (TRACK_WIDTH_TYPES.has(canonicalChartType(type) ?? type) && hasAuthoredWidth(options?.columnOverrides) ? [{ overrides: options.columnOverrides }] : []);

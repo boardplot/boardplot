@@ -1,5 +1,5 @@
 import { DocumentSchemaError, type DocumentEnvelope } from './document';
-import { atPath } from '../diagnostics/describe';
+import { atPath } from '../diagnostics/where';
 
 /** Public error returned when a React spec or its host settings fail validation. */
 export class BoardplotSpecError extends DocumentSchemaError {

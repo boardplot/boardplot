@@ -1,11 +1,10 @@
 import * as z from 'zod';
 import type { LintWarning } from '../types/scene';
+import { missingChartName } from './document';
 import { ownedDocumentCopy } from './ownedDocumentCopy';
 import { isRecord } from '../lint/shared';
 import { maxOf, pushAll } from '../arrays';
 import { idRecord } from '../schema/shared';
-
-export { ownedDocumentCopy } from './ownedDocumentCopy';
 
 /** Every own property name ECMAScript defines on Object.prototype. */
 const STANDARD_OBJECT_PROTOTYPE_MEMBERS = new Set([
@@ -89,11 +88,6 @@ const repeatSpecSchema = z
     values: z.array(z.string().min(1).describe('Facet value bound to the placeholder and used to look up a data.bySlice entry.')).min(1).describe('Ordered facet values to bind and expand.'),
   })
   .describe('Chart-level repeat declaration expanded before chart validation.');
-
-/** A chart without its name reads this, not "expected string, received undefined". */
-export function missingChartName(issue: { input?: unknown }): string | undefined {
-  return issue.input === undefined ? 'chart name is missing; every chart in charts needs a name, unique in the document' : undefined;
-}
 
 const repeatChartSchema = z
   .object({

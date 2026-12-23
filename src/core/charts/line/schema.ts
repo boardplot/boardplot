@@ -29,7 +29,7 @@ import {
 } from '../../schema/shared';
 import { addSeriesKindIssues, lineSeriesAxisField, seriesKindField } from '../../schema/seriesKind';
 import { othersShadeDescribe } from '../../othersShade';
-import { timeAnnotationAnchors } from '../../timeAxis';
+import { timeAnnotationAnchors } from '../../timeAnchors';
 import type { LineChartData } from '../../types/data';
 import type { LineOptions } from './types';
 

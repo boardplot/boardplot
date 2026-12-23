@@ -3,7 +3,7 @@ import { stringFields } from '../../strings';
 import { defaultFormatSpec, formatWithSpec, RULE_SET, type NumberFormatSpec } from '../../formatSpec';
 import type { StringsSpec } from '../../types/options';
 import { strokeToken, dashToken } from '../../theme';
-import { fanPaintSteps } from '../../colorRecipes';
+import { fanPaintSteps } from '../../paints/line';
 import type { Theme } from '../../types/theme';
 import { fmtPathNumber as fmtN } from '../../curve';
 import type { Point } from '../../geometry';

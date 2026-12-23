@@ -32,7 +32,8 @@ import {
   type FlagMarker,
   type NormSer,
 } from './model';
-import { cellValueFmt, contentOf, integratedTick, shareTextOf } from './domain';
+import { kindContent as contentOf } from '../labelOn';
+import { cellValueFmt, integratedTick, shareTextOf } from './domain';
 import type { ColumnStaircaseMemo } from './plot';
 import { rangeWhisker } from '../band/rangeWhisker';
 import { anomalyRuleLines, drawAnomalyRules, emitAnomalyFlag } from './anomaly';

@@ -67,6 +67,7 @@ import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorrido
 import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { inLegendOrder } from '../../legendOrder';
 
 /** Clear air between the plot's right edge and the right-hand tick column. */
 const RIGHT_TICK_GAP = 8;
@@ -411,13 +412,7 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   const fcBox = items.find((item) => item.id === '__scenarioFC');
   if (fcLine && fcBox) items = items.flatMap((item) => item === fcLine ? [] : item === fcBox ? [{ ...fcBox, withLine: { paint: fcLine.paint, dash: fcLine.dash, width: fcLine.width, lineCap: fcLine.lineCap } }] : [item]);
   if (items.length === 0) return undefined;
-  if (legendOpts.order) {
-    const oi = (id: Id) => {
-      const k = legendOpts.order!.indexOf(id);
-      return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-    };
-    items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-  }
+  items = inLegendOrder(items, legendOpts.order);
   return { options: legendOpts, items };
 }
 

@@ -11,8 +11,8 @@
 
 import { fmtPathNumber as fmt } from './curve';
 import type { Point } from './geometry';
-import { arrowHeadPath, arrowShaftEnd } from './svgPath';
-import { strokeToken } from './theme';
+import { arrowHeadPath } from './svgPath';
+import { strokeToken, GRAMMAR_STROKE } from './theme';
 import type { Theme } from './types/theme';
 
 /** The standard, at rendered size. */
@@ -84,4 +84,30 @@ export function arrowLook(theme: Pick<Theme, 'marks' | 'stroke'>, compact: Compa
       return `M${fmt(tip.x)} ${fmt(tip.y)}L${fmt(bx - uy * half)} ${fmt(by + ux * half)}L${fmt(bx + uy * half)} ${fmt(by - ux * half)}Z`;
     },
   };
+}
+
+/**
+ * How far BEHIND the tip an `arrowHeadPath` of this size reaches —
+ * the depth of the filled triangle measured along the shaft.
+ *
+ * A shaft that stops at `tip - size` leaves a white slit, because the head is
+ * only `size · |cos 0.85π|` ≈ 0.891 · size deep, not `size`. Callers must derive
+ * the shaft's end from THIS number instead of guessing an inset (an inset of
+ * 6 against a 4.455-deep head leaves a 1.5px slit).
+ */
+function arrowHeadDepth(size = 6): number {
+  return size * Math.abs(Math.cos(Math.PI * 0.85));
+}
+
+/**
+ * Where a shaft of `strokeWidth` should stop so it dies INSIDE the head with no
+ * seam and no ink outside the head's silhouette. The head narrows toward the
+ * tip, so the shaft has to stop where the head is still wider than the shaft.
+ */
+export function arrowShaftEnd(size = 6, strokeWidth = GRAMMAR_STROKE.rule): number {
+  const depth = arrowHeadDepth(size);
+  const halfBase = size * Math.abs(Math.sin(Math.PI * 0.85));
+  // Depth at which the head's half-width equals the shaft's, plus a margin.
+  const flush = (strokeWidth / 2) * (depth / halfBase);
+  return Math.min(depth, flush + 0.5);
 }

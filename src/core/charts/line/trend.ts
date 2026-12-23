@@ -1,8 +1,7 @@
-import { ruleFormatter } from '../../numberSets';
-import { trendRateTexts } from '../scatter/trend';
+import { trendRateTexts } from '../trendRates';
 import { RULE_SET } from '../../formatSpec';
 import { parseISODate } from '../../isoDate';
-import { dayUnit } from '../../calendarLabels';
+import { dayUnit } from '../../calendarPoint';
 import { trendTimeUnit } from '../../timeAxis';
 import { olsFit, olsMoments, clipTrendToDomain, type OlsFit, type OlsMoments } from '../../ols';
 import { NormalizeError } from '../../normalize/shared';
@@ -15,6 +14,7 @@ import type { OccupiedIndex } from '../../label/occupied';
 import type { Theme } from '../../types/theme';
 import type { LineArea, LineDomain, LinePaints } from './model';
 import { minOf } from '../../arrays';
+import { ruleFormatter } from '../../ruleFormatter';
 
 type CalendarTrendUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 /** 'second' to 'hour' fit elapsed time on a continuous time axis; 'x' the plain x of a number axis. */

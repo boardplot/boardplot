@@ -8,7 +8,7 @@
 import type { AnnotatePassInput } from './annotate';
 import { isCategoryAlongY } from './annotateFields';
 import { valueMapper } from './annotateTargets';
-import { boxGap, rectsOverlap, segmentSpanInRect, type Point, type Rect } from './geometry';
+import { boxGap, rectsOverlap, type Point, type Rect } from './geometry';
 import type { OccupiedIndex } from './label/occupied';
 import type { SlotCandidate } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
@@ -321,4 +321,26 @@ export function cutDrawingsAroundText(nodes: SceneNode[], placed: PlacedAnnotati
       });
     }
   }
+}
+
+/**
+ * Whether the segment a-b passes through `rect` grown by `pad` on every side
+ * (Liang-Barsky clipping). A label box tested with the stroke's half width
+ * plus its air as `pad` touches the drawn line exactly when this is true.
+ */
+/** The part of the segment from `a` to `b` inside `rect` grown by `pad`, as fractions [t0, t1] of it, or undefined when it misses. */
+export function segmentSpanInRect(a: Point, b: Point, rect: Rect, pad = 0): [number, number] | undefined {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    return t0 <= t1;
+  };
+  return clip(-dx, a.x - rect.x + pad) && clip(dx, rect.x + rect.w + pad - a.x)
+    && clip(-dy, a.y - rect.y + pad) && clip(dy, rect.y + rect.h + pad - a.y) ? [t0, t1] : undefined;
 }

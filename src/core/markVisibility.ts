@@ -49,13 +49,13 @@ import { isHatchPattern } from './svgPath';
  */
 
 import { contrastRatio, relativeLuminance, parseColor } from './color';
-import { MARK_CONTRAST_FLOOR } from './themeRules';
 import { contrastInkPaint, mixedPaint, paintColor, paintTokenColor, strokeToken } from './theme';
 import { measureText, TEXT_ASCENT } from './text';
 import { createOccupiedIndex } from './label/occupied';
 import type { Geometry, MarkOnBand, Paint, PlacedLabel, SceneNode, SeparationRule } from './types/scene';
 import type { Theme } from './types/theme';
 import type { OwnerRef } from './types/cell';
+import { MARK_CONTRAST_FLOOR } from './colorDistance';
 
 /**
  * The repo's own bar for a categorical fill against its surface —
@@ -244,9 +244,6 @@ export function haloOverpaintedInsideLabels(
   theme: Theme,
 ): number {
   interface Painted { x: number; y: number; w: number; h: number; owner: string; fill: Paint; pattern?: import('./types/scene').HatchPattern | 'outline' }
-  /** Owner identity as a string, so "same mark, same reading" is one compare. */
-  const ownerKey = (owner: { seriesId?: string; categoryId?: string; segmentId?: string } | undefined) =>
-    `${owner?.seriesId ?? ''}|${owner?.categoryId ?? ''}|${owner?.segmentId ?? ''}`;
   const painted: Painted[] = [];
   for (const node of nodes) {
     if (node.t !== 'rect') continue;
@@ -256,7 +253,7 @@ export function haloOverpaintedInsideLabels(
       y: node.rect.y + (node.ty ?? 0),
       w: node.rect.w,
       h: node.rect.h,
-      owner: ownerKey(node.owner),
+      owner: markKey(node.owner),
       fill: node.fill,
       ...(isHatchPattern(node.pattern) || node.pattern === 'outline' ? { pattern: node.pattern } : {}),
     });
@@ -272,7 +269,7 @@ export function haloOverpaintedInsideLabels(
       if (cx >= mark.x && cx <= mark.x + mark.w && cy >= mark.y && cy <= mark.y + mark.h) topmost = mark;
     }
     if (topmost === undefined) continue;
-    const ownHost = ownerKey(label.owner);
+    const ownHost = markKey(label.owner);
     // The label's id is `<kind>:<seriesId>:<categoryId>`-shaped and the mark's
     // is `mark:<...>`, so the OWNER is the reliable join, not the id.
     if (painted.some((mark) => mark.owner === ownHost) && topmost.owner !== ownHost) {
@@ -438,6 +435,7 @@ export function namesOnly(content: readonly string[] | null | undefined, overrid
   return bare ? { printsFor: [] } : {};
 }
 
+/** Owner identity as a string, so "same mark, same reading" is one compare. */
 const markKey = (owner: { seriesId?: string; categoryId?: string; segmentId?: string } | undefined) =>
   `${owner?.seriesId ?? ''}|${owner?.categoryId ?? ''}|${owner?.segmentId ?? ''}`;
 type Separated = Extract<SceneNode, { t: 'rect' | 'path' }> & { separation: SeparationRule };

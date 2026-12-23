@@ -14,7 +14,6 @@ import { strokeToken } from '../../theme';
 import type { Rect } from '../../geometry';
 import { cubicPoint, monotoneSegments } from '../../curve';
 import type { LegendItemInput } from '../../frame';
-import { PALETTE_NORMAL_FLOOR } from '../../themeRules';
 import { NormalizeError } from '../../normalize/shared';
 import type { Id } from '../../types/cell';
 import type { OccupiedIndex } from '../../label/occupied';
@@ -30,6 +29,7 @@ import type {
   StrategyZoneTone,
 } from './types';
 import { maxOf, minOf } from '../../arrays';
+import { PALETTE_NORMAL_FLOOR } from '../../colorDistance';
 
 /** Gap between a zone band label and the plot or axis it sits beside. */
 export const ZONE_BAND_GAP = 5;

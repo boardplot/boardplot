@@ -77,14 +77,6 @@ export function printFace(locale: string | undefined, prefix = '', suffix = '', 
   return { prefix, suffix, signed, decimal: marks?.decimal ?? '.', group: thousands === ' ' ? ' ' : thousands, minus: marks?.minusGlyph ?? MINUS };
 }
 
-/** One formatter for a set: each value's text by the rule, a value outside the set as a late value. */
-export function ruleFormatter(values: Iterable<number | null | undefined>, locale: string | undefined, declared: SetDeclaration = {}, prefix = '', suffix = ''): (value: number, signed?: boolean) => string {
-  const rule = ruleSetOf(values, locale, declared);
-  const plain = printFace(locale, prefix, suffix, false);
-  const signedFace = printFace(locale, prefix, suffix, true);
-  return (value, signed = false) => rule.text(value, signed ? signedFace : plain);
-}
-
 /**
  * A statistic set (a mean, a median, a band bound, a rate): its own set under
  * the rule, with the scale-word decision, kind and cell of the values it is
@@ -93,4 +85,3 @@ export function ruleFormatter(values: Iterable<number | null | undefined>, local
 export function statisticSet(values: Iterable<number | null | undefined>, of: RuleSet): RuleSet {
   return numberRuleSet(finiteValues(values), { ...of.set, words: of.words });
 }
-

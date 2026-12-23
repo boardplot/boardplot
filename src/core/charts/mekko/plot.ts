@@ -22,7 +22,6 @@ import { linearScale } from '../../scale';
 import { DEFAULT_TARGET, targetFloorsPx } from '../../target';
 import type { FontSpec } from '../../text';
 import {
-  labelsOffKeepsNames,
   canvasMargin,
   effectiveFill,
   colorRolePaints,
@@ -38,14 +37,15 @@ import {
   neutralRampPaint,
   typeWidthClass,
 } from '../../theme';
-import type { Id } from '../../types/cell';
-import type { LabelContent, LabelKind, LegendOptions } from '../../types/options';
+import type { LabelKind, LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
 import type { CellPattern, MekkoArea, MekkoDomain, MekkoEnv, MekkoPaints, NormSer } from './model';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { textScaleOf } from '../../typeFloors';
 import { resolveSubtitle } from '../../normalize/shared';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { inLegendOrder } from '../../legendOrder';
+import { kindSetting as labelKindSetting } from '../labelOn';
 
 export function mekkoPaints(env: MekkoEnv, domain: MekkoDomain, warnings: LintWarning[]): MekkoPaints {
   const { theme, palette, highlights } = env;
@@ -133,13 +133,7 @@ function mekkoLegend(env: MekkoEnv, domain: MekkoDomain, paints: MekkoPaints): F
     ...scenarioLegendKeys({ markPatterns: painted, keyPatterns: seriesItems.map((item) => item.pattern), paint: { token: 'neutralMark' }, strings: options.strings }),
     ...omitted,
   ];
-  if (legendOpts.order) {
-    const oi = (id: Id) => {
-      const k = legendOpts.order!.indexOf(id);
-      return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-    };
-    items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-  }
+  items = inLegendOrder(items, legendOpts.order);
   return { options: legendOpts, items };
 }
 
@@ -171,12 +165,7 @@ export function solveMekkoFrame(
 }
 
 /** Whether a label kind is on, and with which content. */
-export function kindSetting(env: MekkoEnv, kind: LabelKind): boolean | LabelContent {
-  const l = env.options.labels;
-  if (l === false) return kind === 'category' && labelsOffKeepsNames(env.options);
-  const v = l?.[kind];
-  return v === undefined ? true : v;
-}
+export const kindSetting = (env: MekkoEnv, kind: LabelKind) => labelKindSetting(env.options, kind);
 
 /**
  * The axis reserve and the column x-edges come BEFORE the plot rect: the

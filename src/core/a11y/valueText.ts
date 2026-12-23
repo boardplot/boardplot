@@ -1,11 +1,13 @@
 import { chartString, localizedRecordReason } from '../strings/a11y-valueText';
-import { changePercentText, formatExactNumber, formatNumber, NOT_AVAILABLE, NOT_MEANINGFUL, isPercentagePointUnit } from '../format';
-import { withUnit } from '../unitJoin';
+import { formatExactNumber, formatNumber, NOT_AVAILABLE, NOT_MEANINGFUL } from '../format';
+import { withUnit, isPercentagePointUnit } from '../unitJoin';
 import { defaultSetSpec, differenceExample, exampleSpec, formatNonzeroWithSpec, formatWithSpec, parseFormatExample, percentChangeSpec, RULE_SET, specUnitKind, type NumberFormatSpec } from '../formatSpec';
 import { isPercentUnit, isUnitText } from '../numberSets';
-import { datePatternFromExample, formatDate, parseISODate } from '../dateFormat';
+import { formatDate, parseISODate } from '../dateFormat';
+import { datePatternFromExample } from '../dateFormatRead';
 import { MAX_FORMAT_DECIMALS, nonzeroDecimals } from '../formatPrecision';
 import type { InteractionValue } from './types';
+import { changePercentText } from '../changePercent';
 
 /**
  * Value wording shared by the accessible data table and the hover card. It

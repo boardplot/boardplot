@@ -10,10 +10,12 @@ import { contrastRatio, parseColor } from '../color';
 
 import { TEXT_ASCENT, type FontSpec } from '../text';
 import { emphasisWeight, WEIGHT_EMPHASIS } from '../theme';
+import type { Id } from '../types/cell';
 import type { PlacedLabel, SceneNode } from '../types/scene';
 import { fillEdgesOff, haloHatchedInsideLabels, LABEL_PLATE_RADIUS, labelPlate } from '../markVisibility';
 import { composedTextRole, labelTypeRole } from '../textRole';
-import { haloLabelsUnderLeaders } from '../annotateCallout';
+import { segmentHitsRect } from '../geometry';
+import { leaderPieces } from './solver';
 
 /** Identity key box geometry for swatch-carrying labels.
  * Callers reserving candidate width must add SWATCH_RESERVE to the text
@@ -154,6 +156,28 @@ function rightAlignedColumns(labels: readonly PlacedLabel[]): Set<PlacedLabel> {
     if (new Set(column.map((label) => Math.round(label.rect.x * 100))).size > 1) for (const label of column) flush.add(label);
   }
   return flush;
+}
+
+/**
+ * Text is always in front of a leader: each label that an annotation label's
+ * leader (a callout's, for one) still crosses takes the halo, a gap in the
+ * line around its glyphs. Runs over a chart's full label list, where its
+ * value labels and its annotation labels meet. Returns the ids of the labels
+ * whose leaders cross another label: the emitter paints those leaders before
+ * every label, so no text lies under them.
+ */
+function haloLabelsUnderLeaders(labels: readonly PlacedLabel[]): Set<Id> {
+  const crossing = new Set<Id>();
+  for (const label of labels) {
+    if (label.kind !== 'annotation' || !label.leader || label.hidden) continue;
+    const pieces = leaderPieces(label.leader.d, 32);
+    for (const other of labels) {
+      if (other === label || other.hidden || !pieces.some(([a, b]) => segmentHitsRect(a, b, other.rect))) continue;
+      other.halo = true;
+      crossing.add(label.id);
+    }
+  }
+  return crossing;
 }
 
 export function labelsToNodes(

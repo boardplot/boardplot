@@ -1,9 +1,9 @@
 import { parseColor } from './color';
 import { effectiveFill, paintColor } from './theme';
-import { PALETTE_CVD_FLOOR, PALETTE_NORMAL_FLOOR, PALETTE_TRITAN_FLOOR, palettePerceptualDistance } from './themeRules';
 import type { Id } from './types/cell';
 import type { AdjacentSeriesPaintSample, LintWarning, Paint, PaintWarningRule, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
+import { PALETTE_CVD_FLOOR, PALETTE_NORMAL_FLOOR, PALETTE_TRITAN_FLOOR, palettePerceptualDistance } from './colorDistance';
 
 export interface SeriesColorSample {
   seriesId: Id;

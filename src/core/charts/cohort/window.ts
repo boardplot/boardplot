@@ -1,12 +1,12 @@
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { solveLabels, type LabelRequest } from '../../label/solver';
-import { ruleFormatter } from '../../numberSets';
 import type { TextMeasurer } from '../../text';
 import { paintColor } from '../../theme';
 import type { Geometry, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import type { CohortDerived, CohortMarks } from './types';
+import { ruleFormatter } from '../../ruleFormatter';
 
 /** Scroll only the matrix. Retain the fitted frame and the heatmap's own display strings,
  * paints, observation states and record identities. A change of focus never refits the cells. */

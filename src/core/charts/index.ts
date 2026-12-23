@@ -13,6 +13,7 @@ import { dimswitchDefinition } from './dimswitch';
 // calls both links: a bare import would be dropped by a host bundler, since
 // package.json does not list those modules as side-effectful. The per-type
 // React entries import a single core.
+import { linkSpecDetails } from '../specDetails';
 import { linkThemeShapeRules } from '../themeShapeRules';
 import { linkAnnotateEngine } from '../annotateEngine';
 import { waterfallDefinition } from './waterfall';
@@ -109,6 +110,7 @@ export function registerCatalogue(): void {
   linkStaticFooter();
   linkThemeShapeRules();
   linkAnnotateEngine();
+  linkSpecDetails();
   if (catalogueRegistered) return;
   catalogueRegistered = true;
   // The registry stores definitions with erased generics; the list is a union

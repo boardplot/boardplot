@@ -70,7 +70,6 @@ import { labelOn } from '../labelOn';
 import { TILED_BANDS } from '../column/plot';
 import { HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/ids';
 import { axisTitleAllowed } from '../../axis';
-import { ruleFormatter } from '../../numberSets';
 import { fixedRuleSet } from '../../numberRule';
 import { chartNumberMarks, numberMinus } from '../../numberMarks';
 import { AUTO_LEGEND, isAutomaticLegend } from '../../legendPolicy';
@@ -85,6 +84,7 @@ import type {
   HistogramOptions,
 } from './types';
 import { maxOf, pushAll } from '../../arrays';
+import { ruleFormatter } from '../../ruleFormatter';
 
 /** Past this many bins, empty bins stay blank in sparse distributions. */
 const POINT_LABEL_MAX_BINS = 12;

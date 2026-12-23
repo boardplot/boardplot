@@ -25,20 +25,6 @@ export function layoutWithStaticFooter<D, O extends object, M extends object, DV
   return noted ? { ...geometry, warnings: [...geometry.warnings, noted] } : geometry;
 }
 
-/** The footer height the hidden notes that name values would take if they printed (a list note keeps two lines). */
-export function hiddenValueNoteHeight(geo: Geometry<object, object>): number {
-  const plan = footerPlan(geo.frame);
-  if (!plan) return 0;
-  const lineH = plan.font.size * (plan.font.lineHeight ?? 1.3);
-  const lines = (geo.frame.noteList ?? []).filter(note => !note.inFrame && note.kind === 'disclosure').reduce((sum, note) => {
-    const meta = engineNoteMeta(note);
-    if (!meta?.values && !meta?.list) return sum;
-    const wrapped = wrapFootnote(markBold(note.short ?? note.text), plan.font, plan.width, plan.measure).length;
-    return sum + (meta.list ? Math.min(2, wrapped) : wrapped);
-  }, 0);
-  return lines === 0 ? 0 : lines * lineH + plan.tokens.gapFootnoteSource;
-}
-
 /**
  * one info warning per chart, `values-in-note`, lists every
  * value and name the chart moved into a note: each noted label (by the name

@@ -1,5 +1,6 @@
 import { linkStoryLayer } from '../../core/storyLayer';
 import { linkAnnotateEngine } from '../../core/annotateEngine';
+import { linkAllPaintRecipes } from '../../core/paints/all';
 import { linkThemeShapeRules } from '../../core/themeShapeRules';
 import { exportSvg } from './svg';
 import { exportCsv } from './csv';
@@ -14,5 +15,6 @@ export function linkedEngine() {
   linkThemeShapeRules();
   linkAnnotateEngine();
   linkStoryLayer();
+  linkAllPaintRecipes();
   return { exportSvg, exportCsv, exportPng, renderPng };
 }

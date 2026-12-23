@@ -38,7 +38,6 @@ import { rowLabelBand } from '../../label/rowLabels';
 import { fittedLabel, gutterBudget, stepDownFont } from '../../label/rowFit';
 import { applyValueAxisTitleInk, layoutValueAxis, straightBreakGlyph, planValueAxisTitle, valueAxisTitleRequest } from '../../axis';
 import { numberRange, seriesValueDecimals } from '../../format';
-import { ruleFormatter } from '../../numberSets';
 import { defaultSetSpec, engineNumberSpec, exampleSpec, formatterFromExample, formatWithSpec, statisticFormatter } from '../../formatSpec';
 import { rowLabelX, type Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
@@ -51,7 +50,7 @@ import { axisBreakInvalid } from '../../axisBreakInvalid';
 import { breakStyleRefusal } from '../band/breakOrder';
 import { authoredNotes, frameTextOptions, solveFrame, plotHeightAfter, authoredFootnoteCount, fixedPlotChrome } from '../../frame';
 import { defaultMeasurer, type FontSpec } from '../../text';
-import { strokeToken, canvasMargin, focusColor, paintColor, resolveSemanticPaletteTheme, semanticPalettePaint } from '../../theme';
+import { strokeToken, canvasMargin, focusColor, paintColor, resolveSemanticPaletteTheme } from '../../theme';
 import type { LabelKind } from '../../types/options';
 import type { Geometry, LintWarning, SceneNode, ShownTexts } from '../../types/scene';
 import { pickInk } from '../../color';
@@ -79,6 +78,8 @@ import { asColumnHeads, columnHeadFont, fitHead, HEAD_PREFIX, headRequest } from
 import { disclosureNote } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { ruleFormatter } from '../../ruleFormatter';
+import { semanticPalettePaint } from '../../palettePaint';
 
 const LABEL_GAP = 5;
 const CAT_BAND_GAP = 10;

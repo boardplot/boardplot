@@ -5,6 +5,8 @@ import type { ChartCore } from '../../registry';
 import { layoutCohort } from './layout';
 import type { CohortData, CohortDerived, CohortMarks, CohortOptions } from './types';
 import { retiredSettings } from './retired';
+import { withPaints } from '../../paintRecipes';
+import { tableRecipes } from '../../paints/table';
 
 export const cohortCore: ChartCore<
   CohortData,
@@ -19,7 +21,7 @@ export const cohortCore: ChartCore<
   summary:
     'Cohorts by periods-since-start: counts in, every retention rate derived, weighted averages that are never the mean of percentages',
   aliases: ['retention'],
-  layout: layoutCohort,
+  layout: withPaints(tableRecipes, layoutCohort),
   frameOwnsSourceLimit: true,
   defaults: { basis: 'cohort', averages: false, variant: 'heatmap' },
   annotationKinds: []

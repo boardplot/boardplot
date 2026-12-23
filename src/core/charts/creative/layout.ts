@@ -22,7 +22,6 @@ import {
   resolveTheme,
   themeForWidth,
   resolveSemanticPaletteTheme,
-  semanticPalettePaint,
 } from '../../theme';
 import type { BaseOptions } from '../../types/options';
 import type { Id, OwnerRef } from '../../types/cell';
@@ -38,6 +37,7 @@ import { composedTextRole } from '../../textRole';
 import { pushAll } from '../../arrays';
 import { withUnit } from '../../unitJoin';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
+import { semanticPalettePaint } from '../../palettePaint';
 
 /**
  * Below 640 px the card stacks: a media thumbnail beside

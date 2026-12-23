@@ -26,7 +26,7 @@ import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
 import { NormalizeError, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, wrapText, type FontSpec } from '../../text';
-import { strokeToken, canvasMargin, colorblindPaint, hatchGroundPaint, markRolePaint, paintColor, panelTypeClass, resolveSemanticPaletteTheme, semanticPalettePaint } from '../../theme';
+import { strokeToken, canvasMargin, colorblindPaint, hatchGroundPaint, markRolePaint, paintColor, panelTypeClass, resolveSemanticPaletteTheme } from '../../theme';
 import type { ColorRole, Id, OwnerRef } from '../../types/cell';
 import type { BaseOptionsFor, LabelKind, LegendOptions } from '../../types/options';
 import type { LayoutResult, LintWarning, Paint, SceneNode } from '../../types/scene';
@@ -40,6 +40,7 @@ import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { textScaleOf } from '../../typeFloors';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { headInk as tableHeadInk, plainInk } from '../table/headFace';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface StatusRow {
   id: Id;

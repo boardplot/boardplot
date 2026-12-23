@@ -10,6 +10,10 @@ import { lowerLineX } from './continuous';
 import { validateLineLogSource } from './log';
 import type { LineOptions } from './types';
 import { retiredSettings } from './retired';
+import { withPaints } from '../../paintRecipes';
+import { lineRecipes } from '../../paints/line';
+import { withRequestParts } from '../../requestParts';
+import { lineInputWarnings } from './inputWarnings';
 
 export const lineCore: ChartCore<LineChartData, LineOptions, LineMarks, LineDerived> = {
   type: 'line',
@@ -20,10 +24,10 @@ export const lineCore: ChartCore<LineChartData, LineOptions, LineMarks, LineDeri
   summary:
     'Time-series lines and areas: step interpolation, gap fills, target markers, event context, AC→FC dashing, stacked and 100% variants',
   aliases: ['profile'],
-  layout: (data, options) => {
+  layout: withRequestParts({ input: lineInputWarnings }, withPaints(lineRecipes, (data, options) => {
     if (options) validateLineLogSource(options, data);
     return layoutLine(prepareFractionData(lowerLineX(data, options)), options);
-  },
+  })),
   categoryLabels: (categories, language) => calendarCategories(categories, language, true),
   // Without options (schema normalisation) data.x stays as authored; the request and the layout lower it.
   prepare: (data, options) => {

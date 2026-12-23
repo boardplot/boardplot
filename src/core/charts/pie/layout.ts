@@ -23,9 +23,8 @@ import type { AnchorResolution } from '../../annotate';
 import { runAnnotatePass } from '../../annotatePass';
 import { pieComparisonLayout, pieComparisonRoom } from './comparisons';
 import { warnSpreadOverflow } from '../../collide';
-import { resolvePaintWarnings } from '../../paintWarnings';
+import { resolvePaintWarnings } from '../../paintWarningRules';
 import { shareSetFormatter } from '../../format';
-import { ruleFormatter } from '../../numberSets';
 import { warnIncompleteComposition, warnShareRoundingDrift } from '../../dataGaps';
 import { roundWholes, type RoundingAdjustment } from '../../shareRounding';
 import { seriesRasterFormatter, formatterFromExample, parseFormatExample, shareFormatExample } from '../../formatSpec';
@@ -82,6 +81,8 @@ import { labelAngle, placeColumns, placeRing, RING_GAP, type RingItem } from './
 import { composedTextRole } from '../../textRole';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { inLegendOrder } from '../../legendOrder';
+import { ruleFormatter } from '../../ruleFormatter';
 
 export interface PieMarks {
   slices: {
@@ -504,13 +505,7 @@ function layoutPiePass(
       label: s.cat.label ?? s.cat.id,
       paint: paints[i]!,
     }] : []));
-    if (legendOpts.order) {
-      const oi = (id: Id) => {
-        const k = legendOpts.order!.indexOf(id);
-        return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-      };
-      items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-    }
+    items = inLegendOrder(items, legendOpts.order);
     legendInput = { options: legendOpts, items };
   }
   const sliceKey = legendInput !== undefined;

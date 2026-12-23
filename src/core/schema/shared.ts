@@ -21,10 +21,8 @@ import {
 } from '../normalize/shared';
 import { parseFormatExample, specUnitKind } from '../formatSpec';
 import { isIconName, listIcons } from '../icons';
-import { ANNOTATIONS_RETIRED, CATEGORY_AXIS_SUPPORT, IGNORED_OPTION_KEYS, LEGEND_DRAWS, LEGEND_REFUSED, OPTION_CAPABILITY, legendDrawsNothing, valueAxisOnly, valueAxisRefusal } from './capability';
-import {
-  LEGEND_DRAWS_REASONS, LEGEND_REFUSED_REASONS, OPTION_REASONS, TRANSPOSE_REFUSED, VALUE_AXIS_ONLY_REASONS, notImplemented, valueAxisReason,
-} from './capabilityReasons';
+import { ANNOTATIONS_RETIRED, CATEGORY_AXIS_SUPPORT, LEGEND_DRAWS, LEGEND_REFUSED, OPTION_CAPABILITY, legendDrawsNothing, valueAxisOnly, valueAxisRefusal } from './capability';
+import { loadedDeferred, requireDeferred } from '../deferred';
 // The tables live without zod so the React entries can read them (capability.ts).
 export { OPTION_CAPABILITY, VALUE_AXIS_CAPABILITY, valueAxisOnly } from './capability';
 import { parseISODate } from '../isoDate';
@@ -1513,7 +1511,7 @@ export const baseOptionsSchema = z.object({
   // enum above makes: never advertise a value the runtime rejects 100% of the
   // time. Orientation here is a chart TYPE, so the message names the type.
   transpose: z
-    .never({ error: TRANSPOSE_REFUSED })
+    .never({ error: refusedKeyError('*', 'transpose') })
     .optional()
     .describe("Refused on every type: orientation is chosen by picking the chart type ('bar' vs 'column')."),
   bandFraction: z.number().gt(0).lte(1).optional().describe('Fraction of a category band occupied by its mark, greater than zero and at most one; default is chart-specific, commonly 0.7.'),
@@ -1659,6 +1657,25 @@ export const averageMarkerSchema = z
   ])
   .optional();
 
+/** The sentence a refused key answers with in the schema. */
+export function notImplemented(key: string, type: string, suggest: string): string {
+  return `'${key}' is not implemented by '${type}' — ${suggest}`;
+}
+
+/**
+ * The error of a key that `type` refuses. Its words come with the refusal
+ * module, which a page loads for the first spec that uses such a key.
+ */
+export function refusedKeyError(type: string, key: string): () => string {
+  return () => requireDeferred('spec-details').refusedKeyText(type, key);
+}
+
+/** An option key that `type` refuses by name. Zod reads the description when a reader asks for it, so it needs no words before. */
+function refusedKey(type: string, key: string) {
+  return z.never({ error: refusedKeyError(type, key) }).optional()
+    .meta({ get description() { return loadedDeferred('spec-details')?.refusedKeyDescription(type, key); } });
+}
+
 /**
  * `base` with every valueAxis sub-key `type` does not read refused by name.
  * refusedBaseOptions applies it to the shared object; a type that extends the
@@ -1667,13 +1684,7 @@ export const averageMarkerSchema = z
 export function narrowValueAxis<S extends z.ZodObject>(type: string, base: S) {
   const refusals: Record<string, z.ZodType> = {};
   for (const key of Object.keys(valueAxisSchema.shape)) {
-    const why = valueAxisRefusal(type, key);
-    if (why === undefined) continue;
-    const suggest = valueAxisReason(type, key, why);
-    refusals[key] = z
-      .never({ error: notImplemented(`valueAxis.${key}`, type, suggest) })
-      .optional()
-      .describe(`${key === 'show' || key === 'gridlines' ? `Ignored on '${type}' with an option-ignored warning` : `Refused on '${type}'`}: ${suggest}`);
+    if (valueAxisRefusal(type, key) !== undefined) refusals[key] = refusedKey(type, `valueAxis.${key}`);
   }
   // Only bridges implement automatic placement. Other break-capable charts keep
   // their existing false/object contract in schemas, discovery and React entries.
@@ -1729,29 +1740,20 @@ export function refusedBaseOptions<T extends string>(type: T): RefusedBaseOption
   for (const [key, capability] of Object.entries(OPTION_CAPABILITY)) {
     if ((capability.implementedBy as readonly string[]).includes(type)) continue;
     if ('unsupportedSeverity' in capability && capability.unsupportedSeverity === 'warn') continue;
-    const suggest = OPTION_REASONS[key as keyof typeof OPTION_REASONS];
-    out[key] = z
-      .never({ error: notImplemented(key, type, suggest) })
-      .optional()
-      .describe(`${IGNORED_OPTION_KEYS.has(key) ? `Ignored on '${type}' with an option-ignored warning` : `Refused on '${type}'`}: ${suggest}`);
+    out[key] = refusedKey(type, key);
   }
   if (Object.hasOwn(LEGEND_DRAWS, type)) {
-    const values = LEGEND_DRAWS[type]!;
-    const why = LEGEND_DRAWS_REASONS[type]!;
     (out as Record<string, z.ZodType>).legend = baseOptionsSchema.shape.legend.unwrap()
       .superRefine((value, ctx) => {
         if (legendDrawsNothing(type, value)) {
-          ctx.addIssue({ code: 'custom', message: `legend '${String(value)}' draws nothing on '${type}' — ${why}`, params: { refused: true } });
+          ctx.addIssue({ code: 'custom', message: `legend '${String(value)}' draws nothing on '${type}' — ${requireDeferred('spec-details').LEGEND_DRAWS_REASONS[type]}`, params: { refused: true } });
         }
       })
       .optional()
-      .describe(`On '${type}' only ${values.map((value) => `'${value}'`).join(' and ')} or a position object draw a key. 'none' and 'auto' are ignored with an option-ignored warning at info level: ${why}. 'right' stays refused.`);
+      .meta({ get description() { return loadedDeferred('spec-details')?.legendDrawsDescription(type); } });
   }
   if (LEGEND_REFUSED.includes(type)) {
-    out.legend = z
-      .never({ error: notImplemented('legend', type, LEGEND_REFUSED_REASONS[type]!) })
-      .optional()
-      .describe(`Ignored on '${type}' with an option-ignored warning: ${LEGEND_REFUSED_REASONS[type]}`);
+    out.legend = refusedKey(type, 'legend');
   }
   if (ANNOTATIONS_RETIRED.includes(type)) {
     (out as Record<string, z.ZodType>).annotations = z
@@ -1762,10 +1764,7 @@ export function refusedBaseOptions<T extends string>(type: T): RefusedBaseOption
   const only = valueAxisOnly(type);
   const valueAxis = narrowValueAxis(type, valueAxisSchema);
   if (only?.keys.length === 0) {
-    out.valueAxis = z
-      .never({ error: notImplemented('valueAxis', type, VALUE_AXIS_ONLY_REASONS[type as keyof typeof VALUE_AXIS_ONLY_REASONS]) })
-      .optional()
-      .describe(`Ignored on '${type}' with an option-ignored warning: valueAxis.show and valueAxis.gridlines. Other valueAxis settings are refused: ${VALUE_AXIS_ONLY_REASONS[type as keyof typeof VALUE_AXIS_ONLY_REASONS]}`);
+    out.valueAxis = refusedKey(type, 'valueAxis');
   } else if (valueAxis !== valueAxisSchema) {
     (out as Record<string, z.ZodType>).valueAxis = valueAxis.optional().describe(baseOptionsSchema.shape.valueAxis.description!);
   }

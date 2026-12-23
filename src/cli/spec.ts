@@ -11,21 +11,23 @@ import '../core/charts';
 import { requireGeometry, VERIFY_ADVICE } from '../core/sizing';
 import { layoutResolvedRequest, measureLayout, resolveChartRequest, type ChartMeasurement } from '../core/request';
 import { completeChartDiagnostic, completeDiagnostic, completeDocumentDiagnostic, type DocumentFinding } from '../core/doc/diagnostics';
+import { bareFinding } from '../core/doc/documentRefusal';
 import {
-  bareFinding, DocumentSchemaError, isBareChart, parseDocumentInput,
+  DocumentSchemaError, isBareChart, parseDocumentInput,
   type DocChart, type DocumentEnvelope, type BoardplotDoc,
 } from '../core/doc/document';
 import { gridPanelOptionTargets, validateChartInput } from '../core/doc/chartValidation';
 import { resolveSharedScale } from '../core/grid/sharedScale';
-import { ownedDocumentCopy } from '../core/doc/docExpand';
 import { resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
+import { ownedDocumentCopy } from '../core/doc/ownedDocumentCopy';
 import { sceneThemeBindings } from '../core/repaintGeometry';
 import type { GridMarks } from '../core/grid/layoutGrid';
 import { MUTED_TABLE_INKS, validateTheme, type ThemeUsage } from '../core/themeRules';
 import { activeFontTables } from './activeFontTables';
 import { renderSvg, XmlCharError } from '../core/svg/renderSvg';
 import { claimsForChart } from '../core/claims';
-import { adoptThemeObject, isThemeObject, rootContextErrors } from '../core/doc/themeObject';
+import { isThemeObject, rootContextErrors } from '../core/doc/rootContext';
+import { adoptThemeObject } from '../core/doc/themeObject';
 import { docLintCodes, runDocAdvice, runDocLints } from '../core/lint';
 import { isRecord } from '../core/lint/shared';
 import { aspectDocLints, type HeightVerifier } from '../core/lint/aspect';

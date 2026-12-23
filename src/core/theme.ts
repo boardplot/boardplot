@@ -1,5 +1,6 @@
 import { isHatchPattern } from './svgPath';
-import { adaptivePaintColor } from './colorRecipes';
+import { segmentApartPaints } from './colorRecipes';
+import { recipeColor } from './paintRecipes';
 /**
  * Theme presets + resolution. Chart code references semantic
  * tokens only; the theme resolves them. 'bridge' (light) and 'bridge-dark'
@@ -13,13 +14,12 @@ import type { Margin } from './geometry';
 import { markVisibilityFloor } from './markVisibility';
 import { READER_LABEL_MIN_PX, tableHeadFloorPx } from './typeFloors';
 import { NormalizeError } from './normalize/shared';
-import { narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass } from './target';
+import { narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass, TYPE_ROLES } from './target';
 export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
 import { themeForDensity } from './themeDensity';
-import { pieRamp, quietestTintCap, roleSteps } from './pieRamp';
-import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, oklabLightness, PALETTE_CVD_FLOOR, PALETTE_NORMAL_FLOOR, PALETTE_TRITAN_FLOOR, palettePerceptualDistance, swatchApart } from './themeRules';
+import { quietestTintCap, roleSteps } from './roleSteps';
 import { registerDeferredLoader, requireDeferred } from './deferred';
 import boardroomFamilyJson from './themeFamilies/boardroom.json';
 import bridgeFamilyJson from './themeFamilies/bridge.json';
@@ -35,6 +35,7 @@ import { RETIRED_PALETTES, RETIRED_PRESETS, RETIRED_THEME_KEYS, retiredThemeKeyW
 import { themeColors } from './themeColors';
 import { DEFAULT_THEME } from './themeDefault';
 import { themeShape } from './normalize/optionShapes';
+import { FILL_SEPARATION_FLOOR, MARK_CONTRAST_FLOOR, TEXT_CONTRAST_FLOOR, PALETTE_NORMAL_FLOOR, palettePerceptualDistance, swatchApart } from './colorDistance';
 
 /**
  * The structural theme checks below run only over a theme a caller PATCHED,
@@ -170,8 +171,6 @@ export function smallestTitleSize(theme: Theme): number {
   return Math.min(title.size, scale?.S?.title ?? title.size, scale?.L?.title ?? title.size);
 }
 
-const TYPE_ROLE_NAMES: readonly TypeRoleName[] = ['title', 'subtitle', 'label', 'axis', 'footnote', 'micro', 'secondary'];
-
 /**
  * Grid-panel width-class override, read from an INTERNAL options key the
  * grid layouts set when invoking panel layouts: a panel is not a canvas
@@ -249,7 +248,7 @@ export function themeForWidth(theme: Theme, widthOrClass: number | TargetTypeCla
   const cls = typeof widthOrClass === 'number' ? typeWidthClass(widthOrClass) : widthOrClass === 'XS' ? 'S' : widthOrClass;
   const column = cls === 'M' ? undefined : theme.type.scale?.[cls];
   const roles: Partial<Record<TypeRoleName, FontSpec>> = {};
-  for (const role of TYPE_ROLE_NAMES) {
+  for (const role of TYPE_ROLES) {
     const base = role === 'micro' ? microType(theme) : role === 'secondary' ? theme.type.secondary : theme.type[role];
     if (!base) continue;
     const step = column?.[role];
@@ -347,20 +346,6 @@ export function emphasisLabelTheme<T extends Pick<Theme, 'type'>>(theme: T): T {
 export function tableEmphasis(theme: Pick<Theme, 'type' | 'table'>): number {
   return theme.table?.weights?.emphasis ?? emphasisWeight(theme);
 }
-
-/**
- * A table ink by role: the authored `table.inks` key, else the text ink, or
- * `table.inks.secondary` (else the muted ink) for the roles that step back.
- * 'rule' is `table.ruleInk`, else 25% of the ink in the background.
- */
-export function tableInkColor(theme: Pick<Theme, 'color' | 'table'>, role: keyof NonNullable<ThemeTable['inks']> | 'rule'): string {
-  if (role === 'rule') return theme.table?.ruleInk ?? mixColors(theme.color.ink, theme.color.background, 0.25);
-  const ink = theme.table?.inks?.[role];
-  if (ink !== undefined) return ink;
-  if (role === 'secondary') return theme.color.inkMuted;
-  return SECONDARY_TABLE_ROLES.has(role) ? tableInkColor(theme, 'secondary') : theme.color.ink;
-}
-const SECONDARY_TABLE_ROLES: ReadonlySet<string> = new Set(['qualifier', 'operator', 'driver', 'toggle']);
 
 /** The weight of a structural heading such as a diagram pillar, phase or branch: semibold, never above the emphasis weight. */
 export function headingWeight(theme: Pick<Theme, 'type'>): number {
@@ -639,9 +624,6 @@ export const bridgeDarkTheme: Theme = bridgeDarkFamilyJson as Theme;
 /** The preset a chart draws with when it names none. */
 export const DEFAULT_PRESET = DEFAULT_THEME;
 
-/** The glass design family. */
-export const glassTheme: Theme = roadshowFamilyThemes.glass;
-
 /**
  * Theme registry. Null-prototype ON PURPOSE: this map is indexed by
  * caller-supplied names (`--theme <name>`, `options.theme`), and on a plain
@@ -653,10 +635,7 @@ export const glassTheme: Theme = roadshowFamilyThemes.glass;
 export const themes: Record<string, Theme> = Object.assign(Object.create(null) as Record<string, Theme>, {
   bridge: bridgeTheme,
   'bridge-dark': bridgeDarkTheme,
-  boardroom: roadshowFamilyThemes.boardroom,
-  capital: roadshowFamilyThemes.capital,
-  studio: roadshowFamilyThemes.studio,
-  glass: roadshowFamilyThemes.glass,
+  ...roadshowFamilyThemes,
   standard: standardTheme,
   'standard-dark': standardDarkTheme,
   notation: notationTheme,
@@ -764,7 +743,7 @@ function own(theme: Theme): Theme {
 /** Replace the six role sizes and their S/L steps; keep all other type tokens. */
 export function typeForTarget(base: Theme['type'], target: RenderTarget, narrow = false): Theme['type'] {
   const sizes = targetTypeSizesPx(target, narrow ? 'XS' : 'M');
-  const roles = Object.fromEntries(TYPE_ROLE_NAMES.map(role => [role, {
+  const roles = Object.fromEntries(TYPE_ROLES.map(role => [role, {
     ...(role === 'micro' ? base.micro ?? { family: base.family, weight: 400, lineHeight: 1.2 } : role === 'secondary' ? base.secondary ?? base.axis : base[role]),
     size: sizes[role],
   }]));
@@ -827,7 +806,7 @@ const pinnedThemes = new WeakMap<Theme, Theme>();
 function pinnedTheme(theme: Theme): Theme {
   let pinned = pinnedThemes.get(theme);
   if (!pinned) {
-    const middle = Object.fromEntries(TYPE_ROLE_NAMES.flatMap(role => {
+    const middle = Object.fromEntries(TYPE_ROLES.flatMap(role => {
       const spec = role === 'micro' ? microType(theme) : role === 'secondary' ? theme.type.secondary : theme.type[role];
       return spec ? [[role, spec.size]] : [];
     })) as Partial<Record<TypeRoleName, number>>;
@@ -855,7 +834,7 @@ function scaledTextTheme(theme: Theme, textScale: number, target: RenderTarget, 
   const floors = targetFloorsPx(target, 1, narrow ? 'XS' : 'M');
   const px = (size: number, floor: number): number => scaleTextAtFloor(size, textScale, floor);
   const type = theme.type;
-  const roles = Object.fromEntries(TYPE_ROLE_NAMES.flatMap(role => {
+  const roles = Object.fromEntries(TYPE_ROLES.flatMap(role => {
     const spec = role === 'micro' ? microType(theme) : type[role];
     return spec ? [[role, { ...spec, size: px(spec.size, floors[role]) }]] : [];
   })) as Record<TypeRoleName, FontSpec>;
@@ -1042,11 +1021,11 @@ function authoredSizesHold(base: Theme, overrides: DeepPartial<Theme>): DeepPart
   if (typeof type !== 'object' || type === null) return overrides;
   const steps: Record<string, Record<string, unknown>> = {};
   const roles: Record<string, object> = {};
-  for (const role of TYPE_ROLE_NAMES) {
+  for (const role of TYPE_ROLES) {
     if (typeof type[role]?.size === 'number') roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: true };
   }
   for (const column of ['S', 'L'] as const) {
-    for (const role of TYPE_ROLE_NAMES) {
+    for (const role of TYPE_ROLES) {
       const size = type[role]?.size;
       if (typeof size === 'number' && base.type.scale?.[column]?.[role] !== undefined) (steps[column] ??= {})[role] = size;
     }
@@ -1063,7 +1042,7 @@ function familyFollows(base: Theme, overrides: DeepPartial<Theme>): DeepPartial<
   const type = overrides.type as Record<string, { family?: unknown } | undefined> & { family?: unknown } | undefined;
   if (typeof type?.family !== 'string' || type.family === base.type.family) return overrides;
   const roles: Record<string, object> = {};
-  for (const role of TYPE_ROLE_NAMES) {
+  for (const role of TYPE_ROLES) {
     // Only a role that carries the preset family follows; one without a family draws the global one already.
     if (base.type[role]?.family === base.type.family && typeof type[role]?.family !== 'string') roles[role] = { ...type[role], family: type.family };
   }
@@ -1340,56 +1319,6 @@ export function stampHatchLook(nodes: SceneNode[], strength: number | undefined)
   });
 }
 
-/**
- * A fill that separates from the page and the page-like surfaces it may lie
- * on without an outline: a pale status bar deepens toward the mark ink
- * until it clears the page floor on each of them; a fill that already does
- * stays as it is.
- */
-export function surfaceFloorPaint(base: Paint, surfaces: Paint[]): Paint {
-  return { token: 'css' in base ? 'background' : base.token, theme: { kind: 'surface-floor', base, surfaces } };
-}
-
-/**
- * A sankey ribbon carries its flow value, so it is a data mark: on a light page
- * it clears the mark floor (markVisibilityFloor). The alpha starts at the
- * theme's `surface.ribbonAlpha` and rises only as far as the floor needs, so
- * crossing ribbons still show through each other. A base that misses the floor
- * even when opaque draws opaque and warns as a series (series-invisible).
- * A dark page keeps `surface.ribbonAlpha`: its 3:1 floor needs ribbons of up to
- * 97% alpha, and those hide the node bar they leave and the ribbons they cross.
- */
-export function ribbonPaint(base: Paint): Paint {
-  return { token: 'css' in base ? 'background' : base.token, theme: { kind: 'ribbon', base } };
-}
-
-function ribbonColor(theme: Theme, source: Extract<ThemePaintSource, { kind: 'ribbon' }>): string {
-  const page = theme.color.background;
-  const base = compositeColor(paintColor(theme, source.base), page);
-  const rgb = parseColor(base);
-  if (!rgb) return base;
-  const hex = (value: number) => Math.round(value).toString(16).padStart(2, '0');
-  const translucent = (alpha: number) => `#${hex(rgb.r)}${hex(rgb.g)}${hex(rgb.b)}${hex(alpha)}`;
-  const start = Math.round(resolveSurface(theme).ribbonAlpha * 255);
-  if (darkPage(theme)) return translucent(start);
-  for (let alpha = start; alpha < 255; alpha++) {
-    if (contrastRatio(mixColors(base, page, alpha / 255), page) >= markVisibilityFloor(page)) return translucent(alpha);
-  }
-  return base;
-}
-
-function surfaceFloorColor(theme: Theme, base: string, surfaces: string[]): string {
-  const grounds = [theme.color.background, ...surfaces];
-  // A little over the floor, so the mark-visibility check never lands on the edge.
-  const floor = markVisibilityFloor(theme.color.background) + 0.05;
-  const markInk = paintTokenColor(theme, 'markInk');
-  for (let step = 0; step <= 50; step++) {
-    const fill = step === 0 ? base : mixColors(markInk, base, step / 50);
-    if (grounds.every((ground) => contrastRatio(fill, ground) >= floor)) return fill;
-  }
-  return markInk;
-}
-
 /** How much of the fill colour the ground under a hatch keeps at most. */
 const HATCH_GROUND_SHARE = 0.5;
 
@@ -1453,7 +1382,7 @@ function groundedHatchColors(
   let own = soloGroundedHatch(theme, fill, authored, undefined, grounding);
   for (const peer of order) {
     const solved = soloGroundedHatch(theme, peer.color, peer.authored, (stripe) =>
-      drawn.every((other) => !swatchesApart(peer.color, other.key) || swatchesApart(stripe, other.stripe)), grounding);
+      drawn.every((other) => !swatchApart(peer.color, other.key) || swatchApart(stripe, other.stripe)), grounding);
     drawn.push({ key: peer.color, stripe: solved.stripe });
     if (peer.color === fill && peer.authored === authored) own = solved;
   }
@@ -1484,13 +1413,6 @@ const GROUNDED_HATCH_DEFAULT = 60;
 const GROUNDED_STRONG_TARGET = 4.5;
 
 const GROUNDED_HATCHES = new WeakMap<Theme, Map<string, { stripe: string; ground: string }>>();
-
-/** Two colours a reader tells apart as swatches: the palette floors (12 normal, 6 protan/deutan, 4 tritan). */
-function swatchesApart(a: string, b: string): boolean {
-  return palettePerceptualDistance(a, b, 'normal') >= PALETTE_NORMAL_FLOOR &&
-    Math.min(palettePerceptualDistance(a, b, 'protan'), palettePerceptualDistance(a, b, 'deutan')) >= PALETTE_CVD_FLOOR &&
-    palettePerceptualDistance(a, b, 'tritan') >= PALETTE_TRITAN_FLOOR;
-}
 
 /**
  * One grounded hatch. `allowed` stops the stripes deepening onto a
@@ -1616,11 +1538,6 @@ function hatchStripeColor(theme: Theme, fill: string, stacked?: true): string {
  */
 export function separatedWashPaint(token: PaintToken, amount: number | 'surface-gap'): Paint {
   return { token, theme: { kind: 'visible-tint', base: { token }, amount, floor: FILL_SEPARATION_FLOOR } };
-}
-
-/** Gantt row and weekend shading resolves its tint in the active theme. */
-export function ganttRowPaint(key?: true): Paint {
-  return { token: 'others', theme: { kind: 'gantt-row-tint', ...(key ? { key } : {}) } };
 }
 
 /**
@@ -1801,7 +1718,7 @@ export function rampSlots(
   own: readonly (Paint | undefined)[],
   palette?: string,
   repeats?: { labels: readonly string[]; warnings: LintWarning[] },
-  /** A stack's segments touch: a plain series also skips a step that is not apart from an authored colour (swatchesApart), while one is. */
+  /** A stack's segments touch: a plain series also skips a step that is not apart from an authored colour (swatchApart), while one is. */
   stacked = false,
 ): number[] {
   const ramp = theme.color.palettes?.[palette ?? ''];
@@ -1813,7 +1730,7 @@ export function rampSlots(
   const taken = new Set(own.flatMap((paint) => (paint ? [key(paintColor(theme, paint))] : [])));
   const length = (ramp && ramp.length > 0 ? ramp : theme.color.series).length;
   const authored = stacked ? own.flatMap((paint) => (paint ? [paintColor(theme, paint)] : [])) : [];
-  const near = (slot: number) => authored.some((css) => !swatchesApart(css, seriesColor(theme, slot, ramp)));
+  const near = (slot: number) => authored.some((css) => !swatchApart(css, seriesColor(theme, slot, ramp)));
   let next = 0;
   const repeated: number[] = [];
   const slots = own.map((paint, index) => {
@@ -1942,12 +1859,12 @@ function scenarioSeriesColor(
       }
       return base;
     })();
-    if (!apart || swatchesApart(washed, base)) return washed;
+    if (!apart || swatchApart(washed, base)) return washed;
     // A prior year beside its actual must not print as the actual. When the page floor
     // leaves no wash apart from it (an actual near the floor), it steps toward the ink.
     for (let amount = 0.01; amount < 1; amount = Number((amount + 0.01).toFixed(2))) {
       const step = tint(base, amount, theme.color.ink);
-      if (swatchesApart(step, base)) return step;
+      if (swatchApart(step, base)) return step;
     }
     return theme.color.ink;
   }
@@ -1965,21 +1882,6 @@ function scenarioSeriesColor(
   // A sparse hatch that no mix can lift to the floor keeps the series colour,
   // as dark does; the bare pole would draw every forecast in black.
   return base;
-}
-
-/**
- * The pole a stage ramp brightens toward: the page in light, ink in dark.
- * A dark theme's heatTop caps it. When the mixed base already sits at or above
- * that cap there is no room to brighten, so the ramp fades toward the page.
- */
-function brighterPole(theme: Theme, base?: string): string {
-  const { background, ink } = theme.color;
-  if ((oklabLightness(background) ?? 0) >= (oklabLightness(ink) ?? 0)) return background;
-  // heatTop falls back to the mark ink; with neither set the ink is no cap.
-  const heatTop = theme.color.heatTop ?? theme.color.markInk;
-  if (heatTop === undefined) return ink;
-  if (base === undefined) return heatTop;
-  return (oklabLightness(heatTop) ?? 0) > (oklabLightness(base) ?? 0) ? heatTop : background;
 }
 
 const SERIES_TEXT_COLORS = new WeakMap<Theme, WeakMap<ThemePaintSource, string>>();
@@ -2023,10 +1925,6 @@ function matrixRescued(theme: Theme, matrix: Paint[]): boolean {
 }
 
 function sourceColor(theme: Theme, source: ThemePaintSource): string {
-  if (source.kind === 'gantt-row-tint') {
-    const amount = Math.min(resolveSurface(theme).ganttRowTint, source.key ? 0.8 : 1);
-    return tint(paintTokenColor(theme, 'others'), amount, theme.color.background);
-  }
   if (source.kind === 'series-text') {
     let cache = SERIES_TEXT_COLORS.get(theme);
     const known = cache?.get(source);
@@ -2058,26 +1956,21 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const own = steps.map((_, i) => i).filter((i) => near.includes(i) === (source.filled === true));
     return steps[own[source.index]!] ?? base;
   }
-  if (source.kind === 'pie-ramp' || source.kind === 'visible-tint') {
-    const ramp = source.kind === 'pie-ramp'
-      ? pieRamp(paintColor(theme, source.base), theme.color.background, source.count, source.withOthers ? paintTokenColor(theme, 'othersMark') : undefined, source.othersShade !== 'apart', theme.marks?.contrastEdge !== true)
-      : undefined;
-    // A pie ramp washes from its own top colour, lifted on a dark page.
-    const base = ramp ? ramp.base : paintColor(theme, source.base);
-    const amount = source.kind === 'pie-ramp' ? ramp!.tints[source.index] ?? 0.82
-      : source.ramp ? rampTint(theme, base, source, source.ramp) : visibleTintAmount(theme, source);
+  if (source.kind === 'visible-tint') {
+    const base = paintColor(theme, source.base);
+    const amount = source.ramp ? rampTint(theme, base, source, source.ramp) : visibleTintAmount(theme, source);
     if (amount === 'ink') return apartStep(theme, base, (source as { apart: number }).apart);
     const washed = amount ? tint(base, amount, theme.color.background) : base;
-    if (source.kind === 'visible-tint' && source.darkApartFrom && darkPage(theme)) return washApart(theme, base, amount, source.darkApartFrom);
-    if (source.kind === 'visible-tint' && source.darkMatchLight && darkPage(theme)) return washLikeLight(theme, base, amount);
-    const apartFrom = source.kind === 'visible-tint' ? source.apartFrom : undefined;
+    if (source.darkApartFrom && darkPage(theme)) return washApart(theme, base, amount, source.darkApartFrom);
+    if (source.darkMatchLight && darkPage(theme)) return washLikeLight(theme, base, amount);
+    const { apartFrom } = source;
     if (!apartFrom) return washed;
     // The least move from the step, toward the page or toward the base, that
     // reads apart from each other mark and stays visible on the page. A
     // visible mark comes first: with no such candidate, the visible one
     // nearest to the distance is kept, and the adjacent-colour check says so.
     const others = [apartFrom.paint].flat().map((paint) => paintColor(theme, paint));
-    const floor = source.kind !== 'visible-tint' ? 0 : source.floor === 'mark' ? markVisibilityFloor(theme.color.background) : source.floor;
+    const floor = source.floor === 'mark' ? markVisibilityFloor(theme.color.background) : source.floor;
     const nearest = (color: string) => Math.min(...others.map((other) => palettePerceptualDistance(color, other)));
     let best = washed;
     for (let percent = 0; percent < 100; percent++) {
@@ -2089,8 +1982,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     }
     return best;
   }
-  if (source.kind === 'brighter-pole') return brighterPole(theme);
-  if (source.kind === 'table-ground') return source.ground === 'section' ? theme.table?.grounds?.section ?? theme.color.background : cellGroundColor(theme, source.ground);
   if (source.kind === 'ground-text') {
     const ground = compositeColor(paintColor(theme, source.ground), theme.color.background);
     const near = paintColor(theme, source.near);
@@ -2099,11 +1990,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return (source.far === undefined ? undefined : seriesTextAlone(paintColor(theme, source.far), ground))
       ?? pickOnFillInk(ground, theme.color.ink, theme.color.inkInverse, onFillInks(theme.color));
   }
-  if (source.kind === 'page-side-ground') {
-    const color = compositeColor(paintColor(theme, source.ground), theme.color.background);
-    return parseColor(color) === null || farGround(theme, source.ground) !== undefined ? theme.color.background : color;
-  }
-  if (source.kind === 'table-ink') return tableInkColor(theme, source.role);
   if (source.kind === 'focus-apart') {
     const focus = paintTokenColor(theme, 'focus');
     return source.apartFrom.every((paint) => swatchApart(focus, paintColor(theme, paint))) ? focus : theme.color.ink;
@@ -2123,10 +2009,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
       ? groundedHatchColors(theme, fill, 'css' in source.base, hatchPeers(theme, source.peers), hatchGrounding(theme, source)).stripe
       : hatchStripeColor(theme, fill, source.stacked);
   }
-  if (source.kind === 'ribbon') return ribbonColor(theme, source);
-  if (source.kind === 'surface-floor') {
-    return surfaceFloorColor(theme, paintColor(theme, source.base), source.surfaces.map((paint) => paintColor(theme, paint)));
-  }
   if (source.kind === 'hatch-ground') {
     return groundedHatchColors(theme, paintColor(theme, source.base), 'css' in source.base, hatchPeers(theme, source.peers), hatchGrounding(theme, source)).ground;
   }
@@ -2134,7 +2016,6 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     return hatchFadeColor(paintColor(theme, source.stripe), paintColor(theme, source.ground), source.strength, source.cue);
   }
   if (source.kind === 'stack-ramp') return stackRampColor(theme, source);
-  if (source.kind === 'group-ramp') return groupRampColor(theme, source);
   if (source.kind === 'stack-apart') return stackApartColor(theme, source);
   if (source.kind === 'neutral-ramp') return neutralRampColor(theme, source);
   if (source.kind === 'ordered-ramp') {
@@ -2152,26 +2033,18 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const amount = source.count > 1 ? weakest * (1 - source.index / (source.count - 1)) : 0;
     return tint(paintTokenColor(theme, 'markInk'), amount, theme.color.background);
   }
-  if (source.kind === 'quiet-land') return quietLandColor(theme, source.apartFrom.map((paint) => paintColor(theme, paint)));
   if (source.kind === 'mix') {
+    // Only a funnel stage mixes toward the brighter pole, and the funnel knows how far.
+    if ('theme' in source.to && source.to.theme?.kind === 'brighter-pole') return recipeColor(theme, source);
     const from = paintColor(theme, source.from);
-    if (!('theme' in source.to) || source.to.theme?.kind !== 'brighter-pole') {
-      const to = paintColor(theme, source.to);
-      if (source.pageFloor === undefined || theme.marks?.contrastEdge === true) return mixColors(from, to, source.weight);
-      // No outline carries a fill (fillEdgesOff): the wash steps back toward `from` until it reads.
-      for (let weight = source.weight; weight < 1; weight = Number((weight + 0.01).toFixed(2))) {
-        const mixed = mixColors(from, to, weight);
-        if (contrastRatio(mixed, theme.color.background) >= source.pageFloor) return mixed;
-      }
-      return from;
+    const to = paintColor(theme, source.to);
+    if (source.pageFloor === undefined || theme.marks?.contrastEdge === true) return mixColors(from, to, source.weight);
+    // No outline carries a fill (fillEdgesOff): the wash steps back toward `from` until it reads.
+    for (let weight = source.weight; weight < 1; weight = Number((weight + 0.01).toFixed(2))) {
+      const mixed = mixColors(from, to, weight);
+      if (contrastRatio(mixed, theme.color.background) >= source.pageFloor) return mixed;
     }
-    const to = brighterPole(theme, from);
-    if (to !== theme.color.background) return mixColors(from, to, source.weight);
-    const weight = stageWashWeight(theme, source.from, source.weight);
-    // No room toward the page for a base that clears the floor: its stages shade toward the ink
-    // instead, so each stays at or above the floor and apart.
-    if (weight === 'ink') return mixColors(from, theme.color.ink, source.weight);
-    return mixColors(from, to, weight);
+    return from;
   }
   if (source.kind === 'contrast-ink') {
     const fill = compositeColor(paintColor(theme, source.fill), theme.color.background);
@@ -2187,7 +2060,8 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
     const worst = (candidate: string) => Math.min(...grounds.map((color) => contrastRatio(color, candidate)));
     return [ink, theme.color.ink, theme.color.inkInverse, ...onFillInks(theme.color)].reduce((best, candidate) => (worst(candidate) > worst(best) ? candidate : best));
   }
-  if (source.kind !== 'series') return adaptivePaintColor(theme, source);
+  if (source.kind === 'segment-apart') return paintColor(theme, segmentApartPaints(theme, source.plain, source.others)[source.index]!);
+  if (source.kind !== 'series') return recipeColor(theme, source);
   const ramp = source.palette === undefined ? undefined : theme.color.palettes?.[source.palette];
   return source.scenario === undefined
     ? seriesColor(theme, source.index, ramp)
@@ -2202,7 +2076,7 @@ function sourceColor(theme: Theme, source: ThemePaintSource): string {
       );
 }
 
-const darkPage = (theme: Theme): boolean => contrastRatio(theme.color.background, '#FFFFFF') > contrastRatio(theme.color.background, '#000000');
+export const darkPage = (theme: Theme): boolean => contrastRatio(theme.color.background, '#FFFFFF') > contrastRatio(theme.color.background, '#000000');
 
 /** The wash of `base` on a dark page, from `amount` back toward the base, until it reads against the page as the same wash reads on white. */
 function washLikeLight(theme: Theme, base: string, amount: number): string {
@@ -2264,55 +2138,6 @@ export function visibleTintAmount(
     if (contrastRatio(tint(base, Math.max(0, a), background), background) >= floor) return Math.max(0, a);
   }
   return 0;
-}
-
-/** How far, in OKLab x100, the land of a map region without data sits from the page. */
-export const QUIET_LAND_STEP = 6;
-/** The land keeps this distance from every scale paint, so it never reads as the lowest class. */
-const QUIET_LAND_APART = 6;
-/** The land never washes closer to the page than this, so its shape stays on the page. */
-const QUIET_LAND_FLOOR = 2.5;
-
-/**
- * The quiet land of regions the data does not name (choropleth and tilemap):
- * the light neutral washed toward the page until it sits QUIET_LAND_STEP from
- * the page, then further toward the page while it reads closer than
- * QUIET_LAND_APART to a scale paint, never closer to the page than QUIET_LAND_FLOOR.
- * Only scale paints at least QUIET_LAND_STEP from the page count: a paler one
- * (the white middle of a diverging ramp) is not helped by a paler land.
- */
-export function quietLandColor(theme: Theme, apartFrom: readonly string[]): string {
-  const page = theme.color.background;
-  const base = paintTokenColor(theme, 'neutralLight');
-  const fromPage = (color: string) => palettePerceptualDistance(color, page);
-  const land = (w: number) => mixColors(base, page, w);
-  let weight = 0;
-  while (weight < 1 && fromPage(land(weight)) < QUIET_LAND_STEP) weight = Number((weight + 0.01).toFixed(2));
-  const deeper = apartFrom.filter((paint) => fromPage(paint) >= QUIET_LAND_STEP);
-  while (weight > 0.01 && fromPage(land(weight - 0.01)) >= QUIET_LAND_FLOOR
-    && deeper.some((paint) => palettePerceptualDistance(land(weight), paint) < QUIET_LAND_APART)) weight = Number((weight - 0.01).toFixed(2));
-  return land(weight);
-}
-
-/** The widest wash a funnel stage takes toward its brighter pole (shadeStage). */
-export const STAGE_SHADE_MAX = 0.6;
-
-/**
- * A stage that fades toward the page keeps the mark floor on it. The visible-tint
- * walk pulls the widest wash back until it clears the floor, and every stage's
- * wash shrinks by the same factor, so the stages stay evenly apart and no two
- * share a fill. A dark theme drew its first stage at 2.35:1 on the card.
- */
-function stageWashWeight(theme: Theme, base: Paint, weight: number): number | 'ink' {
-  const reach = visibleTintAmount(theme, { kind: 'visible-tint', base, amount: STAGE_SHADE_MAX, floor: 'mark' });
-  if (reach >= STAGE_SHADE_MAX) return weight;
-  // Half the span or more toward the page keeps six stages apart after RGB rounding.
-  if (reach >= STAGE_SHADE_MAX / 2) return 1 - (1 - weight) * (reach / STAGE_SHADE_MAX);
-  // Too little room toward the page to keep the floor and the stages apart. A base that clears
-  // the floor turns toward the ink; a base under it has no legal stage at all and keeps its
-  // shading, so the stages stay apart.
-  const background = theme.color.background;
-  return contrastRatio(paintColor(theme, base), background) >= markVisibilityFloor(background) ? 'ink' : weight;
 }
 
 /** Build a computed theme paint while retaining enough recipe data for the dark pair. */
@@ -2522,23 +2347,7 @@ function stackRampColor(theme: Theme, source: { index: number; count: number; sl
   return rampStep(ramp, source.index, source.count);
 }
 
-/**
- * A treemap group by rank on one colour family: `color.treemap`, else
- * `color.stack`, else the first series colour stepped toward the page.
- */
-export function groupRampPaint(index: number, count: number): Paint {
-  return { token: 'series-1', theme: { kind: 'group-ramp', index, count } };
-}
-
-function groupRampColor(theme: Theme, source: { index: number; count: number }): string {
-  const steps = [theme.color.treemap, theme.color.stack].find((own) => own !== undefined && own.length >= 2);
-  if (steps) return rampStep(steps, source.index, source.count);
-  const ramp = pieRamp(seriesColor(theme, 0), theme.color.background, source.count, undefined, false, theme.marks?.contrastEdge !== true);
-  const amount = ramp.tints[source.index] ?? 0.82;
-  return amount ? tint(ramp.base, amount, theme.color.background) : ramp.base;
-}
-
-function rampStep(ramp: readonly string[], index: number, count: number): string {
+export function rampStep(ramp: readonly string[], index: number, count: number): string {
   if (count <= ramp.length) return ramp[index]!;
   const at = (index / (count - 1)) * (ramp.length - 1);
   const low = Math.min(ramp.length - 2, Math.floor(at));
@@ -2804,66 +2613,4 @@ export function unsetRolesAsFallback<T>(paint: T, themes: readonly Theme[]): T {
     return out;
   };
   return walk(paint) as T;
-}
-
-/**
- * Semantic layouts normally keep paints symbolic so the renderer owns theme
- * resolution. A named palette is a layout option, however, and is not visible
- * to the renderer. Materialise only the compatible semantic roles when a
- * valid named ramp was selected; judgment roles never pass through here.
- */
-export function semanticPalettePaint(
-  theme: Theme,
-  name: string | undefined,
-  token: 'neutral' | 'neutralMark' | 'neutralLight' | 'highlight' | 'focus' | 'spark' | 'total' | 'others' | 'sequential',
-  tintAmount?: number,
-): Paint {
-  // The one sequential recipe tints
-  // of series 1, or of the selected palette's first rank. The accent stays
-  // for an authored focus.
-  if (token === 'sequential') {
-    const paint = seriesPaint(0, name !== undefined && theme.color.palettes?.[name] !== undefined ? name : undefined);
-    return tintAmount === undefined ? paint : { ...paint, tint: tintAmount };
-  }
-  if (name === undefined || theme.color.palettes?.[name] === undefined) {
-    return tintAmount === undefined ? { token } : { token, tint: tintAmount };
-  }
-  if (token === 'others') {
-    return tintAmount === undefined ? { token } : { token, tint: tintAmount };
-  }
-  // A named palette outranks the spark role with its first rank, as it
-  // outranks the neutral.
-  const index = token === 'neutral' || token === 'neutralMark' || token === 'spark' || token === 'total' ? 0 : 1;
-  return {
-    ...seriesPaint(index, name),
-    ...(tintAmount === undefined ? {} : { tint: tintAmount }),
-  };
-}
-
-/**
- * The grounds a judged cell and a size bar paint under `table.tones: 'fill'`
- * and a cell's `bar`, one answer for both table surfaces. A key the theme
- * leaves out washes its role toward the background.
- */
-export function cellGrounds(theme: Theme): { good: string; goodStrong: string; warn: string; bad: string; bar: string; barMuted: string } {
-  const { background } = theme.color;
-  const table = theme.table;
-  const wash = (color: string, weight: number) => mixColors(color, background, weight);
-  return {
-    good: table?.grounds?.good ?? wash(theme.color.goodFill ?? theme.color.good, 0.12),
-    goodStrong: table?.grounds?.goodStrong ?? wash(theme.color.goodFill ?? theme.color.good, 0.24),
-    warn: table?.grounds?.warn ?? wash(theme.color.warnFill ?? warnColor(theme), 0.18),
-    bad: table?.grounds?.bad ?? wash(theme.color.badFill ?? theme.color.bad, 0.18),
-    bar: table?.bar?.fill ?? wash(theme.color.ink, 0.085),
-    barMuted: table?.bar?.muted ?? wash(theme.color.inkMuted, 0.05),
-  };
-}
-
-type CellGroundRole = keyof ReturnType<typeof cellGrounds>;
-
-/** A cell ground as an opaque colour over the background, for a scene paint: an rgba() ground is laid over the page. */
-function cellGroundColor(theme: Theme, role: CellGroundRole): string {
-  const color = cellGrounds(theme)[role];
-  const alpha = /^rgba\([^)]*,\s*([0-9.]+)\s*\)$/i.exec(color.trim())?.[1];
-  return alpha === undefined ? color : mixColors(color, theme.color.background, Number(alpha));
 }

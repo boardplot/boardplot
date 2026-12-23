@@ -344,14 +344,14 @@ export function numberedFootnotesWith(
  * `options.unit` nowhere, so the frame prints it where the subtitle goes, as
  * "<measure> in <unit>". The value is the measure the engine can name (the
  * primary series), or '' when it can name none; the line is then the unit
- * alone. `layoutWithLegendPolicy` sets it on a second pass; authored JSON
+ * alone. `prepareLegendLayout` sets it on a second pass; authored JSON
  * cannot.
  */
 export const UNIT_LINE = Symbol('unitLine');
 
 /**
  * Internal layout marker: the note numbers the chart's data refers to (a
- * category's or a cell's `footnote`), set by `layoutWithLegendPolicy`. An
+ * category's or a cell's `footnote`), set by `prepareLegendLayout`. An
  * authored note outside it prints unnumbered.
  */
 export const FOOTNOTE_REFS = Symbol('footnoteRefs');

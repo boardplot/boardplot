@@ -11,7 +11,6 @@ import type { BarTableData, BarTableDerived, BarTableMarks, BarTableOptions } fr
 import type { GanttMarks } from '../charts/gantt/layout';
 import type { GridMarks } from '../charts/grid/layout';
 import { normalizeGridData } from '../charts/grid/normalize';
-import { withBlankCategoryLabelsOmitted } from '../calendarData';
 import type { StatusData, StatusMarks, StatusOptions } from '../charts/status/layout';
 import type { Rect } from '../geometry';
 import type { OwnerRef } from '../types/cell';
@@ -24,6 +23,7 @@ import { DERIVED_PERCENT_FORMAT, displayedValueText } from './valueText';
 import { parseFormatExample, specUnitKind } from '../formatSpec';
 import { unscaledUnit } from './valueText';
 import type { InteractionRecord, InteractionScope, InteractionValue } from './types';
+import { withBlankCategoryLabelsOmitted } from '../blankLabels';
 
 /**
  * The value a table cell's record carries. A row's own format beats the

@@ -47,11 +47,12 @@ import { canvasMargin, panelTypeClass, emphasisWeight, strokeToken, dashToken } 
 import type { Annotation } from '../../types/annotations';
 import { percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
-import type { Id } from '../../types/cell';
 import type { LegendOptions } from '../../types/options';
+import type { Id } from '../../types/cell';
 import type { LintWarning, Paint } from '../../types/scene';
-import { contentOf, edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, kindSetting, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
+import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
 import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
+import { kindContent as contentOf, kindSetting } from '../labelOn';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve } from './anomaly';
@@ -68,6 +69,7 @@ import { NARROW_SHARE_WIDTH, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plo
 import { stackTotalText } from './labels';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */
 export const TILED_BANDS = Symbol('tiledBands');
@@ -274,13 +276,7 @@ function columnLegend(
   let items = [...columnLegendItems(domain, paints).filter((item) => item.id !== single), ...toleranceKeys];
   // Edge names that explain every series leave no key to draw.
   if (items.length === 0 && edgeNamesReplaceKey(domain)) return undefined;
-  if (legendOpts.order) {
-    const oi = (id: Id) => {
-      const k = legendOpts.order!.indexOf(id);
-      return k === -1 ? Number.MAX_SAFE_INTEGER : k;
-    };
-    items = [...items].sort((a, b) => oi(a.id) - oi(b.id));
-  }
+  items = inLegendOrder(items, legendOpts.order);
   return { options: legendOpts, items };
 }
 
