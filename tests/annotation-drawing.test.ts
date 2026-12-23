@@ -629,3 +629,13 @@ it.each(['cagr', 'diff'] as const)('a %s bracket on a combo with axis titles sta
   expect(titles).toHaveLength(2);
   expect(Math.min(...pathYs(geometry, /:arm:/))).toBeGreaterThan(Math.max(...titles.map(({ y }) => y)) + 8);
 });
+
+// The text started inside the last segment, so it moved off the row and its curved leader struck through two values.
+it('a callout on an inner segment of a 100% bar stands past the bar, on its row', () => {
+  const geometry = drawn('bar', { categories: ['EMEA', 'Americas', 'APAC'], series: [
+    { id: 'a', label: 'Assistants', values: [44, 38, 26] }, { id: 'b', label: 'Platform', values: [33, 30, 24] }, { id: 'c', label: 'Suite', values: [23, 32, 50] },
+  ] }, { variant: 'stacked100', size: { width: 360, height: 300 }, annotations: [{ kind: 'callout', id: 'note', at: { categoryId: 'Americas', seriesId: 'a' }, text: 'Mid note' }] });
+  const note = geometry.labels.find((label) => label.id === 'annotation:note')!;
+  expect(note.hidden).toBeUndefined();
+  expect(note.leader!.curved).toBe(false);
+});

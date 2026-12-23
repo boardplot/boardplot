@@ -2057,7 +2057,8 @@ function calloutLabel(
   // The seat right of a negative bar starts past the bar's zero end: at the anchor, its left end, the text would lie on the bar.
   const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap && !pastSegment(true)
     ? maxOf([right, ...rowClaims.filter((claim) => claim.kind === 'mark').map((claim) => claim.rect.x + claim.rect.w)]) : right;
-  const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => claim.kind === 'label' && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
+  // On a stacked bar the text at the end of the row starts past the last segment, also where no total stands there.
+  const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => (claim.kind === 'label' || claim.part === 'segment') && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
   const besideZero = (rect: Rect) => zeroEnd > right ? { leaderFrom: { x: zeroEnd, y: Math.min(Math.max(rect.y + rect.h / 2, top), bottom) } } : {};
   let all: SlotCandidate[] = [
     mk(
