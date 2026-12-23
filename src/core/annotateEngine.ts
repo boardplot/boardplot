@@ -14,11 +14,13 @@
 
 import { measureCagr, runAnnotatePass } from './annotate';
 import { drawCagrArm, drawHorizontalLevelDiff } from './annotateArms';
+import { losesLabel } from './annotateParts';
 import { corridorEdgeRects } from './annotateTargets';
 import { publishDeferred } from './deferred';
 import { emitEventLane, fullestLane, settleEventLane } from './eventLane';
 import { defaultAnnotationId } from './types/annotations';
 import type { PlacedLabel } from './types/scene';
+import { bracketLostArrows, inTightForm } from './annotateTightForm';
 
 /**
  * the drawn labels of authored callouts and notes whose text
@@ -32,7 +34,7 @@ function valueAnnotationLabels(labels: readonly PlacedLabel[], annotations: unkn
 }
 
 export function linkAnnotateEngine(): void {
-  publishDeferred('annotate', { runAnnotatePass, measureCagr, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects });
+  publishDeferred('annotate', { runAnnotatePass, measureCagr, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects, bracketLostArrows, inTightForm, losesLabel });
 }
 
 linkAnnotateEngine();

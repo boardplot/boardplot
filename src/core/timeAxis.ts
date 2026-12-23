@@ -5,10 +5,11 @@
  * does not depend on the host's locale data beyond the zone rules.
  */
 
-import { dateNames, dayText } from './dateNames';
+import { dateNames } from './dateNames';
 import { numberMinus } from './numberMarks';
 import { NormalizeError } from './normalize/shared';
 import { parseTimeText } from './isoTime';
+import { dayText } from './dayText';
 
 export { parseTimeText };
 

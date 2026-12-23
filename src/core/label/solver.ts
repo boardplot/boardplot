@@ -485,47 +485,48 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
     const natural = solveLabels(requests, probe, { ...ctx, labelOffsets: undefined });
     ctx = { ...ctx, naturalSeats: new Map(natural.placed.flatMap((label) => label.hidden ? [] : [[label.id, label.rect] as const])) };
   }
-  if (!ctx.valueRows?.length) return solveLabelPass(requests, occupied, ctx, onSinglePassHidden);
+  const seats = ownedSeats(requests, ctx);
+  if (!ctx.valueRows?.length) return solveLabelPass(seats, occupied, ctx, onSinglePassHidden);
   const initial = occupied.snapshot();
   const pinned = new Set(requests.filter(req => req.pinnedSlot ?? ctx.pins[req.id]).map(req => req.id));
   // A row that gives up its full set keeps a pinned label, and under minimal density a label that density keeps (a highlighted value).
   const held = new Set(requests.filter(req => pinned.has(req.id) || (ctx.density === 'minimal' && req.keepWhenDense)).map(req => req.id));
   const rows = ctx.valueRows.map(row => ({ ...row, eligible: [] as Id[], mode: (row.from ?? 'all') as 'all' | 'alternate' | 'none', reason: '' }));
   const dropped = new Set<Id>();
-  for (const row of rows) if (row.mode !== 'all') {
-    const byId = new Map(requests.map(req => [req.id, req]));
-    row.eligible = row.ids.filter(id => {
-      const req = byId.get(id);
-      return req && !(req.redundant && req.suppressedAs !== 'density');
-    });
-    row.reason = `computed row ${row.mode === 'alternate' ? 'uses alternate values from the end' : 'omitted'}; the full row needs a wider plot`;
+  const byId = new Map(seats.requests.map(req => [req.id, req]));
+  const eligibleOf = (row: { ids: readonly Id[] }) => row.ids.filter(id => {
+    const req = byId.get(id);
+    return req && !(req.redundant && req.suppressedAs !== 'density');
+  });
+  const drop = (row: typeof rows[number], why: string): void => {
+    row.reason = `computed row ${row.mode === 'alternate' ? 'uses alternate values from the end' : 'omitted'}; ${why}`;
     row.eligible.forEach((id, index) => {
-      if (!held.has(id) && dropsFromRow(row, index)) dropped.add(id);
+      if (held.has(id)) return;
+      if (dropsFromRow(row, index)) dropped.add(id);
+      else dropped.delete(id);
     });
+  };
+  const thin = (row: typeof rows[number], why: string): void => {
+    row.mode = row.mode === 'all' && row.alternate ? 'alternate' : 'none';
+    drop(row, why);
+  };
+  /** A kept label without a candidate fails its row before any pass. Ownership can only remove seats or add leaders to them. */
+  const unseated = (row: typeof rows[number]): Id | undefined => row.eligible.find(id => !dropped.has(id) && !pinned.has(id) && byId.get(id)!.candidates.length === 0);
+  for (const row of rows) if (row.mode !== 'all') {
+    row.eligible = eligibleOf(row);
+    drop(row, 'the full row needs a wider plot');
   }
   // With several rows, a failed pass can advance other rows too. Keep that order.
   // Without pins or replacement links, only the declared redundancy gate can
   // produce hidden='redundant'; density drops still count, exactly as in the pass.
   if (!ctx.rowsFill && rows.length === 1 && pinned.size === 0 && ctx.density !== 'minimal' && !ctx.seriesUniform && !requests.some(req => req.printedIn)) {
     const row = rows[0]!;
-    const byId = new Map(requests.map(req => [req.id, req]));
     if (byId.size === requests.length && new Set(row.ids).size === row.ids.length) {
-      row.eligible = row.ids.filter(id => {
-        const req = byId.get(id);
-        return req && !(req.redundant && req.suppressedAs !== 'density');
-      });
+      row.eligible = eligibleOf(row);
       while (row.mode !== 'none' && row.eligible.length >= 2) {
-        // Every kept label needs a candidate. Ownership can only remove seats
-        // or add leaders to them; it cannot give an empty request a seat.
-        const unseated = row.eligible.find(id => !dropped.has(id) && byId.get(id)!.candidates.length === 0);
-        if (unseated === undefined) break;
-        const skipped = row.mode;
-        row.mode = row.mode === 'all' && row.alternate ? 'alternate' : 'none';
-        row.reason = `computed row ${row.mode === 'alternate' ? 'uses alternate values from the end' : 'omitted'}; skipped ${skipped}: no candidate for '${unseated}'`;
-        row.eligible.forEach((id, index) => {
-          if (dropsFromRow(row, index)) dropped.add(id);
-          else dropped.delete(id);
-        });
+        const id = unseated(row);
+        if (id === undefined) break;
+        thin(row, `skipped ${row.mode}: no candidate for '${id}'`);
       }
     }
   }
@@ -540,6 +541,26 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
     else for (const claim of index.snapshot().slice(initial.length)) occupied.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
     return result;
   };
+  /** Steps the rows on without a pass while the outcome is certain. Returns whether the free placement then holds every label of the thinned rows. */
+  const freeHolds = (free: readonly PlacedLabel[]): boolean => {
+    const printable = ({ id }: PlacedLabel) => {
+      const req = byId.get(id)!;
+      return !dropped.has(id) && (pinned.has(id) || !req.redundant && req.candidates.length > 0);
+    };
+    const unplaced = new Set(free.flatMap(label => label.hidden ? [label.id] : []));
+    for (;;) {
+      const open = rows.filter(row => row.mode !== 'none' && row.eligible.length >= 2);
+      let failed = open.filter(row => unseated(row) !== undefined);
+      if (open.length === 0 || failed.length < open.length) {
+        // Up to the first seat that a left-out value took, a thinned pass places what the free one did.
+        const taken = free.findIndex(label => !label.hidden && dropped.has(label.id));
+        if (taken >= 0 && free.slice(taken).some(printable)) return open.length === 0 && !free.some(label => label.hidden && printable(label));
+        failed = open.filter(row => row.eligible.some(id => !dropped.has(id) && unplaced.has(id)));
+        if (failed.length === 0) return true;
+      }
+      for (const row of failed) thin(row, 'a kept value has no seat');
+    }
+  };
   let free: { index: OccupiedIndex; result: SolveResult } | undefined;
   // Each row can move only from all to alternate to none. Every retry starts
   // before any label claim, so dropped neighbours cannot block or move a kept label.
@@ -547,29 +568,26 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   for (;;) {
     const attempt = first ?? freshIndex();
     first = undefined;
-    const result = solveLabelPass(requests.map(req => dropped.has(req.id)
-      ? { ...req, redundant: true, suppressedAs: 'density' as const } : req), attempt, ctx);
-    const byId = new Map(result.placed.map(label => [label.id, label]));
+    const result = solveLabelPass({ ...seats, requests: seats.requests.map(req => dropped.has(req.id)
+      ? { ...req, redundant: true, suppressedAs: 'density' as const } : req) }, attempt, ctx);
+    const placedById = new Map(result.placed.map(label => [label.id, label]));
     let retry = false;
     for (const row of rows) {
       if (row.mode === 'none') continue;
       if (row.mode === 'all') row.eligible = row.ids.filter(id => {
-        const label = byId.get(id);
+        const label = placedById.get(id);
         return label && label.hidden !== 'redundant' && !label.printedIn;
       });
-      const failed = row.eligible.filter(id => !dropped.has(id) && byId.get(id)?.hidden);
+      const failed = row.eligible.filter(id => !dropped.has(id) && placedById.get(id)?.hidden);
       if (row.eligible.length < 2 || failed.length === 0) continue;
-      row.mode = row.mode === 'all' && row.alternate ? 'alternate' : 'none';
-      row.reason = `computed row ${row.mode === 'alternate' ? 'uses alternate values from the end' : 'omitted'}; unplaced: ${failed.join(', ')}`;
-      row.eligible.forEach((id, index) => {
-        if (held.has(id)) return;
-        if (dropsFromRow(row, index)) dropped.add(id);
-        else dropped.delete(id);
-      });
+      thin(row, `unplaced: ${failed.join(', ')}`);
       retry = true;
     }
     if (ctx.rowsFill) free ??= { index: attempt, result };
-    if (retry) continue;
+    if (retry) {
+      if (free && freeHolds(free.result.placed)) return finish(free.index, free.result);
+      continue;
+    }
     if (free && dropped.size > 0) {
       const shown = (of: SolveResult) => new Set(of.placed.flatMap(label => label.hidden ? [] : [label.id]));
       const kept = [...shown(result)];
@@ -577,7 +595,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       if (holds(free.result)) return finish(free.index, free.result);
       const index = freshIndex();
       const last = minOf(requests.map(req => req.priority)) - maxOf(requests.map(req => req.priority)) - 1;
-      const filled = solveLabelPass(requests.map(req => dropped.has(req.id) ? { ...req, priority: req.priority + last } : req), index, ctx);
+      const filled = solveLabelPass({ ...seats, requests: seats.requests.map(req => dropped.has(req.id) ? { ...req, priority: req.priority + last } : req) }, index, ctx);
       for (const label of filled.placed) if (dropped.has(label.id)) label.priority -= last;
       if (holds(filled)) return finish(index, filled);
     }
@@ -640,7 +658,18 @@ function* scatterSeatOrder(candidates: readonly SlotCandidate[], crowds: (seat: 
   }
 }
 
-function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx, onHidden?: (label: PlacedLabel) => void): SolveResult {
+/** The requests with the seats that read as their own (withOwnedSeats). Every pass of one solve reads the same ones. */
+interface OwnedSeats { requests: LabelRequest[]; ownership?: PointOwnership; limited: ReadonlySet<Id> }
+
+function ownedSeats(requests: LabelRequest[], ctx: SolveCtx): OwnedSeats {
+  // A value on a line point keeps to seats that read as its point's value.
+  if (!ctx.pointOwnership) return { requests, limited: new Set() };
+  const ownership = pointOwnership(ctx.pointOwnership);
+  const owned = withOwnedSeats(requests, ownership, req => req.pinnedSlot ?? ctx.pins[req.id]);
+  return { requests: owned, ownership, limited: new Set(owned.flatMap((req, i) => req === requests[i] ? [] : [req.id])) };
+}
+
+function solveLabelPass({ requests, ownership, limited: ownershipLimited }: OwnedSeats, occupied: OccupiedIndex, ctx: SolveCtx, onHidden?: (label: PlacedLabel) => void): SolveResult {
   const placed: PlacedLabel[] = [];
   /** The first drawn label of each id. */
   const drawn = new Map<Id, PlacedLabel>();
@@ -665,16 +694,9 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
   const darkInk = ctx.darkInk ?? '#111827';
   const lightInk = ctx.lightInk ?? '#ffffff';
 
-  // A value on a line point keeps to seats that read as its point's value.
-  const ownership = ctx.pointOwnership ? pointOwnership(ctx.pointOwnership) : undefined;
-  const owned = ownership ? withOwnedSeats(requests, ownership, pinOf) : requests;
   const ownedPoint = (req: LabelRequest): boolean => req.kind === 'point' && ownership?.pointOf(req.owner.seriesId, req.owner.categoryId) !== undefined;
-  const ownershipLimited = new Set<Id>();
-  if (owned !== requests) for (let i = 0; i < owned.length; i++) {
-    if (owned[i] !== requests[i]) ownershipLimited.add(owned[i]!.id);
-  }
   // Deterministic order: pinned first, then priority desc, then id.
-  const baseOrder = [...owned].sort(simpleOrder
+  const baseOrder = [...requests].sort(simpleOrder
     ? (a, b) => b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     : labelOrder(pinOf, ctx.focus));
   const width = ctx.canvas?.w ?? Infinity;
@@ -686,7 +708,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
   const comeAgain = (req: LabelRequest, hidden: NonNullable<PlacedLabel['hidden']>, why: string): void => {
     again.set(req.id, [hidden, why]);
     let at = order.length;
-    while (at > owned.length && lateRank(order[at - 1]!) > lateRank(req)) at--;
+    while (at > requests.length && lateRank(order[at - 1]!) > lateRank(req)) at--;
     order.splice(at, 0, req);
   };
   const yieldingTo = rowPeaks && new Map<Id, { rect: Rect; owner: OwnerRef; pad: number; omitYielded?: true }>();
@@ -1352,7 +1374,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
   }
   // `order` steers only which label claims a seat first; output keeps the id order, so paint order stays put.
   if (authoredOrder || rowPeaks || again.size) {
-    const paintOrder = authoredOrder ? [...owned].sort(labelOrder(pinOf, ctx.focus, false)) : baseOrder;
+    const paintOrder = authoredOrder ? [...requests].sort(labelOrder(pinOf, ctx.focus, false)) : baseOrder;
     const rank = new Map(paintOrder.map((req, i) => [req.id, i]));
     const byRank = (a: Id, b: Id): number => (rank.get(a) ?? 0) - (rank.get(b) ?? 0);
     placed.sort((a, b) => byRank(a.id, b.id));

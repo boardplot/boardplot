@@ -890,10 +890,9 @@ export interface PointRoom { inner?: boolean; ends?: ReadonlySet<Id> }
 export const pointRoomOf = (options: object): PointRoom | undefined => (options as { [POINT_ROOM]?: PointRoom })[POINT_ROOM];
 
 /** The room over the highest and under the lowest of those points, on a scale whose ends the engine sets. */
-function pointRoom(domain: LineDomain, text: LineText, plotH: number): { over: number; under: number } {
+function pointRoom(domain: LineDomain, text: LineText, plotH: number, asked: PointRoom | undefined): { over: number; under: number } {
   const { options, dLo, dHi } = domain;
   const va = options.valueAxis ?? {};
-  const asked = pointRoomOf(options);
   if (!asked || plotH < SHORT_PLOT || va.log || va.min !== undefined || va.max !== undefined || domain.clamp) return { over: 0, under: 0 };
   let [peak, low] = [-Infinity, Infinity];
   for (const series of domain.drawnSeries) {
@@ -1075,11 +1074,14 @@ export function linePlotArea(
   const legendGap = headInPlot ? frame.plot.y - frame.legend!.rect.y - frame.legend!.rect.h : 0;
   const tickHead = headInPlot && axis.axisShown ? Math.max(0, measure('0', text.secondaryFont).height / 2 - legendGap) : 0;
   const innerHead = headInPlot ? Math.min(Math.max(tickHead, topPad), plot.h) : 0;
-  const room = pointRoom(domain, text, plot.h - innerHead);
-  const topRoom = innerHead + Math.max(room.over, gridTopRoom(env, domain, reserves, text, plot.h - innerHead - room.under, markerExtent));
-  const yRange: [number, number] = isBump
-    ? reverse ? [plot.y + plot.h, plot.y] : [plot.y, plot.y + plot.h]
-    : reverse ? [plot.y + innerHead, plot.y + plot.h] : [plot.y + plot.h - room.under, plot.y + topRoom];
+  const asked = pointRoomOf(options);
+  const rangeWith = (asks: PointRoom | undefined): [number, number] => {
+    if (isBump) return reverse ? [plot.y + plot.h, plot.y] : [plot.y, plot.y + plot.h];
+    if (reverse) return [plot.y + innerHead, plot.y + plot.h];
+    const room = pointRoom(domain, text, plot.h - innerHead, asks);
+    return [plot.y + plot.h - room.under, plot.y + (innerHead + Math.max(room.over, gridTopRoom(env, domain, reserves, text, plot.h - innerHead - room.under, markerExtent)))];
+  };
+  const yRange = rangeWith(asked);
   const y = (options.valueAxis?.log ? logScale : linearScale)([dLo, dHi], yRange);
   const project = domain.clamp?.project;
   return {
@@ -1105,6 +1107,7 @@ export function linePlotArea(
     topPad,
     plot,
     y,
+    movedBy: ({ inner, ends }) => rangeWith({ inner: inner || asked?.inner, ends: new Set([...asked?.ends ?? [], ...ends ?? []]) }).some((end, i) => end !== yRange[i]),
     pointY: project ? (value) => y(project(value)) : y,
     // Proportional positions land on 0.01 px, as the path coordinates drawn from them do.
     xOf,

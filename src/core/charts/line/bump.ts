@@ -6,15 +6,15 @@ import { spread1D, spread1DResult, warnSpreadOverflow } from '../../collide';
 import { fmtPathNumber as fmtN } from '../../curve';
 import type { Point, Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
-import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import { PRIORITY, type LabelRequest } from '../../label/solver';
 import { NormalizeError } from '../../normalize/shared';
-import type { FontSpec } from '../../text';
+import type { FontSpec, TextMeasurer } from '../../text';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { Category } from '../../types/data';
-import type { LabelContent } from '../../types/options';
 import type { LintWarning, SceneNode, ShownTexts } from '../../types/scene';
 import type { EndLabel, NormSer } from './context';
-import { foldBumpValue, nameSpreadSizes } from './labels';
+import { foldBumpValue, nameSpreadSizes, type EndpointLabelPlan } from './labels';
+import type { LineDomain, LineEnv, LineText } from './model';
 import { lineLabelModes } from './labelModes';
 import type { BumpDerived, LineMarks } from './layout';
 import type { LineOptions } from './types';
@@ -22,7 +22,6 @@ import { maxOf, minOf } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
 
 type BumpDirection = 'higherIsBetter' | 'lowerIsBetter';
-type ValueAxis = NonNullable<LineOptions['valueAxis']>;
 
 /**
  * the values a first pass could not seat at a point a name stands
@@ -30,13 +29,7 @@ type ValueAxis = NonNullable<LineOptions['valueAxis']>;
  */
 export const BUMP_FOLDED = Symbol('bumpFolded');
 
-function validateBumpInput(input: {
-  options: LineOptions;
-  targetsLength: number;
-  dataSeries: NormSer[];
-  cats: Category[];
-}): void {
-  const { options, targetsLength, dataSeries, cats } = input;
+function validateBumpInput({ options, dataSeries, cats }: BumpInput, targetsLength: number): void {
   if (dataSeries.length < 2) throw new NormalizeError('bump-two-series', 'series', 'a rank chart needs at least two data-role series — one entity is a flat line at rank 1, which states nothing about who overtook whom', undefined, undefined, ['data', 'series']);
   if (cats.length < 2) throw new NormalizeError('bump-two-categories', 'categories', "a rank chart needs at least two categories — crossings are the message and one period has none", "use chart type 'slope' for two points", undefined, ['data', 'categories']);
   const conflicts: [string, boolean][] = [
@@ -62,12 +55,7 @@ function validateBumpIds(dataSeries: NormSer[]): void {
   );
 }
 
-function warnBumpAxis(input: {
-  options: LineOptions;
-  valueAxis: ValueAxis;
-  warnings: LintWarning[];
-}): void {
-  const { options, valueAxis, warnings } = input;
+function warnBumpAxis({ options, valueAxis, warnings }: BumpInput): void {
   const sharedYDeclared = typeof options.scaleGroup?.y === 'string';
   const ignoredAxisOptions = [
     valueAxis.min !== undefined && !sharedYDeclared ? 'min' : null,
@@ -94,21 +82,13 @@ function warnBumpAxis(input: {
   });
 }
 
-export function prepareBump(input: {
-  isBump: boolean;
-  options: LineOptions;
-  valueAxis: ValueAxis;
-  targetsLength: number;
-  dataSeries: NormSer[];
-  refSeries: NormSer[];
-  seriesNorm: NormSer[];
-  cats: Category[];
-  warnings: LintWarning[];
-}): { bumpDirection: BumpDirection; dataSeries: NormSer[]; refSeries: NormSer[] } {
-  const { isBump, options, valueAxis, targetsLength, seriesNorm, cats, warnings } = input;
+type BumpInput = Pick<LineDomain, 'options' | 'dataSeries' | 'refSeries' | 'seriesNorm' | 'cats'> & { valueAxis: NonNullable<LineOptions['valueAxis']>; warnings: LintWarning[] };
+
+export function prepareBump(input: BumpInput, isBump: boolean, targetsLength: number): { bumpDirection: BumpDirection; dataSeries: NormSer[]; refSeries: NormSer[] } {
+  const { options, seriesNorm, warnings } = input;
   const bumpDirection = options.bump?.direction ?? 'higherIsBetter';
   if (!isBump) return { bumpDirection, dataSeries: input.dataSeries, refSeries: input.refSeries };
-  validateBumpInput({ options, targetsLength, dataSeries: input.dataSeries, cats });
+  validateBumpInput(input, targetsLength);
   let refSeries = input.refSeries;
   if (refSeries.length > 0) {
     warnings.push({ code: 'bump-reference-series-dropped', severity: 'warn', message: `reference series ${refSeries.map((series) => `'${series.id}'`).join(', ')} name levels on the value scale, which the rank axis does not carry — dropped`, suggest: 'plot the reference on a value line chart, or give it role: "data" to rank it with the others' });
@@ -128,23 +108,11 @@ export function prepareBump(input: {
     warnings.push({ code: 'bump-gap-bridging-disabled', severity: 'warn', message: `gap bridging is forced off for ${bridging.map((series) => `'${series.id}'`).join(', ')} — bridging a period with no value would draw a rank the entity never held` });
     for (const series of bridging) series.interpolateGaps = false;
   }
-  warnBumpAxis({ options, valueAxis, warnings });
+  warnBumpAxis(input);
   return { bumpDirection, dataSeries, refSeries };
 }
 
-export function deriveBumpRanks(input: {
-  isBump: boolean;
-  direction: BumpDirection;
-  dataSeries: NormSer[];
-  cats: Category[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  fmt: (value: number) => string;
-  format: LineOptions['format'];
-  warnings: LintWarning[];
-}): BumpDerived | undefined {
-  const { isBump, direction, dataSeries, cats, pv, rowOf, fmt, format, warnings } = input;
-  if (!isBump) return undefined;
+export function deriveBumpRanks({ dataSeries, cats, pv, rowOf, fmt, options: { format } }: Pick<LineDomain, 'options' | 'dataSeries' | 'cats' | 'pv' | 'rowOf' | 'fmt'>, direction: BumpDirection, warnings: LintWarning[]): BumpDerived {
   // Each value is formatted once: the rank loop compares every pair, and the formatter is
   // the expensive part of a bump pass.
   const shown = new Map<number | string, string>();
@@ -187,15 +155,7 @@ export function deriveBumpRanks(input: {
   return { direction, method: 'competition', maxRank, ranks, ties, participants, comparedAt: format ?? 'auto' };
 }
 
-export function buildBumpStartLabels(input: {
-  isBump: boolean;
-  endContent: LabelContent | null;
-  dataSeries: NormSer[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  cats: Category[];
-  composeText: (content: LabelContent, abs: number | null, pct: number | null, category: string, series: string) => string;
-  nameBlock: (text: string, seriesId?: Id) => { lines: string[]; w: number; h: number; title?: string };
+export function buildBumpStartLabels(input: Pick<LineDomain, 'dataSeries' | 'pv' | 'rowOf' | 'cats'> & Pick<LineEnv, 'isBump'> & Pick<LineText, 'composeText'> & Pick<EndpointLabelPlan, 'endContent' | 'nameBlock'> & {
   /** values that read in the name, keyed by the value's label id. */
   folded?: ReadonlyMap<string, string>;
 }): { startLabels: EndLabel[]; startReserve: number } {
@@ -214,15 +174,8 @@ export function buildBumpStartLabels(input: {
   return { startLabels, startReserve: railStartLabels.length > 0 ? maxOf(railStartLabels.map((label) => label.w)) + 14 : 0 };
 }
 
-export function renderBumpTies(theme: Theme, input: {
-  bump: BumpDerived | undefined;
-  marks: LineMarks;
-  nodes: SceneNode[];
-  occupied: OccupiedIndex;
-  language?: string;
-}): void {
-  const { bump, marks, nodes, occupied } = input;
-  const words = { locale: { language: input.language } };
+export function renderBumpTies({ theme, bump, nodes, occupied, language }: { theme: Theme; bump?: BumpDerived; nodes: SceneNode[]; occupied: OccupiedIndex; language?: string }, marks: LineMarks): void {
+  const words = { locale: { language } };
   if (!bump || bump.ties.length === 0) return;
   const radius = 7;
   for (const tie of bump.ties) {
@@ -250,23 +203,14 @@ export function renderBumpTies(theme: Theme, input: {
  * same mark, so one word names them all. The method note says the same, but
  * a host that drops footnotes would leave a bare ring.
  */
-export function placeBumpTieLabels(input: {
-  strings?: StringsSpec;
-  bump: BumpDerived | undefined;
-  marks: LineMarks;
-  outsideRankBand: (rect: Rect) => boolean;
-  labelRequests: LabelRequest[];
-  font: FontSpec;
-  measure: (text: string, font: FontSpec) => { width: number; height: number };
-}): void {
-  const { bump, marks, outsideRankBand, labelRequests, font, measure } = input;
+export function placeBumpTieLabels(bump: BumpDerived | undefined, marks: LineMarks, outsideRankBand: (rect: Rect) => boolean, labelRequests: LabelRequest[], font: FontSpec, measure: TextMeasurer, strings: StringsSpec | undefined): void {
   const pointOf = (tie: BumpDerived['ties'][number]) =>
     marks.series.find((item) => item.seriesId === tie.seriesIds[0])?.points.find((item) => item.categoryId === tie.categoryId);
   const tie = bump?.ties.find(pointOf);
   if (!tie) return;
   const point = pointOf(tie)!;
   // a displaced caption carries the same ring symbol, so it still names the mark.
-  const words = { ...localeStrings(), ...input.strings };
+  const words = { ...localeStrings(), ...strings };
   const text = `${words.tiedSymbol} ${words.tied}`;
   const { width: w, height: h } = measure(text, font);
   // Beside its ring the word needs no symbol;
@@ -309,13 +253,7 @@ export function placeBumpTieLabels(input: {
  * other ties keep their first member's value. Left apart, the members' copies
  * collided and the one that stayed sat by the next rank down.
  */
-export function joinTieValues(input: {
-  bump: BumpDerived | undefined;
-  labelRequests: LabelRequest[];
-  font: FontSpec;
-  measure: (text: string, font: FontSpec) => { width: number; height: number };
-}): { labelId: Id; owners: OwnerRef[]; shows: ShownTexts }[] {
-  const { bump, labelRequests, font, measure } = input;
+export function joinTieValues(bump: BumpDerived | undefined, labelRequests: LabelRequest[], font: FontSpec, measure: TextMeasurer): { labelId: Id; owners: OwnerRef[]; shows: ShownTexts }[] {
   // The label that prints the tie's one value, the members it prints it for, and its texts.
   const printed: { labelId: Id; owners: OwnerRef[]; shows: ShownTexts }[] = [];
   for (const tie of bump?.ties ?? []) {
@@ -358,35 +296,8 @@ export function joinTieValues(input: {
   return printed;
 }
 
-function startLabelCandidates(input: {
-  slots: [slot: string, rect: Rect, penalty: number][];
-  desiredY: number;
-  leaderFrom: Point | undefined;
-  width: number;
-  height: number;
-  outsideRankBand: (rect: Rect) => boolean;
-}): SlotCandidate[] {
-  const { slots, desiredY, leaderFrom, width, height, outsideRankBand } = input;
-  return slots.flatMap(([slot, rect, penalty]) => {
-    if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > width || rect.y + rect.h > height || outsideRankBand(rect)) return [];
-    return [{ slot, rect, penalty, ...(leaderFrom && Math.abs(rect.y + rect.h / 2 - desiredY) > 3 ? { leaderFrom } : {}) }];
-  });
-}
-
-function pushStartLabel(input: {
-  label: EndLabel;
-  desiredY: number;
-  leaderFrom: Point | undefined;
-  slots: [slot: string, rect: Rect, penalty: number][];
-  size: { width: number; height: number };
-  outsideRankBand: (rect: Rect) => boolean;
-  endpointLeaderAnchors: Map<Id, Point>;
-  labelRequests: LabelRequest[];
-  labelFont: FontSpec;
-  highlights: Set<Id>;
-  cats: Category[];
-}): void {
-  const { label, desiredY, leaderFrom, slots, size, outsideRankBand, endpointLeaderAnchors, labelRequests, labelFont, highlights, cats } = input;
+function pushStartLabel(input: StartLabelInput, label: EndLabel, desiredY: number, leaderFrom: Point | undefined, slots: [slot: string, rect: Rect, penalty: number][]): void {
+  const { size: { width, height }, outsideRankBand, endpointLeaderAnchors, labelRequests, labelFont, highlights, cats } = input;
   if (leaderFrom) endpointLeaderAnchors.set(label.id, leaderFrom);
   labelRequests.push({
     id: label.id,
@@ -399,14 +310,17 @@ function pushStartLabel(input: {
     // A name says whose line it is: an entrant's first value, which takes the
     // seat over its point under valueLabels 'all', gives way to it.
     priority: PRIORITY.endpoint + 50 + (highlights.has(label.s.id) ? PRIORITY.highlightBonus : 0),
-    candidates: startLabelCandidates({ slots, desiredY, leaderFrom, width: size.width, height: size.height, outsideRankBand }),
+    candidates: slots.flatMap(([slot, rect, penalty]) => {
+      if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > width || rect.y + rect.h > height || outsideRankBand(rect)) return [];
+      return [{ slot, rect, penalty, ...(leaderFrom && Math.abs(rect.y + rect.h / 2 - desiredY) > 3 ? { leaderFrom } : {}) }];
+    }),
     // a name off its rank row takes a leader only where the leader
     // crosses no name and no rank number; else its next seat, else none.
     leaderClear: true, leaderClearsAxis: true,
   });
 }
 
-export function placeBumpStartLabels(input: {
+interface StartLabelInput {
   startLabels: EndLabel[];
   marks: LineMarks;
   cats: Category[];
@@ -420,9 +334,11 @@ export function placeBumpStartLabels(input: {
   highlights: Set<Id>;
   warnings: LintWarning[];
   /** Width of the value printed at a name's own point, 0 where none prints. */
-  valueWidth?: (label: EndLabel) => number;
-}): void {
-  const { startLabels, marks, cats, plot, size, leftMargin, outsideRankBand, endpointLeaderAnchors, labelRequests, labelFont, highlights, warnings } = input;
+  valueWidth: (label: EndLabel) => number;
+}
+
+export function placeBumpStartLabels(input: StartLabelInput): void {
+  const { startLabels, marks, cats, plot, leftMargin, warnings } = input;
   const railLabels = startLabels.filter((label) => label.ci === 0);
   const entrantLabels = startLabels.filter((label) => label.ci !== 0);
   const anchorOf = (label: EndLabel): Point | null => marks.series.find((item) => item.seriesId === label.s.id)?.points.find((item) => item.categoryId === cats[label.ci]!.id) ?? null;
@@ -438,7 +354,7 @@ export function placeBumpStartLabels(input: {
       const desiredY = anchor?.y ?? plot.y + plot.h / 2;
       const rect = { x: leftMargin - 6 - label.w, y: spreadPositions[index]! - label.h / 2, w: label.w, h: label.h };
       const leaderFrom = anchor ? { x: Math.max(anchor.x - 4, rect.x + rect.w + 2), y: anchor.y } : undefined;
-      pushStartLabel({ label, desiredY, leaderFrom, slots: [['lineStart', rect, 0], ['lineStartShifted', { ...rect, y: rect.y + label.h + 2 }, 1]], size, outsideRankBand, endpointLeaderAnchors, labelRequests, labelFont, highlights, cats });
+      pushStartLabel(input, label, desiredY, leaderFrom, [['lineStart', rect, 0], ['lineStartShifted', { ...rect, y: rect.y + label.h + 2 }, 1]]);
     });
   }
   entrantLabels.forEach((label) => {
@@ -451,7 +367,7 @@ export function placeBumpStartLabels(input: {
     // is still empty, and clear of the value over that marker: over the next
     // point the name took the seat of that point's value, which then had none
     // (Tarn's 3.8% in Q1'24).
-    const left = { ...rect, x: (anchor?.x ?? plot.x) - Math.max(6, (input.valueWidth?.(label) ?? 0) / 2 + 4) - label.w };
-    pushStartLabel({ label, desiredY, leaderFrom, slots: [['entrantStartLeft', left, 0], ['entrantStart', rect, 1], ['entrantStartAbove', { ...rect, y: rect.y - label.h - 4 }, 2], ['entrantStartBelow', { ...rect, y: rect.y + label.h + 4 }, 2]], size, outsideRankBand, endpointLeaderAnchors, labelRequests, labelFont, highlights, cats });
+    const left = { ...rect, x: (anchor?.x ?? plot.x) - Math.max(6, input.valueWidth(label) / 2 + 4) - label.w };
+    pushStartLabel(input, label, desiredY, leaderFrom, [['entrantStartLeft', left, 0], ['entrantStart', rect, 1], ['entrantStartAbove', { ...rect, y: rect.y - label.h - 4 }, 2], ['entrantStartBelow', { ...rect, y: rect.y + label.h + 4 }, 2]]);
   });
 }

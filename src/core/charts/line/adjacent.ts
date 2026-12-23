@@ -1,25 +1,12 @@
 import { adjacentSeriesWarnings, retainAdjacentWarningRule, type AdjacentWarningCapture, type SeriesColorSample } from '../../adjacentSeries';
 import { effectiveFill } from '../../theme';
-import type { Theme } from '../../types/theme';
-import type { Id } from '../../types/cell';
-import type { Category } from '../../types/data';
 import type { AdjacentSeriesPaintSample, LintWarning, Paint, SceneNode } from '../../types/scene';
-import type { NormSer } from './context';
-import type { LineMarks } from './layout';
+import type { RenderedLineMarks } from './marks';
+import type { LineDomain, LineEnv } from './model';
 
-export function lineSeriesAdjacentWarnings(input: {
-  marks: LineMarks;
+export function lineSeriesAdjacentWarnings(input: Pick<LineDomain, 'cats' | 'drawnSeries' | 'cumBot' | 'cumTop' | 'isStacked' | 'isArea'> & Pick<LineEnv, 'highlights' | 'theme'> & Pick<RenderedLineMarks, 'marks' | 'paintedAreaCats'> & {
   nodes: readonly SceneNode[];
-  cats: readonly Category[];
-  drawnSeries: readonly NormSer[];
-  cumBot: readonly number[][];
-  cumTop: readonly number[][];
-  paintedAreaCats: ReadonlyMap<Id, ReadonlySet<number>>;
-  isStacked: boolean;
-  isArea: boolean;
-  highlights: ReadonlySet<Id>;
   paintCss: (paint: Paint) => string;
-  theme: Theme;
   capture?: AdjacentWarningCapture;
 }): LintWarning[] {
   const byId = new Map(input.nodes.map((node) => [node.id, node]));

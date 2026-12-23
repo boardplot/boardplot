@@ -6,7 +6,7 @@
 
 import { chartTheme } from '../chartEnv';
 import { parseISODate } from '../../dateFormat';
-import { dayStyle, dayText } from '../../dateNames';
+import { dayStyle } from '../../dateNames';
 import { NormalizeError, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { compareText, defaultMeasurer } from '../../text';
 import { resolveSemanticPaletteTheme, resolveSurface, emphasisWeight } from '../../theme';
@@ -29,6 +29,7 @@ import type {
   NormRow,
 } from './model';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { dayText } from '../../dayText';
 
 const ITEM_KINDS: GanttItem['kind'][] = ['bar', 'milestone', 'chevron', 'bracket', 'shade', 'rule'];
 export { MAX_COLS };

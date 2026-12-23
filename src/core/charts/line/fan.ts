@@ -6,7 +6,6 @@ import { strokeToken, dashToken } from '../../theme';
 import { fanPaintSteps } from '../../paints/line';
 import type { Theme } from '../../types/theme';
 import { fmtPathNumber as fmtN } from '../../curve';
-import type { Point } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { NormalizeError } from '../../normalize/shared';
 import type { Id } from '../../types/cell';
@@ -15,11 +14,12 @@ import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import type { NormSer } from './context';
 import type { LineMarks } from './layout';
 import type { LineInterpolation, LineOptions } from './types';
-import type { LineDomain } from './model';
+import type { LineArea, LineCanvas, LineDomain, LineEnv, LinePaints } from './model';
+import { reversePathTail } from './marks';
+import { layerWashes, pathFor } from './shared';
 import { disclosureNote } from '../../notes';
 import { formatExactNumber, numberRange } from '../../format';
-import { pushAll } from '../../arrays';
-import { edgePath, mapEdge, rangeRuns, type LineRange, type RangeEdge } from './range';
+import { edgePath, mapEdge, rangeRuns, type RangeEdge } from './range';
 
 type FanSpec = NonNullable<LineOptions['fan']>;
 
@@ -44,16 +44,9 @@ export interface FanPaintStep {
   css: string;
 }
 
-function validateDeclaration(input: {
-  spec: FanSpec;
-  seriesById: Map<Id, NormSer>;
-  seriesNorm: NormSer[];
-  variant: 'line' | 'area' | 'stacked-area' | 'stacked100-area';
-  isArea: boolean;
-  rebase100: LineOptions['rebase100'];
-  gapFill: LineOptions['gapFill'];
-}): void {
-  const { spec, seriesById, seriesNorm, variant, isArea, rebase100, gapFill } = input;
+type FanInput = Pick<LineDomain, 'options' | 'seriesNorm' | 'cats' | 'variant' | 'isArea' | 'pv' | 'rowOf'> & { seriesById: Map<Id, NormSer>; warnings: LintWarning[] };
+
+function validateDeclaration(spec: FanSpec, { options: { rebase100, gapFill }, seriesById, seriesNorm, variant, isArea }: FanInput): void {
   const named: [string, Id][] = [
     ['fan.of', spec.of],
     ...spec.bands.flatMap((band, k): [string, Id][] => [
@@ -88,14 +81,7 @@ function validateDeclaration(input: {
   if (gapFill) throw new NormalizeError('fan-gapfill-conflict', 'gapFill', 'gapFill and fan are two wash systems in one plot — a reader cannot tell an uncertainty band from a shaded difference, and the picture would answer neither question', 'keep the fan and drop gapFill, or split them into two exhibits', undefined, ['options', 'gapFill']);
 }
 
-function buildBands(input: {
-  spec: FanSpec;
-  seriesById: Map<Id, NormSer>;
-  cats: Category[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-}): FanBandResolved[] {
-  const { spec, seriesById, cats, pv, rowOf } = input;
+function buildBands(spec: FanSpec, { seriesById, cats, pv, rowOf }: FanInput): FanBandResolved[] {
   const catLabel = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
   const bands = spec.bands.map((band) => ({
     low: seriesById.get(band.low)!,
@@ -123,13 +109,7 @@ function buildBands(input: {
   return bands;
 }
 
-function validateNesting(input: {
-  bands: FanBandResolved[];
-  cats: Category[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-}): void {
-  const { bands, cats, pv, rowOf } = input;
+function validateNesting(bands: FanBandResolved[], { cats, pv, rowOf }: FanInput): void {
   const row = (series: NormSer): (number | null)[] => pv[rowOf.get(series)!]!;
   for (let k = 0; k + 1 < bands.length; k++) {
     const outer = bands[k]!;
@@ -149,15 +129,7 @@ function validateNesting(input: {
   }
 }
 
-function validateCenter(input: {
-  of: NormSer;
-  ofRow: (number | null)[];
-  band: FanBandResolved;
-  cats: Category[];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-}): void {
-  const { of, ofRow, band, cats, pv, rowOf } = input;
+function validateCenter(of: NormSer, ofRow: (number | null)[], band: FanBandResolved, { cats, pv, rowOf }: FanInput): void {
   const low = pv[rowOf.get(band.low)!]!;
   const high = pv[rowOf.get(band.high)!]!;
   for (let ci = 0; ci < cats.length; ci++) {
@@ -173,28 +145,16 @@ function validateCenter(input: {
   }
 }
 
-export function resolveFan(input: {
-  spec: LineOptions['fan'];
-  seriesById: Map<Id, NormSer>;
-  seriesNorm: NormSer[];
-  cats: Category[];
-  variant: 'line' | 'area' | 'stacked-area' | 'stacked100-area';
-  isArea: boolean;
-  rebase100: LineOptions['rebase100'];
-  gapFill: LineOptions['gapFill'];
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  warnings: LintWarning[];
-}): FanResolved | null {
-  const { spec, seriesById, seriesNorm, cats, variant, isArea, rebase100, gapFill, pv, rowOf, warnings } = input;
+export function resolveFan(input: FanInput): FanResolved | null {
+  const { options: { fan: spec }, seriesById, cats, pv, rowOf, warnings } = input;
   if (!spec) return null;
-  validateDeclaration({ spec, seriesById, seriesNorm, variant, isArea, rebase100, gapFill });
+  validateDeclaration(spec, input);
   const of = seriesById.get(spec.of)!;
   const ofRow = pv[rowOf.get(of)!]!;
   if (ofRow.every((value) => value === null)) throw new NormalizeError('fan-center-empty', 'fan.of', `the central series '${of.id}' is null in every category — a fan with no trajectory is bands around nothing`, 'give the central series values, or point fan.of at the series that carries the projection', undefined, ['options', 'fan', 'of']);
-  const bands = buildBands({ spec, seriesById, cats, pv, rowOf });
-  validateNesting({ bands, cats, pv, rowOf });
-  validateCenter({ of, ofRow, band: bands[bands.length - 1]!, cats, pv, rowOf });
+  const bands = buildBands(spec, input);
+  validateNesting(bands, input);
+  validateCenter(of, ofRow, bands[bands.length - 1]!, input);
   const boundIds = new Set<Id>(bands.flatMap((band) => [band.low.id, band.high.id]));
   let origin: Id | null = null;
   for (let ci = 0; ci < cats.length && origin === null; ci++) {
@@ -233,16 +193,7 @@ export function fanGapNote(fan: FanResolved | null, cats: Category[], strings?: 
   return [disclosureNote(stringFields(strings?.fanGap ?? localeStrings().fanGap, { categories: fan.undeclaredAt.map(label).join(', ') }))];
 }
 
-export function buildFanPaints(input: {
-  fan: FanResolved | null;
-  drawnSeries: NormSer[];
-  seriesPaint: (series: NormSer, index: number) => Paint;
-  paintCss: (paint: Paint) => string;
-  theme: Theme;
-  anyHighlight: boolean;
-  highlights: Set<Id>;
-}): { fanLadder: FanPaintStep[]; fanCentrePaint: Paint | null; fanPaints: boolean } {
-  const { fan, drawnSeries, seriesPaint, theme, anyHighlight, highlights } = input;
+export function buildFanPaints({ fan, drawnSeries }: LineDomain, { theme, anyHighlight, highlights }: LineEnv, seriesPaint: LinePaints['series']): Pick<LinePaints, 'fanLadder' | 'fanCentrePaint' | 'fanPaints'> {
   if (!fan || fan.origin === null) return { fanLadder: [], fanCentrePaint: null, fanPaints: false };
   const centrePaint = seriesPaint(fan.of, Math.max(0, drawnSeries.indexOf(fan.of)));
   const steps = fanPaintSteps(theme, centrePaint, fan.bands.length, fan.showBounds, fan.of.id, anyHighlight && !highlights.has(fan.of.id));
@@ -273,16 +224,7 @@ function fanBoundText(lo: number, hi: number, fmt: (value: number) => string, sp
   return [formatExactNumber(lo, spec.locale), formatExactNumber(hi, spec.locale)];
 }
 
-function collectRuns(input: {
-  lowRow: (number | null)[];
-  highRow: (number | null)[];
-  cats: Category[];
-  compositionInvalidAt: (ci: number) => boolean;
-  xOf: (ci: number) => number;
-  y: (value: number) => number;
-  gapCats: Set<Id>;
-}): FanPoint[][] {
-  const { lowRow, highRow, cats, compositionInvalidAt, xOf, y, gapCats } = input;
+function collectRuns({ cats, compositionInvalidAt }: LineDomain, { xOf, y }: LineArea, lowRow: (number | null)[], highRow: (number | null)[], gapCats: Set<Id>): FanPoint[][] {
   const runs: FanPoint[][] = [];
   let current: FanPoint[] = [];
   cats.forEach((_, ci) => {
@@ -300,8 +242,7 @@ function collectRuns(input: {
   return runs;
 }
 
-function addFanRun(theme: Theme, input: {
-  language?: string;
+function addFanRun(theme: Theme, { cats, fan, options, ...domain }: LineDomain, { fanLadder }: LinePaints, occupied: OccupiedIndex, input: {
   edges?: RangeEdge[];
   run: FanPoint[];
   runIndex: number;
@@ -309,22 +250,13 @@ function addFanRun(theme: Theme, input: {
   bandIndex: number;
   lowRow: (number | null)[];
   highRow: (number | null)[];
-  cats: Category[];
   interpolation: LineInterpolation;
-  fanLadder: FanPaintStep[];
-  showBounds: boolean;
-  pathFor: (points: Point[], interpolation: LineInterpolation) => string;
-  reversePathTail: (points: Point[], interpolation: LineInterpolation) => string;
-  fmt: (value: number) => string;
-  /** The value format's spec: its grouping and the chart's marks (numberMarks.ts). */
-  numberSpec: NumberFormatSpec;
-  occupied: OccupiedIndex;
   fanNodes: SceneNode[];
   hairNodes: SceneNode[];
   gapCats: Set<Id>;
 }): Id | null {
-  const { run, runIndex, band, bandIndex, lowRow, highRow, cats, interpolation, fanLadder, showBounds, pathFor, reversePathTail, fmt, occupied, fanNodes, hairNodes, gapCats } = input;
-  const words = { locale: { language: input.language } };
+  const { run, runIndex, band, bandIndex, lowRow, highRow, interpolation, fanNodes, hairNodes, gapCats } = input;
+  const fmt = domain.fanFmt ?? domain.fmt;
   if (run.length < 2) {
     for (const point of run) gapCats.add(cats[point.ci]!.id);
     return null;
@@ -337,7 +269,7 @@ function addFanRun(theme: Theme, input: {
   const nodeId = `mark:fan:${bandIndex}:${runIndex}`;
   let widestAt = run[0]!.ci;
   for (const point of run) if ((band.widths[point.ci] ?? 0) > (band.widths[widestAt] ?? 0)) widestAt = point.ci;
-  const [loText, hiText] = fanBoundText(lowRow[widestAt]!, highRow[widestAt]!, fmt, input.numberSpec);
+  const [loText, hiText] = fanBoundText(lowRow[widestAt]!, highRow[widestAt]!, fmt, domain.valueSpec.spec);
   fanNodes.push({
     t: 'path',
     id: nodeId,
@@ -345,7 +277,7 @@ function addFanRun(theme: Theme, input: {
     fill: fanLadder[bandIndex]!.paint,
     owner: {},
     part: 'fanBand',
-    display: { value: `${band.label}: ${chartString(words, 'fanAt', { v1: numberRange(loText, hiText), v2: cats[widestAt]!.label ?? cats[widestAt]!.id })}${(band.widths[widestAt] ?? 0) > 0 ? chartString(words, 'fanWidest') : ''}` },
+    display: { value: `${band.label}: ${chartString({ locale: options.locale }, 'fanAt', { v1: numberRange(loText, hiText), v2: cats[widestAt]!.label ?? cats[widestAt]!.id })}${(band.widths[widestAt] ?? 0) > 0 ? chartString({ locale: options.locale }, 'fanWidest') : ''}` },
   });
   for (let k = 0; k + 1 < run.length; k++) {
     const a = run[k]!;
@@ -354,7 +286,7 @@ function addFanRun(theme: Theme, input: {
     const bottom = Math.max(a.yLow, b.yLow);
     occupied.claim({ x: Math.min(a.x, b.x), y: top, w: Math.max(Math.abs(b.x - a.x), 1), h: Math.max(bottom - top, 1) }, 'mark', {}, 'fanBand');
   }
-  if (showBounds) {
+  if (fan!.showBounds) {
     const hairPaint = fanLadder[bandIndex + 1]!.paint;
     for (const [edge, points] of [['high', upper], ['low', lower]] as const) hairNodes.push({
       t: 'path',
@@ -371,33 +303,12 @@ function addFanRun(theme: Theme, input: {
   return nodeId;
 }
 
-export function renderFanWashes(theme: Theme, input: {
-  language?: string;
-  range?: LineRange;
-  xOfValue?: (value: number) => number;
-  fan: FanResolved | null;
-  fanPaints: boolean;
-  fanLadder: FanPaintStep[];
-  interpolationFor: (series: NormSer) => LineInterpolation;
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  cats: Category[];
-  compositionInvalidAt: (ci: number) => boolean;
-  xOf: (ci: number) => number;
-  y: (value: number) => number;
-  pathFor: (points: Point[], interpolation: LineInterpolation) => string;
-  reversePathTail: (points: Point[], interpolation: LineInterpolation) => string;
-  fmt: (value: number) => string;
-  numberSpec: NumberFormatSpec;
-  occupied: OccupiedIndex;
-  warnings: LintWarning[];
-  nodes: SceneNode[];
-  marks: LineMarks;
-  analyticalSceneStart: number;
-}): void {
-  const { fan, fanPaints, fanLadder, interpolationFor, pv, rowOf, cats, compositionInvalidAt, xOf, y, pathFor, reversePathTail, fmt, numberSpec, occupied, warnings, nodes, marks, analyticalSceneStart } = input;
-  if (!fan || !fanPaints) return;
-  const interpolation = interpolationFor(fan.of);
+export function renderFanWashes(theme: Theme, domain: LineDomain, area: LineArea, paints: LinePaints, canvas: LineCanvas, warnings: LintWarning[]): void {
+  const { fan, pv, rowOf, cats } = domain;
+  const { xOfValue } = area;
+  const range = domain.x?.range;
+  if (!fan || !paints.fanPaints) return;
+  const interpolation = domain.interpolationFor(fan.of);
   const fanNodes: SceneNode[] = [];
   const hairNodes: SceneNode[] = [];
   const fanMarks: NonNullable<LineMarks['fan']> = [];
@@ -405,12 +316,12 @@ export function renderFanWashes(theme: Theme, input: {
   fan.bands.forEach((band, bandIndex) => {
     const lowRow = pv[rowOf.get(band.low)!]!;
     const highRow = pv[rowOf.get(band.high)!]!;
-    if (input.range) cats.forEach((cat, ci) => { if (lowRow[ci] === null || highRow[ci] === null) gapCats.add(cat.id); });
-    const edges = input.range && input.xOfValue ? rangeRuns(input.range, [input.range.plotted[rowOf.get(band.high)!]!, input.range.plotted[rowOf.get(band.low)!]!], interpolation)
-      .map(run => run.map(edge => mapEdge(edge, input.xOfValue!, y))) : undefined;
+    if (range) cats.forEach((cat, ci) => { if (lowRow[ci] === null || highRow[ci] === null) gapCats.add(cat.id); });
+    const edges = range && xOfValue ? rangeRuns(range, [range.plotted[rowOf.get(band.high)!]!, range.plotted[rowOf.get(band.low)!]!], interpolation)
+      .map(run => run.map(edge => mapEdge(edge, xOfValue, area.y))) : undefined;
     const runs = edges ? edges.map(run => run[0]!.points.map((p, i) => ({ ci: p.ci, x: p.x, yHigh: p.y, yLow: run[1]!.points[i]!.y })))
-      : collectRuns({ lowRow, highRow, cats, compositionInvalidAt, xOf, y, gapCats });
-    const nodeIds = runs.map((run, runIndex) => addFanRun(theme, { language: input.language, ...(edges ? { edges: edges[runIndex] } : {}), run, runIndex, band, bandIndex, lowRow, highRow, cats, interpolation, fanLadder, showBounds: fan.showBounds, pathFor, reversePathTail, fmt, numberSpec, occupied, fanNodes, hairNodes, gapCats })).filter((id): id is Id => id !== null);
+      : collectRuns(domain, area, lowRow, highRow, gapCats);
+    const nodeIds = runs.map((run, runIndex) => addFanRun(theme, domain, paints, canvas.occupied, { ...(edges ? { edges: edges[runIndex] } : {}), run, runIndex, band, bandIndex, lowRow, highRow, interpolation, fanNodes, hairNodes, gapCats })).filter((id): id is Id => id !== null);
     if (nodeIds.length > 0) fanMarks.push({ bandIndex, nodeIds, low: band.low.id, high: band.high.id, label: band.label });
   });
   if (gapCats.size > 0) warnings.push({
@@ -420,14 +331,6 @@ export function renderFanWashes(theme: Theme, input: {
     suggest: 'supply both bounds at those categories, or accept the break',
   });
   if (fanNodes.length === 0) return;
-  marks.fan = fanMarks;
-  const analyticalNodes = nodes.splice(analyticalSceneStart);
-  const areas = analyticalNodes.filter((node) => node.part === 'area');
-  const baseline = analyticalNodes.filter((node) => node.part === 'baseline');
-  const foreground = analyticalNodes.filter((node) => node.part !== 'area' && node.part !== 'baseline');
-  pushAll(nodes, fanNodes);
-  pushAll(nodes, areas);
-  pushAll(nodes, hairNodes);
-  pushAll(nodes, baseline);
-  pushAll(nodes, foreground);
+  canvas.marks.fan = fanMarks;
+  layerWashes(canvas, fanNodes, hairNodes);
 }

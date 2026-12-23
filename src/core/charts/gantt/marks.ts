@@ -14,12 +14,12 @@ import type { FontSpec } from '../../text';
 import { strokeToken, markRolePaint, markRoleToken, paintColor } from '../../theme';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, PlacedAnnotation, SceneNode } from '../../types/scene';
-import { dayText } from '../../dateNames';
 import { dateFromDay, dayNum, floorTo, nextOf, type Unit } from './calendar';
 import { fmtPathNumber as f2 } from '../../curve';
 import { GANTT_ROW_PITCH } from './domain';
 import type { GanttMarks } from './layout';
 import { laneTop, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv, type GanttPaints, type ItemPlace, type NormItem, type NormRow, type RowPlace } from './model';
+import { dayText } from '../../dayText';
 import { semanticPalettePaint } from '../../palettePaint';
 import { surfaceFloorPaint, ganttRowPaint } from '../../paints/surface';
 

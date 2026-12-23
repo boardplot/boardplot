@@ -10,9 +10,9 @@
  * in a row under the days. Authored
  * labels always win, and nothing changes unless every category has a date.
  */
-import { DATE_TICK_STRIDES, planDateTicks, type DateTickInterval } from './dateTicks';
-import { dateNames, dayStyle } from './dateNames';
 import { calendarPoint, dayUnit, monthIndex, type CalendarUnit } from './calendarPoint';
+import { dateNames, dayStyle } from './dateNames';
+import { DATE_TICK_STRIDES, type DateTickInterval, planDateTicks } from './dateTicks';
 import { isoWeek } from './isoDate';
 import type { Category } from './types/data';
 import type { LintWarning } from './types/scene';

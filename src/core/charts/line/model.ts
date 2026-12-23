@@ -32,6 +32,7 @@ import type { EndpointLabelPlan } from './labels';
 import type { BumpDerived, LineMarks } from './layout';
 import type { LinePhaseResolved, RenderedLineMarks } from './marks';
 import type { LineInterpolation, LineOptions } from './types';
+import type { PointRoom } from './plot';
 import type { ReferenceBandColumn } from './referenceBands';
 import type { LineTrend } from './trend';
 
@@ -296,6 +297,8 @@ export interface LineArea {
   forecastHeaderHeight: number;
   /** The header row sits inside the plot, under its top gridline (line.area); topPad then leaves it out. */
   forecastHeaderInPlot: boolean;
+  /** Whether room for those point values would move the value scale: without a move, a pass with it repeats this one. */
+  movedBy: (asked: PointRoom) => boolean;
   /** The divider starts below the header rows, including headers inside a top-key plot. */
   forecastPlot: Rect;
   phaseHeaderHeight: number;
@@ -316,6 +319,15 @@ export interface LineArea {
   xOfValue?: (x: number) => number;
   step: number;
   categoryOrder: Map<Id, number>;
+}
+
+/** The scene that washes, phases and goals are drawn into, after the lines: its nodes and marks so far, and what they claim. */
+export interface LineCanvas {
+  nodes: SceneNode[];
+  occupied: OccupiedIndex;
+  marks: LineMarks;
+  /** The first node after the frame and the axes. */
+  analyticalSceneStart: number;
 }
 
 /** Phase 2 output. */

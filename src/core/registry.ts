@@ -20,12 +20,12 @@ import { AUTHORED_EXAMPLES, withChartFormats, withUnitStandIns, writtenExamples 
 import { hasFormatRecord } from './formatPrecision';
 import type { Geometry, LayoutResult, LintWarning, RefusedLayout } from './types/scene';
 import type { ChartSizing } from './types/sizing';
-import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
+import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, tightAsked, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from './normalize/shared';
 import { checkItemBudget } from './itemBudget';
 import { footnoteSwitch, NO_BARE_ROOM, noRowUnderPlot, owedHiddenLabels, withDensitySelection } from './frame';
 import { prepareLegendLayout } from './legendPolicy';
-import { loadedDeferred } from './deferred';
+import { loadedDeferred, requireDeferred } from './deferred';
 import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
@@ -44,7 +44,6 @@ import { withCalendarLabels } from './calendarData';
 import { laneRoomOf, LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
-import { bracketLostArrows, inTightForm, losesLabel } from './annotateParts';
 import { missesLabel } from './label/lost';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
@@ -729,7 +728,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     const options = withDefaultTarget(authored);
     const inherited = (options as { [CARD_HEIGHT_MEMO]?: CardHeightMemo } | undefined)?.[CARD_HEIGHT_MEMO];
     const borrowed = inherited?.active && inherited.type === def.type;
-    const memo: CardHeightMemo = borrowed ? inherited : { type: def.type, active: true, heights: new Map() };
+    const memo: CardHeightMemo = borrowed ? inherited : { type: def.type, active: true, heights: new Map(), tight: tightAsked.times };
     // Every pass of this call (plot share, density note) gets the one labelled data object that
     // prepareLayout would build each time anew: labelled data stays as it is, and the request
     // memo keys a layout by its data object.
@@ -828,11 +827,12 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     };
     const prepared = (authored as { [LAYOUT_CALL]?: LayoutCall<O, M, DV> } | undefined)?.[LAYOUT_CALL];
     // The wider cards that lend their height are drawn once for all forms.
-    const card = { [CARD_HEIGHT_MEMO]: prepared?.card ?? { type: def.type, active: true, heights: new Map() } as CardHeightMemo };
+    const card = { [CARD_HEIGHT_MEMO]: prepared?.card ?? { type: def.type, active: true, heights: new Map(), tight: tightAsked.times } as CardHeightMemo };
     if (authored && !prepared) authored = { ...card, ...authored };
     // The forms are tried one after another, each on the best one so far, so their costs add up.
     const chooseForm = (): LayoutResult<M, DV> => {
       let geo = drawForm(authored);
+      const drawn = geo;
       if (!geo.refused) card[CARD_HEIGHT_MEMO].first = { width: geo.size.width, height: geo.size.height - laneRoomOf(geo.frame) };
       if (authored && ONE_FORM in authored && !geo.refused) return geo;
       const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean, alike?: O): boolean => {
@@ -858,9 +858,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         && noRowUnderPlot(authored, (authored as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
         take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, hidesFewer);
       }
-      const comparisonHost = COMPARISON_HOSTS[def.type];
-      if (comparisonHost) {
-        const plain = authored, { annotations } = (authored ?? {}) as BaseOptions;
+      const comparisonHost = COMPARISON_HOSTS[def.type], plain = authored, { annotations } = (authored ?? {}) as BaseOptions;
+      if (comparisonHost && annotations?.length) {
+        const { bracketLostArrows, inTightForm, losesLabel } = requireDeferred('annotate');
         // Brackets take room of their own on a card that has it, so these forms look for their height from the start.
         delete card[CARD_HEIGHT_MEMO].first;
         if (!geo.refused && comparisonHost !== 'line') {
@@ -869,7 +869,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           if (bracketed) take({ ...plain, annotations: bracketed } as O, next => losesLabel(next, first) && !losesLabel(first, next));
         }
         // The tightest form of the comparisons draws instead where it prints a label that this one loses and as many comparisons, or where only that form fits the size.
-        const best = geo, tight = inTightForm(annotations, best, comparisonHost);
+        // On a line that never asked for it, that form is the first drawing again.
+        const same = comparisonHost === 'line' && geo === drawn && (prepared ? card : authored as typeof card | undefined)?.[CARD_HEIGHT_MEMO].tight === tightAsked.times;
+        const best = geo, tight = same ? undefined : inTightForm(annotations, best, comparisonHost);
         const comparisons = ({ labels }: Geometry<M, DV>) => labels.filter(({ kind, hidden }) => kind === 'annotation' && !hidden).length;
         if (tight) take({ ...plain, annotations: tight } as O, next => best.refused || losesLabel(next, best) && comparisons(next) >= comparisons(best));
       }

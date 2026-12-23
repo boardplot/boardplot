@@ -3,16 +3,16 @@ import type { Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
 import { linePath } from '../../svgPath';
-import { defaultMeasurer, type FontSpec } from '../../text';
+import type { FontSpec } from '../../text';
 import type { Id } from '../../types/cell';
 import type { Category } from '../../types/data';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import { separatedWashPaint, emphasisWeight, strokeToken, dashToken } from '../../theme';
-import type { Theme } from '../../types/theme';
+import type { LineArea, LineCanvas, LineDomain, LineEnv } from './model';
 import type { LineMarks } from './layout';
 import type { GapFillTone, LineInterpolation, LineOptions } from './types';
 import type { NormSer, NormTarget } from './context';
-import { pushAll } from '../../arrays';
+import { layerWashes } from './shared';
 import { cutEdge, rangeIndexes, type LineRange } from './range';
 
 type GapFillSpec = NonNullable<LineOptions['gapFill']>;
@@ -31,12 +31,7 @@ interface GapRegion {
   points: GapPoint[];
 }
 
-export function resolveGapFillSeries(input: {
-  gapFill: LineOptions['gapFill'];
-  seriesById: Map<Id, NormSer>;
-  warnings: LintWarning[];
-}): [NormSer, NormSer] | null {
-  const { gapFill, seriesById, warnings } = input;
+export function resolveGapFillSeries(gapFill: LineOptions['gapFill'], seriesById: Map<Id, NormSer>, warnings: LintWarning[]): [NormSer, NormSer] | null {
   if (!gapFill) return null;
   const [aId, bId] = gapFill.between;
   const a = seriesById.get(aId);
@@ -62,12 +57,7 @@ export function resolveGapFillSeries(input: {
   return null;
 }
 
-function resolveInterpolation(input: {
-  gapFillSeries: [NormSer, NormSer];
-  interpolationFor: (series: NormSer) => LineInterpolation;
-  warnings: LintWarning[];
-}): LineInterpolation | null {
-  const { gapFillSeries, interpolationFor, warnings } = input;
+function resolveInterpolation(gapFillSeries: [NormSer, NormSer], interpolationFor: LineDomain['interpolationFor'], warnings: LintWarning[]): LineInterpolation | null {
   const a = interpolationFor(gapFillSeries[0]);
   const b = interpolationFor(gapFillSeries[1]);
   if (a !== b) {
@@ -92,17 +82,13 @@ function resolveInterpolation(input: {
   return a;
 }
 
-function collectGapRegions(input: {
+function collectGapRegions(input: Pick<LineDomain, 'cats' | 'compositionInvalidAt'> & Pick<LineArea, 'xOf' | 'y'> & {
   range?: LineRange;
-  cats: Category[];
   seriesA: NormSer;
   seriesB: NormSer;
   rowA: (number | null)[];
   rowB: (number | null)[];
   interpolation: LineInterpolation;
-  compositionInvalidAt: (ci: number) => boolean;
-  xOf: (ci: number) => number;
-  y: (value: number) => number;
 }): GapRegion[] {
   const { cats, seriesA, seriesB, rowA, rowB, interpolation, compositionInvalidAt, xOf, y } = input;
   const regions: GapRegion[] = [];
@@ -144,7 +130,7 @@ function collectGapRegions(input: {
         const d1 = a1 - b1;
         if (d0 * d1 < 0) {
           // Log lines are straight in screen space, so their crossing is too.
-          const log = (y as { log?: boolean }).log === true;
+          const log = y.log === true;
           const from = log ? start.yA - start.yB : d0;
           const to = log ? end.yA - end.yB : d1;
           const fraction = from / (from - to);
@@ -182,18 +168,7 @@ export function gapFillPaint(tone: GapFillTone): Paint {
   return separatedWashPaint(tone === 'good' ? 'goodFill' : tone === 'bad' ? 'badFill' : tone, 'surface-gap');
 }
 
-function addGapRegion(input: {
-  region: GapRegion;
-  regionIndex: number;
-  seriesA: NormSer;
-  seriesB: NormSer;
-  gapFill: GapFillSpec;
-  cats: Category[];
-  occupied: OccupiedIndex;
-  nodes: SceneNode[];
-  marks: GapFillMark[];
-}): void {
-  const { region, regionIndex, seriesA, seriesB, gapFill, cats, occupied, nodes, marks } = input;
+function addGapRegion(region: GapRegion, regionIndex: number, [seriesA, seriesB]: [NormSer, NormSer], gapFill: GapFillSpec, cats: Category[], occupied: OccupiedIndex, nodes: SceneNode[], marks: GapFillMark[]): void {
   if (region.points.length < 2) return;
   const upper = region.points.map((point) => ({ x: point.x, y: point.yA }));
   const lower = [...region.points].reverse().map((point) => ({ x: point.x, y: point.yB }));
@@ -223,57 +198,34 @@ function addGapRegion(input: {
   });
 }
 
-export function renderGapFill(input: {
-  range?: LineRange;
-  xOfValue?: (value: number) => number;
-  gapFillSeries: [NormSer, NormSer] | null;
-  gapFill: LineOptions['gapFill'];
-  interpolationFor: (series: NormSer) => LineInterpolation;
-  pv: (number | null)[][];
-  rowOf: Map<NormSer, number>;
-  cats: Category[];
-  compositionInvalidAt: (ci: number) => boolean;
-  xOf: (ci: number) => number;
-  y: (value: number) => number;
-  warnings: LintWarning[];
-  occupied: OccupiedIndex;
-  nodes: SceneNode[];
-  marks: LineMarks;
-  analyticalSceneStart: number;
-}): void {
-  const { gapFillSeries, gapFill, interpolationFor, pv, rowOf, cats, compositionInvalidAt, xOf, y, warnings, occupied, nodes, marks, analyticalSceneStart } = input;
+export function renderGapFill(domain: LineDomain, area: LineArea, canvas: LineCanvas, warnings: LintWarning[]): void {
+  const { gapFillSeries, options: { gapFill }, pv, rowOf, cats, compositionInvalidAt } = domain;
+  const { xOf, xOfValue, y } = area;
   if (!gapFillSeries || !gapFill) return;
-  const interpolation = resolveInterpolation({ gapFillSeries, interpolationFor, warnings });
+  const interpolation = resolveInterpolation(gapFillSeries, domain.interpolationFor, warnings);
   if (!interpolation) return;
   const [seriesA, seriesB] = gapFillSeries;
-  const range = input.range;
+  const range = domain.x?.range;
   let regions = collectGapRegions({ cats, seriesA, seriesB, rowA: pv[rowOf.get(seriesA)!]!, rowB: pv[rowOf.get(seriesB)!]!, interpolation, compositionInvalidAt, xOf, y,
-    ...(range && input.xOfValue ? { range, cats: range.categories, rowA: range.plotted[rowOf.get(seriesA)!]!, rowB: range.plotted[rowOf.get(seriesB)!]!,
-      compositionInvalidAt: (ci: number) => range.invalid.has(ci), xOf: (ci: number) => input.xOfValue!(range.xs[ci]!) } : {}) });
-  if (range && input.xOfValue) {
+    ...(range && xOfValue ? { range, cats: range.categories, rowA: range.plotted[rowOf.get(seriesA)!]!, rowB: range.plotted[rowOf.get(seriesB)!]!,
+      compositionInvalidAt: (ci: number) => range.invalid.has(ci), xOf: (ci: number) => xOfValue(range.xs[ci]!) } : {}) });
+  if (range && xOfValue) {
     const visible = new Map(range.indexes.map((source, ci) => [source, ci]));
     regions = regions.flatMap(region => {
       const clipped = ['yA', 'yB'].map(key => cutEdge({ points: region.points.map(p => ({ x: p.x, y: p[key as 'yA' | 'yB'], ci: visible.get(p.ci) ?? (p.ci < range.indexes[0]! ? 0 : cats.length - 1) })) },
-        'linear', input.xOfValue!(range.lo), input.xOfValue!(range.hi)).points);
+        'linear', xOfValue(range.lo), xOfValue(range.hi)).points);
       return clipped[0]!.length < 2 ? [] : [{ sign: region.sign, points: clipped[0]!.map((p, i) => ({ ci: p.ci, x: p.x, yA: p.y, yB: clipped[1]![i]!.y })) }];
     });
   }
   const gapFillNodes: SceneNode[] = [];
   const gapFillMarks: GapFillMark[] = [];
-  regions.forEach((region, regionIndex) => addGapRegion({ region, regionIndex, seriesA, seriesB, gapFill, cats, occupied, nodes: gapFillNodes, marks: gapFillMarks }));
+  regions.forEach((region, regionIndex) => addGapRegion(region, regionIndex, gapFillSeries, gapFill, cats, canvas.occupied, gapFillNodes, gapFillMarks));
   if (gapFillNodes.length === 0) {
     warnings.push({ code: 'gapfill-no-area', severity: 'info', message: `gapFill '${seriesA.id}' vs '${seriesB.id}' has no non-zero shared region` });
     return;
   }
-  marks.gapFills = gapFillMarks;
-  const analyticalNodes = nodes.splice(analyticalSceneStart);
-  const areas = analyticalNodes.filter((node) => node.part === 'area');
-  const baseline = analyticalNodes.filter((node) => node.part === 'baseline');
-  const foreground = analyticalNodes.filter((node) => node.part !== 'area' && node.part !== 'baseline');
-  pushAll(nodes, areas);
-  pushAll(nodes, gapFillNodes);
-  pushAll(nodes, baseline);
-  pushAll(nodes, foreground);
+  canvas.marks.gapFills = gapFillMarks;
+  layerWashes(canvas, [], gapFillNodes);
 }
 
 function targetCandidates(cx: number, cy: number, measured: { width: number; height: number }): SlotCandidate[] {
@@ -325,27 +277,11 @@ function namesValue(name: string, value: string): boolean {
   return new RegExp(`(^|(?<!\\d)\\s)${escaped}[%).]*$`, 'u').test(name.trim());
 }
 
-function addTarget(theme: Theme, input: {
-  target: NormTarget;
-  categoryOrder: Map<Id, number>;
-  xOf: (ci: number) => number;
-  y: (value: number) => number;
-  nodes: SceneNode[];
-  occupied: OccupiedIndex;
-  fmt: (value: number) => string;
-  labelFont: FontSpec;
-  measure: typeof defaultMeasurer;
-  labelRequests: LabelRequest[];
-  plot: Rect;
-  /** Right bound for a goal's name: the canvas, since the last goal stands on the plot's edge. */
-  rightEdge?: number;
-  targetLabelIds: Set<Id>;
-  /** The goal's series draws a filled area. */
-  areaSeries: boolean;
-  moreSeats?: boolean;
-}): TargetMark {
-  const { target, categoryOrder, xOf, y, nodes, occupied, fmt, labelFont, measure, labelRequests, plot, targetLabelIds } = input;
-  const right = Math.max(plot.x + plot.w, input.rightEdge ?? 0);
+function addTarget({ theme, size, measure }: LineEnv, { fmt, options }: LineDomain, { categoryOrder, xOf, y, plot }: LineArea, labelFont: FontSpec, { nodes, occupied, marks }: LineCanvas, labelRequests: LabelRequest[], target: NormTarget): TargetMark {
+  // The goal's series draws a filled area.
+  const areaSeries = marks.series.some((mark) => mark.seriesId === target.seriesId && mark.areaNodeId !== undefined);
+  // Right bound for a goal's name: the canvas, since the last goal stands on the plot's edge.
+  const right = Math.max(plot.x + plot.w, size.width - 4);
   const cx = xOf(categoryOrder.get(target.at)!);
   const cy = y(target.value);
   nodes.push({ t: 'circle', id: target.id, cx, cy, r: 4.5, fill: { token: 'background' }, stroke: { token: 'markInk' }, strokeWidth: strokeToken(theme, 'mark'), owner: { seriesId: target.seriesId, categoryId: target.at, pointId: target.id }, part: 'targetMarker', display: { value: fmt(target.value) } });
@@ -353,7 +289,6 @@ function addTarget(theme: Theme, input: {
   let labelId: Id | undefined;
   if (target.label) {
     labelId = `target-label:${target.id}`;
-    targetLabelIds.add(labelId);
     const targetFont = { ...labelFont, weight: emphasisWeight(theme) };
     // A goal prints its value under its name; "2028 goal" alone would leave the 72 to the axis.
     // A name that already prints the value ("EU target 70%") does not print it twice.
@@ -383,60 +318,46 @@ function addTarget(theme: Theme, input: {
       align: 'middle',
       typeRole: 'label', font: targetFont,
       priority: PRIORITY.extreme,
-      candidates: [...targetCandidates(cx, cy, measured), ...(input.moreSeats ? rescue() : [])].filter((candidate) =>
+      candidates: [...targetCandidates(cx, cy, measured), ...(GOAL_SEATS in options ? rescue() : [])].filter((candidate) =>
         candidate.rect.x >= plot.x && candidate.rect.y >= plot.y &&
         candidate.rect.x + candidate.rect.w <= right &&
         candidate.rect.y + candidate.rect.h <= plot.y + plot.h &&
         // The label shares its series' owner, so the solver would let it sit on that series' line
         // and point markers; a goal's name there hides the point it is compared with. An area's
         // fill claims the same way, and a label may sit on that fill, so an area keeps every seat.
-        (input.areaSeries || !occupied.hits(candidate.rect, 0, (claim) => !(claim.kind === 'mark' && claim.part === undefined && claim.owner.seriesId === target.seriesId)))),
+        (areaSeries || !occupied.hits(candidate.rect, 0, (claim) => !(claim.kind === 'mark' && claim.part === undefined && claim.owner.seriesId === target.seriesId)))),
     });
   }
   return { seriesId: target.seriesId, categoryId: target.at, value: target.value, nodeId: target.id, ...(labelId ? { labelId } : {}) };
 }
 
-export function renderTargets(theme: Theme, input: {
-  targets: NormTarget[];
-  categoryOrder: Map<Id, number>;
-  xOf: (ci: number) => number;
-  y: (value: number) => number;
-  nodes: SceneNode[];
-  occupied: OccupiedIndex;
-  fmt: (value: number) => string;
-  labelFont: FontSpec;
-  measure: typeof defaultMeasurer;
-  labelRequests: LabelRequest[];
-  plot: Rect;
-  marks: LineMarks;
-  rightEdge?: number;
-  moreSeats?: boolean;
-}): Set<Id> {
-  const targetLabelIds = new Set<Id>();
-  if (input.targets.length === 0) return targetLabelIds;
+export function renderTargets(env: LineEnv, domain: LineDomain, area: LineArea, labelFont: FontSpec, canvas: LineCanvas, labelRequests: LabelRequest[]): Set<Id> {
+  const { targets: goals } = domain;
+  const { categoryOrder } = area;
+  const { nodes, occupied, marks } = canvas;
+  if (goals.length === 0) return new Set();
   // Goals past a series' last point continue it as a dashed path, so
   // the reader sees the way from the forecast to 2028 and 2030.
-  for (const seriesId of new Set(input.targets.map((target) => target.seriesId))) {
-    const targets = input.targets.filter((target) => target.seriesId === seriesId);
-    const last = input.marks.series.find((mark) => mark.seriesId === seriesId)?.points.at(-1);
-    const lastIndex = last ? input.categoryOrder.get(last.categoryId) : undefined;
+  for (const seriesId of new Set(goals.map((target) => target.seriesId))) {
+    const targets = goals.filter((target) => target.seriesId === seriesId);
+    const last = marks.series.find((mark) => mark.seriesId === seriesId)?.points.at(-1);
+    const lastIndex = last ? categoryOrder.get(last.categoryId) : undefined;
     if (!last || lastIndex === undefined) continue;
-    const ahead = targets.filter((target) => input.categoryOrder.get(target.at)! > lastIndex)
-      .sort((a, b) => input.categoryOrder.get(a.at)! - input.categoryOrder.get(b.at)!);
+    const ahead = targets.filter((target) => categoryOrder.get(target.at)! > lastIndex)
+      .sort((a, b) => categoryOrder.get(a.at)! - categoryOrder.get(b.at)!);
     if (ahead.length === 0) continue;
-    const path = [{ x: last.x, y: last.y }, ...ahead.map((target) => ({ x: input.xOf(input.categoryOrder.get(target.at)!), y: input.y(target.value) }))];
-    input.nodes.push({ t: 'path', id: `target-path:${seriesId}`, d: path.map((point, i) => `${i === 0 ? 'M' : 'L'}${fmtN(point.x)} ${fmtN(point.y)}`).join(''), stroke: { token: 'markInk' }, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference'), owner: { seriesId }, part: 'targetPath' });
+    const path = [{ x: last.x, y: last.y }, ...ahead.map((target) => ({ x: area.xOf(categoryOrder.get(target.at)!), y: area.y(target.value) }))];
+    nodes.push({ t: 'path', id: `target-path:${seriesId}`, d: path.map((point, i) => `${i === 0 ? 'M' : 'L'}${fmtN(point.x)} ${fmtN(point.y)}`).join(''), stroke: { token: 'markInk' }, width: strokeToken(env.theme, 'rule'), dash: dashToken(env.theme, 'reference'), owner: { seriesId }, part: 'targetPath' });
     path.slice(1).forEach((point, i) => {
       const from = path[i]!;
       for (let k = 0; k < 8; k++) {
         const [x0, y0] = [from.x + (point.x - from.x) * k / 8, from.y + (point.y - from.y) * k / 8];
         const [x1, y1] = [from.x + (point.x - from.x) * (k + 1) / 8, from.y + (point.y - from.y) * (k + 1) / 8];
         // An empty owner: no label, the series' own goal names included, sits on the dashes.
-        input.occupied.claim({ x: Math.min(x0, x1) - 1, y: Math.min(y0, y1) - 1, w: Math.abs(x1 - x0) + 2, h: Math.abs(y1 - y0) + 2 }, 'mark', {}, 'targetPath');
+        occupied.claim({ x: Math.min(x0, x1) - 1, y: Math.min(y0, y1) - 1, w: Math.abs(x1 - x0) + 2, h: Math.abs(y1 - y0) + 2 }, 'mark', {}, 'targetPath');
       }
     });
   }
-  const targetMarks = input.targets.map((target) => addTarget(theme, { ...input, target, targetLabelIds, areaSeries: input.marks.series.some((mark) => mark.seriesId === target.seriesId && mark.areaNodeId !== undefined) }));
-  input.marks.targets = targetMarks;
-  return targetLabelIds;
+  marks.targets = goals.map((target) => addTarget(env, domain, area, labelFont, canvas, labelRequests, target));
+  return new Set(marks.targets.flatMap(({ labelId }) => labelId ?? []));
 }

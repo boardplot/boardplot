@@ -35,8 +35,8 @@ import { ringToneRefusal } from './refusals';
 import { cardFrameTheme, cardSize } from './card';
 import { pushAll } from '../../arrays';
 import { END_LABEL_GAP, SPARKLINE_RING_RADIUS, plotSparkline, sparkGapNodes, sparklineDomain, type SparklineDomain } from './layout';
-import { semanticPalettePaint } from '../../palettePaint';
 import { refuseData } from '../refuseData';
+import { semanticPalettePaint } from '../../palettePaint';
 
 /**
  * The width of a framed sparkline that authors none. At the 176 px of a bare tile its title, subtitle and source

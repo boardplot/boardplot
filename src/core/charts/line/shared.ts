@@ -14,8 +14,17 @@ import type { Theme } from '../../types/theme';
 import type { Paint, PlacedLabel, SceneNode } from '../../types/scene';
 import { defaultAnnotationId, type Annotation } from '../../types/annotations';
 import type { NormSer } from './context';
+import type { LineCanvas } from './model';
 import type { LineInterpolation } from './types';
-import { maxOf, minOf } from '../../arrays';
+import { maxOf, minOf, pushAll } from '../../arrays';
+
+/** Puts washes into the drawn scene: under the area fills, over them, or over the baseline. The lines and their markers stay on top. */
+export function layerWashes({ nodes, analyticalSceneStart }: LineCanvas, underAreas: SceneNode[], overAreas: SceneNode[] = [], overBaseline: SceneNode[] = []): void {
+  const drawn = nodes.splice(analyticalSceneStart);
+  const parts = ['area', 'baseline'];
+  const of = (part: string) => drawn.filter((node) => node.part === part);
+  for (const layer of [underAreas, of('area'), overAreas, of('baseline'), overBaseline, drawn.filter((node) => !parts.includes(node.part!))]) pushAll(nodes, layer);
+}
 
 export interface AreaOutline {
   id: Id;

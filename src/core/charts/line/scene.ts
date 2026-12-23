@@ -19,11 +19,11 @@ import { strokeToken } from '../../theme';
 import type { AxisGeometry, LintWarning, PaintWarningRule, SceneNode } from '../../types/scene';
 import { resolvePaintWarnings } from '../../paintWarningRules';
 import { lineSeriesAdjacentWarnings } from './adjacent';
-import { GOAL_SEATS, renderGapFill, renderTargets } from './difference';
+import { renderGapFill, renderTargets } from './difference';
 import { renderFanWashes } from './fan';
 import { actualHeader, forecastDividerAt, forecastStroke, placeForecastHeaders } from './forecast';
-import { renderLineMarks, renderPhaseFills, reversePathTail } from './marks';
-import { bandHatch, pathFor } from './shared';
+import { renderLineMarks, renderPhaseFills } from './marks';
+import { bandHatch } from './shared';
 import { lineMeans } from './means';
 import type { LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
 import { layoutReferenceBands } from './referenceBands';
@@ -46,7 +46,7 @@ export function layoutLineMarks(
   warnings: LintWarning[],
 ): LineMarkGeometry {
   const { theme, measure, highlights } = env;
-  const { options, drawnSeries, pv, rowOf, cats, isStacked, isArea, compositionInvalidAt, cumTop, cumBot, interpolationFor, dLo, dHi } = domain;
+  const { options, drawnSeries, pv, rowOf, cats, isStacked, isArea, cumTop, cumBot, dLo, dHi } = domain;
   const { plot, y, pointY, xOf } = area;
   const { tickFont, labelFont } = text;
   const nodes: SceneNode[] = [...area.frame.nodes];
@@ -140,54 +140,33 @@ export function layoutLineMarks(
   placeForecastHeaders(area.forecast, xOf, area.forecastPlot, area.forecastHeaderInPlot ? area.forecastPlot.y + 2 : area.forecastPlot.y - area.phaseHeaderHeight - area.forecastHeaderHeight, text.secondaryFont, measure, headerRequests, claims, options.strings!.forecastHeader!, forecastDividerAt(domain), actualHeader(domain));
   const baseY = dLo <= 0 && dHi >= 0 ? y(0) : plot.y + plot.h;
   const rendered = renderLineMarks({
-    theme,
+    ...env, ...domain, ...area, ...paints,
     language: options.locale?.language,
-    clamp: domain.clamp,
     strings: options.strings,
-    highlights: env.highlights,
-    drawnSeries, refSeries: domain.refSeries, pv, rowOf, cats, isStacked, isArea, compositionInvalidAt, y: pointY, cumTop, cumBot, xOf,
-    hasSuppressed100: domain.nmCats100.size > 0 || domain.naCats100.size > 0, baseY, plot,
-    range: domain.x?.range, xOfValue: area.xOfValue,
+    y: pointY,
+    hasSuppressed100: domain.nmCats100.size > 0 || domain.naCats100.size > 0, baseY,
+    range: domain.x?.range,
     // A stacked band's forecast overlay is a second cue (hatchStrength). Its
     // stripes are the page colour at 45% over the band's own fill (one solid colour, not an opacity), hair
     // weight, 9.6 px apart along x at the default strength; lower strengths spread and fade them.
     hatch: bandHatch(theme, options.hatchStrength),
     seriesPaint: paints.series,
     pointPaint: paints.point,
-    markerExtent: paints.markerExtent,
     areaFillPaint: paints.areaFill,
-    areaFilled: paints.areaFilled,
     // A plain line's forecast keeps its colour; the dashes, open markers and divider mark it.
     forecastLinePaint: (series, index) => isArea || domain.variant === 'line' ? paints.series(series, index) : forecastStroke(paints.series(series, index), theme,
       paints.seriesCrossesShadedBand(series)),
-    lineWidthOf: paints.lineWidthOf,
-    lineHollowOf: paints.lineHollowOf,
-    interpolationFor,
-    dashOf: paints.dashOf,
-    markerOf: paints.markerOf,
-    hollowAt: paints.hollowAt,
-    rebased: domain.rebased,
-    variant: domain.variant,
-    pctFmt: env.pctFmt,
-    shareTexts: domain.shareTexts,
-    authoredPctFmt: env.authoredPctFmt,
-    fmt: domain.fmt,
     seriesFmt: domain.valueSpec.forSeries,
-    absOf: domain.absOf,
-    bumpPointState: paints.bumpPointState,
     inlineNamesEnabled: reserves.endpoint.inlineNamesEnabled,
     ...(latestPointSeries === undefined ? {} : { latestPointSeries }),
-    ...(domain.bumpDerived ? { bump: domain.bumpDerived, bumpOmitted: domain.bumpOmitted } : {}),
-    nmCats100: domain.nmCats100,
-    naCats100: domain.naCats100,
+    bump: domain.bumpDerived,
     naGlyph: notApplicableGlyph(options.strings),
     labelFont,
-    measure,
     refPaintOf: paints.ref,
     nodes,
     occupied: claims,
   });
-  const { marks, analyticalSceneStart, paintedAreaCats } = rendered;
+  const { marks, paintedAreaCats } = rendered;
   const paintWarningRules: PaintWarningRule[] = [];
   const before = warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss', 'line-band-authored-contrast'].includes(warning.code)).length;
   pushAll(warnings, lineSeriesAdjacentWarnings({ marks, nodes, cats, drawnSeries, cumBot, cumTop, paintedAreaCats, isStacked, isArea, highlights, paintCss: paints.css, theme, capture: { rules: paintWarningRules, before } }));
@@ -195,34 +174,15 @@ export function layoutLineMarks(
     paintWarningRules.push({ ...rule, before });
     pushAll(warnings, resolvePaintWarnings(theme, [{ ...rule, before }]));
   }
-  // shaded difference between two named series
-  renderGapFill({
-    range: domain.x?.range, xOfValue: area.xOfValue,
-    gapFillSeries: domain.gapFillSeries, gapFill: options.gapFill, interpolationFor, pv, rowOf, cats, compositionInvalidAt, xOf, y,
-    warnings, occupied: claims, nodes, marks, analyticalSceneStart,
-  });
+  const canvas = { nodes, occupied: claims, marks, analyticalSceneStart: rendered.analyticalSceneStart };
+  renderGapFill(domain, area, canvas, warnings);
   // uncertainty fan: nested washes, outermost first, behind everything
-  renderFanWashes(theme, {
-    language: options.locale?.language,
-    range: domain.x?.range, xOfValue: area.xOfValue,
-    fan: domain.fan, fanPaints: paints.fanPaints, fanLadder: paints.fanLadder, interpolationFor, pv, rowOf, cats, compositionInvalidAt, xOf, y,
-    pathFor, reversePathTail, fmt: domain.fanFmt ?? domain.fmt, numberSpec: domain.valueSpec.spec, occupied: claims, warnings, nodes, marks, analyticalSceneStart,
-  });
+  renderFanWashes(theme, domain, area, paints, canvas, warnings);
   const phaseRequests: LabelRequest[] = [];
-  const phaseDerived = renderPhaseFills(theme, {
-    language: options.locale?.language,
-    range: domain.x?.range, xOfValue: area.xOfValue,
-    phases: domain.phases, pv, rowOf, cats, xOf, y, baseY, plot: area.forecastPlot, phaseHeaderHeight: area.phaseHeaderHeight,
-    paletteRamp: env.paletteRamp, palette: options.palette, fmt: domain.fmt, measure, tickFont,
-    labelRequests: phaseRequests, occupied: claims, nodes, marks, analyticalSceneStart, forecast: area.forecast,
-  });
-  // authored future/goal targets
+  const phaseDerived = renderPhaseFills(env, domain, area, tickFont, baseY, canvas, phaseRequests);
   drawLineTrends(theme, domain, area, paints, nodes, claims);
   const targetRequests: LabelRequest[] = [];
-  const targetLabelIds = renderTargets(env.theme, {
-    targets: domain.targets, categoryOrder: area.categoryOrder, xOf, y, nodes, occupied: claims, fmt: domain.fmt, labelFont, measure,
-    labelRequests: targetRequests, plot, marks, rightEdge: env.size.width - 4, moreSeats: GOAL_SEATS in options,
-  });
+  const targetLabelIds = renderTargets(env, domain, area, labelFont, canvas, targetRequests);
   const { meanValue, meanValueFor } = lineMeans(domain.population?.plotted ?? pv, rowOf, drawnSeries, domain.population?.categories ?? cats, !domain.rebased && domain.variant !== 'stacked100-area');
   claimValueLines(reserves.annList, meanValue, meanValueFor, cats, area, claims);
   if (referenceBands) pushAll(nodes, referenceBands.column);

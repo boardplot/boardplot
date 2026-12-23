@@ -374,12 +374,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     }
     return parts;
   };
-  const composeEnd = (s: NormSer, end: EndVal, cat: Category, side: 'left' | 'right', compact = false): string => {
-    const text = composeEndParts(s, end, cat, side, compact)
-      .map((p) => p.text)
-      .join(' ');
-    return text;
-  };
+  const composeEnd = (...of: Parameters<typeof composeEndParts>): string => composeEndParts(...of).map((p) => p.text).join(' ');
 
   // ---- fonts ----
   const labelFont: FontSpec = { family: theme.type.family, ...theme.type.label };
@@ -628,17 +623,13 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const fullRightReqs = plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right'));
   const compactable = endContent !== null && options.labels !== false && !Array.isArray(options.labels?.series)
     && plottedSeries.length > 1 && endContent.includes('series') && endContent.length > 1;
-  const gapCompact = compactable
-    && frameResult.plot.w - colReserve - sideDemand('left') - sideDemand('right') - 2 * RAIL_GAP < COMPACT_GAP;
   // Capped demands can fit even though their names do not. Keep the wider
   // name column until both full columns print without a cut.
-  const cutCompact = compactable && !gapCompact
-    && (fullLeftReqs.some((req) => req.title !== undefined) || fullRightReqs.some((req) => req.title !== undefined));
-  const compactLeftReqs = gapCompact || cutCompact ? plottedSeries.map((s) => mkEndReq(s, s.a, c0, 'left', true)) : [];
-  const rightCap = gapCompact || cutCompact
-    ? Math.max(sideCap, frameResult.plot.w - colReserve - sideMax(compactLeftReqs) - 2 * RAIL_GAP - COMPACT_MIN_GAP)
-    : sideCap;
-  const compactRightReqs = gapCompact || cutCompact ? plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right', true, rightCap)) : [];
+  const tight = compactable && (frameResult.plot.w - colReserve - sideDemand('left') - sideDemand('right') - 2 * RAIL_GAP < COMPACT_GAP
+    || [...fullLeftReqs, ...fullRightReqs].some((req) => req.title !== undefined));
+  const compactLeftReqs = tight ? plottedSeries.map((s) => mkEndReq(s, s.a, c0, 'left', true)) : [];
+  const rightCap = Math.max(sideCap, frameResult.plot.w - colReserve - sideMax(compactLeftReqs) - 2 * RAIL_GAP - COMPACT_MIN_GAP);
+  const compactRightReqs = tight ? plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right', true, rightCap)) : [];
 
   // ---- plot rect: annotation/category headroom on top, label margins at sides ----
   const { catH, plotY, plotH } = plotVerticals();
@@ -744,7 +735,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   // Compact names a line on the second rail only, so it pays only when that
   // rail seats every label: a label dropped for density would leave its line
   // unnamed. The two-rail layout then names each line on the rail that keeps it.
-  const compact = (gapCompact || cutCompact) && seatSide(compactRightReqs, 'right').dropped.length === 0;
+  const compact = tight && seatSide(compactRightReqs, 'right').dropped.length === 0;
   const leftReqs = compact ? compactLeftReqs : fullLeftReqs;
   const rightReqs = compact ? compactRightReqs : fullRightReqs;
   const leftMax = endContent ? sideMax(leftReqs) : 0;
@@ -894,19 +885,17 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
       w: r.w,
       h: r.h,
     });
+    const requestOf = (r: EndReq) => ({
+      id: `series:${r.s.id}:${cat.id}`, kind: 'series' as const, owner: { seriesId: r.s.id, categoryId: cat.id },
+      text: r.text, ...(r.shows ? { shows: r.shows } : {}), font: endFontOf(r.s), priority: r.priority,
+    });
     kept.forEach((r, i) => {
       if (side === 'right') rowCenters.set(r.s.id, centers[i]!);
       labelRequests.push({
-        id: `series:${r.s.id}:${cat.id}`,
-        kind: 'series',
-        owner: { seriesId: r.s.id, categoryId: cat.id },
-        text: r.text,
-        ...(r.shows ? { shows: r.shows } : {}),
+        ...requestOf(r),
         lines: r.lines,
         ...(r.title !== undefined ? { title: r.title } : {}),
         ...(r.fontStep ? { fontStep: r.fontStep } : {}),
-        font: endFontOf(r.s),
-        priority: r.priority,
         // A highlighted end passes the minimal density gate, also under an authored low priority.
         ...(highlights.has(r.s.id) ? { keepWhenDense: true as const } : {}),
         // Spread boxes may touch (SPREAD_GAP), so the solver pads them by 0.
@@ -921,22 +910,15 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
       });
     });
     for (const r of [...dropped, ...reqs.filter((x) => x.suppressed)]) {
-      const desired = desiredOf(r);
       labelRequests.push({
-        id: `series:${r.s.id}:${cat.id}`,
-        kind: 'series',
-        owner: { seriesId: r.s.id, categoryId: cat.id },
-        text: r.text,
-        ...(r.shows ? { shows: r.shows } : {}),
+        ...requestOf(r),
         lines: [r.text],
-        font: endFontOf(r.s),
-        priority: r.priority,
         redundant: true,
         // Dropped because the side could not give every end label readable
         // pitch — NOT because the name appears elsewhere. Publishing this as
         // 'redundant' told a reader the omission was free when it was not.
         suppressedAs: 'density' as const,
-        candidates: [{ slot, rect: rectFor(r, desired), penalty: 0 }],
+        candidates: [{ slot, rect: rectFor(r, desiredOf(r)), penalty: 0 }],
       });
     }
     return kept;
