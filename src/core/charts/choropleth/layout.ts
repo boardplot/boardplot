@@ -280,6 +280,7 @@ export function layoutChoropleth(data: ChoroplethData, options: ChoroplethOption
 
 // A secondary listed pass can stop when its key alone excludes every height its caller allows.
 const listedKeyTooTall = Symbol('listed-key-too-tall');
+const roomyMiss = Symbol('roomy-miss');
 interface FirstListedMove {
   inputs: object;
   bottom: number;
@@ -316,6 +317,8 @@ function layoutMapPass(
   rootFrameProbe?: FrameFitProbe,
   /** The map stands in for a value table that found no place: it keeps the plain list, and the table is its other form. */
   forTable = false,
+  /** The least width of the drawn map: a narrower map, or one whose list does not fit, stops with `roomyMiss`. */
+  minMapW?: number,
 ): Geometry<ChoroplethMarks, ChoroplethDerived> {
   // A taller listed alternative, a changed table or a map grown by its rows
   // can change the winning drawing. The one-frame shortcut excludes these.
@@ -572,12 +575,11 @@ function layoutMapPass(
   // At a width-only probe, a horizontal key never takes a side column. Its listed
   // regions wrap in the width left by the frame, for every later subset and height.
   // A heading or single member wider than that room still needs a regular layout.
-  if (widthBound?.width === size.width && !pinnedHeight && !data.overlays?.length && plot0.w >= 200
+  const widthKnown = widthBound?.width === size.width && !data.overlays?.length && plot0.w >= 200
     && (measure === defaultMeasurer || hasCompleteTableWidths(measure))
     && (!named || (legendOptions.position !== 'left' && legendOptions.position !== 'right'))
-    && mapMemberColumnWidth({ ...keyBase, smallIds: new Set(valuesById.keys()), plot: plot0, position: 'top' }) <= plot0.w) {
-    throw widthBound;
-  }
+    && mapMemberColumnWidth({ ...keyBase, smallIds: new Set(valuesById.keys()), plot: plot0, position: 'top' }) <= plot0.w;
+  if (widthKnown && !pinnedHeight) throw widthBound;
   // An unnamed key stands in a column beside the map, instead of a row above it, when the map
   // comes out clearly larger that way: a wide slot of a set height, which the key row would eat. The
   // choice counts the small regions only, so a later pass that lists more labels keeps it; in a roomy
@@ -585,6 +587,7 @@ function layoutMapPass(
   let position: 'right' | 'left' | 'bottom' | 'top' | 'auto' = named ? legendOptions.position : 'auto';
   const widthFloor = PLOT_W_FLOOR_DEMOTED * size.width;
   const keyMaxW = Math.max(1, plot0.w - MAP_GAP - widthFloor);
+  const drawnWidth = ({ w, h }: { w: number; h: number }) => Math.min(w, h / packAspect);
   const mapWidthFor = (w: number, h: number) => Math.min(w - 2 * MAP_PAD, (Math.min(h, sideCapH) - 2 * yPad) / packAspect);
   /** The width of the drawn map beside a key column and under a key row that hold these regions; 0 where the key does not fit. */
   const mapWidths = (ids: ReadonlySet<string>, more?: number) => {
@@ -766,6 +769,8 @@ function layoutMapPass(
         : minMapHeight + tableGap + table.size(table.rowsAcross(area.w), area.w).h : minMapHeight)),
     naturalHeight,
   });
+  // On a set height the key first takes its place. In a row it holds the width bound here too.
+  if (widthKnown && small.position !== 'right' && small.position !== 'left' && sizing.minHeight <= size.height && !forTable) throw widthBound;
   // The short first drawing returns its own floor before it can try
   // listed regions. The registry checks that same floor and frame.
   if (rootFrameProbe && data.pack === 'world' && options.labels === 'all' && !table && !data.overlays?.length
@@ -817,8 +822,17 @@ function layoutMapPass(
   // the row as far as no region or dot of it lies under the key.
   const keyArea: Rect = { x: small.blocks.x - MAP_GAP, y: small.blocks.y - MAP_GAP, w: small.blocks.w + 2 * MAP_GAP, h: small.blocks.h + 2 * MAP_GAP };
   const padding = mapLabels.eligibleIds.size ? undefined : compactPadding;
-  const prepare = (rect: Rect, fills?: ReadonlyMap<string, Paint>) => prepareMapLayout(pack, rect, laneSpan, occupied, valuesById, mapLabels,
-    visibleMarkerIds, theme, measure, mapCtx, valueTexts, padding, withTable, fills);
+  const listMisses = sizing.minHeight > size.height || (sizing.minWidth ?? 0) > size.width;
+  // A glyph this pass leaves out changes the key, so a map with overlays waits for its glyphs.
+  const checkWidth = minMapW === undefined || overlays.length ? undefined : (frame: Rect) => {
+    if (listMisses || drawnWidth(frame) < minMapW) throw roomyMiss;
+  };
+  const prepare = (rect: Rect, last = false, fills?: ReadonlyMap<string, Paint>) => {
+    // The map without a gutter is the widest one, and each later rect is shorter.
+    checkWidth?.(choroplethMapFrame(rect, 0, pack.id, padding));
+    return prepareMapLayout(pack, rect, laneSpan, occupied, valuesById, mapLabels,
+      visibleMarkerIds, theme, measure, mapCtx, valueTexts, padding, withTable, fills, last ? checkWidth : undefined);
+  };
   const reserved = mapArea.y - plot.y;
   let prepared: ReturnType<ReturnType<typeof prepare>['draw']> | undefined;
   if (small.position === 'top' && reserved > 0) {
@@ -860,7 +874,7 @@ function layoutMapPass(
     && (measure === defaultMeasurer || hasCompleteTableWidths(measure))
     && pack.regions.every(region => region.polygons.length && valuesById.get(region.id) != null)
     ? new Map(pack.regions.map(region => [region.id, scale.paint(valuesById.get(region.id)!)])) : undefined;
-  const { labelLayout, mapFrame, fitted, leaderLanes, outsideFits, drawnLabels } = prepared ?? prepare(mapArea, fills).draw();
+  const { labelLayout, mapFrame, fitted, leaderLanes, outsideFits, drawnLabels } = prepared ?? prepare(mapArea, true, fills).draw();
   if (drawnLabels) occupied = drawnLabels.occupied;
   // At two tall card heights the map can occupy exactly the same area above
   // the footer. Only the first list with every label visible may bypass the
@@ -909,7 +923,8 @@ function layoutMapPass(
     if (!geoOverlayInFrame(anchor, mapFrame) || (heightReady && glyphDiscs.some(prior => Math.hypot(anchor.x - prior.x, anchor.y - prior.y) < radius + prior.radius))) nextOmitted.add(overlay.id);
     else glyphDiscs.push({ ...anchor, radius });
   });
-  if (nextOmitted.size > omittedOverlays.size) return layoutMapPass(data, options, listed, pass, new Map(), nextOmitted, noteTrial, undefined, undefined, forTable);
+  if (nextOmitted.size > omittedOverlays.size) return layoutMapPass(data, options, listed, pass, new Map(), nextOmitted, noteTrial, undefined, undefined, forTable, minMapW);
+  if (minMapW !== undefined && (listMisses || drawnWidth(mapFrame) < minMapW)) throw roomyMiss;
 
   const nodes: SceneNode[] = [...frameResult.nodes];
   // Region outline, the grammar's hair stroke. It is centred on the path, so a
@@ -1114,13 +1129,15 @@ function layoutMapPass(
     under,
   });
   const nearest = overlays.length ? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height }) : occupied;
-  if (overlays.length) for (const claim of occupied.snapshot()) nearest.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+  if (overlays.length) occupied.copyTo!(nearest);
   let overlayResult = drawOverlays(nearest);
+  const regionsById = new Map(overlays.length ? fitted.regions.map((region) => [region.id, region]) : []);
+  const filled = overlays.length ? marks.regions.filter((mark) => mark.state !== 'not-in-data')
+    .map((mark) => { const region = regionsById.get(mark.id)!; return { mark, region, bounds: boundsOfPolygons(region.polygons) }; }) : [];
   const onOneFill = overlays.length ? drawOverlays(occupied, (rect) => {
     const box = { x: rect.x - 1, y: rect.y, w: rect.w + 2, h: rect.h };
-    for (const mark of marks.regions) {
-      const region = mark.state === 'not-in-data' ? undefined : fitted.regions.find(({ id }) => id === mark.id);
-      if (!region) continue;
+    for (const { mark, region, bounds: [minX, minY, maxX, maxY] } of filled) {
+      if (box.x > maxX || box.x + box.w < minX || box.y > maxY || box.y + box.h < minY) continue;
       if (candidatesMeetingOutline([{ slot: '', rect: box, penalty: 0 }], region)[0]) return 'edge';
       if (region.polygons.some((polygon) => inPolygon(rect, polygon))) return mark.state !== 'value' ? 'edge' : { insideFill: paintColor(theme, mark.fill), insidePaint: mark.fill };
     }
@@ -1130,8 +1147,6 @@ function layoutMapPass(
   // texts chooses the list and the map size. So the texts move only where the same ones print.
   if (onOneFill?.labels.every((label, index) => !label.hidden === !overlayResult.labels[index]!.hidden)) overlayResult = onOneFill;
   else occupied = nearest;
-  // Every text of the map has its seat by now, so a region label that moves takes none from a marker text.
-  solved.shorten?.(occupied);
   pushAll(warnings, overlayResult.warnings);
   if (overlayResult.marks.length) marks.overlays = overlayResult.marks;
 
@@ -1189,6 +1204,8 @@ function layoutMapPass(
   };
   const debug = geometry.debug!;
   finishSelectedMap.set(debug, () => {
+    // Every text of the map has its seat by now, so a region label that moves takes none from a marker text.
+    solved.shorten?.(occupied);
     small.appendNodes(nodes);
     pushAll(nodes, tableDrawn?.nodes ?? []);
     for (const node of labelsToNodes(theme, solved.placed, (label) => solved.fontByLabel.get(label.id)!)) {
@@ -1250,7 +1267,6 @@ function layoutMapPass(
   if (pass || !pinnedHeight || table || forTable) return drawn;
   // On a set height the list takes its room from the map. A roomy pass gives the map more of it, and
   // stands only where it prints every region name, value and marker text of the drawing above.
-  const drawnWidth = ({ derived: { mapFrame: { w, h } } }: typeof geometry) => Math.min(w, h / packAspect);
   const printed = (from: typeof geometry) => new Set(from.labels.flatMap(({ id, owner, hidden, shows, text }) => {
     const region = owner.categoryId;
     return hidden ? [] : id === `category:${region}` ? shows ? [region!, `${region}=`] : [region!]
@@ -1260,15 +1276,24 @@ function layoutMapPass(
     hidden && id === `category:${categoryId}` && valuesById.has(categoryId!) ? [categoryId!] : []);
   const required = printed(drawn);
   const left = unlabelled(drawn).sort(compareText);
+  // The second floor is lower than the first, so a map drawn for the first one holds there too.
+  const counted = new Map<string, typeof geometry>();
   /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
   const roomy = (floor: number, must: readonly string[], count?: number) => {
     for (;;) {
       const ids = [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
       const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
       if (Math.max(beside, under) < floor) return undefined;
-      const next = layoutMapPass(data, options, new Set(ids), count === undefined ? ROOMY_PASS : COUNTED_PASS, new Map(), omittedOverlays, noteTrial);
-      if (drawnWidth(next) < floor || next.labels.some((label) => label.hidden && label.slot === 'smallMember')
-        || (next.sizing?.minHeight ?? 0) > size.height || (next.sizing?.minWidth ?? 0) > size.width) return undefined;
+      const key = ids.join();
+      let next = count === undefined ? undefined : counted.get(key);
+      if (!next) try {
+        next = layoutMapPass(data, options, new Set(ids), count === undefined ? ROOMY_PASS : COUNTED_PASS, new Map(), omittedOverlays, noteTrial, undefined, undefined, false, floor);
+      } catch (error) {
+        if (error !== roomyMiss) throw error;
+        return undefined;
+      }
+      if (count !== undefined) counted.set(key, next);
+      if (next.labels.some((label) => label.hidden && label.slot === 'smallMember')) return undefined;
       const shown = printed(next);
       const missing = new Set([...[...required].filter((item) => !shown.has(item)).map((item) => item.replace(/=$/, '')), ...(count === undefined ? unlabelled(next) : [])]);
       if (!missing.size) return next;
@@ -1277,14 +1302,14 @@ function layoutMapPass(
     }
   };
   // A list that names more regions takes room from the map down to the floor of a side key; else the map must come out clearly larger.
-  const least = Math.min(PLOT_W_FLOOR_DEMOTED * drawnWidth(geometry), drawnWidth(drawn));
-  const complete = left.length || drawnWidth(drawn) < drawnWidth(geometry)
-    ? roomy(left.length ? least : KEY_BESIDE_GAIN * drawnWidth(drawn), unlabelled(geometry)) : undefined;
+  const least = Math.min(PLOT_W_FLOOR_DEMOTED * drawnWidth(geometry.derived.mapFrame), drawnWidth(drawn.derived.mapFrame));
+  const complete = left.length || drawnWidth(drawn.derived.mapFrame) < drawnWidth(geometry.derived.mapFrame)
+    ? roomy(left.length ? least : KEY_BESIDE_GAIN * drawnWidth(drawn.derived.mapFrame), unlabelled(geometry)) : undefined;
   if (complete || !left.length) return complete ?? drawn;
   // No list holds every region: the longest one that fits keeps the list's order and counts the others.
   // It takes the room the map leaves free, and room from the map only where that holds no list.
   const held = drawn.labels.flatMap(({ id, owner }) => (id === `small-member-value:${owner.categoryId}` ? [owner.categoryId!] : []));
-  for (const floor of [drawnWidth(drawn), least]) {
+  for (const floor of new Set([drawnWidth(drawn.derived.mapFrame), least])) {
     let best: typeof geometry | undefined;
     for (let low = Math.max(1, held.length), high = valuesById.size; low <= high;) {
       const count = (low + high) >> 1;
@@ -1298,10 +1323,13 @@ function layoutMapPass(
 
 function prepareMapLayout(pack: GeoPack, plot: Rect, laneSpan: { y: number; h: number }, occupied: OccupiedIndex, valuesById: Map<string, number | null>, labelPolicy: RegionLabelPolicy, visibleMarkerIds: Set<string>, theme: Theme,
   measure: typeof defaultMeasurer, solveCtx: SolveCtx, valueTexts: ReadonlyMap<string, string>, padding?: number,
-  withTable?: TableLabels, fills?: ReadonlyMap<string, Paint>) {
+  withTable?: TableLabels, fills?: ReadonlyMap<string, Paint>,
+  /** Stops the search at the first map frame that is too narrow: a gutter only grows. */
+  checkWidth?: (frame: Rect) => void) {
   // The probes and final marks share a fit. The projected outlines own the guard cache.
   const fits = new Map<string, PreparedMapFit>();
   const fitMap = (frame: Rect): PreparedMapFit => {
+    checkWidth?.(frame);
     const key = `${frame.x},${frame.y},${frame.w},${frame.h}`;
     let prepared = fits.get(key);
     if (!prepared) {

@@ -417,7 +417,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       // of 160 px that refuses costs several times a layout at 280 px. A probe that draws there still reports the width
       // its own content needs (a map lists its small regions beside it).
       const at = Math.max(Math.ceil(minimum.minWidth), CARD_MIN_WIDTH);
-      const mapBound = def.type === 'choropleth' && !resolved.fixed.height && at === minimum.minWidth
+      const mapBound = def.type === 'choropleth' && at === minimum.minWidth
         ? { width: at } : undefined;
       let probe: LayoutResult<M, DV>;
       // A chart whose text cannot wrap at the probe width throws (creative-text-overflow in German).
