@@ -76,7 +76,8 @@ describe('boardplot MCP server', () => {
     const command = join(dir, 'boardplot');
     const checked = join(dir, 'checked');
     const release = join(dir, 'release');
-    writeFileSync(command, `#!${process.execPath}\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(checked)}, process.argv.slice(2).join(' ') + '\\n');\nconst timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); console.log('99.0.0'); } }, 10);\n`);
+    // It starts slowly, as a new program does on a busy machine: the server gave up after one second and never asked again.
+    writeFileSync(command, `#!${process.execPath}\nconst fs = require('node:fs');\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);\nfs.appendFileSync(${JSON.stringify(checked)}, process.argv.slice(2).join(' ') + '\\n');\nconst timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); console.log('99.0.0'); } }, 10);\n`);
     chmodSync(command, 0o755);
     const child = spawn(TSX, [MCP_SERVER], { cwd: ROOT, env: { ...process.env, PATH: `${dir}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}` }, stdio: ['pipe', 'pipe', 'pipe'] });
     const lines = createInterface({ input: child.stdout });

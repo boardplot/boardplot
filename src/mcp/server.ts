@@ -156,13 +156,14 @@ function checkCliVersion(): void {
   if (checkedCliVersion) return;
   checkedCliVersion = true;
   try {
-    execFile('boardplot', ['--version'], { timeout: 1000, maxBuffer: 256, windowsHide: true }, (error, stdout) => {
+    const cli = execFile('boardplot', ['--version'], { timeout: 10_000, maxBuffer: 256, windowsHide: true }, (error, stdout) => {
       if (error) return;
       const version = stdout.trim();
       if (newerVersion(version, BOARDPLOT_VERSION)) {
         cliVersionNotice = `MCP engine ${BOARDPLOT_VERSION} is older than boardplot ${version} on PATH. Update the Boardplot plugin or the package that starts boardplot-mcp to ${version}, then restart the MCP server.`;
       }
     });
+    process.stdin.once('end', () => cli.kill()); // The server ends with its input and does not wait for the CLI.
   } catch { /* Version discovery never blocks a tool call. */ }
 }
 
