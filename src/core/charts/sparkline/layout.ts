@@ -19,11 +19,23 @@ import {
   dashToken,
 } from '../../theme';
 import { cellMeta, cellValue, type Cell, type Id, type OwnerRef } from '../../types/cell';
-import type { Paint, SceneNode } from '../../types/scene';
+import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import { normalizeCell } from '../../normalize/shared';
 import { pushAll } from '../../arrays';
 import { semanticPalettePaint } from '../../palettePaint';
+
+/** Columns of a sparkline under 1 px wide read as one grey area. `column` is any one of them, `spark` the path of the setting that holds `kind`. */
+export function thinSparkColumns(column: SceneNode | undefined, spark: (string | number)[]): LintWarning[] {
+  if (column?.t !== 'rect' || column.rect.w >= 1) return [];
+  const field = [...spark, 'kind'];
+  return [{
+    code: 'spark-columns-thin', severity: 'warn', field,
+    message: `the columns of this sparkline are ${Number(column.rect.w.toPrecision(2))} px wide, so they read as one grey area`,
+    suggest: "Set kind to 'line'.",
+    fix: [{ op: 'replace', path: `/${field.join('/')}`, value: 'line' }],
+  }];
+}
 
 /** Radius and stroke of the endpoint ring, the table hover card's own pair. */
 export const SPARKLINE_RING_RADIUS = 3.2;

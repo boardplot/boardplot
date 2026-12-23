@@ -5,6 +5,7 @@ import { heightOmitted, VERIFY_ADVICE } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { maxOf } from '../../arrays';
 import { typeClassCap } from '../../theme';
+import { chartTheme } from '../chartEnv';
 import { missesSize, reportWidthFloor, tightSpacingWarning } from '../tableFit';
 import { isCohortDensity } from './ladder';
 import { ENGINE_NOTES, INDENT_BASE, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, cellPadStart, cellPadX as trackCellPadX } from './tracks';
@@ -25,7 +26,7 @@ export const HEAD_AIR_MIN = Symbol('tableHeadAirMin');
 export const HEAD_LOOSE = Symbol('tableHeadLoose');
 /** The tight rung's cell air; a column gap is twice this, the side margin too. */
 export const TIGHT_PAD = 2;
-/** The last height step: sub-labels on one line, cut with a title, where a pinned height misses. */
+/** The last height step, where a pinned height misses: sub-labels on one line, cut with a title, and no row-label head over the size of the other heads. */
 export const SUB_LINES = Symbol('tableSubLines');
 /** Regular spacing only: no tight rung. A caller that has other regular forms to try first (dimswitch) or only reads the floor (classFloor) sets it. */
 export const REGULAR_SPACING = Symbol('tableRegularSpacing');
@@ -215,9 +216,10 @@ function compactTable<G extends FitLayout>(
   }
   // A pinned height that still misses takes the sub-labels back to one line before it refuses:
   // a wrapped sub-label must not refuse a table that draws with it on one line. Each keeps its
-  // track's cell air, cut with the full text as a title, as a head label is.
+  // track's cell air, cut with the full text as a title, as a head label is. A row-label head that
+  // the theme sets larger than the other heads takes their size.
   if (missesHeight && compact.sizing && compact.size.height + 0.5 < compact.sizing.minHeight
-    && resolved.columns.some((col) => col.subLabel !== undefined)) {
+    && (chartTheme(options).table?.head?.rowLabel?.size !== undefined || resolved.columns.some((col) => col.subLabel !== undefined))) {
     const warnings = compact.warnings;
     compact = run({ ...lastOptions, [SUB_LINES]: 1 }, sizingOnly);
     // The tight rung's size advice still holds.

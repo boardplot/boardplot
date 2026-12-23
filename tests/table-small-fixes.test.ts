@@ -2183,3 +2183,63 @@ it('keeps 4 px between the end dot of a sparkline and its value', () => {
     expect(Math.min(...values) - Math.max(...dots)).toBeGreaterThanOrEqual(4 - 1e-6);
   }
 });
+
+// A painted total under the lowest cell of its column stopped the chart with "invalid SVG paint tint 'NaN'".
+it('paints a stepped total outside the range of its column in the nearest band', () => {
+  const { scene } = layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Area' }, { id: 'v', kind: 'value', label: 'Change' }],
+    rows: [{ id: 'a', label: 'A', cells: { v: -12 } }, { id: 'b', label: 'B', cells: { v: -9 } }, { id: 't', label: 'Total', role: 'total', totalPolicy: 'source', cells: { v: -21 } }],
+  }, { encodings: { v: { type: 'heat', steps: 5, excludeTotals: false } } });
+  const fills = scene.flatMap((node) => node.t === 'rect' && node.part === 'tableHeat' ? [resolvePaint(node.fill!, resolveTheme('standard'))] : []);
+  expect(fills).toHaveLength(3);
+  expect(fills[2]).toBe(fills[0]);
+});
+
+// A theme with a large row-label head drew it over the title: the head row was measured in the size of the other heads.
+it('gives a wrapped row-label head of its own size the height it draws in, and keeps the table at a tight pinned height', () => {
+  const head = (size: object, line?: 'last') => layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Very important measure of the business', width: 120 },
+      { id: 'a', kind: 'value', label: 'A', ...(line === undefined ? {} : { subLabel: 'plan' }) }, { id: 'b', kind: 'value', label: 'B' }],
+    rows: [{ id: 'x', label: 'On', cells: { a: 1, b: 2 } }],
+  }, { size, theme: { overrides: { table: { head: { rowLabel: { size: 24, line } } } } } });
+  for (const [size, line, px] of [[{ width: 720 }, undefined, 24], [{ width: 720 }, 'last', 24], [{ width: 720, height: 150 }, undefined, 12]] as const) {
+    const { scene } = head(size, line);
+    const text = scene.find((node): node is TextNode => node.t === 'text' && node.id === 'header:n')!;
+    const rule = scene.find((node) => node.id === 'rule:header') as Extract<SceneNode, { t: 'line' }>;
+    expect(text.font.size).toBe(px);
+    expect(text.lines.join(' ')).toBe('VERY IMPORTANT MEASURE OF THE BUSINESS');
+    expect(text.y).toBeGreaterThanOrEqual(0);
+    expect(text.y + text.lines.length * px * 1.2).toBeLessThanOrEqual(rule.y1);
+  }
+});
+
+// The note lines of a column ran into the column before it: their track was measured in a lighter, smaller face than they drew in.
+it('gives a note line in the face of the theme the room it draws in', () => {
+  const { scene, marks } = layout('table', {
+    columns: [{ id: 'n', kind: 'rowLabel', label: 'Line' }, { id: 'a', kind: 'value', label: 'A' }, { id: 'b', kind: 'value', label: 'B', noteLine: true }],
+    rows: [{ id: 'x', label: 'Online', cells: { a: 1, b: { v: 1, note: 'sum of the months to date' } } }],
+  }, { size: { width: 480 }, frameFill: 'none', theme: { overrides: { table: { inline: { size: 16, weight: 800 } } } } });
+  const note = scene.find((node): node is TextNode => node.t === 'text' && node.part === 'tableCellNote')!;
+  const track = (marks as unknown as TableMarks).columns.find((column) => column.id === 'b')!;
+  expect(note.x - defaultMeasurer(note.lines[0]!, note.font).width).toBeGreaterThanOrEqual(track.x);
+});
+
+// A year of days as sparkline columns drew bars of 0.1 px, a grey smear, and nothing said so.
+it('warns about sparkline columns under 1 px wide and offers a line, in a table and on a KPI card', () => {
+  const warned = (days: number) => {
+    const values = Array.from({ length: days }, (_, i) => 20 + (i % 7));
+    const ids = values.map((_, i) => `d${i}`);
+    return [
+      layout('table', {
+        columns: [{ id: 'n', kind: 'rowLabel', label: 'Area' }, ...ids.map((id) => ({ id, kind: 'value', label: id })), { id: 't', kind: 'encoding', label: 'Trend', encoding: { type: 'sparkline', kind: 'column', sourceColumns: ids } }],
+        rows: [{ id: 'a', label: 'North', cells: Object.fromEntries(ids.map((id, i) => [id, values[i]])) }],
+      }, { columnVisibility: Object.fromEntries(ids.map((id) => [id, false])) }),
+      layout('kpi', { value: 26, label: 'Orders', spark: { kind: 'column', values } }),
+    ].map(({ warnings }) => warnings.filter((warning) => warning.code === 'spark-columns-thin').map((warning) => warning.fix));
+  };
+  expect(warned(365)).toEqual([
+    [[{ op: 'replace', path: '/data/columns/366/encoding/kind', value: 'line' }]],
+    [[{ op: 'replace', path: '/data/spark/kind', value: 'line' }]],
+  ]);
+  expect(warned(12)).toEqual([[], []]);
+});

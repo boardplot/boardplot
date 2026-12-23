@@ -53,14 +53,14 @@ import { presetLanguage } from './presets';
 import {
   CHIP_PAD_X, HINT_GAP, MARK_SIZE, kindFont, strongColumnFont,
   HEADING_CUT_MIN as CUT_MIN, SECTION_CHIP_GAP as BADGE_GAP,
-  ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, cellPadX as trackCellPadX, figureFont, inlineFont as ladderInlineFont, changeLineFont,
+  ENGINE_NOTES, cellPadStart, cellPadEnd, inlineLabelIndent, cellPadX as trackCellPadX, columnHeadFont, figureFont, inlineFont as ladderInlineFont, changeLineFont,
   rowFont as ladderRowFont,
   STRONG_PARENTS,
 } from './tracks';
 import { groupHeadingFaces, groupHeadingLabel, groupHeadingNote, groupHeadingWidth, groupHeadingWrap } from './groupHeading';
 import { qualifierFont, tableInk, tableRuleInk } from './statement';
 import { chipHeight, chipPaints, hasPolarityBadge, isFigureCell, polarityBadgeInk, onTableGround, statusSquare, statusSquarePaint, tableGround, toneTextPaint } from './chips';
-import type { SparklineDomain } from '../sparkline/layout';
+import { thinSparkColumns, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
@@ -770,11 +770,16 @@ function prepareTableCandidate(
   const groupPad = tightRows ? { top: 2, bottom: 2 }
     : leanHead && themeGroup !== undefined && groupAirAboveLeast(themeGroup, ruleSpace) ? undefined : themeGroup;
   const headRoom = (col: ResolvedColumn) => Math.max(1, Math.round(widthAt(widthPlan, col.id)) - cellPadX - padEnd(col) - (col.kind === 'rowLabel' ? rowIndent(0) : 0));
+  // The last height step takes a larger row-label head back to the size of the other heads before the table misses.
+  const headFace = (col: ResolvedColumn): FontSpec => {
+    const own = columnHeadFont(col, theme, fonts);
+    return options[SUB_LINES] !== undefined && own.size > fonts.header.size ? fonts.header : own;
+  };
   // The head text glues a short last word to the one before it; the drawn lines print a plain space.
   // A track squeezed below the glued head takes the head broken at its last space.
   const headerFits = new Map(cols.map(col => {
     const text = columnHeaderText(col);
-    const headFit = (head: string) => fitText(head, fonts.header, headRoom(col), Infinity, measure, { target: options.target, typeRole: 'axis' });
+    const headFit = (head: string) => fitText(head, headFace(col), headRoom(col), Infinity, measure, { target: options.target, typeRole: 'axis' });
     let fit = headFit(text);
     if (fit.title !== undefined && text.includes('\u00a0')) fit = headFit(text.replace(/\u00a0/g, ' '));
     return [col.id, { ...fit, lines: fit.lines.map((line) => line.replace(/\u00a0/g, ' ')) }];
@@ -794,7 +799,10 @@ function prepareTableCandidate(
   const subRatio = theme.table?.head?.subLabel?.lineHeight;
   const headerSubH = subFits.size === 0 ? 0
     : maxOf([...subFits.values()].map(fit => (subRatio === undefined ? lineBox(fonts.sub.size) : lineBoxAt(fonts.sub.size, subRatio)) + (fit.lines.length > 1 ? (fit.h * (fit.lines.length - 1)) / fit.lines.length : 0)));
-  const headerTextH = Math.max(fonts.header.size * 1.2, maxOf([...headerFits.values()].map(fit => fit.h)));
+  // How far a row-label head on the sub-label line (`table.head.rowLabel.line`) hangs into that line.
+  const labelHeadDrop = (col: ResolvedColumn): number => col.kind === 'rowLabel' && theme.table?.head?.rowLabel?.line === 'last' && col.subLabel === undefined
+    ? Math.min(headFace(col).size * 1.2, headerSubH) : 0;
+  const headerTextH = Math.max(fonts.header.size * 1.2, maxOf(cols.map(col => !col.label && col.kind === 'rowLabel' ? 0 : headerFits.get(col.id)!.h - labelHeadDrop(col))));
   const headerLabelH = !headsDrawn ? 0 : headPadTop + Math.max(ladder.headBox(fonts.header.size), headerTextH) + headerSubH + headPadBottom + ruleSpace;
   const colX = new Map<Id, { x: number; w: number }>();
   let x = gridX;
@@ -987,7 +995,7 @@ function prepareTableCandidate(
     const entry = ({ shown, full, rows: named }: { shown: string; full: string; rows: string[] }) => `${shown !== '' ? shown : named.join(', ')} = ${full}`;
     return cut ? [`${col.label}: ${[...cut.values()].map(entry).join('; ')}`] : [];
   });
-    return { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headerFits, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts, cutNotes };
+    return { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts, cutNotes };
   }
   let previousRows: {
     x: number; y: number; width: number; canvasWidth: number; cellPadX: number; compact: boolean;
@@ -1110,7 +1118,7 @@ function prepareTableCandidate(
     });
   }
   const rowModel = rowsAt(options, widthPlan, size, plot);
-  const { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headerFits, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
+  const { sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, inlineFont, noteStatusCut, statusFit, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, cutTitles, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
   const squareGroups = new Map<Id, number>();
   const cutNotes = rowModel.cutNotes.map(disclosureNote).filter(note => !engineNotes.includes(note));
   if (!sizingOnly && cutNotes.length > 0) {
@@ -1426,20 +1434,16 @@ function prepareTableCandidate(
     const label = columnHeaderText(col).replace(/\u00a0/g, ' ');
     // `table.head.rowLabel`: the row-label head in its own face, on the sub-label line where the theme asks for it.
     const ownHead = col.kind === 'rowLabel' ? theme.table?.head?.rowLabel : undefined;
-    const headFont = ownHead?.size === undefined ? fonts.header
-      : { ...fonts.header, size: ownHead.size };
-    const headFit = headFont === fonts.header ? headerFits.get(col.id)!
-      : fitText(label, headFont, Math.max(1, w - cellPadX - padEnd(col) - headerIndent), Infinity, measure, { target: options.target, typeRole: 'axis' });
-    const onSubLine = ownHead?.line === 'last' && headerSubH > 0 && col.subLabel === undefined;
+    const headFit = headerFits.get(col.id)!;
     nodes.push({
       t: 'text', typeRole: 'axis',
       id: `header:${col.id}`,
       x: tx,
-      y: (onSubLine ? headerSubY + headFont.size * 1.2 : headerSubY) - headFit.h,
+      y: headerSubY + labelHeadDrop(col) - headFit.h,
       lines: headFit.lines,
       ...(headFit.title ? { title: label } : {}),
       align,
-      font: headFont,
+      font: headFace(col),
       ink: groundInk(headGround, ownHead?.ink === undefined ? tableInk('head') : { token: ownHead.ink }),
       owner: { colId: col.id },
       part: 'tableHeader',
@@ -2419,6 +2423,11 @@ function prepareTableCandidate(
     columns: cols.map((c) => ({ id: c.id, ...colX.get(c.id)! })),
     rows: rows.map((r) => ({ id: r.id, ...rowY.get(r.id)! })),
   };
+
+  for (const [index, col] of table.columns.entries()) {
+    if (col.encoding?.kind !== 'column') continue;
+    pushAll(warnings, thinSparkColumns(nodes.find((node) => node.part === 'tableSparkColumn' && node.owner?.colId === col.id), ['data', 'columns', index, 'encoding']));
+  }
 
   // Text on an authored ground on the other side of the page's lightness that keeps no tone, or reads under 4.5:1: warn, in every theme it is painted in.
   const paintWarningRules: PaintWarningRule[] = [];

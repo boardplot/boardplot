@@ -367,6 +367,18 @@ describe('TableChart uncontrolled state', () => {
     expect(getComputedStyle(heading).overflow).toBe('visible');
   });
 
+  // A heading that spans the grid moved 24 px left on a sideways scroll, and its fold mark left the frame: it stopped at the cell air, not at its own indent.
+  it('stops a pinned section heading of a tree at the place it has before the scroll', () => {
+    const data: TableData = {
+      columns: [{ id: 'label', kind: 'rowLabel', label: 'Item' }, { id: 'a', kind: 'value', label: 'A' }],
+      rows: [{ id: 'block', label: 'Block', role: 'section', children: [{ id: 'one', label: 'One', cells: { a: 10 } }] }],
+    };
+    act(() => root.render(<TableChart data={data} size={{ width: 400 }} stickyLabels theme={{ overrides: { table: { blockRule: 'grid' } } }} />));
+    const heading = container.querySelector<HTMLElement>('[data-bp-section-pin]')!;
+    expect(getComputedStyle(heading).paddingInlineStart).toBe('36px');
+    expect(getComputedStyle(heading.querySelector('.bp-label-line')!).left).toBe('36px');
+  });
+
   // Revealing a hidden table must restore its full row height without waiting for a prop change.
   it('ignores zero row pitch and measures the row again on resize', () => {
     const observers: { callback: ResizeObserverCallback; elements: Element[] }[] = [];
@@ -2620,6 +2632,24 @@ it('leaves room after the last scrolling column, so a column-snapped scroll ends
   expect(view(720, { ...options, scrollSnap: undefined })).toEqual({ tracks: ['72px', '72px', '104px'], width: '1344px' });
   // Without an end pin the room follows the last week: 488 px hold six weeks, and 56 px are free.
   expect(view(720, options, data.columns.slice(0, -1))).toEqual({ tracks: ['72px', '72px', '56px'], width: '1296px' });
+});
+
+// On a phone the browser kept the first value column it had snapped to, so the table opened with its row labels out of view.
+it('sends a column-snapped scroll back to its start when the frame gets too narrow to pin the labels', () => {
+  const { data, options = {} } = getFixtures('table').find((entry) => entry.id === 'steering-faces')! as Fixture<TableData, TableOptions>;
+  act(() => root.render(<TableChart data={data} {...options} />));
+  const scroller = container.querySelector<HTMLElement>('.bp-scroll')!;
+  const sent: number[] = [];
+  let frame = 720;
+  Object.defineProperty(scroller, 'clientWidth', { configurable: true, get: () => frame });
+  Object.defineProperty(scroller, 'scrollLeft', { configurable: true, get: () => 0, set: (left: number) => { sent.push(left); } });
+  act(() => { scroller.dispatchEvent(new Event('scroll')); });
+  expect(container.querySelector('[data-bp-pin]')).not.toBeNull();
+  expect(sent).toEqual([]);
+  frame = 240;
+  act(() => { scroller.dispatchEvent(new Event('scroll')); });
+  expect(container.querySelector('[data-bp-pin]')).toBeNull();
+  expect(sent).toEqual([0]);
 });
 
 // No golden draws the React grid: without these marks a steering table loses its right-pinned block column, the shared right edge of heads and figures, and its weights by level.

@@ -190,6 +190,12 @@ export function tableFonts(theme: Theme, ladder: LevelLadder, denseColumns = 0):
   };
 }
 
+/** The face of a column's head: `table.head.rowLabel` sizes the row-label head apart. Both surfaces fit and draw the head in it. */
+export function columnHeadFont(column: Pick<ResolvedColumn, 'kind'>, theme: Theme, faces: Pick<TableFonts, 'header'>): FontSpec {
+  const size = column.kind === 'rowLabel' ? theme.table?.head?.rowLabel?.size : undefined;
+  return size === undefined ? faces.header : { ...faces.header, size };
+}
+
 /** The start air of the cells: the `cellPadX` option's number, or its `start`. */
 export function cellPadStart(pad: TableOptions['cellPadX']): number | undefined {
   return typeof pad === 'object' ? pad.start : pad;

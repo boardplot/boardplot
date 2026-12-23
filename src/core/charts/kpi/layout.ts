@@ -38,7 +38,7 @@ import {
 import { cellMeta, type Id } from '../../types/cell';
 import type { KpiData } from '../../types/data';
 import { cardSize } from '../sparkline/card';
-import { emitKpiSpark, kpiSparkPeriodRowHeight, kpiSparkSeries, lastObservedIndex, lastObservedLabel, lastObservedPriority } from '../sparkline/layout';
+import { emitKpiSpark, kpiSparkPeriodRowHeight, kpiSparkSeries, lastObservedIndex, lastObservedLabel, lastObservedPriority, thinSparkColumns } from '../sparkline/layout';
 import { bandFor } from '../../bandSelect';
 import { sparkLabelsRefusal } from './sparkLabels';
 import type { KpiOptions, LabelKind } from '../../types/options';
@@ -504,6 +504,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     const endpointFormat = endpointIndex === undefined ? undefined : cellMeta(sparkSeries.cells[endpointIndex]!)?.format;
     sparkNodeId = emitKpiSpark(nodes, sparkRect, data.spark!.kind, sparkVals, theme, options.palette, fmt, measure, requests, endpointLabel, endpointPriority, endpointFormat,
       { heroText: valueFmt, locale: options.locale?.language, ...(data.spark!.labels ? { periods: data.spark!.labels } : {}) });
+    pushAll(warnings, thinSparkColumns(nodes.find((node) => node.t === 'rect' && node.part === 'spark'), ['data', 'spark']));
     occupied.claim(sparkRect, 'mark', { seriesId: 'spark' });
   }
   const contentBottom = sparkRect ? sparkRect.y - 4 : plot.y + plot.h;
