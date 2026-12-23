@@ -38,6 +38,7 @@ import {
   type LabelRequest,
   type SlotCandidate,
   type SolveCtx,
+  valueLabelGap,
 } from '../../label/solver';
 import { NormalizeError, normalizeCell, normalizeScenario, resolveHighlight, resolveSize } from '../../normalize/shared';
 import {
@@ -435,14 +436,26 @@ function oneLineNetHelps({ labels, marks, plot, size }: Geometry<WaterfallMarks,
  * the least and the most room over the bars, answer for every room between: bars, lines and seats move in straight
  * lines, so what covers a seat at both ends covers it all the way.
  */
-function canGain(pass: BridgePass, options: WaterfallOptions, ...stands: BridgeStand[]): boolean {
+function canGain(pass: BridgePass, options: WaterfallOptions, stands: BridgeStand[], seek?: Id[]): boolean {
   // An annotation takes its seat after the values. A pinned or a moved label has its own rules.
-  if (options.labelPlacements || options.labelOffsets || pass.labels.some((label) => label.id.startsWith('annotation:') && lost(label))) return true;
+  if (options.labelPlacements || options.labelOffsets || !seek && pass.labels.some((label) => label.id.startsWith('annotation:') && lost(label))) return true;
   const { requests, claims, width, breakTo } = stands[0]!;
   const range = stands.length > 1;
   if (range && !stands.every((stand) => stand.straight && stand.breakTo === breakTo && stand.claims.length === claims.length && stand.requests.length === requests.length)) return true;
+  type OpenSeat = { request: LabelRequest; inside: boolean; pad: number; rects: Rect[] };
+  /** The solver's air between side-by-side values, asked of the one it places later: from another total for a total, from every step's label for a step value. */
+  const crowds = (later: OpenSeat, first: OpenSeat, k: number): boolean => {
+    const a = later.rects[k]!, b = first.rects[k]!, total = later.request.kind === 'total';
+    return (total ? first.request.kind === 'total' && later.request.owner.seriesId === first.request.owner.seriesId : later.request.kind === 'segment' && !later.inside)
+      && later.request.owner.categoryId !== first.request.owner.categoryId && rectsOverlap(a, b, valueLabelGap(width, later.request.font.size))
+      && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > (total ? a.h / 2 : 0) + (range ? 1 : 0);
+  };
+  const placedLater = (a: LabelRequest, b: LabelRequest) => a.priority < b.priority || (a.priority === b.priority && a.id > b.id);
+  /** Whether two labels can both print in these seats. A focus changes the order, so there each must crowd the other. */
+  const apart = (a: OpenSeat, b: OpenSeat): boolean => !a.rects.every((rect, k) => rectsOverlap(rect, b.rects[k]!, Math.min(a.pad, b.pad))
+    || (rectsOverlap(rect, b.rects[k]!, SERIES_VALUE_GAP) && (options.focus ? crowds(a, b, k) && crowds(b, a, k) : placedLater(a.request, b.request) ? crowds(a, b, k) : crowds(b, a, k))));
   /** The seats of a label that no claim covers, each with its place in every stand. Undefined where the stands offer different seats. */
-  const openSeats = (id: Id): { pad: number; rects: Rect[] }[] | undefined => {
+  const openSeats = (id: Id): OpenSeat[] | undefined => {
     const asked = stands.map((stand) => stand.requests.find((request) => request.id === id));
     const slots = asked.map((request) => request?.candidates.map(({ slot }) => slot).join());
     if (slots[0] === undefined || slots.some((list) => list !== slots[0])) return undefined;
@@ -455,21 +468,21 @@ function canGain(pass: BridgePass, options: WaterfallOptions, ...stands: BridgeS
         const { kind, owner, part, rect } = stand.claims[c]!, request = asked[k]!;
         return rectsOverlap(rect, rects[k]!, pad) && !(kind === 'mark' && isOwnMark(owner, request.owner, request.kind, part));
       });
-      return seat.rect.x < 0 || seat.rect.x + seat.rect.w > width || claims.some((_, c) => covered(c)) ? [] : [{ pad, rects }];
+      return seat.rect.x < 0 || seat.rect.x + seat.rect.w > width || claims.some((_, c) => covered(c)) ? [] : [{ request: asked[0]!, inside: seat.insideFill !== undefined, pad, rects }];
     });
   };
   const open = new Map(requests.map(({ id }) => [id, openSeats(id)]));
   const hidden = new Map(pass.labels.map((label) => [label.id, label.hidden]));
   const printed = pass.labels.flatMap((label) => label.hidden === undefined ? [label.id] : []);
   return requests.some(({ id }) => {
-    if (printed.includes(id)) return false;
+    if (printed.includes(id) || seek && !seek.includes(id)) return false;
     // A thinned row prints every second value from its end. Where it does already, only the full row prints more.
     const row = hidden.get(id) === 'density' ? pass.valueRows.find((ids) => ids.includes(id))?.filter((value) => hidden.get(value) !== 'redundant') ?? [] : [];
     const second = row.filter((_, i) => (row.length - i) % 2 === 1);
     const gained = [id, ...(second.every((value) => printed.includes(value)) ? row : second)];
     const needed = [...printed, ...gained];
-    return gained.every((value) => open.get(value)?.some(({ pad, rects }) => needed.every((other) => other === value
-      || (open.get(other)?.some((seat) => !rects.every((rect, k) => rectsOverlap(rect, seat.rects[k]!, Math.min(pad, seat.pad)))) ?? true))) ?? true);
+    return gained.every((value) => open.get(value)?.some((seat) => needed.every((other) => other === value
+      || (open.get(other)?.some((otherSeat) => apart(seat, otherSeat)) ?? true))) ?? true);
   });
 }
 
@@ -480,7 +493,11 @@ function layoutVerticalWaterfall(
   let geometry = layoutVerticalSeats(data, options, false);
   // The room beside a closing mixed total narrows the steps. Where that costs step values, the chart keeps its width.
   const stepValues = ({ labels }: Labelled) => labels.filter((label) => isStepValue(label) && label.hidden === undefined).length;
-  if (data.items[data.items.length - 1]?.segments?.length && geometry.labels.some((label) => isStepValue(label) && label.hidden === 'density')) {
+  // Only a closing total in two columns took that room.
+  const closing = geometry.marks.bars[geometry.marks.bars.length - 1];
+  const last = data.items[data.items.length - 1];
+  if (last?.segments?.length && (last.type ?? 'delta') !== 'delta' && closing?.segments.some(({ rect }) => rect.x !== closing.segments[0]!.rect.x)
+    && geometry.labels.some((label) => isStepValue(label) && label.hidden === 'density')) {
     const wide = layoutVerticalSeats(data, { ...options, [NO_CLOSING_ROOM]: true } as WaterfallOptions, false);
     if (stepValues(wide) > stepValues(geometry)) geometry = wide;
   }
@@ -613,12 +630,14 @@ function layoutVerticalSeats(
       return made;
     };
     // The rooms in steps of 2 px, found by halves: a part where no value can gain a seat is left out whole.
-    const roomsIn = (least: number, most: number): number[] => !canGain(pass, options, at(least), at(most)) ? []
+    const roomsIn = (least: number, most: number): number[] => !canGain(pass, options, [at(least), at(most)]) ? []
       : most - least > 2 ? [...roomsIn(least, (least + most) / 2), ...roomsIn((least + most) / 2, most)] : [most];
     for (const room of [...(options.valueAxis?.break ? roomsIn(0, 16) : []), 0]) {
       const trial = at(room);
-      if (room === 0) clearNeighbourValues(trial.requests);
-      if (!canGain(pass, options, trial)) continue;
+      const moved = room === 0 ? clearNeighbourValues(trial.requests) : [];
+      // The bars stand as they do in `pass`: only a moved value that prints makes a difference.
+      const seek = room === 0 && pass.pad === pad && !pass.labels.some((label) => label.hidden === undefined && moved.includes(label.id)) ? moved : undefined;
+      if (!canGain(pass, options, [trial], seek)) continue;
       const next = trial.solve();
       if (next.minPlotW > Math.max(next.plotW, pass.minPlotW) || !missesLabel(next.labels, pass.labels) || missesLabel(pass.labels, next.labels)) continue;
       const geometry = withBridgeGap(next.finish());
@@ -1074,8 +1093,10 @@ function automaticBreak(
 /**
  * Gives a step value that stands beside a neighbour's value on nearly the same height a first seat just clear of
  * it, further out from its own bar. The value nearest its bars settles first, so a staircase of values keeps its order.
+ * Returns the values that got one.
  */
-function clearNeighbourValues(requests: LabelRequest[]): void {
+function clearNeighbourValues(requests: LabelRequest[]): Id[] {
+  const moved: Id[] = [];
   for (const slot of ['outsideTop', 'outsideBottom']) {
     const out = slot === 'outsideTop' ? -1 : 1;
     const settled: Rect[] = [];
@@ -1089,10 +1110,14 @@ function clearNeighbourValues(requests: LabelRequest[]): void {
           rect = { ...rect, y: out < 0 ? other.y - rect.h - 2 : other.y + other.h + 2 };
         }
       }
-      if (rect !== natural.rect && isStepValue(request)) request.candidates = [{ ...natural, rect }, ...request.candidates];
+      if (rect !== natural.rect && isStepValue(request)) {
+        request.candidates = [{ ...natural, rect }, ...request.candidates];
+        moved.push(request.id);
+      }
       settled.push(isStepValue(request) ? rect : natural.rect);
     }
   }
+  return moved;
 }
 
 type BracketSteps = { i: number; j: number; sum: number; steps: { id: Id; value: number }[] };
@@ -1117,6 +1142,8 @@ interface BridgePass {
   warnings: LintWarning[];
   finish(): Geometry<WaterfallMarks, WaterfallDerived>;
   annotationLegDeficit: number;
+  /** The annotation band it was laid out with. */
+  pad: number;
   /** The plot width, and the narrowest one in which the printed values still read. */
   plotW: number;
   minPlotW: number;
@@ -2777,7 +2804,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const onRow = bracketRowFree !== undefined && options.bracketRow !== 'span' && annResult.labels
     .filter((label) => bracketLabels.has(label.id) && label.hidden === undefined)
     .every((label) => label.rect.y + label.rect.h + 3 >= bracketRow! - 0.5);
-  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, plotW: plot.w, minPlotW, valueRows: valueRows.map(({ ids }) => ids), unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
+  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, pad: extraAnnPad, plotW: plot.w, minPlotW, valueRows: valueRows.map(({ ids }) => ids), unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
     ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut, undefined, true, oneLineNet).solve() } : {}) };
   }
   }
