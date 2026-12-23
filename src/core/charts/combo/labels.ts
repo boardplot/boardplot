@@ -436,7 +436,7 @@ const LEFT_SEAT_MIN_X = 8;
  * column, the values of the only reference drop a name that the key has where
  * the gap between two columns cannot hold it.
  */
-function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, paints: ComboPaints, requests: LabelRequest[]): void {
+export function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, paints: ComboPaints, requests: LabelRequest[]): void {
   const content = contentOf(domain, 'tick', ['absolute', 'series']);
   if (!content) return;
   const { band, y, tickFont } = area;
@@ -902,9 +902,11 @@ export function planComboLabels(
   // before planning line labels, unless an earlier staircase or period retry can win.
   if (!domain.showPrimaryAxis && domain.options.valueAxis?.show === undefined
     && domain.options.categoryLabels !== 'staircase' && !domain.cats.some(category => category.partial)
-    && !domain.options.annotations?.length && !(HOST_CLAIMS in domain.options) && hasCompleteTextWidths(env.measure)
+    && !(HOST_CLAIMS in domain.options) && hasCompleteTextWidths(env.measure)
+    // Under annotations a left-out total that tries again after the other labels can still print.
     && requests.some(request => request.kind === 'grandTotal' && request.redundant
-      && request.suppressedAs === 'density' && request.owed && !request.printedIn)) return undefined;
+      && request.suppressedAs === 'density' && request.owed && !request.printedIn
+      && (!domain.options.annotations?.length || !request.late && !request.rowPeak && !domain.options.labelPlacements?.[request.id]))) return undefined;
 
   if (hasLabelPosition(domain.options)) for (let i = 0; i < requests.length; i++) {
     const request = requests[i]!;

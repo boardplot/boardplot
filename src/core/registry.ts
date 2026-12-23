@@ -289,8 +289,8 @@ export function chartRegistryRevision(): number {
 /** Chart types that keep the side margin below a plot with nothing under it (noRowUnderPlot). */
 const BARE_BOTTOM_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'histogram', 'line', 'mekko', 'pareto', 'variance']);
 
-/** Chart types whose labels right of the plot take their room from it (labelEdgeAir). */
-const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'line', 'scatter', 'variance']);
+/** Chart types whose labels right of the plot take their room from it (labelEdgeAir). A combo compares both margins in its own layout. */
+const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'line', 'scatter', 'variance']);
 
 /** Whether a chart hides a label that a little more room could seat. A category row chooses its own names. */
 const lacksRoom = (geo: Geometry<object, object>): boolean => geo.labels.some(label => label.hidden === 'collision' && label.kind !== 'category');
