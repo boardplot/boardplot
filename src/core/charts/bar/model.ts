@@ -55,9 +55,12 @@ export const NAME_TRACK = Symbol('nameTrack');
 export const LEFT_ROOM = Symbol('leftRoom');
 /** The caller seats the totals in a track of its own (TOTAL_COLUMN), so the plot keeps no room for them past the bars. */
 export const TOTAL_TRACK = Symbol('totalTrack');
+/** Label ids of segments whose seat past the bar's end is taken: their values print inside only. */
+export const INSIDE_ENDS = Symbol('insideEnds');
 /**
- * Internal option: the right edge of a column where the caller sets every
- * grand total (likert's net column). The solver seats the totals there, so
+ * Internal option: a column where the caller sets every grand total (likert's
+ * net column), as px from the frame's right edge, which a key beside the
+ * plot moves left. The solver seats the totals there, so
  * the room past each bar's end stays free for the bar's own values.
  * Authored JSON cannot set it.
  */

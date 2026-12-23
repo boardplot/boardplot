@@ -20,7 +20,7 @@ import { distinguishSeries } from '../../seriesIdentity';
 
 import { cutWithTitle, fitText, lineBox } from '../../label/fitText';
 import { asColumnHeads, columnHeadFont, fitHead, headRequest, HEAD_PREFIX } from '../bullet/columnHead';
-import { alignedRight, authoredTrackWidth, columnOverrideWarnings, trackPlotFloor } from '../columnOverrides';
+import { alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, trackPlotFloor } from '../columnOverrides';
 import { DIVERGING_COLUMN_OVERRIDES_REFUSAL } from './slopeSizing';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnCellRequest, columnHeadText, columnWidth, differenceFormatter } from '../diffColumn';
 import { stepDownFont } from '../../label/rowFit';
@@ -420,7 +420,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const changeFont = (id: Id): FontSpec => (highlights.has(id) ? hlFont : labelFont);
   // The column and the gap before it come out of the width the rails and their labels share.
   const colNaturalW = changeHead === undefined ? 0 : columnWidth(measure, [...changeTexts].map(([id, text]) => ({ text, font: changeFont(id) })), { text: changeHead, font: headFont });
-  columnOverrideWarnings('slope', options.columnOverrides, changeHead === undefined ? [] : ['change'], ['change'], warnings);
+  columnOverrideWarnings('slope', options.columnOverrides, changeHead === undefined ? narrowColumn('change', changeMode !== 'none', { key: 'change', value: `'${changeMode}'` }, options.columnOverrides, size.width, warnings) : ['change'], ['change'], warnings);
 
   // ---- paints (consulting grey + one accent; de-emphasis via light tint) ----
   // A line whose colorRole is 'highlight' is an authored focus too.

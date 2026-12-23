@@ -1,6 +1,6 @@
 import { a11yDescription } from '../../a11yDescription';
 import { staticFrame } from '../../footer';
-import { alignedRight, authoredTrackWidth, columnOverrideWarnings, orderedBlocks, trackPlotFloor } from '../columnOverrides';
+import { alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, orderedBlocks, trackPlotFloor } from '../columnOverrides';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { chartString } from '../../strings/likert';
 import { disclosureNote, keepShownNotes } from '../../notes';
@@ -71,7 +71,7 @@ import { rowLabelX, type Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { drawBarIndicator, fixedRowWithFraction, positionBarLabels } from '../bar/rowOptions';
 import { hostedLayout } from '../../normalize/innerRefusal';
-import { DEFER_ADJACENT, EXACT_DOMAIN, LEFT_ROOM, NAME_TRACK, NO_NAME_COLUMN, RIGHT_ROOM, TOTAL_COLUMN, TOTAL_TRACK, type BarArea } from '../bar/model';
+import { DEFER_ADJACENT, EXACT_DOMAIN, INSIDE_ENDS, LEFT_ROOM, NAME_TRACK, NO_NAME_COLUMN, RIGHT_ROOM, TOTAL_COLUMN, TOTAL_TRACK, type BarArea } from '../bar/model';
 import { labelOn as chartLabelOn } from '../labelOn';
 import { authoredNotes, withAuthoredFootnotes } from '../../frame';
 import { repaintSeparation } from '../../markVisibility';
@@ -812,7 +812,8 @@ export function layoutLikert(
   // layout measures how wide, and every later one reserves it.
   const comparing = (opts.annotations ?? []).some((annotation) => annotation.kind === 'cagr' || annotation.kind === 'diff');
   let rightRoom = comparing ? 0 : undefined;
-  const brackets: BracketHolder = {};
+  let insideEnds: ReadonlySet<string> | undefined;
+  const brackets: BracketHolder = new Map();
   const canvas = resolveSize(opts.size);
   // On a card (480 px and less) each statement takes its own line
   // above its bar, so the bar uses the full content width. A side column
@@ -830,13 +831,17 @@ export function layoutLikert(
   const statementLineH = statementFont.size * (statementFont.lineHeight ?? 1.2);
   const margin = { ...canvasMargin(theme, canvas.width), ...opts.margin };
   const statementW = Math.max(40, canvas.width - margin.left - margin.right);
-  const statements = stacked
-    ? ordered.map((item) => wrapText(item.label, statementFont, statementW, 8, measure).lines)
-    : [];
-  const statementH = statements.length ? maxOf(statements.map((lines) => lines.length)) * statementLineH : 0;
+  let statements: string[][] = [];
+  let statementH = 0;
+  const wrapStatements = (width: number) => {
+    statements = ordered.map((item) => wrapText(item.label, statementFont, width, 8, measure).lines);
+    statementH = maxOf(statements.map((lines) => lines.length)) * statementLineH;
+  };
+  if (stacked && ordered.length) wrapStatements(statementW);
   // The base of each statement prints in a column right of the net; one base shared by every statement prints once, in the head.
   const rowBases = ordered.flatMap((item) => (item.base === undefined ? [] : [item.base]));
-  const baseWanted = (opts.base ?? 'column') === 'column' && rowBases.length > 0 && canvas.width >= COLUMN_MIN_WIDTH && !comparing;
+  const baseOn = (opts.base ?? 'column') === 'column' && rowBases.length > 0 && !comparing;
+  const baseWanted = baseOn && canvas.width >= COLUMN_MIN_WIDTH;
   const sharedBase = baseWanted && rowBases.length === ordered.length && maxOf(rowBases) === minOf(rowBases) ? rowBases[0] : undefined;
   const baseTexts = baseWanted && sharedBase === undefined ? ordered.flatMap((item) => (item.base === undefined ? [] : [{ id: item.id, text: baseFmt(item.base) }])) : [];
   const { label: labelOverride, net: netOverride, base: baseOverride } = opts.columnOverrides ?? {};
@@ -854,13 +859,29 @@ export function layoutLikert(
   const baseW = baseNaturalW === 0 || baseOverride?.width === undefined ? baseNaturalW
     : authoredTrackWidth('base', baseOverride.width, baseNaturalW, statementW - plotFloor - COLUMN_GAP - netRoom - (nameTrack ?? 0), warnings);
   const baseReserve = baseW > 0 ? baseW + COLUMN_GAP : 0;
-  columnOverrideWarnings('likert', opts.columnOverrides, [...(nameDrawn ? ['label'] : []), ...(netDrawn ? ['net'] : []), ...(baseW > 0 ? ['base'] : [])], ['net', 'base'], warnings);
+  const narrowBase = narrowColumn('base', baseOn, opts.base === 'column' ? { key: 'base', value: "'column'" } : undefined, opts.columnOverrides, canvas.width, warnings);
+  columnOverrideWarnings('likert', opts.columnOverrides, [...(nameDrawn ? ['label'] : []), ...(netDrawn ? ['net'] : []), ...(baseW > 0 ? ['base'] : narrowBase)], ['net', 'base'], warnings);
   const blockIds: LikertBlock[] = ['plot', ...(netDrawn ? ['net' as const] : []), ...(baseW > 0 ? ['base' as const] : [])];
-  warnings.push(...generatedIdWarnings('likert', 'columnOrder', opts.columnOrder, blockIds));
+  warnings.push(...generatedIdWarnings('likert', 'columnOrder', opts.columnOrder, [...blockIds, ...narrowBase]));
   const blocks = orderedBlocks(blockIds, opts.columnOrder);
   // A moved block or an authored net width takes tracks of its own; otherwise the nets stay in the bars' end room.
   const ownTracks = blocks.join() !== blockIds.join() || (netDrawn && netOverride?.width !== undefined);
   let tracks: LikertTracks | undefined;
+  let geo!: ReturnType<typeof layoutBarRows>;
+  // The columns and the stacked statements stand inside the content edges, or 16 px (the frame's gap) clear of a key beside the plot.
+  const contentRight = ({ legend, plot }: Furnished = geo) =>
+    legend && legend.rect.x > plot.x + plot.w ? legend.rect.x - 16 : canvas.width - margin.right;
+  const statementLeft = ({ legend, plot }: Furnished = geo) =>
+    legend && legend.rect.x + legend.rect.w < plot.x ? legend.rect.x + legend.rect.w + 16 : margin.left;
+  const columnsAndStatements = (on: Furnished) => {
+    const statementTop = stacked ? stackStatements(on, theme, ordered.map((item) => item.id), statements, statementFont, statementLineH, statementLeft(on), measure) : undefined;
+    const sharedText = sharedBase === undefined ? undefined : chartString(opts, 'baseShared', { v1: baseFmt(sharedBase) });
+    // Comparison brackets stand right of the bars, so the nets stay left of them.
+    if (summary === 'net') netColumn(on, theme, measure, opts, comparing ? -Infinity : tracks?.rights.net ?? contentRight(on) - baseReserve, statementTop, sharedText, tracks?.widths.net);
+    // One shared base without a net column still prints once, in a head at the content edge.
+    else if (sharedText !== undefined) baseColumn(on, theme, measure, contentRight(on), statementTop, [], sharedText);
+    if (baseReserve > 0) baseColumn(on, theme, measure, tracks?.rights.base ?? contentRight(on), statementTop, baseTexts, baseHeadText, { width: baseW, ...(baseOverride?.align ? { align: baseOverride.align } : {}), ...(baseOverride?.headAlign ?? baseOverride?.align ? { headAlign: baseOverride?.headAlign ?? baseOverride?.align } : {}) });
+  };
   const headH = summary === 'net' || baseWanted ? measure(chartString(opts, 'netPp'), statementFont).height + 4 : 0;
   interface Rows { bandFraction?: number; bandPad?: number }
   // One short line says that shares on narrow segments are not printed,
@@ -919,15 +940,16 @@ export function layoutLikert(
       [EXACT_DOMAIN]: true,
       // The adjacent-colour check runs once, from the rebound rules, on the layout kept.
       [DEFER_ADJACENT]: true,
+      [INSIDE_ENDS]: insideEnds,
       ...(tracks ? { [RIGHT_ROOM]: tracks.rightRoom, [LEFT_ROOM]: tracks.leftRoom, ...(netDrawn ? { [TOTAL_TRACK]: true } : {}) }
         : rightRoom !== undefined || baseReserve > 0 ? { [RIGHT_ROOM]: (rightRoom ?? 0) + baseReserve } : {}),
       // The nets stand in their column (netColumn), not at the bars' ends.
-      ...(netDrawn ? { [TOTAL_COLUMN]: tracks?.rights.net ?? canvas.width - margin.right - baseReserve } : {}),
+      ...(netDrawn ? { [TOTAL_COLUMN]: tracks?.rights.net === undefined ? baseReserve : contentRight() - tracks.rights.net } : {}),
       ...(rows.bandPad ? { [BAND_PAD]: rows.bandPad } : {}),
     };
     return hostedLayout(opts, barOptions, () => run(inner as BarOptions));
   };
-  const annotationPass = likertAnnotationPass(data, shares, net, opts.format, brackets);
+  const annotationPass = likertAnnotationPass(data, shares, net, opts.format, brackets, columnsAndStatements);
   annotationPass.skipWhenEmpty = !opts.annotations?.length;
   if (!ownTracks && !comparing && !fixedRows && annotationPass.skipWhenEmpty && isCachedTextMeasurer(measure)) {
     annotationPass.footnoteRows = surveyFootnoteRows();
@@ -963,11 +985,11 @@ export function layoutLikert(
   const plotHeightWith = (initial: Rows) => withBarOptions(initial, options => stackedBarPlotHeight(barData, options, surveyBarFeatures, annotationPass));
   const probeRows = stacked && !ownTracks && !checkBarNaturalHeight;
   if (probeRows) rows = stackedRows(plotHeightWith(rows));
-  let geo = layoutWith(rows);
+  geo = layoutWith(rows);
   if (ownTracks) {
     // The first pass measured the names and the nets, so the tracks can be set beside them.
     const start = geo.plot.x;
-    const end = canvas.width - margin.right;
+    const end = contentRight();
     const netHead = measure(netOverride?.label ?? chartString(opts, 'netPp'), statementFont).width;
     const netNaturalW = !netDrawn ? 0 : Math.ceil(Math.max(netHead, maxOf(geo.labels.filter((label) => label.kind === 'grandTotal').map((label) => label.rect.w))));
     const netW = !netDrawn || netOverride?.width === undefined ? netNaturalW
@@ -983,7 +1005,10 @@ export function layoutLikert(
     geo = layoutWith(rows);
   }
   if (stacked) {
-    if (!probeRows) {
+    const room = contentRight() - statementLeft();
+    const beside = room < statementW;
+    if (beside) wrapStatements(room);
+    if (!probeRows || beside) {
       rows = stackedRows(geo.plot.h);
       geo = layoutWith(rows);
     }
@@ -1000,10 +1025,34 @@ export function layoutLikert(
       geo = layoutWith(rows);
     }
   }
-  const reach = brackets.need?.().right ?? 0;
+  const reach = brackets.get(geo.plot.h)?.need().right ?? 0;
   if (comparing && reach > 0) {
     rightRoom = Math.ceil(reach + BRACKET_CLEAR);
     geo = layoutWith(rows);
+  }
+  // The columns beside a key at the right take the seat of a share past the longest bar: that share steps down
+  // inside its segment, or the bars give it room, whichever prints more.
+  if (netDrawn && !comparing && contentRight() < canvas.width - margin.right) {
+    const { plot, labels } = geo;
+    const nets = new Map(labels.filter((label) => label.kind === 'grandTotal' && !label.hidden).map((label) => [label.owner.categoryId, label.rect.x]));
+    const past = ({ rect, owner }: PlacedLabel) => rect.x + rect.w + 4 - (nets.get(owner.categoryId) ?? Infinity);
+    const taken = labels.filter((label) => label.slot === 'outsideEnd' && label.hidden && past(label) > 0);
+    const count = () => geo.labels.filter((label) => !label.hidden).length;
+    const tryRows = (set: () => void) => {
+      const before = { geo, rightRoom, tracks, insideEnds }, printed = count();
+      set();
+      geo = layoutWith(rows);
+      if (count() <= printed) ({ geo, rightRoom, tracks, insideEnds } = before);
+    };
+    if (taken.length > 0) {
+      const short = Math.ceil(maxOf(taken.map((label) => past(label) * plot.w / (label.rect.x - plot.x))));
+      tryRows(() => { insideEnds = new Set(taken.map((label) => label.id)); });
+      tryRows(() => {
+        insideEnds = undefined;
+        if (tracks) tracks = { ...tracks, rightRoom: tracks.rightRoom + short };
+        else rightRoom = short;
+      });
+    }
   }
   // Likert passes each formatted share as the segment's label text, so the label
   // prints the value it names (bar reads a plain authored label as a name only).
@@ -1049,13 +1098,7 @@ export function layoutLikert(
   const keptShown = ((geo.marks as LikertMarks).shown ?? []).filter((mark) => !optionIndex.has(mark.owner.seriesId ?? ''));
   if (keptShown.length + shownHalves.length > 0) (geo.marks as LikertMarks).shown = [...keptShown, ...shownHalves];
   const reboundPaintWarningRules = restoreLikertPaints(geo, ramp, scale, seriesIdOf, paintWarningRules, theme);
-  const statementTop = stacked ? stackStatements(geo, theme, statements, statementFont, statementLineH, margin.left, measure) : undefined;
-  // Comparison brackets stand right of the bars, so the nets stay left of them.
-  if (summary === 'net') netColumn(geo, theme, measure, opts, comparing ? -Infinity : tracks?.rights.net ?? canvas.width - margin.right - baseReserve, statementTop,
-    sharedBase === undefined ? undefined : chartString(opts, 'baseShared', { v1: baseFmt(sharedBase) }), tracks?.widths.net);
-  // One shared base without a net column still prints once, in a head at the content edge.
-  if (sharedBase !== undefined && summary !== 'net') baseColumn(geo, theme, measure, canvas.width - margin.right, statementTop, [], chartString(opts, 'baseShared', { v1: baseFmt(sharedBase) }));
-  if (baseReserve > 0) baseColumn(geo, theme, measure, tracks?.rights.base ?? canvas.width - margin.right, statementTop, baseTexts, baseHeadText, { width: baseW, ...(baseOverride?.align ? { align: baseOverride.align } : {}), ...(baseOverride?.headAlign ?? baseOverride?.align ? { headAlign: baseOverride?.headAlign ?? baseOverride?.align } : {}) });
+  columnsAndStatements(geo);
   // Stacked rows are measured here: bar measured bars without names. A row
   // holds its statement, the gap, a bar that holds a share, and air.
   const chromeH = geo.size.height - geo.plot.h - (rows.bandPad ?? 0);
@@ -1118,13 +1161,16 @@ export function layoutLikert(
 
 }
 
+/** What the net column, the base column and the stacked statements read of a layout, and where they add their labels. */
+export type Furnished = Pick<Geometry<BarMarks, BarDerived>, 'labels' | 'scene' | 'marks' | 'plot' | 'legend'>;
+
 /**
  * The nets print as one right-aligned column under the head
  * "Net, pp", so a signed figure is not read as a change over time. The bar
  * layout sets each net at its bar's end; the column takes the rightmost of
  * those edges, which lies right of every bar.
  */
-function netColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: TextMeasurer, options: LikertOptions, contentRight: number, statementTop?: number, sharedBase?: string, trackW?: number): void {
+function netColumn(geo: Furnished, theme: Theme, measure: TextMeasurer, options: LikertOptions, contentRight: number, statementTop?: number, sharedBase?: string, trackW?: number): void {
   const nets = geo.labels.filter((label) => label.kind === 'grandTotal' && !label.hidden);
   if (nets.length === 0) return;
   // The column stands at the content edge, apart from the bars.
@@ -1157,7 +1203,7 @@ function netColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: T
  * The base of each statement as a right-aligned grey column at `right`, under
  * a head in the net head's style. With no cells it is the head alone ("n = 900").
  */
-function baseColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: TextMeasurer, right: number, statementTop: number | undefined, cells: { id: Id; text: string }[], headText: string, track: { width: number; align?: ColumnAlign; headAlign?: ColumnAlign } = { width: 0 }): void {
+function baseColumn(geo: Furnished, theme: Theme, measure: TextMeasurer, right: number, statementTop: number | undefined, cells: { id: Id; text: string }[], headText: string, track: { width: number; align?: ColumnAlign; headAlign?: ColumnAlign } = { width: 0 }): void {
   const font = { family: theme.type.family, ...theme.type.label };
   const top = statementTop ?? minOf(geo.marks.rows.flatMap((row) => row.bars.map((bar) => bar.rect.y)));
   const size = measure(headText, font);
@@ -1185,15 +1231,15 @@ function baseColumn(geo: Geometry<BarMarks, BarDerived>, theme: Theme, measure: 
  * statement. Returns the top of the first statement.
  */
 function stackStatements(
-  geo: Geometry<BarMarks, BarDerived>,
+  geo: Furnished,
   theme: Theme,
+  order: Id[],
   statements: string[][],
   font: FontSpec,
   lineH: number,
   left: number,
   measure: TextMeasurer,
 ): number {
-  const order = geo.derived.order;
   const labels: PlacedLabel[] = [];
   let firstTop = Infinity;
   const ticks: string[] = [];
@@ -1433,11 +1479,7 @@ function assertNoUnknownKeys(node: unknown, path: string, allowed: string[]): vo
 const RAMP_MAX_TINT = 0.4;
 /** The neutral's wash: paler than any coloured option, still held to the mark floor. */
 const NEUTRAL_WASH = 0.78;
-/**
- * The contrast one option keeps from its neighbour toward the extreme. The
- * shipped themes clear it (1.56:1 in standard-dark); a bad fill near the
- * dark-card floor would fold Disagree into Strongly disagree at 1.12:1.
- */
+/** The contrast one option keeps from its neighbour toward the extreme where a fill near the mark floor leaves no room for a wash. */
 const RAMP_APART = 1.5;
 
 function divergingRamp(
@@ -1455,13 +1497,12 @@ function divergingRamp(
   const rule: Extract<PaintWarningRule, { kind: 'likert-ramp-invisible' }> = {
     kind: 'likert-ramp-invisible', before: warnings.length, options: [],
   };
-  // Steps from the extreme: each one keeps RAMP_APART more contrast from the
-  // token than the one before, so the floor cannot fold two options into one.
-  const visible = (paint: Paint, amount: number, optionIndex: number, fromExtreme = 0, apartFrom?: Paint[]): { css: string; paint: Paint } => {
+  // Steps from the extreme fade toward the page on both sides, evenly over the room above the mark floor.
+  const visible = (paint: Paint, amount: number, optionIndex: number, fromExtreme = 0, steps = 0, apartFrom?: Paint[]): { css: string; paint: Paint } => {
     rule.options.push({ label: scale[optionIndex]!.label ?? scale[optionIndex]!.id, paint, amount });
     const recipe = {
       kind: 'visible-tint' as const, base: paint, amount, floor: 'mark' as const,
-      ...(fromExtreme > 0 ? { apart: RAMP_APART ** fromExtreme } : {}),
+      ...(fromExtreme > 0 ? { ramp: { step: fromExtreme, steps, widest: RAMP_MAX_TINT }, apart: RAMP_APART ** fromExtreme } : {}),
       // The neutral keeps its dark-page walk toward the token.
       ...(apartFrom?.length ? { apartFrom: { paint: apartFrom, distance: PALETTE_NORMAL_FLOOR },
         ...(optionIndex === neutralIndex ? { darkApartFrom: { paint: apartFrom, distance: PALETTE_NORMAL_FLOOR } } : {}) } : {}),
@@ -1478,13 +1519,13 @@ function divergingRamp(
   const out = new Array<{ css: string; paint: Paint }>(length);
   negativeIndices.forEach((i, k) => {
     // k = 0 is the most negative option, which is the outermost segment.
-    out[i] = visible(signedFillPaint('bad'), wash(negativeIndices.length - 1 - k, negativeIndices.length), i, k);
+    out[i] = visible(signedFillPaint('bad'), wash(negativeIndices.length - 1 - k, negativeIndices.length), i, k, negativeIndices.length - 1);
   });
   // With no neutral drawn between them, the mildest options of the two sides
   // touch; the good one steps back toward its token until it reads apart.
   const mildestBad = out[negativeIndices.at(-1) ?? -1];
   positiveIndices.forEach((i, k) => {
-    out[i] = visible(colorblindPaint('good', true), wash(k, positiveIndices.length), i, positiveIndices.length - 1 - k,
+    out[i] = visible(colorblindPaint('good', true), wash(k, positiveIndices.length), i, positiveIndices.length - 1 - k, positiveIndices.length - 1,
       k === 0 && sidesTouch && mildestBad ? [mildestBad.paint] : undefined);
   });
   if (neutralIndex >= 0) {
@@ -1494,7 +1535,7 @@ function divergingRamp(
     // neighbour (on a dark page the mark floor stops every wash at about the
     // same lightness), it steps back toward its token until it does not.
     const neighbours = [out[negativeIndices.at(-1) ?? -1], out[positiveIndices[0] ?? -1]].flatMap((entry) => entry ? [entry.paint] : []);
-    out[neutralIndex] = visible(neutralPaint, NEUTRAL_WASH, neutralIndex, 0, neighbours);
+    out[neutralIndex] = visible(neutralPaint, NEUTRAL_WASH, neutralIndex, 0, 0, neighbours);
   }
 
   paintWarningRules.push(rule);
@@ -1571,7 +1612,7 @@ function surveyFootnoteRows(): BarRowsForFrame<Geometry<BarMarks, BarDerived>> {
   const byBand = new Map<string, Entry>();
   return (domain, area, occupied, warnings) => {
     const { options, size } = domain;
-    const band = JSON.stringify([size.width, size.height, area.availH, options.bandFraction, (options as { [BAND_PAD]?: number })[BAND_PAD]]);
+    const band = JSON.stringify([size.width, size.height, area.availH, options.bandFraction, (options as { [BAND_PAD]?: number })[BAND_PAD], (options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.size]);
     const old = byBand.get(band);
     const claims = occupied.snapshot();
     const frame = area.frame;

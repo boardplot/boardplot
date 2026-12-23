@@ -11,6 +11,7 @@ import { arrowLook } from './annotationArrow';
 import { computedTextRole } from './textRole';
 import type { AnnotationDerivation, PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import { maxOf } from './arrays';
+import type { Rect } from './geometry';
 
 /**
  * A chart's own drawing of CAGR and difference furniture, in place of the
@@ -60,6 +61,12 @@ interface MarginBracket {
   lo: number;
   hi: number;
   outer: number;
+  /** Lane start, from the margin. */
+  offset: number;
+  /** The seat of each text beside the spine, in drawing order. */
+  seats: Rect[];
+  /** The comparisons after the first that share this bracket. */
+  shared: PlacedAnnotation[];
 }
 
 const rowMiddle = (anchor: AnchorResolution): number => (anchor.row ? anchor.row.y + anchor.row.h / 2 : anchor.y);
@@ -70,6 +77,8 @@ const rowMiddle = (anchor: AnchorResolution): number => (anchor.row ? anchor.row
  * middles of the two anchored rows, the arrowhead at the `to` row; two
  * anchors in one row get a bracket spanning that row. Brackets whose spans
  * overlap take lanes outward, and each label sits beside its spine.
+ * Comparisons from one row to the same other row share one bracket: their
+ * texts stand under each other beside it, where the rows hold them.
  *
  * The chart keeps the margins clear of marks and labels. `need()` reports
  * how far the brackets reach beyond each margin's start, so a chart that
@@ -103,6 +112,37 @@ export function marginBracketLayout(theme: Theme, margins: BracketMargins, optio
       const [from, to] = !oneRow ? [rowMiddle(a), rowMiddle(b)]
         : row ? [row.y + 2, row.y + row.h - 2] : [a.y - BRACKET_HALF_ROW, a.y + BRACKET_HALF_ROW];
       const mid = (from + to) / 2;
+      const owner = { annotationId: id };
+      const annotation: PlacedAnnotation = { id, kind, computedText: computed, nodeIds: [], labelId: `annotation:${id}`, ...(derivation ? { derivation } : {}) };
+      const request = (seat: Rect) => {
+        pass.labelRequests.push({
+          id: `annotation:${id}`, kind: 'annotation', role: computedTextRole(text, computed), owner,
+          text, lines, typeRole: 'label', font, priority: pass.priority ?? PRIORITY.valueLine,
+          candidates: [{ slot: 'bracket', rect: seat, penalty: 0 }],
+        });
+        pass.placed.push(annotation);
+      };
+      const seatAt = (spineX: number): Rect => ({ x: side === 1 ? spineX + BRACKET_LABEL_GAP : spineX - BRACKET_LABEL_GAP - size.width, y: mid - size.height / 2, w: size.width, h: size.height });
+      const twin = oneRow ? undefined : brackets.find((other) => other.side === side && other.arrow && Math.abs(other.from - from) < 1 && Math.abs(other.to - to) < 1);
+      if (twin) {
+        const seat = seatAt(twin.spine);
+        const gap = size.height / lines.length / 3;
+        const stackH = twin.seats.reduce((sum, other) => sum + other.h + gap, size.height);
+        const lo = Math.min(twin.lo, mid - stackH / 2), hi = Math.max(twin.hi, mid + stackH / 2);
+        const outer = Math.max(twin.outer, twin.offset + BRACKET_TICK + BRACKET_LABEL_GAP + size.width);
+        // The texts reach at most half a bar over each row, stay in the plot and keep off any bracket further out.
+        if (stackH <= Math.abs(to - from) + 2 * (row?.h ?? 0) && lo >= input.plot.y && hi <= input.plot.y + input.plot.h
+          && !brackets.some((other) => other !== twin && other.side === side && other.hi > lo - 2 && other.lo < hi + 2 && other.outer > twin.offset)) {
+          Object.assign(twin, { lo, hi, outer });
+          twin.seats.push(seat);
+          twin.shared.push(annotation);
+          let y = mid - stackH / 2;
+          for (const other of twin.seats) { other.y = y; y += other.h + gap; }
+          need[side === 1 ? 'right' : 'left'] = Math.max(need[side === 1 ? 'right' : 'left'], outer);
+          request(seat);
+          return;
+        }
+      }
       const lo = Math.min(from, to, mid - size.height / 2);
       const hi = Math.max(from, to, mid + size.height / 2);
       const offset = Math.max(0, maxOf(brackets
@@ -112,26 +152,20 @@ export function marginBracketLayout(theme: Theme, margins: BracketMargins, optio
       const spine = tickEnd + side * BRACKET_TICK;
       const outer = offset + BRACKET_TICK + BRACKET_LABEL_GAP + size.width;
       need[side === 1 ? 'right' : 'left'] = Math.max(need[side === 1 ? 'right' : 'left'], outer);
-      const labelX = side === 1 ? spine + BRACKET_LABEL_GAP : spine - BRACKET_LABEL_GAP - size.width;
-      pass.labelRequests.push({
-        id: `annotation:${id}`, kind: 'annotation', role: computedTextRole(text, computed), owner: { annotationId: id },
-        text, lines, typeRole: 'label', font, priority: pass.priority ?? PRIORITY.valueLine,
-        candidates: [{ slot: 'bracket', rect: { x: labelX, y: mid - size.height / 2, w: size.width, h: size.height }, penalty: 0 }],
-      });
-      const annotation: PlacedAnnotation = { id, kind, computedText: computed, nodeIds: [], labelId: `annotation:${id}`, ...(derivation ? { derivation } : {}) };
-      pass.placed.push(annotation);
-      const owner = { annotationId: id };
+      const seat = seatAt(spine);
+      request(seat);
       const x0 = Math.min(tickEnd, spine);
       input.occupied.claim({ x: x0 - 1, y: Math.min(from, to) - 1, w: BRACKET_TICK + 2, h: Math.abs(to - from) + 2 }, 'annotation', owner, 'bracket');
-      brackets.push({ side, tickEnd, spine, from, to, arrow: !oneRow, annotation, lo, hi, outer });
+      brackets.push({ side, tickEnd, spine, from, to, arrow: !oneRow, annotation, lo, hi, outer, offset, seats: [seat], shared: [] });
     },
     emit(labels) {
       const nodes: SceneNode[] = [];
       const look = arrowLook(theme, { size: BRACKET_ARROW });
       for (const bracket of brackets) {
-        const { annotation, side, tickEnd, spine, from, to, arrow } = bracket;
-        const label = labels.find((l) => l.id === annotation.labelId);
-        if (!label || label.hidden) continue;
+        const { side, tickEnd, spine, from, to, arrow } = bracket;
+        const drawn = [bracket.annotation, ...bracket.shared].filter(({ labelId }) => labels.some((l) => l.id === labelId && !l.hidden));
+        const annotation = drawn[0];
+        if (!annotation) continue;
         const owner = { annotationId: annotation.id };
         const pathId = `ann:${annotation.id}:bracket`;
         const end = arrow ? tickEnd + side * look.shaftEnd : tickEnd;
@@ -145,6 +179,7 @@ export function marginBracketLayout(theme: Theme, margins: BracketMargins, optio
           nodes.push({ t: 'path', id: headId, d: look.head({ x: tickEnd, y: to }, side === 1 ? Math.PI : 0), fill: { token: 'ink' }, owner, part: 'arrowHead' });
           annotation.nodeIds.push(headId);
         }
+        for (const other of drawn.slice(1)) other.nodeIds.push(...annotation.nodeIds);
       }
       return nodes;
     },

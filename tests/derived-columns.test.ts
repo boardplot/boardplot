@@ -85,3 +85,22 @@ it('prints a difference column at the scale of the values it subtracts', () => {
   const slopeInMillions = { ...slope, series: slope.series.map((s) => ({ ...s, unit: '$m', values: s.values.map((v) => v / 1000) })) };
   expect(unscaled('slope', slopeInMillions, { change: 'absolute' }, 'change:').every((text) => /^\+[0-9,.]+$/.test(text))).toBe(true);
 });
+
+// A column the author asked for was missing on a narrow chart, and nothing said why.
+it('names the width that keeps an asked-for column off, and stays silent on a default', () => {
+  const categories = [{ id: 'a' }, { id: 'b' }], size = { width: 480 };
+  const series = [{ id: 'p', values: [42, 60] }, { id: 'q', values: [45, 39] }];
+  const items = [{ id: 's', label: 'S', values: [10, 20, 60] }, { id: 't', label: 'T', values: [20, 20, 60] }];
+  const survey = { scale: [{ id: 'd', label: 'No' }, { id: 'n', label: 'Neither', role: 'neutral' }, { id: 'y', label: 'Yes' }], items };
+  const fields = (type: string, data: object, options: object) => layoutResolvedRequest(resolveChartRequest({ type, data, options: { ...options, size } } as never))
+    .warnings.filter((w) => w.code === 'column-needs-width' || w.code === 'generated-id-unknown').map((w) => [w.code, w.field!.join('.')]);
+  const off = (field: string) => [['column-needs-width', `options.${field}`]];
+  const pair = { a: 'p', b: 'q' };
+  expect(fields('butterfly', { categories, series }, { ...pair, diffColumn: true, columnOverrides: { diff: { label: 'Gap' } } })).toEqual(off('diffColumn'));
+  expect(fields('butterfly', { categories, series }, { ...pair, sortBy: 'diff', columnOverrides: { diff: { label: 'Gap' } } })).toEqual(off('columnOverrides.diff'));
+  expect(fields('butterfly', { categories, series }, { ...pair, sortBy: 'diff' })).toEqual([]);
+  expect(fields('slope', { categories, series }, { change: 'absolute' })).toEqual(off('change'));
+  expect(fields('dot', { categories, series }, { variant: 'dumbbell', gapColumn: true })).toEqual(off('gapColumn'));
+  expect(fields('likert', survey, { values: 'counts', base: 'column' })).toEqual(off('base'));
+  expect(fields('likert', survey, { values: 'counts' })).toEqual([]);
+});

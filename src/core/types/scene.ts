@@ -161,10 +161,11 @@ export type ThemePaintSource =
       /** Heatmap washes round each decrement; Likert ramps retain full precision. */
       roundStep?: boolean;
       /**
-       * The contrast ratio a ramp step keeps from `base` (Likert). When the
-       * floor pulls the wash back until the step nearly matches its token,
-       * the step is taken toward the ink instead, until it is this far apart.
+       * Step `step` of `steps` from the full colour of a ramp (Likert) whose last step washes `widest`.
+       * Where the floor stops that last wash, the steps share the room up to it evenly. Where the room is
+       * too small to tell the steps apart, they go toward the ink instead, `apart` in contrast from `base`.
        */
+      ramp?: { step: number; steps: number; widest: number };
       apart?: number;
       /**
        * On a dark page, a wash that has to read apart from others (a toned

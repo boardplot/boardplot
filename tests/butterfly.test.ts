@@ -177,3 +177,85 @@ it('keeps dated rows in sheet order under a growth annotation and warns when sor
   expect(rowIds(plain)).toEqual(['Y3', 'Y1', 'Y2']);
   expect(plain.warnings.map((w) => w.code)).not.toContain('butterfly-sort-ignored');
 });
+
+// A third series disappeared without a word.
+it('names a series that neither side draws', () => {
+  const g = layoutButterfly({ categories: [{ id: 'north' }, { id: 'south' }], series: [
+    { id: 'a', values: [20, 24] }, { id: 'b', values: [12, 14] }, { id: 'market', values: [30, 30] },
+  ] }, { a: 'a', b: 'b' });
+  expect(g.warnings.filter((w) => w.code === 'butterfly-extra-series')).toMatchObject([{ severity: 'info', message: expect.stringContaining("'market'"), field: ['data', 'series', 2] }]);
+});
+
+// A callout was measured in the regular weight and drawn bold, so its text ran past the edge of a narrow card.
+it('keeps a bold pyramid callout inside a narrow card', () => {
+  const request = resolveChartRequest({ type: 'pyramid', data: {
+    bands: [0, 10, 20, 30, 40, 50].map((from) => ({ id: `b${from}`, from, to: from + 10 })),
+    groups: [{ id: 'm', label: 'Men', values: [50, 60, 70, 60, 40, 20] }, { id: 'w', label: 'Women', values: [48, 58, 66, 63, 50, 33] }],
+  }, options: { title: 'Women outlive men', unit: 'k', size: { width: 320 }, annotations: [{ id: 'x', kind: 'callout', at: { categoryId: 'b50', seriesId: 'w' }, text: 'Women live longer' }] } });
+  const g = layoutResolvedRequest(request);
+  if (g.refused) throw new Error('refused');
+  const node = g.scene.find((n) => n.id === 'label:annotation:x');
+  if (node?.t !== 'text') throw new Error('no callout');
+  expect(node.x + Math.max(...node.lines.map((line) => measureText(line, node.font).width))).toBeLessThanOrEqual(g.size.width);
+});
+
+const drawnTexts = (type: string, data: object, options: object) => {
+  const g = layoutResolvedRequest(resolveChartRequest({ type, data, options } as never));
+  if (g.refused) throw new Error('refused');
+  return g.labels.filter((l) => l.id.startsWith('annotation:') && !l.hidden);
+};
+
+// The callout on the longest bar has no room beside its value: it disappeared although the space above the row was free.
+it('draws a callout on the longest bar of a butterfly', () => {
+  const data = { categories: ['North', 'South', 'East', 'West', 'Central'].map((id) => ({ id })),
+    series: [{ id: 'a', label: 'Online', values: [50, 60, 70, 80, 90] }, { id: 'b', label: 'Store', values: [90, 70, 60, 55, 40] }] };
+  for (const width of [480, 1200]) {
+    expect(drawnTexts('butterfly', data, { a: 'a', b: 'b', title: 'Online grows', size: { width },
+      annotations: [{ id: 'x', kind: 'callout', at: { categoryId: 'North', seriesId: 'b' }, text: 'Store closures in spring' }] }), `${width}`).toHaveLength(1);
+  }
+});
+
+// The callout of a right-hand bar stood over the left pane, with a line through a pane head, a row name and a value.
+it('seats a butterfly callout beside its own bar', () => {
+  const request = resolveChartRequest({ type: 'butterfly', data: {
+    categories: ['North', 'South', 'East', 'West', 'Central'].map((id) => ({ id })),
+    series: [{ id: 'a', label: 'Online', values: [50, 60, 70, 80, 90] }, { id: 'b', label: 'Store', values: [90, 70, 60, 55, 40] }],
+  }, options: { a: 'a', b: 'b', size: { width: 720 }, annotations: [
+    { id: 'd', kind: 'diff', from: { categoryId: 'North', seriesId: 'a' }, to: { categoryId: 'Central', seriesId: 'a' } },
+    { id: 'x', kind: 'callout', at: { categoryId: 'East', seriesId: 'b' }, text: 'Store closures in spring' },
+  ] } });
+  const g = layoutResolvedRequest(request);
+  if (g.refused) throw new Error('refused');
+  const callout = g.labels.find((l) => l.id === 'annotation:x')!, value = g.labels.find((l) => l.id === 'point:b:East')!;
+  expect(callout.rect.x).toBeGreaterThan(value.rect.x + value.rect.w);
+  expect(Math.abs(callout.rect.y + callout.rect.h / 2 - value.rect.y - value.rect.h / 2)).toBeLessThan(2);
+});
+
+// Beside a comparison bracket the left values of a narrow card ran past the card's edge, and the compared one was dropped.
+it('keeps every pyramid value on a narrow card with a comparison bracket', () => {
+  for (const width of [320, 340]) {
+    const g = layoutResolvedRequest(resolveChartRequest({ type: 'pyramid', data: {
+      bands: [0, 20, 40].map((from) => ({ id: `b${from}`, from, to: from + 20, label: `${from} to ${from + 19}` })),
+      groups: [{ id: 'fy21', label: 'FY21', values: [100, 120, 80] }, { id: 'fy23', label: 'FY23', values: [144, 150, 100] }],
+    }, options: { basis: 'shareOfTotal', size: { width }, annotations: [{ id: 'd', kind: 'diff', mode: 'absolute', text: 'FY21 to FY23: ${value}', from: { categoryId: 'b20', seriesId: 'fy21' }, to: { categoryId: 'b20', seriesId: 'fy23' } }] } } as never));
+    if (g.refused) throw new Error('refused');
+    const values = g.labels.filter((l) => l.kind === 'point');
+    expect(values.map((l) => l.hidden), `${width}`).toEqual(Array(6).fill(undefined));
+    expect(Math.min(...values.map((l) => l.rect.x)), `${width}`).toBeGreaterThanOrEqual(12);
+  }
+});
+
+// The two-line text of a narrow card pushed the brackets of neighbouring age bands into two lanes, and both comparisons disappeared.
+it('draws the comparisons of two neighbouring pyramid bands on a narrow card', () => {
+  const at = (n: number) => ({ from: { categoryId: `b${n}`, seriesId: 'a' }, to: { categoryId: `b${n}`, seriesId: 'b' } });
+  expect(drawnTexts('pyramid', { bands: Array.from({ length: 10 }, (_, i) => ({ id: `b${i}`, from: i * 5, to: i * 5 + 5 })),
+    groups: [{ id: 'a', label: '2010', values: [500, 796, 1065, 1283, 1432, 1497, 1474, 1363, 1175, 927] }, { id: 'b', label: '2024', values: [500, 825, 1121, 1362, 1525, 1597, 1571, 1450, 1243, 970] }] },
+  { title: 'T', size: { width: 340 }, annotations: [{ id: 'c0', kind: 'diff', ...at(1) }, { id: 'c1', kind: 'diff', ...at(2) }] })).toHaveLength(2);
+});
+
+// The room for the right pair moved the panes, and the left pair then ran past the plot and disappeared on a wide chart.
+it('draws two comparisons on each side of a wide butterfly', () => {
+  const on = (seriesId: string) => ({ from: { categoryId: '2019', seriesId }, to: { categoryId: '2020', seriesId } });
+  expect(drawnTexts('butterfly', { categories: [{ id: '2019' }, { id: '2020' }], series: [{ id: 'a', label: 'Online', values: [20, 37] }, { id: 'b', label: 'Store', values: [53, 70] }] },
+    { a: 'a', b: 'b', title: 'T', unit: '$m', size: { width: 1200 }, annotations: ['a', 'b'].flatMap((s) => (['diff', 'cagr'] as const).map((kind) => ({ id: s + kind, kind, ...on(s) }))) })).toHaveLength(4);
+});

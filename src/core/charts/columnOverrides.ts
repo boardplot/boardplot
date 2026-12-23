@@ -5,6 +5,7 @@
  * from schema/generatedColumns.ts, the zod-free list these layouts may import.
  */
 import { generatedIdWarnings, type GeneratedColumnType } from '../schema/generatedColumns';
+import { COLUMN_MIN_WIDTH } from './diffColumn';
 import type { ColumnAlign, ColumnOverride } from '../types/options';
 import type { LintWarning } from '../types/scene';
 
@@ -33,6 +34,22 @@ export function columnOverrideWarnings(type: GeneratedColumnType, overrides: Rea
       suggest: `Remove label and headAlign from columnOverrides.${id}.`,
     });
   }
+}
+
+/**
+ * A column that is on and that only the canvas width keeps off: its id, for the lists of the ids this
+ * form knows. It warns when the author asked for the column, with `option` or with an override.
+ */
+export function narrowColumn(id: string, on: boolean, option: { key: string; value: string } | undefined, overrides: Readonly<Record<string, ColumnOverride>> | undefined, width: number, warnings: LintWarning[]): string[] {
+  if (!on || width >= COLUMN_MIN_WIDTH) return [];
+  if (option !== undefined || overrides?.[id] !== undefined) {
+    pushOnce(warnings, {
+      code: 'column-needs-width', severity: 'warn', field: option ? ['options', option.key] : ['options', 'columnOverrides', id],
+      message: `${option ? `${option.key} ${option.value}` : `columnOverrides.${id}`}: this column draws from a chart width of ${COLUMN_MIN_WIDTH} px, and this chart is ${Math.round(width)} px wide, so the column is not drawn`,
+      suggest: `Set size.width to ${COLUMN_MIN_WIDTH} or more, or keep the chart without the column.`,
+    });
+  }
+  return [id];
 }
 
 /**

@@ -19,7 +19,7 @@ import { fitColumn, fittedLabel, GUTTER_MAX_SHARE, stepDownFont } from '../../la
 import type { AnchorResolution } from '../../annotate';
 import { percentLevels, runAnnotatePass } from '../../annotatePass';
 import { asColumnHeads, fitHead, HEAD_PREFIX, headRequest } from '../bullet/columnHead';
-import { alignedLeft, alignedRight, authoredTrackWidth, columnOverrideWarnings, trackPlotFloor } from '../columnOverrides';
+import { alignedLeft, alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, trackPlotFloor } from '../columnOverrides';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnCellRequest, columnHeadText, columnWidth, differenceFormatter } from '../diffColumn';
 import { marginBracketLayout } from '../../annotateLinks';
 import { memoFormatterFromExample, seriesRasterFormatter } from '../../formatSpec';
@@ -53,7 +53,7 @@ import {
   resolveTheme,
   semanticPalettePaint,
   themeForWidth,
-  emphasisWeight,
+  emphasisLabelTheme, emphasisWeight,
   strokeToken,
   seriesPaint as themeSeriesPaint,
   labelsOffKeepsNames,
@@ -133,6 +133,8 @@ export function layoutButterfly(
     differenceFormat?: string;
     /** Width kept free at each outer edge for the comparison brackets; set by the second pass. */
     bracketRoom?: { left: number; right: number };
+    /** A side gave its bracket up: no side takes room again. */
+    roomSettled?: boolean;
     /** False for a caller that is not a row type (the pyramid): it keeps its canvas. */
     rowDriven?: boolean;
     /**
@@ -201,6 +203,12 @@ export function layoutButterfly(
   const sB = findSeries(opts.b, 'b');
   const aLabel = sA.label ?? sA.id;
   const bLabel = sB.label ?? sB.id;
+  const extra = data.series.filter((s) => s !== sA && s !== sB);
+  if (extra.length) warnings.push({
+    code: 'butterfly-extra-series', severity: 'info',
+    message: `butterfly draws the series '${sA.id}' and '${sB.id}' that options.a and options.b name, not ${extra.map((s) => `'${s.id}'`).join(', ')}`,
+    field: ['data', 'series', data.series.indexOf(extra[0]!)],
+  });
   // One scale carries one unit, and a difference across two
   // units means nothing. Both are refused with the path and the fix.
   const conflict = unitConflict([sA, sB], opts.unit);
@@ -444,7 +452,8 @@ export function layoutButterfly(
   // On by default when the rows are sorted by that difference: the order then shows its reason.
   // Off for a pyramid, on a card, and across two units, where a difference means nothing.
   const diffText = new Map<Id, string>();
-  if ((opts.diffColumn ?? sortBy === 'diff') && redesign && !conflict && size.width >= COLUMN_MIN_WIDTH) {
+  const diffOn = (opts.diffColumn ?? sortBy === 'diff') && redesign && !conflict;
+  if (diffOn && size.width >= COLUMN_MIN_WIDTH) {
     // The panes' one magnitude (bothScale) sets the column's: "+1,030M" beside "1,070M" and "2,100M".
     const raster = seriesRasterFormatter(opts.format, [...aCells, ...bCells].map(cellValue), opts.locale?.language, opts.unit);
     const differences = rows.flatMap((r) => (r.a !== null && r.b !== null ? [r.b - r.a] : []));
@@ -506,7 +515,7 @@ export function layoutButterfly(
   );
   // The panes give the column its width; the column stands at the frame's right edge.
   // A pyramid hosts this layout and has no difference column, so its warnings list its own ids.
-  columnOverrideWarnings(comparison?.paneFit ? 'pyramid' : 'butterfly', opts.columnOverrides, ['label', ...(diffHead === undefined ? [] : ['diff'])], ['diff'], warnings);
+  columnOverrideWarnings(comparison?.paneFit ? 'pyramid' : 'butterfly', opts.columnOverrides, ['label', ...(diffHead === undefined ? narrowColumn('diff', diffOn, opts.diffColumn ? { key: 'diffColumn', value: 'true' } : undefined, opts.columnOverrides, size.width, warnings) : ['diff'])], ['diff'], warnings);
   const diffW = diffHead === undefined ? 0 : diffOverride?.width === undefined ? diffNaturalW
     : authoredTrackWidth('diff', diffOverride.width, diffNaturalW, frameResult.plot.w - COLUMN_GAP - trackPlotFloor(frameResult.plot.w), warnings);
   const diffReserve = diffW > 0 ? diffW + COLUMN_GAP : 0;
@@ -750,12 +759,13 @@ export function layoutButterfly(
         const v = Math.abs((side === 'a' ? r.a : r.b) ?? 0);
         if (v <= 0) continue;
         const text = valuesOff ? '' : textOf(side === 'a' ? r.a : r.b, side === 'a' ? r.aMeta : r.bMeta, side);
-        // A value label takes at most half the pane, a delta after it up to 70%.
+        // A value label takes at most half an even pane, a delta after it up to 70%: the pane beside a bracket is
+        // narrower, and its values still print in full.
         // On a paneFit card a value that goes inside the bar end takes no tail.
         const textW = text ? measure(text, labelFont).width : 0;
         const inside = insideCard && text !== '' && fitsInsideBar(v * kIn, textW);
-        const valueTail = inside ? 0 : Math.min(w * 0.5, text ? VALUE_GAP + textW : 0);
-        const tail = Math.min(w * 0.7, valueTail + deltaTail(r, side));
+        const valueTail = inside ? 0 : Math.min(paneW * 0.5, text ? VALUE_GAP + textW : 0);
+        const tail = Math.min(paneW * 0.7, valueTail + deltaTail(r, side));
         k = Math.min(k, (w - bound - Math.max(valueTail, tail)) / v);
       }
       return k;
@@ -1208,7 +1218,15 @@ export function layoutButterfly(
     if (l.owner.seriesId === sA.id) outerEdge.left = Math.min(outerEdge.left, l.rect.x);
     else outerEdge.right = Math.max(outerEdge.right, l.rect.x + l.rect.w);
   }
-  const brackets = marginBracketLayout(theme, { left: outerEdge.left - BRACKET_CLEAR, right: outerEdge.right + BRACKET_CLEAR });
+  // On a pyramid card a bracket's text takes two lines, unless the brackets of close rows would then need a lane each.
+  const twoLines = 2 * measure('X', labelFont).height;
+  const bracketMiddles = annotations.flatMap((ann) => {
+    if (ann.kind !== 'cagr' && ann.kind !== 'diff') return [];
+    const from = resolve(ann.from ?? rows[0]!.id), to = resolve(ann.to ?? rows.at(-1)!.id);
+    return from && to ? [(from.y + to.y) / 2] : [];
+  }).sort((a, b) => a - b);
+  const wrapLead = comparison?.paneFit === true && size.width < 480 && bracketMiddles.every((y, i) => i === 0 || y - bracketMiddles[i - 1]! > twoLines + 2);
+  const brackets = marginBracketLayout(theme, { left: outerEdge.left - BRACKET_CLEAR, right: outerEdge.right + BRACKET_CLEAR }, { wrapLead });
   const annResult = runAnnotatePass({
     annotations,
     resolve,
@@ -1217,7 +1235,11 @@ export function layoutButterfly(
       rows.length >= 2 ? { from: rows[0]!.id, to: rows[rows.length - 1]!.id } : undefined,
     occupied,
     plot,
-    theme,
+    theme: emphasisLabelTheme(theme),
+    plainLabelWeight: theme.type.label.weight,
+    calloutRowPitch: rowDriven ? band.step : undefined,
+    calloutLeavesRow: true,
+    calloutLeaderClear: 'preferred',
     measure,
     format: opts.format,
     locale: opts.locale?.language,
@@ -1262,14 +1284,15 @@ export function layoutButterfly(
       delete label.leader;
     });
   }
-  // A bracket that runs past the plot takes its width from the bars, once.
+  // A bracket that runs past the plot takes its width from the bars, once a side.
   const reach = brackets.need();
   const over = {
     left: reach.left > 0 && outerEdge.left - BRACKET_CLEAR - reach.left < plot.x - 0.5,
     right: reach.right > 0 && outerEdge.right + BRACKET_CLEAR + reach.right > plot.x + plot.w + 0.5,
   };
-  if (!comparison?.bracketRoom && (over.left || over.right)) {
-    const bracketRoom = { left: over.left ? reach.left + BRACKET_CLEAR : 0, right: over.right ? reach.right + BRACKET_CLEAR : 0 };
+  // Room on one side moves the panes, so the other side can run past the plot only then.
+  if (!comparison?.roomSettled && ((over.left && room.left === 0) || (over.right && room.right === 0))) {
+    const bracketRoom = { left: room.left || (over.left ? reach.left + BRACKET_CLEAR : 0), right: room.right || (over.right ? reach.right + BRACKET_CLEAR : 0) };
     return layoutButterfly(data, options, { ...comparison, bracketRoom });
   }
   // A comparison that went to the note list keeps no room: the bars take it back.
@@ -1277,7 +1300,7 @@ export function layoutButterfly(
   const rightBracket = annResult.labels.some(label => !label.hidden && label.rect.x >= centerX1);
   if ((room.left > 0 && !leftBracket) || (room.right > 0 && !rightBracket)) {
     const bracketRoom = { left: leftBracket ? room.left : 0, right: rightBracket ? room.right : 0 };
-    return layoutButterfly(data, options, { ...comparison, bracketRoom });
+    return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
   }
 
   // ---- emit ----
@@ -1294,7 +1317,7 @@ export function layoutButterfly(
     const left = leftBracket && room.left >= short, right = rightBracket && room.right >= short;
     const bracketRoom = left && (!right || room.left <= room.right) ? { left: 0, right: room.right }
       : right ? { left: room.left, right: 0 } : { left: 0, right: 0 };
-    return layoutButterfly(data, options, { ...comparison, bracketRoom });
+    return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
   }
   pushAll(nodes, annResult.nodes);
   pushAll(nodes, labelsToNodes(theme, allLabels, (l) =>
