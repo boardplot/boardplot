@@ -1,3 +1,4 @@
+import { warnReferenceIgnored } from '../../dataGaps';
 import { a11yDescription } from '../../a11yDescription';
 import { chartString } from '../../strings/slope';
 /**
@@ -180,6 +181,7 @@ export function layoutDivergingSlope(
       },
     });
   });
+  warnReferenceIgnored(warnings, 'slope', data.series);
   if (groups.length === 0) throw new NormalizeError('empty-data', 'series', "slope variant 'diverging' requires at least one group with both shares in both periods", undefined, undefined, ['data', 'series']);
   if (groups.length > MAX_GROUPS) {
     throw new NormalizeError(

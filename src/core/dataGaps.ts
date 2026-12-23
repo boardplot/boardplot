@@ -72,6 +72,12 @@ export function warnShareRoundingDrift(warnings: LintWarning[], wholes: readonly
   });
 }
 
+/** One info warning naming the reference series of a chart type that draws none. */
+export function warnReferenceIgnored(warnings: LintWarning[], type: string, series: readonly { id: string; role?: string }[]): void {
+  const ids = series.flatMap((s) => (s.role === 'reference' ? [s.id] : []));
+  if (ids.length > 0) warnings.push({ code: 'reference-ignored', severity: 'info', message: `${type} does not plot reference series (${ids.join(', ')})` });
+}
+
 /** A value the author left empty, so the mark it would draw is not drawn. Scatter's wording, shared. */
 export function warnMissingValue(warnings: LintWarning[], where: string, owner: OwnerRef, dropped = 'not drawn'): void {
   warnings.push({ code: 'missing-value', severity: 'info', message: `${where}: missing value — ${dropped}`, owner });

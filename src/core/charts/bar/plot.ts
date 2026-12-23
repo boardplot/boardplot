@@ -31,7 +31,7 @@ import { canvasMargin, panelTypeClass, emphasisWeight, resolveTheme, strokeToken
 import type { BarOptions, LegendOptions } from '../../types/options';
 import type { LintWarning } from '../../types/scene';
 import { groupedOffsets } from '../band/groups';
-import { netLineName } from '../band/stacks';
+import { knownPartsSharesNote, netLineName } from '../band/stacks';
 import { breakAxisScale, referenceMarkerKey, stepFitsAxisBreak } from '../band/ticks';
 import { compactValueLabelFont, compactValueTextSize, groupedValueLabelPolicy, INSIDE_MIN_H } from '../band/labels';
 import { partialNamedOnValues, textFor } from './domain';
@@ -193,10 +193,7 @@ export function solveBarFrame(domain: BarDomain, paints: BarLegendPaints, warnin
         ...(domain.variant === 'stacked' && domain.incompleteRows.size ? [disclosureNote(stringFields(options.strings!.incompleteStacks!, {
           categories: cappedItems(cats.filter(c => domain.incompleteRows.has(c.id)).map(c => c.label ?? c.id), options).join(', '),
         }))] : []),
-        ...(domain.variant === 'stacked100' && cats.some(c => c.total100 === undefined && domain.incompleteRows.has(c.id))
-          ? [disclosureNote(stringFields(options.strings!.knownPartsShares!, {
-            categories: cappedItems(cats.filter(c => c.total100 === undefined && domain.incompleteRows.has(c.id)).map(c => c.label ?? c.id), options).join(', '),
-          }))] : []),
+        ...(domain.variant === 'stacked100' ? knownPartsSharesNote(cats, domain.incompleteRows, options) : []),
         ...authoredNotes(options), ...((options as { [CUT_NOTES]?: string[] })[CUT_NOTES] ?? []), ...domain.shareNotes],
       legend,
       theme,

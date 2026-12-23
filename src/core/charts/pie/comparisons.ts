@@ -1,4 +1,5 @@
-import { emphasisWeight, strokeToken } from '../../theme';
+import { arrowLook } from '../../annotationArrow';
+import { emphasisWeight } from '../../theme';
 import type { Theme } from '../../types/theme';
 /**
  * Pie and doughnut comparisons. A CAGR or difference between
@@ -13,13 +14,15 @@ import type { ArmDrawPass } from '../../annotateArms';
 import type { ComparisonLayout } from '../../annotateLinks';
 import type { Rect } from '../../geometry';
 import { PRIORITY, type SlotCandidate } from '../../label/solver';
-import { arrowShaftEnd } from '../../annotationArrow';
-import { arrowHeadPath } from '../../svgPath';
 import { computedTextRole } from '../../textRole';
 import type { Id } from '../../types/cell';
 import type { AnnotationDerivation, PlacedAnnotation, PlacedLabel, SceneNode } from '../../types/scene';
 
-/** Arc distance outside the ring, tick inset into a slice (degrees), label gap, stroke and arrow. */
+/**
+ * Arc distance outside the ring, tick inset into a slice (degrees), label gap, and the head's size in the compact style.
+ * The slice labels stand close outside the arc, so it has no room for the shaft and the tip gap of the arrow standard:
+ * its head sits on the arc's end.
+ */
 const ARC_GAP = 8;
 const END_INSET_DEG = 30;
 const LABEL_GAP = 4;
@@ -51,6 +54,17 @@ const polar = (cx: number, cy: number, radius: number, deg: number) => {
   const rad = (deg * Math.PI) / 180;
   return { x: cx + radius * Math.sin(rad), y: cy - radius * Math.cos(rad) };
 };
+/** How far out along `deg` a box is centred so that its nearest point stands `clear` from the ring's centre. */
+const clearDistance = (clear: number, deg: number, w: number, h: number): number => {
+  const rad = (deg * Math.PI) / 180;
+  const a = Math.abs(Math.sin(rad)), b = Math.abs(Math.cos(rad));
+  // Nearest at the box's level edge, at its upright edge, or at a corner.
+  const level = (clear + h / 2) / b, upright = (clear + w / 2) / a;
+  if (level * a <= w / 2) return level;
+  if (upright * b <= h / 2) return upright;
+  const mid = (a * w + b * h) / 2;
+  return mid + Math.sqrt(mid ** 2 - (w ** 2 + h ** 2) / 4 + clear ** 2);
+};
 const f = (n: number): string => String(Math.round(n * 100) / 100);
 
 /**
@@ -59,6 +73,7 @@ const f = (n: number): string => String(Math.round(n * 100) / 100);
  */
 export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number; r: number; outer: number }, slices: PieSliceArc[]): ComparisonLayout {
   const plans: ArcPlan[] = [];
+  const look = arrowLook(theme, { size: ARC_ARROW });
   const draw = (
     pass: ArmDrawPass, a: AnchorResolution, b: AnchorResolution, text: string,
     id: string, kind: 'cagr' | 'diff', computed: string, derivation?: AnnotationDerivation,
@@ -89,8 +104,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     const rim0 = polar(from.scx, from.scy, ring.r + 2, startDeg);
     const tip = polar(to.scx, to.scy, ring.r + 2, endDeg);
     const inward = Math.atan2(tip.y - p1.y, tip.x - p1.x);
-    const shaft = arrowShaftEnd(ARC_ARROW, strokeToken(theme, 'rule'));
-    const shaftEnd = { x: tip.x - Math.cos(inward) * shaft, y: tip.y - Math.sin(inward) * shaft };
+    const shaftEnd = { x: tip.x - Math.cos(inward) * look.shaftEnd, y: tip.y - Math.sin(inward) * look.shaftEnd };
     const d = `M${f(rim0.x)} ${f(rim0.y)}L${f(p0.x)} ${f(p0.y)}` +
       `A${f(R)} ${f(R)} 0 ${span > 180 ? 1 : 0} ${dir === 1 ? 1 : 0} ${f(p1.x)} ${f(p1.y)}` +
       `L${f(shaftEnd.x)} ${f(shaftEnd.y)}`;
@@ -98,18 +112,17 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
     const { input } = pass;
     const font = { family: input.theme.type.family, ...input.theme.type.label, weight: emphasisWeight(input.theme) };
     const size = input.measure(text, font);
-    // The label sits outside the arc at its middle, or a third of the way from either end.
-    const candidates: SlotCandidate[] = [0.5, 0.33, 0.67].map((t, index) => {
+    // The label sits outside the arc at its middle, or a third of the way from either end. Between the
+    // labels of narrow slices it takes a seat closer to the arc before it is left out.
+    const candidates: SlotCandidate[] = [true, false].flatMap((clear, round) => [0.5, 0.33, 0.67].map((t, index) => {
       const deg = at(t);
-      const p = polar(ring.cx, ring.cy, R + LABEL_GAP, deg);
       const rad = (deg * Math.PI) / 180;
-      const rect: Rect = {
-        x: p.x + (Math.sin(rad) - 1) * (size.width / 2),
-        y: p.y - (Math.cos(rad) + 1) * (size.height / 2),
-        w: size.width, h: size.height,
-      };
-      return { slot: `arc-${index}`, rect, penalty: index };
-    });
+      const near = polar(ring.cx, ring.cy, R + LABEL_GAP, deg);
+      const p = clear ? polar(ring.cx, ring.cy, clearDistance(R + LABEL_GAP, deg, size.width, size.height), deg)
+        : { x: near.x + Math.sin(rad) * (size.width / 2), y: near.y - Math.cos(rad) * (size.height / 2) };
+      const rect: Rect = { x: p.x - size.width / 2, y: p.y - size.height / 2, w: size.width, h: size.height };
+      return { slot: `arc-${index + 3 * round}`, rect, penalty: index + 3 * round };
+    }));
     pass.labelRequests.push({
       id: `annotation:${id}`, kind: 'annotation', role: computedTextRole(text, computed), owner: { annotationId: id },
       text, lines: [text], font, priority: pass.priority ?? PRIORITY.valueLine, candidates,
@@ -121,7 +134,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
       const p = polar(ring.cx, ring.cy, R, at(t));
       input.occupied.claim({ x: p.x - 3, y: p.y - 3, w: 6, h: 6 }, 'annotation', { annotationId: id }, 'arc');
     }
-    plans.push({ annotation, d, head: arrowHeadPath(tip, inward, ARC_ARROW) });
+    plans.push({ annotation, d, head: look.head(tip, inward) });
   };
   return {
     draw,
@@ -134,7 +147,7 @@ export function pieComparisonLayout(theme: Theme, ring: { cx: number; cy: number
         const pathId = `ann:${annotation.id}:bracket`;
         const headId = `ann:${annotation.id}:comparisonHead`;
         nodes.push(
-          { t: 'path', id: pathId, d, stroke: { token: 'ink' }, width: strokeToken(theme, 'rule'), owner, part: 'bracket' },
+          { t: 'path', id: pathId, d, stroke: { token: 'ink' }, width: look.stroke, owner, part: 'bracket' },
           { t: 'path', id: headId, d: head, fill: { token: 'ink' }, owner, part: 'arrowHead' },
         );
         annotation.nodeIds.push(pathId, headId);

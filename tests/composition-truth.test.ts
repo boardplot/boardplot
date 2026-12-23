@@ -321,6 +321,88 @@ describe('line and mekko fail closed visibly', () => {
     }
   });
 
+  // The unit stood on the first total, also over a narrow column: the long text found no seat and every second total went with it.
+  it('puts the unit of the mekko totals on the first column with room for it', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: [{ id: 'narrow' }, { id: 'mid' }, { id: 'wide' }, { id: 'widest' }],
+      series: [{ id: 'a', unit: 'USD bn', values: [0.4, 1.8, 4.2, 6.1] }, { id: 'b', unit: 'USD bn', values: [1.5, 4.7, 5.5, 7.8] }],
+    }, { size: { width: 720 } });
+    expect(geometry.labels.flatMap((label) => (label.kind === 'total' && !label.hidden ? [label.text] : [])).sort()).toEqual(['1.9', '13.9', '6.5 USD bn', '9.7']);
+  });
+
+  // One tail column without room for its total took the totals of all columns with it.
+  it('keeps the totals of the wide percent mekko columns beside a narrow tail', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['us', 'de', 'fr', 'es', 'be', 'at', 'pt', 'ie'].map((id) => ({ id })),
+      series: [{ id: 'a', values: [2400, 420, 140, 60, 24, 18, 12, 9] }, { id: 'b', values: [2200, 480, 180, 70, 36, 24, 18, 11] }],
+    }, { size: { width: 720 } });
+    expect(geometry.labels.flatMap((label) => (label.kind === 'total' && !label.hidden ? [label.text] : []))).toEqual(expect.arrayContaining(['4,600', '900', '320']));
+  });
+
+  // Belgium's total stood without a name under the leader of Austria, and read as Austria's.
+  it('prints no total of an unnamed percent mekko column beside the leaders of its neighbours', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['United States', 'Germany', 'France', 'Spain', 'Belgium', 'Austria', 'Portugal', 'Ireland'].map((id) => ({ id })),
+      series: [{ id: 'a', values: [2400, 420, 140, 60, 24, 18, 12, 9] }, { id: 'b', values: [1300, 300, 110, 40, 20, 14, 10, 7] }, { id: 'c', values: [900, 180, 70, 30, 16, 10, 8, 4] }],
+    }, { size: { width: 720 } });
+    const shown = (kind: string) => geometry.labels.flatMap((label) => (label.kind === kind && !label.hidden ? [label.owner.categoryId!] : []));
+    expect(shown('category')).toContain('Austria');
+    expect(shown('total').filter((id) => !shown('category').includes(id))).toEqual([]);
+    expect(shown('total')).toEqual(expect.arrayContaining(['United States', 'Germany', 'France']));
+  });
+
+  // More totals of the wide columns cost the narrow last column its total, and a comparison the seat of its label.
+  it('adds totals on a percent mekko only where the last total and the label of a comparison keep their seats', () => {
+    const shown = (names: string[], values: number[][], options: Record<string, unknown>) => layoutComposition('mekko', {
+      categories: names.map((id) => ({ id })), series: values.map((row, i) => ({ id: `s${i}`, values: row })),
+    }, options).labels.flatMap((label) => (label.hidden ? [] : [label.text]));
+    const five = ['United States', 'Germany', 'France', 'Spain', 'Belgium'];
+    expect(shown(five, [[2400, 420, 140, 60, 24], [2200, 480, 180, 70, 36]], { size: { width: 480 } })).toEqual(expect.arrayContaining(['60', '320', '900', '4,600']));
+    expect(shown([...five, 'Austria', 'Portugal', 'Ireland', 'Greece', 'Denmark'], [[52, 87, 160, 199, 238, 237, 276, 336, 404, 417], [57, 103, 176, 177, 304, 322, 341, 475, 474, 520]], {
+      size: { width: 720 }, annotations: [{ kind: 'diff', id: 'd', from: { categoryId: 'United States' }, to: { categoryId: 'Denmark' } }],
+    })).toEqual(expect.arrayContaining(['190', '937', '+760%']));
+  });
+
+  // Names too long for their columns went missing without a warning, the widest column's first.
+  it('names every percent mekko column over the heads, and warns about a bar mekko name without room', () => {
+    const names = (geometry: Geometry) => geometry.labels.flatMap((label) => (label.kind === 'category' && !label.hidden ? [label.owner.categoryId] : []));
+    const named = (labels: string[]) => labels.map((label, i) => ({ id: `c${i}`, label }));
+    const percent = layoutComposition('mekko', {
+      categories: named(['Industrial automation and robotics', 'Consumer electronics and wearables', 'Healthcare diagnostics and laboratories', 'Logistics, warehousing and delivery', 'Energy equipment and grid services']),
+      series: [{ id: 'a', values: [42, 30, 18, 16, 9] }, { id: 'b', values: [50, 45, 24, 23, 14] }],
+    }, { size: { width: 480 } });
+    expect(names(percent)).toHaveLength(5);
+
+    const bar = layoutComposition('mekko', {
+      categories: named(['United States', 'Germany', 'France', 'Spain', 'Belgium', 'Austria', 'Portugal', 'Ireland']),
+      series: [{ id: 'margin', values: [12, 9, 9, 8, 14, 6, 11, 5] }, { id: 'width', role: 'reference', values: [2400, 420, 340, 260, 124, 118, 82, 69] }],
+    }, { variant: 'bar', widthSeriesId: 'width', size: { width: 720 } });
+    expect(names(bar)).toHaveLength(6);
+    expect(bar.warnings.map((warning) => warning.code)).toContain('label-hidden');
+
+    // On a fixed height the chart takes smaller type before it leaves a name out.
+    const { data, options } = getFixtures('mekko').find((fixture) => fixture.id === 'dense-10-columns')!;
+    expect(names(requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'mekko', data, options: { ...options, size: { width: 720, height: 320 } } } as never)) as never))).toHaveLength(10);
+  });
+
+  // Names under a stacked mekko took one long line where two short ones fit, so the card and its columns shrank and lost numbers.
+  it('keeps the segment numbers of a stacked mekko on a phone card', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['Industrial automation and robotics', 'Consumer electronics', 'Healthcare diagnostics', 'Logistics and warehousing', 'Energy equipment'].map((label, i) => ({ id: `c${i}`, label })),
+      series: [{ id: 'a', label: 'Leader', values: [496, 371, 265, 212, 100] }, { id: 'b', label: 'Challenger', values: [321, 284, 199, 125, 72] }, { id: 'c', label: 'Others', values: [241, 188, 115, 92, 44] }],
+    }, { title: 'Market map by segment', variant: 'stacked', size: { width: 340 } });
+    expect(geometry.labels.filter((label) => label.kind === 'segment' && !label.hidden).map((label) => label.text)).toContain('115');
+  });
+
+  // Where not every name finds a seat, a name that one tier of names holds gave way to a wider column's.
+  it('keeps the names that one tier over a percent mekko holds before it adds more', () => {
+    const geometry = layoutComposition('mekko', {
+      categories: ['United States', 'Germany', 'France', 'Spain', 'Belgium', 'Austria', 'Portugal', 'Ireland', 'Greece', 'Denmark'].map((id) => ({ id })),
+      series: [{ id: 'a', values: [361, 268, 82, 41, 24, 23, 12, 10, 6, 6] }, { id: 'b', values: [618, 298, 102, 59, 38, 27, 18, 10, 10, 6] }],
+    }, { size: { width: 960 } });
+    expect(geometry.labels.flatMap((label) => (label.kind === 'category' && !label.hidden ? [label.text] : []))).toEqual(expect.arrayContaining(['Belgium', 'Ireland']));
+  });
+
   // A column whose amounts cancel (0.1 + 0.2 - 0.3) must total exactly 0, not a 5.55e-17 residue that prints as a bound.
   it('cleans a Mekko column total at the size of its terms', () => {
     const geometry = layoutComposition('mekko', {
@@ -621,4 +703,30 @@ it('records the printed share of a one-series 100% stack', () => {
   expect(shares('bar', { variant: 'grouped', valueAxis: { percent: true } })).toEqual([undefined, undefined]);
   // A percent value axis makes a one-series column or line chart print 100% on each mark, but its records held no share.
   for (const type of ['column', 'line']) expect(shares(type, { valueAxis: { percent: true } }), type).toEqual([100, 100]);
+});
+
+// Long slice names took the width of a phone card and left a circle of 20 px beside cut names.
+it('keeps a readable circle beside long slice names on a phone card', () => {
+  const g = requireGeometry(getChart('pie')!.layout({
+    categories: ['Commercial excellence and pricing programme', 'Procurement savings across all direct categories', 'Footprint consolidation in Central Europe',
+      'Digital self-service for small accounts', 'Working capital release from slow movers', 'Shared services and back-office automation'].map((label, i) => ({ id: `c${i}`, label })),
+    series: [{ id: 's', values: [40, 22, 14, 10, 8, 6] }],
+  } as never, { size: { width: 360 } } as never));
+  const slice = g.scene.find((node) => node.id === 'mark:s:c0') as { d: string };
+  expect(Number(/A([\d.]+)/.exec(slice.d)![1])).toBeGreaterThanOrEqual(36);
+  expect(g.labels.filter((label) => label.title !== undefined || label.text.includes('…'))).toEqual([]);
+});
+
+// Names wrapped narrower on a phone card took the seat of a comparison that the wider columns left free, or grew the card beside a 20 px circle.
+it('keeps the comparison of a pie with long slice names on a phone card', () => {
+  const names = ['Commercial excellence and pricing programme', 'Procurement savings across all direct categories', 'Footprint consolidation in Central Europe', 'Digital self-service for small accounts',
+    'Working capital release from slow movers', 'Shared services and back-office automation', 'Warranty cost reduction', 'Energy efficiency measures'];
+  const pie = (values: number[], options: object) => requireGeometry(getChart('pie')!.layout({
+    categories: names.slice(0, values.length).map((label, i) => ({ id: `c${i}`, label })), series: [{ id: 's', values }],
+  } as never, { size: { width: 340 }, ...options } as never));
+  const texts = (g: Geometry) => g.labels.flatMap((label) => (label.kind === 'annotation' && !label.hidden ? [label.text] : []));
+  const four = pie([989, 535, 208, 100], { doughnut: 0.6, annotations: [{ kind: 'diff', id: 'd', from: { categoryId: 'c3' }, to: { categoryId: 'c1' } }] });
+  expect(texts(four)).toEqual(['+435%']);
+  expect(Number(/A([\d.]+)/.exec((four.scene.find((node) => node.id === 'mark:s:c0') as { d: string }).d)![1])).toBeGreaterThan(28);
+  expect(texts(pie([926, 540, 211, 97, 59, 41, 27, 21], { annotations: [{ kind: 'diff', id: 'd', from: { categoryId: 'c1' }, to: { categoryId: 'c0' }, mode: 'both' }] }))).toEqual(['+386 (+71%)']);
 });

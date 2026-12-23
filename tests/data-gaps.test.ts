@@ -236,6 +236,8 @@ describe('data gaps', () => {
     // A missing part prints nothing on a drawn column; no share of the known parts prints.
     expect(shares.labels.filter((l) => l.kind === 'segment' && l.owner.categoryId === 'q1').map((l) => l.text)).toEqual([]);
     expect(codes(shares)).toContain('incomplete-composition');
+    // A 100% column and a percent mekko are drawn full: without the note their reader took the known parts for the whole.
+    for (const type of ['bar', 'column', 'mekko']) expect(noteTexts(lay(type, partial, { variant: 'stacked100' })), type).toContain('Q1: shares of known parts only.');
     const columnTotals = lay('column', partial, { variant: 'stacked' });
     expect(columnTotals.labels.filter((l) => l.kind === 'grandTotal').map((l) => l.lines ?? [l.text])).toEqual([['60'], ['100']]);
     expect(noteTexts(columnTotals)).toContain('Totals add the known parts only: Q1 without B.');
@@ -1093,4 +1095,13 @@ it('leaves the periods outside a spark line empty and keeps their records', () =
   const card = (kind: string) => layoutResolvedRequest(resolveChartRequest({ type: 'kpi', data: { label: 'Orders', value: 9, spark: { kind, values: data.values } }, options: {} } as never)) as Geometry;
   const rings = (kind: string) => card(kind).scene.filter((node) => node.part === 'sparkGap' && node.t === 'circle').length;
   expect([rings('line'), rings('area'), rings('column')]).toEqual([1, 1, 4]);
+});
+
+// A funnel and a slope left a reference series out of the picture and said nothing.
+it('names the reference series that a funnel or a slope does not draw', () => {
+  const data = { categories: ['2024', '2025'], series: [{ id: 'now', values: [80, 60], negative: [10, 20] }, { id: 'before', role: 'reference', values: [70, 50], negative: [20, 30] }] };
+  for (const [type, variant] of [['funnel', 'rows'], ['funnel', 'centered'], ['slope', undefined], ['slope', 'diverging']] as const) {
+    const ignored = lay(type, data, variant ? { variant } : {}).warnings.filter((w) => w.code === 'reference-ignored');
+    expect(ignored.map((w) => w.message), `${type} ${variant}`).toEqual([expect.stringContaining('(before)')]);
+  }
 });

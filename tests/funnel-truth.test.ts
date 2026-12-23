@@ -384,4 +384,16 @@ describe('funnel stage values', () => {
     const geometry = layout({ categories: [{ id: 'won', label: 'Won' }], series: [{ id: 'open', label: 'Open', values: [0.01] }, { id: 'lost', label: 'Lost', values: [1e-9] }] } as ChartData);
     expect(geometry.marks.rows[0]!.segments.map((segment) => segment.id)).toEqual(['open', 'lost']);
   });
+
+  // A stage above a missing value narrowed to a point, the shape of a drop to zero.
+  it('keeps the lower edge of a centered stage above a missing value', () => {
+    const lowerEdge = (value: number | null) => {
+      const geometry = layout({ categories: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], series: [{ id: 's', values: [1000, 800, value] }] } as ChartData, { variant: 'centered' });
+      const path = geometry.scene.find((node) => node.id === 'mark:b:s') as { d: string };
+      const [topLeft, , topRight, , bottomRight, , bottomLeft] = path.d.match(/-?[\d.]+/g)!.map(Number);
+      return (bottomRight! - bottomLeft!) / (topRight! - topLeft!);
+    };
+    expect(lowerEdge(null)).toBeCloseTo(1);
+    expect(lowerEdge(0)).toBeCloseTo(0);
+  });
 });

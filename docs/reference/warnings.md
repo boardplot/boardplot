@@ -755,7 +755,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `reference-band-composition-domain` | error | yes | line |
 | `reference-band-overlap` | warn |  | line |
 | `reference-band-unexplained` | warn |  | line |
-| `reference-ignored` | info |  | dot, mekko |
+| `reference-ignored` | info |  | core/dataGaps.ts, dot |
 | `reference-unsupported-stacked100` | warn |  | bar, column |
 | `refused` | not stated at the site |  | react/export/frame.ts |
 | `ribbon-crowded` | warn |  | column |

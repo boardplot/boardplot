@@ -58,7 +58,7 @@ A `cell` is a number, null or a value object; see [Value cell](options.md#value-
 | series[].values | (cell \| { categoryId, value: cell })[] | yes | Values in category order, or keyed entries pairing a categoryId with its value. |
 | series[].scenario | string |  | AC, PY, PL, FC (or ACT, BUD, FCST, LY for last year). Codes and aliases accept any case. |
 | series[].direction | string |  | Declared preference for higher or lower values in directional comparisons. One of `'higherIsBetter'`, `'lowerIsBetter'`. |
-| series[].role | string |  | Declares a plotted data series or a comparison reference series. One of `'data'`, `'reference'`. |
+| series[].role | string |  | Declares a plotted data series or a comparison reference series, which this chart does not draw (warning reference-ignored) unless widthSeriesId names it. One of `'data'`, `'reference'`. |
 | series[].colorRole | string |  | Theme color role used for this series when no explicit fill takes precedence. One of good, bad, warn, neutral, neutralLight, highlight, total, others; series-N for step N of the theme ramp, 1-based (series-2 is color.series[1]); or status-<key> for a theme status colour. A hex colour goes in fill. |
 | series[].fill | string |  | Explicit CSS fill color for this series; remains authored across theme changes. |
 | series[].unit | string |  | Unit associated with the series values. Under stacked100, column totals use this unit only when every data series declares the same unit; options.unit belongs to the shares. |

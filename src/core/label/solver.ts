@@ -1738,7 +1738,7 @@ function leaderAt(cand: SlotCandidate, lineHeight: number): { d: string; curved:
   if (!from) return undefined;
   if (cand.leaderTo) return { d: leaderPath(from, cand.leaderTo, Infinity), curved: false };
   const toEdge = sideLeaderEnd(cand.rect, from, lineHeight);
-  if (toEdge === null) return cand.leaderVertical ? verticalLeader(cand.rect, from) : undefined;
+  if (toEdge === null) return cand.leaderVertical ? verticalLeader(cand.rect, from, cand.leaderLineHeight) : undefined;
   if (!toEdge) return undefined;
   const d = leaderPath(from, toEdge);
   return { d, curved: d.includes('C') };
@@ -1771,11 +1771,11 @@ export function seatLeader(rect: Rect, from: Point): PlacedLabel['leader'] {
  * point, a callout above its slice) takes a leader from above or below, where
  * a side leader would double back. None when the run is a stub.
  */
-function verticalLeader(rect: Rect, from: { x: number; y: number }): PlacedLabel['leader'] {
+function verticalLeader(rect: Rect, from: { x: number; y: number }, lineHeight = rect.h): PlacedLabel['leader'] {
   if (from.x < rect.x || from.x > rect.x + rect.w) return undefined;
-  const gutter = LEADER_GUTTER_RATIO * rect.h;
+  const gutter = LEADER_GUTTER_RATIO * lineHeight;
   const y = from.y > rect.y + rect.h ? rect.y + rect.h + gutter : from.y < rect.y ? rect.y - gutter : from.y;
-  return Math.abs(y - from.y) < LEADER_MIN_DRAWN_RATIO * rect.h ? undefined : { d: leaderPath(from, { x: from.x, y }), curved: false };
+  return Math.abs(y - from.y) < LEADER_MIN_DRAWN_RATIO * lineHeight ? undefined : { d: leaderPath(from, { x: from.x, y }), curved: false };
 }
 
 /** The leader from an anchor: from the side, or from above or below when the anchor lies under the label. */

@@ -37,7 +37,7 @@ const seriesSchema = z.strictObject({
   label: z.string().optional().describe("Displayed series name; defaults to the series id."),
   values: z.array(z.union([detailCellSchema, pointValueSchema])).describe("Values in category order, or keyed entries pairing a categoryId with its value. A cell label replaces its value text; false hides it. A centered funnel with several series prints stage totals and warns that cell labels need variant 'rows'."),
   scenario: scenarioField(''),
-  role: z.enum(['data', 'reference']).optional().describe("Declares a plotted data series or a comparison reference series."),
+  role: z.enum(['data', 'reference']).optional().describe("Declares a plotted data series or a comparison reference series, which this chart does not draw (warning reference-ignored)."),
   colorRole: colorRoleField("Theme outcome role for this series, such as a status role. 'others' paints the series in the Others fill (color.othersMark) which takes a separation outline when that fill is pale only under marks.contrastEdge: true, unless marks.othersOutline is false."),
   fill: z.string().optional().describe("Explicit CSS fill color for this series; remains authored across theme changes."),
   unit: z.string().optional().describe("Unit associated with the series values."),

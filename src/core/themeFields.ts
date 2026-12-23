@@ -106,7 +106,7 @@ const THEME_FIELD_DESCRIPTIONS: Readonly<Record<string, string>> = Object.freeze
 
   // ── stroke and dash ────────────────────────────────────────────────────────
   stroke: 'Line weights in px by role. Every absent key takes the default value.',
-  'stroke.seam': 'The page-colour seam between touching segments of a stack. Absent means 0.5.',
+  'stroke.seam': 'The page-colour seam between touching segments of a stack and between the columns of a bar mekko. Absent means 0.5.',
   'stroke.hair': 'Gridlines, table row rules, separators between fills and borders. Absent means 0.75.',
   'stroke.rule': 'Axes, zero lines, dividers, leaders, connectors and reference lines. Absent means 1.',
   'stroke.mark': 'Outlines, hollow markers, targets and rings. Absent means 1.5.',

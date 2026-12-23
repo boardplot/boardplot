@@ -1,7 +1,7 @@
 import { a11yDescription } from '../../a11yDescription';
 import { refuseLabelPosition } from '../band/labelPosition';
 import { PLOT_FLOOR_RECT } from '../../sizing';
-import { sk, stackParts, withoutShareMean } from '../band/stacks';
+import { knownPartsSharesNote, sk, stackParts, withoutShareMean } from '../band/stacks';
 import { chartString } from '../../strings/mekko';
 import { noTotal } from '../../stackAdds';
 import { withSegmentSeams } from '../../markVisibility';
@@ -218,7 +218,7 @@ function assembleMekkoGeometry(input: {
     size: env.size,
     plot: area.plot,
     ...(area.floorPlot !== area.plot ? { [PLOT_FLOOR_RECT]: area.floorPlot } : {}),
-    scene: withSegmentSeams(nodes, env.theme),
+    scene: withSegmentSeams(nodes, env.theme, undefined, domain.mode === 'bar' ? 'bar' : 'segment'),
     labels: allLabels,
     axes,
     annotations: annotated.placed,
@@ -290,6 +290,8 @@ function notDrawnColumns(env: MekkoEnv, domain: MekkoDomain, area: MekkoArea): s
 function mekkoNotes(env: MekkoEnv, domain: MekkoDomain, area: MekkoArea): string[] {
   const notes: string[] = [];
   for (const text of notDrawnColumns(env, domain, area)) notes.push(disclosureNote(text));
+  // A column with no part at all is named above as not drawn.
+  if (domain.mode === 'percent') notes.push(...knownPartsSharesNote(domain.cats.filter((_, ci) => domain.anyByCat[ci]), domain.incomplete, env.options));
   const others = domain.othersId === null ? undefined : domain.cats.find((c) => c.id === domain.othersId);
   if (others && domain.othersMembers.length > 0) notes.push(disclosureNote(`${others.label ?? others.id}: ${domain.othersMembers.join(', ')}.`));
   return notes;
@@ -367,9 +369,7 @@ function layoutMekkoPass(
     lightInk: env.theme.color.inkInverse,
     labelPad: 2,
   };
-  // The totals of a percent mekko sit on one line above equal-height columns, so one that fails thins the whole row.
-  // Bar and unit column tops form a staircase: each total keeps its own seat and only one without a seat drops.
-  if (domain.mode === 'percent') solveCtx.valueRows = [{ ids: domain.cats.map(category => `total:${category.id}`), alternate: true }];
+  // Each total keeps its own seat and only one without a seat drops: a narrow tail never costs the wide columns theirs.
   const solved = solveLabels(requests, occupied, solveCtx);
   applyValueAxisTitleInk(solved.placed);
   pushAll(warnings, solved.warnings);
