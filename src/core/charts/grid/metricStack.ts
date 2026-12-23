@@ -247,7 +247,8 @@ export function normalizeMetricStack(raw: MetricStackData): MetricStackData {
       }
     }
   }
-  for (const p of data.panels) if ('denominator' in p.measure) {
+  // A step of a chain is a part of the step before it. Any other rate can pass 100%, and prints as computed.
+  for (const p of weighted) if ('denominator' in p.measure) {
     const expr = p.measure;
     const denominator = data.measures.find(m => m.id === expr.denominator)!;
     data.categories.forEach((_,i) => {

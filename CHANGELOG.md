@@ -31,6 +31,21 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - KPI: the first and last period names stand under the trend. Under columns, each name is centred on its column. Under a line, the names stand at its two ends. Two names that would meet stay at the two edges of the card. Before, the last name stood at the card edge, under the end value. There is no option to bring back the old position.
 - KPI, column and line: the up or down triangle beside a change and in a ratio badge is as tall as a lowercase letter of its text. Before, it was 3 to 6 px tall, and in a ratio badge it read as a dot. There is no option to bring back the small triangle.
 
+### Metric stack
+
+- Metric stack: with `stack.variant: 'focus'` and five or more stacked parts, each part stands apart from the page and from the other parts. Before, one part had the colour of the page, or two parts had the same colour on a dark page. Columns of up to four parts keep their colours on a light page. There is no option to bring back the old colours.
+- Metric stack: outside the focus look, the latest column value moves up, by at most one line, when a taller column beside it is in the way. Before, the value was left out. There is no option to bring back the old position.
+- Metric stack: the headline of a panel with `emphasis` keeps the hue of the accent and darkens to a contrast of 4.5:1. Before, a light brand colour made it too pale to read. The line, the dots and the key keep the accent. There is no option to bring back the old headline colour.
+- Metric stack: a running period with an empty label says "to date" under its column. Before, only the hatch marked it. `strings.toDate: ''` still leaves the words out. On a fixed height with no room for the line, the chart draws without it.
+- Metric stack: a footnote mark prints as "2)" after the value or the name, as in the notes. Before, it was a raised digit, so 0.6 with note 2 read as a power. There is no option to bring back the raised digit.
+- Metric stack: a line marks where each part of a hatched running or maturing column ends. Before, the pale parts looked like one grey block. There is no option to remove the line.
+- Metric stack: a rate above 100% draws with `readout: 'change'`. Before, one such category refused the chart. A step chain still needs each step to be a part of the step before it.
+- Metric stack: in a crowded focus window, a column panel keeps the latest value. Before, it could print older values and leave out the latest one.
+- Metric stack: a period name from `data.periods` that is cut at its own span prints in full when the room up to its neighbours and the canvas edge holds it. Before, the period of one narrow category could print as a bare ellipsis.
+- Metric stack: the new info warning `metric-stack-readouts-above` reports a `stack.heights` entry that is too small for its readout. It names the panel, the height it needs and the heights that keep the readouts beside the plots. Before, every readout moved above its plot without a message.
+- Metric stack: data for a metric stack without `options.stack` gets one error that names the missing option and carries the fix. An unknown key in the data lists the keys that work there. Before, an unreadable message came once for each field.
+- Metric stack: the reference, the manual and the schema now say that the focus look prints a measure that is a sum as its mean per category. A quarter of 408, 420 and 432 orders reads 420. Name the average in the panel unit.
+
 ### Grid
 
 - Grid: a live React grid has one notes button under the grid. It lists the notes that the panels do not print, under the title of each panel. `onNotes` and `renderNotes` receive these notes too, with the panel title in `panel`. Before, the panels printed text such as "+4 notes" that nothing could open. A fixed height without room for the button, or `footnotes: false`, keeps that text in the panels. To bring back the old look, set `notes: { pointer: false }` on the grid, which also turns off the button for the grid's own notes.
@@ -38,6 +53,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Sparkline
 
 - Sparkline, KPI card and table: a line or area trend leaves the periods before its first value and after its last value empty. Before, each of them had a hollow ring at the foot, level with the lowest value. A missing value between two values keeps its dotted bridge and ring. A column trend keeps its rings on the zero line.
+
+### Themes and colours
+
+- Theme `bridge-dark`: the fourth stack colour is `#4E64AE` and reads apart from the third. Before, it was `#4A6BD8`, a blue that looked almost the same. To bring back the old colour, set `theme: { preset: 'bridge-dark', overrides: { color: { stack: ['#DCE4FA', '#8FA8F0', '#5477F2', '#4A6BD8'] } } }`.
 
 ### Accessibility
 

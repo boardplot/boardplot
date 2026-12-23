@@ -17,6 +17,7 @@ import type { Geometry } from '../src/core/types/scene';
 import type { MetricStackDerived } from '../src/core/charts/grid/metricStackLayout';
 import { loadHoverEngine } from '../src/react/useHover';
 import { withStackFocus } from '../src/core/stackFocus';
+import { contrastRatio } from '../src/core/color';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,8 +62,8 @@ it('draws a dated category with a blank axis label', () => {
   });
 });
 
-// Prevents blank category labels from hiding named ticks or printing their own axis text.
-it('keeps sparse stack axis names and leaves blank labels empty', () => {
+// Prevents blank category labels from hiding named ticks or printing their own axis text, and a hatched running period from standing without a word.
+it('keeps sparse stack axis names and leaves blank labels empty, except for the words of a running period', () => {
   const draw = (names: string[], running = false, footnote?: string, width = 320) => {
     const stackData = {
       ...data,
@@ -83,14 +84,18 @@ it('keeps sparse stack axis names and leaves blank labels empty', () => {
   const weeks = ['Jan', '', '', '', 'Feb', '', '', '', 'Mar', '', '', ''];
   expect.soft(axis(draw(weeks)), 'three names on a narrow axis').toEqual(['Jan', 'Feb', 'Mar']);
   const running = ['Mar', 'Apr', ''];
-  expect.soft(axis(draw(running, true)), 'running period without a footnote').toEqual(['Mar', 'Apr']);
+  expect.soft(axis(draw(running, true)), 'running period without a footnote').toEqual(['Mar', 'Apr', 'to date']);
   const chart = draw(running, true, 'Last week still running.');
-  const markers = Array.from(chart.querySelectorAll('text'), label => label.textContent).join('').match(/¹/g)?.length ?? 0;
+  const markers = Array.from(chart.querySelectorAll('text'), label => label.textContent).join('\n').match(/^1\)$| 1\)$/gm)?.length ?? 0;
   expect.soft({ axis: axis(chart), markers }, 'running period with a footnote').toEqual({ axis: ['Mar', 'Apr'], markers: 0 });
   expect.soft(chart.documentElement.textContent).toContain('Last week still running.');
   const namedWeeks = Array.from({ length: 12 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`);
   expect.soft(axis(draw([...namedWeeks, ''], true, undefined, 420)).sort(), 'named weeks before an unnamed running period')
-    .toEqual(namedWeeks);
+    .toEqual([...namedWeeks, 'to date']);
+  // The words took the room of the name beside them and cut it to "Ja…".
+  const months = ['September', '', '', '', 'October', '', '', '', 'January', ''];
+  expect.soft(axis(draw(months, true, undefined, 340)).sort(), 'a name right before an unnamed running period')
+    .toEqual(['January', 'October', 'September', 'to date']);
 });
 
 // Prevents the ticks of blank weeks from crossing printed week names.
@@ -607,4 +612,86 @@ it('moves the focus look to the hovered category in React and keeps every plot i
   await act(async () => { root.unmount(); });
   host.remove();
   vi.restoreAllMocks();
+});
+
+// One category with more finished than started cases refused the whole chart, though only a step chain needs parts of a whole.
+it('prints a rate above 100% as computed and refuses it only in a step chain', () => {
+  const over = { ...data, measures: [data.measures[0]!, { ...data.measures[1]!, values: [160, 170, 121, 936, 140, 160] }] };
+  const { svg } = render({ spec: { type: 'grid', data: over, options: { stack: {}, size: { width: 720 } } }, return: ['svg'] }).body as { svg: string };
+  expect(svg).toMatch(/data-id="label:rate:value:apr"[^>]*>(?:<[^>]*>)*104</);
+  const { windows: _, ...chain } = { ...over, panels: [
+    { ...data.panels[1]!, readout: { base: 'started' } },
+    { id: 'again', type: 'line', title: 'Again', unit: '%', measure: { numerator: ['started'], denominator: 'finished' }, readout: { base: 'started' } },
+  ] };
+  expect(render({ spec: { type: 'grid', data: chain, options: { stack: {} } } }).body).toMatchObject({ ok: false });
+});
+
+// Crowded focus columns dropped the value of the latest one and kept older ones.
+it('prints the latest value of a crowded focus window in a column panel', () => {
+  const weeks = Array.from({ length: 26 }, (_, i) => ({ id: `W${i + 1}` }));
+  const stack = {
+    categories: weeks,
+    measures: ['a', 'b'].map((id, k) => ({ id, label: id, values: weeks.map((_, i) => 21000 + 700 * i + k) })),
+    panels: ['a', 'b'].map(id => ({ id, type: 'column', title: `Panel ${id}`, unit: 'cases', measure: { sum: [id] }, readout: 'change' })),
+    windows: { base: { from: 'W1', to: 'W4', label: 'W1–W4' }, compare: { from: 'W23', to: 'W26', label: 'W23–W26' } },
+  };
+  const { svg } = render({ spec: { type: 'grid', data: stack, options: { stack: { variant: 'focus' }, size: { width: 1000 } } }, return: ['svg'] }).body as { svg: string };
+  expect(svg).toContain('data-id="label:a:value:W26"');
+});
+
+// A taller column beside the latest one took the only seat of its value, so the newest number went missing.
+it('lifts the latest column value over a taller neighbour column', () => {
+  const weeks = Array.from({ length: 40 }, (_, i) => ({ id: `W${i + 1}` }));
+  const stack = {
+    categories: weeks,
+    measures: [{ id: 'a', label: 'a', values: weeks.map((_, i) => i === 38 ? 1346 : 1083) }, { id: 'b', label: 'b', values: weeks.map(() => 40) }],
+    panels: [{ id: 'a', type: 'column', title: 'Panel a', unit: 'cases', measure: { sum: ['a'] }, readout: 'change' },
+      { id: 'rate', type: 'line', title: 'Rate', unit: '%', measure: { numerator: ['b'], denominator: 'a' }, readout: 'change' }],
+    windows: { base: { from: 'W1', to: 'W4', label: 'W1–W4' }, compare: { from: 'W37', to: 'W40', label: 'W37–W40' } },
+  };
+  const { svg } = render({ spec: { type: 'grid', data: stack, options: { stack: {}, size: { width: 900 } } }, return: ['svg'] }).body as { svg: string };
+  const value = Number(svg.match(/data-id="label:a:value:W40"[^>]*? y="([^"]+)"/)![1]);
+  expect(value).toBeLessThan(Number(svg.match(/data-id="a:bar:W39:0"[^>]*? y="([^"]+)"/)![1]));
+});
+
+// A light brand accent printed the headline of the emphasised panel at 1.5:1 on the page.
+it('prints the headline of an emphasised panel at the text contrast floor under a light accent', () => {
+  const emphasised = { ...data, panels: [data.panels[0]!, { ...data.panels[1]!, emphasis: true }] };
+  const { svg } = render({ spec: { type: 'grid', theme: { preset: 'bridge', overrides: { color: { focus: '#FFC72C' } } }, data: emphasised, options: { stack: {}, size: { width: 720 } } }, return: ['svg'] }).body as { svg: string };
+  const ink = svg.match(/data-id="label:rate:headline"[^>]*?fill="([^"]+)"/)![1]!;
+  expect(contrastRatio(ink, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+  expect(svg.match(/data-id="rate:point:jan"[^>]*?fill="([^"]+)"/)![1]).toBe('#FFC72C');
+});
+
+// A period of one narrow category printed a bare ellipsis for its name, though the room beside its span was free.
+it('prints a short period name in the free room beside its span, and leaves the next period its own', () => {
+  const days = Array.from({ length: 33 }, (_, i) => ({ id: `d${i + 1}`, label: `${i + 1}` }));
+  const names = (spans: [number, number, string][]) => {
+    const stack = {
+      categories: days,
+      measures: ['a', 'b'].map(id => ({ id, label: id, values: days.map((_, i) => 100 + i % 4) })),
+      panels: ['a', 'b'].map(id => ({ id, type: 'column', title: `Panel ${id}`, unit: 'cases', measure: { sum: [id] }, readout: 'change' })),
+      windows: { base: { from: 'd2', to: 'd8', label: 'Early' }, compare: { from: 'd20', to: 'd26', label: 'Late' } },
+      periods: spans.map(([from, to, label]) => ({ from: `d${from}`, to: `d${to}`, label })),
+    };
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: stack, options: { stack: {}, size: { width: 720 } } } as never)));
+    return geometry.labels.filter(label => label.id.startsWith('stack:period:') && !label.hidden).map(label => (label.lines ?? [label.text]).join(' '));
+  };
+  expect(names([[1, 1, 'Dec'], [2, 32, 'January'], [33, 33, 'Feb']])).toEqual(['Dec', 'January', 'Feb']);
+  expect(names([[1, 27, 'An ordinary run of days on which the shop sold at list price, up to the holiday'], [28, 30, 'Christmas'], [31, 33, 'January']]))
+    .toEqual([expect.any(String), 'Christmas', 'January']);
+});
+
+// Heights under a readout's need moved every readout above its plot and made the chart taller without a word.
+it('says which panel height moves the readouts above the plots, and names heights that keep them beside', () => {
+  const fixture = metricStackFixtures.find(f => f.id === 'metric-stack-volume')!;
+  const moved = (heights: number[], width = 960) => {
+    const { warnings } = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: fixture.data, options: { ...fixture.options, stack: { heights }, size: { width } } } as never)));
+    return warnings.find(warning => warning.code === 'metric-stack-readouts-above');
+  };
+  const warning = moved([200, 150, 130])!;
+  expect(warning).toMatchObject({ severity: 'info', message: expect.stringContaining("'completed'") });
+  expect(moved(JSON.parse(warning.suggest!.match(/\[.*?\]/)![0]) as number[])).toBeUndefined();
+  // On a phone card the width moves them, so no height would bring them back.
+  expect(moved([200, 150, 130], 320)).toBeUndefined();
 });

@@ -690,6 +690,16 @@ describe('unknown data keys', () => {
     expect(body.errors).toHaveLength(1);
     expect(body.errors[0]).toMatchObject({ path: '/options/stack', message: expect.stringContaining('no categories, measures'), suggest: expect.stringContaining('Use rows for proportional heights') });
   });
+
+  // Metric-stack data without options.stack was refused once per field with "Choose either ; do not combine branch fields."
+  it('names the missing mode option on data of its form, and lists the known keys of a stray one', () => {
+    const errors = (data: object) => (render({ spec: { type: 'grid', data, options: { title: 'Grid' } } }).body as { errors: { path: string; message: string; fix?: object[] }[] }).errors;
+    const stack = errors({ categories: [{ id: 'a' }], measures: [{ id: 'm', label: 'M', values: [1] }], panels: [{ id: 'p', type: 'column', title: 'P', measure: { sum: ['m'] }, readout: 'change' }] });
+    expect(stack).toHaveLength(1);
+    expect(stack[0]).toMatchObject({ path: '/options/stack', message: expect.stringContaining('needs options.stack'), fix: [{ op: 'add', path: '/options/stack', value: {} }] });
+    const stray = errors({ panels: [{ id: 'p', type: 'column', unit: '%', data: { categories: ['a'], series: [{ id: 's', values: [1] }] } }] });
+    expect(stray[0]).toMatchObject({ path: '/data/panels/0/unit', message: expect.stringContaining('known keys: id, type') });
+  });
 });
 
 // A table column without kind gave zod's "Invalid discriminator value", which names neither the field nor where it goes.

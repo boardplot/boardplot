@@ -593,3 +593,16 @@ it('drops a grid panel warning the new theme no longer raises, behind a nested g
   expect(red.warnings.map(w => w.code)).toContain('highlight-reads-as-loss');
   expect(repaintGeometry(red, resolveTheme(theme('#1f5fbf') as never)).warnings.map(w => w.code)).toEqual(blue.warnings.map(w => w.code));
 });
+
+// With five or more parts, one part of a metric stack's focus column took the page colour, or two parts took the same colour.
+it('keeps every part of a focus stack apart from the page and from the other parts', () => {
+  for (const name of Object.keys(themes)) for (const state of ['focus', 'base'] as const) for (const count of [2, 3, 4, 5, 6, 7]) {
+    const theme = resolveTheme(name as keyof typeof themes);
+    const colors = Array.from({ length: count }, (_, index) => paintColor(theme, { token: 'focus', theme: { kind: 'focus-ramp', state, index, count } }));
+    const shown = colors.map(color => contrastRatio(color, theme.color.background));
+    const at = `${name} ${state} ${count}: ${colors.join(' ')}`;
+    expect(shown, at).toEqual([...shown].sort((a, b) => b - a));
+    expect(shown.at(-1), at).toBeGreaterThan(1.39);
+    expect(Math.min(...colors.flatMap((color, i) => colors.slice(i + 1).map(other => palettePerceptualDistance(color, other)))), at).toBeGreaterThan(5);
+  }
+});

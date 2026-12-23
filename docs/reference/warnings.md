@@ -581,6 +581,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `mark-lost-on-band` | warn |  | core/paintWarnings.ts |
 | `mekko-widths-need-amounts` | warn |  | mekko |
 | `metric-stack-invalid` | error |  | grid |
+| `metric-stack-readouts-above` | info |  | grid |
 | `metric-stack-spacing` | error | yes | grid |
 | `milestone-lane-overflow` | warn |  | gantt |
 | `milestone-numbered-key` | info |  | gantt |

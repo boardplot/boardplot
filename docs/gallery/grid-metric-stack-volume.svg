@@ -47,14 +47,17 @@
 <rect data-id="completed:bar:2026-07:0" data-part="segment" x="823.37" y="624.48" width="55.73" height="52.73" fill="url(#bp-hatch-0B1B3A-FFFFFF-45-6-0p75-7fc3ff820c)"/>
 <rect data-id="completed:segment-tag:2026-07" data-part="labelTag" x="836.48" y="628.48" width="29.50" height="18" rx="2" fill="#FFFFFF"/>
 <rect data-id="completed:bar:2026-07:1" data-part="segment" x="823.37" y="610.23" width="55.73" height="14.25" fill="url(#bp-hatch-8d95a4-FFFFFF-45-6-0p75-7fc3ff820c)"/>
+<path data-id="completed:joints:2026-07" data-part="provisionalOutline" d="M823.37 624.48H879.10" fill="none" stroke="#5B6B86" stroke-width="1.5" stroke-linejoin="round"/>
 <path data-id="completed:outline:2026-07" data-part="provisionalOutline" d="M823.37 677.20V610.23H879.10V677.20" fill="none" stroke="#5B6B86" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round"/>
 <rect data-id="completed:bar:2026-08:0" data-part="segment" x="910.44" y="614.50" width="55.73" height="62.70" fill="url(#bp-hatch-0B1B3A-FFFFFF-45-6-0p75-7fc3ff820c)"/>
 <rect data-id="completed:segment-tag:2026-08" data-part="labelTag" x="923.56" y="618.50" width="29.50" height="18" rx="2" fill="#FFFFFF"/>
 <rect data-id="completed:bar:2026-08:1" data-part="segment" x="910.44" y="602.63" width="55.73" height="11.88" fill="url(#bp-hatch-8d95a4-FFFFFF-45-6-0p75-7fc3ff820c)"/>
+<path data-id="completed:joints:2026-08" data-part="provisionalOutline" d="M910.44 614.50H966.17" fill="none" stroke="#5B6B86" stroke-width="1.5" stroke-linejoin="round"/>
 <path data-id="completed:outline:2026-08" data-part="provisionalOutline" d="M910.44 677.20V602.63H966.17V677.20" fill="none" stroke="#5B6B86" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round"/>
 <rect data-id="completed:bar:2026-09:0" data-part="segment" x="997.52" y="643" width="55.73" height="34.20" fill="url(#bp-hatch-0B1B3A-FFFFFF-45-6-0p75-7fc3ff820c)"/>
 <rect data-id="completed:segment-tag:2026-09" data-part="labelTag" x="1014.88" y="647" width="21" height="18" rx="2" fill="#FFFFFF"/>
 <rect data-id="completed:bar:2026-09:1" data-part="segment" x="997.52" y="637.30" width="55.73" height="5.70" fill="url(#bp-hatch-8d95a4-FFFFFF-45-6-0p75-7fc3ff820c)"/>
+<path data-id="completed:joints:2026-09" data-part="provisionalOutline" d="M997.52 643H1053.25" fill="none" stroke="#5B6B86" stroke-width="1.5" stroke-linejoin="round"/>
 <path data-id="completed:outline:2026-09" data-part="provisionalOutline" d="M997.52 677.20V637.30H1053.25V677.20" fill="none" stroke="#5B6B86" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round"/>
 <line data-id="completed:baseline" data-part="baseline" x1="24" y1="677.20" x2="1156" y2="677.20" stroke="#0B1B3A" stroke-width="1"/>
 <line data-id="conversion:line:1" data-part="line" x1="67.54" y1="798.20" x2="154.62" y2="807.44" stroke="#1E4FD8" stroke-width="2.5"/>
@@ -144,7 +147,7 @@
 <text data-id="label:intake:value:2026-07" data-part="point" data-bp-role="value" x="840.48" y="235.31" text-anchor="start" font-size="15" font-weight="700" fill="#0B1B3A" style="font-variant-numeric: tabular-nums"><tspan x="840.48" dy="0">3.0</tspan></text>
 <text data-id="label:intake:value:2026-08" data-part="point" data-bp-role="value" x="927.56" y="224.50" text-anchor="start" font-size="15" font-weight="700" fill="#0B1B3A" style="font-variant-numeric: tabular-nums"><tspan x="927.56" dy="0">3.2</tspan></text>
 <text data-id="label:intake:value:2026-09" data-part="point" data-bp-role="value" x="1014.63" y="232.61" text-anchor="start" font-size="15" font-weight="700" fill="#0B1B3A" style="font-variant-numeric: tabular-nums"><tspan x="1014.63" dy="0">3.1</tspan></text>
-<text data-id="label:intake:value:2026-10" data-part="point" data-bp-role="value" x="1099.21" y="363.98" text-anchor="start" font-size="15" font-weight="700" fill="#5B6B86" style="font-variant-numeric: tabular-nums"><tspan x="1099.21" dy="0">0.6²</tspan></text>
+<text data-id="label:intake:value:2026-10" data-part="point" data-bp-role="value" x="1101.71" y="363.98" text-anchor="start" font-size="15" font-weight="700" fill="#5B6B86" style="font-variant-numeric: tabular-nums"><tspan x="1101.71" dy="0">0.6 2)</tspan></text>
 <text data-id="label:stack:category:2025-10" data-part="category" data-bp-role="category" x="57.04" y="923.16" text-anchor="start" font-size="13" font-weight="400" fill="#5B6B86"><tspan x="57.04" dy="0">Oct</tspan></text>
 <text data-id="label:stack:category:2025-11" data-part="category" data-bp-role="category" x="142.87" y="923.16" text-anchor="start" font-size="13" font-weight="400" fill="#5B6B86"><tspan x="142.87" dy="0">Nov</tspan></text>
 <text data-id="label:stack:category:2025-12" data-part="category" data-bp-role="category" x="229.94" y="923.16" text-anchor="start" font-size="13" font-weight="400" fill="#5B6B86"><tspan x="229.94" dy="0">Dec</tspan></text>

@@ -13,12 +13,13 @@ import { NormalizeError, resolveSize } from '../../normalize/shared';
 import { generatedIdWarnings, type GeneratedIdKey } from '../../schema/generatedColumns';
 import type { JsonPatchOperation } from '../../diagnostics/jsonPatch';
 import { partialFootnotes, partialIds, runningPeriodIds, saysToDate } from '../../partialPeriod';
+import { footnoteMark } from '../../footnoteMark';
 import { disclosureNote, disclosuresShown } from '../../notes';
 import { heightOmitted } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { structureCount } from '../../structureCounts';
 import { defaultMeasurer, wrapText, type FontSpec } from '../../text';
-import { dashToken, strokeToken, canvasMargin, HATCH_STRENGTH_DEFAULT, markRolePaint, resolveTheme, secondaryFont, seriesPaint, themeForWidth } from '../../theme';
+import { dashToken, strokeToken, canvasMargin, HATCH_STRENGTH_DEFAULT, markRolePaint, resolveTheme, secondaryFont, seriesPaint, seriesTextPaint, themeForWidth } from '../../theme';
 import type { Rect } from '../../geometry';
 import type { Geometry, LintWarning, Paint, SceneNode, TypographyRole } from '../../types/scene';
 import type { OwnerRef } from '../../types/cell';
@@ -293,7 +294,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   if (partialFirst) addPartialNote();
   if (computed.maturing.length) stateNote('maturing', maturingFootnote);
   if (!partialFirst) addPartialNote();
-  const marker = (value: number | undefined) => value === undefined || notesOff ? '' : String(value).split('').map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]).join('');
+  const marker = (value: number | undefined) => value === undefined || notesOff ? '' : ` ${footnoteMark(value)}`;
   const visibleValue = (p: ComputedStackPanel, i: number) => p.values[i] !== null;
   const hasMaturingValues = computed.panels.some(p => p.states.some((state, i) => state === 'maturing' && visibleValue(p, i)));
   const hasMatureLine = (p: ComputedStackPanel) => p.panel.type === 'line' && p.states.some((state, i) =>
@@ -465,7 +466,9 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const atDefault = gutterAt(defaultGutter);
   // A readout also moves above its panel where its gutter block is taller than an authored plot height.
   // The authored gutter does not change this choice.
-  const narrow = frame.plot.w - defaultGutter - gutterGap < valueRoom || atDefault.heights.some((h, i) => stack.heights !== undefined && Math.ceil(h) > stack.heights[i]!);
+  const tight = atDefault.heights.flatMap((h, i) => stack.heights !== undefined && Math.ceil(h) > stack.heights[i]! ? [i] : []);
+  const slim = frame.plot.w - defaultGutter - gutterGap < valueRoom;
+  const narrow = slim || tight.length > 0;
   const authoredGutter = narrow ? undefined : stack.columnOverrides?.gutter?.width;
   // A narrower gutter that makes a readout taller gives way on a canvas or plot that cannot grow.
   const heldHeight = !automatic || stack.heights !== undefined || options.rows !== undefined;
@@ -542,14 +545,15 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const partialMark = marker(stateNotes.partial);
   const categoryName = (c: (typeof data.categories)[number]) => {
     const label = c.label ?? c.id;
-    if (label === '' || !c.partial) return label;
-    if (partialMark && partialNoteIds.has(c.id)) return partialOnValues ? label : label + partialMark;
-    return running.has(c.id) && runningWording && !saysToDate(label, runningWording) ? `${label} ${toDate}` : label;
+    if (!c.partial) return label;
+    if (partialMark && partialNoteIds.has(c.id)) return partialOnValues || label === '' ? label : label + partialMark;
+    // An empty label hides the name; the words that explain the hatched mark still print.
+    return running.has(c.id) && runningWording && !saysToDate(label, runningWording) ? `${label} ${toDate}`.trimStart() : label;
   };
   const categoryNames = periodAxis ? [] : data.categories.map(categoryName);
   const categoryX = (i: number) => plotX + (i + 0.5) * step;
   const sparseAxis = !periodAxis && data.categories.some(c => c.label === '');
-  const categoryBoxes = categoryNames.map(name => sparseAxis || name === '' ? NO_BOX : textBox(name, keyFont, (thin ? 2 : 1) * step - 3));
+  const categoryBoxes: (typeof NO_BOX & { x?: number; y?: number })[] = categoryNames.map(name => sparseAxis || name === '' ? NO_BOX : textBox(name, keyFont, (thin ? 2 : 1) * step - 3));
   if (sparseAxis) {
     const hasName = (i: number) => {
       const category = data.categories[i];
@@ -557,7 +561,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     };
     // Adjacent names thin on the usual rhythm. Isolated names keep their ticks.
     const printing = categoryNames.flatMap((name, i) => {
-      if (name === '') return [];
+      if (name === '' || !hasName(i)) return [];
       if (!onValueRhythm(i) && (hasName(i - 1) || hasName(i + 1))) return [];
       return [i];
     });
@@ -567,16 +571,46 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       const width = Math.min(distance * step - 3, 2 * x, 2 * (size.width - x));
       categoryBoxes[i] = textBox(categoryNames[i]!, keyFont, width);
     });
+    // The words of an unnamed running period stand under their column: beside the names with an em of room, else a line lower.
+    categoryNames.forEach((name, i) => {
+      if (name === '' || hasName(i)) return;
+      const box = textBox(name, keyFont, size.width);
+      const x = Math.min(categoryX(i) - box.w / 2, size.width - 2 - box.w);
+      const clear = categoryBoxes.every((other, j) => !other.w || Math.abs((other.x ?? categoryX(j) - other.w / 2) + other.w / 2 - x - box.w / 2) >= (other.w + box.w) / 2 + keyFont.size);
+      const y = clear ? 0 : maxOf(categoryBoxes.map(other => other.y ? other.y : other.h));
+      categoryBoxes[i] = { ...box, h: y + box.h, x, y };
+    });
   }
-  const categoryHeight = periodAxis ? 0 : maxOf(categoryBoxes.map(b=>b.h));
+  // The mark of the last name hangs into the free room at its right, so the name keeps its seat.
+  const last = data.categories.length - 1, lastName = data.categories[last]!.label ?? data.categories[last]!.id;
+  if (partialMark && categoryNames[last] === lastName + partialMark) {
+    const bare = measure(lastName, keyFont).width, w = measure(categoryNames[last]!, keyFont).width;
+    const x = categoryX(last) - bare / 2;
+    if (bare <= (thin ? 2 : 1) * step - 3 && x + w <= size.width) categoryBoxes[last] = { lines: [categoryNames[last]!], w, h: heightOf(keyFont), x };
+  }
+  let categoryHeight = periodAxis ? 0 : maxOf(categoryBoxes.map(b=>b.h));
   const periodBoxes = data.periods?.map(period => {
     const indexes = stackRange(data, period);
     // On the period axis every label is muted and plain, set 5 px after its tick.
     const bold = !periodAxis && (data.windows ? [data.windows.base, data.windows.compare].some(w => w.from === period.from && w.to === period.to) : indexes.every(i => computed.mature.includes(i)));
     const f = { ...keyFont, weight: bold ? 700 : keyFont.weight };
-    return { ...textBox(period.label, f, indexes.length * step - (periodAxis ? 7 : 4)), indexes, bold, font: f };
+    const width = indexes.length * step - (periodAxis ? 7 : 4);
+    return { ...textBox(period.label, f, width), x: plotX + indexes[0]! * step + (periodAxis ? 5 : 2),
+      cut: wrapText(period.label, f, width, Number.MAX_SAFE_INTEGER, measure).truncated, indexes, bold, font: f };
   });
-  const axisHeight = periodAxis ? PERIOD_TICK_TOP + maxOf(periodBoxes!.map(b=>b.h)) + (compactReadout ? 4 : 10)
+  // A name cut by its span prints in full where the free room holds it: over a rule left to the name before it,
+  // and past the last span to the canvas edge. It never enters the span of the next period.
+  periodBoxes?.forEach((box, i) => {
+    if (!box.cut) return;
+    const next = periodBoxes[i + 1], before = periodBoxes[i - 1];
+    const right = next ? next.x - 6 : size.width - 2;
+    const left = periodAxis ? box.x : before ? before.x + before.w + 6 : 2;
+    const label = data.periods![i]!.label;
+    if (wrapText(label, box.font, right - left, Number.MAX_SAFE_INTEGER, measure).truncated) return;
+    Object.assign(box, textBox(label, box.font, right - left));
+    box.x = Math.min(box.x, right - box.w);
+  });
+  let axisHeight = periodAxis ? PERIOD_TICK_TOP + maxOf(periodBoxes!.map(b=>b.h)) + (compactReadout ? 4 : 10)
     : (compactReadout ? 8 : 12) + categoryHeight + (periodBoxes ? 10 + maxOf(periodBoxes.map(b=>b.h)) : 0) + (compactReadout ? 4 : 10);
   const bandFirstIndex = data.states?.maturing ? data.panels.findIndex(p=>data.states!.maturing!.panels.includes(p.id)) : -1;
   const firstOverhang = computed.maturing.length ? gap : 0;
@@ -596,6 +630,13 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const hasHeader = header !== undefined || readLogic !== undefined;
   const headerRoom = hasHeader ? headerHeight + 12 + (compactReadout ? 4 : 30) : 0;
   const topRoom = headerRoom + (bandFirstIndex === 0 ? firstOverhang : 0);
+  // On a fixed height too short for a line of to-date words under the names, the chart draws without that line.
+  const wordLine = Math.max(0, ...categoryBoxes.map(b => b.y ? b.h - b.y : 0));
+  if (!automatic && wordLine > 0 && frame.plot.h < topRoom + headRoom + (stack.heights || options.rows ? heights : minimumHeights).reduce((a, b) => a + b, 0) + gap * (heights.length - 1) + axisHeight - 0.01) {
+    categoryBoxes.forEach((b, i) => { if (b.y) categoryBoxes[i] = NO_BOX; });
+    categoryHeight -= wordLine;
+    axisHeight -= wordLine;
+  }
   const neededPlotHeight = topRoom + headRoom + heights.reduce((a,b)=>a+b,0) + gap*(heights.length-1) + axisHeight;
   const overhead = size.height-frame.plot.h;
   const naturalHeight = Math.ceil(overhead+neededPlotHeight);
@@ -633,16 +674,16 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const scene: SceneNode[] = [...frame.nodes];
   const requests: LabelRequest[] = [];
   const inks = new Map<string,Paint>();
-  const put = (id: string, text: string, f: FontSpec, rect: Rect, owner: OwnerRef, ink: Paint, role: TypographyRole = 'label', kind: LabelRequest['kind'] = 'point', lines = [text], claimId?: string, below?: number) => {
+  const put = (id: string, text: string, f: FontSpec, rect: Rect, owner: OwnerRef, ink: Paint, role: TypographyRole = 'label', kind: LabelRequest['kind'] = 'point', lines = [text], claimId?: string, second?: number) => {
     if (rect.w > 0 && rect.h > 0) {
-      // A line value may drop below its point where a segment crosses the slot above.
-      const candidates = [{slot:'fixed' as const,rect,penalty:0}, ...(below === undefined ? [] : [{slot:'fixed' as const,rect:{...rect,y:below},penalty:1}])];
+      // A line value may drop below its point where a segment crosses the slot above; a column value may move up.
+      const candidates = [{slot:'fixed' as const,rect,penalty:0}, ...(second === undefined ? [] : [{slot:'fixed' as const,rect:{...rect,y:second},penalty:1}])];
       requests.push({ id, kind, owner, text, lines, font:f, typeRole: role, priority: PRIORITY.total, pad:0, candidates, ...(claimId ? {claimIds: [claimId]} : {}) });
       inks.set(id,ink);
     }
   };
-  const centerText = (id:string, text:string, f:FontSpec, x:number, y:number, owner:OwnerRef, ink:Paint, role:TypographyRole='label', kind:LabelRequest['kind']='point', claimId?:string, below?:number) => {
-    const box=measure(text,f); put(id,text,f,{x:x-box.width/2,y,w:box.width,h:heightOf(f)},owner,ink,role,kind,[text],claimId,below);
+  const centerText = (id:string, text:string, f:FontSpec, x:number, y:number, owner:OwnerRef, ink:Paint, role:TypographyRole='label', kind:LabelRequest['kind']='point', claimId?:string, second?:number) => {
+    const box=measure(text,f); put(id,text,f,{x:x-box.width/2,y,w:box.width,h:heightOf(f)},owner,ink,role,kind,[text],claimId,second);
   };
   if (header) {
     const at = (text: string, f: FontSpec) => ({ w: measure(text, f).width, h: heightOf(f) });
@@ -771,7 +812,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     const headlineClaim=p.readout.claims.find(c=>c.id===`stack:${p.panel.id}:headline`||c.id===`stack:${p.panel.id}:rate`)!;
     const sideBySide = showHeadline && showSpan && (head?.spanBeside || !head && compactReadout);
     const heroX = seat(sideBySide ? hero.width + 3*spanSpace + spanWidths[pi]! : hero.width);
-    if (showHeadline && !look) put(`${p.panel.id}:headline`,p.readout.headlineText,heroFont,{x:heroX,y:gy,w:hero.width,h:compactReadout ? heroFont.size : heightOf(heroFont)},owner,color,'title','point',[p.readout.headlineText],headlineClaim.id);
+    if (showHeadline && !look) put(`${p.panel.id}:headline`,p.readout.headlineText,heroFont,{x:heroX,y:gy,w:hero.width,h:compactReadout ? heroFont.size : heightOf(heroFont)},owner,p.panel.emphasis ? seriesTextPaint(accent) : color,'title','point',[p.readout.headlineText],headlineClaim.id);
     const before=p.readout.claims.find(c=>c.id===`stack:${p.panel.id}:before`)!,after=p.readout.claims.find(c=>c.id===`stack:${p.panel.id}:after`)!;
     let gx=sideBySide ? heroX : seat(spanWidths[pi]!);
     // Beside the headline the span shares its baseline: half a cap height (about 0.36 em) per size step.
@@ -840,7 +881,8 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
           ]);
       }
     }
-    const latest=data.categories.reduce((last,_,ci)=>visible(ci)?ci:last,-1);
+    // The latest value of the chart, or of the focus in the focus look.
+    const latest=data.categories.reduce((last,_,ci)=>visible(ci)&&(!look||stateOf(ci)==='focus')?ci:last,-1);
     // The focus look prints the value of each focus category only, kept inside the plot with its plate:
     // at the first and the last category it moves inward instead of leaving the plot.
     const valued=(ci:number)=>look ? stateOf(ci)==='focus' : onValueRhythm(ci)||ci===latest;
@@ -852,7 +894,16 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
           || options.focus?.owner.categoryId === data.categories[ci]!.id || options.labelPlacements?.[valueId(ci)] !== undefined
           || ci === latest,
         valueId, options.labelDensity) : undefined;
-    const seatX=(x:number,text:string)=>{ if(!look) return x; const w=measure(text,valueFont).width; return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
+    const seatX=(x:number,text:string,number=text)=>{ const w=measure(text,valueFont).width;
+      // The mark of the last column hangs into the free room at its right, so the number keeps its seat beside a taller column.
+      if(!look) return x>plotX+plotW-step ? Math.min(x+(w-measure(number,valueFont).width)/2,Math.max(x,size.width-w/2)) : x;
+      return Math.min(Math.max(x-w/2,plotX+3),plotX+plotW-3-w)+w/2; };
+    // The latest column value moves clear of a taller neighbour under it, at most one line step, as on a column chart.
+    const liftedSeat=(ci:number,text:string,x:number)=>{
+      const h=heightOf(valueFont),reach=(measure(text,valueFont).width+barWidth)/2+2,natural=py(p.values[ci]!)-labelGap-h;
+      const lifted=Math.min(...p.values.flatMap((v,j)=>j!==ci&&visible(j)&&Math.abs(categoryX(j)-x)<reach?[py(v!)-2.5-h]:[]));
+      return lifted<natural&&natural-lifted<=h+4?lifted:undefined;
+    };
     // A latest value off the thinned rhythm sits one column from its neighbour's; that neighbour yields where they collide.
     if(!look&&!onValueRhythm(latest)) yielding.add(`${p.panel.id}:value:${data.categories[latest-1]?.id}`);
     data.categories.forEach((category,ci)=>{
@@ -864,10 +915,10 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       const labelText = val + (p.panel.type === 'column' && p.states[ci] === 'partial' && partialNoteIds.has(data.categories[ci]!.id) ? marker(stateNotes.partial) : '');
       if(p.panel.type==='column') {
         const width=barWidth;
-        let sum=0;
+        let sum=0,joints='';
         const values='sum'in p.panel.measure?p.parts.map(part=>part[ci]!):[v];
         values.forEach((part,si)=>{
-          const h=part!/domainMax*plot.h;sum+=part!;
+          const h=part!/domainMax*plot.h;if(sum>0&&h>0)joints+=`M${n(x-width/2)} ${n(py(sum))}H${n(x+width/2)}`;sum+=part!;
           const paints = values.length > 1 && 'sum' in p.panel.measure && !look ? measurePaints.get(p.panel.measure.sum[si]!)! : undefined;
           // A provisional bar keeps its measure's paint as a hatch; the dashed outline marks it too.
           // A stacked one keeps its segments a grey step apart in a grey theme (hatchStripeColor).
@@ -895,6 +946,8 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
             centerText(`${p.panel.id}:share:${category.id}:${si}`, share.text, keyFont, x, sy, partOwner, ink, 'label', 'point', share.claimId);
           }
         });
+        // Pale parts deepen to one stripe colour on the page, so a line marks where each hatched part ends.
+        if(provisional&&joints)emit({t:'path',id:`${p.panel.id}:joints:${category.id}`,d:joints,stroke:muted,width:strokeToken(theme, 'mark'),owner:cellOwner,part:'provisionalOutline'},ci);
         if(provisional)emit({t:'path',id:`${p.panel.id}:outline:${category.id}`,d:`M${n(x-width/2)} ${n(baseline)}V${n(top)}H${n(x+width/2)}V${n(baseline)}`,stroke:muted,width:strokeToken(theme, 'mark'),dash:dashToken(theme, 'reference'),owner:cellOwner,part:'provisionalOutline'},ci);
       } else if (look && !provisional) {
         // The focus look draws no point per category: an open ring on the base window, a dot with a halo on the focus.
@@ -906,12 +959,14 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
         emit({t:'circle',id:`${p.panel.id}:point:${category.id}`,cx:x,cy:top,r:4.5,fill:provisional?{token:'background'}:color,...(provisional?{stroke:muted,strokeWidth:strokeToken(theme, 'mark')}:{}),owner:cellOwner,part:provisional?'provisionalPoint':'point'},ci);
         occupied.claim({x:x-4.5,y:top-4.5,w:9,h:9},'mark',cellOwner,'point');
       }
-      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,!look&&p.panel.type==='line'&&top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined);
+      if(valued(ci)||peak?.index===ci)centerText(`${p.panel.id}:value:${category.id}`,labelText,valueFont,seatX(x,labelText,val),top-labelGap-heightOf(valueFont),cellOwner,provisional?muted:{token:'ink'},'label','point',undefined,look?undefined:p.panel.type==='line'?top+labelGap+heightOf(valueFont)<baseline-2?top+labelGap:undefined:ci===latest?liftedSeat(ci,labelText,seatX(x,labelText,val)):undefined);
       if(look&&valued(ci))plated.add(`${p.panel.id}:value:${category.id}`);
       // A line point value ranks as on the line chart: the latest is its endpoint, the others interior, so 'minimal' keeps the latest.
       const valueRequest=requests.at(-1);
       if (peak?.index === ci && valueRequest?.id === valueId(ci)) valueRequest.rowPeak = { ...peak.seat, omitYielded: true };
       if(p.panel.type==='line'&&valueRequest?.id===`${p.panel.id}:value:${category.id}`)valueRequest.priority=ci===latest?PRIORITY.endpoint:PRIORITY.interior;
+      // Over crowded focus columns the latest value takes its seat first.
+      else if(look&&focusIndexes.size>1&&ci===latest&&valueRequest?.id===valueId(ci))valueRequest.priority=PRIORITY.grandTotal;
     });
     if (p.panel.type === 'column') baseLine();
     // The focus look runs the baseline under the readout too, so each panel's column and plot sit on one rule.
@@ -928,20 +983,20 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       scene.push({t:'line',id:`stack:category:tick:${category.id}`,x1:x,x2:x,y1:axisY+2,y2:axisY+7,stroke:muted,width:strokeToken(theme, 'rule'),owner:{categoryId:category.id},part:'categoryTick'});
       return;
     }
-    put(`stack:category:${category.id}`,categoryNames[i]!,keyFont,{x:x-box.w/2,y:axisY,w:box.w,h:box.h},{categoryId:category.id},{token:'ink'},'secondary','category',box.lines);
+    put(`stack:category:${category.id}`,categoryNames[i]!,keyFont,{x:box.x??x-box.w/2,y:axisY+(box.y??0),w:box.w,h:box.h-(box.y??0)},{categoryId:category.id},{token:'ink'},'secondary','category',box.lines);
   });
   // The period axis: each period's label at its first category, after a short tick from the last baseline, with no rule.
   const lastBaseline=plots.at(-1)!.y+plots.at(-1)!.h;
   if(periodAxis) data.periods!.forEach((period,i)=>{
     const box=periodBoxes![i]!,x=plotX+box.indexes[0]!*step;
     scene.push({t:'line',id:`stack:period:tick:${i}`,x1:x+0.5,x2:x+0.5,y1:lastBaseline,y2:lastBaseline+PERIOD_TICK_TOP+heightOf(box.font),stroke:{token:'axis'},width:strokeToken(theme, 'rule'),owner:{},part:'periodTick'});
-    put(`stack:period:${i}`,period.label,box.font,{x:x+5,y:lastBaseline+PERIOD_TICK_TOP,w:box.w,h:box.h},{categoryId:period.from},muted,'secondary','category',box.lines);
+    put(`stack:period:${i}`,period.label,box.font,{x:box.x,y:lastBaseline+PERIOD_TICK_TOP,w:box.w,h:box.h},{categoryId:period.from},muted,'secondary','category',box.lines);
   });
   else data.periods?.forEach((period,i)=>{
     const box=periodBoxes![i]!,{indexes,bold,font:f}=box;
     const x=plotX+indexes[0]!*step,y=axisY+categoryHeight+8;
     // A rule over each period; the readout windows take a heavier ink rule and a bold label.
-    put(`stack:period:${i}`,period.label,f,{x:x+2,y:y+4,w:box.w,h:box.h},{categoryId:period.from},bold?{token:'ink'}:muted,'secondary','category',box.lines);
+    put(`stack:period:${i}`,period.label,f,{x:box.x,y:y+4,w:box.w,h:box.h},{categoryId:period.from},bold?{token:'ink'}:muted,'secondary','category',box.lines);
     scene.push({t:'line',id:`stack:period:rule:${i}`,x1:x+1.5,x2:x+indexes.length*step-1.5,y1:y,y2:y,stroke:bold?{token:'ink'}:{token:'grid'},width:strokeToken(theme, bold ? 'data' : 'rule'),owner:{},part:'periodRule'});
   });
   for(const request of requests) if(yielding.has(request.id)) request.priority=PRIORITY.interior;
@@ -986,5 +1041,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       structureCount('categories', data.categories.length, undefined, options),
       structureCount('series', data.measures.length, undefined, options),
     ], { counts }),
-    warnings:[...solved.warnings,...stackColumnWarnings(stack,narrow,gutterFloored,gutterCapped,stack.variant==='focus'&&!look),...segmentShareWarnings(data,look)],debug:{occupied:occupied.snapshot(),decisions:solved.decisions}},unprinted);
+    warnings:[...solved.warnings,...(slim || !tight.length ? [] : [{ code: 'metric-stack-readouts-above', severity: 'info' as const, field: ['options', 'stack', 'heights'],
+      message: `${tight.map(i => `the readout of panel '${data.panels[i]!.id}' needs ${Math.ceil(atDefault.heights[i]!)} px beside its plot, more than its height of ${stack.heights![i]} px`).join('; ')}, so every readout sits above its panel`,
+      suggest: `Set options.stack.heights to [${stack.heights!.map((h, i) => Math.max(h, Math.ceil(atDefault.heights[i]!))).join(', ')}] to keep the readouts beside the plots, or leave it out.` }]),...stackColumnWarnings(stack,narrow,gutterFloored,gutterCapped,stack.variant==='focus'&&!look),...segmentShareWarnings(data,look)],debug:{occupied:occupied.snapshot(),decisions:solved.decisions}},unprinted);
 }

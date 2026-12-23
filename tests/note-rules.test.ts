@@ -214,13 +214,28 @@ describe('note rules', () => {
     expect(cachedCategoryRowPlans()).toBe(0);
   });
 
-  it('a metric-stack state marker prints with its engine-worded note where only disclosures are shown', () => {
+  // A raised digit on a value read as a power: 0.6² for 0.6 with note 2.
+  it('a metric-stack state marker prints as in the note, with its engine-worded note where only disclosures are shown', () => {
     const spec = (fixtures({ type: 'grid', id: 'metric-stack-steps', kind: 'all' }, Infinity).body as { fixtures: { spec: { options?: object } }[] }).fixtures[0]!.spec;
     const svg = String((render({ spec: { ...spec, options: { ...spec.options, notes: { show: ['disclosure'] } } }, return: ['svg'] }).body as { svg: string }).svg);
     const footer = [...svg.matchAll(/<text[^>]*data-part="footnote"[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''));
-    const marks = [...svg.replace(/<text[^>]*data-part="footnote"[\s\S]*?<\/text>/g, '').matchAll(/[¹²³⁴⁵⁶⁷⁸⁹]/g)].map((m) => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(m[0]));
+    const marks = [...svg.replace(/<text[^>]*data-part="footnote"[\s\S]*?<\/text>/g, '').matchAll(/ (\d)\)</g)].map((m) => Number(m[1]));
     expect(marks.length).toBeGreaterThan(0);
     for (const n of marks) expect(footer.some((line) => line.startsWith(`${n})`)), `mark ${n}`).toBe(true);
+  });
+
+  // A mark wider than the column pitch took the value of a low running week off the chart.
+  it('a low latest column of a metric stack keeps its value and its mark beside a taller column', () => {
+    const categories = Array.from({ length: 26 }, (_, i) => ({ id: `W${i + 1}`, ...(i === 25 ? { partial: true } : {}) }));
+    const data = {
+      categories,
+      measures: ['a', 'b'].map((id) => ({ id, label: id, values: categories.map((_, i) => i === 25 ? 310 : 900 + 7 * i) })),
+      panels: ['a', 'b'].map((id) => ({ id, type: 'column', title: `Panel ${id}`, unit: 'cases', measure: { sum: [id] }, readout: 'change' })),
+      windows: { base: { from: 'W1', to: 'W4', label: 'Start' }, compare: { from: 'W22', to: 'W25', label: 'Latest' } },
+      states: { partial: { panels: ['b'], footnote: 'Running period.' } },
+    };
+    const { svg } = render({ spec: { type: 'grid', data, options: { stack: {}, size: { width: 720 } } }, return: ['svg'] }).body as { svg: string };
+    expect(svg).toMatch(/data-id="label:a:value:W26"[^>]*>(?:<[^>]*>)*310 1\)</);
   });
 
   it('an authored note that repeats an engine disclosure stays a note, also after a render that made that disclosure', () => {
