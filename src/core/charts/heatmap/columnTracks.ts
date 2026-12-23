@@ -103,7 +103,8 @@ function losesText(drawn: Drawn, natural: Drawn): boolean {
   const printed = bodyText(drawn as Geometry<object, object>);
   for (const [id, words] of bodyText(natural as Geometry<object, object>)) {
     const now = printed.get(id);
-    if (now !== words && !(now !== undefined && words.endsWith('\u2026') && now.startsWith(words.slice(0, -1)))) return true;
+    // A row name's unit ("Revenue, $k") gives way before the width does.
+    if (now !== words && !(now !== undefined && (words.startsWith(`${now},`) || (words.endsWith('\u2026') && now.startsWith(words.slice(0, -1)))))) return true;
   }
   const cut = new Set(cutIds(natural as Geometry<object, object>));
   return cutIds(drawn as Geometry<object, object>).some((id) => !cut.has(id));

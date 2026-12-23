@@ -1621,7 +1621,7 @@ export interface FrameBand {
  * with its rings), and the widest row is as narrow as it can be. Nothing
  * changes when no such split fits; the key text never shrinks for it.
  */
-function keyRowStarts(widths: readonly number[], headings: readonly boolean[], rowW: number): boolean[] {
+export function keyRowStarts(widths: readonly number[], headings: readonly boolean[], rowW: number, gap = ITEM_GAP): boolean[] {
   const starts = widths.map(() => false);
   let x = 0;
   widths.forEach((w, i) => {
@@ -1629,12 +1629,12 @@ function keyRowStarts(widths: readonly number[], headings: readonly boolean[], r
       starts[i] = true;
       x = 0;
     }
-    x += w + ITEM_GAP;
+    x += w + gap;
   });
   const rows = starts.filter(Boolean).length + 1;
   const lastStart = starts.lastIndexOf(true);
   if (rows < 2 || lastStart !== widths.length - 1 || widths.length < 2 * rows || widths.length > 16) return starts;
-  const span = (from: number, to: number) => widths.slice(from, to).reduce((sum, w) => sum + w, 0) + ITEM_GAP * (to - from - 1);
+  const span = (from: number, to: number) => widths.slice(from, to).reduce((sum, w) => sum + w, 0) + gap * (to - from - 1);
   let best: { widest: number; cuts: number[] } | undefined;
   const walk = (from: number, left: number, cuts: number[], widest: number) => {
     if (best && widest >= best.widest) return;

@@ -38,7 +38,7 @@ const seriesSchema = z.strictObject({
       "Declares this row's judgment for the continuous scale and PINS the whole matrix on the good/bad valence ramp (like table heat's signed flag) — declaring 'higherIsBetter' is therefore not a paint no-op on an all-positive matrix. 'lowerIsBetter' inverts the row's poles. Breaks bins go bad to good; under a breaks key every row needs the same direction (else refused). Ignored by the plain discrete ladder and harvey glyphs (warned).",
     ),
   colorRole: colorRoleField("Accepted series color role; heatmap colors are resolved by the matrix scale and cell fills."),
-  unit: z.string().optional().describe("Unit shown with this series values and used to check shared-scale compatibility."),
+  unit: z.string().optional().describe("Unit of this series, such as $k or %. Without options.unit, the row name ends with it (\"Revenue, $k\") where every row has room for its unit and no value, name or subtitle measure shows it already; the hover card prints it. options.unitShown true keeps it off the row names. All rows share one colour scale."),
   format: formatExample.optional().describe("Format-by-example for this series values, for example 1,234 or 1.2%."),
   sizes: z.array(z.number().nonnegative().nullable()).optional().describe("Bubble sizes. One per category, in order: a level 1 to n with bubble.levels, else area ∝ size."),
   bases: z.array(z.number().nonnegative().nullable()).optional().describe("Cell bases (n). One per category, in order; below minBase draws hatched."),

@@ -188,6 +188,32 @@ it('keeps every staggered column name centred over its tick', () => {
   }
 });
 
+// One long head used to step every head of a status board over two or three bare rows, which read as levels of a head.
+it('wraps the heads of a status board in one row, or joins two rows to their columns with ticks', () => {
+  const fixture = getFixtures('status').find(f => f.id === 'capability-assessment')!;
+  const at = (width: number) => {
+    const { size: _, ...options } = fixture.options as { size?: unknown };
+    const result = layoutResolvedRequest(resolveChartRequest({ type: 'status', data: fixture.data, options: { ...options, size: { width } } } as never));
+    if (result.refused) throw new Error(result.warnings[0]!.message);
+    const heads = result.labels.filter(label => label.kind === 'category');
+    expect(cutLabels(result)).toEqual([]);
+    return { bottoms: new Set(heads.map(head => Math.round(head.rect.y + head.rect.h))).size, ticks: result.scene.filter(node => node.id.startsWith('tierTick:')).length };
+  };
+  expect(at(480)).toEqual({ bottoms: 1, ticks: 0 });
+  expect(at(340)).toEqual({ bottoms: 2, ticks: 3 });
+});
+
+// Two rows of short heads broke 'Week 1' over two lines although each head fits on one.
+it('keeps short status heads on one line when they stand on two rows', () => {
+  const columns = Array.from({ length: 16 }, (_, i) => ({ id: `c${i}`, label: `Week ${i + 1}` }));
+  const fixture = getFixtures('status').find(f => f.id === 'capability-assessment')!;
+  const { rows, cells: [first] } = fixture.data as { rows: { id: string }[]; cells: { state: string }[] };
+  const cells = rows.flatMap(row => columns.map(column => ({ row: row.id, col: column.id, state: first!.state })));
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'status', data: { ...fixture.data, columns, cells }, options: { ...fixture.options, size: { width: 720 } } } as never));
+  if (result.refused) throw new Error(result.warnings[0]!.message);
+  expect(result.labels.filter(label => label.kind === 'category' && !label.hidden).map(label => label.lines.join('|')).sort()).toEqual(columns.map(column => column.label).sort());
+});
+
 // A side callout seat was sized from a bold wrap of its text while the callout wraps in the regular weight, so the drawn text
 // could be wider than its seat: the callout fell under the grid, and a 405 px card that drew at 540 px was refused at 560 px.
 it('keeps a matrix callout beside the grid at a wider width with the same height', () => {
@@ -777,6 +803,22 @@ it('names the size that render draws in measure', () => {
   expect((render({ spec: fitted }).body as { size: { height: number } }).size.height).toBeCloseTo(found, 0);
 });
 
+describe('matrix widths', () => {
+  // The width floor counted the length of a turned column name, and that length grows with the width, so a heatmap
+  // drew at 380 px, was refused from 420 px and drew again from 505 px.
+  it('draws at every width above the first one that draws', () => {
+    const names = ['Partner onboarding across channels', 'Onboarding and renewal in Europe', 'Channel and digital', 'Partner retention and quality', 'Partner onboarding', 'Renewal quality of digital partners',
+      'Platform and services retention', 'Renewal and services', 'Channel renewal and platform', 'Europe renewal channel', 'Retention channel', 'Enterprise services and quality'];
+    const data = { categories: names.map((label, ci) => ({ id: `c${ci}`, label })),
+      series: ['North', 'South', 'East', 'West region', 'Central and Eastern', 'Online', 'Retail'].map((label, ri) => ({ id: `r${ri}`, label, values: names.map((_, ci) => (ci * 3 + ri * 7) % 10 + 0.5) })) };
+    const annotations = [{ kind: 'callout', at: { categoryId: 'c5', seriesId: 'r1' }, text: 'Strike in Dec' }];
+    const drawn = [360, 380, 400, 420, 440, 460, 480, 500, 520].map(width =>
+      layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { title: 'Scores differ', highlight: 'r1', annotations, size: { width } } } as never)).refused !== true);
+    expect(drawn).toContain(true);
+    expect(drawn.slice(drawn.indexOf(true))).not.toContain(false);
+  });
+});
+
 describe('the cost of a size refusal', () => {
   const at = (type: string, id: string, data: unknown, width: number) => {
     const fixture = getFixtures(type).find((f) => f.id === id)!;
@@ -795,7 +837,10 @@ describe('the cost of a size refusal', () => {
       return layout(data, options);
     });
     try {
-      const request = at('heatmap', 'torture-long-labels', structuredClone(dataOf('heatmap', 'torture-long-labels')), 320);
+      const data = structuredClone(dataOf('heatmap', 'torture-long-labels')) as { categories: { id: string }[]; series: { values: unknown[] }[] };
+      data.categories = Array.from({ length: 14 }, (_, i) => ({ ...data.categories[i % 5]!, id: `c${i}` }));
+      for (const row of data.series) row.values = Array.from({ length: 14 }, (_, i) => row.values[i % 5]);
+      const request = at('heatmap', 'torture-long-labels', data, 320);
       const refused = layoutResolvedRequest(request);
       expect(refused.refused).toBe(true);
       const measured = measureLayout(request, refused);
@@ -1597,6 +1642,69 @@ describe('bubble matrix key height', () => {
     // The ids hash the request and the sizing attribute names the request's size; the drawing is the rest.
     const drawing = (svg: string) => svg.replace(/-[0-9a-f]{10}\b/g, '').replace(/ data-bp-sizing="[^"]*"/, '');
     expect(drawing(pinned.svg)).toBe(drawing(open.svg));
+  });
+
+  // One or two columns drew circles as wide as the column, so the chart grew up to four times as high as wide.
+  it('keeps normal circles in the matrix and its key when only one or two columns share the width', () => {
+    for (const columns of [1, 2]) {
+      const few = spec({ width: 720 });
+      few.data.categories.length = columns;
+      for (const row of few.data.series) { row.values.length = columns; row.sizes = row.sizes.slice(0, columns); }
+      const body = render({ spec: few, return: ['svg'] }).body as { svg: string; size: { height: number } };
+      expect(body.size.height).toBeLessThan(900);
+      expect(Math.max(...[...body.svg.matchAll(/<circle[^>]* r="([\d.]+)"/g)].map(match => Number(match[1])))).toBeLessThan(40);
+    }
+  });
+});
+
+// The narrow columns of a bubble or Harvey matrix held its rows closer than two wrapped names need, so the second name was dropped.
+it.each([['bubble', 350], ['harvey', 420]] as const)('draws every row name of a %s matrix with many narrow columns', (variant, width) => {
+  const names = ['Conversion rate per visit', 'Average order value per customer', 'Returning customers per month', 'Time to the first answer'];
+  const data = { categories: Array.from({ length: 12 }, (_, ci) => ({ id: `c${ci}`, label: `M${ci}` })),
+    series: names.map((label, ri) => ({ id: `s${ri}`, label, values: Array.from({ length: 12 }, (_, ci) => (ci + ri) % 5), ...(variant === 'bubble' ? { sizes: Array.from({ length: 12 }, (_, ci) => 1 + ci % 3) } : {}) })) };
+  const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { variant, ...(variant === 'bubble' ? { bubble: { track: true } } : {}), size: { width } } }));
+  if (result.refused) throw new Error(result.warnings[0]!.message);
+  expect(result.labels.filter(label => label.kind === 'series' && !label.hidden).map(label => label.id)).toEqual(names.map((_, ri) => `series:s${ri}`));
+});
+
+// A heatmap row with a unit of its own printed 410 and 2.1 with no unit anywhere on the chart.
+describe('the unit of a heatmap row', () => {
+  const draw = (options: Record<string, unknown>, width = 760) => {
+    const rows = [['Revenue', '$k', 410], ['Conversion rate', '%', 2.1], ['Average order value', 'EUR', 82]] as const;
+    const data = { categories: Array.from({ length: 12 }, (_, ci) => ({ id: `c${ci}`, label: `M${ci}` })),
+      series: rows.map(([label, unit, value], ri) => ({ id: `s${ri}`, label, unit, values: Array.from({ length: 12 }, (_, ci) => value + ci) })) };
+    const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { ...options, size: { width } } }));
+    if (result.refused) throw new Error(result.warnings[0]!.message);
+    const texts = (kind: string) => result.labels.filter(label => label.kind === kind && !label.hidden).map(label => label.lines.join(' '));
+    return { names: texts('series'), values: texts('point').length };
+  };
+  const plain = ['Revenue', 'Conversion rate', 'Average order value'];
+  it('stands once, in the row name', () => {
+    expect(draw({}).names).toEqual(['Revenue, $k', 'Conversion rate, %', 'Average order value, EUR']);
+    expect(draw({ unit: 'EUR' }).names).toEqual(plain);
+    expect(draw({ unitShown: true }).names).toEqual(plain);
+    expect(draw({ subtitle: { measure: 'Share, %' } }).names).toEqual(['Revenue, $k', 'Conversion rate', 'Average order value, EUR']);
+  });
+  it('stands on every row or on none, and adds no second line where the cells have room', () => {
+    const names = ['Sales', 'Marketing', 'Finance', 'Operations'];
+    const data = { categories: Array.from({ length: 12 }, (_, ci) => ({ id: `c${ci}`, label: `M${ci}` })), series: names.map((label, ri) => ({ id: `s${ri}`, label, unit: '%', values: Array.from({ length: 12 }, (_, ci) => 10 + ci * ri * 1.5) })) };
+    const units = [340, 480, 640].map(width => {
+      const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { size: { width } } }));
+      if (result.refused) throw new Error(result.warnings[0]!.message);
+      return result.labels.filter(label => label.kind === 'series' && label.lines.at(-1)!.endsWith(', %')).length;
+    });
+    expect(units).toEqual([0, 4, 4]);
+  });
+  it('gives way before an authored name width does', () => {
+    const heads = [{}, { unit: '€k' }].map(unit => {
+      const data = { categories: Array.from({ length: 13 }, (_, ci) => ({ id: `c${ci}`, label: `W${ci + 31}` })), series: [{ id: 's', label: 'UK & Ireland', ...unit, values: Array.from({ length: 13 }, (_, ci) => 11 + ci) }] };
+      const result = layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { columnOverrides: { label: { width: 130 } }, size: { width: 476 } } }));
+      return result.refused ? 0 : result.labels.filter(label => label.kind === 'category' && !label.hidden).length;
+    });
+    expect(heads).toEqual([13, 13]);
+  });
+  it('costs no cell value at any width', () => {
+    for (let width = 320; width <= 640; width += 20) expect([width, draw({}, width).values]).toEqual([width, draw({ unitShown: true }, width).values]);
   });
 });
 

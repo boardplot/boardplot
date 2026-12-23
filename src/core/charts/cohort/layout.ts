@@ -216,12 +216,13 @@ export function layoutCohort(
   // nothing else lets a reader read a trend across a row whose constituents
   // fall from six cohorts to one, with no way to tell. The range goes in the
   // row label — the one piece of ink that belongs to this row alone.
+  // Like a cohort's base it never breaks: a wrapped name reads "Weighted average" over "(6 to 1 cohorts)".
   const averageSupportSuffix =
     supports.length === 0
       ? ''
-      : supports[0] === supports[supports.length - 1]
-        ? `(${chartString(options, 'support', { count: String(supports[0]) })})`
-        : `(${chartString(options, 'supportRange', { first: String(supports[0]), last: String(supports[supports.length - 1]) })})`;
+      : `(${supports[0] === supports[supports.length - 1]
+        ? chartString(options, 'support', { count: String(supports[0]) })
+        : chartString(options, 'supportRange', { first: String(supports[0]), last: String(supports[supports.length - 1]) })})`.replace(/ /g, '\u00a0');
   const averageLabel =
     [chartString(options, 'weightedAverage'), averageSupportSuffix].filter(Boolean).join(' ');
   const averageRow = derived.averages

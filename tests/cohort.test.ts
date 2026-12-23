@@ -55,6 +55,25 @@ it('keeps authored cohort IDs distinct from the computed total in both exhibits'
   }
 });
 
+// A narrow heatmap framed the highlighted period but thinned its head away, so the marked column had no name.
+it('keeps the head of a highlighted period when the heads thin', () => {
+  const data: CohortData = { periodLabel: 'Month', cohorts: Array.from({ length: 12 }, (_, ri) => ({ id: `c${ri}`, label: `Cohort ${ri + 1}`, active: Array.from({ length: 12 - ri }, (_, ci) => 1000 - 60 * ci) })) };
+  const heads = (highlight?: string) => (layoutResolvedRequest(resolveChartRequest({ type: 'cohort', data, options: { variant: 'heatmap', highlight, size: { width: 320 } } } as never)) as unknown as Geometry<CohortMarks, CohortDerived>).labels
+    .filter(label => label.kind === 'category' && !label.hidden).map(label => label.text);
+  expect(heads()).not.toContain('M3');
+  expect(heads('t3')).toEqual(expect.arrayContaining(['M0', 'M3', 'M6']));
+  expect(heads('t3')).not.toContain('M4');
+});
+
+// A highlight beside the last month removed every other month name of a heatmap.
+it('keeps the other month heads beside a highlighted month near the end', () => {
+  const data = { categories: Array.from({ length: 24 }, (_, i) => ({ id: `${2024 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`, label: `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][i % 12]} ${24 + Math.floor(i / 12)}` })),
+    series: [{ id: 'a', label: 'A', values: Array.from({ length: 24 }, (_, i) => i) }] };
+  const heads = (highlight?: string) => (layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data, options: { highlight, size: { width: 640 } } } as never)) as unknown as Geometry<CohortMarks, CohortDerived>).labels
+    .filter(label => label.kind === 'category' && !label.hidden).map(label => label.text);
+  expect(heads('2025-11').sort()).toEqual(heads().map(head => (head === 'Dec 25' ? 'Nov 25' : head)).sort());
+});
+
 function throwsWith(fn: () => unknown): NormalizeError {
   try {
     fn();
@@ -433,7 +452,8 @@ describe('cohort — the computed row is not a cohort, and says how thin it is',
     const geometry = layout(thinning, { averages: 'weighted' });
     const label = geometry.labels.find((l) => l.id === `series:${AVERAGE_ROW_ID}`)!;
     expect(label.hidden).toBeFalsy();
-    expect(label.lines.join(' ')).toContain('3 to 1 cohorts');
+    // No-break spaces: a wrapped name never splits the range.
+    expect(label.lines.join(' ')).toContain('3\u00a0to\u00a01\u00a0cohorts');
     expect(codes(geometry)).not.toContain('cohort-average-support-truncated');
   });
 
