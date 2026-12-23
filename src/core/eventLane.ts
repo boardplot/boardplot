@@ -28,7 +28,7 @@ import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
 import { LANE_ROOM, recordFreedChrome, recordPartNeed } from './footer';
 import { wrapFootnote, type FrameBand, type FrameResult, type LegendItemInput } from './frame';
-import type { Point, Rect, Size } from './geometry';
+import { round2 as r2, unionRect, type Point, type Rect, type Size } from './geometry';
 import { parseISODate } from './isoDate';
 import { parseTimeText } from './isoTime';
 import { spread1DResult } from './collide';
@@ -238,8 +238,6 @@ interface EventKeyInput {
   title?: string;
 }
 
-const r2 = (v: number) => Math.round(v * 100) / 100;
-
 /** The shape that tells an event kind apart without colour; `s` scales it with the type. */
 function eventGlyphNode(glyph: EventGlyph, cx: number, cy: number, s: number, paint: Paint, id: Id, owner: OwnerRef, part: string): SceneNode {
   if (glyph === 'dot') return { t: 'circle', id, cx: r2(cx), cy: r2(cy), r: r2(3.1 * s), fill: paint, owner, part };
@@ -266,7 +264,6 @@ function eventFonts(theme: Theme) {
   const num: FontSpec = { ...microType(theme) };
   return {
     note,
-    noteBold: { ...note },
     title,
     num,
     noteLH: note.size * (note.lineHeight ?? 1.3),
@@ -298,7 +295,7 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
   // one line of a half column (a titles-only key on a narrow canvas).
   const half = (width - KEY_COL_GAP) / 2;
   const titleWidth = (e: EventKeyEntry) => maxOf(e.title.split('\n').map((line) => measure(line, f.title).width));
-  const groupWidth = (e: EventKeyEntry) => (e.group ? measure(e.group, f.noteBold).width : 0) + (e.glyph ? 11 * f.glyphS : 0);
+  const groupWidth = (e: EventKeyEntry) => (e.group ? measure(e.group, f.note).width : 0) + (e.glyph ? 11 * f.glyphS : 0);
   const oneLine = (e: EventKeyEntry) => 2 * f.ringR + 5 + (e.date ? measure(e.date, f.note).width + 8 : 0)
     + (e.group ? groupWidth(e) + 8 : 0) + titleWidth(e)
     + (e.detail ? 6 + measure(e.detail, f.note).width : 0);
@@ -365,7 +362,7 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
     const nodes: SceneNode[] = [];
     const text = (x: number, y: number, lines: string[], font: FontSpec, ink: Paint, owner: OwnerRef, align: 'start' | 'middle' | 'end' = 'start', role: 'note' | 'value' = 'note', title?: string) =>
       nodes.push({ t: 'text', id: nid('eventKey'), x: r2(x), y: r2(y), lines, align, typeRole: font === f.num ? 'micro' : font === f.title ? 'axis' : 'footnote', font, ink, ...(title ? { title } : {}), owner, part: 'eventKey', role });
-    if (key.title) text(x0, top, [key.title], f.noteBold, { token: 'inkMuted' }, {});
+    if (key.title) text(x0, top, [key.title], f.note, { token: 'inkMuted' }, {});
     columns.forEach((column) => {
       const cx0 = x0 + column.x;
       for (const row of column.rows) {
@@ -385,7 +382,7 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
             nodes.push(eventGlyphNode(row.e.glyph, gx + 3.6 * f.glyphS, base - 0.35 * f.note.size, f.glyphS, row.e.paint, nid('eventKey'), owner, 'eventKey'));
             gx += 11 * f.glyphS;
           }
-          if (row.e.group) text(gx, at(f.noteBold), [row.e.group], f.noteBold, { token: 'inkMuted' }, owner);
+          if (row.e.group) text(gx, at(f.note), [row.e.group], f.note, { token: 'inkMuted' }, owner);
         }
         text(cx0 + column.textX, titleTop, row.titleLines, f.title, { token: 'ink' }, owner, 'start', 'note', row.e.reading);
         if (row.first) text(cx0 + column.textX + row.titleW + 6, at(f.note), [row.first], f.note, { token: 'inkMuted' }, owner);
@@ -488,17 +485,14 @@ function balancedWrap(text: string, font: FontSpec, maxW: number, maxLines: numb
 const width = (lines: string[], font: FontSpec, measure: TextMeasurer) => Math.max(0, ...lines.map((l) => measure(l, font).width));
 
 /** The header runs: the group, then the date. */
-function headerRuns(ev: LaneEvent): { text: string; weight?: number }[] {
-  const runs: { text: string; weight?: number }[] = [];
-  if (ev.group) runs.push({ text: ev.group });
-  if (ev.date) runs.push({ text: ev.group ? ` · ${ev.date}` : ev.date });
-  return runs;
+function headerRuns({ group, date }: LaneEvent): { text: string }[] {
+  return [...(group ? [{ text: group }] : []), ...(date ? [{ text: group ? ` · ${date}` : date }] : [])];
 }
 
 function measureHeader(ev: LaneEvent, f: Fonts, measure: TextMeasurer): number {
   const runs = headerRuns(ev);
   if (runs.length === 0) return 0;
-  return (ev.glyph ? 11 * f.glyphS : 0) + runs.reduce((w, r) => w + measure(r.text, r.weight ? f.noteBold : f.note).width, 0);
+  return (ev.glyph ? 11 * f.glyphS : 0) + runs.reduce((w, r) => w + measure(r.text, f.note).width, 0);
 }
 
 /** Title at most two lines, detail at most three, both never cut; null when the block cannot be set inline. */
@@ -768,16 +762,6 @@ export interface SettledLane<F, A> {
   lane?: { plan: LanePlan; top: number };
 }
 
-/**
- * Size the lane and the key with the chart's own frame and plot functions.
- * The first frame and plot give the category positions; the key changes the
- * frame height only, so the positions hold in every later pass. Rows follow
- * the width class unless authored; a row gives way while the plot band left
- * under the lane keeps less than 40% of the canvas height (0 rows draws
- * markers only), and while a key pushes the frame band under the key-band
- * floor the key drops its detail, then its kind labels. Compact mode draws
- * markers and a titles-only key.
- */
 export interface LaneSettleInput<F, A> {
   annotations: readonly Annotation[];
   categories: readonly { id: Id; date?: string }[];
@@ -806,14 +790,17 @@ export interface LaneSettleInput<F, A> {
 }
 
 /** The heights of a lane's parts from its top: the text rows, the period tracks, the centre line of each marker. */
-function laneRows(plan: LanePlan, top: number) {
+function laneRows(plan: LanePlan, top: number, axis: LaneAxis) {
   const tracksTop = top + plan.rows * (plan.rowH + ROW_GAP);
   const r = plan.fonts.ringR;
   const stripY = tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + r + 1;
+  const markerY = (index: number) => stripY + (index % plan.strip.rows) * (2 * r + MARKER_ROW_GAP);
   return {
     rowTop: (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP),
     tracksTop,
-    markerY: (index: number) => stripY + (index % plan.strip.rows) * (2 * r + MARKER_ROW_GAP),
+    markerY,
+    /** The number and the centre of each ring. */
+    rings: new Map(plan.keyed.map((ev, i) => [ev.id, { n: i + 1, x: axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, y: markerY(i) }] as const)),
   };
 }
 
@@ -825,19 +812,19 @@ const SEAT = 'eventSeat';
  */
 function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis: LaneAxis, measure: TextMeasurer): void {
   const f = plan.fonts;
-  const { rowTop, tracksTop, markerY } = laneRows(plan, top);
+  const { rowTop, tracksTop, rings } = laneRows(plan, top, axis);
   const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
   for (const { block, row, side } of plan.placed) {
     for (const line of blockLines(block, axis.x(block.ev.ci), rowTop(row), side, f)) hold(block.ev, line.rect);
   }
   // The number's seat and the round of the ring, less the 2px the label solver adds: a value may stand close under a ring.
   const r = f.ringR - 3.5;
-  plan.keyed.forEach((ev, i) => {
-    const [x, y] = [axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, markerY(i)];
-    const w = measure(String(i + 1), f.num).width;
+  for (const ev of plan.keyed) {
+    const { n, x, y } = rings.get(ev.id)!;
+    const w = measure(String(n), f.num).width;
     hold(ev, { x: x - w / 2, y: y - r - 2, w, h: 2 * r + 2 });
     hold(ev, { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, Array.from({ length: 16 }, (_, k) => ({ x: x + r * Math.sin(k * Math.PI / 8), y: y - r * Math.cos(k * Math.PI / 8) })));
-  });
+  }
   for (const ev of plan.events) {
     const track = plan.trackOf.get(ev.id);
     if (track !== undefined) hold(ev, periodRect(plan, ev, axis, tracksTop, track));
@@ -850,6 +837,16 @@ function periodRect(plan: LanePlan, ev: LaneEvent, axis: LaneAxis, tracksTop: nu
   return { x, y: tracksTop + track * TRACK, w: Math.max(1, xAt(axis, ev.period!.to, plan.count) - x), h: 6 };
 }
 
+/**
+ * Size the lane and the key with the chart's own frame and plot functions.
+ * The first frame and plot give the category positions; the key changes the
+ * frame height only, so the positions hold in every later pass. Rows follow
+ * the width class unless authored; a row gives way while the plot band left
+ * under the lane keeps less than 40% of the canvas height (0 rows draws
+ * markers only), and while a key pushes the frame band under the key-band
+ * floor the key drops its detail, then its kind labels. Compact mode draws
+ * markers and a titles-only key.
+ */
 export function settleEventLane<F extends { frame: FrameResult; claims: OccupiedIndex }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
   const s = { ...input, events: resolveEvents(input), count: input.categories.length };
   if (s.events.length === 0) {
@@ -883,6 +880,8 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   const stableMetrics = isCachedTextMeasurer(s.measure);
   let plan: LanePlan | undefined;
   let framed!: typeof first;
+  const underLane = ({ height }: LanePlan): F => (height > 0
+    ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: framed.frame.plot.y + height, h: framed.frame.plot.h - height } } } : framed);
   let frameWarnings: LintWarning[];
   let dateArea: A | undefined;
   let dateAreaWarnings: LintWarning[] = [];
@@ -934,9 +933,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
     const canDropKinds = hasKinds && kinds !== 'none';
     // A custom measurer can change on each call. Keep its original plot trial.
     if ((form ? key : canDropDates) || !stableMetrics) {
-      const shifted = plan.height > 0
-        ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: framed.frame.plot.y + plan.height, h: framed.frame.plot.h - plan.height } } }
-        : framed;
+      const shifted = underLane(plan);
       dateAreaWarnings = [];
       const checked = s.area(shifted, dateAreaWarnings);
       const plotH = s.axis(checked).plot.h;
@@ -996,9 +993,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   }
   pushAll(s.warnings, frameWarnings);
   const top = framed.frame.plot.y;
-  const shifted: F = plan.height > 0
-    ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: top + plan.height, h: framed.frame.plot.h - plan.height } } }
-    : framed;
+  const shifted = underLane(plan);
   // An automatic height grows to the canvas whose plot band holds the full key at its floor; the frame around the band keeps its height.
   if (fullBand !== undefined) recordPartNeed(framed.frame.frame, Math.ceil((s.size.height - fullBand) / (1 - KEY_BAND_FLOOR) - 1e-6));
   if (form && !pinned && plan.keyed.length) {
@@ -1072,7 +1067,7 @@ export function emitEventLane(theme: Theme, input: {
   const { plan, top, axis, occupied } = input;
   const f = plan.fonts;
   const laneBottom = top + plan.height;
-  const { rowTop, tracksTop, markerY } = laneRows(plan, top);
+  const { rowTop, tracksTop, markerY, rings } = laneRows(plan, top, axis);
   for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
   // The runs of a pole from y1: it stops 3px above the first mark or label under the lane. A series name
   // (a key row or an axis title over the plot) is no stop: the pole breaks around it, 3px clear, and runs on to the data.
@@ -1101,14 +1096,12 @@ export function emitEventLane(theme: Theme, input: {
     }
   }
   // The keyed events' markers: side by side on their category's pole.
-  const number = new Map(plan.keyed.map((ev, i) => [ev.id, i + 1] as const));
   const byCat = new Map<number, LaneEvent[]>();
   for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
-  const ringAt = new Map(plan.keyed.map((ev, i) => [ev.id, { x: axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, y: markerY(i) }] as const));
-  for (const ev of [...byCat.values()].flat()) {
-    const text = String(number.get(ev.id));
+  for (const ev of plan.keyed) {
+    const ring = rings.get(ev.id)!;
+    const text = String(ring.n);
     const w = input.solveCtx.measure(text, f.num).width;
-    const ring = ringAt.get(ev.id)!;
     fixed(`event:${ev.id}`, ev.id, `${text} — ${plainTitle(ev)}`, [text], f.num,
       { x: ring.x - w / 2, y: ring.y - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
   }
@@ -1130,7 +1123,7 @@ export function emitEventLane(theme: Theme, input: {
   }
   const solved = solveLabels(requests, occupied, input.solveCtx);
   const labelById = new Map(solved.placed.map((l) => [l.id, l] as const));
-  const shown = (id: string) => { const l = labelById.get(id); return l !== undefined && l.hidden === undefined; };
+  const shown = (ev: LaneEvent) => labelById.get(`event:${ev.id}`)!.hidden === undefined;
 
   const nodes: SceneNode[] = [];
   const behind: SceneNode[] = [];
@@ -1140,20 +1133,22 @@ export function emitEventLane(theme: Theme, input: {
   const anchorOf = new Map<Id, Rect>();
   const anchorAdd = (evId: Id, rect: Rect) => {
     const known = anchorOf.get(evId);
-    anchorOf.set(evId, known ? { x: Math.min(known.x, rect.x), y: Math.min(known.y, rect.y), w: Math.max(known.x + known.w, rect.x + rect.w) - Math.min(known.x, rect.x), h: Math.max(known.y + known.h, rect.y + rect.h) - Math.min(known.y, rect.y) } : rect);
+    anchorOf.set(evId, known ? unionRect(known, rect) : rect);
   };
   const own = (evId: Id, node: SceneNode, back = false) => {
     (back ? behind : nodes).push(node);
     nodeIds.set(evId, [...(nodeIds.get(evId) ?? []), node.id]);
   };
+  const rule = (evId: Id, id: string, [x1, y1, x2, y2]: readonly [number, number, number, number], part: string, stroke: Paint = { token: 'leader' }): Extract<SceneNode, { t: 'line' }> =>
+    ({ t: 'line', id: `ann:${evId}:${id}`, x1, y1, x2, y2, stroke, width: strokeToken(theme, 'rule'), owner: { annotationId: evId }, part });
   const pole = (ev: LaneEvent, x: number, y1: number) => {
     const owner = { annotationId: ev.id };
     poleRuns(x, y1).forEach(([from, to], k) => {
-      own(ev.id, { t: 'line', id: `ann:${ev.id}:pole${k === 0 ? '' : `:${k + 1}`}`, x1: x, y1: from, x2: x, y2: to, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
+      own(ev.id, rule(ev.id, `pole${k === 0 ? '' : `:${k + 1}`}`, [x, from, x, to], 'eventPole'));
       occupied.claim({ x: x - 1, y: from, w: 2, h: to - from }, 'annotation', owner, 'eventPole');
     });
     if (input.mode === 'through' && input.baseline > laneBottom) {
-      own(ev.id, { t: 'line', id: `ann:${ev.id}:rule`, x1: x, y1: laneBottom, x2: x, y2: input.baseline, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'dotted'), lineCap: 'round' as const, owner, part: 'eventRule' }, true);
+      own(ev.id, { ...rule(ev.id, 'rule', [x, laneBottom, x, input.baseline], 'eventRule'), dash: dashToken(theme, 'dotted'), lineCap: 'round' }, true);
     }
   };
   const text = (evId: Id, id: string, line: BlockLine, halo: boolean) => {
@@ -1163,24 +1158,18 @@ export function emitEventLane(theme: Theme, input: {
     if (line.glyph) {
       own(evId, eventGlyphNode(line.glyph.glyph!, line.rect.x + 3.6 * f.glyphS, line.rect.y + line.font.size * (EVENT_TEXT_ASCENT - 0.35), f.glyphS, line.glyph.paint, `ann:${evId}:glyph`, owner, 'eventGlyph'));
     }
-    const ev = line.header;
     anchorAdd(evId, line.rect);
-    if (!ev) {
-      // The title line speaks for the whole event: its full reading, and the one keyboard stop of the block.
-      const whole = line.id === `event:${evId}` ? { title: readingOf.get(evId)!, focusStop: true as const } : {};
-      own(evId, { t: 'text', id, x: line.align === 'start' ? line.x + gs : line.x, y: line.rect.y, lines: line.lines, align: line.align, typeRole: line.font === f.title ? 'axis' : 'footnote', font: line.font, ink: line.ink, ...whole, ...(halo ? { halo } : {}), owner, part: 'annotation', role: 'note' });
-      return;
-    }
-    const runs = headerRuns(ev);
-    own(evId, { t: 'text', id, x: line.align === 'start' ? line.x + gs : line.x, y: line.rect.y, lines: [runs.map((r) => r.text).join('')], runs,
-      align: line.align, typeRole: 'footnote', font: f.note, ink: line.ink, ...(halo ? { halo } : {}), owner, part: 'annotation', role: 'note' });
+    // The title line speaks for the whole event: its full reading, and the one keyboard stop of the block.
+    const whole = line.id === `event:${evId}` ? { title: readingOf.get(evId)!, focusStop: true as const } : {};
+    own(evId, { t: 'text', id, x: line.align === 'start' ? line.x + gs : line.x, y: line.rect.y, lines: line.lines, ...(line.runs ? { runs: line.runs } : {}), align: line.align,
+      typeRole: line.font === f.title ? 'axis' : 'footnote', font: line.font, ink: line.ink, ...whole, ...(halo ? { halo } : {}), owner, part: 'annotation', role: 'note' });
   };
 
   // Blocks in the lane: poles first, then the lines the solver kept.
   const polesAt = new Set<number>();
   for (const p of plan.placed) {
     const ev = p.block.ev;
-    if (!shown(`event:${ev.id}`)) continue;
+    if (!shown(ev)) continue;
     polesAt.add(ev.ci);
     const x = axis.x(ev.ci);
     pole(ev, x, rowTop(p.row) + 1);
@@ -1196,18 +1185,18 @@ export function emitEventLane(theme: Theme, input: {
   // them onto it; the pole leaves from the tie's midpoint, the category x.
   // Rings that made room for the rings of other periods each lead down to their pole instead.
   for (const [ci, list] of byCat) {
-    const visible = list.filter((ev) => shown(`event:${ev.id}`));
+    const visible = list.filter(shown);
     if (visible.length === 0) continue;
     const x = axis.x(ci);
     const tieY = markerY(0) + f.ringR;
-    const centres = visible.map((ev) => ringAt.get(ev.id)!.x);
+    const centres = visible.map((ev) => rings.get(ev.id)!.x);
     const [x0, x1] = [Math.min(x, minOf(centres)), Math.max(x, maxOf(centres))];
     if (plan.strip.fan) {
       const bend = markerY(plan.strip.rows - 1) + f.ringR;
       // A value may rise into the lane under a ring: the leaders then end 3px above it.
       const end = Math.max(bend, Math.min(laneBottom, minOf(occupied.hitsWhich({ x: x0 - 1, y: bend, w: x1 - x0 + 2, h: laneBottom - bend }).filter((o) => o.kind === 'label').map((o) => o.rect.y)) - 3));
       for (const ev of visible) {
-        const ring = ringAt.get(ev.id)!;
+        const ring = rings.get(ev.id)!;
         const owner = { annotationId: ev.id };
         const from = ring.y + f.ringR;
         own(ev.id, { t: 'path', id: `ann:${ev.id}:leader`, d: `M ${r2(ring.x)} ${r2(from)}${bend - from > 0.5 ? ` L ${r2(ring.x)} ${r2(bend)}` : ''} L ${r2(x)} ${r2(end)}`, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
@@ -1215,16 +1204,17 @@ export function emitEventLane(theme: Theme, input: {
       }
     } else if (x1 - x0 > 0.5) {
       const owner = { annotationId: visible[0]!.id };
-      own(visible[0]!.id, { t: 'line', id: `ann:${visible[0]!.id}:tie`, x1: x0, y1: tieY, x2: x1, y2: tieY, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
+      own(visible[0]!.id, rule(visible[0]!.id, 'tie', [x0, tieY, x1, tieY], 'eventPole'));
       occupied.claim({ x: x0, y: tieY - 1, w: x1 - x0, h: 2 }, 'annotation', owner, 'eventPole');
     }
     if (!polesAt.has(ci)) pole(visible[0]!, x, plan.strip.fan ? laneBottom : tieY);
     for (const ev of visible) {
-      const { x: cx, y: cy } = ringAt.get(ev.id)!;
+      const { x: cx, y: cy } = rings.get(ev.id)!;
       const owner = { annotationId: ev.id };
       own(ev.id, eventRingNode(theme, cx, cy, f.ringR, ev.paint, `ann:${ev.id}:marker`, owner, 'eventMarker', readingOf.get(ev.id), true));
-      anchorAdd(ev.id, { x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR });
-      occupied.claim({ x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR }, 'annotation', owner, 'eventMarker');
+      const box = { x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR };
+      anchorAdd(ev.id, box);
+      occupied.claim(box, 'annotation', owner, 'eventMarker');
       const label = labelById.get(`event:${ev.id}`)!;
       label.nodeId = `label:${label.id}`;
       own(ev.id, { t: 'text', id: label.nodeId, x: cx, y: cy - 0.53 * f.num.size, lines: label.lines, align: 'middle', typeRole: 'micro', font: f.num, ink: { token: 'ink' }, owner, part: 'annotation', role: 'value' });
@@ -1239,7 +1229,7 @@ export function emitEventLane(theme: Theme, input: {
     const x = axis.x(ev.ci);
     pole(ev, x, laneBottom);
     for (const line of blockLines(block, x, label.rect.y, side, f)) {
-      const id = line.id === label.id ? `label:${label.id}` : `label:${line.id}`;
+      const id = `label:${line.id}`;
       if (line.id === label.id) label.nodeId = id;
       text(ev.id, id, line, true);
     }
@@ -1248,17 +1238,17 @@ export function emitEventLane(theme: Theme, input: {
   for (const ev of plan.events) {
     const t = plan.trackOf.get(ev.id);
     if (t === undefined) continue;
-    const owner = { annotationId: ev.id };
     const y = tracksTop + t * TRACK + 3;
     const x0 = xAt(axis, ev.period!.from, plan.count);
     const x1 = xAt(axis, ev.period!.to, plan.count);
-    own(ev.id, { t: 'line', id: `ann:${ev.id}:period`, x1: x0, y1: y, x2: x1, y2: y, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
-    own(ev.id, { t: 'line', id: `ann:${ev.id}:period:start`, x1: x0, y1: y - 3, x2: x0, y2: y + 3, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
-    if (!ev.period!.open) own(ev.id, { t: 'line', id: `ann:${ev.id}:period:end`, x1: x1, y1: y - 3, x2: x1, y2: y + 3, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
-    occupied.claim(periodRect(plan, ev, axis, tracksTop, t), 'annotation', owner, 'eventPeriod');
+    const bar = (id: string, at: [number, number, number, number]) => own(ev.id, rule(ev.id, id, at, 'eventPeriod', ev.paint));
+    bar('period', [x0, y, x1, y]);
+    bar('period:start', [x0, y - 3, x0, y + 3]);
+    if (!ev.period!.open) bar('period:end', [x1, y - 3, x1, y + 3]);
+    occupied.claim(periodRect(plan, ev, axis, tracksTop, t), 'annotation', { annotationId: ev.id }, 'eventPeriod');
   }
   const placed: PlacedAnnotation[] = [...plan.events].sort(byTime).map((ev) => {
-    const n = number.get(ev.id);
+    const n = rings.get(ev.id)?.n;
     return {
       id: ev.id,
       kind: 'event',
@@ -1282,8 +1272,8 @@ interface BlockLine {
   x: number;
   align: 'start' | 'end';
   rect: Rect;
-  /** Set on the header line, which draws the group and date runs. */
-  header?: LaneEvent;
+  /** The group and date runs of the header line. */
+  runs?: { text: string }[];
   /** The event whose glyph leads this line. */
   glyph?: LaneEvent;
 }
@@ -1297,8 +1287,9 @@ function blockLines(block: Block, pole: number, top: number, side: 'right' | 'le
   const out: BlockLine[] = [];
   let y = top;
   if (block.headerW > 0) {
-    const header = headerRuns(ev).map((r) => r.text).join('');
-    out.push({ id: `event:${ev.id}:header`, text: header, lines: [header], font: f.note, ink: { token: 'inkMuted' }, x, align, rect: rect(y, block.headerW, f.noteLH), header: ev, ...(ev.glyph ? { glyph: ev } : {}) });
+    const runs = headerRuns(ev);
+    const header = runs.map((r) => r.text).join('');
+    out.push({ id: `event:${ev.id}:header`, text: header, lines: [header], font: f.note, ink: { token: 'inkMuted' }, x, align, rect: rect(y, block.headerW, f.noteLH), runs, ...(ev.glyph ? { glyph: ev } : {}) });
     y += f.noteLH;
   }
   out.push({ id: `event:${ev.id}`, text: shownTitle(ev), lines: block.title, font: f.title, ink: { token: 'ink' }, x, align, rect: rect(y, block.titleW, block.title.length * f.titleLH), ...(block.lead ? { glyph: ev } : {}) });

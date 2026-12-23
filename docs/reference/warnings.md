@@ -961,7 +961,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `unit-conflict` | error | yes | butterfly, core/schema/units.ts |
 | `unit-format-conflict` | warn | yes | core/frame.ts |
 | `unit-in-format` | warn | yes | core/frame.ts |
-| `unit-not-shown` | warn | yes | core/frame.ts |
+| `unit-not-shown` | warn |  | core/frame.ts |
 | `unit-scale-digits` | warn |  | core/formatSpec.ts |
 | `unknown-anchor` | error, warn |  | gantt, waterfall |
 | `unknown-category` | error |  | core/viewport.ts |

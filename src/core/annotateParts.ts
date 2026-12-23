@@ -14,6 +14,7 @@ import { defaultAnnotationId, type Annotation } from './types/annotations';
 import type { Id } from './types/cell';
 import type { LegendGeometry, PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import { maxOf } from './arrays';
+import { missesLabel } from './label/lost';
 import type { AnnotatePassResult } from './annotate';
 import { LATE_SEAT } from './label/lateSeat';
 
@@ -80,11 +81,8 @@ export const BAND_PAD = Symbol('bandPad');
 export const TOLERANCE_NEED = Symbol('toleranceNeed');
 
 /** Whether a chart laid out again still draws every label it drew before, in the same words. */
-export function keepsLabels(before: readonly PlacedLabel[], after: readonly PlacedLabel[]): boolean {
-  const key = (label: PlacedLabel) => `${label.id}\n${label.text}`;
-  const drawn = new Set(after.filter((label) => label.hidden === undefined).map(key));
-  return before.every((label) => label.hidden !== undefined || drawn.has(key(label)));
-}
+export const keepsLabels = (before: readonly PlacedLabel[], after: readonly PlacedLabel[]): boolean =>
+  !missesLabel(before, after, undefined, ({ id, text }) => `${id}\n${text}`);
 
 /** Internal geometry key: px of top headroom a growth bracket lacks whose label found no seat. */
 const BRACKET_ROOM = Symbol('bracketRoom');
@@ -96,10 +94,9 @@ export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult,
 
 /** Whether a label that the first layout draws is not drawn in the second. A name or value that the second prints in its key is drawn. */
 export function losesLabel(before: { labels: PlacedLabel[] }, after: { labels: PlacedLabel[]; legend?: LegendGeometry; scene?: SceneNode[] }): boolean {
-  const drawn = new Set(after.labels.filter(({ hidden }) => !hidden).map(({ id }) => id));
   const keyed = (label: PlacedLabel) => after.legend?.items.some(({ id, labelId }) => id === label.owner.seriesId
     && after.scene?.some((node) => node.id === labelId && node.t === 'text' && node.lines.join(' ').includes(label.text)));
-  return before.labels.some((label) => !label.hidden && !drawn.has(label.id) && !keyed(label));
+  return missesLabel(before.labels.filter((label) => !keyed(label)), after.labels);
 }
 
 /** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it, another label pays for it or no more labels draw. */
@@ -182,6 +179,7 @@ export function inTightForm(annotations: readonly Annotation[] | undefined, layo
   const overRun = labels.some(({ slots }) => slots[0] === 'aboveArm');
   if (comparisons.length === 1 && comparisons[0]!.kind === 'cagr' && !overRun) return undefined;
   const brackets = new Set(onCombo ? placed.flatMap((ann) => (isDifference(ann) ? ann.labelId ?? [] : [])) : []);
+  // A category name counts for any reason: the names left out as redundant can all print where the comparisons take less room.
   if (!labels.some(({ id, kind, hidden, slots }) => hidden === 'collision' || kind === 'category' && hidden || brackets.has(id) && slots.includes('aboveArm'))) return undefined;
   return marked();
 }

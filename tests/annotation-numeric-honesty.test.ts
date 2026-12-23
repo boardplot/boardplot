@@ -1339,6 +1339,13 @@ it('prints the comparisons of a narrow chart in the form that keeps every number
   const values = annotated('combo', 340, [{ ...REVENUE, values: [41, 37, 45, 52, 66, 71, 69, 74] }, { ...MARGIN, values: [2, 4, 5.5, 7, 6.2, 8.1, 9, 11] }],
     [{ kind: 'valueLine', value: 78, label: 'Plan' }, { kind: 'diff', from: 'y2018', to: 'y2025' }, { kind: 'cagr' }]);
   expect(printed(values)).toContain('11.0%');
+  // Only names of the axis are left out here, each as redundant, and the tighter form prints all of them.
+  const quarters = Array.from({ length: 16 }, (_, i) => ({ id: `q${i}`, label: `Q${i % 4 + 1} ${20 + Math.floor(i / 4)}` }));
+  const names = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line', data: { categories: quarters, series: [
+    { id: 'r', label: 'Revenue', values: [52, 56, 50, 56, 45, 59, 58, 70, 63, 76, 69, 78, 71, 69, 59, 62] },
+    { id: 's', label: 'Services', values: [31, 56, 49, 45, 51, 42, 67, 46, 57, 73, 56, 61, 67, 64, 67, 73] }] },
+    options: { title: 'T', size: { width: 664, height: 391 }, annotations: [{ kind: 'cagr', from: at('q5', 's'), to: at('q7', 's') }, { kind: 'cagr', from: at('q0', 's'), to: at('q15') }] } } as never) as never));
+  expect(printed(names)).toEqual(expect.arrayContaining(quarters.map(({ label }) => label)));
 });
 
 // The arrowhead of a far difference stopped on the margin of the last column and covered its last letters.

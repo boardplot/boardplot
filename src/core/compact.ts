@@ -12,21 +12,23 @@ import { COMPACT_OMITTED_NOTES, staticFrame } from './footer';
  * their margins and gaps from `spaceTokens` pick it up without each learning
  * about the mode. The ratio is the one `themeForDensity` uses everywhere else.
  */
-function tightTheme(ref: ThemeRef | undefined, width: number | undefined, plotGutter: boolean): ThemeRef {
+function tightTheme(ref: ThemeRef | undefined, width: number | undefined, plotGutter: boolean): { theme: ThemeRef; [TEXT_LEFT]?: number } {
   const own = resolveTheme(ref);
   const dense = themeForDensity(own, 'compact', width);
   // The names of the rows start where the title does; the right side gives that room, so the rows keep their width.
   const keepLeft = (canvasWidth: number, tight: Partial<Margin>) => {
     const { left } = canvasMargin(own, canvasWidth);
-    return plotGutter ? tight : { ...tight, left, right: Math.max(0, tight.left! + tight.right! - left) };
+    return { ...tight, left, right: Math.max(0, tight.left! + tight.right! - left) };
   };
-  const canvas = { base: keepLeft(Math.min(width ?? Infinity, WIDE_CANVAS_MIN_WIDTH - 1), dense.space.canvas!.base!), wide: keepLeft(WIDE_CANVAS_MIN_WIDTH, dense.space.canvas!.wide!) };
+  const { base, wide } = dense.space.canvas!;
+  // A plot with columns, lines or points keeps its tight gutter, and only the title starts where it starts on every other chart of this width.
+  const canvas = plotGutter ? { base, wide } : { base: keepLeft(Math.min(width ?? Infinity, WIDE_CANVAS_MIN_WIDTH - 1), base!), wide: keepLeft(WIDE_CANVAS_MIN_WIDTH, wide!) };
   // resolveTheme(ref) above succeeded, so a named ref resolves again with the
   // same overrides (a registered, adopted or self-contained theme alike).
   const named = typeof ref === 'string' ? ref : ref?.preset;
   const preset = named ?? DEFAULT_PRESET;
   const authored = typeof ref === 'object' && ref !== null ? ref.overrides ?? {} : {};
-  return { preset, overrides: libraryPatch({ ...authored, space: { ...dense.space, canvas } }, authored) };
+  return { theme: { preset, overrides: libraryPatch({ ...authored, space: { ...dense.space, canvas } }, authored) }, ...(plotGutter ? { [TEXT_LEFT]: canvasMargin(own, width ?? 0).left } : {}) };
 }
 
 /**
@@ -74,8 +76,6 @@ export function compactOptions<O extends Omit<BaseOptions, 'mode' | 'labels'>>(
     ? { ...options, mode: 'compact' }
     : withAuthoredFootnotes({ ...options, mode: 'compact', [COMPACT_OMITTED_NOTES]: omitted.length }, authoredNotes(options).filter((note) => !omitted.includes(note)), authoredList(options));
   if (!floor) return base as O;
-  // The title starts where it starts on every other chart of this width. A plot with columns, lines or points keeps its tight gutter beside it.
-  const plotGutter = PLOT_GUTTER_TYPES.has(type);
   // Attribution reaches the reader even in a narrow slot. The shared frame
   // wraps it; fixed frames try a shorter line before an explicit omission.
   return withAuthoredFootnotes({
@@ -86,7 +86,7 @@ export function compactOptions<O extends Omit<BaseOptions, 'mode' | 'labels'>>(
     // every segment value as a block although they fit. An authored
     // 'minimal' keeps its gate.
     ...(narrowDashboard(options.target, width ?? Infinity, type) ? { theme: options.theme }
-      : { theme: tightTheme(options.theme as ThemeRef | undefined, width, plotGutter), ...(plotGutter ? { [TEXT_LEFT]: canvasMargin(resolveTheme(options.theme as ThemeRef | undefined), width ?? 0).left } : {}) }),
+      : tightTheme(options.theme as ThemeRef | undefined, width, PLOT_GUTTER_TYPES.has(type))),
     sizeFloor: floor,
     // Notes that stay on the canvas stay in the list: the registry puts the note that names a
     // hidden label there, and a cleared list left that label owed (the chart then refused for it).

@@ -201,6 +201,10 @@ export interface SlotCandidate {
   onFill?: { seriesId: Id; fill: string; paint: Paint; pattern?: import('../types/scene').HatchPattern };
 }
 
+/** The seats of a label of this measured size, by slot, left edge, top and penalty; `lines` is its text where it wraps. */
+export const seatsOf = ({ width: w, height: h, lines }: { width: number; height: number; lines?: string[] }) => (slot: string, x: number, y: number, penalty: number): SlotCandidate =>
+  ({ slot, rect: { x, y, w, h }, penalty, ...(lines ? { lines } : {}) });
+
 export interface RowPeak {
   plot: Rect;
   /** Only these ordinary values in the columns immediately beside the peak may yield. */
@@ -1500,18 +1504,18 @@ function withLiftLeaders(req: LabelRequest, ownedPoint: boolean, runClear: (from
   return changed ? { ...req, candidates, ...(req.leaderClear ? {} : { leaderClear: true }) } : req;
 }
 
-/** A claim of a value line: the annotation rule of an average, a target or a benchmark. */
 const isConnector = (claim: OccupiedClaim): boolean => claim.kind === 'mark' && claim.part === 'connector';
+/** A claim of a value line: the annotation rule of an average, a target or a benchmark. */
 const isValueLine = (claim: OccupiedClaim): boolean => claim.kind === 'annotation' && claim.part === 'referenceLine';
 
 /** Penalty a seat with an added leader takes over the seats that read as their point's without one. */
 const LED_PENALTY = 100;
+/** A rule claim an overRules seat may cross; the rule breaks around the label, so the label needs no halo. */
+export const CROSSABLE_RULE_PART = 'crossableRule';
 /**
  * Penalty of a seat a chart offers only after every other (a line end past the plot's edge):
  * ownership keeps it behind the led seats too.
  */
-/** A rule claim an overRules seat may cross; the rule breaks around the label, so the label needs no halo. */
-export const CROSSABLE_RULE_PART = 'crossableRule';
 export const LAST_RESORT_PENALTY = 200;
 
 /**

@@ -45,6 +45,7 @@ import { laneRoomOf, LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
 import { bracketLostArrows, inTightForm, losesLabel } from './annotateParts';
+import { missesLabel } from './label/lost';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { gridParts } from './requestParts';
@@ -302,12 +303,6 @@ const lacksRoom = (geo: Geometry<object, object>): boolean => geo.labels.some(la
 const labelsBesidePlot = (geo: Geometry<object, object>, options: object, type: string): boolean =>
   (lacksRoom(geo) || type !== 'line' && geo.labels.some(label => label.hidden === 'density' || label.owed && !label.printedIn)) && ((options as { anomaly?: unknown }).anomaly !== undefined
       || geo.labels.some(label => label.hidden === undefined && label.kind !== 'category' && label.rect.x + label.rect.w > geo.plot.x + geo.plot.w + 1));
-
-/** Whether `of` leaves out a label that `than` prints. A category row chooses its own names. */
-const dropsLabel = (than: LayoutResult<object, object>, of: Geometry<object, object>): boolean => {
-  const printed = new Set(of.labels.filter(label => label.hidden === undefined).map(label => label.id));
-  return !than.refused && than.labels.some(label => label.hidden === undefined && label.kind !== 'category' && !printed.has(label.id));
-};
 
 /** The chart types that draw their comparisons through the column, combo or line layout, by that layout. */
 const COMPARISON_HOSTS: Readonly<Record<string, 'column' | 'combo' | 'line' | undefined>> = { column: 'column', combo: 'combo', pareto: 'combo', line: 'line' };
@@ -841,6 +836,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       if (!geo.refused) card[CARD_HEIGHT_MEMO].first = { width: geo.size.width, height: geo.size.height - laneRoomOf(geo.frame) };
       if (authored && ONE_FORM in authored && !geo.refused) return geo;
       const take = (form: O | undefined, wins: (next: Geometry<M, DV>) => boolean, alike?: O): boolean => {
+        // Most forms of a refused chart are refused too, and a probe says so without the search for the size to name.
+        if (geo.refused && drawForm({ ...form, ...card, [FIXED_SIZE_PROBE]: true } as unknown as O).refused) return false;
         let next = alike && !marginRoom().taken ? drawForm({ ...alike, ...card } as unknown as O) : undefined;
         if (!next || alike && marginRoom().taken) next = drawForm({ ...form, ...card } as unknown as O);
         if (next.refused || isRefused(next) || !wins(next)) return false;
@@ -848,17 +845,18 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         return true;
       };
       const hiddenLabels = (g: LayoutResult<M, DV>) => g.refused ? Infinity : g.labels.filter(label => label.hidden !== undefined).length;
+      const hidesFewer = (next: Geometry<M, DV>) => hiddenLabels(next) < hiddenLabels(geo);
       // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its
       // labels for that, they keep their own air to the edge.
       if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && labelsBesidePlot(geo, authored, def.type)) {
-        const first = geo;
-        // A combo that took no room for the margin draws the same either way, so the layouts of the first form answer.
-        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => dropsLabel(next, first), def.type === 'combo' ? authored : undefined);
+        const { labels } = geo;
+        // A category row chooses its own names. A combo that took no room for the margin draws the same either way, so the layouts of the first form answer.
+        take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => missesLabel(next.labels, labels, ({ hidden, kind }) => hidden === undefined && kind !== 'category'), def.type === 'combo' ? authored : undefined);
       }
       // The side margin below a bare plot gives way when it would hide a label.
       if (authored && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && lacksRoom(geo)
         && noRowUnderPlot(authored, (authored as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
-        take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, next => hiddenLabels(next) < hiddenLabels(geo));
+        take({ ...authored, [NO_BARE_ROOM]: true } as unknown as O, hidesFewer);
       }
       const comparisonHost = COMPARISON_HOSTS[def.type];
       if (comparisonHost) {
@@ -881,7 +879,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         // The first form and the wider cards draw the title too, so their heights do not hold here.
         card[CARD_HEIGHT_MEMO].heights.clear();
         delete card[CARD_HEIGHT_MEMO].first;
-        if (take({ ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O, next => hiddenLabels(next) < hiddenLabels(geo))) {
+        if (take({ ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O, hidesFewer)) {
           geo.warnings = [...geo.warnings, categoryTitleDropped()];
         }
       }

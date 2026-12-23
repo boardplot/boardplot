@@ -13,6 +13,7 @@ import { TEXT_ASCENT } from './text';
 import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from './types/scene';
 import { round2 } from './geometry';
 import { maxOf } from './arrays';
+import { missesLabel } from './label/lost';
 
 type Card = { own: Geometry<object, object>; drawn: Geometry<object, object> };
 let active: { live: boolean; cards: Card[] } | undefined;
@@ -49,10 +50,7 @@ function notedValuesWarning(geo: Geometry<object, object>): LintWarning | undefi
 }
 
 /** Whether `other` prints every label of `geometry`: a smaller map leaves names and table rows out without a hidden label. */
-const printsAll = (other: LayoutResult<object, object>, geometry: Geometry<object, object>) => {
-  const printed = (of: Geometry<object, object>) => of.labels.flatMap(label => label.hidden ? [] : label.id);
-  return !other.refused && printed(geometry).every(id => printed(other).includes(id));
-};
+const printsAll = (other: LayoutResult<object, object>, geometry: Geometry<object, object>) => !other.refused && !missesLabel(geometry.labels, other.labels);
 
 function staticFooterLayout<D, O extends object, M extends object, DV extends object>(
   layout: (data: D, options?: O) => LayoutResult<M, DV>, data: D, options?: O, type?: string,
