@@ -327,6 +327,11 @@ function fieldRow(field: InteractionRecord['fields'][number], locale?: string): 
   return { kind: 'field', label, value: shortUnit(value, field.value, locale), text: `${label} ${value}`, values: [safeValue(field.value, locale)] };
 }
 
+/** An annotation of a stack's total says so, unless it stands under the Total row (`underTotal`). */
+function annotationRow({ id, text, total }: InteractionRecord['annotations'][number], locale?: string, underTotal = false): LabelCardRow {
+  return { kind: 'annotation', text: total && !underTotal ? `${chartString({ locale: { language: locale } }, 'totalLabel')}: ${text}` : text, annotationId: id };
+}
+
 /** A scale word that opens a unit ("thousand per month"), and the scale it names. */
 const SCALE_WORD = /^(thousand|million|billion|trillion|tausend|millionen|milliarden|billionen)s?(?![\p{L}\p{N}])/iu;
 const SCALE_MAGNITUDE: Record<string, 'k' | 'm' | 'bn' | 't'> = {
@@ -449,6 +454,11 @@ function valueIsShare(record: InteractionRecord): boolean {
   return base.state === 'value' && base.raw === 100 && base.unit?.startsWith('%') === true && Math.abs(value.raw - share.percent.raw) < 1e-9;
 }
 
+/** The field that states the record's own value by name: a variance's Actual, a scatter point's y. */
+function valueField(record: InteractionRecord): InteractionRecord['fields'][number] | undefined {
+  return record.fields.find(field => field.key === 'current' || (field.key === 'y' && record.target.owner.pointId !== undefined));
+}
+
 /**
  * A record that names no series and no statistic whose number a field or a
  * comparison repeats (a variance's Actual, its change): the card prints the
@@ -456,7 +466,7 @@ function valueIsShare(record: InteractionRecord): boolean {
  */
 function repeatedHeadline(record: InteractionRecord): boolean {
   if (record.seriesLabel || record.valueLabel) return false;
-  const current = record.fields.find(field => field.key === 'current');
+  const current = valueField(record);
   if (!current) return false;
   return sameNumber(current.value, record.value)
     || record.comparisons.some(comparison => sameNumber(comparison.delta, record.value) || sameNumber(comparison.percent, record.value));
@@ -496,7 +506,7 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
     // a bare id the author gave no label (and that is not the date) keeps it.
     for (const field of record.fields) {
       if (field.key === 'date' && (options?.title !== undefined || headingNamesDate(record, field.value))) continue;
-      if (field.value.state === 'unavailable' || (field.key === 'stageTotal' && sameNumber(field.value, record.value))) continue;
+      if (field.card === false || field.value.state === 'unavailable' || (field.key === 'stageTotal' && sameNumber(field.value, record.value))) continue;
       // Aggregate cards show the mark's statistics. Individual observations stay
       // in the typed record for data tables and custom host content.
       // A field prints the text the chart draws for it (its shown text), else
@@ -506,7 +516,7 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
       const name = field.key === 'reference' ? referenceName(record) : field.key === 'conversion' ? options?.conversionName : undefined;
       const row = fieldRow(name ? { ...field, label: name } : field, locale);
       // Without a headline, the current value is the pointed row.
-      rows.push(!headline && field.key === 'current' ? { ...row, kind: 'value', pointed: true } : row);
+      rows.push(!headline && field === valueField(record) ? { ...row, kind: 'value', pointed: true } : row);
     }
     const reference = referenceName(record);
     pushAll(rows, record.comparisons.flatMap(comparison => comparisonRow(comparison, locale, reference) ?? []));
@@ -534,7 +544,7 @@ export function labelCardContent(record: InteractionRecord, locale?: string, opt
       const value = chartString(wording, 'rankValue', { v1: record.rank.value, v2: record.rank.of, v3: chartString(wording, record.rank.direction === 'desc' ? 'highestFirst' : 'lowestFirst') });
       rows.push({ kind: 'rank', label, value, text: `${label} ${value}` });
     }
-    for (const annotation of record.annotations) rows.push({ kind: 'annotation', text: annotation.text, annotationId: annotation.id });
+    for (const annotation of record.annotations) rows.push(annotationRow(annotation, locale));
   }
   return cardContent(rows);
 }
@@ -673,7 +683,8 @@ function groupRows(sorted: readonly InteractionRecord[], pointed: InteractionRec
   const whole = !total || members.length < 2 || (hundred && (hundredChart === true || total.unit === '%'));
   listed.forEach((record, index) => {
     const name = rowName(record);
-    const content = labelCardContent({ ...record, fields: record.fields.filter(field => field.key !== 'date' || headingNamesDate(record, field.value)) },
+    const content = labelCardContent({ ...record, fields: record.fields.filter(field => field.key !== 'date' || headingNamesDate(record, field.value)),
+      annotations: record.annotations.filter(annotation => !annotation.total) },
       locale, { hundredPercent: hundredChart, conversionName: options?.conversionName }, false).rows.slice(1);
     const at = content.findIndex(row => row.kind === 'value');
     if (at < 0) return;
@@ -688,6 +699,10 @@ function groupRows(sorted: readonly InteractionRecord[], pointed: InteractionRec
       // A stack with a missing part adds the known parts only, as the drawn total says.
       const text = `${stackFormat(total)}${members.length > parts.length ? ` ${localeStrings(locale).incomplete}` : ''}`;
       rows.push({ kind: 'total', label: `${label}:`, value: shortUnit(text, total, locale), text: `${label}: ${text}`, values: [safeValue(total, locale)] });
+    }
+    // An annotation of the stack's total stands once, after the last part.
+    for (const annotation of record.annotations) if (annotation.total && !listed.slice(index + 1).some(other => other.annotations.some(({ id }) => id === annotation.id))) {
+      rows.push(annotationRow(annotation, locale, stacked && !whole));
     }
   });
   return rows;

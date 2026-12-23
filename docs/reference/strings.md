@@ -2,7 +2,7 @@
 
 # Built-in words
 
-Every word a chart prints itself can be replaced in `options.strings`, or for all charts in `BoardplotTheme`. This page lists all 701 keys with their English default. A retired key still draws with an `option-deprecated` warning. An unknown key is refused with the nearest key as the hint. Authored text, such as titles and series names, is never changed.
+Every word a chart prints itself can be replaced in `options.strings`, or for all charts in `BoardplotTheme`. This page lists all 707 keys with their English default. A retired key still draws with an `option-deprecated` warning. An unknown key is refused with the nearest key as the hint. Authored text, such as titles and series names, is never changed.
 
 A word with a field in braces, such as `{count}`, keeps the field in the replacement. A word written for a plural, such as `{v1|slice|slices}`, keeps that form.
 
@@ -17,6 +17,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `absoluteVariance` | `absolute variance` | variance |
 | `accountMedian` | `Account median` | a11y-creativeRecords |
 | `accountMedianColumn` | `Account median` | creative |
+| `activeLabel` | `Active` | a11y-statisticsRecords |
 | `actualColumn` | `Actual` | bullet |
 | `actualHeader` | `AC` | line |
 | `advanceProbe` | `44% advance` | funnel |
@@ -123,9 +124,10 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `close` | `Close` | shared |
 | `closedBands` | `{v1} closed bands` | pyramid |
 | `cohort` | `Cohort` | cohort |
-| `cohortBasis` | `cohort size` | cohort |
+| `cohortBasis` | `cohort size` | a11y-statisticsRecords |
 | `cohortSize` | `Cohort size` | cohort |
 | `cohortSizeLabel` | `{v1} / cohort size` | a11y-statisticsRecords |
+| `cohortsLabel` | `Cohorts` | a11y-statisticsRecords |
 | `columnCount` | `column {v1}` | scatter |
 | `combinedRowLabel` | `Top {v1} combined` | bartable |
 | `combinedShadedLead` | `Shaded rows, {v1}` | bartable |
@@ -194,6 +196,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `declaredLower` | `declared` | scatter |
 | `decrease` | `Decrease` | waterfall |
 | `deltaColumn` | `vs {v1}` | bullet |
+| `denominatorLabel` | `Denominator` | a11y-statisticsRecords |
 | `description` | `Description` | a11y-structuralRecords |
 | `diagramArchitecture` | `architecture` | diagram |
 | `diagramCircularProcess` | `circular-process` | diagram |
@@ -272,7 +275,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `hiddenMapLabels` | `Not labelled on the map` | choropleth |
 | `hiddenPeriods` | `{periods} not shown at this width.` | shared |
 | `hideDataTable` | `Hide data table` | AccessibleTable |
-| `high` | `High` | a11y-structuralRecords |
+| `high` | `High` | a11y-categoryRecords |
 | `highCase` | `High case` | a11y-categoryVariants |
 | `higher` | `higher` | scatter |
 | `higherBetter` | `higher is better` | shared |
@@ -299,6 +302,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `kpisCount` | `{v1} KPIs` | bullet |
 | `labelsShowTotals` | `Labels show totals` | grid |
 | `latest` | `latest` | a11y-businessRecords |
+| `latitude` | `Latitude` | a11y-statisticsRecords |
 | `left` | `left` | diagram |
 | `legendName` | `Legend` | grid |
 | `lifecyclePhasesCount` | `{v1} contiguous lifecycle phases` | line |
@@ -309,8 +313,9 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `linearTrend` | `Linear trend` | line |
 | `listedRegions` | `{v1} listed regions` | choropleth |
 | `lollipopName` | `Lollipop` | dot |
+| `longitude` | `Longitude` | a11y-statisticsRecords |
 | `lostItems` | `Lost items` | shared |
-| `low` | `Low` | a11y-structuralRecords |
+| `low` | `Low` | a11y-categoryRecords |
 | `lowCase` | `Low case` | a11y-categoryVariants |
 | `lower` | `lower` | scatter |
 | `lowerBetter` | `lower is better` | shared |
@@ -336,7 +341,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `mekkoZeroNote` | `Not drawn (total 0 or too thin): {v1}.` | mekko |
 | `metric` | `Metric` | creative |
 | `metricStack` | `Metric stack` | grid |
-| `midName` | `Midpoint` | dot |
+| `midName` | `Midpoint` | a11y-categoryRecords |
 | `middle` | `middle` | scatter |
 | `middle3` | `Middle` | bullet |
 | `middle5` | `Middle` | bullet |
@@ -354,7 +359,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `moreRows` | `… {count} more {count\|row\|rows}` | hover |
 | `namedRange` | `{v1} {v2} to {v3}` | column |
 | `namedSide` | `the '{v1}' side` | likert |
-| `negativeName` | `Negative` | slope |
+| `negativeName` | `Negative` | a11y-categoryRecords |
 | `net` | `Net` | shared |
 | `netPp` | `Net, pp` | likert |
 | `netValue` | `net {v1}` | mekko |
@@ -433,6 +438,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `percentArea` | `100% area` | line |
 | `period` | `Period {period}` | cohort |
 | `periodBase` | `{period} base` | cohort |
+| `periodName` | `Period` | a11y-statisticsRecords |
 | `periodObservationMissing` | `No observation for this period` | a11y-statisticsRecords |
 | `periodsHidden` | `Not shown for space: {periods}.` | cohort |
 | `phaseRange` | `{v1}: {v2} to {v3}` | line |
@@ -443,7 +449,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `position` | `Position` | a11y-businessRecords |
 | `positiveName` | `Positive` | slope |
 | `positiveTotal` | `Positive total` | shared |
-| `previousBasis` | `previous active count` | cohort |
+| `previousBasis` | `previous active count` | a11y-statisticsRecords |
 | `previousFormula` | `the previous period's active` | cohort |
 | `prior` | `Prior` | pvm |
 | `priorYearKey` | `PY` | column |

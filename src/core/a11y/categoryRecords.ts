@@ -14,7 +14,7 @@ import type { HeatmapOptions } from '../types/options';
 import { categoryMarks, type CellMark } from './categoryMarks';
 import { detailRecordFields } from './details';
 import { compareValues, unavailableValue } from './comparison';
-import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, statedValue, textValue, withoutResidue, type RecordContext } from './recordsShared';
+import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, statedValue, textValue, withoutResidue, withTotalAnnotations, type RecordContext } from './recordsShared';
 import type { InteractionRecord, InteractionValue } from './types';
 import { chartWording } from '../strings';
 import { pushAll } from '../arrays';
@@ -168,7 +168,7 @@ function cellFacts(ctx: RecordContext, cell: RangeCell | undefined, category: Ca
   if (category?.date) fields.push({ key: 'date', label: chartString(ctx.request.options, 'date'), value: textValue(category.date, 'date') });
   if (cell && typeof cell === 'object' && 'range' in cell && cell.range) {
     for (const key of ['low', 'high', 'mid'] as const) if (cell.range[key] !== undefined) {
-      fields.push({ key, label: key, value: numericValue(cell.range[key], unit) });
+      fields.push({ key, label: chartString(ctx.request.options, key === 'mid' ? 'midName' : key), value: numericValue(cell.range[key], unit) });
     }
   }
   const footnote = cell ? cellMeta(cell)?.footnote ?? category?.footnote : category?.footnote;
@@ -207,12 +207,28 @@ function categoryRecord(ctx: RecordContext, matrix: Matrix, mark: CellMark): Int
   const bump = ctx.request.type === 'line' ? (ctx.geometry.derived as unknown as LineDerived).bump : undefined;
   const rankIndex = matrix.displayedIndex.get(mark.categoryId) ?? -1;
   if (bump?.ranks[series.id]?.[rankIndex] != null) record.rank = { value: bump.ranks[series.id]![rankIndex]!, of: bump.participants[mark.categoryId]!, policy: 'competition', direction: bump.direction === 'higherIsBetter' ? 'desc' : 'asc' };
-  const sort = ctx.request.options.sort?.categories;
-  if (ctx.request.type === 'bar' && (sort === 'asc' || sort === 'desc')) {
-    const order = (ctx.geometry.derived as unknown as BarDerived).order;
-    record.rank = { value: order.indexOf(mark.categoryId) + 1, of: order.length, policy: 'display-order', direction: sort };
+  if (record.annotations.length) {
+    const parts = stackParts(ctx, matrix);
+    withTotalAnnotations(ctx, record, parts.includes(series) ? parts.length : 0);
   }
   return record;
+}
+
+/**
+ * The rank of each bar of a sorted chart with one data series, from the
+ * values: ties share a rank, and a bar without a value ranks where the sort
+ * puts it, as 0. Bars of several series stand in the order of their totals,
+ * which ranks no series.
+ * The Others bar is a sum of the rest and is not ranked.
+ */
+function rankBars(ctx: RecordContext, matrix: Matrix, records: readonly InteractionRecord[]): void {
+  const sort = ctx.request.options.sort?.categories;
+  const [ranked, ...rest] = matrix.series.filter(series => series.role !== 'reference');
+  if (ctx.request.type !== 'bar' || (sort !== 'asc' && sort !== 'desc') || !ranked || rest.length) return;
+  const own = records.filter(({ target: { owner } }) => owner.seriesId === ranked.id && matrix.categoryIndex.has(owner.categoryId!));
+  const sorted = ({ value: { raw } }: InteractionRecord) => typeof raw === 'number' ? raw : 0;
+  const values = own.map(sorted).sort((a, b) => sort === 'desc' ? b - a : a - b);
+  for (const record of own) record.rank = { value: values.indexOf(sorted(record)) + 1, of: own.length, policy: 'competition', direction: sort };
 }
 
 /**
@@ -292,7 +308,7 @@ export function categoryRecords(ctx: RecordContext): InteractionRecord[] | undef
     return category;
   });
   // Slope 'diverging' draws each negative share as its own series (`<id>:negative`), so it reads its own values.
-  const negName = (ctx.request.options as { diverging?: { labels?: { negative?: string } } }).diverging?.labels?.negative ?? 'Negative';
+  const negName = (ctx.request.options as { diverging?: { labels?: { negative?: string } } }).diverging?.labels?.negative ?? chartString(ctx.request.options, 'negativeName');
   const drawn = ctx.request.type === 'slope' && (ctx.request.options as { variant?: string }).variant === 'diverging'
     ? (data.series as SlopeSeries[]).flatMap((item): RecordSeries[] => item.role !== 'reference' && Array.isArray(item.negative)
       ? [item, { ...item, id: `${item.id}:negative`, label: `${item.label ?? item.id} (${negName})`,
@@ -331,6 +347,7 @@ export function categoryRecords(ctx: RecordContext): InteractionRecord[] | undef
       records.push(categoryRecord(ctx, matrix, { seriesId: series.id, categoryId: category.id, nodeIds: [], anchor: gapAnchor(ctx, marks, matrix, series.id, category.id) }));
     }
   }
+  rankBars(ctx, matrix, records);
   // The weighted Total column is the engine's arithmetic: its figures read as computed, without float residue.
   if (computed && ti >= 0) return records.map(record => record.target.owner.categoryId === computed.categoryId && record.value.kind === 'number' && record.value.derived === undefined
     ? { ...record, value: { ...record.value, ...(typeof record.value.raw === 'number' ? { raw: withoutResidue(record.value.raw) } : {}), derived: 'number' as const } } : record);

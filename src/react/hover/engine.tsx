@@ -118,6 +118,23 @@ export function hoverViewport(host: HTMLElement, size: Size, pointer?: { clientX
     pointer: pointer ? { x: (pointer.clientX - x) / scale, y: (pointer.clientY - y) / scale } : undefined };
 }
 
+/**
+ * How far the scroll box of a chart wider than its frame moves until the record's mark stands in view, right of the
+ * strip pinned at its left (`PinnedGutter`). 0 for a mark in view and for a chart without a scroll box.
+ */
+export function markScroll(host: HTMLElement, model: HoverModel, geometry: RenderGeometry, record: InteractionRecord): { box?: HTMLElement; by: number } {
+  const box = host.closest<HTMLElement>('[data-bp-scroll]') ?? undefined;
+  const viewport = box && hoverViewport(host, geometry.size);
+  const mark = viewport && recordBounds(record, geometry.scene, model.occupied ?? hoverOccupied(model, geometry));
+  if (!mark) return { by: 0 };
+  const frame = box!.getBoundingClientRect();
+  const from = frame.left + (box!.querySelector('[data-bp-gutter]')?.firstElementChild?.getBoundingClientRect().width ?? 0);
+  const left = viewport.origin.x + mark.x * viewport.scale, right = left + mark.w * viewport.scale;
+  const before = left - from, after = right - frame.right;
+  // A mark wider than the room shows its start. A mark that moves stands 8 px clear of the edge: a dot is its centre here.
+  return { box, by: right - left > frame.right - from ? before : before < 0 ? before - 8 : after > 0 ? after + 8 : 0 };
+}
+
 /** Keep DOM measurement and card checks in the engine chunk, off each chart's initial load. */
 export function hoverSelection(model: HoverModel, request: ResolvedChartRequest, event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>,
   view: HoverView, selection: HoverSelection, custom = false, along = false): HoverSelection {
@@ -740,7 +757,7 @@ function showCard(node: HTMLDivElement | null): void { node?.showPopover?.(); }
 function cardStyle(rect: Rect, theme: Theme, offset: Point = { x: 0, y: 0 }, animation = 'bp-card-in', fixed = topLayer()): CSSProperties {
   const motion = interactionTokens(theme);
   const surface = cardSurface(theme);
-  return { position: fixed ? 'fixed' : 'absolute', margin: 0, inset: 'auto', border: 0, padding: 0,
+  return { position: fixed ? 'fixed' : 'absolute', margin: 0, right: 'auto', bottom: 'auto', border: 0, padding: 0,
     ...(fixed ? { left: 0, top: 0, translate: `${rect.x + offset.x}px ${rect.y + offset.y}px` }
       : { left: rect.x + offset.x, top: rect.y + offset.y }), width: rect.w,
     borderRadius: surface.radius, background: surface.fill,

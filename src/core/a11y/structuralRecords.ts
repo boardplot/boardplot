@@ -19,8 +19,8 @@ import type { GanttData, GanttItem } from '../types/data';
 import type { DiagramData, DiagramMarks } from '../types/diagram';
 import type { ResolvedCell, ResolvedColumn, TableData, TableDerived, TableRow, TableOptions } from '../types/table';
 import { resolveChartRequest, type RequestOptions } from '../request';
-import { derivedValue, makeRecord, numericValue, targetId, textValue, type RecordContext } from './recordsShared';
-import { DERIVED_PERCENT_FORMAT } from './valueText';
+import { derivedValue, makeRecord, numericValue, statedValue, targetId, textValue, type RecordContext } from './recordsShared';
+import { DERIVED_PERCENT_FORMAT, displayedValueText } from './valueText';
 import { parseFormatExample, specUnitKind } from '../formatSpec';
 import { unscaledUnit } from './valueText';
 import type { InteractionRecord, InteractionScope, InteractionValue } from './types';
@@ -49,7 +49,7 @@ function tableValue(options: RecordContext['request']['options'], cell: Resolved
   // the accessible table reads it as the hover card reads a share ("6.12%").
   const derivedPct = computed &&
     (unit === '%' || (format !== undefined && unit === undefined && specUnitKind(parseFormatExample(format)) === 'percent'));
-  return {
+  const value: InteractionValue = {
     // An open period has no value yet: unavailable, and it says why.
     kind, raw: cell.state === 'value' ? cell.raw : null, state: cell.state === 'open' ? 'unavailable' : cell.state,
     displayed: cell.displayed,
@@ -63,8 +63,9 @@ function tableValue(options: RecordContext['request']['options'], cell: Resolved
       ...(unit && column.unitScaled && unscaledUnit(unit) !== unit ? { scaledUnit: true as const } : {}),
       ...(computed ? { derived: 'number' as const } : {}),
     }),
-    ...(cell.state !== 'value' ? { reason: cell.state === 'suppressed' ? chartString(options, 'valueWithheld') : cell.state === 'open' ? chartString(options, 'openPeriod') : cell.state } : {}),
+    ...(cell.state === 'open' ? { reason: chartString(options, 'openPeriod') } : cell.state === 'missing' ? { reason: 'No observation' } : {}),
   };
+  return cell.state === 'nm' || cell.state === 'na' || cell.state === 'suppressed' ? statedValue(value, cell.state, options) : value;
 }
 
 interface TableRecordCell {
@@ -97,13 +98,29 @@ function authoredRowSpecs(data: TableData): Map<string, { format?: string; calc?
   return specs;
 }
 
+/**
+ * A sparkline cell holds no value of its own: it reads as the first and last
+ * value of the columns it draws ("$40k → $60k"), and as missing where none of
+ * them is observed.
+ */
+function readSparklines(cells: TableRecordCell[], locale?: string): TableRecordCell[] {
+  return cells.map(entry => {
+    const { row, column: { encoding } } = entry;
+    if (encoding?.type !== 'sparkline') return entry;
+    const drawn = row.role === 'section' ? []
+      : encoding.sourceColumns.flatMap(id => cells.find(cell => cell.column.id === id && cell.value.state === 'value') ?? []);
+    const ends = drawn.length > 1 ? [drawn[0]!, drawn.at(-1)!] : drawn;
+    return { ...entry, value: textValue(ends.map(cell => displayedValueText(cell.value, locale)).join(' → ') || null) };
+  });
+}
+
 function tableRecordCells(table: TableDerived['table'], data: TableData, options: TableOptions = {}): TableRecordCell[] {
   const withheld = suppressedTableCells(data);
   const rowSpecs = authoredRowSpecs(data);
   const authoredFormat = new Set(data.columns.filter(columnOwnsFormat).map((column) => column.id));
   // A currency sign or code (no unit text, no percent) as the chart's unit, with no chart format.
   const currency = options.unit !== undefined && options.format === undefined && !isUnitText(options.unit) && !isPercentUnit(options.unit);
-  return table.rows.flatMap(row => rowSpecs.get(row.id)?.labelOnly ? [] : table.columns.flatMap(column => {
+  return table.rows.flatMap(row => rowSpecs.get(row.id)?.labelOnly ? [] : readSparklines(table.columns.flatMap(column => {
     const resolved = row.cells[column.id];
     // The resolved cell already prints the theme's glyph; a record
     // keeps it, so records, hover and CSV say what the table shows.
@@ -122,7 +139,7 @@ function tableRecordCells(table: TableDerived['table'], data: TableData, options
       value.unit = [options.unit, value.scaledUnit ? value.unit : undefined].filter(Boolean).join(' ');
     }
     return [{ row, column, cell, value }];
-  }));
+  }), options.locale?.language));
 }
 
 /** The value band a table cell fell in (`TableCellObject.bands`), as a hover and accessible field. Only a named band says anything. */
@@ -168,9 +185,9 @@ function statusRecords(ctx: RecordContext): InteractionRecord[] {
     const col = data.columns.find(item => item.id === mark.col);
     const colName = options.columnOverrides?.[mark.col]?.label ?? col?.label ?? mark.col;
     return makeRecord(ctx, { seriesId: mark.row, categoryId: mark.col },
-      textValue(mark.sourceState ?? (mark.missing ? null : mark.state)), {
+      { ...textValue(mark.sourceState ?? (mark.missing ? null : mark.state)), ...(state && { displayed: state.label }) }, {
         label: `${row?.label ?? mark.row} / ${colName}`,
-        fields: state ? [{ key: 'stateLabel', label: chartString(ctx.request.options, 'state'), value: textValue(state.label) }] : [],
+        fields: state ? [{ key: 'stateLabel', label: chartString(ctx.request.options, 'state'), value: textValue(state.label), card: false }] : [],
         nodeIds: [mark.nodeId], anchor: mark.rect,
       });
   });

@@ -1,16 +1,17 @@
 import { chartString } from '../strings/a11y-statisticsRecords';
 import type { BoxData, BoxDerived, BoxMarks } from '../charts/box/types';
-import type { CohortDerived, CohortMarks, CohortCellMark, CohortRowDerived } from '../charts/cohort/types';
+import type { CohortData, CohortDerived, CohortMarks, CohortCellMark, CohortRowDerived } from '../charts/cohort/types';
 import type { HistogramData, HistogramDerived, HistogramMarks } from '../charts/histogram/types';
 import type { ScatterMarks } from '../charts/scatter/layout';
 import type { ChoroplethData, ChoroplethMarks } from '../charts/choropleth/types';
 import type { GeoOverlay, GeoOverlayMark } from '../charts/choropleth/overlayTypes';
 import type { TilemapMarks } from '../charts/tilemap/types';
 import type { ScatterData } from '../types/data';
+import type { ScatterOptions } from '../types/options';
 import type { OwnerRef } from '../types/cell';
 import { normalizeCell, normalizeScenario } from '../normalize/shared';
-import { cellRecordValue, derivedPercent, makeRecord, numericValue, statedValue, textValue, type RecordContext } from './recordsShared';
-import { DERIVED_PERCENT_FORMAT, derivedValueText, formattedValueText } from './valueText';
+import { cellRecordValue, derivedPercent, makeRecord, numericValue, statedValue, textValue, withoutResidue, type RecordContext } from './recordsShared';
+import { DERIVED_PERCENT_FORMAT, decimalPrecision, derivedValueText, formattedValueText, percentExample } from './valueText';
 import { intervalText } from '../format';
 import type { InteractionRecord, InteractionValue } from './types';
 import { pushAll } from '../arrays';
@@ -35,13 +36,15 @@ function scatterRecords(ctx: RecordContext): InteractionRecord[] {
   const data = ctx.request.data as ScatterData;
   const marks = ctx.geometry.marks as unknown as ScatterMarks;
   const byId = new Map(marks.points.map(point => [point.id, point]));
-  const { unit, format } = ctx.request.options;
+  const { unit, format, axisTitles, sizeLegend } = ctx.request.options as ScatterOptions;
+  // The chart's own names for its measures; a bare key only where it gives none.
+  const sizeName = typeof sizeLegend === 'object' ? sizeLegend.label : undefined;
   return data.points.map(point => {
     const mark = byId.get(point.id);
     const x = cellRecordValue(normalizeCell(point.x, `points[${point.id}].x`), unit, format);
     const y = cellRecordValue(normalizeCell(point.y, `points[${point.id}].y`), unit, format);
-    const fields = [field('x', 'x', x), field('y', 'y', y)];
-    if (point.size !== undefined) fields.push(numberField('size', point.size));
+    const fields = [field('x', axisTitles?.x || 'x', x), field('y', axisTitles?.y || 'y', y)];
+    if (point.size !== undefined) fields.push(field('size', sizeName || 'size', numericValue(point.size)));
     if (point.group !== undefined) fields.push(field('group', chartString(ctx.request.options, 'group'), textValue(point.group)));
     return makeRecord(ctx, { pointId: point.id }, y, {
       label: point.label ?? point.id, fields,
@@ -207,13 +210,18 @@ function cohortCell(ctx: RecordContext, mark: CohortCellMark, derived: CohortDer
   // the card joins the '%' of a fraction (joinShownUnit).
   if (displayed?.includes('%') || (displayed && /\d/.test(displayed) && ctx.request.options.format === undefined)) value.displayed = displayed;
   const owner = { seriesId: mark.rowId, categoryId: mark.periodId };
+  const word = (key: Parameters<typeof chartString>[1]) => chartString(ctx.request.options, key);
+  const heading = (text: string) => text.replace(/^\p{L}/u, letter => letter.toLocaleUpperCase());
+  const known = observed && !(aggregate && missing);
   return makeRecord(ctx, owner, value, {
     label: `${mark.rowLabel} / ${mark.periodLabel}`,
     anchor: mark.rect,
-    fields: [numberField('period', period), numberField('active', observed && !(aggregate && missing) ? numerator : null, 'count'),
-      numberField('denominator', observed && !(aggregate && missing) ? den : null, 'count'), numberField('base', row?.base ?? (aggregate && !missing ?
-        contributors.reduce((sum, item) => sum + item.base, 0) : undefined), 'count'),
-      field('basis', chartString(ctx.request.options, 'basis'), textValue(derived.basis)), ...(aggregate ? [numberField('support', contributors.length)] : [])],
+    fields: [field('period', (ctx.request.data as CohortData).periodLabel || word('periodName'), numericValue(period)),
+      field('active', word('activeLabel'), numericValue(known ? numerator : null)),
+      field('denominator', word('denominatorLabel'), numericValue(known ? den : null)),
+      field('base', heading(word('cohortBasis')), numericValue(row?.base ?? (aggregate && !missing ? contributors.reduce((sum, item) => sum + item.base, 0) : undefined))),
+      field('basis', word('basis'), { ...textValue(derived.basis), displayed: word(derived.basis === 'cohort' ? 'cohortBasis' : 'previousBasis') }),
+      ...(aggregate ? [field('support', word('cohortsLabel'), numericValue(contributors.length))] : [])],
     ...(aggregate ? { members: contributors.map(item => ({ seriesId: item.id, categoryId: mark.periodId })) } : {}),
   });
 }
@@ -224,22 +232,23 @@ function cohortRecords(ctx: RecordContext): InteractionRecord[] {
   const displayed = new Map(ctx.geometry.scene.map(node => [node.id, node.display?.value]));
   const cells = marks.cells.map(mark => cohortCell(ctx, mark, derived, displayed.get(mark.nodeId)));
   const sizes = (marks.sizeCells ?? []).map(mark => makeRecord(ctx,
-    { seriesId: mark.rowId, categoryId: 'cohort-size' }, numericValue(mark.value, 'count'), {
+    { seriesId: mark.rowId, categoryId: 'cohort-size' }, numericValue(mark.value), {
       label: chartString(ctx.request.options, 'cohortSizeLabel', { v1: mark.rowLabel }), anchor: mark.rect,
       ...(mark.kind === 'total' ? { members: derived.cohorts.map(row => ({ seriesId: row.id, categoryId: 'cohort-size' })) } : {}),
     }));
   return [...cells, ...sizes];
 }
 
-function overlayRecord(ctx: RecordContext, input: GeoOverlay, mark: GeoOverlayMark): InteractionRecord {
+function overlayRecord(ctx: RecordContext, input: GeoOverlay, mark: GeoOverlayMark, region?: string): InteractionRecord {
   const fields: InteractionRecord['fields'] = [];
-  if ('lon' in input.at) fields.push(numberField('longitude', input.at.lon, 'degrees'), numberField('latitude', input.at.lat, 'degrees'));
-  else fields.push(field('region', chartString(ctx.request.options, 'region'), textValue(input.at.region)));
+  if ('lon' in input.at) fields.push(field('longitude', chartString(ctx.request.options, 'longitude'), numericValue(input.at.lon)), field('latitude', chartString(ctx.request.options, 'latitude'), numericValue(input.at.lat)));
+  else fields.push(field('region', chartString(ctx.request.options, 'region'), { ...textValue(input.at.region), ...(region && { displayed: region }) }));
   const glyph = input.glyph;
   let value = textValue(input.label);
-  if (glyph.kind === 'harvey') value = numericValue(glyph.value, 'fraction');
+  // The fraction prints as its percentage at the digits it was given in: 0.92 reads "92%", as the overlay's label does.
+  if (glyph.kind === 'harvey') value = { ...derivedPercent(glyph.value, 'fraction'), format: percentExample(Math.min(2, decimalPrecision(withoutResidue(glyph.value * 100)))) };
   if (glyph.kind === 'status') value = textValue(glyph.status);
-  if (glyph.kind === 'pie') pushAll(fields, glyph.shares.map(share => numberField(`share:${share.label}`, share.value)));
+  if (glyph.kind === 'pie') pushAll(fields, glyph.shares.map(share => field(`share:${share.label}`, share.label, numericValue(share.value))));
   return makeRecord(ctx, { categoryId: `overlay:${input.id}` }, value, {
     label: input.label, anchor: mark.anchor, fields,
   });
@@ -259,7 +268,9 @@ function mapRecords(ctx: RecordContext): InteractionRecord[] {
   });
   for (const mark of marks.overlays ?? []) {
     const input = data.overlays?.find(item => item.id === mark.id);
-    if (input) records.push(overlayRecord(ctx, input, mark));
+    if (!input) continue;
+    const at = input.at;
+    records.push(overlayRecord(ctx, input, mark, 'region' in at ? marks.regions.find(region => region.id === at.region)?.name : undefined));
   }
   return records;
 }

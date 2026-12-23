@@ -12,7 +12,7 @@ import type { HoverGroupStore, HoverLink } from '../hoverGroupContext';
 import { SceneRenderer } from '../SceneRenderer';
 import type { HoverContext, HoverRefs, RenderHoverContent } from '../useHover';
 import { useIsomorphicLayoutEffect } from '../useIsomorphicLayoutEffect';
-import { ChartCard, CustomCard, activates, cardFollower, clickedRecord, framedHosts, hoverSelection, hoverViewport, inCardCorridor, pooled, type HoverModel, type HoverSelection, type HoverView } from './engine';
+import { ChartCard, CustomCard, activates, cardFollower, clickedRecord, framedHosts, hoverSelection, hoverViewport, inCardCorridor, markScroll, pooled, type HoverModel, type HoverSelection, type HoverView } from './engine';
 import { keyboardOrder, keyboardReading, keyboardSelection, keyboardStep } from './keyboard';
 import { labelCardGeometry } from './labelCard';
 
@@ -46,11 +46,13 @@ function linkedIds(model: HoverModel, link: HoverLink): string[] {
 /**
  * What a chart shows for the hover of another chart of its group: the
  * highlight of the matching records and a small card with its own numbers
- * beside them, inside its own frame. A chart not yet measured draws no card (`hoverView`).
+ * beside them, inside its own frame. A chart not yet measured draws no card (`hoverView`), nor does one whose mark
+ * is scrolled out of view: only the reader scrolls a chart they do not point at.
  */
-function linkedSelection({ geometry, refs }: HoverContext, ids: string[]): HoverSelection {
+function linkedSelection({ geometry, model, refs }: HoverContext, ids: string[]): HoverSelection {
   const host = refs.host;
-  const viewport = host ? hoverViewport(host, geometry.size) : undefined;
+  const record = model.records.find(entry => entry.id === ids[0]);
+  const viewport = host && !(record && markScroll(host, model, geometry, record).by) ? hoverViewport(host, geometry.size) : undefined;
   return { ids, measurement: host && viewport ? { host, size: geometry.size, viewport } : undefined, position: { linked: true, viewport } };
 }
 
@@ -101,7 +103,11 @@ export function hoverDriver(context: HoverContext) {
     refs.last = { id: record.id, index: at };
     const reading = keyboardReading(model, request, record);
     setCursor(current => ({ id: record.id, index: at, size: list.length, reading, active: opens || current?.active === true }));
-    if (opens) setSelection(current => keyboardSelection(model, request, surface, view, current, record));
+    if (!opens) return;
+    const { box, by } = markScroll(surface, model, geometry, record);
+    if (box && by) box.scrollLeft += by;
+    // A chart that scrolled is measured again, so the card sits at the mark's new place.
+    setSelection(current => keyboardSelection(model, request, surface, view, by ? { ids: [] } : current, record));
   };
   const pick = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
     setSelection(hoverSelection(model, request, event, view, selection, custom));

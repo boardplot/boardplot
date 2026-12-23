@@ -613,6 +613,18 @@ it('prints the segment share on a 100% stack of counts whose unit is a percent, 
   expect(card([44, 60], [56, 40], '%')).toEqual(['North', 'Yes: 44%']);
 });
 
+// A percent unit names the drawn shares, but 100 answers read "Responses: 100%".
+it('prints a count of answers without the percent unit of its share', () => {
+  const card = (spec: object) => {
+    const { request, geometry } = build(spec);
+    return labelCardContent(interactionRecords({ request, geometry, scope: request.scope, claims: [] })[0]!).rows.map(row => row.text);
+  };
+  const likert = (unit: string) => card({ type: 'likert', data: { scale: [{ id: 'no', label: 'No' }, { id: 'maybe', label: 'Maybe', role: 'neutral' }, { id: 'yes', label: 'Yes' }],
+    items: [{ id: 'q', label: 'Q', values: [100, 100, 300] }] }, options: { values: 'counts', unit, size: { width: 640, height: 360 } } });
+  expect(likert('%')).toContain('Responses: 100');
+  expect(likert('people')).toContain('Responses: 100 people');
+});
+
 // A sparkline card printed "Position: 4" under the label of the point, a row a reader could not place.
 it('prints no position row on a labelled sparkline point, keeps it without labels, and keeps one record per repeated label', () => {
   const cards = (data: object) => {
@@ -670,6 +682,48 @@ it('names the number on every card by its series, panel or sparkline name, with 
   expect(texts(margin[0]!)).toEqual(['Q1', 'Margin: 12.5%']);
 });
 
+// The card of a trend cell read "Unavailable (no observation)" over a drawn line.
+it('reads a sparkline cell as the first and last value of its line, and as missing only without one', () => {
+  const { request, geometry } = build({ type: 'table', data: {
+    columns: [{ id: 'name', kind: 'rowLabel', label: 'Region' }, ...['q1', 'q2', 'q3'].map(id => ({ id, kind: 'value', label: id, format: '$1.2k' })),
+      { id: 'trend', kind: 'encoding', label: 'Trend', encoding: { type: 'sparkline', kind: 'line', sourceColumns: ['q1', 'q2', 'q3'] } }],
+    rows: [{ id: 'north', label: 'North', cells: { q1: 1200, q2: 900, q3: 1500 } }, { id: 'south', label: 'South', cells: { q1: null, q2: 800, q3: { value: null, state: 'suppressed' } } },
+      { id: 'east', label: 'East', cells: {} }],
+  }, options: { size: { width: 720 } } });
+  const trend = interactionRecords({ request, geometry, scope: request.scope, claims: [] }).filter(record => record.target.owner.colId === 'trend');
+  expect(trend.map(record => labelCardContent(record).rows[1]!.text)).toEqual(['$1.2k → $1.5k', '$0.8k', '–']);
+});
+
+// A German card read "low" and "high" beside a key that says "Spanne, niedrig bis hoch".
+it('names the ends of a range in the chart language', () => {
+  const { request, geometry } = build({ type: 'column', data: { categories: ['Q1'], series: [{ id: 'r', label: 'Umsatz', values: [{ number: 96, range: { low: 89, high: 104, mid: 96 } }] }] },
+    options: { locale: { language: 'de' }, size: { width: 640, height: 360 } } });
+  const [record] = interactionRecords({ request, geometry, scope: request.scope, claims: [] });
+  expect(record!.fields.map(field => field.label)).toEqual(['Niedrig', 'Hoch', 'Mittelwert']);
+});
+
+// The card of a price-volume-mix total was headed "prior" or "current" beside an axis that names the period.
+it('titles the card of a price-volume-mix total as its bar', () => {
+  const titles = (data: object, options: object = {}) => {
+    const { request, geometry } = build({ type: 'pvm', data: { quantityUnit: 'units', items: [{ id: 'a', prior: { qty: 100, revenue: 1000 }, current: { qty: 120, revenue: 1500 } }, { id: 'b', prior: { qty: 50, revenue: 800 }, current: { qty: 60, revenue: 900 } }], ...data }, options: { size: { width: 640, height: 360 }, ...options } });
+    const records = interactionRecords({ request, geometry, scope: request.scope, claims: [] });
+    return [records[0]!, records.at(-1)!].map(record => labelCardContent(record).rows[0]!.text);
+  };
+  expect(titles({ priorLabel: 'FY24', currentLabel: 'FY25' })).toEqual(['FY24', 'FY25']);
+  expect(titles({}, { locale: { language: 'de' } })).toEqual(['Vorher', 'Aktuell']);
+});
+
+// A scatter card read "150, x: 1,200, y: 150, size: 80" beside titled axes: no measure had a name, and y stood twice.
+it('names the numbers of a scatter card by the axis titles and the size key, and prints y once', () => {
+  const rows = (options: object) => {
+    const { request, geometry } = build({ type: 'scatter', data: { points: [{ id: 'n', label: 'North', x: 1200, y: 150, size: 80 }, { id: 's', label: 'South', x: 900, y: 90, size: 40 }] },
+      options: { size: { width: 640, height: 400 }, ...options } });
+    return labelCardContent(interactionRecords({ request, geometry, scope: request.scope, claims: [] })[0]!).rows.map(row => row.text);
+  };
+  expect(rows({ axisTitles: { x: 'Spend', y: 'Orders' }, sizeLegend: { label: 'Stores' } })).toEqual(['North', 'Spend: 1,200', 'Orders: 150', 'Stores: 80']);
+  expect(rows({})).toEqual(['North', 'x: 1,200', 'y: 150', 'size: 80']);
+});
+
 describe('default card rows', () => {
   const card = (spec: object, category?: string, series?: string) => {
     const { request, geometry } = build(spec);
@@ -699,6 +753,116 @@ describe('default card rows', () => {
     options: { variant: 'stacked', unit: '$', size: { width: 640, height: 360 } } }, 'q1', 'plan');
     expect(rows).toEqual([['Q1'], ['North:', '$132', '43.9%', false], ['South:', '<$1', '0.1%', false], ['East:', '$168', '55.9%', false],
       ['Total:', '$300'], ['Plan:', '$290', true]]);
+  });
+
+  // A change with no room on a narrow chart stood under every series of the period, so a card stated a wrong change for all but one.
+  it('prints an undrawn change once, under the series or the stack total it measures', () => {
+    const spec = (variant: string) => ({ type: 'column', data: { categories: Array.from({ length: 14 }, (_, index) => `${2012 + index}`),
+      series: [20, 28, 36].map((from, row) => ({ id: `s${row}`, label: `S${row}`, values: Array.from({ length: 14 }, (_, index) => from + index * (row + 1)) })) },
+      options: { variant, unit: '€m', annotations: [{ kind: 'diff', from: '2024', to: '2025' }], size: { width: 380, height: 260 } } });
+    const names = (variant: string) => card(spec(variant), '2025').map(row => row[0]);
+    expect(names('grouped')).toEqual(['2025', 'S0:', '+3.1%', 'S1:', 'S2:']);
+    expect(names('stacked')).toEqual(['2025', 'S0:', 'S1:', 'S2:', 'Total:', '+3.8%']);
+  });
+
+  // The place in the drawn order stood as a rank: the highest value of a series read "2 of 4", equal bars differed, and Others had a rank.
+  it('ranks the bars of a sorted single series by value, and no bar of several series or of the rest', () => {
+    const data = (...series: (number | null)[][]) => ({ categories: ['A', 'B', 'C', 'D', 'E'].slice(0, series[0]!.length),
+      series: series.map((values, index) => ({ id: `s${index}`, label: `S${index}`, values })) });
+    const rank = (chart: object, options: object, category: string) => card({ type: 'bar', data: chart, options: { sort: 'desc', size: { width: 640, height: 360 }, ...options } }, category)
+      .find(row => row[0] === 'Rank:')?.[1];
+    expect(['A', 'B', 'C', 'D'].map(id => rank(data([42, 90, 42, 10]), {}, id))).toEqual(['2 of 4, highest first', '1 of 4, highest first', '2 of 4, highest first', '4 of 4, highest first']);
+    expect(['A', '__others'].map(id => rank(data([50, 40, 30, 29, 28]), { topN: 2 }, id))).toEqual(['1 of 2, highest first', undefined]);
+    expect(rank(data([90, 38], [60, 99]), {}, 'B')).toBeUndefined();
+    expect(['A', 'C'].map(id => rank(data([42, null, 90]), {}, id))).toEqual(['2 of 3, highest first', '1 of 3, highest first']);
+  });
+
+  // An empty line stood at the end of the card where the chart drops an annotation or draws an arrow without words.
+  it('adds no row for an annotation without text', () => {
+    expect(card({ type: 'column', data: { categories: ['A', 'B', 'C'], series: [{ id: 'x', label: 'X', values: [100, 105, 110] }] },
+      options: { annotations: [{ kind: 'cagr', from: 'A', to: 'C' }], size: { width: 640, height: 360 } } }, 'A')).toEqual([['A'], ['X:', '100', true]]);
+  });
+
+  // The card of a cell that prints "n.m." or "n/a" named the engine's state key, "nm" or "na".
+  it('reads an n.m. and an n/a table cell in words', () => {
+    const { request, geometry } = build({ type: 'table', data: { columns: [{ id: 'r', kind: 'rowLabel', label: 'Region' }, { id: 'v', kind: 'value', label: 'Growth' }],
+      rows: [{ id: 'a', label: 'North', cells: { v: { v: null, state: 'nm' } } }, { id: 'b', label: 'South', cells: { v: { v: null, state: 'na' } } }] } });
+    const records = hoverModel(request, geometry).records;
+    expect(records.map(record => labelCardContent(record).accessibleText)).toEqual(['North / Growth. Not meaningful', 'South / Growth. Not applicable']);
+  });
+
+  // The card of a map marker labelled "92%" read "Fraction: 0.92", an internal unit name.
+  it('reads a progress marker on a map as its percentage', () => {
+    const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 50 }],
+      overlays: [{ id: 'h', at: { region: 'US-TX' }, label: 'TX 92%', glyph: { kind: 'harvey', value: 0.92 } }] }, options: { size: { width: 720, height: 714 } } });
+    const records = hoverModel(request, geometry).records;
+    const marker = records.find(record => record.target.owner.categoryId === 'overlay:h')!;
+    expect(marker.value.raw).toBe(0.92);
+    expect(labelCardContent(marker).rows[1]!.text).toBe('92%');
+    expect(accessibleDataTable(records).rows.at(-1)!.cells[0]!.text).toBe('92%');
+  });
+
+  // The card of a point on the cumulative line showed "100%" without saying of what.
+  it('names the share of a pareto curve point', () => {
+    const { request, geometry } = build({ type: 'pareto', data: { items: [{ id: 'A', label: 'A', value: 60 }, { id: 'B', label: 'B', value: 40 }] }, options: { size: { width: 640, height: 360 } } });
+    const point = hoverModel(request, geometry).records.filter(record => record.target.owner.categoryId === 'A').at(-1)!;
+    expect(labelCardContent(point).rows[1]!.text).toBe('Cumulative share: 60%');
+  });
+
+  // On a German chart the key said "Negativ" and the card "Negative".
+  it('names the negative side of a diverging slope in the chart language', () => {
+    const { request, geometry } = build({ type: 'slope', data: { categories: ['Mar', 'Jun'], series: [{ id: 'n', label: 'Nord', values: [44, 51], negative: [21, 17] },
+      { id: 's', label: 'Süd', values: [52, 63], negative: [14, 8] }] }, options: { variant: 'diverging', unit: '%', locale: { language: 'de' }, size: { width: 960 } } });
+    expect(new Set(hoverModel(request, geometry).records.map(record => record.seriesLabel))).toEqual(new Set(['Nord', 'Nord (Negativ)', 'Süd', 'Süd (Negativ)']));
+  });
+
+  // The card led with the state's id in the spec, "g" or even "green" on a blue cell, and then named the state.
+  it('reads a status cell once, as the label of its state, and keeps the id for the host', () => {
+    const { request, geometry } = build({ type: 'status', data: { columns: [{ id: 'd', label: 'Design' }, { id: 'p', label: 'Pilot' }],
+      rows: [{ id: 'r', label: 'Pricing' }], cells: [{ row: 'r', col: 'd', state: 'g' }] }, options: { states: [{ id: 'g', label: 'On track', tone: 'good' }, { id: 'a', label: 'At risk', tone: 'warn' }] } });
+    const records = hoverModel(request, geometry).records;
+    expect(records.map(record => labelCardContent(record).accessibleText)).toEqual(['Pricing / Design. On track', 'Pricing / Pilot. –']);
+    expect(records[0]!.value.raw).toBe('g');
+    expect(accessibleDataTable(records).rows[0]!.cells[0]!.text).toBe('On track');
+  });
+
+  // A cohort card listed the engine's field names, "period: 0" and "denominator: 1,200 count", in every language.
+  it('reads a cohort cell in chart words', () => {
+    const read = (options: object) => {
+      const { request, geometry } = build({ type: 'cohort', data: { cohorts: [{ id: 'jan', label: 'Jan', active: [1200, 648, 500] }, { id: 'feb', label: 'Feb', active: [1000, 520] }] },
+        options: { size: { width: 720, height: 360 }, ...options } });
+      return labelCardContent(hoverModel(request, geometry).records.find(record => record.target.owner.seriesId === 'jan' && String(record.label).endsWith('2'))!, request.locale?.language).rows.slice(2).map(row => row.text);
+    };
+    expect(read({})).toEqual(['Period: 2', 'Active: 500', 'Denominator: 1,200', 'Cohort size: 1,200', 'Basis: cohort size']);
+    expect(read({ locale: { language: 'de', decimal: ',' } })).toEqual(['Periode: 2', 'Aktiv: 500', 'Nenner: 1.200', 'Kohortengröße: 1.200', 'Basis: Kohortengröße']);
+    expect(read({ basis: 'previous' })).toEqual(['Period: 2', 'Active: 500', 'Denominator: 648', 'Cohort size: 1,200', 'Basis: previous active count']);
+  });
+
+  // A marker's card read "Region: US-TX", "longitude: -87.6 degrees" and "share:Passed: 40", the engine's keys.
+  it('names the region, the position and the shares of a map marker in reader words', () => {
+    const glyph = { kind: 'pie', shares: [{ label: 'Passed', value: 40 }, { label: 'Failed', value: 60 }] };
+    const { request, geometry } = build({ type: 'tilemap', data: { pack: 'us-states', regions: [{ id: 'US-TX', value: 50 }],
+      overlays: [{ id: 'p', at: { region: 'US-TX' }, label: 'Audit', glyph }] }, options: { size: { width: 720, height: 714 } } });
+    const marker = hoverModel(request, geometry).records.find(record => record.target.owner.categoryId === 'overlay:p')!;
+    expect(labelCardContent(marker).rows.slice(2).map(row => row.text)).toEqual(['Region: Texas', 'Passed: 40', 'Failed: 60']);
+  });
+
+  // A bar mekko printed "Share: 100.0% of 12.5%".
+  it('prints no share on a bar mekko, whose column holds one segment', () => {
+    expect(card({ type: 'mekko', data: { categories: ['A', 'B'], series: [{ id: 'm', label: 'Margin', values: [12.5, 8] }, { id: 'w', label: 'Revenue', values: [40, 60] }] },
+      options: { variant: 'bar', widthSeriesId: 'w', unit: '%', size: { width: 640, height: 360 } } }, 'A', 'm').map(row => row[0])).toEqual(['A', 'Margin:']);
+  });
+
+  // Two groups over the same months opened the same card, "1 Apr 2026", which also read as one day.
+  it('titles the card of a grouped month with the month and its group', () => {
+    const categories = ['North', 'South'].flatMap(group => ['2026-04-01', '2026-05-01'].map((date, index) => ({ id: `${group}${index}`, label: ['Apr', 'May'][index], date, group })));
+    const title = (category: string, rows: object[] = categories) => card({ type: 'column', data: { categories: rows, series: [{ id: 's', label: 'Sales', values: [10, 12, 7, 9] }] },
+      options: { size: { width: 640, height: 360 } } }, category)[0]![0];
+    expect([title('North0'), title('South0')]).toEqual(['April 2026, North', 'April 2026, South']);
+    // Months under their years read "June 2026, 2026".
+    const years = ['2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01'].map((date, index) => ({ id: `m${index}`, label: `M${index}`, date, group: date.slice(0, 4) }));
+    expect([title('m0', years), title('m3', years)]).toEqual(['December 2025', 'March 2026']);
+    expect(title('South1', categories.map((row, index) => index === 3 ? { ...row, partial: true } : row))).toBe('May 2026 to date, South');
   });
 
   // A grid's card showed only the hovered panel, so the reader hovered each panel in turn to read one week.

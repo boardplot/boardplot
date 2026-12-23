@@ -2366,6 +2366,12 @@ function finishAnnotatePass(
   for (const drawing of run.textDrawings ?? []) drawFromText(input, run, drawing, solved.placed, nodes, warnings);
   if (run.drawings) cutDrawingsAroundText(nodes, placed, input.occupied, warnings, run.drawings);
   pruneOrphanAnnotationArms(nodes, placed, solved.placed);
+  input.annotations.forEach((annotation, index) => {
+    const refs = annotation.kind === 'diff' || annotation.kind === 'cagr' ? [annotation.from, annotation.to]
+      : annotation.kind === 'delta' || annotation.kind === 'abs' || annotation.kind === 'callout' || annotation.kind === 'note' ? [annotation.at] : [];
+    const record = refs.length ? placed.find((entry) => entry.id === defaultAnnotationId(annotation, index)) : undefined;
+    if (record) record.anchorOwners = refs.flatMap((ref) => (ref === undefined ? undefined : input.resolve(ref)?.owner) ?? []);
+  });
   // `band` and `event` carry a span and a caption and no number at all. There
   // is nothing to derive and nothing to measure, so the record says `authored`
   // and stops — an HONEST absence. What it must never do is what every one of

@@ -17,7 +17,7 @@ import type { InteractionRecord } from '../../core/a11y/types';
 import type { StringsSpec } from '../../core/types/options';
 import type { Category } from '../../core/types/data';
 
-interface SourceCategory { id: string; label?: string; date?: string; partial?: boolean; role?: string }
+interface SourceCategory { id: string; label?: string; date?: string; partial?: boolean; role?: string; group?: string }
 interface SourceSeries { id?: unknown; label?: unknown; role?: unknown; scenario?: unknown; values?: unknown }
 interface SourceChart { type?: string; data?: { categories?: unknown[]; series?: unknown[]; panels?: unknown[] };
   options?: { strings?: StringsSpec; subtitle?: unknown; title?: unknown; legend?: { order?: unknown } } }
@@ -55,7 +55,8 @@ function periodName(all: readonly SourceCategory[], at: number, locale: string |
   const points = categories.map(category => calendarPoint(category.date ?? category.id));
   if (points.some(point => point === undefined) || new Set(points.map(point => point!.unit)).size !== 1) return undefined;
   const point = points[index]!;
-  const dates = points.map(entry => entry!.date);
+  // Groups over the same months repeat them, so the grain is that of the distinct dates in time order.
+  const dates = [...new Map(points.map(entry => [entry!.date.getTime(), entry!.date])).values()].sort((a, b) => a.getTime() - b.getTime());
   let unit: string = point.unit;
   if (unit === 'day') {
     unit = dayUnit(dates);
@@ -80,7 +81,8 @@ function periodName(all: readonly SourceCategory[], at: number, locale: string |
 /**
  * The card's title for a record's category: its period where every category
  * of the chart has a date, else its authored label; a running period
- * (`partial`) adds the chart's "to date" words. Undefined where the record
+ * (`partial`) adds the chart's "to date" words, and a period that stands in
+ * several groups its group ("April 2026, North"). Undefined where the record
  * has no category, or where the card's own heading already says it all.
  */
 export function cardTitle(request: ResolvedChartRequest, record: InteractionRecord, records: readonly InteractionRecord[] = []): string | undefined {
@@ -94,10 +96,23 @@ export function cardTitle(request: ResolvedChartRequest, record: InteractionReco
   if (index < 0) return undefined;
   const locale = request.locale?.language;
   const period = periodName(categories!, index, locale);
-  if (!categories![index]!.partial || !running(chart, categories!, records.filter(other => other.target.panel === record.target.panel)).has(categoryId)) return period;
+  const { group, partial } = categories![index]!;
+  // An authored label carries its group already (`categoryNameWithGroup`), and months under their years need none.
+  const grouped = (title: string) => period !== undefined && group && (chart.type === 'column' || chart.type === 'bar') && groupsShareDates(categories!) ? `${title}, ${group}` : title;
+  if (!partial || !running(chart, categories!, records.filter(other => other.target.panel === record.target.panel)).has(categoryId)) return period && grouped(period);
   const heading = period ?? record.categoryLabel ?? categories![index]!.label ?? categoryId;
   const toDate = chartString({ locale: { language: locale }, strings: chart.options?.strings ?? request.options.strings }, 'toDate');
-  return toDate === '' || saysToDate(heading, toDate) ? heading : `${heading} ${toDate}`;
+  return grouped(toDate === '' || saysToDate(heading, toDate) ? heading : `${heading} ${toDate}`);
+}
+
+/** Whether one date stands in more than one group, so that the period alone names no single mark. */
+function groupsShareDates(categories: readonly SourceCategory[]): boolean {
+  const groups = new Map<string, string | undefined>();
+  for (const { id, date = id, group } of categories) {
+    if (groups.has(date) && groups.get(date) !== group) return true;
+    groups.set(date, group);
+  }
+  return false;
 }
 
 /**

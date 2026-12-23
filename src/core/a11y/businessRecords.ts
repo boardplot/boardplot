@@ -1,5 +1,6 @@
 import { chartString } from '../strings/a11y-businessRecords';
 import { chartString as bulletString } from '../strings/bullet';
+import { chartString as pvmString } from '../strings/pvm';
 import { labelOn } from '../charts/labelOn';
 import type { WaterfallMarks, WaterfallDerived } from '../charts/waterfall/layout';
 import type { KpiMarks, KpiDerived } from '../charts/kpi/layout';
@@ -23,7 +24,8 @@ import type { BulletOptions, MekkoOptions } from '../types/options';
 import type { ChartData, WaterfallData, KpiData, BulletData, SparklineData } from '../types/data';
 import type { Geometry } from '../types/scene';
 import { cellValue, isPctCell, type OwnerRef } from '../types/cell';
-import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, textValue, type RecordContext } from './recordsShared';
+import { statedInPercent } from '../stackAdds';
+import { cellRecordValue, derivedPercent, derivedValue, makeRecord, numericValue, textValue, withTotalAnnotations, type RecordContext } from './recordsShared';
 import type { InteractionRecord, InteractionValue } from './types';
 import { detailRecordFields } from './details';
 import { isPercentLevel } from './comparison';
@@ -360,14 +362,16 @@ function pie(ctx: RecordContext): InteractionRecord[] {
   });
 }
 
-function mekkoShare(value: InteractionValue, total100: number | undefined, values: { value: InteractionValue; isPct: boolean }[], mode: string, isPct: boolean): NonNullable<InteractionRecord['share']> {
+function mekkoShare(value: InteractionValue, total100: number | undefined, values: { value: InteractionValue; isPct: boolean }[], mode: string, isPct: boolean): InteractionRecord['share'] {
+  // The one segment of a bar mekko's column is no part of a whole.
+  if (mode === 'bar') return undefined;
   const basis = total100 ?? values.reduce((sum, item) => sum + (!item.isPct && typeof item.value.raw === 'number' ? item.value.raw : 0), 0);
   if (mode === 'percent' && isPct) return {
     numerator: value, denominator: numericValue(100, '%'), percent: numericValue(typeof value.raw === 'number' ? value.raw : null, '%'),
   };
   const total = mode === 'percent' ? basis : values.reduce((sum, item) => sum + (typeof item.value.raw === 'number' ? item.value.raw : 0), 0);
   return { numerator: value, denominator: derivedValue(total, value.unit, value.format), percent:
-    typeof value.raw === 'number' && total !== 0 ? derivedPercent(mode === 'bar' ? 100 : value.raw / total * 100) : unavailable('Nonzero composition basis required') };
+    typeof value.raw === 'number' && total !== 0 ? derivedPercent(value.raw / total * 100) : unavailable('Nonzero composition basis required') };
 }
 
 function mekko(ctx: RecordContext): InteractionRecord[] {
@@ -403,14 +407,14 @@ function mekko(ctx: RecordContext): InteractionRecord[] {
     const columnLabel = category?.label ?? ctx.request.options.topN?.restLabel ?? ctx.request.options.strings?.others ?? 'Others';
     const seriesLabel = series?.label ?? segment.seriesId;
     // The cell's card names its column and its series.
-    return makeRecord(ctx, { categoryId: column.categoryId, seriesId: segment.seriesId }, value, {
+    return withTotalAnnotations(ctx, makeRecord(ctx, { categoryId: column.categoryId, seriesId: segment.seriesId }, value, {
       label: `${columnLabel} / ${seriesLabel}`, categoryLabel: columnLabel, seriesLabel,
       ...(!category ? { members } : {}), fields: category ? source.details(column.categoryId, segment.seriesId) : [],
       anchor: segment.rect, scenario: source.series.find(series => series.id === segment.seriesId)?.scenario,
-      share: !category && [...pooled.values()].some(v => v === null)
+      share: mode !== 'bar' && !category && [...pooled.values()].some(v => v === null)
         ? { numerator: value, denominator: unavailable('Incomplete composition'), percent: unavailable('Incomplete composition') }
         : mekkoShare(value, category ? category.total100 : pooledBasis, activeSeries.map(series => ({ value: category ? source.cell(column.categoryId, series.id) : numericValue(pooled.get(series.id)), isPct: Boolean(category && source.isPercent(column.categoryId, segment.seriesId)) })), mode, Boolean(category && source.isPercent(column.categoryId, segment.seriesId))),
-    });
+    }), activeSeries.length);
   }));
 }
 
@@ -438,7 +442,7 @@ function pareto(ctx: RecordContext): InteractionRecord[] {
   }));
   return [...records, ...geo.marks.lines.flatMap(line => line.points.map(point => makeRecord(ctx,
     { categoryId: point.categoryId, seriesId: line.seriesId }, derivedPercent(geo.derived.cumulativeShare[point.categoryId]), {
-      ...details(point.categoryId), anchor: { x: point.x, y: point.y }, nodeIds: point.markerNodeId ? [point.markerNodeId] : [line.nodeId],
+      ...details(point.categoryId), valueLabel: chartString(ctx.request.options, 'cumulativeShare'), anchor: { x: point.x, y: point.y }, nodeIds: point.markerNodeId ? [point.markerNodeId] : [line.nodeId],
       fields: [field('cumulative', chartString(ctx.request.options, 'cumulativeAmount'), derived(ctx, geo.derived.cumulative[point.categoryId]))],
     })))];
 }
@@ -451,7 +455,9 @@ function pvm(ctx: RecordContext): InteractionRecord[] {
     const value = bar.id === 'prior' ? geo.derived.priorRevenue : bar.id === 'current' ? geo.derived.currentRevenue : effect?.value;
     const ids = effect ? (effect.id === 'new' ? geo.derived.new : effect.id === 'lost' ? geo.derived.lost : geo.derived.common) : data.items.map(item => item.id);
     return makeRecord(ctx, { categoryId: bar.id }, derived(ctx, value), {
-      label: effect?.label ?? bar.id, anchor: bar.rect, members: ids.map(categoryId => ({ categoryId })),
+      // A total carries the period name its bar draws.
+      label: effect?.label ?? (bar.id === 'prior' ? data.priorLabel ?? pvmString(ctx.request.options, 'prior') : data.currentLabel ?? pvmString(ctx.request.options, 'current')),
+      anchor: bar.rect, members: ids.map(categoryId => ({ categoryId })),
     });
   });
 }
@@ -576,6 +582,9 @@ function likert(ctx: RecordContext): InteractionRecord[] {
   const data = ctx.request.data as LikertData;
   const options = ctx.request.options as LikertOptions;
   const geo = geometry<LikertMarks, LikertDerived>(ctx);
+  // Under counts a percent unit names the drawn shares, so a count of answers takes none.
+  const { unit } = ctx.request.options;
+  const countUnit = unit !== undefined && statedInPercent('', unit) ? undefined : unit;
   const records = geo.marks.rows.flatMap(row => row.bars.map(bar => {
     const option = data.scale.find(option => [ `likert:${option.id}`, `likert:${option.id}:neg`, `likert:${option.id}:pos` ].includes(bar.seriesId))!;
     const item = data.items.find(item => item.id === row.id)!;
@@ -583,7 +592,7 @@ function likert(ctx: RecordContext): InteractionRecord[] {
     const entry = item.values[index];
     const raw = typeof entry === 'object' && entry !== null
       ? (item.values as { optionId: string; value: number | null }[]).find(value => value.optionId === option.id)?.value : entry;
-    const value = numericValue(raw, options.values === 'percent' ? '%' : ctx.request.options.unit);
+    const value = numericValue(raw, options.values === 'percent' ? '%' : countUnit);
     return makeRecord(ctx, { categoryId: row.id, seriesId: bar.seriesId }, value, {
       label: `${item.label ?? item.id} / ${option.label ?? option.id}`, anchor: bar.rect,
       // A count of answers says what it counts; a percent value is the response share itself.
