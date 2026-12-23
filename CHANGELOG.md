@@ -102,6 +102,26 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Grid: a live React grid has one notes button under the grid. It lists the notes that the panels do not print, under the title of each panel. `onNotes` and `renderNotes` receive these notes too, with the panel title in `panel`. Before, the panels printed text such as "+4 notes" that nothing could open. A fixed height without room for the button, or `footnotes: false`, keeps that text in the panels. To bring back the old look, set `notes: { pointer: false }` on the grid, which also turns off the button for the grid's own notes.
 
+### Diagram
+
+- Diagram: an org chart (`hierarchy`) of up to three levels with a function in `secondaryLabel` draws in the compact org chart layout. The name is bold, the function stands directly below it, and all boxes of a level share one size. The chart also draws at phone width. A set height that this layout does not fit keeps the earlier layout. Where the new layout fits, there is no option to bring back the earlier one.
+- Diagram: every arrow of a `circular-process` has its arrowhead, also with six and more steps. The steps stand further apart, they shrink a little where the ring cannot grow, and an arrow ends on the circle itself. There is no option to bring back the closer ring.
+- Diagram: edges of an `architecture` diagram share a line only where every connection that the line shows is in the data. An edge takes its own port and line instead. Where the chart has no room for that, the warning `diagram-shared-run-ambiguous` names the edge. There is no option to bring back the shared lines.
+- Diagram: an org chart with long names draws at a set height, with names on two lines. Before, the chart was refused.
+- Diagram: the group frames of a narrow org chart stay clear of each other and of the cards beside them, and frames side by side start at one height. An authored group `padding` stays. Before, the frames of neighbouring branches could overlap.
+- Diagram: the root line of an org chart runs straight above a group title on two lines. The branches stand lower for this. At a set height they do so only while the chart still fits.
+- Diagram: the branches of an org chart or an issue tree follow the order of `nodes`. Before, branches without `order` followed the alphabetical order of their edge ids. Set `order` on the nodes to choose another order.
+- Diagram: an issue tree with long questions draws on a phone card. The labels wrap to as many as three lines and the rows grow. Before, the tree was refused.
+- Diagram: an edge label of an issue tree stands on the line to its own child. The columns use the free width of the chart, so labels stay that were hidden before.
+- Diagram: the step number of a `linear-process` prints in a colour that is readable on its white disc. Before, a light brand colour, a muted step or a warning step gave a pale number.
+- Diagram: an `architecture` diagram that draws at one width also draws at every wider one.
+
+### Sankey
+
+- Sankey: node labels that stack in one column keep up to 6 px of air between them where the column has room. There is no option to bring back the closer stack.
+- Sankey: node names stay whole on a mid-width card that has the room. The labels of the first stage move onto the flow for this. Before, names of the middle stages could break with a hyphen. With `columnOverrides`, the chart places its labels as before.
+- Sankey: stage headings on a narrow card wrap and move apart, and none is dropped.
+
 ### Sparkline
 
 - Sparkline, KPI card and table: a line or area trend leaves the periods before its first value and after its last value empty. Before, each of them had a hollow ring at the foot, level with the lowest value. A missing value between two values keeps its dotted bridge and ring. A column trend keeps its rings on the zero line.

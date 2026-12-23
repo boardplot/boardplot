@@ -5,7 +5,7 @@ import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { Paint, SceneNode } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
-import { byOrder, type OrgChartLayout } from './orgChart';
+import type { OrgChartLayout } from './orgChart';
 import { laneOwner, q, qRect, segmentBounds, type DiagramPalette } from './primitives';
 import { diagramSceneId } from './ids';
 
@@ -40,7 +40,7 @@ export function layoutRoadmapCompact(
 ): OrgChartLayout | undefined {
   const strokeWidth = strokeToken(theme, 'rule');
   const lanes = data.lanes;
-  const members = new Map(lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id).sort(byOrder)]));
+  const members = new Map(lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id)]));
   const milestones = lanes.flatMap((lane) => members.get(lane.id)!);
   const m = milestones.length;
   if (m === 0) return undefined;

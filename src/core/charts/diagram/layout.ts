@@ -14,7 +14,7 @@ import { labelCtx, PRIORITY, seatLeader, solveLabels, type LabelRequest, type So
 import { NormalizeError, resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, isCachedTextMeasurer, wrapNameText, wrapText, type FontSpec } from '../../text';
 import { hasCompleteTableWidths } from '../../fontMetrics/injected';
-import { classStepWidth, layoutStepKey, emphasisWeight, headingWeight, resolveSurface, strokeToken, canvasMargin, paintColor, panelTypeClass } from '../../theme';
+import { classStepWidth, groundTextPaint, layoutStepKey, emphasisWeight, headingWeight, resolveSurface, strokeToken, canvasMargin, paintColor, panelTypeClass } from '../../theme';
 import type {
   DiagramData,
   DiagramDerived,
@@ -35,7 +35,7 @@ import type {
   TextRole,
 } from '../../types/scene';
 import { rowDrivenHeight } from '../../rowCanvas';
-import { chartSizing, contentSizing, heightOmitted, resolveSizing, sizeRefusal } from '../../sizing';
+import { chartSizing, contentSizing, heightOmitted, NARROW_FORM, resolveSizing, sizeRefusal } from '../../sizing';
 import { diagramSceneId } from './ids';
 import { authoredItem, normalizeDiagramModel, type NormalizedDiagram } from './model';
 import {
@@ -97,7 +97,20 @@ export function layoutDiagram(
     message: `the aligned inset columns need more height than this chart has, so ${id}.align was ignored`, suggest: `Give the chart more height, or remove ${id}.align.` }))] };
 }
 
+/** Marks the second try of a cycle or an issue tree, without the room its arrows or edge labels ask for. */
+const CLOSE_SPACING = Symbol('closeSpacing');
+
 function layoutPlanned(rawData: DiagramData, rawOptions: DiagramOptions | undefined, measureMinimum: boolean): Geometry<DiagramMarks, DiagramDerived> {
+  if (rawOptions && !(CLOSE_SPACING in rawOptions) && (rawOptions.variant === 'circular-process' || rawOptions.variant === 'issue-tree' && rawData.edges?.some((edge) => edge.label))) {
+    // The room for arrows and edge labels must not cost a node its name or its route.
+    const losses = (geometry: Geometry<DiagramMarks, DiagramDerived>) => geometry.warnings.some((warning) => warning.severity === 'error') ? Infinity
+      : rawOptions.variant === 'issue-tree' ? geometry.labels.filter((label) => label.hidden).length : 0;
+    const draw = (close: boolean, minimum: boolean) => layoutDiagramPass(rawData, { ...rawOptions, [CLOSE_SPACING]: close } as unknown as DiagramOptions, minimum);
+    const open = draw(false, measureMinimum);
+    if (losses(open) === 0) return open;
+    const close = draw(true, false);
+    return losses(close) < losses(open) ? close : open;
+  }
   if (rawOptions?.variant !== 'architecture' || ARCHITECTURE_PLANS in rawOptions) return layoutDiagramPass(rawData, rawOptions, measureMinimum);
   // The outer size search calls this layout again at the same width. Routes and
   // label seats ignore height. The frame and the height check still run each time.
@@ -246,18 +259,21 @@ function layoutDiagramPass(
       return [node.id, pill && !externalLabels ? { width: Math.max(size.width, pill.width + 2 * u), height: size.height + pill.height } : size];
     }),
   );
-  const presetContext = { data, options, plot, sizes: nodeSizes, lineHeight, u,
-    palette: diagramPalette, measure, font: labelFont, titleFont: axisFont, headFont };
+  // The last step before an issue tree is refused: its narrow form with wrapped labels.
+  const wrapped = (rawOptions as { [NARROW_FORM]?: true })[NARROW_FORM] === true;
+  const closeSpacing = (rawOptions as { [CLOSE_SPACING]?: boolean })[CLOSE_SPACING] === true;
   // A canvas height the host gave (a size with a height) is a limit; an open height grows to the content instead.
   const fixedHeight = (rawOptions as TargetSizeOptions)[TARGET_SIZE]?.fixed.height
     ?? (typeof rawOptions.size === 'object' && rawOptions.size.height !== undefined);
+  const presetContext = { data, options, plot, closeSpacing, fixedHeight, sizes: nodeSizes, lineHeight, u,
+    palette: diagramPalette, measure, font: labelFont, titleFont: axisFont, headFont };
   // heightFill 'none' keeps the org chart and journey gaps at their natural size.
   const spreadGaps = (options as { heightFill?: string }).heightFill !== 'none';
   // The compact org chart and issue tree lay out and route themselves.
   const org = architectureEligible(options) ? layoutArchitecture(data, options, plot, { name: stepFont, text: labelFont, title: laneFont, badge: badgeFont }, measure, u, diagramPalette, theme, badgeSizes,
       (rawOptions as { [ARCHITECTURE_PLANS]?: ArchitecturePlans })[ARCHITECTURE_PLANS])
-    : orgChartEligible(data, options) ? layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight && spreadGaps)
-    : issueTreeEligible(data, options) ? layoutIssueTreeCompact(data, plot, labelFont, measure, u, headingWeight(theme))
+    : orgChartEligible(data, options) ? layoutOrgChart(data, plot, labelFont, measure, u, fixedHeight && spreadGaps, fixedHeight, headingWeight(theme))
+    : issueTreeEligible(data, options, wrapped) ? layoutIssueTreeCompact(data, plot, labelFont, measure, u, headingWeight(theme), wrapped)
     : journeyEligible(data, options) ? layoutJourneyCompact(data, options, plot, labelFont, axisFont, measure, u, diagramPalette, headingWeight(theme), fixedHeight && spreadGaps)
     : linearEligible(data, options) ? layoutLinearCompact(data, plot, stepFont, badgeFont, captionFont, measure, u, badgeText,
       classStepWidth(size.width) >= 720 ? 2 * stepFont.size : 0, fixedHeight)
@@ -598,7 +614,7 @@ function layoutDiagramPass(
   // A compact layout's own inks: a muted description, a numeral in its step's fill.
   for (const label of solvedStructural.placed) {
     const node = org?.badgePaint && label.id.startsWith('badge-label:') ? data.nodes.find((candidate) => candidate.id === label.owner.pointId) : undefined;
-    const ink = org?.labelInks?.get(label.id) ?? (node ? nodeFillPaint(node, diagramPalette, theme) : undefined);
+    const ink = org?.labelInks?.get(label.id) ?? (node ? groundTextPaint(nodeFillPaint(node, diagramPalette, theme), org!.badgePaint!) : undefined);
     if (ink && !label.hidden) label.ink = ink;
   }
   pushAll(warnings, solvedStructural.warnings);
@@ -653,8 +669,8 @@ function layoutDiagramPass(
     nodeRects: preset.nodeRects,
     edges: preset.edges,
     plot,
-    // The smaller arrowhead of a dense flow exhibit.
-    clearance: options.variant === 'architecture' ? 0.7 * u : u,
+    // The smaller arrowhead of a dense flow exhibit, or of a ring whose discs stand close.
+    clearance: options.variant === 'architecture' || options.variant === 'circular-process' && ringGap(data.nodes.map((node) => preset.nodeRects.get(node.id)!)) < 7 * u ? 0.7 * u : u,
     labelSizes: edgeLabelSizes,
     reserved: reservedForRouting,
     palette: diagramPalette,
@@ -739,7 +755,7 @@ function layoutDiagramPass(
     ...(org?.extent ?? []),
   ];
   // A compact layout's height is its content's.
-  const sizing = org ? contentSizing('diagram', size, plot, contentRects) : naturalDiagramSizing(options, data, nodeSizes, labelFont, measure, u, contentSizing('diagram', size, plot, contentRects), size, plot, headFont);
+  const sizing = org ? contentSizing('diagram', size, plot, contentRects) : naturalDiagramSizing(options, data, nodeSizes, labelFont, measure, u, contentSizing('diagram', size, plot, contentRects), size, plot, headFont, closeSpacing);
   // A layout that reads at its card width keeps the type's 320 floor; one that does not keeps 480.
   // Card and group text counts when cut; any label the narrow layout hid (not as redundant) or
   // cut on an edge is lost text too, so the card keeps 480 rather than drop it without a note.
@@ -756,9 +772,9 @@ function layoutDiagramPass(
   // A repair size is a rendered result, not a multiplier on the failed canvas.
   const requiredAccessoryLoss = warnings.some(warning => (warning.code === 'diagram-size-too-small' || warning.code === 'diagram-route-unresolved') && warning.severity === 'error');
   const minimumRequiredSize = (tooSmall || requiredAccessoryLoss || refusedIds.size > 0) && measureMinimum && !refusedNarrow
-    ? measuredDiagramMinimum(size, sizing.naturalHeight, panelTypeClass(options) !== undefined,
+    ? org && wrapped ? { width: size.width, height: Math.ceil(sizing.naturalHeight) } : measuredDiagramMinimum(size, sizing.naturalHeight, panelTypeClass(options) !== undefined,
       (candidate, structuralOnly) => layoutDiagramPass(rawData, { ...rawOptions, size: candidate }, false,
-        structuralOnly ? 'structural' : true)) : undefined;
+        structuralOnly ? 'structural' : true), narrowCard && options.variant === 'issue-tree') : undefined;
   if (minimumRequiredSize) {
     sizing.minWidth = sizing.measuredMinWidth = minimumRequiredSize.width > size.width
       ? minimumRequiredSize.width : sizing.minWidth;
@@ -908,9 +924,10 @@ function addNodeLabels(
   const lineH = font.size * (font.lineHeight ?? 1.2);
   const secondaryFont = caption?.secondaryFont ?? font;
   const secondary = node.secondaryLabel ? fitText(node.secondaryLabel, secondaryFont, resolved.contentRect.w, 2, measure, { target: options.target, typeRole: 'label' }) : undefined;
-  const architecture = options.variant === 'architecture';
-  const secondaryHeight = (secondary?.lines.length ?? 0) * (architecture ? secondaryFont.size * (secondaryFont.lineHeight ?? 1.2) : lineH);
-  const secondaryGap = architecture ? 0.5 * u : u;
+  // The name and its second line stand as one block.
+  const joinedLines = options.variant === 'architecture' || caption?.secondaryFont !== undefined;
+  const secondaryHeight = (secondary?.lines.length ?? 0) * (joinedLines ? secondaryFont.size * (secondaryFont.lineHeight ?? 1.2) : lineH);
+  const secondaryGap = joinedLines ? 0.5 * u : u;
   const height = primary.lines.length * lineH;
   const secondaryFits = secondary && !secondary.title && height + secondaryHeight + secondaryGap <= resolved.contentRect.h;
   const primaryHeight = resolved.contentRect.h - (!external && secondaryFits ? secondaryHeight + secondaryGap : 0);
@@ -935,7 +952,7 @@ function addNodeLabels(
             slot: 'inside',
             rect: qRect({
               x: start ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - width) / 2,
-              y: architecture && secondaryFits ? blockTop : resolved.contentRect.y + (primaryHeight - blockHeight) / 2,
+              y: joinedLines && secondaryFits ? blockTop : resolved.contentRect.y + (primaryHeight - blockHeight) / 2,
               w: width,
               h: blockHeight,
             }),
@@ -952,7 +969,8 @@ function addNodeLabels(
       lines: block.lines,
       ...(block.title !== undefined ? { title: block.title } : {}),
       font,
-      priority: PRIORITY.valueLine,
+      // The top and bottom step of a ring have one seat outside it, so they choose before their neighbours.
+      priority: PRIORITY.valueLine + (ring && Math.abs(resolved.rect.x + resolved.rect.w / 2 - plot.x - plot.w / 2) < 1 ? 1 : 0),
       ...(ring === 'left' ? { align: 'end' as const } : ring === 'above' || ring === 'below' || !external && !start && !seat && block.lines.length > 1 ?{ align: 'middle' as const } : { align: 'start' as const }),
       candidates,
     };
@@ -1001,7 +1019,7 @@ function addNodeLabels(
           slot: 'inside-secondary',
           rect: qRect({
             x: caption?.secondaryFont ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - secondaryWidth) / 2,
-            y: architecture ? blockTop + height + secondaryGap : resolved.contentRect.y + resolved.contentRect.h - secondaryHeight,
+            y: joinedLines ? blockTop + height + secondaryGap : resolved.contentRect.y + resolved.contentRect.h - secondaryHeight,
             w: secondaryWidth,
             h: secondaryHeight,
           }),
@@ -1406,7 +1424,7 @@ function sizeWarning(
 /** Keep the smallest whole-pixel size that the probes actually accept. */
 function measuredDiagramMinimum(
   received: { width: number; height: number }, naturalHeight: number, nested: boolean,
-  layoutAt: (size: { width: number; height: number }, structuralOnly?: boolean) => DiagramFit,
+  layoutAt: (size: { width: number; height: number }, structuralOnly?: boolean) => DiagramFit, ownWidth = false,
 ): { width: number; height: number } | undefined {
   const policy = chartSizing('diagram');
   const floor = { width: received.width, height: nested ? 1 : policy.minHeight };
@@ -1420,6 +1438,8 @@ function measuredDiagramMinimum(
     // a short probe never finds a height that fits, and the floor stays too low.
     const taller = { ...size, height: Math.max(size.height, received.height, 270) * 2 };
     if (fits(taller)) size = taller;
+    // A narrow card that no height helps is refused by its width floor, whatever a wider search finds.
+    else if (ownWidth) return undefined;
     else {
       let found = false;
       for (let pass = 0; pass < 8; pass++) {
@@ -1546,7 +1566,7 @@ function addNodeCaption(
 function naturalDiagramSizing(
   options: DiagramOptions, data: Pick<NormalizedDiagram, 'nodes' | 'groups' | 'edges'>, sizes: ReadonlyMap<string, { width: number; height: number }>,
   font: FontSpec, measure: typeof defaultMeasurer, u: number, measured: ReturnType<typeof contentSizing>, size: { height: number }, plot: Rect,
-  headFont: FontSpec = font,
+  headFont: FontSpec = font, closeSpacing = false,
 ) {
   const nodes = data.nodes;
   const authored = nodes.length > 0 && nodes.every(node => node.position !== undefined);
@@ -1564,7 +1584,7 @@ function naturalDiagramSizing(
   else if (authored) plotHeight = authoredPlotHeight(nodes, sizes, plot.w, u);
   else if (options.variant === 'circular-process') {
     // The ring with a name-and-detail band above and below it.
-    const { diameter, radius } = circularRing(nodes, { w: plot.w, h: Infinity }, u, { font, measure }, data.edges);
+    const { diameter, radius } = circularRing(nodes, { w: plot.w, h: Infinity }, u, { font, measure }, data.edges, closeSpacing);
     plotHeight = 2 * radius + diameter + 2 * circularLabelBand(font, u);
   }
   else if (options.variant === 'roadmap') {
@@ -1604,4 +1624,9 @@ function authoredPlotHeight(
     }
   }
   return height;
+}
+
+/** The free stretch between two neighbours on a ring. */
+function ringGap([a, b]: readonly Rect[]): number {
+  return a && b ? Math.hypot(b.x - a.x, b.y - a.y) - a.w : Infinity;
 }

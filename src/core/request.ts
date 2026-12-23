@@ -363,7 +363,18 @@ function afterFirstLayout(request: ResolvedChartRequest, first: LayoutResult, la
   const settled = marginStepped && !isRefused(marginStepped) ? (drawnStep(marginStepped) ? marginStepped : drawnBy(marginStepped, 'marginStep')) : drawnLast;
   const flip = classFlipRequest(request, settled);
   const flipped = flip && afterFirstLayout(flip, layout(flip), layout, probe, plainLayout);
-  return flipped && !isRefused(flipped) ? drawnBy(flipped, 'classFlip') : settled;
+  const done = flipped && !isRefused(flipped) ? drawnBy(flipped, 'classFlip') : settled;
+  const wrap = wrappedTreeRequest(request, done);
+  const wrapped = wrap && afterFirstLayout(wrap, layout(wrap), layout, probe, plainLayout);
+  return wrapped && !isRefused(wrapped) ? drawnBy(wrapped, 'narrowerForm') : done;
+}
+
+/** An issue tree that every other step refuses draws its narrow form with wrapped labels. A drawn tree keeps its layout. */
+function wrappedTreeRequest(request: ResolvedChartRequest, result: LayoutResult): ResolvedChartRequest | undefined {
+  const options = request.options as RequestOptions & { [NARROW_FORM]?: true; [NARROW_MODE]?: NarrowMode; [MARGIN_BELOW]?: true; variant?: string };
+  if (request.type !== 'diagram' || options.variant !== 'issue-tree' || options[NARROW_FORM] || options[NARROW_MODE] || options[MARGIN_BELOW]
+    || !isRefused(result) || panelTypeClass(options) !== undefined || options.belowMinimum === 'refuse') return undefined;
+  return { ...request, options: { ...options, [NARROW_FORM]: true } as RequestOptions };
 }
 
 /** A request whose layouts take the other dashboard class (`withNarrow`). */

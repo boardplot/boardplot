@@ -386,8 +386,7 @@ function validateMonotonePins(data: NormalizedDiagram, options: DiagramOptions, 
     .sort(
       (a, b) =>
         // The order the roadmap draws its milestones in: data.nodes is in stable order already.
-        (laneOrder.get(a.laneId!) ?? 0) - (laneOrder.get(b.laneId!) ?? 0) ||
-        (a.order === undefined || b.order === undefined ? 0 : a.order - b.order || compareDiagramIds(a.id, b.id)),
+        (laneOrder.get(a.laneId!) ?? 0) - (laneOrder.get(b.laneId!) ?? 0),
     );
   for (let index = 1; index < pinned.length; index++) {
     const previous = pinned[index - 1]!.position!;

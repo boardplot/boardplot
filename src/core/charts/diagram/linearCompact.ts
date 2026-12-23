@@ -3,7 +3,7 @@ import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { Paint } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
-import { byOrder, type OrgChartLayout } from './orgChart';
+import type { OrgChartLayout } from './orgChart';
 import { q, qRect } from './primitives';
 import { maxOf } from '../../arrays';
 
@@ -36,7 +36,7 @@ export function layoutLinearCompact(
   headerGap = 0,
   fixedHeight = false,
 ): OrgChartLayout | undefined {
-  const steps = [...data.nodes].sort(byOrder);
+  const steps = data.nodes;
   const n = steps.length;
   const size = nameFont.size;
   const lineH = size * (nameFont.lineHeight ?? 1.2);

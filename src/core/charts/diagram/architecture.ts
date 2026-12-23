@@ -52,12 +52,18 @@ const INSET_BESIDE_WIDTH = 800;
 const INSET_MAX_SHARE = 0.3;
 /** One pass learns the tracks, one fits them, one moves a label without a seat to the outer corridors, one fits that. */
 const ROUTE_PASSES = 4;
+/** The shares of the plot width a layout is tried at. */
+const PLAN_WIDTHS = [1, 0.92, 0.84, 0.76];
 
 interface Env {
   data: NormalizedDiagram;
   options: DiagramOptions & { variant: 'architecture' };
   plot: Rect;
   ownReturnLabels?: boolean;
+  /** Set for the last resort: shared runs that connect two ends without an edge stay, with a warning. */
+  looseRuns?: boolean;
+  /** Set once an edge had to leave a shared run. */
+  parted?: boolean;
   labelBlocks?: Map<string, LabelBlock[]>;
   nodeText?: Map<string, NodeText | undefined>;
   name: FontSpec;
@@ -250,7 +256,11 @@ function planArchitecture(
   let last: Plan | undefined;
   const routedLines = new Map<string, RoutedLines>();
   // A return label sits closer to its own line than to any other, unless no layout allows that.
-  for (const ownReturnLabels of env.data.edges.some((edge) => edge.flow === 'return' && edge.label) ? [true, false] : [false]) {
+  // A width with no clean layout takes the plan of a narrower one, so a wider canvas never loses the drawing.
+  // Runs that would show a connection the data lacks come last, before a refusal.
+  for (const looseRuns of [false, true]) for (const share of !looseRuns ? PLAN_WIDTHS : env.parted ? [1] : []) for (const ownReturnLabels of env.data.edges.some((edge) => edge.flow === 'return' && edge.label) ? [true, false] : [false]) {
+    env.plot = { ...env.plot, w: q(plot.w * share) };
+    env.looseRuns = looseRuns;
     let arrangementIndex = 0;
     for (const arrangement of arrangements(env)) {
       const index = arrangementIndex++;
@@ -258,17 +268,19 @@ function planArchitecture(
       const gaps = new Map<string, number>();
       const wants = new Map<string, number>();
       const outward = new Set<string>();
-      let clean: typeof last;
+      let clean: Plan | undefined;
       for (let pass = 0; pass < ROUTE_PASSES; pass++) {
         // A wanted width gives way before the arrangement does.
         const requested = new Map([...gaps, ...[...wants].filter(([key, need]) => need > (gaps.get(key) ?? 0))]);
         const wanted = place(arrangement, requested, env);
         const geometry = wanted ?? place(arrangement, gaps, env);
         if (!geometry) break;
-        const routeKey = JSON.stringify([index, [...(wanted ? requested : gaps)], [...outward]]);
+        const routeKey = JSON.stringify([looseRuns, share, index, [...(wanted ? requested : gaps)], [...outward]]);
         const routed = routeEdges(geometry, env, outward, routedLines, routeKey);
-        last = { geometry, routed, arrangement };
-        if (routed.problems.length === 0) clean = last;
+        const plan = { geometry, routed, arrangement };
+        // A refusal names what the full width lacks.
+        if (share === 1 && !looseRuns) last = plan;
+        if (routed.problems.length === 0) clean = plan;
         let grew = false;
         for (const id of routed.unseated) {
           // An edge inside one zone keeps its path, and its gutter grows instead.
@@ -290,6 +302,7 @@ function planArchitecture(
       if (clean) return finish(clean);
     }
   }
+  env.plot = { ...plot, h: Infinity };
   if (!last) {
     const fallback = fallbackArrangement(env);
     const geometry = place(fallback, new Map(), { ...env, plot: { ...plot, w: Math.max(plot.w, 40 * u) } }, true)!;
@@ -1016,6 +1029,7 @@ interface Routed {
   needs: Map<string, number>;
   /** Edges whose label found no seat. */
   unseated: string[];
+  ambiguous?: string[];
 }
 
 // The router asks for this on every grid step, so each edge keeps its key.
@@ -1050,6 +1064,8 @@ interface RoutedLines {
   dots: Point[];
   needs: Map<string, number>;
   problems: string[];
+  /** Edges whose shared runs also connect two ends that have no edge. */
+  ambiguous?: string[];
 }
 
 function routeEdges(geometry: Geometry, env: Env, outward: ReadonlySet<string>, cache?: Map<string, RoutedLines>, key?: string): Routed {
@@ -1067,10 +1083,40 @@ function routeEdges(geometry: Geometry, env: Env, outward: ReadonlySet<string>, 
   const labels = placeLabels(order, polylines, segmentBoxes, geometry, env, needs, unseated, outward, lines);
   problems.push(...unseated);
   const channels = placeChannels(order, polylines, segmentBoxes, geometry, labels, env, needs, problems);
-  return { routes, dots, labels, channels, problems, needs, unseated };
+  return { routes, dots, labels, channels, problems, needs, unseated, ambiguous: lines.ambiguous };
 }
 
+/** Two edges may share a run. */
+type Joins = (a: DiagramEdge, b: DiagramEdge) => boolean;
+
+/**
+ * An edge that shares one run at its start and another at its end connects their far ends for the reader. Where the
+ * data has no such edge, it leaves the smaller of the two runs and the routes are drawn again.
+ */
 function routeLines(geometry: Geometry, env: Env, outward: ReadonlySet<string>): RoutedLines {
+  const apart = new Set<string>();
+  const pair = (a: DiagramEdge, b: DiagramEdge) => JSON.stringify(a.id < b.id ? [a.id, b.id] : [b.id, a.id]);
+  const joins: Joins = (a, b) => compatible(a, b) && !(apart.size > 0 && apart.has(pair(a, b)));
+  for (;;) {
+    const lines = routeOnce(geometry, env, outward, joins);
+    const { order, polylines } = lines;
+    const before = apart.size;
+    const ambiguous: string[] = [];
+    order.forEach((edge, index) => {
+      const mates = order.filter((other, at) => other !== edge && joins(edge, other) && sharedRuns(polylines[index]!, polylines[at]!).length > 0);
+      const from = mates.filter((other) => other.source.nodeId === edge.source.nodeId);
+      const to = mates.filter((other) => other.target.nodeId === edge.target.nodeId);
+      const real = (a: DiagramEdge, b: DiagramEdge) => order.some((other) => other.source.nodeId === a.source.nodeId && other.target.nodeId === b.target.nodeId && styleOf(other) === styleOf(edge));
+      if (to.every((a) => from.every((b) => real(a, b)))) return;
+      if (env.looseRuns) ambiguous.push(edge.id);
+      else for (const other of from.length > to.length ? to : from) apart.add(pair(edge, other));
+    });
+    if (apart.size === before) return { ...lines, ambiguous };
+    env.parted = true;
+  }
+}
+
+function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, joins: Joins): RoutedLines {
   const { data } = env;
   const { xs, ys, rects } = geometry;
   const W = xs.length;
@@ -1162,7 +1208,7 @@ function routeLines(geometry: Geometry, env: Env, outward: ReadonlySet<string>):
       open(side, targetRect, false);
     }
     const self = edgeIndex;
-    const friendlyUsers = order.slice(0, edgeIndex).map((other) => compatible(other, edge));
+    const friendlyUsers = order.slice(0, edgeIndex).map((other) => joins(other, edge));
     const incompatible = (users: readonly number[] | undefined) => {
       let count = 0;
       if (users) for (const user of users) if (!friendlyUsers[user]) count++;
@@ -1251,10 +1297,10 @@ function routeLines(geometry: Geometry, env: Env, outward: ReadonlySet<string>):
   });
 
   const all = runs.flat();
-  const counts = assignTracks(all, order);
+  const counts = assignTracks(all, order, joins);
   const offsets = (run: Run) => trackOffset(run, counts);
   let polylines = runs.map((path) => polyline(path, geometry, offsets));
-  polylines = settleCrossings(all, runs, counts, order, geometry, polylines);
+  polylines = settleCrossings(all, runs, counts, order, geometry, polylines, joins);
   order.forEach((edge, index) => {
     const loop = loops.get(edge.id);
     if (loop) polylines[index] = loop;
@@ -1275,7 +1321,7 @@ function routeLines(geometry: Geometry, env: Env, outward: ReadonlySet<string>):
     if (outer) need(line.keys, tracks * PITCH + 2 * PITCH);
     else if (tracks > 1) need(line.keys, (tracks - 1) * PITCH + 2 * GAP_HALF);
   }
-  problems.push(...lineProblems(order, polylines, rects, geometry, data, zones));
+  problems.push(...lineProblems(order, polylines, rects, geometry, data, zones, joins));
   const segmentBoxes = polylines.map((points) => {
     const boxes: Rect[] = [];
     forSegments(points, (a, b) => boxes.push({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }));
@@ -1284,7 +1330,7 @@ function routeLines(geometry: Geometry, env: Env, outward: ReadonlySet<string>):
   const rules = geometry.lanes.flatMap((lane) => (lane.rule === undefined ? [] : [{ x: env.plot.x, y: lane.rule, w: env.plot.w, h: 1 }]));
   const frames = geometry.zones.flatMap(({ bounds: { x, y, w, h } }) => [{ x, y, w, h: 1 }, { x, y: y + h, w, h: 1 }, { x, y, w: 1, h }, { x: x + w, y, w: 1, h }]);
   const labelBlockers = labelClaims(segmentBoxes, [...geometry.rects.values(), ...geometry.labelClaims, ...rules, ...frames]);
-  return { order, polylines, segmentBoxes, loops: geometry.loops, seats: new Map(), labelBlockers, routes, dots: junctions(order, polylines), needs, problems };
+  return { order, polylines, segmentBoxes, loops: geometry.loops, seats: new Map(), labelBlockers, routes, dots: junctions(order, polylines, joins), needs, problems };
 }
 
 /** What an edge end stands on: its node, or the zone it names. */
@@ -1441,7 +1487,7 @@ function runsOf(trail: readonly number[], W: number, geometry: Geometry, source:
 const lineKey = (run: Run) => `${run.horizontal ? 'h' : 'v'}:${run.line}`;
 
 /** Left-edge track assignment on each corridor line. A run joins a compatible run's track first. */
-function assignTracks(runs: readonly Run[], order: readonly DiagramEdge[]): Map<string, number> {
+function assignTracks(runs: readonly Run[], order: readonly DiagramEdge[], joins: Joins): Map<string, number> {
   const lines = new Map<string, Run[]>();
   for (const run of runs) lines.set(lineKey(run), [...(lines.get(lineKey(run)) ?? []), run]);
   const counts = new Map<string, number>();
@@ -1450,8 +1496,8 @@ function assignTracks(runs: readonly Run[], order: readonly DiagramEdge[]): Map<
     const tracks: Run[][] = [];
     const meets = (a: Run, b: Run) => Math.min(a.from, a.to) - PITCH < Math.max(b.from, b.to) && Math.min(b.from, b.to) - PITCH < Math.max(a.from, a.to);
     for (const run of members) {
-      const allowed = (track: Run[]) => track.every((other) => other.edge === run.edge || !meets(other, run) || compatible(order[other.edge]!, order[run.edge]!));
-      const joined = tracks.findIndex((track) => allowed(track) && track.some((other) => other.edge !== run.edge && meets(other, run) && compatible(order[other.edge]!, order[run.edge]!)));
+      const allowed = (track: Run[]) => track.every((other) => other.edge === run.edge || !meets(other, run) || joins(order[other.edge]!, order[run.edge]!));
+      const joined = tracks.findIndex((track) => allowed(track) && track.some((other) => other.edge !== run.edge && meets(other, run) && joins(order[other.edge]!, order[run.edge]!)));
       const index = joined >= 0 ? joined : tracks.findIndex(allowed);
       if (index >= 0) {
         tracks[index]!.push(run);
@@ -1486,12 +1532,12 @@ function polyline(path: readonly Run[], geometry: Geometry, offset: (run: Run) =
   return points.map((point) => ({ x: q(point.x), y: q(point.y) }));
 }
 
-/** Crossings between incompatible edges, or only those of the pairs that hold a `moved` edge. */
-function crossings(polylines: readonly Point[][], order: readonly DiagramEdge[], moved?: ReadonlySet<number>): number {
+/** Crossings between edges that do not join, or only those of the pairs that hold a `moved` edge. */
+function crossings(polylines: readonly Point[][], order: readonly DiagramEdge[], joins: Joins, moved?: ReadonlySet<number>): number {
   let total = 0;
   for (let a = 0; a < polylines.length; a++) {
     for (let b = a + 1; b < polylines.length; b++) {
-      if ((moved && !moved.has(a) && !moved.has(b)) || compatible(order[a]!, order[b]!)) continue;
+      if ((moved && !moved.has(a) && !moved.has(b)) || joins(order[a]!, order[b]!)) continue;
       forSegments(polylines[a]!, (p, q1) => forSegments(polylines[b]!, (r, s) => {
         const pH = p.y === q1.y;
         const rH = r.y === s.y;
@@ -1509,9 +1555,9 @@ function forSegments(points: readonly Point[], visit: (a: Point, b: Point) => vo
 }
 
 /** Reverse the tracks of a corridor where this removes crossings. */
-function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: ReadonlyMap<string, number>, order: readonly DiagramEdge[], geometry: Geometry, start: Point[][]): Point[][] {
+function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: ReadonlyMap<string, number>, order: readonly DiagramEdge[], geometry: Geometry, start: Point[][], joins: Joins): Point[][] {
   let polylines = start;
-  let score = crossings(polylines, order);
+  let score = crossings(polylines, order, joins);
   const keys = [...counts].filter(([, tracks]) => tracks > 1).map(([key]) => key).sort();
   for (const key of keys) {
     if (score === 0) break;
@@ -1521,7 +1567,7 @@ function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: Re
     // Only the edges on this corridor move, so only their lines and crossings change.
     const moved = new Set(members.map((run) => run.edge));
     const trial = polylines.map((line, edge) => (moved.has(edge) ? polyline(runs[edge]!, geometry, (run) => trackOffset(run, counts)) : line));
-    const next = score - crossings(polylines, order, moved) + crossings(trial, order, moved);
+    const next = score - crossings(polylines, order, joins, moved) + crossings(trial, order, joins, moved);
     if (next < score) {
       score = next;
       polylines = trial;
@@ -1530,7 +1576,7 @@ function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: Re
   return polylines;
 }
 
-function lineProblems(order: readonly DiagramEdge[], polylines: readonly Point[][], rects: ReadonlyMap<string, Rect>, geometry: Geometry, data: NormalizedDiagram, zones: Geometry['zones']): string[] {
+function lineProblems(order: readonly DiagramEdge[], polylines: readonly Point[][], rects: ReadonlyMap<string, Rect>, geometry: Geometry, data: NormalizedDiagram, zones: Geometry['zones'], joins: Joins): string[] {
   const problems: string[] = [];
   order.forEach((edge, index) => {
     const points = polylines[index]!;
@@ -1551,7 +1597,7 @@ function lineProblems(order: readonly DiagramEdge[], polylines: readonly Point[]
       }
     });
     for (let other = index + 1; other < order.length; other++) {
-      if (compatible(edge, order[other]!)) continue;
+      if (joins(edge, order[other]!)) continue;
       forSegments(points, (a, b) => forSegments(polylines[other]!, (c, d) => {
         const horizontal = a.y === b.y;
         if (horizontal !== (c.y === d.y)) return;
@@ -1956,9 +2002,11 @@ function placeLabels(
     // Tracks across a short horizontal edge split its column gutter into smaller label seats.
     if (gap.axis === 'v' && longest[0].y === longest[1].y) {
       const tracks: number[] = [];
+      // A gutter that is already as wide as the label asks for is split by a line that only ends beside the label too.
+      const past = gap.rect.w + 1 >= wide ? -off - block.height : off;
       for (const line of polylines) forSegments(line, (a, b) => {
         if (a.x === b.x && a.x > gap.rect.x && a.x < gap.rect.x + gap.rect.w
-          && Math.min(a.y, b.y) < longest[0].y - off && Math.max(a.y, b.y) > longest[0].y + off) tracks.push(a.x);
+          && Math.min(a.y, b.y) < longest[0].y - past && Math.max(a.y, b.y) > longest[0].y + past) tracks.push(a.x);
       });
       if (tracks.length > 0) wide = Math.max(wide, 2 * (block.width + 2 * off) + Math.max(...tracks) - Math.min(...tracks));
     }
@@ -2024,28 +2072,33 @@ function placeChannels(
   return out;
 }
 
+/** The stretches two routes have in common, each as its two ends. */
+function sharedRuns(pa: readonly Point[], pb: readonly Point[]): Array<[Point, Point]> {
+  const out: Array<[Point, Point]> = [];
+  forSegments(pa, (p, r) => forSegments(pb, (s, t) => {
+    const horizontal = p.y === r.y;
+    if (horizontal !== (s.y === t.y)) return;
+    if (horizontal ? p.y !== s.y : p.x !== s.x) return;
+    const [p0, p1, s0, s1] = horizontal ? [p.x, r.x, s.x, t.x] : [p.y, r.y, s.y, t.y];
+    const lo = Math.max(Math.min(p0, p1), Math.min(s0, s1));
+    const hi = Math.min(Math.max(p0, p1), Math.max(s0, s1));
+    if (lo < hi) out.push(horizontal ? [{ x: lo, y: p.y }, { x: hi, y: p.y }] : [{ x: p.x, y: lo }, { x: p.x, y: hi }]);
+  }));
+  return out;
+}
+
 /** A dot where a compatible edge leaves a shared run, never at a shared end. */
-function junctions(order: readonly DiagramEdge[], polylines: readonly Point[][]): Point[] {
+function junctions(order: readonly DiagramEdge[], polylines: readonly Point[][], joins: Joins): Point[] {
   const dots = new Map<string, Point>();
-  const add = (point: Point) => dots.set(`${point.x}:${point.y}`, point);
   for (let a = 0; a < order.length; a++) {
     for (let b = a + 1; b < order.length; b++) {
-      if (!compatible(order[a]!, order[b]!)) continue;
+      if (!joins(order[a]!, order[b]!)) continue;
       const [pa, pb] = [polylines[a]!, polylines[b]!];
       const ends = new Set([pa[0], pa.at(-1), pb[0], pb.at(-1)].map((point) => `${point?.x}:${point?.y}`));
-      forSegments(pa, (p, r) => forSegments(pb, (s, t) => {
-        const horizontal = p.y === r.y;
-        if (horizontal !== (s.y === t.y)) return;
-        if (horizontal ? p.y !== s.y : p.x !== s.x) return;
-        const [p0, p1, s0, s1] = horizontal ? [p.x, r.x, s.x, t.x] : [p.y, r.y, s.y, t.y];
-        const lo = Math.max(Math.min(p0, p1), Math.min(s0, s1));
-        const hi = Math.min(Math.max(p0, p1), Math.max(s0, s1));
-        if (lo >= hi) return;
-        for (const value of [lo, hi]) {
-          const point = horizontal ? { x: value, y: p.y } : { x: p.x, y: value };
-          if (!ends.has(`${point.x}:${point.y}`)) add(point);
-        }
-      }));
+      for (const point of sharedRuns(pa, pb).flat()) {
+        const key = `${point.x}:${point.y}`;
+        if (!ends.has(key)) dots.set(key, point);
+      }
     }
   }
   return [...dots.keys()].sort().map((key) => dots.get(key)!);
@@ -2201,6 +2254,13 @@ function emit(arrangement: Arrangement, geometry: Geometry, routed: Routed, env:
       code: 'diagram-route-unresolved', severity: 'error',
       message: `no clean route or label seat for ${unresolved.map((id) => `'${id}'`).join(', ')}`,
       suggest: 'widen the canvas, shorten the edge labels, or split the exhibit',
+    });
+  }
+  if (routed.ambiguous?.length) {
+    warnings.push({
+      code: 'diagram-shared-run-ambiguous', severity: 'warn',
+      message: `no room for separate lines, so ${routed.ambiguous.map((id) => `'${id}'`).join(', ')} shares its line with edges at both ends and nodes look connected that have no edge`,
+      suggest: 'widen the canvas, or give one of these edges its own role or dash',
     });
   }
   const paths = new Map(data.nodes.filter((node) => node.shape.kind === 'store').map((node) => [node.id, storePath(fronts.get(node.id)!, storeCap(node, env.u))]));

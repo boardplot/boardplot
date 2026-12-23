@@ -22,7 +22,7 @@ import {
   BOX_LABEL_INSET,
   type DiagramPalette,
 } from './primitives';
-import { automaticEdgeId, compareDiagramIds, diagramSceneId } from './ids';
+import { automaticEdgeId, diagramSceneId } from './ids';
 import { maxOf, minOf } from '../../arrays';
 
 export interface PresetLayout {
@@ -56,6 +56,10 @@ interface PresetContext {
   titleFont: FontSpec;
   /** The font of a structural heading (strategy house roof, pillar heads, foundation). */
   headFont?: FontSpec;
+  /** The closest ring a cycle can take, or the plain columns of an issue tree with edge labels. */
+  closeSpacing?: boolean;
+  /** The host gave the height, so the content cannot grow. */
+  fixedHeight?: boolean;
   /** Body sizes when `sizes` holds body-and-caption envelopes (reserved presets). */
   bodySizes?: Map<string, Size>;
 }
@@ -194,8 +198,9 @@ function graphTree(data: NormalizedDiagram): {
     edges.push(edge);
     outgoing.set(edge.source.nodeId, edges);
   }
-  for (const edges of outgoing.values()) edges.sort((a, b) =>
-    nodeOrder(nodes.get(a.target.nodeId)!, nodes.get(b.target.nodeId)!));
+  // Siblings keep the order of data.nodes, which is stable by order or position; data.edges is sorted by id.
+  const place = new Map(data.nodes.map((node, index) => [node.id, index]));
+  for (const edges of outgoing.values()) edges.sort((a, b) => place.get(a.target.nodeId)! - place.get(b.target.nodeId)!);
   const root = [...incoming].find(([, count]) => count === 0)![0];
   // Longest-path ranks in topological order keep every primary edge pointing
   // forward; a shared child sits one level below its deepest parent.
@@ -229,7 +234,7 @@ function graphTree(data: NormalizedDiagram): {
   return { ranks, nodes, children, treeEdges };
 }
 
-function layoutHierarchy(context: PresetContext): PresetLayout {
+function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
   const result = emptyResult(context.data);
   const { ranks, nodes, children: primaryChildren, treeEdges: placementEdges } = graphTree(context.data);
   const levels = new Map<number, DiagramNode[]>();
@@ -237,8 +242,8 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
     const rank = ranks.get(node.id) ?? 0;
     levels.set(rank, [...(levels.get(rank) ?? []), node]);
   }
-  const root = [...(levels.get(0) ?? [])].sort(nodeOrder)[0]!;
-  const branches = [...(levels.get(1) ?? [])].sort(nodeOrder);
+  const root = levels.get(0)![0]!;
+  const branches = levels.get(1) ?? [];
   const descendants = new Map<string, DiagramNode[]>();
   for (const branch of branches) {
     const ordered: DiagramNode[] = [];
@@ -292,7 +297,7 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   );
   const contentHeight =
     rootSize.height +
-    (branches.length > 0 ? layerGap + branchHeight : 0) +
+    (branches.length > 0 ? layerGap + titleRoom + branchHeight : 0) +
     (descendantHeight > 0 ? layerGap + descendantHeight : 0);
   const contentTop =
     context.plot.y + Math.max(0, (context.plot.h - contentHeight) / 2);
@@ -310,7 +315,7 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   );
 
   if (branches.length > 0) {
-    const branchY = contentTop + rootSize.height + layerGap;
+    const branchY = contentTop + rootSize.height + layerGap + titleRoom;
     branches.forEach((branch, branchIndex) => {
       const size = context.sizes.get(branch.id)!;
       const width = Math.min(size.width, Math.max(48, laneWidth - 2 * context.u));
@@ -365,7 +370,7 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   }
   result.readingOrder = [...levels.keys()]
     .sort((a, b) => a - b)
-    .flatMap((rank) => [...levels.get(rank)!].sort(nodeOrder).map((node) => node.id));
+    .flatMap((rank) => levels.get(rank)!.map((node) => node.id));
   placeAuthored(result, context);
   const ensureHierarchyPort = (
     nodeId: string,
@@ -453,7 +458,8 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
   // run stays inside the longest stub among the siblings, or a route would
   // double back. Where the frame rises too close to the parent for that, the
   // parent keeps its midway runs and the edge enters the frame through its
-  // side as before (known limit, a tall title row). Nodes never move here.
+  // side as before (known limit, a tall title row). Nodes never move here, but
+  // under the root the branches step down once for such a title row.
   const u = context.u;
   const stub = (arrow: boolean | undefined) => u * (arrow ? 3 : 1);
   const rectOf = (end: DiagramEdge['source']) => result.nodeRects.get(end.nodeId)!;
@@ -466,6 +472,13 @@ function layoutHierarchy(context: PresetContext): PresetLayout {
     const bottom = rectOf(edge.source).y + rectOf(edge.source).h;
     return bottom + (rectOf(edge.target).y - bottom) / 2;
   };
+  const rootEdges = titleRoom === 0 ? treeEdges.filter((edge) => edge.source.nodeId === root.id) : [];
+  if (rootEdges.length > 0) {
+    const rootRect = result.nodeRects.get(root.id)!;
+    const missing = rootRect.y + rootRect.h + maxOf(rootEdges.map((edge) => stub(edge.arrowStart))) + u - minOf(rootEdges.map(frameTop));
+    const below = maxOf(result.groups.map((group) => group.bounds.y + group.bounds.h)) - contentTop - contentHeight;
+    if (missing > 0 && (!context.fixedHeight || context.plot.h - contentHeight - missing >= 2 * Math.max(0, below))) return layoutHierarchy(context, missing);
+  }
   const nx = (x: number) => clamp((x - context.plot.x) / context.plot.w, 0, 1);
   const byParent = new Map<string, DiagramEdge[]>();
   for (const edge of treeEdges) byParent.set(edge.source.nodeId, [...(byParent.get(edge.source.nodeId) ?? []), edge]);
@@ -502,6 +515,14 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
       return [rank, width];
     }),
   );
+  const labelWidths = new Map<number, number>();
+  for (const edge of result.edges) {
+    const rank = ranks.get(edge.target.nodeId) ?? 0;
+    if (edge.label && !context.closeSpacing && placementEdges.has(edge.id)) {
+      labelWidths.set(rank, Math.max(labelWidths.get(rank) ?? 0, context.measure(edge.label, context.font).width + 2 * context.u));
+    }
+  }
+  const lefts = issueColumnLefts(widths, labelWidths, count, context.plot.w, context.u);
   // Reserve the actual wrapped primary and secondary lines at the column width.
   for (const node of context.data.nodes) {
     if (!node.secondaryLabel) continue;
@@ -526,8 +547,22 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     subtreeHeights.set(id, height);
     return height;
   };
-  const root = [...(columns.get(0) ?? [])].sort(nodeOrder)[0]!;
+  const root = columns.get(0)![0]!;
   let totalHeight = subtreeHeight(root.id);
+  if (labelWidths.size > 0) {
+    // Half a card holds the label above its run, so the first label stays in the plot. A height that is too small keeps the plain cards.
+    const plain = new Map(context.sizes);
+    const taller = 2 * (context.lineHeight + context.u) + 1;
+    for (const [id, size] of plain) context.sizes.set(id, { ...size, height: Math.max(size.height, taller) });
+    subtreeHeights.clear();
+    const labelled = subtreeHeight(root.id);
+    if (labelled <= context.plot.h + 0.5) totalHeight = labelled;
+    else {
+      for (const [id, size] of plain) context.sizes.set(id, size);
+      subtreeHeights.clear();
+      subtreeHeight(root.id);
+    }
+  }
   if (totalHeight > context.plot.h) {
     // Secondary text may use spare height, but cannot displace a primary label.
     const heights = context.data.nodes.map(node => {
@@ -579,7 +614,7 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     result.nodeRects.set(
       node.id,
       qRect({
-        x: context.plot.x + rank * cellW + context.u,
+        x: context.plot.x + lefts[rank]!,
         y: centre - size.height / 2,
         w: widths.get(rank)!,
         h: size.height,
@@ -599,20 +634,21 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
       [...columns.get(rank)!]
         .sort(
           (a, b) =>
-            result.nodeRects.get(a.id)!.y - result.nodeRects.get(b.id)!.y ||
-            nodeOrder(a, b),
+            result.nodeRects.get(a.id)!.y - result.nodeRects.get(b.id)!.y,
         )
         .map((node) => node.id),
     );
   placeAuthored(result, context);
   // Every child of a node leaves it through one trunk, halfway to the
   // child column, so no link enters a child from below its neighbour.
+  // The trunk stands closer to the parent where an edge label needs the run to its child.
   result.edges = result.edges.map((edge) => {
     if (!placementEdges.has(edge.id) || edge.waypoints?.length || edge.source.portId || edge.target.portId) return edge;
     const source = result.nodeRects.get(edge.source.nodeId);
     const target = result.nodeRects.get(edge.target.nodeId);
     if (!source || !target || target.x <= source.x + source.w) return edge;
-    const trunkX = source.x + source.w + (target.x - source.x - source.w) / 2;
+    const gap = target.x - source.x - source.w;
+    const trunkX = target.x - Math.max(gap / 2, Math.min(labelWidths.get(ranks.get(edge.target.nodeId) ?? 0) ?? 0, gap - context.u));
     ensurePort(nodes, edge.source.nodeId, { id: 'auto:tree-out', at: { side: 'right' }, intent: 'out' });
     ensurePort(nodes, edge.target.nodeId, { id: 'auto:tree-in', at: { side: 'left' }, intent: 'in', capacity: 1 });
     return {
@@ -629,6 +665,32 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
   return result;
 }
 
+/**
+ * The left edge of each issue-tree column. The columns stand in equal cells. Where
+ * the run from a trunk to its child is too short for an edge label, its gap takes
+ * the free width of the plot and the spare width of the other gaps.
+ */
+function issueColumnLefts(widths: ReadonlyMap<number, number>, labels: ReadonlyMap<number, number>, count: number, plotW: number, u: number): number[] {
+  const cellW = plotW / count;
+  const lefts = Array.from({ length: count }, (_, rank) => rank * cellW + u);
+  if (labels.size === 0) return lefts;
+  const free = plotW - 2 * u - [...widths.values()].reduce((sum, width) => sum + width, 0);
+  const cells = lefts.slice(1).map((_, index) => cellW - widths.get(index)!);
+  const needs = cells.map((_, index) => (labels.get(index + 1) ?? 0) + 3 * u);
+  const total = (gaps: readonly number[]) => gaps.reduce((sum, gap) => sum + gap, 0);
+  const wanted = cells.map((cell, index) => Math.max(cell, needs[index]!));
+  const spare = total(wanted) - total(needs);
+  const share = spare > 0 ? clamp((free - total(needs)) / spare, 0, 1) : 0;
+  // The lines alone take 3u of each gap. A plot too narrow for the labels takes the rest away from all gaps alike.
+  const lines = 3 * u * cells.length;
+  const shrink = clamp((free - lines) / (total(needs) - lines), 0, 1);
+  for (let rank = 1; rank < count; rank++) {
+    const need = needs[rank - 1]!;
+    lefts[rank] = lefts[rank - 1]! + widths.get(rank - 1)! + 3 * u + (need - 3 * u) * shrink + (wanted[rank - 1]! - need) * share;
+  }
+  return lefts;
+}
+
 /** Adds an automatic port to a node once. */
 function ensurePort(nodes: Map<string, DiagramNode>, nodeId: string, port: NonNullable<DiagramNode['ports']>[number]): void {
   const node = nodes.get(nodeId)!;
@@ -638,7 +700,7 @@ function ensurePort(nodes: Map<string, DiagramNode>, nodeId: string, port: NonNu
 
 function layoutLinear(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
-  const steps = [...context.data.nodes].sort(nodeOrder);
+  const steps = context.data.nodes;
   const gap = context.u;
   const cellW = (context.plot.w - gap * (steps.length - 1)) / steps.length;
   const uniformW = Math.floor(cellW * 2) / 2;
@@ -714,7 +776,7 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
   const membersByLane = new Map(
     lanes.map((lane) => [
       lane.id,
-      context.data.nodes.filter((node) => node.laneId === lane.id).sort(nodeOrder),
+      context.data.nodes.filter((node) => node.laneId === lane.id),
     ]),
   );
   const cardRows = visualRows.map((rowLanes) => {
@@ -890,14 +952,16 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
  * its label: sized by the label, large empty circles would fill the plot and
  * push the labels into the ring, away from their nodes. A cycle's steps are
  * peers, so the ring has ONE diameter. Node and ring grow with the plot width
- * (node 40 px and ring radius 56 px at 320, 88 and 136 at 960), but never less than an icon needs or neighbours need to stay 2u
- * apart. The radius leaves a side label room beside the side nodes and, in
- * a host-set height, a name-and-detail band above and below the ring.
+ * (node 40 px and ring radius 56 px at 320, 88 and 136 at 960), but never less than an icon needs or the arrow between two
+ * neighbours needs. The radius leaves a side label room beside the side nodes and, in
+ * a host-set height, a name-and-detail band above and below the ring. A tight
+ * ring keeps 2u between neighbours, for names that find no seat around the other.
  */
 export function circularRing(
   steps: readonly DiagramNode[], plot: { w: number; h: number }, u: number,
   text: { font: FontSpec; measure: TextMeasurer },
   edges: readonly DiagramEdge[] = [],
+  tight = false,
 ): { diameter: number; radius: number } {
   const cap = Math.min(plot.w, plot.h) / 3.5;
   const lineHeight = text.font.size * (text.font.lineHeight ?? 1.2);
@@ -907,20 +971,26 @@ export function circularRing(
     const secondary = step.secondaryLabel ? Math.min(cap, text.measure(step.secondaryLabel, text.font).width + 4 * u) : 0;
     return Math.max(icon, secondary, step.size?.width ?? 0, step.size?.height ?? 0, step.minSize?.width ?? 0, step.minSize?.height ?? 0);
   };
-  // The ring is limited by height: a disc past this size leaves less than 0.6 of a diameter between neighbours.
   const s = Math.sin(Math.PI / Math.max(2, steps.length));
-  const spaced = (plot.h - 2 * circularLabelBand(text.font, u)) * s / (1.6 + s);
-  const diameter = Math.max(8 * u, Math.min(16 + 0.08 * plot.w, 0.6 * plot.h, spaced), maxOf(steps.map(own)));
+  const band = 2 * circularLabelBand(text.font, u);
+  const needed = maxOf(steps.map(own));
+  // The ring is limited by height: a disc past this size leaves less than 0.6 of a diameter between neighbours.
+  const spaced = (plot.h - band) * s / (1.6 + s);
+  const preferred = Math.max(8 * u, Math.min(16 + 0.08 * plot.w, 0.6 * plot.h, spaced));
   const captionHeight = Math.max(0, maxOf(steps.map(step => step.caption
-    ? wrapText(step.caption, text.font, Math.max(diameter, 16 * u), 2, text.measure).lines.length * lineHeight + 2 * u : 0)));
-  const minRadius = steps.length > 2 ? (diameter + captionHeight + 2 * u) / (2 * Math.sin(Math.PI / steps.length)) : diameter + captionHeight;
-  const labelWidth = Math.min(18 * u, plot.w / 5);
-  const maxRadius = Math.min((plot.h - 2 * circularLabelBand(text.font, u) - diameter) / 2, (plot.w - diameter) / 2 - labelWidth - 2 * u);
-  // Labelled arrows need a wider gap than the unlabelled cycle's 2u node clearance.
+    ? wrapText(step.caption, text.font, Math.max(preferred, needed, 16 * u), 2, text.measure).lines.length * lineHeight + 2 * u : 0)));
+  // The span of the ring where each side name keeps this share of the width.
+  const across = (share: number) => Math.min(plot.h - band, plot.w - 2 * Math.min(18 * u, plot.w * share) - 4 * u);
+  // An arrow needs this gap for its head and a stretch of line. Where the ring cannot grow, the discs give way first.
+  const gap = (tight ? 2 : 4) * u;
+  const diameter = Math.max(needed, tight || steps.length < 3 ? preferred : Math.min(preferred, Math.max(4 * u, (across(1 / 4) * s - captionHeight - gap) / (1 + s))));
+  const ringRadius = (between: number) => (diameter + captionHeight + between) / (2 * s);
+  // An icon holds its disc's size: the ring then takes part of the room beside it, never the plot edge.
+  const minRadius = steps.length > 2 ? Math.max(ringRadius(2 * u), Math.min(ringRadius(gap), (Math.min(plot.h - band, plot.w - 20 * u) - diameter) / 2)) : diameter + captionHeight;
+  // Labelled arrows need a wider gap than unlabelled ones.
   const edgeWidth = maxOf(edges.map(edge => edge.label ? text.measure(edge.label, text.font).width : 0));
-  const edgeGap = edgeWidth > 0 ? Math.max(2 * lineHeight, Math.min(24 * u, edgeWidth)) + 4 * u : 0;
-  const labelledRadius = edgeGap > 0 ? (diameter + captionHeight + edgeGap) / (2 * s) : 0;
-  return { diameter, radius: Math.max(minRadius, Math.min(Math.max(20 + 0.128 * plot.w, labelledRadius), maxRadius)) };
+  const labelledRadius = edgeWidth > 0 ? ringRadius(Math.max(2 * lineHeight, Math.min(24 * u, edgeWidth)) + 4 * u) : 0;
+  return { diameter, radius: Math.max(minRadius, Math.min(Math.max(20 + 0.128 * plot.w, labelledRadius), (across(1 / 5) - diameter) / 2)) };
 }
 
 /** The band above and below a ring: a step's name and one detail line, and the 2u gap to its node. */
@@ -930,8 +1000,8 @@ export function circularLabelBand(font: FontSpec, u: number): number {
 
 function layoutCircular(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
-  const steps = [...context.data.nodes].sort(nodeOrder);
-  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges);
+  const steps = context.data.nodes;
+  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges, context.closeSpacing);
   const centre = { x: context.plot.x + context.plot.w / 2, y: context.plot.y + context.plot.h / 2 };
   steps.forEach((node, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2) / steps.length;
@@ -981,11 +1051,11 @@ export function strategyHouseBands(
   const columnW = width / Math.max(1, groups.length);
   const lines = (node: DiagramNode | undefined, w: number) => node
     ? wrapNameText(node.label, node.kind === 'initiative' || node.kind === 'enabler' ? font : headFont, Math.max(1, w - 4 * u), 3, measure).lines.length : 1;
-  const objectives = data.nodes.filter((node) => node.kind === 'objective').sort(nodeOrder);
-  const enablers = data.nodes.filter((node) => node.kind === 'enabler').sort(nodeOrder);
+  const objectives = data.nodes.filter((node) => node.kind === 'objective');
+  const enablers = data.nodes.filter((node) => node.kind === 'enabler');
   const foundation = data.nodes.find((node) => node.kind === 'foundation');
   const columns = groups.map((group) => data.nodes
-    .filter((node) => node.kind === 'initiative' && node.groupId === group.id).sort(nodeOrder));
+    .filter((node) => node.kind === 'initiative' && node.groupId === group.id));
   const rows = Math.max(1, maxOf(columns.map((cells) => cells.length)));
   // A node's label box is its rect less 1.25u above and below: every band
   // keeps its lines plus that inset and a hair of air (2.6u in all).
@@ -1010,8 +1080,8 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
   const result = emptyResult(context.data);
   const vision = context.data.nodes.find((node) => node.kind === 'vision')!;
   const foundation = context.data.nodes.find((node) => node.kind === 'foundation')!;
-  const enablers = context.data.nodes.filter((node) => node.kind === 'enabler').sort(nodeOrder);
-  const objectives = context.data.nodes.filter((node) => node.kind === 'objective').sort(nodeOrder);
+  const enablers = context.data.nodes.filter((node) => node.kind === 'enabler');
+  const objectives = context.data.nodes.filter((node) => node.kind === 'objective');
   const groups = context.data.groups;
   // The house pins full-bleed bands to all four plot edges, and every band
   // rect is quantized to the 0.5 grid — but the frame's plot is NOT on that
@@ -1055,8 +1125,7 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
     const titleBox = qRect({ x: x + inset, y: bodyTop, w: columnW - 2 * inset, h: bands.header * k });
     if (objective) result.nodeRects.set(objective.id, titleBox);
     const initiatives = context.data.nodes
-      .filter((node) => node.kind === 'initiative' && node.groupId === group.id)
-      .sort(nodeOrder);
+      .filter((node) => node.kind === 'initiative' && node.groupId === group.id);
     let y = cellTop;
     initiatives.forEach((node, index) => {
       const h = (bands.cells[index] ?? bands.cells[bands.cells.length - 1]!) * k;
@@ -1097,7 +1166,6 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
     ...groups.flatMap((group) =>
       context.data.nodes
         .filter((node) => node.kind === 'initiative' && node.groupId === group.id)
-        .sort(nodeOrder)
         .map((node) => node.id),
     ),
     ...enablers.map((node) => node.id),
@@ -1159,7 +1227,7 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
   const trajectoryTop = context.plot.y + headerH + 6 * context.u;
   const trajectoryBottom = context.plot.y + context.plot.h - 7 * context.u;
   const milestones = lanes.flatMap((lane) =>
-    context.data.nodes.filter((node) => node.laneId === lane.id && node.kind === 'milestone').sort(nodeOrder),
+    context.data.nodes.filter((node) => node.laneId === lane.id && node.kind === 'milestone'),
   );
   const milestoneX = roadmapMilestoneX(context, laneW, milestones);
   let ordinal = 0;
@@ -1168,7 +1236,7 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
     const x = context.plot.x + laneIndex * laneW;
     const bounds = qRect({ x, y: context.plot.y, w: laneW, h: context.plot.h });
     const headerBox = qRect({ x, y: context.plot.y, w: laneW, h: headerH });
-    const members = context.data.nodes.filter((node) => node.laneId === lane.id).sort(nodeOrder);
+    const members = context.data.nodes.filter((node) => node.laneId === lane.id);
     const laneMilestones = members.filter((node) => node.kind === 'milestone');
     laneMilestones.forEach((node) => {
       const authored = node.position;
@@ -1272,7 +1340,6 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
   result.readingOrder = lanes.flatMap((lane) =>
     context.data.nodes
       .filter((node) => node.laneId === lane.id)
-      .sort(nodeOrder)
       .map((node) => node.id),
   );
   return result;
@@ -1297,7 +1364,7 @@ function sampleCubic(from: Point, c1: Point, c2: Point, to: Point): Point[] {
   });
 }
 
-function groupsFromMembers(context: PresetContext, result: PresetLayout): PresetLayout['groups'] {
+function groupsFromMembers(context: PresetContext, result: PresetLayout, wide: ReadonlyMap<string, boolean> = new Map()): PresetLayout['groups'] {
   const centre = (rect: Rect) => rect.x + rect.w / 2;
   // Each member a tree edge enters from the top, with its parent's centre.
   const parents = new Map(result.edges.flatMap((edge) => (edge.target.portId === 'auto:tree-top'
@@ -1305,21 +1372,47 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
   const font = context.titleFont;
   const line = font.size * (font.lineHeight ?? 1.2);
   const width = (text: string) => context.measure(text, font).width;
+  // The line of an indented list stands left of its cards, and belongs inside their frame.
+  const spines = new Map(result.edges.flatMap((edge) => (edge.target.portId === 'auto:hierarchy-in'
+    ? [[edge.target.nodeId, { from: edge.source.nodeId, x: context.plot.x + edge.waypoints![0]!.x * context.plot.w }] as const] : [])));
   const groups = context.data.groups.map((group) => {
     const members = context.data.nodes.filter((node) => node.groupId === group.id);
     const rects = members.map((node) => result.nodeRects.get(node.id)!);
     const pad = group.padding ?? 3 * context.u;
-    return { group, members, rects, memberBounds: boundsOf(rects), pad };
+    const memberBounds = boundsOf(rects);
+    const spine = minOf(members.map((node, at) => (members.some((other) => other.id === spines.get(node.id)?.from) ? spines.get(node.id)!.x : rects[at]!.x)));
+    return { group, members, rects, memberBounds, pad, spine };
   });
   // The frames as they stand, so a widened frame stops short of its neighbours.
-  const frames = groups.map(({ memberBounds: b, pad }) => ({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }));
-  return groups.map(({ group, members, rects, memberBounds, pad }, index) => {
+  const frames = groups.map(({ group, memberBounds: b, pad, spine }) => {
+    let [left, right] = [pad, pad];
+    // The engine's own side padding in an org chart gives way to the frame or card beside it, with a unit of air.
+    if (group.padding === undefined && context.options.variant === 'hierarchy' && !wide.get(group.id)) {
+      const [top, bottom] = [b.y - pad, b.y + b.h + pad];
+      const beside = [
+        ...groups.filter((other) => other.group !== group && other.memberBounds.y - other.pad < bottom && other.memberBounds.y + other.memberBounds.h + other.pad > top).map((other) => {
+          const [own, share] = other.group.padding === undefined && !wide.get(other.group.id) ? [0, 2] : [other.pad, 1];
+          return { x: other.spine - own, right: other.memberBounds.x + other.memberBounds.w + own, share };
+        }),
+        ...context.data.nodes.filter((node) => !node.groupId).map((node) => ({ rect: result.nodeRects.get(node.id)!, spine: spines.get(node.id)?.x }))
+          .filter(({ rect }) => rect.y < bottom && rect.y + rect.h > top).map(({ rect, spine: x = rect.x }) => ({ x, right: rect.x + rect.w, share: 1 })),
+      ];
+      const cover = b.x - spine;
+      left = minOf([pad, ...beside.filter((other) => other.right <= spine).map((other) => cover + Math.max(0, (spine - other.right - context.u) / other.share))]);
+      right = minOf([pad, ...beside.filter((other) => other.x >= b.x + b.w).map((other) => Math.max(0, (other.x - b.x - b.w - context.u) / other.share))]);
+      // Both sides alike, and never through the spine.
+      [left, right] = [Math.min(left, Math.max(right, cover > 0 ? cover + context.u : 0)), Math.min(left, right)];
+    }
+    return { x: b.x - left, y: b.y - pad, w: b.w + left + right, h: b.h + 2 * pad };
+  });
+  const untitled: string[] = [];
+  const placed = groups.map(({ group, members, rects, memberBounds, pad }, index) => {
     // The title row holds a line of the title font with a quarter unit above
     // and below, so a theme with large titles for its unit keeps them.
     // authored group padding cannot make the title row shorter than its report font.
     let header = Math.max(group.padding ?? pad, line + context.u / 2);
-    let left = memberBounds.x - pad;
-    let right = memberBounds.x + memberBounds.w + pad;
+    let left = frames[index]!.x;
+    let right = left + frames[index]!.w;
     let title = { x: memberBounds.x, w: memberBounds.w };
     // A tree edge into a member on the top row crosses the title row at the
     // member's centre. The title takes the widest stretch of the row
@@ -1371,7 +1464,10 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
         const words = group.title.split(' ');
         const split = words.slice(1).map((_, at) => Math.max(width(words.slice(0, at + 1).join(' ')), width(words.slice(at + 1).join(' '))));
         if (split.length > 0 && place(Math.min(...split) + 2 * context.u, true)) header = Math.max(header, 2 * line + context.u / 2);
-        else title = stretches.reduce((best, stretch) => (stretch.w > best.w ? stretch : best));
+        else {
+          title = stretches.reduce((best, stretch) => (stretch.w > best.w ? stretch : best));
+          if (wide.get(group.id) || !wide.has(group.id) && right - left < memberBounds.w + 2 * pad) untitled.push(group.id);
+        }
       }
     } else if (width(group.title) + BOX_LABEL_INSET > title.w) {
       // No tree edge crosses the title row: a title wider than its members
@@ -1392,9 +1488,13 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout): Preset
       memberNodeIds: members.map((node) => node.id),
     };
   });
-}
-
-function nodeOrder(a: DiagramNode, b: DiagramNode): number {
-  if (a.order === undefined || b.order === undefined) return 0;
-  return a.order - b.order || compareDiagramIds(a.id, b.id);
+  // A title that only fits with the full padding keeps it, also where the frame then meets its neighbour. One that fits in neither gives it back.
+  if (untitled.length > 0) return groupsFromMembers(context, result, new Map([...wide, ...untitled.map((id) => [id, !wide.has(id)] as const)]));
+  // Frames side by side over one row of cards start at one height, also when only some titles take two lines.
+  if (context.options.variant === 'hierarchy') placed.forEach((frame, index) => {
+    const top = minOf(placed.filter((_, at) => groups[at]!.memberBounds.y === groups[index]!.memberBounds.y).map(({ titleBox }) => titleBox.y));
+    const rise = frame.titleBox.y - top;
+    frame.bounds.y -= rise; frame.bounds.h += rise; frame.titleBox.h += rise; frame.titleBox.y = top;
+  });
+  return placed;
 }

@@ -158,6 +158,8 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
         edge,
         sourceCandidates[0]!,
         targetCandidates[0]!,
+        sourceNode,
+        targetNode,
         sourceRect,
         targetRect,
         input.plot,
@@ -208,63 +210,60 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
           automaticCount: number;
         }
       | undefined;
-    for (const source of sourceCandidates) {
-      for (const target of targetCandidates) {
-        const candidate = routePair(
-          input.preset,
-          requested,
-          source.port,
-          target.port,
-          edge,
-          obstacles,
-          input.plot,
-          input.clearance,
-          acceptedSegments,
-          channels,
-        );
-        if (!candidate) continue;
-        const degraded =
-          requested === 'curved' ||
-          (requested === 'straight' && candidate.bends > 0) ||
-          (requested === 'elbow' && candidate.bends > 1);
-        const selectionCost =
-          routeCost(candidate) +
-          endpointDirectionCost(
-            source.port,
-            target.port,
-            sourceRect,
-            targetRect,
-            input.clearance,
-          );
-        const automaticCount = Number(!source.explicit) + Number(!target.explicit);
-        if (
-          !best ||
-          selectionCost < best.selectionCost ||
-          (selectionCost === best.selectionCost &&
-            (candidate.bends < best.candidate.bends ||
-              (candidate.bends === best.candidate.bends &&
-                (candidate.crossings < best.candidate.crossings ||
-                  (candidate.crossings === best.candidate.crossings &&
-                    (automaticCount < best.automaticCount ||
-                      (automaticCount === best.automaticCount &&
-                        (compareDiagramIds(
-                          serializePoints(candidate.points),
-                          serializePoints(best.candidate.points),
-                        ) < 0 ||
-                          (serializePoints(candidate.points) ===
-                            serializePoints(best.candidate.points) &&
-                            `${source.port.portId}\u0000${target.port.portId}` <
-                              `${best.source.port.portId}\u0000${best.target.port.portId}`)))))))))
-        ) {
-          best = {
-            candidate,
-            source,
-            target,
-            degraded,
-            selectionCost,
-            automaticCount,
-          };
-        }
+    // The most promising port pairs route first. A pair whose lower bound is above the best route cannot win.
+    const pairs = sourceCandidates.flatMap((source) => targetCandidates.map((target) => {
+      const direction = endpointDirectionCost(source.port, target.port, sourceRect, targetRect, input.clearance);
+      return { source, target, direction, least: direction + leastRouteCost(source.port, target.port) };
+    })).sort((a, b) => a.least - b.least);
+    for (const { source, target, direction, least } of pairs) {
+      if (best && least > best.selectionCost + 1e-6) break;
+      const candidate = routePair(
+        input.preset,
+        requested,
+        source.port,
+        target.port,
+        edge,
+        obstacles,
+        input.plot,
+        input.clearance,
+        acceptedSegments,
+        channels,
+        best ? best.selectionCost - direction + 1e-6 : Infinity,
+      );
+      if (!candidate) continue;
+      const degraded =
+        requested === 'curved' ||
+        (requested === 'straight' && candidate.bends > 0) ||
+        (requested === 'elbow' && candidate.bends > 1);
+      const selectionCost = routeCost(candidate) + direction;
+      const automaticCount = Number(!source.explicit) + Number(!target.explicit);
+      if (
+        !best ||
+        selectionCost < best.selectionCost ||
+        (selectionCost === best.selectionCost &&
+          (candidate.bends < best.candidate.bends ||
+            (candidate.bends === best.candidate.bends &&
+              (candidate.crossings < best.candidate.crossings ||
+                (candidate.crossings === best.candidate.crossings &&
+                  (automaticCount < best.automaticCount ||
+                    (automaticCount === best.automaticCount &&
+                      (compareDiagramIds(
+                        serializePoints(candidate.points),
+                        serializePoints(best.candidate.points),
+                      ) < 0 ||
+                        (serializePoints(candidate.points) ===
+                          serializePoints(best.candidate.points) &&
+                          `${source.port.portId}\u0000${target.port.portId}` <
+                            `${best.source.port.portId}\u0000${best.target.port.portId}`)))))))))
+      ) {
+        best = {
+          candidate,
+          source,
+          target,
+          degraded,
+          selectionCost,
+          automaticCount,
+        };
       }
     }
 
@@ -336,7 +335,13 @@ export function routeDiagramEdges(theme: Theme, input: RouteDiagramInput): Route
     };
     const labelSize = edge.label ? input.labelSizes.get(edge.id) : undefined;
     if (edge.label && labelSize && input.preset !== 'circular-process') {
-      const labelBox = chooseEdgeLabelBox(points, labelSize, hard, reserved, input.plot, input.clearance);
+      // A label beside the trunk of an issue tree would read as the label of every child, so the edge's own run comes first.
+      const trunk = input.preset === 'issue-tree' && edge.target.portId === 'auto:tree-in' ? edge.waypoints?.[1] : undefined;
+      const run = trunk && [{ x: input.plot.x + trunk.x * input.plot.w, y: targetEndpoint.point.y }, targetEndpoint.point];
+      // A label wider than its run goes to the side that the trunk does not pass.
+      const labelBox = run && chooseEdgeLabelBox(run, labelSize, hard, reserved, input.plot, input.clearance, false,
+        labelSize.width > run[1]!.x - run[0]!.x && run[1]!.y > sourceEndpoint.point.y)
+        || chooseEdgeLabelBox(points, labelSize, hard, reserved, input.plot, input.clearance);
       if (labelBox) {
         edgeResult.labelBox = labelBox;
         labelBoxes.set(edge.id, labelBox);
@@ -506,6 +511,7 @@ function routePair(
   clearance: number,
   accepted: readonly { edgeId: string; from: Point; to: Point }[],
   channels: { x: readonly number[]; y: readonly number[] },
+  limit: number,
 ): CandidateRoute | undefined {
   const sourceEscape = qPoint({
     x: source.point.x + source.normal.x * clearance * (edge.arrowStart ? 3 : 1),
@@ -519,7 +525,7 @@ function routePair(
   // collinear segments). Keep the grid fallback's existing stub semantics.
   if (!routeClear([source.point, sourceEscape], obstacles, plot) ||
     !routeClear([targetEscape, target.point], obstacles, plot)) {
-    return visibilityGridRoute(source.point, target.point, sourceEscape, targetEscape, obstacles, plot, clearance, accepted);
+    return visibilityGridRoute(source.point, target.point, sourceEscape, targetEscape, obstacles, plot, clearance, accepted, limit);
   }
   const waypoints = (edge.waypoints ?? []).map((point) =>
     qPoint({ x: plot.x + point.x * plot.w, y: plot.y + point.y * plot.h }),
@@ -572,7 +578,7 @@ function routePair(
     const candidate = { points, bends, length, crossings: countCrossings(points, accepted) };
     if (!best || compareRoute(candidate, best, source.portId, target.portId) < 0) best = candidate;
   }
-  return best ?? visibilityGridRoute(source.point, target.point, sourceEscape, targetEscape, obstacles, plot, clearance, accepted);
+  return best ?? visibilityGridRoute(source.point, target.point, sourceEscape, targetEscape, obstacles, plot, clearance, accepted, limit);
 }
 
 function hierarchyCandidate(
@@ -631,6 +637,8 @@ function visibilityGridRoute(
   plot: Rect,
   clearance: number,
   accepted: readonly { edgeId: string; from: Point; to: Point }[],
+  /** The cost of the best route so far. The search stops where it cannot reach a cheaper one. */
+  limit: number,
 ): CandidateRoute | undefined {
   // These exact points must be vertices. Test them before constructing the
   // grid: a missing endpoint makes the search fail regardless of its edges.
@@ -682,6 +690,8 @@ function visibilityGridRoute(
   // Cache each path key on push and use a heap to avoid sorting the queue
   // and serializing paths on every comparison.
   const queue = new GridSearchHeap();
+  // The search weighs a bend by the clearance and the route cost by 32: this share of its cost never exceeds the route cost.
+  const share = Math.min(1, 32 / (8 * clearance));
   queue.push({ node: startIndex, direction: source.x === sourceEscape.x ? 'v' : 'h', cost: 0, path: [startIndex], key: serializeIndices([startIndex]) });
   const best = new Map<string, number>();
   for (let current = queue.pop(); current; current = queue.pop()) {
@@ -703,11 +713,14 @@ function visibilityGridRoute(
       const direction = a.x === b.x ? 'v' : 'h';
       const length = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
       const bend = current.direction !== 'none' && current.direction !== direction ? 8 * clearance : 0;
+      const cost = current.cost + length + bend;
+      if (share * (cost + Math.abs(targetEscape.x - b.x) + Math.abs(targetEscape.y - b.y)) > limit ||
+        (best.get(`${neighbor}:${direction}`) ?? Infinity) <= cost) continue;
       const path = [...current.path, neighbor];
       queue.push({
         node: neighbor,
         direction,
-        cost: current.cost + length + bend,
+        cost,
         path,
         key: serializeIndices(path),
       });
@@ -786,6 +799,8 @@ function circularRoute(
   edge: DiagramEdge,
   source: PortCandidate,
   target: PortCandidate,
+  sourceNode: DiagramNode,
+  targetNode: DiagramNode,
   sourceRect: Rect,
   targetRect: Rect,
   plot: Rect,
@@ -809,16 +824,16 @@ function circularRoute(
     x: centre.x + Math.cos(mid) * baseRadius,
     y: centre.y + Math.sin(mid) * baseRadius,
   });
-  let start = pointOnRectToward(sourceRect, control);
-  let end = pointOnRectToward(targetRect, control);
+  let start = edgePoint(sourceNode, sourceRect, control);
+  let end = edgePoint(targetNode, targetRect, control);
   for (let step = 0; step <= 8; step++) {
     const radius = baseRadius + step * 2 * clearance;
     const candidateControl = qPoint({
       x: centre.x + Math.cos(mid) * radius,
       y: centre.y + Math.sin(mid) * radius,
     });
-    const candidateStart = pointOnRectToward(sourceRect, candidateControl);
-    const candidateEnd = pointOnRectToward(targetRect, candidateControl);
+    const candidateStart = edgePoint(sourceNode, sourceRect, candidateControl);
+    const candidateEnd = edgePoint(targetNode, targetRect, candidateControl);
     const points = sampleQuadratic([candidateStart, candidateControl, candidateEnd]);
     const clear =
       points.every((point) => pointInPlot(point, plot)) &&
@@ -1002,6 +1017,7 @@ function chooseEdgeLabelBox(
   plot: Rect,
   clearance: number,
   extraSeats = false,
+  belowFirst = false,
 ): Rect | undefined {
   if (extraSeats) size = { width: Math.ceil(size.width * 2) / 2, height: Math.ceil(size.height * 2) / 2 };
   const segments = points
@@ -1021,6 +1037,7 @@ function chooseEdgeLabelBox(
       { x: centre.x - size.width / 2, y: centre.y - size.height - clearance, w: size.width, h: size.height },
       { x: centre.x - size.width / 2, y: centre.y + clearance, w: size.width, h: size.height },
     ];
+    if (belowFirst) candidates.reverse();
     if (extraSeats) {
       const dx = segment.to.x - segment.from.x;
       const dy = segment.to.y - segment.from.y;
@@ -1112,6 +1129,15 @@ function routeLength(points: readonly Point[]): number {
 
 function routeCost(route: CandidateRoute): number {
   return route.length + route.bends * 32 + route.crossings * 80;
+}
+
+/** No route between two ports is cheaper: its straight distance, and the bends its two port directions force. */
+function leastRouteCost(source: ResolvedDiagramPort, target: ResolvedDiagramPort): number {
+  const dx = target.point.x - source.point.x;
+  const dy = target.point.y - source.point.y;
+  const facing = source.normal.x * target.normal.x + source.normal.y * target.normal.y;
+  const aligned = facing < -0.5 && Math.abs(dx * source.normal.y - dy * source.normal.x) < 1;
+  return Math.hypot(dx, dy) + (aligned ? 0 : Math.abs(facing) < 0.5 ? 1 : 2) * 32;
 }
 
 function endpointDirectionCost(
@@ -1260,6 +1286,14 @@ function segmentsCrossInterior(a: Point, b: Point, c: Point, d: Point): boolean 
   const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denominator;
   const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denominator;
   return t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6;
+}
+
+/** Where a ring arrow meets a step: on the circle itself, or on the box of another shape. */
+function edgePoint(node: DiagramNode, rect: Rect, toward: Point): Point {
+  if (node.shape.kind !== 'circle') return pointOnRectToward(rect, toward);
+  const centre = rectCenter(rect);
+  const scale = rect.w / 2 / Math.max(1e-9, Math.hypot(toward.x - centre.x, toward.y - centre.y));
+  return qPoint({ x: centre.x + (toward.x - centre.x) * scale, y: centre.y + (toward.y - centre.y) * scale });
 }
 
 function pointOnRectToward(rect: Rect, target: Point): Point {
