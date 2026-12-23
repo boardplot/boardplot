@@ -396,4 +396,13 @@ describe('funnel stage values', () => {
     expect(lowerEdge(null)).toBeCloseTo(1);
     expect(lowerEdge(0)).toBeCloseTo(0);
   });
+
+  // With several series, only the part above the missing value kept its width: the stage grew wider than the funnel and ran over the edge of the chart.
+  it('draws no centered stage wider than the widest total when one part of the next stage is missing', () => {
+    const geometry = layout({ categories: [{ id: 'a' }, { id: 'b' }], series: [{ id: 's', values: [100, null] }, { id: 't', values: [1, 100] }] } as ChartData, { variant: 'centered' });
+    const x = (id: string) => (geometry.scene.find((node) => node.id === id) as { d: string }).d.match(/-?[\d.]+/g)!.map(Number).filter((_, i) => i % 2 === 0);
+    const [left, right] = [x('mark:a:s'), x('mark:a:t')];
+    expect(Math.min(...left)).toBeCloseTo(left[0]!);
+    expect(Math.max(...right)).toBeCloseTo(right[1]!);
+  });
 });

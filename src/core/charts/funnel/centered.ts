@@ -141,9 +141,9 @@ export function layoutCenteredFunnel(
   // Geometry draws a missing value as nothing (0 wide); its text and every
   // derived rate read the nullable numbers.
   const values = input.values.map((row) => row.map((value) => value ?? 0));
-  // A stage narrows to the next stage's value. Where that value is missing (or there is no next stage) it keeps
-  // its own width: a point would read as a drop to zero.
-  const lower = input.values.map((row, si) => row.map((_, ci) => row[ci + 1] ?? values[si]![ci]!));
+  // A stage narrows to the next stage's values. Where one of them is missing (or there is no next stage) the whole stage keeps
+  // its own width: a point would read as a drop to zero, and one part that kept its width beside the others would draw past the chart.
+  const lower = values.map((row) => row.map((value, ci) => input.values.every((next) => typeof next[ci + 1] === 'number') ? row[ci + 1]! : value));
   const lowerTotals = stages.map((_, ci) => lower.reduce((sum, row) => sum + row[ci]!, 0));
   if (plotted.length > 1 && cells.some(row => row.some(cell => cellMeta(cell)?.label !== undefined))) {
     warnings.push({
