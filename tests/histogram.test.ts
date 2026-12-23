@@ -739,3 +739,13 @@ it('keeps the bin claims of a histogram panel in a grid', () => {
   expect(bins.map(record => record.claimIds)).toEqual(bins.map((_, index) => [`h/histogram:bin:${index}`]));
   expect(bins.length).toBeGreaterThan(0);
 });
+
+// Range names with a currency were planned as a turned row, and the flat edge numbers printed over about 50 px of empty card.
+it('keeps the same room under bins with a currency as under plain ones', () => {
+  const { data, options } = fixtures.find(fixture => fixture.id === 'order-value-eur-formatted')!;
+  const card = (format?: string) => {
+    const { geometry } = measure({ type: 'histogram', data, options: { ...options, size: { width: 480 }, format } });
+    return { size: geometry!.size, plot: geometry!.plot, turned: geometry!.warnings.some(warning => warning.code === 'category-labels-rotated') };
+  };
+  expect(card('€1,234')).toEqual({ ...card(), turned: false });
+});

@@ -708,6 +708,8 @@ function columnBand(
     const input: Parameters<typeof planCategoryRow>[0] = {
       ...bandedCategoryStyle(options, theme, tickFont),
       ...row,
+      // A histogram names the edges of its bins itself, in one flat row, so its range names take no room here.
+      ...(TILED_BANDS in options ? { labels: cats.map((_, ci) => String(ci)) } : {}),
       centers: cats.map((_, ci) => b.center(ci)),
       step: b.step,
       periods: cats.length > 0 && cats.every(c => c.date !== undefined),
