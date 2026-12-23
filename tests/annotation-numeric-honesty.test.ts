@@ -1484,3 +1484,31 @@ it.each([
   expect(geometry.labels.filter((label) => label.kind === 'annotation')).toHaveLength(annotations.length);
   expect(geometry.labels.filter(({ hidden }) => hidden)).toEqual([]);
 });
+
+const slope = (from: string, to: string, series: [string, number, number][], options: object) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'slope',
+  data: { categories: [{ id: 'x', label: from }, { id: 'y', label: to }], series: series.map(([label, a, b]) => ({ id: label, label, values: [a, b] })) },
+  options: { size: { width: 720 }, ...options } } as never) as never));
+
+// A slope printed "+250" for a loss that became a profit and an empty cell for a start at zero.
+it('prints n.m. for a slope change from zero or below', () => {
+  const series: [string, number, number][] = [['North', 100, 120], ['South', -20, 30], ['West', 0, 40]];
+  const column = slope('2023', '2024', series, { change: 'relative' });
+  expect(series.map(([id]) => column.labels.find((label) => label.id === `change:${id}`)?.text)).toEqual(['+20', 'n.m.', 'n.m.']);
+  expect(column.warnings.filter(({ code }) => code === 'ref-nonpositive')).toHaveLength(1);
+  const ends = slope('2023', '2024', series, { labels: { series: ['series', 'percent'] } });
+  expect(ends.labels.filter((label) => label.id.startsWith('right:') || label.owner.categoryId === 'y').map(({ text }) => text)).toEqual(expect.arrayContaining(['n.m. South', 'n.m. West']));
+});
+
+// A growth bracket on a slope with labels "2020" and "2025" drew nothing and left its empty row over the chart.
+it('reads the years of a slope growth rate from the rail labels and keeps no row for a bracket that does not draw', () => {
+  const series: [string, number, number][] = [['North', 42, 55], ['South', 38, 31]];
+  const annotations = [{ kind: 'cagr', from: { categoryId: 'x', seriesId: 'North' }, to: { categoryId: 'y', seriesId: 'North' } }];
+  const text = (geometry: ReturnType<typeof slope>) => geometry.labels.filter((label) => label.kind === 'annotation' && !label.hidden).map((label) => label.lines.join(' '));
+  expect(text(slope('2020', '2025', series, { annotations }))).toEqual(['North +5.5% p.a.']);
+  const undated = slope('Before', 'After', series, { annotations });
+  expect(undated.warnings.map(({ code }) => code)).toContain('cagr-no-dates');
+  expect(undated.plot.y).toBe(slope('Before', 'After', series, {}).plot.y);
+  // A name with no room over the rails gives way: the rate still prints.
+  const long: [string, number, number][] = [['Average revenue per user after discounts and refunds', 42, 55], ['South', 38, 31]];
+  expect(text(slope('2020', '2025', long, { size: { width: 320 }, annotations: [{ kind: 'cagr', from: 'x', to: 'y' }] }))).toEqual(['+5.5% p.a.']);
+});

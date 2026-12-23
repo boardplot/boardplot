@@ -1100,7 +1100,7 @@ export interface LineOptions extends Omit<BaseOptionsFor<'line'>, 'annotations'>
    * hero where `emphasis` named one, else the first data series that is not
    * a prior year, a plan or a forecast); `'all'` rings every data series;
    * the object form names one series outright, or several as a list.
-   * A reference series takes no ring. `'none'` and omission draw nothing.
+   * A forecast or plan point is never the one ringed, and a reference series takes no ring. `'none'` and omission draw nothing.
    */
   latestPoint?: 'ring' | 'all' | 'none' | { series: Id | Id[]; marker?: 'ring' };
   /**

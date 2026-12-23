@@ -280,3 +280,108 @@ it('prints both bounds and the name of a band on narrow bar charts', () => {
     expect(labels.filter((label) => !label.hidden).length, `${id} ${width}`).toBe(3);
   }
 });
+
+// "Average 14" beside two lines was the mean of the first one only, and nothing on the chart said so.
+it('names the series a computed mean reads on a line chart with several series', () => {
+  const draw = (label: string, annotation: object, width = 720) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line',
+      data: { categories: ['2021', '2022', '2023', '2024'], series: [{ id: 'a', label, values: [12, 13, 15, 16] }, { id: 'b', label: 'South', values: [50, 53, 57, 60] }] },
+      options: { size: { width } }, annotations: [{ kind: 'valueLine', value: 'mean', ...annotation }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const mean = geometry.labels.find((l) => l.kind === 'valueLine')!;
+    return mean.hidden ?? mean.lines.join(' ');
+  };
+  expect(draw('North', {})).toBe('Average North 14');
+  expect(draw('North', { seriesId: 'b' })).toBe('Average South 55');
+  expect(draw('North', { label: 'Norm' })).toBe('Norm 14');
+  // A name with no free seat gives way: the average itself still prints.
+  expect(draw('Average revenue per user after discounts and refunds', {}, 320)).toBe('Average 14');
+});
+
+// A name printed over the bend of its own line: the letters crossed the line and hid its highest point.
+it('keeps an inline name off its own points where a seat beside the line is free', () => {
+  const series = [['North and services', [26, 41, 36, 47, 44, 56, null]], ['West and services', [38, 52, 41, 44, 51, 39, 47]], ['South', [36, 40, 34, 33, 30, 31, 27]], ['Central region', [68, 57, 69, 83, 82, 72, 81]]] as const;
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: { categories: Array.from({ length: 7 }, (_, i) => `P${i}`), series: series.map(([label, values], i) => ({ id: `s${i}`, label, values })) },
+    options: { title: 'Orders', seriesLabels: 'inline', size: { width: 320, height: 240 } },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  const name = geometry.labels.find((l) => l.id === 'series:s0')!;
+  expect(name.slot).toContain('inline:over:');
+  const { rect } = name;
+  const marks = geometry.scene.filter((node): node is Extract<SceneNode, { t: 'circle' }> => node.t === 'circle' && node.id.startsWith('marker:s0:'));
+  expect(marks).toHaveLength(6);
+  expect(marks.filter(({ cx, cy, r }) => cx + r > rect.x && cx - r < rect.x + rect.w && cy + r > rect.y && cy - r < rect.y + rect.h)).toEqual([]);
+});
+
+// A name pinned beside the end of a line that stops early left its last value no seat, so both names moved to a key.
+it('keeps an end name pinned beside an early end and seats the last value clear of it', () => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: {
+      categories: Array.from({ length: 6 }, (_, i) => `M${i + 1}`),
+      series: [{ id: 'a', label: 'Cohort 1', values: [100, 75, 56, 42, 31, 20] }, { id: 'b', label: 'Cohort 2', values: [100, 88, 77, 67, null, null] }],
+    },
+    options: { title: 'Retention', labelPlacements: { 'series:b': 'besideEnd' }, size: { width: 800 } },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  expect(geometry.legend).toBeUndefined();
+  expect(geometry.labels.find((l) => l.id === 'series:b')).toMatchObject({ slot: 'besideEnd' });
+  expect(geometry.labels.filter((l) => l.hidden).map((l) => l.id)).toEqual([]);
+});
+
+const linePrints = (valueLabels: string, values: number[], size: object) => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line', data: { categories: values.map((_, i) => `P${i + 1}`), series: [{ id: 'a', label: 'North', values }] },
+    options: { title: 'Orders', valueLabels, size },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  return geometry.labels.filter((l) => l.kind === 'point' && !l.hidden).map((l) => l.text);
+};
+
+// One value without a seat took every second value, or all but the first and the last, off the line, the peak with them.
+it('drops only the values of a line that have no seat, and seats the lowest point over the axis', () => {
+  const wide = { width: 720, unit: 'px' };
+  expect(linePrints('all', [31, 33, 30, 36, 38, 41, 40, 44], wide).sort()).toEqual(['30', '31', '33', '36', '38', '40', '41', '44']);
+  const spike = Array.from({ length: 51 }, (_, i) => (i === 20 ? 400 : Math.round(125 + 40 * Math.sin(i / 3))));
+  expect(linePrints('all', spike, wide)).toEqual(expect.arrayContaining(['400', '125', String(spike[50])]));
+});
+
+// The peak at the plot's top and the low at the axis had no seat, and the line then printed neither, only its first and last value.
+it('prints the peak and the low of a line that labels its extremes', () => {
+  const day = Array.from({ length: 25 }, (_, i) => (i === 10 ? 98 : i === 15 ? 12 : 40 + (i % 3)));
+  for (const width of [360, 720]) expect(linePrints('extremes', day, { width, height: 320, unit: 'px' }), `${width}`).toEqual(expect.arrayContaining(['98', '12', '40']));
+});
+
+// The last goal of a falling path stood as an empty ring at every card width: its eight seats lay outside the plot or on the path.
+it.each([320, 480, 560, 640, 720])('names the last goal of a falling path at %i px', (width) => {
+  const geometry = layout('line', 'emissions-target-path', { averageMarker: undefined, size: { width, unit: 'px' } });
+  const goals = geometry.labels.filter((l) => l.id.startsWith('target-label:'));
+  expect(goals.map((l) => (l.hidden ? 'hidden' : l.lines.join(' ')))).toEqual(['2028 goal 72', '2030 goal 48']);
+});
+
+const endNames = (values: number[][], options: object = {}) => {
+  const years = ['1990', '2000', '2005', '2010', '2015', '2020', '2022', '2024'];
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: { categories: years.slice(-values[0]!.length), series: values.map((row, i) => ({ id: 'ab'[i], label: ['Urban', 'Rural'][i], values: row })) },
+    options: { title: 'Share', size: { width: 720, unit: 'px' }, ...options },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  return { names: geometry.labels.filter((l) => l.kind === 'series' && !l.hidden).map((l) => l.text), lost: geometry.labels.filter((l) => l.hidden).map((l) => l.id), geometry };
+};
+
+// One last value just over the axis line had no seat, and a key at the side replaced every name at the line ends.
+it('keeps the end names where a last value stands just over the axis line', () => {
+  const { names, lost } = endNames([[43, 47, 49, 52, 54, 56, 57, 58], [57, 53, 51, 48, 46, 44, 43, 42]]);
+  expect(names).toEqual(['Urban', 'Rural']);
+  expect(lost).toEqual([]);
+});
+
+// The wash between two lines blocked the free seat under the lower line's last value, and both names moved to a key.
+it('keeps the end names beside a filled gap', () => {
+  const { names, lost } = endNames([[12, 15, 17, 19, 21, 24, 26], [12, 14, 15, 16, 17, 18, 19]], { gapFill: { between: ['a', 'b'] } });
+  expect(names).toEqual(['Urban', 'Rural']);
+  expect(lost).toEqual([]);
+});

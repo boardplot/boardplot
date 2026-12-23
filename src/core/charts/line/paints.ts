@@ -14,7 +14,7 @@ import { formatWithSpec, isExactExample, seriesRasterFormatter } from '../../for
 import { NormalizeError } from '../../normalize/shared';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
-import { colorRolePaints, dashToken, strokeToken, markRoleToken, mixedPaint, orderedRampPaint, paintColor, rampSlots, secondaryFont, seriesPaint as themeSeriesPaint } from '../../theme';
+import { colorRolePaints, dashToken, strokeToken, markRoleToken, mixedPaint, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, recedingSeriesId, secondaryFont, seriesPaint as themeSeriesPaint } from '../../theme';
 import { bumpStoryPaints } from '../../paints/story';
 import { contextPaintAtShare } from '../../paints/line';
 import type { Id, Scenario } from '../../types/cell';
@@ -468,6 +468,9 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
     else paint = themeSeriesPaint(isBump ? bumpSlot(dataIdx).color : slots[dataIdx] ?? dataIdx, palette);
     return shadeSafeStroke(faded(paint, s), s, paint);
   };
+  // The plain layers of a stack recede beside a highlight as in a stacked column, strongest to quietest in authored order.
+  const stackGreys = isStacked && grey ? recedingRampIds(dataSeries, highlights) : [];
+  const stackGrey = isStacked && grey ? recedingSeriesId(dataSeries, highlights) : undefined;
   const areaFillOwn = (s: NormSer, dataIdx: number, forecast = false): Paint => {
     // The forecast region keeps its hatch, drawn in the full focus.
     if (themedArea(s)) return forecast ? { token: 'focus' } : { token: 'focus', tint: areaTint };
@@ -477,6 +480,8 @@ export function linePaints(env: LineEnv, domain: LineDomain, warnings: LintWarni
     if (s.colorRole) return roleFills.get(s.id)!;
     const scenarioInk = scenarioStyleOf(s)?.ink;
     if (scenarioInk) return { token: scenarioInk };
+    if (s.id === stackGrey) return mutedMarkPaint();
+    if (stackGreys.includes(s.id)) return neutralRampPaint(stackGreys.indexOf(s.id), stackGreys.length);
     if (dataSeries.length === 1) return themeSeriesPaint(dataIdx, palette, s.scenario);
     return themeSeriesPaint(slots[dataIdx] ?? dataIdx, palette);
   };

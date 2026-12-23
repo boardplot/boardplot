@@ -8,7 +8,7 @@ import { requireGeometry } from '../src/core/sizing';
 import type { LineMarks } from '../src/core/charts/line/layout';
 import { lineDataSchema } from '../src/core/charts/line/schema';
 import { contrastRatio } from '../src/core/color';
-import { paintColor, resolveTheme, strokeToken } from '../src/core/theme';
+import { dashToken, paintColor, resolveTheme, strokeToken } from '../src/core/theme';
 import { arrowLook } from '../src/core/annotationArrow';
 import type { LineSeries } from '../src/core/types/data';
 import type { Geometry, Paint } from '../src/core/types/scene';
@@ -430,6 +430,20 @@ it('lets an actual and a forecast corridor read through the area fill', () => {
   }
 });
 
+// Lines of the lead's own colour role vanished in its fill (1.7:1): the fill covered the page-colour casing.
+it('keeps the casing of the other lines over the lead fill of an area', () => {
+  const layout = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'line',
+    data: { categories: ['Q1', 'Q2', 'Q3'], series: [
+      { id: 'n', label: 'North', colorRole: 'good', values: [60, 70, 80] },
+      { id: 's', label: 'South', colorRole: 'good', values: [30, null, 40], interpolateGaps: true },
+    ] },
+    options: { title: 'Regions', variant: 'area' },
+  } as never))) as Geometry;
+  const parts = layout.scene.map((node) => node.part);
+  expect(parts.indexOf('lineCasing')).toBeGreaterThan(parts.lastIndexOf('area'));
+});
+
 // An area's own value inside its fill printed in page ink: dark text on a dark fill.
 it('prints an area value on its own fill in ink chosen against that fill', () => {
   const request = resolveChartRequest({
@@ -586,4 +600,45 @@ it('draws no leader for two end names in their own colours a few pixels off thei
     expect(name.hidden, id).toBeUndefined();
     expect(name.leader, id).toBeUndefined();
   }
+});
+
+// The first value of an area below zero printed in the fill's own ink on the fill, and the last value printed nowhere.
+it('prints the end values of an area below zero in an ink that reads on its fill', () => {
+  for (const [values, id] of [[[-20, -12, 3, 9, 20], 'y1'], [[20, 9, 3, -12, -20], 'y5'], [[-5, -9, -12, -9, -5], 'y5']] as const) {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+      data: { categories: ['y1', 'y2', 'y3', 'y4', 'y5'], series: [{ id: 'net', values: [...values] }] },
+      options: { variant: 'area', unit: '$m', size: { width: 720 } } } as never))) as Geometry;
+    const label = geometry.labels.find(item => item.id === `point:net:${id}`)!;
+    expect(label.hidden, `${values}`).toBeUndefined();
+    const theme = resolveTheme(undefined);
+    const area = geometry.scene.find(node => node.id === 'mark:area:net') as { fill: Paint };
+    const text = geometry.scene.find(node => node.id === `label:point:net:${id}`) as { ink: Paint };
+    expect(contrastRatio(paintColor(theme, text.ink), paintColor(theme, area.fill)), `${values}`).toBeGreaterThan(4.5);
+    expect(label.rect.x, `${values}`).toBeGreaterThan(geometry.plot.x);
+    expect(label.rect.x + label.rect.w, `${values}`).toBeLessThan(geometry.plot.x + geometry.plot.w);
+  }
+});
+
+// The ring marked the end of the forecast, so a forecast read as the latest value.
+it('rings the last actual point, never a forecast or plan point', () => {
+  const ring = (cells: ['AC' | 'FC' | 'PL', number][], variant: 'line' | 'area') => (requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+    data: { categories: ['jan', 'feb', 'mar', 'apr'], series: [{ id: 'orders', values: cells.map(([scenario, number]) => ({ scenario, number })) }] },
+    options: { latestPoint: { series: 'orders' }, variant, size: { width: 720 } } } as never))) as Geometry).scene.find(node => node.id === 'latest-ring:orders')?.owner.categoryId;
+  expect(ring([['AC', 10], ['AC', 12], ['FC', 13], ['FC', 15]], 'line')).toBe('feb');
+  expect(ring([['AC', 10], ['AC', 12], ['AC', 13], ['PL', 15]], 'area')).toBe('mar');
+  expect(ring([['FC', 10], ['FC', 12], ['FC', 13], ['FC', 15]], 'line')).toBeUndefined();
+});
+
+// A reference set to a solid line stayed dashed, in the plot and in the key, and nothing said so.
+it('draws a reference series in its own line style, in the plot and in the key', () => {
+  const dash = (lineStyle: string | undefined, theme = resolveTheme(undefined)) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+      data: { categories: ['jan', 'feb', 'mar'], series: [{ id: 'a', values: [30, 32, 35] }, { id: 'norm', role: 'reference', ...(lineStyle ? { lineStyle } : {}), values: [33, 33, 33] }] },
+      options: { legend: 'top', size: { width: 720 } } } as never))) as Geometry;
+    const line = geometry.scene.find(node => node.id === 'ref:norm') as { dash?: number[] };
+    const key = geometry.legend!.items.find(item => item.id === 'norm')!.swatchNodeId;
+    expect((geometry.scene.find(node => node.id === key) as { dash?: number[] }).dash).toEqual(line.dash);
+    return line.dash === undefined ? 'solid' : `${line.dash}` === `${dashToken(theme, 'dotted')}` ? 'dotted' : 'dashed';
+  };
+  expect([undefined, 'solid', 'dotted', 'dashed'].map(style => dash(style))).toEqual(['dashed', 'solid', 'dotted', 'dashed']);
 });

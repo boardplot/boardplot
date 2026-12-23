@@ -519,7 +519,7 @@ const SLIVER_HIDDEN = 'sliver-labels-hidden';
 
 /** Whether a panel hides a sliver's value, as before the digit seat: a value only that seat holds counts (DIGIT_SEAT). */
 function sliversHidden(probe: { warnings: readonly { code: string }[]; labels?: readonly object[] }): boolean {
-  return probe.warnings.some((warning) => warning.code === SLIVER_HIDDEN) || (probe.labels ?? []).some((label) => (label as DigitSeated)[DIGIT_SEAT] !== undefined);
+  return probe.warnings.some((warning) => warning.code === SLIVER_HIDDEN) || (probe.labels ?? []).some((label) => (label as { kind?: string }).kind === 'segment' && (label as DigitSeated)[DIGIT_SEAT] !== undefined);
 }
 /** The sliver search finds the height within this many px, up to SLIVER_ROOM_MAX times the natural height. */
 const SLIVER_ROOM_STEP = 4;

@@ -60,6 +60,8 @@ export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
 /** The inline names stand in for end names that did not fit (layout.ts). */
 export const INLINE_FALLBACK = Symbol('lineInlineFallback');
+/** An inline name takes the nearest seat over or under its line, crossed or not (layout.ts). */
+export const CROSSED_IN_TURN = Symbol('lineCrossedInTurn');
 export const usesInlineFallback = (options: LineOptions): boolean => (options as LineOptions & { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true;
 export const usesEndLabelKey = (options: LineOptions): boolean => (options as LineOptions & { [END_LABEL_KEY]?: true | 'inline' | 'range' })[END_LABEL_KEY] !== undefined;
 /** A fan cut at its right edge runs on past its last reading: the key carries its last values. */
@@ -517,11 +519,14 @@ export function placeInlineSeriesLabels(input: {
   heroId?: Id | null;
   /** A name stands just over or under its line before it sits on it (the end-name fallback). */
   beside?: boolean;
+  /** A seat over or under the point that the line itself crosses keeps its turn. */
+  crossedInTurn?: boolean;
   /** The bold face of a focus series' name (lineFocusFont). */
   focusFont?: FontSpec;
 }): void {
   if (!input.enabled) return;
   const plotCenter = input.plot.x + input.plot.w / 2;
+  const strokes = input.beside ? input.marks.series.map((entry) => preparePolyline(entry.points)) : [];
   input.drawnSeries.forEach((series) => {
     const mark = input.marks.series.find((entry) => entry.seriesId === series.id);
     if (!mark || mark.points.length === 0) return;
@@ -535,10 +540,7 @@ export function placeInlineSeriesLabels(input: {
     // a fallback name never sits on a line: text stays in
     // front of every line, and a data line cannot break around it. With no
     // clear seat beside its line, the key row names the lines.
-    const clear = (rect: Rect): boolean => !input.marks.series.some((entry) => entry.points.some((point, i) => {
-      const next = entry.points[i + 1];
-      return next !== undefined && segmentHitsRect(point, next, rect, 1);
-    }));
+    const clear = (rect: Rect): boolean => !strokes.some((stroke) => stroke.hits(rect, 1));
     if (!input.beside) ordered.forEach((point, index) => {
       const rect = containedRect(input.plot, point.x, point.y - input.labelH / 2, width, input.labelH);
       if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5)) onLine.push({ slot: `inline:${point.categoryId}`, rect, penalty: input.beside ? 2 * ordered.length + index : index, needsBacking: true });
@@ -567,16 +569,21 @@ export function placeInlineSeriesLabels(input: {
       return Math.min(edge, minOf(ys.filter((y) => above ? y < lineY : y > lineY).map((y) => above ? rect.y - y : y - rect.y - rect.h)));
     };
     const roomy: { cand: SlotCandidate; room: number; index: number }[] = [];
+    // A sloped line can run through the seat over or under its own point: such a seat comes last, and the line breaks around the name there.
+    const ownLine = input.beside ? undefined : preparePolyline(drawnStroke(mark.points, input.interpolationFor(series)));
+    const crossed: SlotCandidate[] = [];
     ordered.forEach((point, index) => {
       for (const [side, y] of [['over', point.y - input.labelH - 3], ['under', point.y + 3]] as const) {
         const rect = containedRect(input.plot, point.x, y, width, input.labelH);
         if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5) && (!input.beside || clear(rect))) {
           const cand = { slot: `inline:${side}:${point.categoryId}`, rect, penalty: input.beside ? index : ordered.length + index };
           if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y), index: roomy.length });
-          else beside.push(cand);
+          else if (!ownLine!.hits(rect, 1)) beside.push(cand);
+          else (input.crossedInTurn ? beside : crossed).push({ ...cand, penalty: cand.penalty + (input.crossedInTurn ? 0 : ordered.length), needsBacking: true });
         }
       }
     });
+    pushAll(beside, crossed);
     // The fallback names stand where their line has the most room to its neighbours.
     pushAll(beside, roomy.sort((a, b) => b.room - a.room || a.index - b.index).map(({ cand }, i) => ({ ...cand, penalty: i })));
     const overSeats = beside.length;
@@ -1145,6 +1152,26 @@ export function lineToDateIds(env: LineEnv, domain: LineDomain, text: Pick<LineT
   return ids;
 }
 
+/**
+ * The end seats of an area value below zero: under its edge past the plot's side, as the
+ * seats over a positive edge, else wholly inside the fill, 5 px off the fill's side.
+ */
+function underFillSeats(input: { zeroY?: number; plot: Rect; ownQueries: readonly PolylineQueries[]; xOf: (categoryIndex: number) => number }, candidate: PointLabelCandidate, firstDrawn: number, w: number, h: number): { slot: string; rect: Rect; penalty: number }[] {
+  const px = input.xOf(candidate.ci);
+  const { plot } = input;
+  const first = candidate.ci === firstDrawn;
+  const x = first ? px + 5 : px - 5 - w;
+  // The lowest seat the edge leaves free, a step of 4 px at a time up to the zero line.
+  const inside: number[] = [];
+  for (let y = candidate.py - h - 4; y >= input.zeroY! + 2; y -= 4) inside.push(y);
+  return [
+    ...(first ? [5, 9] : []).map((gap, i) => ({ slot: i ? 'belowEdgeLow' : 'belowEdge', rect: { x: Math.max(px - w / 2, plot.x - 6), y: candidate.py + gap, w, h }, penalty: 0.7 + i / 10 }))
+      .filter(({ rect }) => rect.y + h <= plot.y + plot.h),
+    ...inside.map((y) => ({ rect: { x, y, w, h } })).filter(({ rect }) => !input.ownQueries.some((stroke) => stroke.hits(rect, 2))).slice(0, 1)
+      .map(({ rect }) => ({ slot: 'insideFill', rect, penalty: 0.9 })),
+  ];
+}
+
 function pushPointRequests(input: {
   /** The existing seat preferred by the shape of one plain line. */
   shapeSide?: ReadonlyMap<number, string>;
@@ -1173,6 +1200,8 @@ function pushPointRequests(input: {
   besideLast: boolean;
   /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
   loneInPanel?: boolean;
+  /** The author pinned the end name right of the last point. */
+  nameBeside: boolean;
   /** A stacked series' band edges as drawn, top and bottom. */
   bandEdges?: { top: readonly Point[]; bottom: readonly Point[] };
   bump?: { headroom: number; named?: ReadonlySet<string> };
@@ -1189,6 +1218,8 @@ function pushPointRequests(input: {
   topBand?: boolean;
   /** The baseline y of the lead fill of an area that also draws lines: its values keep off that fill, where the lines' values would not tell them apart. */
   fillTo?: number;
+  /** The zero line of an area: a point under it has its fill over it. */
+  zeroY?: number;
   /** A selected end value reads with its series name, including a shared name. */
   namedEnd?: boolean;
   /** A Rest series of a stack: its values are hidden and named in the note line. */
@@ -1295,7 +1326,9 @@ function pushPointRequests(input: {
       // the other lines would flip from point to point and leave the top
       // rank no seat at all.
       const away = input.bump ? 'above' : sideAwayFrom({ x: input.xOf(candidate.ci), y: candidate.py }, input.others);
-      const order = away === 'below' ? ['below', 'above', 'belowShifted', 'aboveShifted']
+      // The fill of an area below zero lies over its edge, so its end values read under it.
+      const fillOver = input.zeroY !== undefined && candidate.py > input.zeroY && (candidate.ci === firstDrawn || candidate.ci === lastDrawn);
+      const order = away === 'below' || fillOver ? ['below', 'above', 'belowShifted', 'aboveShifted']
         : away === 'above' ? ['above', 'below', 'aboveShifted', 'belowShifted']
           : ['above', 'aboveShifted', 'below', 'belowShifted'];
       const px = input.xOf(candidate.ci);
@@ -1312,7 +1345,7 @@ function pushPointRequests(input: {
       const at = { x: px, y: candidate.py, w: 0, h: 0 };
       // Only a line through the same point is the same value (numeric tolerance).
       // At 1.5 px a neighbour one unit off (83 against 84 on a short plot) lost its rival seat check.
-      const rivals = otherQueries.filter(stroke => stroke.distance(at) > 1e-6);
+      const rivals = otherQueries.filter(stroke => !stroke.closerThan(at, 1e-6));
       // Two last seats for a last value that finds none over or under its
       // point, where a fan's wash or the plot top leaves none: right of the
       // point, level with it, where no end name stands there, then over it
@@ -1325,6 +1358,7 @@ function pushPointRequests(input: {
         ...(candidate.ci === firstDrawn && (input.highlighted || input.shapeSide?.get(candidate.ci) === 'left') ? [
           { slot: 'left', rect: { x: px - w - 7, y: candidate.py - labelH / 2, w, h: labelH }, penalty: 4 },
         ] : []),
+        ...(fillOver ? underFillSeats(input, candidate, firstDrawn, w, labelH) : []),
         // Use the plot's 8 px axis gutter, with 2 px left clear, when clamping
         // a first endpoint inward would put it on the rising stroke.
         ...(candidate.ci === firstDrawn && !input.bump ? [
@@ -1393,9 +1427,10 @@ function pushPointRequests(input: {
           ] : []),
           // a late first value mirrors the early last one. It may also end at its
           // point, over or under it to the left, where its own line has not started yet.
-          ...(lateFirst || beside ? [
-            { slot: 'aboveLeft', x: px - 4 - w / 2, y: candidate.py - labelH - 6, penalty: lateFirst ? 1.5 : BESIDE_PENALTY },
-            { slot: 'belowLeft', x: px - 4 - w / 2, y: candidate.py + 6, penalty: lateFirst ? 1.5 : BESIDE_PENALTY },
+          // A value whose end name is pinned beside the point ends there too, clear of the name.
+          ...(lateFirst || beside || (early && input.nameBeside) ? [
+            { slot: 'aboveLeft', x: px - 4 - w / 2, y: candidate.py - labelH - 6, penalty: lateFirst || early ? 1.5 : BESIDE_PENALTY },
+            { slot: 'belowLeft', x: px - 4 - w / 2, y: candidate.py + 6, penalty: lateFirst || early ? 1.5 : BESIDE_PENALTY },
           ] : []),
         ]),
       ];
@@ -1434,8 +1469,8 @@ function pushPointRequests(input: {
           // points and puts a leader on a seat that does not read as its own.
           if (lateFirst || rivals.length === 0) return [{ slot, rect, penalty }];
           let own = Infinity;
-          for (const stroke of ownQueries) own = Math.min(own, stroke.distance(rect));
-          return rivals.some(stroke => stroke.distance(rect) < own) ? [] : [{ slot, rect, penalty }];
+          for (const stroke of ownQueries) own = Math.min(own, stroke.distanceNear(rect));
+          return rivals.some(stroke => stroke.closerThan(rect, own)) ? [] : [{ slot, rect, penalty }];
         });
     }
     // A clamped or continued edge can occupy the near seats. Keep the farther seats and leaders.
@@ -1626,6 +1661,7 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
   unitOnEvery: boolean;
   /** The series whose name stands at their line end; the others' last value may sit beside the point. */
   endNamed: ReadonlySet<Id>;
+  pins?: Record<Id, string>;
   warnings: LintWarning[];
   /** Each forecast split: its x, on the last actual point, and that point's category. */
   dividers: readonly { x: number; ci: number }[];
@@ -1689,7 +1725,7 @@ export function placePointValueLabels(input: Parameters<typeof pointLabelSelecti
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
-    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
+    pushPointRequests({ shapeSide, clamp: input.clamp, markerRadiusOf: (ci) => input.markerExtent?.(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined, highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked, namedEnd, candidates, series, cats: input.cats, isStacked: input.isStacked, variant: input.variant, labelH: input.labelH, step: input.step, density: input.density, plot: input.plot, labelFont: seriesFont, labelRequests: input.labelRequests, ownQueries, others, otherQueries, xOf: input.xOf, besideLast: !input.endNamed.has(series.id), loneInPanel: input.loneInPanel, nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd', ...(bandEdges ? { bandEdges } : {}), ...(input.bump ? { bump: input.bump } : {}), topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, row, ...(input.isStacked ? { painted: input.paintedAreaCats.get(series.id) } : {}), ...(input.variant === 'area' && input.drawnSeries.length > 1 && input.paintedAreaCats.has(series.id) ? { fillTo: input.y(0) } : {}), ...(input.variant === 'area' ? { zeroY: input.y(0) } : {}), lost, restHidden: input.isStacked && input.restHidden?.(series) === true, ...(input.toDate ? { toDate: input.toDate } : {}) });
     // The last actual's value is an extra the default adds where a seat is free;
     // with none it gives way quietly, as no default promised it.
     // An authored cell label is the author's, not the default's: it keeps its note.

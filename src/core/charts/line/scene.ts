@@ -19,7 +19,7 @@ import { strokeToken } from '../../theme';
 import type { AxisGeometry, LintWarning, PaintWarningRule, SceneNode } from '../../types/scene';
 import { resolvePaintWarnings } from '../../paintWarningRules';
 import { lineSeriesAdjacentWarnings } from './adjacent';
-import { renderGapFill, renderTargets } from './difference';
+import { GOAL_SEATS, renderGapFill, renderTargets } from './difference';
 import { renderFanWashes } from './fan';
 import { actualHeader, forecastDividerAt, forecastStroke, placeForecastHeaders } from './forecast';
 import { renderLineMarks, renderPhaseFills, reversePathTail } from './marks';
@@ -221,7 +221,7 @@ export function layoutLineMarks(
   const targetRequests: LabelRequest[] = [];
   const targetLabelIds = renderTargets(env.theme, {
     targets: domain.targets, categoryOrder: area.categoryOrder, xOf, y, nodes, occupied: claims, fmt: domain.fmt, labelFont, measure,
-    labelRequests: targetRequests, plot, marks, rightEdge: env.size.width - 4,
+    labelRequests: targetRequests, plot, marks, rightEdge: env.size.width - 4, moreSeats: GOAL_SEATS in options,
   });
   const { meanValue, meanValueFor } = lineMeans(domain.population?.plotted ?? pv, rowOf, drawnSeries, domain.population?.categories ?? cats, !domain.rebased && domain.variant !== 'stacked100-area');
   claimValueLines(reserves.annList, meanValue, meanValueFor, cats, area, claims);

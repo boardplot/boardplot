@@ -23,6 +23,7 @@
  * label still registers into the one OccupiedIndex.
  */
 
+import { maxOf, minOf } from '../arrays';
 import type { Rect } from '../geometry';
 import { boxGap, inflate, rectContains, rectsOverlap, sameRect, segmentHitsRect, type Point } from '../geometry';
 import { labelTypeRole } from '../textRole';
@@ -394,6 +395,11 @@ export interface SolveCtx {
    */
   valueRows?: { ids: readonly Id[]; alternate?: boolean; keepEnds?: boolean; from?: 'alternate' | 'none' }[];
   /**
+   * A value of a `valueRows` row without a seat drops alone. The thinned row stays the least a chart prints:
+   * where a free placement would lose one of its labels, the other values only fill the seats that row leaves.
+   */
+  rowsFill?: boolean;
+  /**
    * The drawn line points of the plot. With it, a value
    * label on a line point takes a seat only where it reads as that point's
    * value (./ownership.ts); a seat that does not waits behind every seat that
@@ -491,7 +497,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   // With several rows, a failed pass can advance other rows too. Keep that order.
   // Without pins or replacement links, only the declared redundancy gate can
   // produce hidden='redundant'; density drops still count, exactly as in the pass.
-  if (rows.length === 1 && pinned.size === 0 && ctx.density !== 'minimal' && !ctx.seriesUniform && !requests.some(req => req.printedIn)) {
+  if (!ctx.rowsFill && rows.length === 1 && pinned.size === 0 && ctx.density !== 'minimal' && !ctx.seriesUniform && !requests.some(req => req.printedIn)) {
     const row = rows[0]!;
     const byId = new Map(requests.map(req => [req.id, req]));
     if (byId.size === requests.length && new Set(row.ids).size === row.ids.length) {
@@ -514,15 +520,23 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       }
     }
   }
+  const freshIndex = (): OccupiedIndex => {
+    const index = createOccupiedIndex(ctx.plot, 'short-label-pass');
+    index.tickColumns = occupied.tickColumns;
+    for (const claim of initial) index.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+    return index;
+  };
+  const finish = (index: OccupiedIndex, result: SolveResult): SolveResult => {
+    if (takeRowIndex) takeRowIndex(index);
+    else for (const claim of index.snapshot().slice(initial.length)) occupied.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+    return result;
+  };
+  let free: { index: OccupiedIndex; result: SolveResult } | undefined;
   // Each row can move only from all to alternate to none. Every retry starts
   // before any label claim, so dropped neighbours cannot block or move a kept label.
   let first = takeRowIndex ? occupied : undefined;
   for (;;) {
-    const attempt = first ?? createOccupiedIndex(ctx.plot, 'short-label-pass');
-    if (!first) {
-      attempt.tickColumns = occupied.tickColumns;
-      for (const claim of initial) attempt.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
-    }
+    const attempt = first ?? freshIndex();
     first = undefined;
     const result = solveLabelPass(requests.map(req => dropped.has(req.id)
       ? { ...req, redundant: true, suppressedAs: 'density' as const } : req), attempt, ctx);
@@ -545,7 +559,19 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       });
       retry = true;
     }
+    if (ctx.rowsFill) free ??= { index: attempt, result };
     if (retry) continue;
+    if (free && dropped.size > 0) {
+      const shown = (of: SolveResult) => new Set(of.placed.flatMap(label => label.hidden ? [] : [label.id]));
+      const kept = [...shown(result)];
+      const holds = (of: SolveResult) => { const ids = shown(of); return kept.every(id => ids.has(id)); };
+      if (holds(free.result)) return finish(free.index, free.result);
+      const index = freshIndex();
+      const last = minOf(requests.map(req => req.priority)) - maxOf(requests.map(req => req.priority)) - 1;
+      const filled = solveLabelPass(requests.map(req => dropped.has(req.id) ? { ...req, priority: req.priority + last } : req), index, ctx);
+      for (const label of filled.placed) if (dropped.has(label.id)) label.priority -= last;
+      if (holds(filled)) return finish(index, filled);
+    }
     const decisionById = new Map<Id, PlaceDecision>();
     if (dropped.size > 0) for (const decision of result.decisions) {
       if (!decisionById.has(decision.labelId)) decisionById.set(decision.labelId, decision);
@@ -554,9 +580,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
       const decision = decisionById.get(id);
       if (decision) decision.reason = row.reason;
     }
-    if (takeRowIndex) takeRowIndex(attempt);
-    else for (const claim of attempt.snapshot().slice(initial.length)) occupied.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
-    return result;
+    return finish(attempt, result);
   }
 }
 

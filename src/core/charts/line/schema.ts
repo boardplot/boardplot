@@ -90,7 +90,7 @@ const seriesSchema = z.strictObject({
   fill: z.string().optional().describe("Explicit CSS fill color for this series; remains authored across theme changes."),
   unit: z.string().optional().describe("Unit of this series' values, used to check shared-scale compatibility. Without a format example, a $k, $m, k or m unit prints its labels whole from 100 up, in place of options.unit."),
   format: formatExample.optional().describe("Format-by-example for this series' labels, for example 1,234 or 1.2%. Overrides options.format."),
-  lineStyle: z.enum(['solid', 'dashed', 'dotted']).optional().describe("Stroke pattern. Dashed and dotted lines on actual data draw with warning dash-on-actual-data. Set scenario FC for a forecast, PL for a plan, or role reference for a context line."),
+  lineStyle: z.enum(['solid', 'dashed', 'dotted']).optional().describe("Stroke pattern. Dashed and dotted lines on actual data draw with warning dash-on-actual-data. Set scenario FC for a forecast, PL for a plan, or role reference for a context line. A reference line is dashed unless this names another pattern."),
   marker: z.enum(['circle', 'square', 'triangle', 'diamond', 'none']).optional().describe("Point symbol; none suppresses point markers."),
   smooth: z.boolean().optional().describe("Use monotone interpolation when true or linear interpolation when false; omission inherits chart interpolation."),
   interpolateGaps: z.boolean().optional().describe("true bridges a missing cell with a dashed segment and a hollow ring per missing category; false breaks the line, and an area fill, there, so no line suggests a value that is not there. Stacked variants (stacked-area, stacked100-area) stack a null as zero and do not break. Default false."),
@@ -242,7 +242,7 @@ export const lineOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions
     ).meta({ 'x-boardplot-defaultDependsOn': ['variant', 'seriesLabels'] }),
   latestPoint: z
     .union([
-      z.enum(['ring', 'all', 'none']).describe("'ring' rings the primary series; 'all' rings every data series; 'none' rings nothing."),
+      z.enum(['ring', 'all', 'none']).describe("'ring' rings the primary series; 'all' rings every data series; 'none' rings nothing. A forecast or plan point is never the one ringed."),
       z.strictObject({
         series: z.union([idSchema, z.array(idSchema).min(1)]).describe('The series whose last observed point is ringed: one id, or a list of ids.'),
         marker: z.literal('ring').optional().describe("Marker shape; 'ring' is the only one and the default.").meta({ default: 'ring' }),

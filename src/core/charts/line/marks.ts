@@ -294,6 +294,9 @@ function renderArea(input: RenderLineMarksInput, series: NormSer, dataIdx: numbe
   });
 }
 
+/** Beside an area's lead fill, the casing of a line stays over the fill: it keeps the line apart whatever the two colours. */
+const overLead = (input: RenderLineMarksInput): { overFills?: true } => (input.drawnSeries.some(input.areaFilled) ? { overFills: true } : {});
+
 function emitLinePath(input: RenderLineMarksInput, series: NormSer, dataIdx: number, entry: LineMarks['series'][number], geometry: SeriesGeometry, claims: ClaimContext, run: Pt[], runIndex: number, points: Pt[], curve: readonly CurveSegment[], dashed: boolean, solidHasPath: boolean): void {
   if (geometry.monotoneByRun ? curve.length === 0 : points.length < 2) return;
   const id = `mark:line:${series.id}:${runIndex}${dashed ? ':fc' : ''}`;
@@ -304,7 +307,7 @@ function emitLinePath(input: RenderLineMarksInput, series: NormSer, dataIdx: num
   const path = geometry.monotoneByRun ? curvePathFromSegments(curve) : pathFor(points, geometry.interpolation);
   // A series an unstacked area draws as a line is a line: casing, claims and bridged gaps.
   const filled = input.areaFilled(series);
-  if (!filled) input.nodes.push({ t: 'path', id: `casing:${id}`, d: path, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing' });
+  if (!filled) input.nodes.push({ t: 'path', id: `casing:${id}`, d: path, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing', ...overLead(input) });
   input.nodes.push({ t: 'path', id, d: path, stroke: separator ? { token: 'background' } : dashed ? input.forecastLinePaint(series, dataIdx) : input.seriesPaint(series, dataIdx), width: separator ? strokeToken(input.theme, 'rule') : input.lineWidthOf(series), ...(dash ? { dash, lineCap: dash.join(',') === dashToken(input.theme, 'dotted').join(',') ? 'round' as const : 'butt' as const } : {}), owner: { seriesId: series.id }, part: 'line' });
   if (input.lineHollowOf(series)) input.nodes.push({
     t: 'path', id: `${id}:inner`, d: path, stroke: { token: 'background' },
@@ -400,7 +403,7 @@ function markBridgedGaps(input: RenderLineMarksInput, series: NormSer, dataIdx: 
     const segment = curve?.[k];
     const d = segment ? curvePathFromSegments([segment]) : pathFor([a, b], geometry.interpolation);
     const id = `bridge:${series.id}:${runIndex}:${a.ci}`;
-    input.nodes.push({ t: 'path', id: `${id}:erase`, d, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing' });
+    input.nodes.push({ t: 'path', id: `${id}:erase`, d, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing', ...overLead(input) });
     input.nodes.push({ t: 'path', id, d, stroke: paint, width, dash: dashToken(input.theme, 'reference'), owner: { seriesId: series.id }, part: 'gapBridge' });
     for (let ci = a.ci + 1; ci < b.ci; ci++) {
       const x = input.xOf(ci);
@@ -465,7 +468,7 @@ function renderSeries(input: RenderLineMarksInput, series: NormSer, dataIdx: num
   return geometry;
 }
 
-/** The ring r 4.5 on the last observed point, in the highlight. */
+/** The ring r 4.5 on the last observed point, never a forecast or plan one, in the highlight. */
 const LATEST_RING_R = 4.5;
 const LATEST_DOT_R = 2;
 /** How far the ring's paint reaches from its centre: the claim, and what the plot ends reserve for it. */
@@ -478,8 +481,10 @@ function renderLatestPointRing(
   claims: ClaimContext,
 ): void {
   if (!input.latestPointSeries?.has(series.id)) return;
-  const observed = geometry.allPoints.filter((point) => geometry.row[point.ci] !== null);
-  const point = observed[observed.length - 1];
+  const point = geometry.allPoints.filter((p) => {
+    const scenario = series.vals[p.ci]!.scenario ?? series.scenario;
+    return geometry.row[p.ci] !== null && scenario !== 'FC' && scenario !== 'PL';
+  }).pop();
   if (point === undefined || point.clip) return;
   const categoryId = input.cats[point.ci]!.id;
   const owner = { seriesId: series.id, categoryId };
@@ -548,6 +553,10 @@ function renderInvalidComposition(input: RenderLineMarksInput): void {
   });
 }
 
+/** The stroke pattern of a reference series, in the plot and in its key: the reference dash unless its lineStyle names another. */
+export const referenceDash = (theme: Theme, series: NormSer): { dash?: number[]; lineCap?: 'round' } => series.lineStyle === 'solid' ? {}
+  : series.lineStyle === 'dotted' ? { dash: dashToken(theme, 'dotted'), lineCap: 'round' } : { dash: dashToken(theme, 'reference') };
+
 function renderReferences(input: RenderLineMarksInput, claims: ClaimContext): Map<NormSer, Point> {
   const ends = new Map<NormSer, Point>();
   input.refSeries.forEach((series) => {
@@ -570,7 +579,7 @@ function renderReferences(input: RenderLineMarksInput, claims: ClaimContext): Ma
       if (points.length < 2) return;
       ends.set(series, points[points.length - 1]!);
       const curve = geometry.monotoneByRun?.get(points) ?? [];
-      input.nodes.push({ t: 'path', id: `ref:${series.id}${runIndex === 0 ? '' : `:${runIndex}`}`, d: interpolation === 'monotone' ? curvePathFromSegments(curve) : pathFor(points, interpolation), stroke: input.refPaintOf(series), width: strokeToken(input.theme, 'rule'), dash: dashToken(input.theme, 'reference'), owner: { seriesId: series.id }, part: 'referenceLine' });
+      input.nodes.push({ t: 'path', id: `ref:${series.id}${runIndex === 0 ? '' : `:${runIndex}`}`, d: interpolation === 'monotone' ? curvePathFromSegments(curve) : pathFor(points, interpolation), stroke: input.refPaintOf(series), width: strokeToken(input.theme, 'rule'), ...referenceDash(input.theme, series), owner: { seriesId: series.id }, part: 'referenceLine' });
       if (interpolation === 'monotone') claims.monotoneRun(points, curve, series.id);
       else for (let index = 0; index + 1 < points.length; index++) claims.linePair(points[index]!, points[index + 1]!, input.cats[points[index]!.ci]!.id, input.cats[points[index + 1]!.ci]!.id, series.id, interpolation);
       if (series.interpolateGaps) markBridgedGaps(input, series, 0, geometry, points, runIndex);

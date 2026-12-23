@@ -47,7 +47,7 @@ import { gapFillPaint } from './difference';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
 import { withUnit } from '../../unitJoin';
 import { defaultValueContent, endUnitSuffix, fanEdgeInKey, flaggedPoints, lineFocusFont, lineToDateIds, END_NAME_AIR, END_VALUE_ROOM, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelEndRoom, pointLabelSelection, prepareEndpointLabels, usesEndLabelKey, valueUnit, pointLabelsFollowShape } from './labels';
-import { latestRingReach } from './marks';
+import { latestRingReach, referenceDash } from './marks';
 import { forecastBoundaryX } from './shared';
 import { rangeRuns } from './range';
 import { outerFanEdge } from './fan';
@@ -335,7 +335,7 @@ function lineLegend(theme: Theme, domain: LineDomain, paints: LinePaints, _text:
         ...(paints.lineHollowOf(s) ? { hollow: true, width: paints.lineWidthOf(s) } : {}),
         ...(!isArea && paints.legendDashOf(s, i) ? { dash: paints.legendDashOf(s, i), lineCap: paints.legendDashOf(s, i)?.join(',') === dashToken(theme, 'dotted').join(',') ? 'round' as const : 'butt' as const } : {}) }];
     }),
-    ...refSeries.map((s) => ({ id: s.id, label: s.label, paint: paints.ref(s), key: 'line' as const, width: strokeToken(theme, 'rule'), dash: dashToken(theme, 'reference') })),
+    ...refSeries.map((s) => ({ id: s.id, label: s.label, paint: paints.ref(s), key: 'line' as const, width: strokeToken(theme, 'rule'), ...referenceDash(theme, s) })),
     // Band keys after the data series, outermost first, only for bands that
     // paint. The ladder is measured for a WASH; at 9x9px adjacent rungs read as
     // one smudge, so each chip gets an edge in the centre's own ink.
@@ -881,6 +881,37 @@ function gridTopRoom(env: LineEnv, domain: LineDomain, reserves: LineReserves, t
   return top;
 }
 
+/**
+ * Internal: this pass keeps room for value labels at the plot's edges inside the plot: `inner` for the highest and
+ * the lowest point of every line, `ends` for the named values at line ends that found no seat.
+ */
+export const POINT_ROOM = Symbol('pointRoom');
+export interface PointRoom { inner?: boolean; ends?: ReadonlySet<Id> }
+export const pointRoomOf = (options: object): PointRoom | undefined => (options as { [POINT_ROOM]?: PointRoom })[POINT_ROOM];
+
+/** The room over the highest and under the lowest of those points, on a scale whose ends the engine sets. */
+function pointRoom(domain: LineDomain, text: LineText, plotH: number): { over: number; under: number } {
+  const { options, dLo, dHi } = domain;
+  const va = options.valueAxis ?? {};
+  const asked = pointRoomOf(options);
+  if (!asked || plotH < SHORT_PLOT || va.log || va.min !== undefined || va.max !== undefined || domain.clamp) return { over: 0, under: 0 };
+  let [peak, low] = [-Infinity, Infinity];
+  for (const series of domain.drawnSeries) {
+    const row = domain.pv[domain.rowOf.get(series)!]!;
+    row.forEach((value, ci) => {
+      if (value !== null && asked.ends?.has(`point:${series.id}:${domain.cats[ci]!.id}`)) [peak, low] = [Math.max(peak, value), Math.min(low, value)];
+      const [left, right] = [row[ci - 1] ?? null, row[ci + 1] ?? null];
+      if (!asked.inner || value === null || left === null || right === null) return;
+      if (left <= value && right <= value) peak = Math.max(peak, value);
+      if (left >= value && right >= value) low = Math.min(low, value);
+    });
+  }
+  const seat = text.labelH + 10;
+  // Zero stays on the axis line.
+  const under = Number.isFinite(low) && dLo !== 0 ? seatRoom(-low, [-dHi, -dLo], seat, plotH) : 0;
+  return { under, over: Number.isFinite(peak) ? seatRoom(peak, [dLo, dHi], seat, plotH - under) : 0 };
+}
+
 /** The value-axis title in its own row sits this far under the top of the head band. */
 const AXIS_TITLE_TOP = 4;
 /** From a title's right end to the next thing in its row: the FC header, or a CAGR arm's leg under it. */
@@ -1044,10 +1075,11 @@ export function linePlotArea(
   const legendGap = headInPlot ? frame.plot.y - frame.legend!.rect.y - frame.legend!.rect.h : 0;
   const tickHead = headInPlot && axis.axisShown ? Math.max(0, measure('0', text.secondaryFont).height / 2 - legendGap) : 0;
   const innerHead = headInPlot ? Math.min(Math.max(tickHead, topPad), plot.h) : 0;
-  const topRoom = innerHead + gridTopRoom(env, domain, reserves, text, plot.h - innerHead, markerExtent);
+  const room = pointRoom(domain, text, plot.h - innerHead);
+  const topRoom = innerHead + Math.max(room.over, gridTopRoom(env, domain, reserves, text, plot.h - innerHead - room.under, markerExtent));
   const yRange: [number, number] = isBump
     ? reverse ? [plot.y + plot.h, plot.y] : [plot.y, plot.y + plot.h]
-    : reverse ? [plot.y + innerHead, plot.y + plot.h] : [plot.y + plot.h, plot.y + topRoom];
+    : reverse ? [plot.y + innerHead, plot.y + plot.h] : [plot.y + plot.h - room.under, plot.y + topRoom];
   const y = (options.valueAxis?.log ? logScale : linearScale)([dLo, dHi], yRange);
   const project = domain.clamp?.project;
   return {

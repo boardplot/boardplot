@@ -23,10 +23,10 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  * indexes of their own, which this function commits in claim order.
  */
 
-import { maxOf } from '../../arrays';
+import { maxOf, minOf } from '../../arrays';
 import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
-import { canvasMargin, keepsRightMargin, labelEdgeAir } from '../../theme';
+import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass } from '../../theme';
 import type { InternalFootnoteOptions } from '../../frame';
 import { applyValueAxisTitleInk } from '../../axis';
 import { PARTIAL_KEY, partialIds, saysToDate, toDateFits } from '../../partialPeriod';
@@ -35,13 +35,13 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, spliceAnnotationNodes, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
-import { heightOmitted, PLOT_FLOOR_RECT } from '../../sizing';
+import { DIGIT_SEAT, heightOmitted, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import type { TickBandDerived } from '../../label/tickRow';
-import { labelCtx, leaderPieces, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
+import { labelCtx, leaderPieces, PRIORITY, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry } from '../../ratioTier';
 import { defaultAnnotationId, type AnchorRef } from '../../types/annotations';
 import { noTotal } from '../../stackAdds';
@@ -57,7 +57,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
+import { END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, CROSSED_IN_TURN, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
 import type { LineAnomaly, LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
@@ -67,7 +67,8 @@ import type { AnomalyDerived } from '../column/types';
 import type { TextMeasurer } from '../../text';
 import type { NearZeroTail } from './nearZero';
 import { lineText, linePaints } from './paints';
-import { linePlotArea, lineReserves, sigRound, solveLineFrame } from './plot';
+import { linePlotArea, lineReserves, POINT_ROOM, pointRoomOf, sigRound, solveLineFrame } from './plot';
+import { GOAL_SEATS } from './difference';
 import { layoutLineMarks } from './scene';
 import type { LineOptions } from './types';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
@@ -478,6 +479,7 @@ function annotateLine(
     yScale: y,
     meanValue: scene.meanValue,
     meanValueFor: scene.meanValueFor,
+    meanSeries: (id) => domain.drawnSeries.length < 2 || (options as { [PLAIN_MEAN]?: true })[PLAIN_MEAN] ? undefined : (id === undefined ? domain.drawnSeries[0]! : domain.drawnSeries.find((s) => s.id === id))?.label,
     // A mean keeps every source period, and its label names them where the plot draws fewer.
     meanSpan: viewportMeanSpan(domain.population),
     ...categoryTargetFields(cats.map((c) => c.id), area.forecastPlot, xOf, 'x'),
@@ -830,7 +832,8 @@ function assembleLineGeometry(input: LineAssembly): Geometry<LineMarks, LineDeri
  * keeps every value that fits, and each lost one carries its own warning.
  */
 function firstLastFallback(domain: LineDomain, requests: LabelRequest[], solved: SolveResult, warnings: LintWarning[]): LabelRequest[] | undefined {
-  if (domain.labelModes.values !== 'extremes') return undefined;
+  // The pass that keeps room for the peak and the low drops a value without a seat alone.
+  if (domain.labelModes.values !== 'extremes' || pointRoomOf(domain.options)?.inner) return undefined;
   const catIndex = new Map(domain.cats.map((category, index) => [category.id, index] as const));
   const series = new Map(domain.drawnSeries.map((s) => [s.id, s] as const));
   const endsOf = (id: Id): (number | undefined)[] => {
@@ -872,12 +875,33 @@ export function layoutLine(
   authoredOptions: import('../../types/options').LineOptions = {},
 ): Geometry<LineMarks, LineDerived> {
   const check = (authoredOptions as LineOptions & { [GRID_LINE_KEY_TRIAL]?: GridLineKeyTrial })[GRID_LINE_KEY_TRIAL];
-  if (!check) return drawLine(data, authoredOptions);
+  if (!check) return drawNamed(data, authoredOptions);
   const key: { geometry?: Geometry<LineMarks, LineDerived> } = {};
-  const geometry = drawLine(data, authoredOptions, key);
+  const geometry = drawNamed(data, authoredOptions, key);
   check.calls++;
   if (key.geometry !== geometry) check.same = false;
   return geometry;
+}
+
+/** Where the end names replace the key, the plot takes the key's row and an automatic height stays as it was with the key. */
+function heldHeight(now: Geometry<LineMarks, LineDerived>, next: typeof now): typeof now {
+  const held = plotForFloor(now);
+  return now.legend && held.h < plotForFloor(next).h ? Object.assign(next, { [PLOT_FLOOR_RECT]: held }) : next;
+}
+
+/** An inline name that keeps off its own line, or end names kept off the key, may not cost another label its seat. */
+function drawNamed(data: LineChartData, options: import('../../types/options').LineOptions, gridKey?: { geometry?: Geometry<LineMarks, LineDerived> }): Geometry<LineMarks, LineDerived> {
+  const geometry = drawLine(data, options, gridKey);
+  if (KEY_FIRST in geometry) {
+    const keyed = drawLine(data, { ...options, [KEY_FIRST]: true } as typeof options, gridKey);
+    const printed = wholeLabels(geometry, true);
+    if ([...wholeLabels(keyed, true)].some((id) => !printed.has(id))) return keyed;
+    return panelTypeClass(options) === undefined ? heldHeight(keyed, geometry) : geometry;
+  }
+  if (options.seriesLabels !== 'inline' || !geometry.legend && !geometry.labels.some((label) => label.hidden && label.kind !== 'category')) return geometry;
+  const shown = new Set(geometry.labels.flatMap((label) => label.hidden ? [] : [label.id]));
+  const inTurn = drawLine(data, { ...options, [CROSSED_IN_TURN]: true } as typeof options);
+  return inTurn.labels.some((label) => !label.hidden && !shown.has(label.id)) ? inTurn : geometry;
 }
 
 function drawLine(data: LineChartData, authoredOptions: import('../../types/options').LineOptions,
@@ -886,12 +910,23 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // The continuous-axis domain resolves numeric x anchors before the annotation pass reads category ids.
   let options = withLocaleStrings(authoredOptions as LineOptions);
   let geometry = layoutLinePass(data, options, gridKey);
+  // A computed mean names its series only where that costs no annotation its seat; otherwise it prints as short as it can.
+  const shortenMeans = () => {
+    if ((options as { [PLAIN_MEAN]?: true })[PLAIN_MEAN] || data.series.length < 2
+      || !options.annotations?.some((a) => a.kind === 'valueLine' && a.label === undefined && typeof a.value !== 'number')
+      || !geometry.labels.some((label) => label.hidden === 'collision' && label.owner.annotationId !== undefined)) return;
+    options = { ...options, [PLAIN_MEAN]: true } as LineOptions;
+    geometry = layoutLinePass(data, options);
+  };
+  shortenMeans();
   // Labels right of the plot end at the frame margin and narrow it. Where a point value or a callout has no seat beside its point then,
   // the end names, the anomaly values and the last value keep their own air to the canvas edge.
   if (!keepsRightMargin(options)) {
-    // A label without a seat counts first, then one that moved off its point on a leader.
+    // A label without a seat counts first, then one that moved off its point on a leader. One value at a line's end outweighs the inner
+    // values that 'all' seats one by one.
     const lost = (of: typeof geometry) => of.labels.reduce((sum, label) => label.kind !== 'point' && label.kind !== 'annotation' ? sum
-      : sum + (label.hidden === 'collision' ? 100 : label.hidden === undefined && label.leader ? 1 : 0), 0);
+      : sum + (label.hidden === 'collision' ? 100 * (options.valueLabels === 'all' && label.priority >= PRIORITY.endpoint ? of.labels.length : 1)
+        : label.hidden === undefined && label.leader ? 1 : 0), 0);
     const relaid = (change: object, keep: (next: typeof geometry) => boolean) => {
       const nextOptions = { ...options, ...change } as LineOptions;
       const next = layoutLinePass(data, nextOptions);
@@ -923,6 +958,7 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   }
   // a right valueLine label with no seat gets the margin it needs.
   // Measured in the bold label font the valueLine text is drawn in.
+  shortenMeans();
   const env = resolveLineEnv(options, []);
   const labelFont = { family: env.theme.type.family, ...env.theme.type.label, weight: emphasisWeight(env.theme) };
   const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width, labelEdgeAir(env.theme, options, env.size.width, 4));
@@ -972,11 +1008,62 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // A chart that hides some of its point values and draws no
   // scale of three ticks leaves those values unreadable, so it is laid out
   // again with its value axis. An authored valueAxis.show keeps its word.
-  if (options.valueAxis?.show !== undefined) return geometry;
+  if (options.valueAxis?.show !== undefined) return withLabelRoom(data, options, geometry);
   const ticks = geometry.axes.find((axis) => axis.axis === 'y')?.ticks.filter((tick) => tick.labelId).length ?? 0;
   // A value the note line names is taken off the chart after this pass (markNotedLabels): it counts as hidden.
   const hidden = geometry.labels.some((label) => label.kind === 'point' && label.hidden && label.owner.seriesId !== undefined);
-  return ticks < 3 && hidden ? layoutLinePass(data, { ...options, valueAxis: { ...options.valueAxis, show: true } }) : geometry;
+  if (ticks < 3 && hidden) {
+    options = { ...options, valueAxis: { ...options.valueAxis, show: true } };
+    geometry = layoutLinePass(data, options);
+  }
+  return withLabelRoom(data, options, geometry);
+}
+
+/** Each room stands only where it prints more and costs no label. */
+function withLabelRoom(data: LineChartData, options: LineOptions, geometry: Geometry<LineMarks, LineDerived>): Geometry<LineMarks, LineDerived> {
+  let [now, at] = [geometry, options];
+  const more = (change: object, keyNames = false) => {
+    const nextOptions = { ...at, ...change } as LineOptions;
+    const next = printsMore(now, layoutLinePass(data, nextOptions), keyNames);
+    if (next === now) return;
+    if (panelTypeClass(options) === undefined) heldHeight(now, next);
+    if (KEY_FIRST in now) Object.assign(next, { [KEY_FIRST]: true });
+    [now, at] = [next, nextOptions];
+  };
+  if (options.variant !== 'bump') {
+    const inner = hiddenPoints(now, (points) => {
+      const ys = points.map((point) => point.y);
+      const [top, bottom] = [minOf(ys), maxOf(ys)];
+      return points.filter((point) => point.y === top || point.y === bottom);
+    });
+    if (inner.size > 0 && (options.valueLabels === 'all' || options.valueLabels === 'extremes')) more({ [POINT_ROOM]: { inner: true } });
+    const ends = hiddenPoints(now, (points) => [points[0]!, points[points.length - 1]!]);
+    if (ends.size > 0) more({ [POINT_ROOM]: { ...pointRoomOf(at), ends } }, true);
+  }
+  if (now.labels.some((label) => label.hidden && label.id.startsWith('target-label:'))) more({ [GOAL_SEATS]: true });
+  return now;
+}
+
+/** The ids of the values without a seat among the picked points of each line. */
+function hiddenPoints(geometry: Geometry<LineMarks, LineDerived>, pick: (points: LineMarks['series'][number]['points']) => LineMarks['series'][number]['points']): Set<Id> {
+  const hidden = new Set(geometry.labels.flatMap((label) => label.kind === 'point' && label.hidden ? [label.id] : []));
+  if (hidden.size === 0) return hidden;
+  return new Set(geometry.marks.series.flatMap(({ seriesId, points }) => points.length === 0 ? []
+    : pick(points).map((point) => `point:${seriesId}:${point.categoryId}`).filter((id) => hidden.has(id))));
+}
+
+/** The labels a drawing prints whole; `keyNames` counts a name in the key as the name at its line. */
+function wholeLabels(of: Geometry<LineMarks, LineDerived>, keyNames: boolean): Set<Id> {
+  return new Set([...of.labels.flatMap((label) => label.hidden || label.title || label.kind === 'tick' ? [] : [label.id]), ...(keyNames && of.legend?.items || []).map((item) => `series:${item.id}`)]);
+}
+
+/** The next drawing where it prints more labels and costs none, else the one drawn now. */
+function printsMore(now: Geometry<LineMarks, LineDerived>, next: typeof now, keyNames: boolean): typeof now {
+  const [printed, prints] = [wholeLabels(now, keyNames), wholeLabels(next, keyNames)];
+  if (prints.size <= printed.size || ![...printed].every((id) => prints.has(id))) return now;
+  // The height searches count a new label as hidden, so an automatic height stays as it was.
+  for (const label of next.labels) if (prints.has(label.id) && !printed.has(label.id)) Object.assign(label, { [DIGIT_SEAT]: { noted: label.id.startsWith('target-label:'), hidden: true, lineH: label.rect.h } } satisfies DigitSeated);
+  return next;
 }
 
 function inlineFallbackApplies(options: LineOptions, domain: LineDomain, env: LineEnv): boolean {
@@ -1006,6 +1093,12 @@ function withoutInlineFallback(options: LineOptions): LineOptions {
   const { seriesLabels: _drop, ...rest } = options;
   return { ...rest, [INLINE_FALLBACK]: false } as LineOptions;
 }
+
+/** Internal: a computed mean does not name the series it reads. */
+const PLAIN_MEAN = Symbol('plainMean');
+
+/** Internal: a lost end value moves the names to the key at once. On a drawing: its names kept the line ends only through room in the plot. */
+const KEY_FIRST = Symbol('keyFirst');
 
 /** Internal: solve the diff labels before the chart labels. */
 const DIFF_FIRST = Symbol('diffFirst');
@@ -1156,7 +1249,7 @@ function layoutLinePass(
       alternate: true,
       // A rank chart folds a value that finds no seat into the name instead (below).
       keepEnds: !env.isBump,
-    })) } : {}),
+    })), rowsFill: !env.isBump } : {}),
     // A value reads as its own point's (label/ownership.ts); stacked values sit in their bands.
     ...(domain.isStacked || (!reserves.annList.length && !plan.labelRequests.some(request => request.kind === 'point')) ? {} : {
       pointOwnership: {
@@ -1233,11 +1326,19 @@ function layoutLinePass(
   }
   // If short leaders cannot seat every end value, the existing key names all of them together.
   if (!env.isBump && (!domain.isArea || domain.x?.range) && !domain.fan && domain.drawnSeries.length <= 5 && !usesEndLabelKey(options)
-    && options.seriesLabels !== 'key' && options.seriesLabels !== 'none' &&
-    solved.placed.some(label => label.kind === 'point' && label.hidden === 'collision' &&
+    && options.seriesLabels !== 'key' && options.seriesLabels !== 'none') {
+    const lost = solved.placed.flatMap(label => label.kind === 'point' && label.hidden === 'collision' &&
       (label.owner.categoryId === domain.cats[domain.lastIdxOf.get(label.owner.seriesId ?? '') ?? -1]?.id
-        || domain.x?.range && domain.isArea && label.owner.categoryId === domain.cats[0]?.id))) {
-    return layoutLinePass(data, { ...withoutInlineFallback(options), [END_LABEL_KEY]: true } as LineOptions);
+        || domain.x?.range && domain.isArea && label.owner.categoryId === domain.cats[0]?.id) ? [label.id] : []);
+    if (lost.length) {
+      // First the names stay at the line ends and the lost value gets its room inside the plot.
+      const room = pointRoomOf(options);
+      if (!(KEY_FIRST in options) && !lost.every(id => room?.ends?.has(id))) {
+        const roomy = layoutLinePass(data, { ...options, [POINT_ROOM]: { ...room, ends: new Set([...room?.ends ?? [], ...lost]) } } as LineOptions);
+        if (lost.every(id => roomy.labels.some(label => label.id === id && !label.hidden))) return Object.assign(roomy, { [KEY_FIRST]: true });
+      }
+      return layoutLinePass(data, { ...withoutInlineFallback(options), [END_LABEL_KEY]: true } as LineOptions);
+    }
   }
   keepEndValueOrder(solved.placed, plan.labelRequests, solveCtx.pins, solveCtx.labelOffsets);
   applyValueAxisTitleInk(solved.placed);
