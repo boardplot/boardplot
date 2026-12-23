@@ -12,7 +12,7 @@ import { chartString } from '../../strings/funnel';
 import { numberMinus } from '../../numberMarks';
 import { clamp } from '../../geometry';
 import { type FontSpec, type TextMeasurer } from '../../text';
-import { fitText as fitTextPolicy, type FitOptions } from '../../label/fitText';
+import { fitText as fitTextPolicy, lineBox, type FitOptions } from '../../label/fitText';
 
 export interface FittedText {
   lines: string[];
@@ -22,10 +22,6 @@ export interface FittedText {
   h: number;
   /** The untruncated text, present only when a line was cut. */
   title?: string;
-}
-
-export function lineHeight(font: FontSpec): number {
-  return font.size * (font.lineHeight ?? 1.2);
 }
 
 /**
@@ -46,7 +42,7 @@ export function fitText(
   return {
     lines,
     w: Math.max(1, ...lines.map((line) => measure(line, font).width)),
-    h: lines.length * lineHeight(font),
+    h: lines.length * lineBox(font),
     ...(fitted.title !== undefined ? { title: fitted.title } : {}),
   };
 }
@@ -77,7 +73,7 @@ function calloutForm(
   const lines = [head, ...body.lines];
   const w = Math.max(...lines.map((line) => measure(line, font).width));
   const cut = body.title !== undefined || measure(head, font).width > cap;
-  return { lines, w, h: lines.length * lineHeight(font), ...(cut ? { title: `${wide} · ${pair}` } : {}) };
+  return { lines, w, h: lines.length * lineBox(font), ...(cut ? { title: `${wide} · ${pair}` } : {}) };
 }
 
 /**

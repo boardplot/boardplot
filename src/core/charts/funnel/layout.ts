@@ -1,8 +1,5 @@
-import { warnReferenceIgnored } from '../../dataGaps';
 import { a11yDescription } from '../../a11yDescription';
 import { chartString } from '../../strings/funnel';
-import { chartPalette, chartTheme } from '../chartEnv';
-import { labelOn as chartLabelOn } from '../labelOn';
 import { structureCount } from '../../structureCounts';
 import type { PaintWarningRule } from '../../types/scene';
 /**
@@ -22,16 +19,15 @@ import type { PaintWarningRule } from '../../types/scene';
  */
 
 import type { AnchorResolution } from '../../annotate';
-import { runAnnotatePass } from '../../annotatePass';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
-import { warnSpreadOverflow } from '../../collide';
-import { formatAutomaticNumber, formatAutomaticPercent, smallRateDecimals } from '../../format';
+import { formatAutomaticNumber } from '../../format';
 import { numberMinus } from '../../numberMarks';
 import { cellMeta } from '../../types/cell';
 import type { Rect } from '../../geometry';
 import { clamp, rectContains, rectsOverlap } from '../../geometry';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelsToNodes, SWATCH_RESERVE } from '../../label/emit';
+import { lineBox } from '../../label/fitText';
 import { isOthersFill, othersSeparation, withSegmentSeams } from '../../markVisibility';
 import {
   labelCtx,
@@ -41,23 +37,20 @@ import {
   type SlotCandidate,
   type SolveCtx,
 } from '../../label/solver';
-import { NormalizeError, normalizeCategory, normalizeSeriesValues, normalizeScenario, resolveHighlight, resolveSize } from '../../normalize/shared';
+import { normalizeScenario } from '../../normalize/shared';
 import { linearScale } from '../../scale';
-import { authoredNotes, frameTextOptions, normalizeLegendOption, solveFrame, type LegendItemInput, authoredFootnoteCount } from '../../frame';
-import { rowSizing, sideKeyOff } from '../../sizing';
-import { defaultMeasurer, type FontSpec } from '../../text';
+import { authoredFootnoteCount } from '../../frame';
+import { rowSizing } from '../../sizing';
+import { type FontSpec } from '../../text';
 import {
   canvasMargin,
-  effectiveFill,
-  colorRolePaints,
   paintColor,
-  seriesPaint as themeSeriesPaint,
   emphasisWeight,
 } from '../../theme';
 import type { AnchorRef, Annotation } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { ChartData, Series } from '../../types/data';
-import type { FunnelOptions, LabelKind } from '../../types/options';
+import type { FunnelOptions } from '../../types/options';
 import type { SlotId } from '../../types/cell';
 import type {
   Geometry,
@@ -69,12 +62,10 @@ import type {
   ShownTexts,
 } from '../../types/scene';
 import { authoredTrackWidth, columnOverrideWarnings, trackPlotFloor } from '../columnOverrides';
-import { layoutCenteredFunnel, rampFunnelPaint, shadeStage } from './centered';
+import { layoutCenteredFunnel } from './centered';
 import { funnelComparisonLayout } from './comparisons';
-import { clampedNote, deriveFunnel, funnelValueFormats, missingGlyph } from './derive';
-import { INSIDE_MIN_H, INSIDE_MIN_W } from '../band/insideMin';
-import { barWidthForOutsideValues, OUTSIDE_GAP, outsideStart, outsideWidth } from './outsideValues';
-import { belowCalloutCandidates, dropCallout, fitText, type FittedText, LABEL_PAD, laneY, LANE_PAD, lineHeight, rowGapFraction, type DropCallout } from './rowsText';
+import { annotateFunnel, funnelFrame, funnelInput, warnHiddenLabels } from './shared';
+import { belowCalloutCandidates, dropCallout, fitText, type FittedText, LABEL_PAD, laneY, LANE_PAD, rowGapFraction, type DropCallout } from './rowsText';
 import { composedTextRole } from '../../textRole';
 import { footnoteSuffix } from '../../footnoteMark';
 import { maxOf, pushAll } from '../../arrays';
@@ -101,8 +92,6 @@ export interface FunnelDerived {
 const CAT_LABEL_LINES = 2;
 /** The longest bar is never shorter than this; the stage widths read against it. */
 const MIN_LONGEST_BAR = 96;
-/** The room an inside segment value keeps on each side. */
-const INSIDE_SIDE_PAD = 4;
 /** Space between the widest bar end (or its total) and the conversion column. */
 const CONVERSION_GAP = 12;
 /** How far inside the bar end a callout's leader lands. */
@@ -158,82 +147,24 @@ export function layoutFunnel(
 ): Geometry<FunnelMarks, FunnelDerived> {
   if (options.variant === 'centered') return layoutCenteredFunnel(data, options);
   const warnings = rowOptionWarnings(options);
-  const theme = chartTheme(options);
-  const paletteRamp = chartPalette(theme, options.palette, warnings);
-  const size = resolveSize(options.size);
-  const measure = options.measure ?? defaultMeasurer;
-  const fmtPct = (rate: number) => {
-    const pct = rate * 100;
-    return formatAutomaticPercent(pct, smallRateDecimals(pct), false, options.locale?.language);
-  };
-  const highlights = new Set(resolveHighlight(options.highlight));
-  const labelsOpt = options.labels;
-  const labelOn = (kind: LabelKind): boolean => chartLabelOn(options, kind);
-
-  // ---- normalize ----
-  if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-    throw new NormalizeError('empty-data', 'categories', 'funnel requires at least one stage', undefined, undefined, ['data', 'categories']);
-  }
-  if (!Array.isArray(data.series) || data.series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'funnel requires at least one series', undefined, undefined, ['data', 'series']);
-  }
-  const stages = data.categories.map((c, i) => normalizeCategory(c as never, i));
-  const plotted = data.series.filter((s) => s.role !== 'reference');
-  warnReferenceIgnored(warnings, 'funnel', data.series);
-  // Series that share a colour role take distinct steps of it.
-  const rolePaints = colorRolePaints(plotted);
-  if (plotted.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'funnel requires at least one data-role series', undefined, undefined, ['data', 'series']);
-  }
-  const { values, known, stageTotals, shownTotals, conversions, worstDrop, clamped, raster } = deriveFunnel(plotted, stages, options, warnings, data.series);
-  const glyph = missingGlyph(theme);
-  const cells = plotted.map((series, si) => normalizeSeriesValues(series, stages, si, 'values', data.series));
-  const { valueText, totalFmt } = funnelValueFormats(plotted, cells, raster);
-  // `text` is the cell's value text when the caller already made it: it is then not made again.
-  const cellText = (si: number, ci: number, value: number, text: string = valueText(si, ci, value)): string | null => {
-    const label = cellMeta(cells[si]![ci]!)?.label;
-    return label === false ? null : typeof label === 'string' ? label.replace(/\$\{value\}/g, text) : text;
-  };
+  const input = funnelInput(data, options, warnings);
+  const { theme, size, highlights, measure, labelOn, fmtPct, stages, plotted, cells, valueText, cellText, totalTexts, paintOf } = input;
+  const annotations: Annotation[] = options.annotations ?? [];
+  const annotates = (...kinds: Annotation['kind'][]) => annotations.some((ann) => kinds.includes(ann.kind));
+  const { values, known, stageTotals, conversions, worstDrop } = input;
   /** The value text a cell's label prints (ShownTexts); none where an authored label leaves the value out. */
-  const cellShows = (si: number, ci: number, value: number, text: string = valueText(si, ci, value)): ShownTexts | undefined => {
+  const cellShows = (si: number, ci: number, text: string): ShownTexts | undefined => {
     const label = cellMeta(cells[si]![ci]!)?.label;
     return label === false || (typeof label === 'string' && !label.includes('${value}')) ? undefined : { value: text };
   };
 
-
   // ---- frame ----
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
-  // A stage split into several series names them in a key above the
-  // plot unless the author turned the key off.
-  const legendOpts = normalizeLegendOption(options.legend, plotted.length > 1 ? { position: 'top' } : undefined);
-  const legendItems: LegendItemInput[] = plotted.map((s, si) => ({
-    id: s.id,
-    label: s.label ?? s.id,
-    paint: seriesPaint(s, si),
-    pattern: seriesPattern(s),
-  }));
-  if (legendOpts?.order) {
-    const rank = new Map(legendOpts.order.map((id, i) => [id, i]));
-    legendItems.sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
-  }
   // Emphasis is never a key entry. A highlighted stage changes its
   // row (bold name, tint band, bold outgoing caption), and `legend: 'none'`
   // draws no key at all.
-  const keyed = legendOpts ? { options: legendOpts, items: legendItems } : undefined;
-  const frameResult = solveFrame(
-    {
-      size,
-      margin,
-      ...frameTextOptions(options),
-      footnotes: [...authoredNotes(options), ...clampedNote(clamped, options)],
-      legend: keyed,
-      ...(sideKeyOff(options) ? { sideKeyGivesWay: true } : {}),
-      theme,
-      measure,
-    },
-    occupied,
-  );
+  const frameResult = funnelFrame(input, options, margin, seriesPattern, occupied);
   const inner = frameResult.plot;
   const innerRight = inner.x + inner.w;
 
@@ -245,7 +176,6 @@ export function layoutFunnel(
   const captionFont: FontSpec = { family: theme.type.family, ...theme.type.footnote };
   const captionStrong: FontSpec = { ...captionFont, weight: emphasisWeight(theme) };
   const tickStrong: FontSpec = { ...tickFont, weight: emphasisWeight(theme) };
-  const highlightedStep = (fromId: Id): boolean => highlights.has(fromId);
 
   // ---- reserved bands: stage labels LEFT (measured), stage totals RIGHT ----
   // The compact form (a card narrower than the full chart measures)
@@ -257,32 +187,27 @@ export function layoutFunnel(
   columnOverrideWarnings('funnel', overrides, [...(labelOn('category') ? ['label'] : []), ...(labelOn('total') ? ['value'] : [])], [], warnings);
   const nameTrack = overrides?.label?.width === undefined || !labelOn('category') ? undefined
     : authoredTrackWidth('label', overrides.label.width, 40, inner.w - barsKeep - 28, warnings);
-  const catCap = nameTrack ?? (compactForm ? Math.max(40, inner.w * 0.18) : Math.max(50, inner.w * 0.24));
+  const naturalCatCap = compactForm ? Math.max(40, inner.w * 0.18) : Math.max(50, inner.w * 0.24);
   // The stage name is fitted to its band MINUS the footnote mark, and the
   // mark goes on after: an ellipsis takes the tail of the name and never
   // the reference the reader follows.
   const catMarkOf = (c: (typeof stages)[number]): string =>
     footnoteSuffix(c.footnote, c.id, { count: authoredFootnoteCount(options), warnings });
-  const catNameOf = (c: (typeof stages)[number]): string => c.label ?? c.id;
-  const catLabelOf = (c: (typeof stages)[number]): string => `${catNameOf(c)}${catMarkOf(c)}`;
   // The highlighted stage's name is set bold.
   const catFont = (c: (typeof stages)[number]): FontSpec => (highlights.has(c.id) ? tickStrong : tickFont);
-  const withCatMark = (fitted: FittedText, c: (typeof stages)[number]): FittedText => {
+  const fitCatName = (c: (typeof stages)[number], maxWidth: number, maxLines: number): FittedText => {
+    const font = catFont(c);
     const mark = catMarkOf(c);
-    if (!mark) return fitted;
-    const lines = [...fitted.lines];
-    lines[lines.length - 1] = `${lines[lines.length - 1] ?? ''}${mark}`;
-    return { ...fitted, lines, w: fitted.w + measure(mark, catFont(c)).width };
+    const markW = mark ? measure(mark, font).width : 0;
+    const fitted = fitText(c.label ?? c.id, font, Math.max(1, maxWidth - markW), maxLines, measure, { target: options.target, typeRole: 'axis' });
+    return { ...fitted, lines: [...fitted.lines.slice(0, -1), `${fitted.lines.at(-1)}${mark}`], w: fitted.w + markW };
   };
-  const fitCatName = (c: (typeof stages)[number], maxWidth: number, maxLines: number): FittedText =>
-    withCatMark(fitText(catNameOf(c), catFont(c), Math.max(1, maxWidth - (catMarkOf(c) ? measure(catMarkOf(c), catFont(c)).width : 0)), maxLines, measure, { target: options.target, typeRole: 'axis' }), c);
-  const catInfo = stages.map((c) => fitCatName(c, catCap, CAT_LABEL_LINES));
+  const catInfo = stages.map((c) => fitCatName(c, nameTrack ?? naturalCatCap, CAT_LABEL_LINES));
   const bandW = labelOn('category') ? (nameTrack ?? maxOf(catInfo.map((c) => c.w))) + 14 : 0;
-  const totalTexts = stages.map((c, ci) => { const total = shownTotals[c.id] ?? null; return total === null ? glyph : plotted.length === 1 ? cellText(0, ci, total) ?? '' : totalFmt(total); });
   const totalSizes = totalTexts.map((t) => measure(t, strongFont));
   const totalNaturalW = maxOf(totalSizes.map((t) => t.width));
   // The floor counts the columns as they fit unset: an authored width gives way, so it never raises the floor.
-  const naturalBandW = nameTrack === undefined ? bandW : maxOf(stages.map((c) => fitCatName(c, compactForm ? Math.max(40, inner.w * 0.18) : Math.max(50, inner.w * 0.24), CAT_LABEL_LINES).w)) + 14;
+  const naturalBandW = nameTrack === undefined ? bandW : maxOf(stages.map((c) => fitCatName(c, naturalCatCap, CAT_LABEL_LINES).w)) + 14;
   const totalReserve = labelOn('total')
     ? (overrides?.value?.width === undefined ? totalNaturalW : authoredTrackWidth('value', overrides.value.width, totalNaturalW, inner.w - bandW - barsKeep - 14, warnings)) + 14
     : 8;
@@ -294,7 +219,7 @@ export function layoutFunnel(
   // column rather than cutting a stage name, and only a column it cannot
   // afford at all sends it under the bar.
   let callout: DropCallout | null = null;
-  if (worstDrop && options.worstDropCallout === true && labelsOpt !== false && !(options.annotations ?? []).some((a) => a.kind === 'note')) {
+  if (worstDrop && options.worstDropCallout === true && options.labels !== false && !annotates('note')) {
     callout = dropCallout(
       formatAutomaticNumber((1 - worstDrop.rate) * 100, { locale: options.locale?.language, decimals: 0 }),
       stages.find((c) => c.id === worstDrop!.fromId)?.label ?? worstDrop.fromId,
@@ -310,7 +235,7 @@ export function layoutFunnel(
   // centered funnel, so its label sits beside the arm and not on a row's value line.
   // Only when the longest bar keeps its shortest readable length: a narrower
   // frame draws as before, with the label hidden, and the minimum width stays.
-  const cagrColumn = (options.annotations ?? []).some((a) => a.kind === 'cagr')
+  const cagrColumn = annotates('cagr')
     ? measure(`${numberMinus(options.locale?.language)}100.0% p.a.`, strongFont).width + (compactForm ? 24 : 48) : 0;
   const cagrReserve = inner.w - bandW - totalReserve - (callout?.reserve ?? 0) - cagrColumn >= MIN_LONGEST_BAR
     ? cagrColumn : 0;
@@ -325,8 +250,8 @@ export function layoutFunnel(
     ? chartString(options, 'stageIncreased')
     : chartString(options, 'stageAdvance', { v1: fmtPct(conv.rate) }) }));
   const captions = new Map(labelOn('point') ? steps.map(({ fromId, text }) => {
-    const font = highlightedStep(fromId) ? captionStrong : captionFont;
-    const caption: FittedText = { lines: [text], w: measure(text, font).width, h: lineHeight(font) };
+    const font = highlights.has(fromId) ? captionStrong : captionFont;
+    const caption: FittedText = { lines: [text], w: measure(text, font).width, h: lineBox(font) };
     return [fromId, caption] as const;
   }) : []);
   const convColW = Math.max(0, maxOf([...captions.values()].map((c) => c.w)));
@@ -338,10 +263,9 @@ export function layoutFunnel(
   // gets a band under the last row for its arrow, and a delta or abs on the
   // last stage a line under its bar end. Without the band they would cross
   // the captions or be hidden at the natural height.
-  const authoredKinds = new Set((options.annotations ?? []).map((a) => a.kind));
-  const arrowBandH = authoredKinds.has('diff') ? Math.ceil(lineHeight(labelFont) + 14) : 0;
+  const arrowBandH = annotates('diff') ? Math.ceil(lineBox(labelFont) + 14) : 0;
   const annotationBandH = arrowBandH +
-    (authoredKinds.has('delta') || authoredKinds.has('abs') ? Math.ceil(lineHeight(labelFont) + 10) : 0);
+    (annotates('delta', 'abs') ? Math.ceil(lineBox(labelFont) + 10) : 0);
   // A short pinned frame with an annotation band leaves the rows no room.
   // They keep a 10 px strip and the sizing below asks for the height they
   // need, so the gate refuses or grows the canvas instead of a layout error.
@@ -352,7 +276,6 @@ export function layoutFunnel(
   // Row bands: widen the inter-row gap enough for the conversion caption
   // level with it when the default band fraction would squeeze it out;
   // capped so bars stay readable.
-  const convProbe = measure(chartString(options, 'advanceProbe'), captionFont);
   const bf = options.bandFraction ?? 0.68;
   const piBase = 1 - bf;
   const stepApprox = rowsH / stages.length;
@@ -363,10 +286,9 @@ export function layoutFunnel(
   const worstCaption = callout && !callout.column && labelOn('point') ? captions.get(worstDrop!.fromId) : undefined;
   const calloutStackH = worstCaption ? callout!.below.h + LABEL_PAD : 0;
   const shownCaptions = [...captions.values()].map((c) => ({ ...c, h: c.h + (c === worstCaption ? calloutStackH : 0) }));
-  const multi = plotted.length > 1;
-  const captionOnlyBandH = Math.max(convProbe.height, maxOf(shownCaptions.map((c) => c.h)));
+  const captionOnlyBandH = Math.max(measure(chartString(options, 'advanceProbe'), captionFont).height, maxOf(shownCaptions.map((c) => c.h)));
   // a total annotation hangs below its bar and must fit in the lower half of the row gap.
-  const totalAnnotationGap = (options.annotations ?? []).some(ann =>
+  const totalAnnotationGap = annotations.some(ann =>
     (ann.kind === 'delta' || ann.kind === 'abs') && totalAnchorStage(ann.at) >= 0)
     ? 2 * (measure('0', labelFont).height + 6) : 0;
   // The gap widens only for captions that print; without them the
@@ -388,7 +310,7 @@ export function layoutFunnel(
   // the same on every row. Wide frames keep the chips in a block right of the
   // bars, narrow frames on a line under each bar, so the bars keep most of
   // the width.
-  const chipMode = multi && labelOn('segment');
+  const chipMode = plotted.length > 1 && labelOn('segment');
   const chips = chipMode ? chipColumns() : undefined;
   // Every rows funnel, single series included, draws thin bars at the top of
   // their steps, so a wide or tall frame never turns the bars into a poster.
@@ -419,6 +341,8 @@ export function layoutFunnel(
       return !!text && !chipIsRedundant(ci, drawn, text);
     });
   };
+  const labelH = Math.max(maxOf(catInfo.map((c) => c.h)), maxOf(totalSizes.map((t) => t.height)));
+  const barCap = inner.w < CARD_PLOT_W ? CHIP_BAR_CARD : CHIP_BAR;
   let band = chipRowBand();
   /** Height under a bar the chip line takes on that row. */
   const underH = (ci: number): number => (chipsOnRow(ci) ? chipUnderH : 0);
@@ -436,31 +360,7 @@ export function layoutFunnel(
   const chipLimit = innerRight - noteReserve - convReserve - 2;
   const chipX0 = chips === undefined ? x0 : chipsRight ? chipLimit - chips.blockW : x0;
 
-  // segment labels only when >1 outcome series (redundancy gate: a
-  // single-series row never prints segment value + identical total)
-  // Width: the text plus its padding. Height: the type size, not the line
-  // box — a 13px numeral reads inside a 15px bar, and measuring the box
-  // instead pushed every value of a thin row outside.
-  // The first segment also clears the baseline, which reaches 1px into it.
-  // The inside-label floor (28 x 14 px) holds here as in every band chart.
-  // An inside value keeps 4 px on each side.
-  const fitsInside = (textW: number, segmentW: number, first: boolean): boolean =>
-    textW + 2 * INSIDE_SIDE_PAD + (first ? 2 : 0) <= segmentW && labelFont.size <= band.bandwidth &&
-    segmentW >= INSIDE_MIN_W && band.bandwidth >= INSIDE_MIN_H;
-  const barW = chipMode ? Math.max(10, chipsRight ? barW0 - chips!.blockW - CHIP_BLOCK_GAP : barW0) : barWidthForOutsideValues({
-    barW: barW0, x0, limit: innerRight - noteReserve - convReserve - 2, maxTotal, fits: fitsInside,
-    rows: stages.map((_c, ci) => ({
-      total: known[ci]!,
-      totalW: labelOn('total') ? totalSizes[ci]!.width : 0,
-      segments: multi && labelOn('segment')
-        ? plotted.flatMap((_s, si) => {
-          const value = values[si]![ci] ?? null;
-          const text = value === null ? null : cellText(si, ci, value);
-          return text === null ? [] : [{ value: value!, textW: measure(text, labelFont).width }];
-        })
-        : [],
-    })),
-  });
+  const barW = chips && chipsRight ? Math.max(10, barW0 - chips.blockW - CHIP_BLOCK_GAP) : barW0;
   const xScale = linearScale([0, maxTotal || 1], [x0, x0 + barW]);
   const plot: Rect = { x: x0, y: rowsTop, w: barW, h: rowsH };
   const rowLanes = stages.map((_stage, ci): Rect => {
@@ -497,110 +397,7 @@ export function layoutFunnel(
   // cumEnd[ci][si] — pixel x of the right edge of segment si in stage ci
   const cumEnd: number[][] = stages.map(() => plotted.map(() => x0));
 
-  interface SegLab {
-    sid: Id;
-    text: string;
-    shows?: ShownTexts;
-    w: number;
-    h: number;
-    rect: Rect;
-    cx: number;
-    fits: boolean;
-    fillCss: string;
-    insidePaint: Paint;
-    insidePattern?: 'hatch45' | 'outline';
-    priority: number;
-  }
-
-  /**
-   * Value labels of one row's segments. Inside the segment where it holds
-   * the text, otherwise under the segment or, when no stage total is drawn,
-   * outside the bar end; always in ink colour and never on a border. A value
-   * on a border is unreadable and a leader to it reads as a minus sign, so
-   * neither is offered. Under the segment they spread via spread1D.
-   * Outside the bar end the displaced values stand in one line after the bar,
-   * in segment order, and the bar width keeps room for that line
-   * (outsideValues.ts). With a stage total drawn there is no such line: a
-   * segment value after the total reads as part of the total ("410 90" for a
-   * total of 410 and a segment of 90), so it goes under its own
-   * segment or, where nothing is free there, is hidden with the label-hidden
-   * warning while the accessible description keeps it.
-   */
-  function pushSegmentValues(row: {
-    cat: { id: Id };
-    segLabs: SegLab[];
-    drawn: number;
-    ry: number;
-    bw: number;
-    rowCy: number;
-    rowEndX: number;
-    lane: Rect;
-    totalWidth: number;
-  }): void {
-    const { cat, segLabs, rowCy, rowEndX, lane } = row;
-    if (segLabs.length === 0) return;
-    // One placement per row. When one value of the row cannot stay inside
-    // its segment, the whole row reads outside, in segment order.
-    if (segLabs.some((l) => !l.fits)) for (const l of segLabs) l.fits = false;
-    const outs = segLabs.filter((l) => !l.fits);
-    // The displaced values first, in segment order; a value that fits inside
-    // but loses its inside place to a collision queues up behind them.
-    const outXs = new Map<SegLab, number>();
-    const totalW = labelOn('total') ? row.totalWidth : 0;
-    let cursor = outsideStart(rowEndX, totalW);
-    const queue = (l: SegLab): void => {
-      outXs.set(l, cursor);
-      cursor += outsideWidth(l.w, totalW) + OUTSIDE_GAP;
-    };
-    outs.forEach(queue);
-    if (outs.length > 0) rowValueEnd.set(cat.id, cursor - OUTSIDE_GAP);
-    warnSpreadOverflow(warnings, cursor - OUTSIDE_GAP <= innerRight - 2, 'displaced segment labels exceed their row band even after spreading — labels stay bounded but overlap; fewer segments or a larger canvas fixes it');
-    segLabs.filter((l) => l.fits).forEach(queue);
-
-    segLabs.forEach((l) => {
-      // The line after the bar end (and its total). Under the bar a value
-      // reads as the next stage's, so there is no seat there.
-      // Past the total the swatch keys the value to its segment,
-      // whichever way it reached the slot: displaced, collided or pinned.
-      const candidates: SlotCandidate[] = [{
-        slot: 'outsideRight' as const,
-        rect: { x: outXs.get(l)!, y: laneY(lane, rowCy, l.h), w: outsideWidth(l.w, totalW), h: l.h },
-        penalty: 2,
-        ...(totalW > 0 ? { swatch: l.insidePaint } : {}),
-      }];
-      if (l.fits) {
-        candidates.unshift({
-          slot: 'insideCenter',
-          // Pad 0: an inside value belongs on its segment, so it is pushed
-          // into the lane only far enough to stay out of the next row.
-          rect: { x: l.cx - l.w / 2, y: laneY(lane, rowCy, l.h, 0), w: l.w, h: l.h },
-          penalty: 0,
-          insideFill: l.fillCss,
-          insidePaint: l.insidePaint,
-          insidePattern: l.insidePattern,
-        });
-      }
-      labelRequests.push({
-        id: `segment:${cat.id}:${l.sid}`,
-        kind: 'segment',
-        owner: { categoryId: cat.id, seriesId: l.sid },
-        text: l.text,
-        ...(l.shows ? { shows: l.shows } : {}),
-        lines: [l.text],
-        font: labelFont,
-        priority: l.priority,
-        // A highlighted value passes the minimal density gate.
-        ...(highlights.has(l.sid) || highlights.has(cat.id) ? { keepWhenDense: true as const } : {}),
-        // One drawn segment means the segment value IS the stage total, and
-        // the bold total at the bar end already prints it, unless a missing
-        // value left that total unknown.
-        ...(row.drawn === 1 && labelOn('total') && stageTotals[cat.id] != null && l.text === totalTexts[stages.findIndex(stage => stage.id === cat.id)]
-          ? { redundant: true, suppressedAs: 'redundant' as const }
-          : {}),
-        candidates,
-      });
-    });
-  }
+  interface Chip { si: number; sid: Id; text: string; shows?: ShownTexts; paint: Paint; value: number }
 
   /**
    * Chip values of one row: each value with its segment's
@@ -609,7 +406,7 @@ export function layoutFunnel(
    * The block right of the bars stands level with the bar; the line under
    * the bar starts at the bar's left edge.
    */
-  function pushChips(cat: { id: Id }, ci: number, rowChips: { si: number; sid: Id; text: string; shows?: ShownTexts; paint: Paint; value: number }[], drawn: number): void {
+  function pushChips(cat: { id: Id }, ci: number, rowChips: Chip[], drawn: number): void {
     if (!chips || rowChips.length === 0) return;
     const lane = rowLanes[ci]!;
     const top = band.position(ci);
@@ -663,8 +460,7 @@ export function layoutFunnel(
     const rowCy = ry + bw / 2;
     let cum = 0;
     const segRecs: FunnelMarks['rows'][number]['segments'] = [];
-    const segLabs: SegLab[] = [];
-    const rowChips: { si: number; sid: Id; text: string; shows?: ShownTexts; paint: Paint; value: number }[] = [];
+    const rowChips: Chip[] = [];
 
     plotted.forEach((s, si) => {
       const v = values[si]![ci] ?? null;
@@ -683,7 +479,8 @@ export function layoutFunnel(
       const rect: Rect = { x: sx, y: ry, w, h: bw };
       const nodeId = `mark:${cat.id}:${s.id}`;
       const vText = valueText(si, ci, v);
-      const segmentPaint = seriesPaint(s, si, ci);
+      // A single series whose ramp has fewer steps than stages shades its one paint, as the centred layout does.
+      const segmentPaint = theme.marks?.funnelFill === 'ramp' ? input.shadedPaint(s, si, ci) : paintOf(s, si, ci);
       const sep = othersSeparation(segmentPaint, theme);
       nodes.push({
         t: 'rect',
@@ -701,26 +498,9 @@ export function layoutFunnel(
       segRecs.push({ id: s.id, rect, nodeId });
 
       const text = cellText(si, ci, v, vText);
-      const shows = cellShows(si, ci, v, vText);
-      if (chipMode && text) {
-        rowChips.push({ si, sid: s.id, text, ...(shows ? { shows } : {}), paint: segmentPaint, value: v });
-      } else if (multi && labelOn('segment') && text) {
-        const t = measure(text, labelFont);
-        segLabs.push({
-          sid: s.id,
-          text,
-          ...(shows ? { shows } : {}),
-          w: t.width,
-          h: t.height,
-          rect,
-          cx: sx + w / 2,
-          fits: fitsInside(t.width, w, segLabs.length === 0),
-          fillCss: effectiveFill(seriesCss(s, si, ci), seriesPattern(s), theme),
-          insidePaint: seriesPaint(s, si, ci),
-          insidePattern: seriesPattern(s),
-          priority: segmentLabelPriority(v, maxAbsValue, highlights.has(s.id) || highlights.has(cat.id)),
-        });
-      }
+      if (!chipMode || !text) return;
+      const shows = cellShows(si, ci, vText);
+      rowChips.push({ si, sid: s.id, text, ...(shows ? { shows } : {}), paint: segmentPaint, value: v });
     });
 
     const rowEndX = xScale(known[ci]!);
@@ -770,13 +550,13 @@ export function layoutFunnel(
     // neighbouring lane is refused as that row's territory and the stage
     // would go unnamed.
     if (labelOn('category')) {
-      const lanes = Math.max(1, Math.floor(lane.h / lineHeight(catFont(cat))));
+      const lanes = Math.max(1, Math.floor(lane.h / lineBox(catFont(cat))));
       const info = lanes >= catInfo[ci]!.lines.length ? catInfo[ci]! : fitCatName(cat, bandW - 14, lanes);
       labelRequests.push({
         id: `category:${cat.id}`,
         kind: 'category',
         owner: { categoryId: cat.id },
-        text: catLabelOf(cat),
+        text: `${cat.label ?? cat.id}${catMarkOf(cat)}`,
         lines: info.lines,
         ...(info.title ? { title: info.title } : {}),
         font: catFont(cat),
@@ -792,18 +572,7 @@ export function layoutFunnel(
       });
     }
 
-    if (chipMode) pushChips(cat, ci, rowChips, segRecs.length);
-    else pushSegmentValues({
-      cat,
-      segLabs,
-      drawn: segRecs.length,
-      ry,
-      bw,
-      rowCy,
-      rowEndX,
-      lane,
-      totalWidth: totSize.width,
-    });
+    pushChips(cat, ci, rowChips, segRecs.length);
   });
 
   // ---- DERIVED conversion capsules between consecutive rows ----
@@ -840,7 +609,7 @@ export function layoutFunnel(
         text,
         lines: caption.lines,
         ...(caption.title ? { title: caption.title } : {}),
-        font: highlightedStep(conv.fromId) ? captionStrong : captionFont,
+        font: highlights.has(conv.fromId) ? captionStrong : captionFont,
         typeRole: 'footnote',
         priority:
           PRIORITY.extreme + (highlights.has(conv.fromId) ? PRIORITY.highlightBonus : 0),
@@ -879,7 +648,7 @@ export function layoutFunnel(
       candidates.push(...belowCalloutCandidates(callout.below, worstCaptionRect, {
         x: clamp(rowEnds[ci]! + 8, x0 + 4, Math.max(x0 + 4, innerRight - callout.below.w - 2)),
         y: Math.max(lane.y, lane.y + lane.h - callout.below.h - 3),
-      }, lineHeight(captionFont)));
+      }, lineBox(captionFont)));
     }
     labelRequests.push({
       id: 'annotation:note-worst-drop',
@@ -941,15 +710,7 @@ export function layoutFunnel(
   });
   const solved = solveLabels(labelRequests, occupied, solveCtx);
   pushAll(warnings, solved.warnings);
-  for (const label of solved.placed) {
-    if (label.hidden !== 'collision' || label.owner.categoryId === undefined) continue;
-    warnings.push({
-      code: 'funnel-label-hidden',
-      severity: 'warn',
-      message: `label '${label.id}' could not stay in row '${label.owner.categoryId}' without a collision — hidden`,
-      owner: label.owner,
-    });
-  }
+  warnHiddenLabels(warnings, solved.placed, 'row');
 
   // ---- caller-authored annotations ----
   const resolve = (ref: AnchorRef): AnchorResolution | null => {
@@ -989,50 +750,23 @@ export function layoutFunnel(
     };
   };
 
-  const userAnnotations: Annotation[] = options.annotations ?? [];
-  // Authored annotations retain their generic annotation ownership. Give
-  // their pass the fully solved funnel geometry but omit the synthetic row
-  // lanes, which are meaningful only to row-owned funnel labels.
-  const annotationOccupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  const annotationSeed = occupied
-    .snapshot()
-    .filter((claim) => claim.part !== 'funnel-row-lane');
-  for (const claim of annotationSeed) {
-    annotationOccupied.claim(claim.rect, claim.kind, claim.owner, claim.part);
-  }
-  // A delta or abs on a stage total belongs under its bar end. The row's
-  // value column right of the bar is kept from it, where it could only hang
-  // on a stub leader that reads as a minus sign.
-  for (const ann of userAnnotations) {
-    const ci = ann.kind === 'delta' || ann.kind === 'abs' ? totalAnchorStage(ann.at) : -1;
-    if (ci < 0) continue;
-    const endX = xScale(known[ci]!);
-    annotationOccupied.claim({ x: endX, y: band.position(ci), w: innerRight - endX, h: band.bandwidth },
-      'mark', { categoryId: stages[ci]!.id }, 'funnel-value-column');
-  }
-  const annResult = runAnnotatePass({
-    annotations: userAnnotations,
-    valueAxis: 'horizontal',
-    defaultSpan: stages.length > 1 ? { from: stages[0]!.id, to: stages.at(-1)!.id } : undefined,
+  const annResult = annotateFunnel(input, options, occupied, warnings, {
     calloutLeaderWidths: 3,
     comparisonLayout: funnelComparisonLayout(arrowBandH > 0 ? rowsBottom + annotationBandH - 5 : undefined),
     resolve,
-    occupied: annotationOccupied,
     plot: { ...plot, h: plot.h + annotationBandH },
-    theme,
-    measure,
-    format: options.format,
-    locale: options.locale?.language,
-    levelSpec: raster.spec,
-    strings: options.strings,
     solveCtx,
+  }, undefined, (index) => {
+    // A delta or abs on a stage total belongs under its bar end. The row's
+    // value column right of the bar is kept from it, where it could only hang
+    // on a stub leader that reads as a minus sign.
+    for (const ann of annotations) {
+      const ci = ann.kind === 'delta' || ann.kind === 'abs' ? totalAnchorStage(ann.at) : -1;
+      if (ci < 0) continue;
+      const endX = xScale(known[ci]!);
+      index.claim({ x: endX, y: band.position(ci), w: innerRight - endX, h: band.bandwidth }, 'mark', { categoryId: stages[ci]!.id }, 'funnel-value-column');
+    }
   });
-  pushAll(warnings, annResult.warnings);
-  const annotationClaims = annotationOccupied.snapshot().slice(annotationSeed.length)
-    .filter((claim) => claim.part !== 'funnel-value-column');
-  for (const claim of annotationClaims) {
-    occupied.claim(claim.rect, claim.kind, claim.owner, claim.part);
-  }
   const autoNoteAnnotations: PlacedAnnotation[] = callout && worstDrop
     ? [{
         id: 'note-worst-drop',
@@ -1047,29 +781,19 @@ export function layoutFunnel(
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
   // The highlighted stage's outgoing caption keeps the ink colour.
   for (const label of allLabels) {
-    if (label.id.startsWith('conv:') && !highlightedStep(label.owner.categoryId ?? '')) label.ink = { token: 'inkMuted' };
+    if (label.id.startsWith('conv:') && !highlights.has(label.owner.categoryId ?? '')) label.ink = { token: 'inkMuted' };
   }
   pushAll(nodes, annResult.nodes);
-  pushAll(nodes, labelsToNodes(theme, allLabels, (l) =>
-      l.kind === 'total'
-        ? strongFont
-        : l.id.startsWith('conv:')
-          ? highlightedStep(l.owner.categoryId ?? '') ? captionStrong : captionFont
-          : l.kind === 'category'
-            ? highlights.has(l.owner.categoryId ?? '') ? tickStrong : tickFont
-            : chipMode && l.kind === 'segment' && highlights.has(l.owner.categoryId ?? '') ? strongFont : labelFont, nodes,
-    ));
+  const fontOf = new Map(labelRequests.map((request) => [request.id, request.font]));
+  pushAll(nodes, labelsToNodes(theme, allLabels, (label) => fontOf.get(label.id) ?? labelFont, nodes));
 
-
-  const labelH = Math.max(maxOf(catInfo.map((label) => label.h)), maxOf(totalSizes.map((label) => label.height)));
   // Chip rows: a thin bar, its chip line and a caption gap per step, and the
   // last row only its bar and chips.
   const chipLastH = (barH: number): number => Math.max(barH + (totalAnnotationGap > 0 ? totalAnnotationGap / 2 + 2 * LANE_PAD : 0), labelH + 2 * LANE_PAD) + (chipsOnRow(stages.length - 1) ? chipUnderH : 0);
-  const chipCap = inner.w < CARD_PLOT_W ? CHIP_BAR_CARD : CHIP_BAR;
-  const chipCaptionGap = (pad: number): number => (captions.size > 0 ? maxOf(shownCaptions.map((c) => c.h)) + 2 * pad : 2 * pad);
-  const naturalRowsH = (stages.length - 1) * Math.max(chipCap + chipUnderH + chipCaptionGap(CHIP_CAPTION_PAD), labelH + 2 * LABEL_PAD) + chipLastH(chipCap);
+  const chipCaptionGap = (captions.size > 0 ? maxOf(shownCaptions.map((c) => c.h)) : 0) + 2 * CHIP_CAPTION_PAD;
+  const naturalRowsH = (stages.length - 1) * Math.max(barCap + chipUnderH + chipCaptionGap, labelH + 2 * LABEL_PAD) + chipLastH(barCap);
   // At the minimum the step captions move to their right-hand column.
-  const chipMinBar = Math.min(chipCap, Math.max(10, labelH));
+  const chipMinBar = Math.min(barCap, Math.max(10, labelH));
   const chipMinimumRowsH = (stages.length - 1) * Math.max(chipMinBar + chipUnderH + LABEL_PAD, labelH + 2 * LABEL_PAD) + chipLastH(chipMinBar);
   const paintWarningRules: PaintWarningRule[] = [];
   pushAll(warnings, rectSeriesAdjacentWarnings(nodes, (paint) => paintColor(theme, paint), 'horizontal', highlights, theme, { rules: paintWarningRules, before: warnings.filter(warning => !['pie-ramp-crowded', 'likert-ramp-invisible', 'band-lightness-insufficient', 'series-adjacent-similar', 'highlight-reads-as-loss'].includes(warning.code)).length }));
@@ -1126,7 +850,7 @@ export function layoutFunnel(
       if (text) textW[si] = Math.max(textW[si]!, measure(text, highlights.has(c.id) ? strongFont : labelFont).width);
     }));
     const pitch = Math.max(...textW) + SWATCH_RESERVE + CHIP_GAP;
-    return { textW, pitch, blockW: plotted.length * pitch - CHIP_GAP, lineH: lineHeight(labelFont) };
+    return { textW, pitch, blockW: plotted.length * pitch - CHIP_GAP, lineH: lineBox(labelFont) };
   }
 
   /**
@@ -1137,21 +861,19 @@ export function layoutFunnel(
    */
   function chipRowBand(): { position: (i: number) => number; bandwidth: number; step: number } {
     const n = stages.length;
-    const cap = inner.w < CARD_PLOT_W ? CHIP_BAR_CARD : CHIP_BAR;
-    const rowLabelH = Math.max(maxOf(catInfo.map((c) => c.h)), maxOf(totalSizes.map((t) => t.height)));
     const lastExtra = chipsOnRow(n - 1) ? chipUnderH : 0;
     const minGap = captions.size > 0 ? captionOnlyBandH + 2 * LABEL_PAD : 4;
     // The last row keeps the height of a wrapped name, so the name never cuts.
     // A delta or abs on a stage total hangs under the bar end, inside its row.
-    const lastFloor = Math.max(rowLabelH + 2 * LANE_PAD,
-      totalAnnotationGap > 0 ? Math.min(cap, rowsH / n) + totalAnnotationGap / 2 + 2 * LANE_PAD : 0);
+    const lastFloor = Math.max(labelH + 2 * LANE_PAD,
+      totalAnnotationGap > 0 ? Math.min(barCap, rowsH / n) + totalAnnotationGap / 2 + 2 * LANE_PAD : 0);
     const fitBw = n > 1 ? (rowsH - lastExtra - lastFloor - (n - 1) * (chipUnderH + minGap)) / (n - 1) : rowsH - lastExtra;
     // A bar never gets thinner than its name and total, so they never hang
     // into the chip line under it.
     // An authored bandFraction sets the bar's share of the row step instead
     // of the thin default, as far as the chips and captions leave room.
-    const want = options.bandFraction !== undefined ? options.bandFraction * (rowsH / n) : cap;
-    const floor = Math.min(want, Math.max(10, rowLabelH));
+    const want = options.bandFraction !== undefined ? options.bandFraction * (rowsH / n) : barCap;
+    const floor = Math.min(want, Math.max(10, labelH));
     const bandwidth = Math.max(floor, Math.min(want, fitBw));
     const lastH = Math.max(bandwidth, lastFloor) + lastExtra;
     const step = n > 1 ? Math.max(bandwidth, (rowsH - lastH) / (n - 1)) : rowsH;
@@ -1165,22 +887,6 @@ export function layoutFunnel(
     return stages.findIndex((stage) => stage.id === norm.categoryId);
   }
 
-  /** A stage's paint when `ci` is given; the key's paint without it. */
-  function seriesPaint(s: Series, si: number, ci?: number): Paint {
-    const ramp = rampFunnelPaint(theme, plotted, s, ci ?? 0, paletteRamp ? options.palette : undefined, stages.length);
-    if (ramp) return ramp;
-    if (s.fill) return { css: s.fill };
-    if (s.colorRole) return rolePaints.get(s.id)!;
-    const paint = themeSeriesPaint(si, paletteRamp ? options.palette : undefined);
-    // A single series whose ramp has fewer steps than stages shades its one
-    // paint by stage, as the centred layout does, so no two stages share a fill.
-    return ci !== undefined && theme.marks?.funnelFill === 'ramp' && plotted.length === 1 && stages.length > 1
-      ? shadeStage(paint, ci, stages.length, undefined) : paint;
-  }
-
-  function seriesCss(s: Series, si: number, ci: number): string {
-    return paintColor(theme, seriesPaint(s, si, ci));
-  }
 }
 
 function seriesPattern(s: Series): 'hatch45' | 'outline' | undefined {

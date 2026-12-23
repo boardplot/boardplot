@@ -1,13 +1,14 @@
 import type { Point, Rect } from '../../geometry';
-import { dashToken, seriesPaint, strokeToken } from '../../theme';
+import { seriesPaint, strokeToken } from '../../theme';
 import type { Theme } from '../../types/theme';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { Paint, SceneNode } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
 import type { OrgChartLayout } from './orgChart';
-import { laneOwner, q, qRect, segmentBounds, type DiagramPalette } from './primitives';
+import { bareNode, drawLaneHeader, drawLanePartition, emptyPreset, laneMembers, q, qRect, segmentBounds, type DiagramPalette } from './primitives';
 import { diagramSceneId } from './ids';
+import { lineBox } from '../../label/fitText';
 
 /**
  * The compact roadmap: phase chevrons in one band across the top, dashed
@@ -22,9 +23,8 @@ import { diagramSceneId } from './ids';
 export function roadmapEligible(data: NormalizedDiagram, options: DiagramOptions): boolean {
   if (options.variant !== 'roadmap') return false;
   if (data.edges.length > 0 || data.groups.length > 0 || data.lanes.length === 0 || data.lanes.length > 8) return false;
-  return data.nodes.every((node) => node.kind === 'milestone' && node.laneId && node.shape.kind === 'circle' && !node.position
-    && !node.ports?.length && !node.size && !node.minSize && !node.caption && !node.badge && !node.secondaryLabel && !node.icon
-    && !node.label.includes('\n'));
+  return data.nodes.every((node) => node.kind === 'milestone' && node.laneId && node.shape.kind === 'circle' && bareNode(node)
+    && !node.caption && !node.secondaryLabel && !node.icon);
 }
 
 export function layoutRoadmapCompact(
@@ -40,11 +40,11 @@ export function layoutRoadmapCompact(
 ): OrgChartLayout | undefined {
   const strokeWidth = strokeToken(theme, 'rule');
   const lanes = data.lanes;
-  const members = new Map(lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id)]));
+  const members = laneMembers(data);
   const milestones = lanes.flatMap((lane) => members.get(lane.id)!);
   const m = milestones.length;
   if (m === 0) return undefined;
-  const lineH = labelFont.size * (labelFont.lineHeight ?? 1.2);
+  const lineH = lineBox(labelFont);
   const wide = plot.w >= 110 * u;
   // 6 px dots (5 px narrow), a 26 px band and an 8 px point, in step with the type.
   const r = q((wide ? 0.46 : 0.385) * labelFont.size);
@@ -67,17 +67,15 @@ export function layoutRoadmapCompact(
   const x0 = wide ? 4 * u : r + 3;
   // A name starts where the climb to the next dot has risen clear of it.
   const lead = (dx: number, pitch: number, height: number) => Math.max(r + u, (dx * (height / 2 + 3)) / pitch + 2.5);
-  const pitchMin = lineH + 1.5 * u;
-  const pitchMax = 7 * u;
   // Seats are chosen at the tightest pitch, where a name needs the most lead; any taller pitch keeps them clear.
-  const pitch = pitchMin;
-  type Placed = { node: DiagramNode; laneIndex: number; x: number; dx: number; lines: string[]; offset: number };
-  const placed: Placed[] = [];
+  const pitch = lineH + 1.5 * u;
+  type Seat = { x: number; dx: number; lines: string[]; offset: number };
+  const placed: Array<Seat & { node: DiagramNode; laneIndex: number }> = [];
   for (const [laneIndex, lane] of lanes.entries()) {
     const nodes = members.get(lane.id)!;
     const left = plot.x + laneIndex * (laneW + laneGap);
     const right = left + laneW - (laneIndex === lanes.length - 1 ? 0 : 2);
-    const seat = (k: number, dx: number, wrap: boolean) => {
+    const seat = (k: number, dx: number, wrap: boolean): Seat | undefined => {
       const x = left + x0 + k * dx;
       const room = right - x;
       const single = measure(nodes[k]!.label, labelFont).width;
@@ -87,11 +85,11 @@ export function layoutRoadmapCompact(
       const wrapped = wrapText(nodes[k]!.label, labelFont, Math.max(1, room - lead(dx, pitch, 2 * lineH)), 2, measure);
       return wrapped.truncated ? undefined : { x, dx, lines: wrapped.lines, offset: lead(dx, pitch, wrapped.lines.length * lineH) };
     };
-    let chosen: Array<{ x: number; dx: number; lines: string[]; offset: number }> | undefined;
+    let chosen: Seat[] | undefined;
     // One line for every name first; a name wraps only when no step lets them all fit.
     for (const wrap of [false, true]) for (let dx = Math.round(0.16 * laneW); dx >= 0 && !chosen; dx -= 2) {
       const seats = nodes.map((_, k) => seat(k, dx, wrap));
-      if (seats.every((value) => value !== undefined)) chosen = seats as Array<{ x: number; dx: number; lines: string[]; offset: number }>;
+      if (seats.every((value) => value !== undefined)) chosen = seats as Seat[];
     }
     if (!chosen) return undefined;
     chosen.forEach((value, k) => placed.push({ node: nodes[k]!, laneIndex, ...value }));
@@ -104,8 +102,8 @@ export function layoutRoadmapCompact(
   const above = (p: number) => Math.max(p, heights[m - 1]! / 2 + u);
   const below = Math.max(r, heights[0]! / 2) + 2 * u;
   const total = (p: number) => bandH + above(p) + gapsAt(p).reduce((sum, value) => sum + value, 0) + below;
-  let rowPitch = pitchMax;
-  while (rowPitch > pitchMin && total(rowPitch) > plot.h) rowPitch = Math.max(pitchMin, rowPitch - 0.5);
+  let rowPitch = 7 * u;
+  while (rowPitch > pitch && total(rowPitch) > plot.h) rowPitch = Math.max(pitch, rowPitch - 0.5);
   const gaps = gapsAt(rowPitch);
   const bandTop = q(plot.y);
   const topRow = bandTop + bandH + above(rowPitch);
@@ -138,27 +136,17 @@ export function layoutRoadmapCompact(
     points.push({ x, y });
   });
 
-  const result: OrgChartLayout['preset'] = {
-    nodeRects: rects, readingOrder: milestones.map((node) => node.id),
-    edges: [], syntheticEdgeIds: [], groups: [], lanes: [], decorationScene: [], decorationClaims: [], contentTopReserves: new Map(),
-  };
+  const result: OrgChartLayout['preset'] = { ...emptyPreset(data), nodeRects: rects, readingOrder: milestones.map((node) => node.id) };
   lanes.forEach((lane, index) => {
     const x = plot.x + index * (laneW + laneGap);
     const box = qRect({ x, y: bandTop, w: laneW, h: bandH });
     const d = `M${box.x} ${box.y}L${q(box.x + box.w - tip)} ${box.y}L${q(box.x + box.w)} ${q(box.y + box.h / 2)}L${q(box.x + box.w - tip)} ${q(box.y + box.h)}`
       + `L${box.x} ${q(box.y + box.h)}` + (index > 0 ? `L${q(box.x + tip)} ${q(box.y + box.h / 2)}` : '') + 'Z';
-    result.decorationScene.push({ t: 'path', id: diagramSceneId('lane', lane.id, 'header'), d, fill: laneFill.get(lane.id)!, owner: laneOwner(lane.id), part: 'diagramLaneHeader' } as SceneNode);
-    result.decorationClaims.push({ rect: box, owner: laneOwner(lane.id), part: 'diagramLaneHeader' });
+    drawLaneHeader(result, lane.id, d, box, laneFill.get(lane.id)!);
     const label = qRect({ x: box.x + (index > 0 ? tip : 0), y: box.y, w: box.w - tip - (index > 0 ? tip : 0), h: box.h });
     result.lanes.push({ id: lane.id, bounds: qRect({ x, y: bandTop, w: laneW, h: partitionBottom - bandTop }), headerBox: label,
       memberNodeIds: members.get(lane.id)!.map((node) => node.id) });
-    if (index > 0) {
-      const from = { x: q(x - laneGap / 2) + 0.5, y: q(bandTop + bandH + u) };
-      const to = { x: from.x, y: partitionBottom };
-      result.decorationScene.push({ t: 'line', id: diagramSceneId('lane', lane.id, 'partition'), x1: from.x, y1: from.y, x2: to.x, y2: to.y,
-        stroke: { token: 'grid' }, width: strokeWidth, dash: dashToken(theme, 'reference'), owner: laneOwner(lane.id), part: 'diagramLanePartition' } as SceneNode);
-      result.decorationClaims.push({ rect: segmentBounds(from, to, 1), owner: laneOwner(lane.id), part: 'diagramLanePartition' });
-    }
+    if (index > 0) drawLanePartition(result, theme, lane.id, q(x - laneGap / 2) + 0.5, q(bandTop + bandH + u), partitionBottom);
   });
   // The derived trajectory lists the milestones; the drawn line adds the corners between phases.
   result.trajectory = placed.map((item, index) => ({ x: q(item.x), y: q(ys[index]!) }));

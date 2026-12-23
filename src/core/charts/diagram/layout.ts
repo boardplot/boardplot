@@ -6,11 +6,11 @@ import { fitsRoom, widthsThatFit } from '../../generatedWidths';
 import { optionKey, requestMemo } from '../../layoutPlan';
 import { structureCount } from '../../structureCounts';
 import { rectContains, rectsOverlap, sameRect, type Point, type Rect } from '../../geometry';
-import { fitText } from '../../label/fitText';
+import { fitText, lineBox } from '../../label/fitText';
 import { frameTextOptions, solveFrame, type LegendItemInput } from '../../frame';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
-import { labelCtx, PRIORITY, seatLeader, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
+import { labelCtx, PRIORITY, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { NormalizeError, resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, isCachedTextMeasurer, wrapNameText, wrapText, type FontSpec } from '../../text';
 import { hasCompleteTableWidths } from '../../fontMetrics/injected';
@@ -37,16 +37,16 @@ import type {
 import { rowDrivenHeight } from '../../rowCanvas';
 import { chartSizing, contentSizing, heightOmitted, NARROW_FORM, resolveSizing, sizeRefusal } from '../../sizing';
 import { diagramSceneId } from './ids';
-import { authoredItem, normalizeDiagramModel, type NormalizedDiagram } from './model';
+import { normalizeDiagramModel, refuseItem, type NormalizedDiagram } from './model';
 import {
   createDiagramPalette,
   groupOwner,
   laneOwner,
   measuredNodeSize,
-  nodeFillCss,
   nodeFillPaint,
   nodeOwner,
   nodeShapeScene,
+  pathBounds,
   q,
   qRect,
   BOX_LABEL_INSET,
@@ -60,8 +60,6 @@ import { layoutLinearCompact, linearEligible } from './linearCompact';
 import { layoutRoadmapCompact, roadmapEligible } from './roadmapCompact';
 import { edgeDash, routeDiagramEdges } from './routing';
 import { maxOf, pushAll } from '../../arrays';
-
-
 
 /** The width floor of every diagram layout but the compact org chart. */
 const DIAGRAM_MIN_WIDTH = 480;
@@ -156,7 +154,6 @@ function layoutDiagramPass(
   pushAll(warnings, duplicateOrderWarnings(data, options));
   const categoryKeys = diagramCategoryKeys([...data.nodes, ...data.groups, ...data.lanes]);
   const diagramPalette = createDiagramPalette(
-    theme,
     categoryKeys,
     palette ? options.palette : undefined,
     new Set([...data.nodes, ...data.groups, ...data.key, ...data.edges].flatMap((item) => (item.paletteKey ? [item.paletteKey] : []))),
@@ -218,17 +215,13 @@ function layoutDiagramPass(
   const headFont: FontSpec = { ...labelFont, weight: headingWeight(theme) };
   const badgeFont: FontSpec = options.variant === 'linear-process' ? { ...labelFont, weight: emphasisWeight(theme) } : labelFont;
   const laneFont: FontSpec = options.variant === 'roadmap' || options.variant === 'architecture' ? { ...axisFont, weight: headingWeight(theme) } : axisFont;
-  const nodeFontById = (id: string): FontSpec | undefined => {
-    const node = data.nodes.find((candidate) => candidate.id === id);
-    return node ? presetFont(node) : undefined;
-  };
-  const presetFont = (node: DiagramNode): FontSpec | undefined =>
+  const presetFont = (node: DiagramNode): FontSpec =>
     options.variant === 'linear-process' && node.kind === 'step' ? stepFont
     : options.variant === 'strategy-house' && (node.kind === 'vision' || node.kind === 'objective' || node.kind === 'foundation') ? headFont
-    : undefined;
+    : labelFont;
   // A step description sits in the axis type (13 px at the narrow widths), under or beside its step.
   const captionFont: FontSpec = options.variant === 'linear-process' ? axisFont : labelFont;
-  const lineHeight = labelFont.size * (labelFont.lineHeight ?? 1.2);
+  const lineHeight = lineBox(labelFont);
   const externalLabels = options.variant === 'circular-process' || options.variant === 'roadmap';
   // A phrase uses a pill. Its height follows the font, never the text width.
   const pills = new Map(data.nodes.filter(node => node.badge && node.badge.text.length > 3).map(node => {
@@ -254,7 +247,7 @@ function layoutDiagramPass(
   }));
   const nodeSizes = new Map(
     data.nodes.map((node) => {
-      const size = measuredNodeSize(node, Math.max(measure(node.label, presetFont(node) ?? labelFont).width, node.secondaryLabel ? measure(node.secondaryLabel, labelFont).width : 0), lineHeight, u);
+      const size = measuredNodeSize(node, Math.max(measure(node.label, presetFont(node)).width, node.secondaryLabel ? measure(node.secondaryLabel, labelFont).width : 0), lineHeight, u);
       const pill = badgeSizes.get(node.id);
       return [node.id, pill && !externalLabels ? { width: Math.max(size.width, pill.width + 2 * u), height: size.height + pill.height } : size];
     }),
@@ -283,8 +276,8 @@ function layoutDiagramPass(
   // there: no card or group text cut, no group frame over another. Otherwise it keeps the
   // 480 px floor. The ring, the house and the compact layouts scale to the width.
   const narrow = org !== undefined || NARROW_PRESETS.has(options.variant);
-  const underCard = !narrow && panelTypeClass(options) === undefined && size.width < DIAGRAM_MIN_WIDTH;
-  const narrowCard = underCard;
+  const noWidthFloor = narrow || panelTypeClass(options) !== undefined;
+  const narrowCard = !noWidthFloor && size.width < DIAGRAM_MIN_WIDTH;
   // Narrow cards can regrow before their final readability refusal. Keep
   // that full path; all other search probes have an explicit, fixed size.
   const probe = fitOnly && !narrowCard;
@@ -304,7 +297,7 @@ function layoutDiagramPass(
         const rect = preset.nodeRects.get(node.id);
         if (!rect) continue;
         const width = Math.max(1, rect.w - 4 * u);
-        const lines = wrapNameText(node.label, presetFont(node) ?? labelFont, width, 3, measure).lines.length;
+        const lines = wrapNameText(node.label, presetFont(node), width, 3, measure).lines.length;
         const secondary = node.secondaryLabel ? wrapText(node.secondaryLabel, labelFont, width, 2, measure).lines.length * lineHeight + u : 0;
         const icon = Math.max(preset.contentTopReserves.get(node.id) ?? 0, node.icon || node.shape.kind === 'icon' ? Math.max(4.5 * u, 28) : 0);
         const height = lines * lineHeight + secondary + icon + 3 * u + (badgeSizes.get(node.id)?.height ?? 0);
@@ -332,11 +325,10 @@ function layoutDiagramPass(
       message: `circular-process has ${data.nodes.length} step${data.nodes.length === 1 ? '' : 's'}; no false full cycle was invented`,
     });
   }
-  if (
-    options.variant === 'customer-journey' &&
-    options.flow === 'serpentine' &&
-    data.lanes.length > 1
-  ) {
+  // A serpentine journey numbers its phases, so the order reads without
+  // following the turn.
+  const numberedPhases = options.variant === 'customer-journey' && options.flow === 'serpentine' && data.lanes.length > 1;
+  if (numberedPhases) {
     warnings.push({
       code: 'diagram-layout-wrapped',
       severity: 'info',
@@ -359,13 +351,15 @@ function layoutDiagramPass(
 
   const labelRequests: LabelRequest[] = [];
   const joinedLabels = new Map<string, JoinedLabel>();
-  const labelKinds = new Map<string, DiagramLabelKind>();
   /** Node labels whose first lines are the step name, printed bold. */
   const boldLeads = new Map<string, number>();
   const nodeMarks: ResolvedDiagramNode[] = [];
   const nodeScene: SceneNode[] = [];
   const badgeScene: SceneNode[] = [];
   const groupScene: SceneNode[] = [];
+  const boxLabel = (id: string, owner: LabelRequest['owner'], text: string, box: Rect, font: FontSpec, fill?: Paint, role?: TextRole) =>
+    boxLabelRequest(id, owner, text, box, font, measure, options.target, fill && insideFill(fill), role);
+  const insideFill = (fill: Paint): InsideFill => ({ insideFill: paintColor(theme, fill), insidePaint: fill });
 
   // The strategy house draws its pillars as cells in white gutters, with no frame,
   // unless the theme names a node ring, which its group frames then follow.
@@ -387,44 +381,16 @@ function layoutDiagramPass(
       part: 'diagramGroup',
     });
     if (options.variant === 'hierarchy' || options.variant === 'architecture') {
-      addBoxLabelRequest(
-        labelRequests,
-        labelKinds,
-        `group-label:${group.id}`,
-        'diagramGroup',
-        groupOwner(group.id),
-        authored.title,
-        group.titleBox,
-        laneFont,
-        measure,
-        PRIORITY.endpoint,
-        options.target,
-      );
+      labelRequests.push(boxLabel(`group-label:${group.id}`, groupOwner(group.id), authored.title, group.titleBox, laneFont));
     }
     return { ...group, sceneNodeIds: framedGroups ? [nodeId] : [] };
   });
 
-  // A serpentine journey numbers its phases, so the order reads without
-  // following the turn.
-  const numberedPhases = options.variant === 'customer-journey' && options.flow === 'serpentine' && data.lanes.length > 1;
   const lanes: ResolvedDiagramLane[] = preset.lanes.map((lane, laneIndex) => {
     const authored = data.lanes.find((candidate) => candidate.id === lane.id)!;
     if (lane.headerBox && authored.label) {
-      addBoxLabelRequest(
-        labelRequests,
-        labelKinds,
-        `lane-label:${lane.id}`,
-        'diagramLane',
-        laneOwner(lane.id),
-        numberedPhases ? `${laneIndex + 1} ${authored.label}` : authored.label,
-        lane.headerBox,
-        laneFont,
-        measure,
-        PRIORITY.endpoint,
-        options.target,
-        paintColor(theme, org?.laneFills?.get(lane.id) ?? diagramPalette.lane(authored.role, authored.paletteKey)),
-        org?.laneFills?.get(lane.id) ?? diagramPalette.lane(authored.role, authored.paletteKey),
-      );
+      labelRequests.push(boxLabel(`lane-label:${lane.id}`, laneOwner(lane.id), numberedPhases ? `${laneIndex + 1} ${authored.label}` : authored.label,
+        lane.headerBox, laneFont, org?.laneFills?.get(lane.id) ?? diagramPalette.lane(authored.role, authored.paletteKey)));
     }
     return {
       ...lane,
@@ -443,31 +409,25 @@ function layoutDiagramPass(
   // A node too short to keep its label clear of the pill keeps its whole rect.
   // The pill then sits inside the node's left end and the label takes the rest.
   const badgeFlush = new Set<string>();
+  const iconReserve = (node: DiagramNode, rect: Rect) => preset.contentTopReserves.get(node.id) ??
+    (node.icon || node.shape.kind === 'icon' ? Math.min(rect.h * 0.42, 28) : 0);
+  /** The part of the pill's lower half that the node's own inset does not cover. */
+  const badgeReserve = (pill: { height: number }) => Math.max(0, pill.height / 2 + u - 1.25 * u);
   for (const [id, pill] of badgeSizes) {
     const rect = preset.nodeRects.get(id);
     const node = rect && !externalLabels && !org?.badges ? data.nodes.find(candidate => candidate.id === id) : undefined;
     if (!rect || !node) continue;
-    const icon = node.icon ?? (node.shape.kind === 'icon' ? node.shape.name : undefined);
-    const room = rect.h - pill.height / 2 - 2.5 * u - Math.max(0, pill.height / 2 + u - 1.25 * u)
-      - (preset.contentTopReserves.get(id) ?? (icon ? Math.min(rect.h * 0.42, 28) : 0));
-    const lines = fitText(node.label, presetFont(node) ?? labelFont, Math.max(1, rect.w - 4 * u), 3, measure, { target: options.target, typeRole: 'label', hyphenRetry: true }).lines.length;
+    const room = rect.h - pill.height / 2 - 2.5 * u - badgeReserve(pill) - iconReserve(node, rect);
+    const lines = fitText(node.label, presetFont(node), Math.max(1, rect.w - 4 * u), 3, measure, { target: options.target, typeRole: 'label', hyphenRetry: true }).lines.length;
     if (room + 0.5 < lines * lineHeight) badgeFlush.add(id);
     else preset.nodeRects.set(id, qRect({ ...rect, y: rect.y + pill.height / 2, h: rect.h - pill.height / 2 }));
   }
   for (const node of data.nodes) {
     const rect = preset.nodeRects.get(node.id);
     if (!rect) {
-      throw new NormalizeError(
-        'diagram-node-unplaced',
-        `nodes[${node.id}]`,
-        `variant '${options.variant}' did not place node '${node.id}'`,
-        undefined, undefined, authoredItem(rawData.nodes, 'nodes', node.id),
-      );
+      refuseItem(rawData, 'nodes', node.id, undefined, `variant '${options.variant}' did not place node '${node.id}'`, undefined, 'diagram-node-unplaced');
     }
-    const icon = node.icon ?? (node.shape.kind === 'icon' ? node.shape.name : undefined);
-    const iconReserve = org ? 0 :
-      preset.contentTopReserves.get(node.id) ??
-      (icon ? Math.min(rect.h * 0.42, 28) : 0);
+    const iconRoom = org ? 0 : iconReserve(node, rect);
     const contentRect = org ? org.labelBoxes.get(node.id)! : qRect({
       x: rect.x + 2 * u,
       y: rect.y + 1.25 * u,
@@ -480,13 +440,13 @@ function layoutDiagramPass(
       contentRect.x += badgeSize.width;
       contentRect.w = Math.max(1, contentRect.w - badgeSize.width);
     } else if (badgeSize && !externalLabels && !org?.badges) {
-      const reserve = Math.max(0, badgeSize.height / 2 + u - 1.25 * u);
+      const reserve = badgeReserve(badgeSize);
       contentRect.y += reserve;
       contentRect.h = Math.max(1, contentRect.h - reserve);
     }
-    if (iconReserve) {
-      contentRect.y += iconReserve;
-      contentRect.h = Math.max(1, contentRect.h - iconReserve);
+    if (iconRoom) {
+      contentRect.y += iconRoom;
+      contentRect.h = Math.max(1, contentRect.h - iconRoom);
     }
     const resolved: ResolvedDiagramNode = {
       id: node.id,
@@ -512,34 +472,31 @@ function layoutDiagramPass(
       node,
       resolved,
       options,
-      org?.fonts.get(node.id) ?? presetFont(node) ?? labelFont,
+      org?.fonts.get(node.id) ?? presetFont(node),
       measure,
       u,
       labelRequests,
-      labelKinds,
       warnings,
-      org?.fills?.has(node.id) ? paintColor(theme, org.fills.get(node.id)!) : nodeFillCss(node, diagramPalette, theme),
       plot,
-      org?.fills?.get(node.id) ?? nodeFillPaint(node, diagramPalette, theme),
+      insideFill(org?.fills?.get(node.id) ?? nodeFillPaint(node, diagramPalette, theme)),
       boldLeads,
+      joinedLabels,
       options.variant === 'roadmap' ? preset.lanes.find(lane => lane.id === node.laneId)?.bounds : undefined,
       org !== undefined && !org.centred,
       emphasisWeight(theme),
       org?.captionBoxes ? { font: captionFont, box: org.captionBoxes.get(node.id) } : org?.seats ? { font: labelFont, seat: org.seats.get(node.id) }
         : org?.secondaryFont ? { font: captionFont, secondaryFont: org.secondaryFont } : undefined,
-      joinedLabels,
     );
-    if (node.badge || options.variant === 'linear-process') {
+    if (badgeSize) {
       // An authored badge takes its role; the engine's step number is no
       // authored accent and takes the neutral mark.
       const badgePaint: Paint = org?.badgePaint ?? (node.badge ? diagramPalette.fill(node.badge.role, node.badge.paletteKey) : { token: 'neutralMark' });
       const text = badgeText(node);
-      const diameter = q(Math.max(4 * u, measure(text, badgeFont).width + 2 * u));
       const placed = org?.badges?.get(node.id) ?? qRect({
         x: rect.x + u,
-        y: badgeFlush.has(node.id) ? rect.y + (rect.h - badgeSize!.height) / 2 : rect.y - (badgeSize?.height ?? diameter) / 2,
-        w: badgeSize?.width ?? diameter,
-        h: badgeSize?.height ?? diameter,
+        y: badgeFlush.has(node.id) ? rect.y + (rect.h - badgeSize.height) / 2 : rect.y - badgeSize.height / 2,
+        w: badgeSize.width,
+        h: badgeSize.height,
       });
       // A badge that leaves the canvas moves inside it and keeps its size. A node
       // that is itself off the canvas is refused for its own label, so its badge is not drawn.
@@ -567,23 +524,8 @@ function layoutDiagramPass(
         occupied.claim(badgeBox, 'mark', nodeOwner(node.id), 'diagramBadge');
         resolved.badgeBox = badgeBox;
         resolved.sceneNodeIds.push(badgeId);
-        addBoxLabelRequest(
-          labelRequests,
-          labelKinds,
-          `badge-label:${node.id}`,
-          'diagramBadge',
-          nodeOwner(node.id),
-          text,
-          badgeBox,
-          badgeFont,
-          measure,
-          PRIORITY.endpoint,
-          options.target,
-          paintColor(theme, badgePaint),
-          badgePaint,
-          // Authored badge text is a name; the linear-process sequence number is a value.
-          node.badge ? 'category' : 'value',
-        );
+        // Authored badge text is a name; the linear-process sequence number is a value.
+        labelRequests.push(boxLabel(`badge-label:${node.id}`, nodeOwner(node.id), text, badgeBox, badgeFont, badgePaint, node.badge ? 'category' : 'value'));
       } else if (node.badge && nodeOnCanvas) {
         // Only a canvas smaller than the badge itself lands here.
         warnings.push({
@@ -601,36 +543,37 @@ function layoutDiagramPass(
   org?.discs?.forEach((disc) => {
     const paint: Paint = { token: 'neutralMark' };
     badgeScene.push({ t: 'circle', id: diagramSceneId('callout', disc.id), cx: q(disc.rect.x + disc.rect.w / 2), cy: q(disc.rect.y + disc.rect.h / 2), r: q(disc.rect.w / 2), fill: paint, owner: disc.owner, part: 'diagramBadge' });
-    addBoxLabelRequest(labelRequests, labelKinds, `callout-label:${disc.id}`, 'diagramBadge', disc.owner, disc.text, disc.rect, badgeFont, measure, PRIORITY.endpoint, options.target, paintColor(theme, paint), paint, 'value');
+    labelRequests.push(boxLabel(`callout-label:${disc.id}`, disc.owner, disc.text, disc.rect, badgeFont, paint, 'value'));
   });
-  const structuralCtx = labelCtx(theme, size, {}, {
+  const ctx = labelCtx(theme, size, {}, {
     density: 'full',
     measure,
     plot,
     labelPad: 1,
   });
-  const solvedStructural = solveLabels(labelRequests, occupied, structuralCtx);
-  remapLabelKinds(solvedStructural.placed, labelKinds);
+  const finish = (solved: SolveResult): SolveResult => {
+    for (const label of solved.placed) label.kind = labelKind(label.id) as never;
+    pushAll(warnings, solved.warnings);
+    pushAll(warnings, labelLosses(solved.placed));
+    return solved;
+  };
+  const solvedStructural = finish(solveLabels(labelRequests, occupied, ctx));
   // A compact layout's own inks: a muted description, a numeral in its step's fill.
   for (const label of solvedStructural.placed) {
     const node = org?.badgePaint && label.id.startsWith('badge-label:') ? data.nodes.find((candidate) => candidate.id === label.owner.pointId) : undefined;
     const ink = org?.labelInks?.get(label.id) ?? (node ? groundTextPaint(nodeFillPaint(node, diagramPalette, theme), org!.badgePaint!) : undefined);
     if (ink && !label.hidden) label.ink = ink;
   }
-  pushAll(warnings, solvedStructural.warnings);
-  translateLabelLosses(solvedStructural.placed, labelKinds, warnings);
   if (probe && (warnings.some(warning => warning.severity === 'error') || sizeWarning(
     nodeMarks.filter(node => !refusedIds.has(node.id)), plot, warnings, options.variant, 0,
   ))) return { warnings };
   if (probe && fitOnly === 'structural') return { warnings };
   // A size search that stops at the structure never reads a secondary text, so only a later pass settles the blocks.
-  const unplaced = settleJoinedLabels(solvedStructural.placed, joinedLabels, nodeMarks, occupied, { x: 0, y: 0, w: size.width, h: size.height }, structuralCtx);
+  const unplaced = settleJoinedLabels(solvedStructural.placed, joinedLabels, nodeMarks, occupied, { x: 0, y: 0, w: size.width, h: size.height }, ctx);
   if (unplaced) {
-    remapLabelKinds(unplaced.placed, labelKinds);
+    finish(unplaced);
     solvedStructural.placed.push(...unplaced.placed);
     solvedStructural.decisions.push(...unplaced.decisions);
-    pushAll(warnings, unplaced.warnings);
-    translateLabelLosses(unplaced.placed, labelKinds, warnings);
   }
   for (const label of solvedStructural.placed) {
     const nodeId = label.owner.pointId;
@@ -645,23 +588,19 @@ function layoutDiagramPass(
     .filter((label) => !label.hidden)
     .map((label) => label.rect);
   const edgeLabelSizes = new Map(
-    preset.edges.flatMap((edge) =>
-      edge.label
-        ? [[edge.id, {
-          width: measure(edge.label, edgeLabelFont).width,
-          height: measure(edge.label, edgeLabelFont).height,
-          ...(options.variant === 'circular-process' ? {
-            wrapped: [0.5, 0.65, 0.8].flatMap(share => {
-              const wrapped = wrapText(edge.label!, edgeLabelFont, measure(edge.label!, edgeLabelFont).width * share, 2, measure);
-              return !wrapped.truncated && wrapped.lines.length === 2 ? [{
-                width: Math.max(...wrapped.lines.map(line => measure(line, edgeLabelFont).width)),
-                height: 2 * edgeLabelFont.size * (edgeLabelFont.lineHeight ?? 1.2),
-              }] : [];
-            }),
-          } : {}),
-        }] as const]
-        : [],
-    ),
+    preset.edges.flatMap(({ id, label }) => {
+      if (!label) return [];
+      const { width, height } = measure(label, edgeLabelFont);
+      return [[id, { width, height, ...(options.variant === 'circular-process' ? {
+        wrapped: [0.5, 0.65, 0.8].flatMap(share => {
+          const wrapped = wrapText(label, edgeLabelFont, width * share, 2, measure);
+          return !wrapped.truncated && wrapped.lines.length === 2 ? [{
+            width: Math.max(...wrapped.lines.map(line => measure(line, edgeLabelFont).width)),
+            height: 2 * lineBox(edgeLabelFont),
+          }] : [];
+        }),
+      } : {}) }] as const];
+    }),
   );
   const routed = routeDiagramEdges(theme, {
     preset: options.variant,
@@ -690,45 +629,20 @@ function layoutDiagramPass(
     node.ports = routed.portsByNode.get(node.id) ?? [];
   });
 
-  const edgeLabelRequests: LabelRequest[] = [];
-  const edgeLabelKinds = new Map<string, DiagramLabelKind>();
-  preset.edges.forEach((edge) => {
-    const rect = routed.labelBoxes.get(edge.id);
-    if (!edge.label) return;
+  const edgeLabelRequests = preset.edges.flatMap(({ id: edgeId, label }): LabelRequest[] => {
+    if (!label) return [];
+    const id = `edge-label:${edgeId}`;
+    const owner = { segmentId: edgeId };
+    const rect = routed.labelBoxes.get(edgeId);
     // An edge label that found no seat goes to the solver with none, so the reading counts it as dropped.
-    if (!rect) {
-      edgeLabelKinds.set(`edge-label:${edge.id}`, 'diagramEdge');
-      edgeLabelRequests.push({ id: `edge-label:${edge.id}`, kind: 'annotation', typeRole: 'label', owner: { segmentId: edge.id },
-        text: edge.label, lines: [edge.label], font: edgeLabelFont, priority: PRIORITY.interior, candidates: [] });
-      return;
-    }
-    addBoxLabelRequest(
-      edgeLabelRequests,
-      edgeLabelKinds,
-      `edge-label:${edge.id}`,
-      'diagramEdge',
-      { segmentId: edge.id },
-      edge.label,
-      rect,
-      edgeLabelFont,
-      measure,
-      PRIORITY.interior,
-      options.target,
-    );
+    return [rect ? boxLabel(id, owner, label, rect, edgeLabelFont)
+      : { id, kind: 'annotation', typeRole: 'label', owner, text: label, lines: [label], font: edgeLabelFont, priority: PRIORITY.interior, candidates: [] }];
   });
-  org?.channelLabels?.forEach((label) => addBoxLabelRequest(edgeLabelRequests, edgeLabelKinds, label.id, 'diagramEdge', label.owner, label.text,
-    label.rect, label.font ?? edgeLabelFont, measure, PRIORITY.interior, options.target));
-  const solvedEdges = solveLabels(edgeLabelRequests, occupied, labelCtx(theme, size, {}, {
-    density: 'full',
-    measure,
-    plot,
-    labelPad: 1,
-  }));
-  remapLabelKinds(solvedEdges.placed, edgeLabelKinds);
+  org?.channelLabels?.forEach((label) => edgeLabelRequests.push(boxLabel(label.id, label.owner, label.text, label.rect, label.font ?? edgeLabelFont)));
+  const solvedEdges = finish(solveLabels(edgeLabelRequests, occupied, ctx));
   if (options.variant === 'architecture') {
     for (const label of solvedEdges.placed) if (label.owner.segmentId !== undefined) label.ink = { token: 'inkMuted' };
   }
-  pushAll(warnings, solvedEdges.warnings);
   const labels = [...solvedStructural.placed, ...solvedEdges.placed];
   const variantName = chartString(options, ({
     hierarchy: 'diagramHierarchy',
@@ -801,21 +715,22 @@ function layoutDiagramPass(
     const policy = { ...chartSizing('diagram'), minWidth: DIAGRAM_MIN_WIDTH };
     return sizeRefusal('diagram', 'Diagram', size, resolveSizing(policy, size)) as unknown as Geometry<DiagramMarks, DiagramDerived>;
   }
-  if (!narrow && !narrowCard && panelTypeClass(options) === undefined) sizing.minWidth = Math.max(sizing.minWidth, DIAGRAM_MIN_WIDTH);
+  if (!noWidthFloor && !narrowCard) sizing.minWidth = Math.max(sizing.minWidth, DIAGRAM_MIN_WIDTH);
 
   if (options.variant === 'roadmap' && !org) {
-    placePinnedRoadmapNames(data.nodes, preset, labelRequests, solvedStructural, occupied, structuralCtx, u, arrowheadRects(routed.scene));
+    placePinnedRoadmapNames(data.nodes, preset, labelRequests, solvedStructural, occupied, ctx, u, arrowheadRects(routed.scene));
   }
-  const structuralLabelNodes = labelsToNodes(theme, solvedStructural.placed, (label) =>
-    ['diagramLane', 'diagramGroup', 'diagramBadge'].includes(label.kind as string)
-      ? (labelKinds.get(label.id) === 'diagramBadge' ? badgeFont : labelKinds.get(label.id) === 'diagramLane' || options.variant === 'architecture' ? laneFont : axisFont)
-      : labelKinds.get(label.id) === 'diagramCaption' && org?.captionBoxes ? captionFont
-      : org?.secondaryFont && label.id.startsWith('secondary-label:') ? org.secondaryFont
-      : (label.owner.pointId ? org?.fonts.get(label.owner.pointId) ?? (label.id.startsWith('node-label:') ? nodeFontById(label.owner.pointId) : undefined) : undefined) ?? labelFont,
-  ).flatMap((node) => splitBoldLead(node, boldLeads, emphasisWeight(theme)));
+  const structuralLabelNodes = labelsToNodes(theme, solvedStructural.placed, (label) => {
+    const kind = labelKind(label.id);
+    return kind === 'diagramBadge' ? badgeFont
+      : kind === 'diagramLane' || kind === 'diagramGroup' ? laneFont
+      : kind === 'diagramCaption' && org?.captionBoxes ? captionFont
+      : kind === 'diagramSecondary' && org?.secondaryFont ? org.secondaryFont
+      : org?.fonts.get(label.owner.pointId!) ?? (kind === 'diagramNode' ? presetFont(data.nodes.find((node) => node.id === label.owner.pointId)!) : labelFont);
+  }).flatMap((node) => splitBoldLead(node, boldLeads, emphasisWeight(theme)));
   const edgeLabelFonts = new Map(org?.channelLabels?.map((label) => [label.id, label.font ?? edgeLabelFont]));
   const edgeLabelNodes = labelsToNodes(theme, solvedEdges.placed, (label) => edgeLabelFonts.get(label.id) ?? edgeLabelFont);
-  const { laneGroupLabels, nodeLabels, accessoryLabels } = groupStructuralLabels(structuralLabelNodes);
+  const labelsOf = (...kinds: DiagramLabelKind[]) => structuralLabelNodes.filter((node) => (kinds as string[]).includes(node.part));
   const scene = [
     ...frame.nodes,
     ...groupScene,
@@ -823,13 +738,13 @@ function layoutDiagramPass(
     ...routed.scene,
     ...nodeScene,
     ...(org?.overlay ?? []),
-    ...laneGroupLabels,
-    ...nodeLabels,
+    ...labelsOf('diagramLane', 'diagramGroup'),
+    ...labelsOf('diagramNode', 'diagramSecondary'),
     ...badgeScene,
-    ...accessoryLabels,
+    ...labelsOf('diagramBadge', 'diagramCaption'),
     ...edgeLabelNodes,
   ];
-  const geometry: Geometry<DiagramMarks, DiagramDerived> = {
+  return {
     type: 'diagram',
     size,
     sizing,
@@ -867,8 +782,10 @@ function layoutDiagramPass(
       decisions: [...solvedStructural.decisions, ...solvedEdges.decisions],
     },
   };
-  return geometry;
 }
+
+/** The fill a label stands on, as colour and as paint. */
+type InsideFill = { insideFill: string; insidePaint: Paint };
 
 function addNodeLabels(
   node: DiagramNode,
@@ -878,21 +795,19 @@ function addNodeLabels(
   measure: typeof defaultMeasurer,
   u: number,
   requests: LabelRequest[],
-  kinds: Map<string, DiagramLabelKind>,
   warnings: LintWarning[],
-  fillCss: string,
   plot: Rect,
-  insidePaint: Paint,
+  inside: InsideFill,
   boldLeads: Map<string, number>,
-  laneBox?: Rect,
+  /** Per node label id, what the label block needs once the solver has seated it with its secondary lines or without them. */
+  joinedLabels: Map<string, JoinedLabel>,
+  laneBox: Rect | undefined,
   /** The org chart starts its label at the content box's left edge. */
-  start = false,
+  start: boolean,
   /** The weight of a cycle step's name line. */
-  leadWeight = font.weight,
+  leadWeight: number,
   /** A compact layout's caption type and its seat. */
   caption?: { font: FontSpec; box?: { rect: Rect; lines: string[] }; seat?: { rect: Rect; lines: string[] }; secondaryFont?: FontSpec },
-  /** Per node label id, what the label block needs once the solver has seated it with its secondary lines or without them. */
-  joinedLabels?: Map<string, JoinedLabel>,
 ): void {
   const external = options.variant === 'roadmap' || options.variant === 'circular-process';
   // A cycle step's label sits on the side of its node that faces away from
@@ -921,46 +836,33 @@ function addNodeLabels(
     })()
     : fitText(node.label, font, maxWidth, 3, measure, externalFit);
   if (lead) boldLeads.set(id, lead.lines.length);
-  const lineH = font.size * (font.lineHeight ?? 1.2);
+  const lineH = lineBox(font);
   const secondaryFont = caption?.secondaryFont ?? font;
   const secondary = node.secondaryLabel ? fitText(node.secondaryLabel, secondaryFont, resolved.contentRect.w, 2, measure, { target: options.target, typeRole: 'label' }) : undefined;
   // The name and its second line stand as one block.
   const joinedLines = options.variant === 'architecture' || caption?.secondaryFont !== undefined;
-  const secondaryHeight = (secondary?.lines.length ?? 0) * (joinedLines ? secondaryFont.size * (secondaryFont.lineHeight ?? 1.2) : lineH);
+  const secondaryHeight = (secondary?.lines.length ?? 0) * (joinedLines ? lineBox(secondaryFont) : lineH);
   const secondaryGap = joinedLines ? 0.5 * u : u;
   const height = primary.lines.length * lineH;
   const secondaryFits = secondary && !secondary.title && height + secondaryHeight + secondaryGap <= resolved.contentRect.h;
   const primaryHeight = resolved.contentRect.h - (!external && secondaryFits ? secondaryHeight + secondaryGap : 0);
   const blockTop = resolved.contentRect.y + (resolved.contentRect.h - height - secondaryHeight - secondaryGap) / 2;
-  kinds.set(id, 'diagramNode');
   const labelRequest = (block: { lines: string[]; title?: string | undefined }, text: string): LabelRequest => {
     const width = Math.max(1, ...block.lines.map((line, index) => measure(line, index < (lead?.lines.length ?? 0) ? bold : font).width));
     const blockHeight = block.lines.length * lineH;
     const candidates = seat ? [{ slot: 'right', rect: qRect(seat.rect), penalty: 0 }] : !external && blockHeight > primaryHeight + 0.5
-      ? [] : external
-      ? externalCandidates(
-          resolved.rect,
-          width,
-          blockHeight,
-          u,
-          options.variant === 'roadmap',
-          plot,
-          laneBox,
-        )
-      : [
-          {
-            slot: 'inside',
-            rect: qRect({
-              x: start ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - width) / 2,
-              y: joinedLines && secondaryFits ? blockTop : resolved.contentRect.y + (primaryHeight - blockHeight) / 2,
-              w: width,
-              h: blockHeight,
-            }),
-            penalty: 0,
-            insideFill: fillCss,
-            insidePaint,
-          },
-        ];
+      ? [] : external ? externalCandidates(resolved.rect, width, blockHeight, u, options.variant === 'roadmap', plot, laneBox)
+      : [{
+          slot: 'inside',
+          rect: qRect({
+            x: start ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - width) / 2,
+            y: joinedLines && secondaryFits ? blockTop : resolved.contentRect.y + (primaryHeight - blockHeight) / 2,
+            w: width,
+            h: blockHeight,
+          }),
+          penalty: 0,
+          ...inside,
+        }];
     return {
       id,
       kind: 'point', markAnchored: false, typeRole: 'label',
@@ -971,7 +873,7 @@ function addNodeLabels(
       font,
       // The top and bottom step of a ring have one seat outside it, so they choose before their neighbours.
       priority: PRIORITY.valueLine + (ring && Math.abs(resolved.rect.x + resolved.rect.w / 2 - plot.x - plot.w / 2) < 1 ? 1 : 0),
-      ...(ring === 'left' ? { align: 'end' as const } : ring === 'above' || ring === 'below' || !external && !start && !seat && block.lines.length > 1 ?{ align: 'middle' as const } : { align: 'start' as const }),
+      align: ring === 'left' ? 'end' : ring === 'above' || ring === 'below' || !external && !start && !seat && block.lines.length > 1 ? 'middle' : 'start',
       candidates,
     };
   };
@@ -979,7 +881,7 @@ function addNodeLabels(
   // A node with its label outside has no room inside for a second text. Its
   // secondary lines follow the name in one outside block, which settles after
   // the solve (see `settleJoinedLabels`).
-  const joined = joinedLabels !== undefined && external && !seat && Boolean(node.secondaryLabel) && !secondaryFits;
+  const joined = external && !seat && Boolean(node.secondaryLabel) && !secondaryFits;
   if (joined) {
     joinedLabels.set(id, {
       block: () => {
@@ -1003,10 +905,8 @@ function addNodeLabels(
 
   function secondaryRequest(lines: { lines: string[]; title?: string | undefined }): LabelRequest {
     const secondaryWidth = Math.max(1, ...lines.lines.map((line) => measure(line, secondaryFont).width));
-    const secondaryId = `secondary-label:${node.id}`;
-    kinds.set(secondaryId, 'diagramSecondary');
     return {
-      id: secondaryId,
+      id: `secondary-label:${node.id}`,
       kind: 'point', markAnchored: false, typeRole: 'label',
       owner: nodeOwner(node.id),
       text: node.secondaryLabel!,
@@ -1014,25 +914,22 @@ function addNodeLabels(
       ...(lines.title !== undefined ? { title: lines.title } : {}),
       font: secondaryFont,
       priority: PRIORITY.interior,
-      candidates: !secondaryFits ? [] : [
-        {
-          slot: 'inside-secondary',
-          rect: qRect({
-            x: caption?.secondaryFont ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - secondaryWidth) / 2,
-            y: joinedLines ? blockTop + height + secondaryGap : resolved.contentRect.y + resolved.contentRect.h - secondaryHeight,
-            w: secondaryWidth,
-            h: secondaryHeight,
-          }),
-          penalty: 0,
-          insideFill: fillCss,
-          insidePaint,
-        },
-      ],
+      candidates: !secondaryFits ? [] : [{
+        slot: 'inside-secondary',
+        rect: qRect({
+          x: caption?.secondaryFont ? resolved.contentRect.x : resolved.contentRect.x + (resolved.contentRect.w - secondaryWidth) / 2,
+          y: joinedLines ? blockTop + height + secondaryGap : resolved.contentRect.y + resolved.contentRect.h - secondaryHeight,
+          w: secondaryWidth,
+          h: secondaryHeight,
+        }),
+        penalty: 0,
+        ...inside,
+      }],
     };
   }
   if (secondary && !joined) requests.push(secondaryRequest(secondary));
 
-  addNodeCaption(node, resolved, options, caption?.font ?? font, measure, u, requests, kinds, caption?.box);
+  addNodeCaption(node, resolved, options, caption?.font ?? font, measure, u, requests, caption?.box);
 }
 
 /** An outside node label that can take its node's secondary lines as extra lines of one block. */
@@ -1064,7 +961,7 @@ function settleJoinedLabels(
   occupied: OccupiedIndex,
   canvas: Rect,
   ctx: SolveCtx,
-): ReturnType<typeof solveLabels> | undefined {
+): SolveResult | undefined {
   if (joined.size === 0) return undefined;
   const pad = ctx.labelPad ?? 2;
   const byId = new Map(placed.map(label => [label.id, label]));
@@ -1106,16 +1003,14 @@ function arrowheadRects(scene: readonly SceneNode[]): Rect[] {
   return scene.flatMap(node => {
     if (node.t !== 'path' || node.part !== 'diagramArrow') return [];
     const n = node.d.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
-    const xs = [n[0]!, n[2]!, n[4]!], ys = [n[1]!, n[3]!, n[5]!];
-    const x = Math.min(...xs), y = Math.min(...ys);
-    return [{ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }];
+    return [pathBounds([0, 2, 4].map((i) => ({ x: n[i]!, y: n[i + 1]! })))];
   });
 }
 
 /** Once the roadmap fits, a milestone pinned outside its phase can move its whole label without displacing another. */
 function placePinnedRoadmapNames(
   nodes: readonly DiagramNode[], preset: PresetLayout, requests: readonly LabelRequest[],
-  solved: ReturnType<typeof solveLabels>, occupied: OccupiedIndex, ctx: SolveCtx, u: number, arrowheads: readonly Rect[],
+  solved: SolveResult, occupied: OccupiedIndex, ctx: SolveCtx, u: number, arrowheads: readonly Rect[],
 ): void {
   for (const node of nodes) {
     if (!node.position || node.kind !== 'milestone') continue;
@@ -1169,125 +1064,72 @@ function externalCandidates(
 ): LabelRequest['candidates'] {
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
-  const candidates: LabelRequest['candidates'] = [
-    {
-      slot: 'above',
-      rect: qRect({ x: cx - width / 2, y: rect.y - height - 2 * u, w: width, h: height }),
-      penalty: 0,
-      leaderFrom: { x: cx, y: cy },
-    },
-    {
-      slot: 'below',
-      rect: qRect({ x: cx - width / 2, y: rect.y + rect.h + 2 * u, w: width, h: height }),
-      penalty: 1,
-      leaderFrom: { x: cx, y: cy },
-    },
-    {
-      slot: 'right',
-      rect: qRect({ x: rect.x + rect.w + 2 * u, y: cy - height / 2, w: width, h: height }),
-      penalty: 2,
-      leaderFrom: { x: cx, y: cy },
-    },
-    {
-      slot: 'left',
-      rect: qRect({ x: rect.x - width - 2 * u, y: cy - height / 2, w: width, h: height }),
-      penalty: 3,
-      leaderFrom: { x: cx, y: cy },
-    },
+  const seat = (slot: string, x: number, y: number, penalty: number) =>
+    ({ slot, rect: qRect({ x, y, w: width, h: height }), penalty, leaderFrom: { x: cx, y: cy } });
+  const candidates = [
+    seat('above', cx - width / 2, rect.y - height - 2 * u, 0),
+    seat('below', cx - width / 2, rect.y + rect.h + 2 * u, 1),
+    seat('right', rect.x + rect.w + 2 * u, cy - height / 2, 2),
+    seat('left', rect.x - width - 2 * u, cy - height / 2, 3),
   ];
   if (roadmap) {
     // keep a wrapped milestone name inside its phase, clear of the partition.
     if (laneBox && width + 2 * u <= laneBox.w) {
-      const x = Math.max(laneBox.x + u, Math.min(laneBox.x + laneBox.w - width - u, cx - width / 2));
-      candidates.unshift(...candidates.slice(0, 2).map(candidate => ({ ...candidate,
-        slot: `${candidate.slot}InLane`, rect: { ...candidate.rect, x: q(x) } })));
-      const clampX = (left: number) => q(Math.max(laneBox.x + u, Math.min(laneBox.x + laneBox.w - width - u, left)));
+      const clampX = (left: number) => Math.max(laneBox.x + u, Math.min(laneBox.x + laneBox.w - width - u, left));
+      candidates.unshift(...candidates.slice(0, 2).map(({ slot, rect: free, penalty }) => seat(`${slot}InLane`, clampX(cx - width / 2), free.y, penalty)));
       for (const above of [true, false]) for (const right of [true, false]) {
-        candidates.push({ slot: `${above ? 'above' : 'below'}${right ? 'Right' : 'Left'}InLane`,
-          rect: qRect({ x: clampX(right ? rect.x + rect.w + u : rect.x - width - u),
-            y: above ? rect.y - height - u : rect.y + rect.h + u, w: width, h: height }),
-          penalty: 4, leaderFrom: { x: cx, y: cy } });
+        candidates.push(seat(`${above ? 'above' : 'below'}${right ? 'Right' : 'Left'}InLane`,
+          clampX(right ? rect.x + rect.w + u : rect.x - width - u), above ? rect.y - height - u : rect.y + rect.h + u, 4));
       }
     }
     return candidates;
   }
-  const plotCentre = { x: plot.x + plot.w / 2, y: plot.y + plot.h / 2 };
-  const dx = cx - plotCentre.x;
-  const dy = cy - plotCentre.y;
-  const radialSlot =
-    Math.abs(dx) > Math.abs(dy)
-      ? dx < 0
-        ? 'left'
-        : 'right'
-      : dy < 0
-        ? 'above'
-        : 'below';
+  const outside = circularSide(rect, plot);
   return [
-    ...candidates
-      .filter((candidate) => candidate.slot === radialSlot)
-      .map((candidate) => ({ ...candidate, slot: 'outside', penalty: 0 })),
+    ...candidates.filter(({ slot }) => slot === outside).map((candidate) => ({ ...candidate, slot: 'outside', penalty: 0 })),
     ...candidates.map((candidate, index) => ({ ...candidate, penalty: index + 1 })),
   ];
 }
 
-function addBoxLabelRequest(
-  requests: LabelRequest[],
-  kinds: Map<string, DiagramLabelKind>,
-  id: string,
-  kind: DiagramLabelKind,
-  owner: LabelRequest['owner'],
-  text: string,
-  box: Rect,
-  font: FontSpec,
-  measure: typeof defaultMeasurer,
-  priority: number,
-  target: DiagramOptions['target'],
-  insideFill?: string,
-  insidePaint?: Paint,
-  role?: TextRole,
-): void {
+/** One text in the middle of its box: a header, a badge or an edge label. */
+function boxLabelRequest(
+  id: string, owner: LabelRequest['owner'], text: string, box: Rect, font: FontSpec,
+  measure: typeof defaultMeasurer, target: DiagramOptions['target'], inside?: InsideFill, role?: TextRole,
+): LabelRequest {
+  const kind = labelKind(id);
+  const edge = kind === 'diagramEdge';
+  const typeRole = edge || kind === 'diagramBadge' ? 'label' : 'axis';
+  const lineH = lineBox(font);
   // An edge label takes the lines its box was seated for.
-  const maxLines = kind === 'diagramEdge' ? Math.max(2, Math.round(box.h / (font.size * (font.lineHeight ?? 1.2)))) : 2;
-  const wrapped = fitText(text, font, Math.max(1, box.w - (kind === 'diagramEdge' ? 0 : BOX_LABEL_INSET)), maxLines, measure, { target, typeRole: kind === 'diagramBadge' || kind === 'diagramEdge' ? 'label' : 'axis' });
-  const lineH = font.size * (font.lineHeight ?? 1.2);
+  const maxLines = edge ? Math.max(2, Math.round(box.h / lineH)) : 2;
+  const wrapped = fitText(text, font, Math.max(1, box.w - (edge ? 0 : BOX_LABEL_INSET)), maxLines, measure, { target, typeRole });
   const width = Math.max(1, ...wrapped.lines.map((line) => measure(line, font).width));
   const height = wrapped.lines.length * lineH;
-  kinds.set(id, kind);
-  requests.push({
+  return {
     id,
-    kind: 'annotation', typeRole: kind === 'diagramBadge' || kind === 'diagramEdge' ? 'label' : 'axis',
+    kind: 'annotation', typeRole,
     owner,
     text,
     lines: wrapped.lines,
     ...(wrapped.title !== undefined ? { title: wrapped.title } : {}),
     font,
-    priority,
+    priority: edge ? PRIORITY.interior : PRIORITY.endpoint,
     ...(role ? { role } : {}),
-    candidates: [
-      {
-        slot: 'inside',
-        rect: qRect({
-          x: box.x + (box.w - width) / 2,
-          y: box.y + (box.h - height) / 2,
-          w: width,
-          h: height,
-        }),
-        penalty: 0,
-        ...(insideFill ? { insideFill, insidePaint } : {}),
-      },
-    ],
-  });
+    candidates: [{
+      slot: 'inside',
+      rect: qRect({ x: box.x + (box.w - width) / 2, y: box.y + (box.h - height) / 2, w: width, h: height }),
+      penalty: 0,
+      ...inside,
+    }],
+  };
 }
 
-function remapLabelKinds(
-  labels: PlacedLabel[],
-  kinds: ReadonlyMap<string, DiagramLabelKind>,
-): void {
-  labels.forEach((label) => {
-    const kind = kinds.get(label.id);
-    if (kind) label.kind = kind as never;
-  });
-}
+/** The kind of each label, by the first part of its id. */
+const LABEL_KINDS: Record<string, DiagramLabelKind> = {
+  node: 'diagramNode', secondary: 'diagramSecondary', caption: 'diagramCaption', badge: 'diagramBadge', callout: 'diagramBadge',
+  group: 'diagramGroup', lane: 'diagramLane', edge: 'diagramEdge', channel: 'diagramEdge', inset: 'diagramEdge',
+};
+const labelKind = (id: string): DiagramLabelKind => LABEL_KINDS[id.slice(0, id.indexOf('-'))]!;
 
 /** Each label kind's code when it finds no seat: a node or badge without one refuses the diagram. */
 const UNPLACED: Partial<Record<DiagramLabelKind, Pick<LintWarning, 'code' | 'severity'>>> = {
@@ -1297,24 +1139,18 @@ const UNPLACED: Partial<Record<DiagramLabelKind, Pick<LintWarning, 'code' | 'sev
   diagramBadge: { code: 'diagram-size-too-small', severity: 'error' },
 };
 
-function translateLabelLosses(
-  labels: readonly PlacedLabel[],
-  kinds: ReadonlyMap<string, DiagramLabelKind>,
-  warnings: LintWarning[],
-): void {
-  for (const label of labels) {
-    if (!label.hidden) continue;
-    const kind = kinds.get(label.id);
-    const unplaced = kind && UNPLACED[kind];
-    if (!unplaced) continue;
-    warnings.push({
+function labelLosses(labels: readonly PlacedLabel[]): LintWarning[] {
+  return labels.flatMap((label) => {
+    const kind = labelKind(label.id);
+    const unplaced = label.hidden && UNPLACED[kind];
+    return unplaced ? [{
       ...unplaced,
       message: `${kind} '${label.text}' has no collision-free placement`,
       ...(kind === 'diagramBadge' ? { suggest: `shorten badge '${label.text}' or give node '${label.owner.pointId}' more space` } : {}),
       ...(kind === 'diagramCaption' ? { suggest: 'increase the canvas height or node spacing; shorten the caption or move it into secondaryLabel if it must stay inside the node' } : {}),
       owner: label.owner,
-    });
-  }
+    }] : [];
+  });
 }
 
 /**
@@ -1483,7 +1319,7 @@ function splitBoldLead(node: SceneNode, boldLeads: ReadonlyMap<string, number>, 
   if (count === undefined || count >= node.lines.length) {
     return [node];
   }
-  const lineH = node.font.size * (node.font.lineHeight ?? 1.2);
+  const lineH = lineBox(node.font);
   return [
     { ...node, lines: node.lines.slice(0, count), font: { ...node.font, weight } },
     { ...node, id: `${node.id}:detail`, lines: node.lines.slice(count), y: node.y + count * lineH },
@@ -1493,73 +1329,31 @@ function splitBoldLead(node: SceneNode, boldLeads: ReadonlyMap<string, number>, 
 /** Card and group text: the labels a narrow diagram card must keep whole. */
 const CARD_TEXT_KINDS: ReadonlySet<string> = new Set(['diagramNode', 'diagramSecondary', 'diagramGroup', 'diagramLane']);
 
-function groupStructuralLabels(structuralLabelNodes: SceneNode[]) {
-  const laneGroupLabels = structuralLabelNodes.filter((node) =>
-    ['diagramLane', 'diagramGroup'].includes(node.part),
-  );
-  const nodeLabels = structuralLabelNodes.filter((node) =>
-    ['diagramNode', 'diagramSecondary'].includes(node.part),
-  );
-  const accessoryLabels = structuralLabelNodes.filter((node) =>
-    ['diagramBadge', 'diagramCaption'].includes(node.part),
-  );
-  return { laneGroupLabels, nodeLabels, accessoryLabels };
-}
-
 function addNodeCaption(
   node: DiagramNode, resolved: ResolvedDiagramNode, options: DiagramOptions,
   font: FontSpec, measure: typeof defaultMeasurer, u: number,
-  requests: LabelRequest[], kinds: Map<string, DiagramLabelKind>,
+  requests: LabelRequest[],
   box?: { rect: Rect; lines: string[] },
 ): void {
-  const lineH = font.size * (font.lineHeight ?? 1.2);
-  if (node.caption && box) {
-    const captionId = `caption-label:${node.id}`;
-    kinds.set(captionId, 'diagramCaption');
-    requests.push({ id: captionId, kind: 'annotation', typeRole: 'label', owner: nodeOwner(node.id), text: node.caption,
-      lines: box.lines, font, priority: PRIORITY.interior, candidates: [{ slot: 'below', rect: qRect(box.rect), penalty: 0 }] });
-  } else if (node.caption) {
-    const caption = fitText(node.caption, font, Math.max(resolved.rect.w, 16 * u), 2, measure, { target: options.target, typeRole: 'label' });
-    const captionWidth = Math.max(1, ...caption.lines.map((line) => measure(line, font).width));
-    const captionHeight = caption.lines.length * lineH;
-    const captionId = `caption-label:${node.id}`;
-    kinds.set(captionId, 'diagramCaption');
-    requests.push({
-      id: captionId,
-      kind: 'annotation', typeRole: 'label',
-      owner: nodeOwner(node.id),
-      text: node.caption,
-      lines: caption.lines,
-      ...(caption.title !== undefined ? { title: caption.title } : {}),
-      font,
-      priority: PRIORITY.interior,
-      candidates: [
-        {
-          slot: 'below',
-          rect: qRect({
-            x: resolved.rect.x + (resolved.rect.w - captionWidth) / 2,
-            y:
-              resolved.rect.y +
-              resolved.rect.h +
-              (options.variant === 'linear-process' ? u : 2 * u),
-            w: captionWidth,
-            h: captionHeight,
-          }),
-          penalty: 0,
-        },
-        {
-          slot: 'above',
-          rect: qRect({
-            x: resolved.rect.x + (resolved.rect.w - captionWidth) / 2,
-            y: resolved.rect.y - captionHeight - 2 * u,
-            w: captionWidth,
-            h: captionHeight,
-          }),
-          penalty: 1,
-        },
-      ],
-    });
-  }
+  if (!node.caption) return;
+  const caption: { lines: string[]; title?: string | undefined } = box ?? fitText(node.caption, font, Math.max(resolved.rect.w, 16 * u), 2, measure, { target: options.target, typeRole: 'label' });
+  const w = Math.max(1, ...caption.lines.map((line) => measure(line, font).width));
+  const h = caption.lines.length * lineBox(font);
+  const seat = (slot: string, y: number, penalty: number) => ({ slot, rect: qRect({ x: resolved.rect.x + (resolved.rect.w - w) / 2, y, w, h }), penalty });
+  requests.push({
+    id: `caption-label:${node.id}`,
+    kind: 'annotation', typeRole: 'label',
+    owner: nodeOwner(node.id),
+    text: node.caption,
+    lines: caption.lines,
+    ...(caption.title !== undefined ? { title: caption.title } : {}),
+    font,
+    priority: PRIORITY.interior,
+    candidates: box ? [{ slot: 'below', rect: qRect(box.rect), penalty: 0 }] : [
+      seat('below', resolved.rect.y + resolved.rect.h + (options.variant === 'linear-process' ? u : 2 * u), 0),
+      seat('above', resolved.rect.y - h - 2 * u, 1),
+    ],
+  });
 }
 
 /** Frame-filling presets need an intrinsic height independent of their current lane bounds. */
@@ -1578,7 +1372,7 @@ function naturalDiagramSizing(
   let plotHeight = plot.w;
   if (linear) {
     const width = (plot.w - u * (nodes.length - 1)) / nodes.length;
-    const captions = nodes.filter(node => node.caption).map(node => wrapText(node.caption!, font, Math.max(width, 16 * u), 2, measure).lines.length * font.size * (font.lineHeight ?? 1.2));
+    const captions = nodes.filter(node => node.caption).map(node => wrapText(node.caption!, font, Math.max(width, 16 * u), 2, measure).lines.length * lineBox(font));
     plotHeight = 2 * u + Math.max(12 * u, maxOf([...sizes.values()].map(size => size.height))) + (captions.length ? u + maxOf(captions) : 0);
   }
   else if (authored) plotHeight = authoredPlotHeight(nodes, sizes, plot.w, u);
@@ -1589,7 +1383,7 @@ function naturalDiagramSizing(
   }
   else if (options.variant === 'roadmap') {
     const milestones = nodes.filter(node => node.kind === 'milestone');
-    const lineH = font.size * (font.lineHeight ?? 1.2);
+    const lineH = lineBox(font);
     const rows = milestones.map(node => {
       const diameter = Math.min(4 * u, sizes.get(node.id)!.height);
       const labelHeight = wrapText(node.label, font, Math.min(18 * u, plot.w / 5), 3, measure).lines.length * lineH;

@@ -18,7 +18,7 @@ import {
   strokeToken,
   dashToken,
 } from '../../theme';
-import { cellMeta, cellValue, type Cell, type Id, type OwnerRef } from '../../types/cell';
+import { cellValue, type Cell, type CellMeta, type Id, type OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import { normalizeCell } from '../../normalize/shared';
@@ -89,21 +89,6 @@ export function lastObservedIndex(values: readonly (number | null)[]): number | 
 function cellLabelText(label: string | false | undefined, formatted: string): string | undefined {
   if (label === false) return undefined;
   return typeof label === 'string' ? label.replace(/\$\{value\}/g, formatted) : formatted;
-}
-
-/** CellMeta.label of the last observed cell; trailing nulls are skipped. */
-export function lastObservedLabel(cells: readonly Cell[]): string | false | undefined {
-  const index = lastObservedIndex(cells.map((cell) => cellValue(cell)));
-  return index === undefined ? undefined : cellMeta(cells[index]!)?.label;
-}
-
-/**
- * Last observed cell priority, trailing nulls skipped, so an authored
- * CellMeta.priority reaches the endpoint label request.
- */
-export function lastObservedPriority(cells: readonly Cell[]): number | undefined {
-  const index = lastObservedIndex(cells.map((cell) => cellValue(cell)));
-  return index === undefined ? undefined : cellMeta(cells[index]!)?.priority;
 }
 
 /**
@@ -235,8 +220,8 @@ export function plotSparkline(input: {
   if (run.length > 0) runs.push(run);
 
   const columns: SparklinePlot['columns'] = [];
-  if (input.shape === 'column' && n > 0) {
-    const bands = sparkBands(n, plot);
+  const bands = input.shape === 'column' && n > 0 ? sparkBands(n, plot) : undefined;
+  if (bands) {
     const zeroY = yAt(0);
     values.forEach((value, index) => {
       if (value === null) return;
@@ -259,8 +244,6 @@ export function plotSparkline(input: {
   const observed = values.flatMap((value, index) => (value === null ? [] : [index]));
   if (observed.length > 0) {
     const foot = input.shape !== 'line' ? yAt(Math.max(domain.min, Math.min(0, domain.max))) : plot.y + plot.h;
-    const bands = input.shape === 'column' && n > 0
-      ? sparkBands(n, plot) : undefined;
     values.forEach((value, index) => {
       if (value !== null) return;
       const x = bands ? bands.position(index) + bands.bandwidth / 2 : xAt(index);
@@ -323,6 +306,7 @@ export function emitSparklineMarks(input: {
 }): SceneNode[] {
   const { plot, shape, theme, palette, style, nodeId, owner, partPrefix } = input;
   const nodes: SceneNode[] = [];
+  const kpi = partPrefix === 'kpi';
   // The line takes `color.spark`, which falls back to the neutral.
   // The neutral is a fill: a theme whose neutral is a pale band drew a line
   // a reader could barely see, and that theme points the spark at its ink.
@@ -351,11 +335,11 @@ export function emitSparklineMarks(input: {
     if (areaD) {
       nodes.push({
         t: 'path',
-        id: nodeId(partPrefix === 'kpi' ? 'spark:fill' : 'sparkFill'),
+        id: nodeId(kpi ? 'spark:fill' : 'sparkFill'),
         d: areaD,
         fill: semanticPalettePaint(theme, palette, 'focus', 0.88),
         owner,
-        part: partPrefix === 'kpi' ? 'spark' : 'tableSparkFill',
+        part: kpi ? 'spark' : 'tableSparkFill',
       });
     }
   }
@@ -369,7 +353,7 @@ export function emitSparklineMarks(input: {
         rect: column.rect,
         fill: column.last ? lastFill : columnFill,
         owner,
-        part: partPrefix === 'kpi' ? 'spark' : 'tableSparkColumn',
+        part: kpi ? 'spark' : 'tableSparkColumn',
       });
     }
   } else {
@@ -377,18 +361,18 @@ export function emitSparklineMarks(input: {
     if (d) {
       nodes.push({
         t: 'path',
-        id: nodeId(partPrefix === 'kpi' ? 'spark' : 'sparkline'),
+        id: nodeId(kpi ? 'spark' : 'sparkline'),
         d,
         stroke: lineStroke,
         width: style.strokeWidth ?? strokeToken(theme, 'mark'),
         owner,
-        part: partPrefix === 'kpi' ? 'spark' : 'tableSparkline',
+        part: kpi ? 'spark' : 'tableSparkline',
       });
     }
   }
 
-  pushAll(nodes, sparkGapNodes(theme, plot, shape === 'column' ? columnFill : lineStroke, (suffix) => nodeId(suffix), () => owner,
-    partPrefix === 'kpi' ? 'sparkGap' : 'tableSparkGap', input.language));
+  pushAll(nodes, sparkGapNodes(theme, plot, shape === 'column' ? columnFill : lineStroke, nodeId, () => owner,
+    kpi ? 'sparkGap' : 'tableSparkGap', input.language));
 
   if (plot.last && shape !== 'column') {
     // A theme's `marks.sparkEnd: 'ring'` draws the standalone
@@ -396,14 +380,14 @@ export function emitSparklineMarks(input: {
     const ring = theme.marks?.sparkEnd === 'ring';
     nodes.push({
       t: 'circle',
-      id: nodeId(partPrefix === 'kpi' ? 'spark:dot' : 'sparkDot'),
+      id: nodeId(kpi ? 'spark:dot' : 'sparkDot'),
       cx: plot.last.x,
       cy: plot.last.y,
       ...(ring
         ? { r: SPARKLINE_RING_RADIUS, fill: { token: 'background' as const }, stroke: lastFill, strokeWidth: strokeToken(theme, 'mark') }
         : { r: style.dotRadius, fill: lastFill }),
       owner,
-      part: partPrefix === 'kpi' ? 'sparkDot' : 'tableSparkDot',
+      part: kpi ? 'sparkDot' : 'tableSparkDot',
     });
   }
 
@@ -442,12 +426,8 @@ export function emitKpiSpark(
   format: (value: number) => string,
   measure: TextMeasurer,
   requests: LabelRequest[],
-  /** CellMeta.label of the last observed cell; false is the labels-off gate. */
-  endpointLabel?: string | false,
-  /** CellMeta.priority of the last observed cell; absent keeps the endpoint band. */
-  endpointPriority?: number,
-  /** CellMeta.format of the last observed cell; overrides the card format. */
-  endpointFormat?: string,
+  /** The last observed cell's own label, priority and format; a false label is the labels-off gate. */
+  endpoint: CellMeta,
   card: {
     /** The card's own figure: an end label reading the same number is not printed twice. */
     heroText?: string;
@@ -461,12 +441,12 @@ export function emitKpiSpark(
   // The cell's own format example wins over the card's before ${value} is
   // interpolated into a custom label, matching the cell-format override the
   // other chart families apply (bar/dot/heatmap).
-  const lastFormat = endpointFormat ? formatterFromExample(endpointFormat, card.locale) : format;
+  const lastFormat = endpoint.format ? formatterFromExample(endpoint.format, card.locale) : format;
   // A theme's `marks.sparkEndLabel: false` leaves the last value to the card's figure.
   const endNumber = lastIndex === undefined || theme.marks?.sparkEndLabel === false ? undefined : lastFormat(values[lastIndex]!);
-  const endText = endNumber === undefined ? undefined : cellLabelText(endpointLabel, endNumber);
+  const endText = endNumber === undefined ? undefined : cellLabelText(endpoint.label, endNumber);
   // The number the end label prints, unless an authored text replaces it.
-  const endShows = endNumber !== undefined && (typeof endpointLabel !== 'string' || endpointLabel.includes('${value}')) ? { value: endNumber } : undefined;
+  const endShows = endNumber !== undefined && (typeof endpoint.label !== 'string' || endpoint.label.includes('${value}')) ? { value: endNumber } : undefined;
   const lastText = endText === card.heroText ? undefined : endText;
   const font: FontSpec = { family: theme.type.family, ...theme.type.axis };
   const first = card.periods?.[0];
@@ -476,23 +456,20 @@ export function emitKpiSpark(
   // A theme that draws no wash draws an area spark as a line, and a line
   // keeps its min-max range. A theme with `surface.sparkAreaBase: 'min'`
   // keeps that range under the wash too.
-  const areaFromMin = kind === 'area' && (theme.surface?.sparkWash === false || theme.surface?.sparkAreaBase === 'min');
-  const domain = sparklineDomain([values], areaFromMin ? 'line' : kind);
+  const shape = kind === 'area' && (theme.surface?.sparkWash === false || theme.surface?.sparkAreaBase === 'min') ? 'line' : kind;
   const plot = plotSparkline({
     box: lineBox,
     values,
-    shape: areaFromMin ? 'line' : kind,
-    domain,
+    shape,
+    domain: sparklineDomain([values], shape),
     style: sparkStyle(theme, KPI_SPARK_STYLE),
     lastText,
     font,
     measure,
   });
   const periodY = rect.y + rect.h - periodH;
-  const names = [
-    { id: 'spark:period:first', segmentId: 'sparkFirst', text: first, index: 0 },
-    { id: 'spark:period:last', segmentId: 'sparkLast', text: values.length < 2 ? undefined : last, index: values.length - 1 },
-  ].flatMap(({ text, ...name }) => (text ? [{ ...name, text, width: measure(text, font).width }] : []));
+  const names = [{ end: 'first', text: first, index: 0 }, { end: 'last', text: values.length < 2 ? undefined : last, index: values.length - 1 }]
+    .flatMap(({ end, text, index }) => (text ? [{ end, text, index, width: measure(text, font).width }] : []));
   // The names stand under the marks, not under the end value beside them: centred on
   // the first and the last column, or at the two ends of a line, inside the card.
   const bands = kind === 'column' ? sparkBands(values.length, plot.plot) : undefined;
@@ -501,15 +478,15 @@ export function emitKpiSpark(
     bands ? bands.position(index) + (bands.bandwidth - width) / 2 : index === 0 ? rect.x : right - width)));
   // Two names that would meet there keep the two edges of the card.
   const meet = names.length === 2 && underMarks[0]! + names[0]!.width + font.size > underMarks[1]!;
-  names.forEach(({ id, segmentId, text, index, width }, i) => {
+  names.forEach(({ end, text, index, width }, i) => {
     const x = !meet ? underMarks[i]! : index === 0 ? rect.x : rect.x + rect.w - width;
     requests.push({
-      id,
+      id: `spark:period:${end}`,
       kind: 'point',
       pad: 0,
       role: 'category',
       typeRole: 'axis',
-      owner: { seriesId: 'spark', segmentId },
+      owner: { seriesId: 'spark', segmentId: end === 'first' ? 'sparkFirst' : 'sparkLast' },
       text,
       lines: [text],
       font,
@@ -543,7 +520,7 @@ export function emitKpiSpark(
       lines: [plot.label.text],
       ...(plot.label.title !== undefined ? { title: plot.label.title } : {}),
       font,
-      priority: endpointPriority ?? PRIORITY.endpoint,
+      priority: endpoint.priority ?? PRIORITY.endpoint,
       candidates: [{ slot: 'sparkLast', rect: { x: plot.label.x - plot.label.w, y: plot.label.y, w: plot.label.w, h: plot.label.h }, penalty: 0 }],
     });
   }
@@ -561,5 +538,5 @@ export function kpiSparkSeries(spark: { values: readonly Cell[] } | undefined): 
   values: (number | null)[];
 } {
   const cells = (spark?.values ?? []).map((cell, index) => normalizeCell(cell, `spark.values[${index}]`));
-  return { cells, values: cells.map((cell) => cellValue(cell)) };
+  return { cells, values: cells.map(cellValue) };
 }

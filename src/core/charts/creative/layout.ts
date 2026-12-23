@@ -25,6 +25,8 @@ import {
 } from '../../theme';
 import type { BaseOptions } from '../../types/options';
 import type { Id, OwnerRef } from '../../types/cell';
+import { lineBox } from '../../label/fitText';
+import { TEXT_ALIGN } from '../textAlign';
 import { withUnprintedClaims } from '../../claims/ids';
 import type { Geometry, SceneNode, LintWarning, PaintToken, ShownMark, ShownTexts, TextRole, TypographyRole } from '../../types/scene';
 import type { ChartSizing } from '../../types/sizing';
@@ -222,7 +224,7 @@ function mediaNodes(data: CreativeData, rect: Rect, nodes: SceneNode[], add: Add
   if (data.media.kind === 'placeholder') {
     nodes.push({ t: 'rect', id: 'creative:media', rect, fill: { token: 'grid' }, owner: { pointId: data.id }, part: 'media' });
     // Centred in the well, both ways: what is missing, then the authored aspect.
-    const lineH = fonts.note.size * (fonts.note.lineHeight ?? 1.2);
+    const lineH = lineBox(fonts.note);
     const top = rect.y + (rect.h - 2 * lineH - 2) / 2;
     const spec = { font: fonts.note, align: 'middle' as const, ink: 'inkMuted' as const, owner: { pointId: data.id }, typeRole: 'footnote' as const };
     add('creative:placeholder', chartString(options, 'noMedia'), { x: rect.x + 2, y: top, w: rect.w - 4 }, spec);
@@ -244,7 +246,6 @@ const ROW_RULE_GAP = 3;
 
 type ColumnAlign = 'left' | 'right' | 'center';
 const NUMBER_GAP = 8;
-const TEXT_ALIGN = { left: 'start', right: 'end', center: 'middle' } as const;
 
 const longestWord = (texts: readonly string[], font: FontSpec, measure: TextMeasurer) =>
   Math.max(0, ...texts.flatMap((text) => text.split(/\s+/).map((word) => Math.ceil(measure(word, font).width) + 1)));
@@ -331,7 +332,7 @@ function metricRows(theme: Theme, data: CreativeData, box: { x: number; y: numbe
     const chosen: ColumnAlign | undefined = what === 'head' ? override?.headAlign ?? override?.align : override?.align;
     return chosen === undefined ? undefined : TEXT_ALIGN[chosen];
   };
-  const head = { font: fonts.note, ink: 'inkMuted' as const, typeRole: 'footnote' as const };
+  const head = noteText(fonts);
   const headIds: Record<NumberColumn, string> = { value: 'creative:value-heading', median: 'creative:median-heading', delta: 'creative:delta-heading' };
   let y = box.y;
   if (headsDrawn) {
@@ -378,9 +379,7 @@ function metricRows(theme: Theme, data: CreativeData, box: { x: number; y: numbe
   return { end, marks };
 }
 
-/**
- * The comparison dates of the drawn columns when they differ.
- */
+/** The comparison dates of the drawn columns when they differ. */
 function comparisonText(data: CreativeData, options: CreativeOptions, plan: TablePlan): string {
   const { startDate, endDate } = data.comparison;
   const own = readerSpan(data.facts.launchDate, data.facts.endDate ?? data.facts.asOf, options);
@@ -464,10 +463,12 @@ function drawSpark(input: { id: string; rows: ReturnType<typeof trendRows>; key:
   return { plot, points };
 }
 
+/** The muted small text of the trend panels. */
+const noteText = (fonts: CardFonts) => ({ font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' }) as const;
+
 /** The trend strip: a heading, then three panels with a title, the spark and its first and last value. Returns its bottom. */
 function trends(data: CreativeData, box: { x: number; y: number; w: number }, theme: Theme, add: AddText, nodes: SceneNode[], fonts: CardFonts, measure: TextMeasurer, stacked: boolean, sparkH: number, palette?: string, options: CreativeOptions = {}, column = false): { end: number; sparks: Rect } {
   const rows = trendRows(data);
-  const lineH = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2);
   let y = box.y;
   if (rows.length) {
     const heading = chartString(options, 'dailyHeading', { v1: readerSpan(rows[0]!.date, rows[rows.length - 1]!.date, options) });
@@ -476,12 +477,12 @@ function trends(data: CreativeData, box: { x: number; y: number; w: number }, th
     const subW = measure(sub, fonts.note).width + 1;
     // The scale note follows the heading on its line, on the heading's baseline; it takes the next line when they do not fit.
     if (head.w + 6 + subW <= box.w) {
-      add('creative:trends-scale', sub, { x: box.x + head.w + 6, y: y + (fonts.trendHead.size - fonts.note.size) * 0.88, w: subW }, { font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' });
+      add('creative:trends-scale', sub, { x: box.x + head.w + 6, y: y + (fonts.trendHead.size - fonts.note.size) * 0.88, w: subW }, noteText(fonts));
       y += head.h;
     } else {
       // In the narrow trend column the note's own line starts 2 px lower, clear of the heading's pad.
       y += head.h + (column ? 2 : 0);
-      y += add('creative:trends-scale', sub, { ...box, y }, { font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' }).h;
+      y += add('creative:trends-scale', sub, { ...box, y }, noteText(fonts)).h;
     }
   } else {
     y += add('creative:trends', chartString(options, 'noDailyObservations'), box, { font: fonts.trendHead, typeRole: roleOf(fonts.trendHead, fonts) }).h;
@@ -489,7 +490,7 @@ function trends(data: CreativeData, box: { x: number; y: number; w: number }, th
   if (column) return trendColumn({ data, rows, box: { ...box, y: y + 7 }, theme, add, nodes, fonts, measure, sparkH, palette, options });
   const titleY = y + (stacked ? 5 : 7);
   const pitch = box.w / 3;
-  const titleH = Math.max(...TREND_KEYS.map(key => wrapText(trendTitle(data, key, options), fonts.note, pitch - 12, 12, measure).lines.length * lineH(fonts.note)));
+  const titleH = Math.max(...TREND_KEYS.map(key => wrapText(trendTitle(data, key, options), fonts.note, pitch - 12, 12, measure).lines.length * lineBox(fonts.note)));
   const sparkTop = titleY + titleH + (stacked ? 3 : 6);
   const style: SparklineStyle = sparkStyle(theme, { padding: 3, dotRadius: stacked ? 2.5 : 3 });
   const dotR = stacked ? 1.8 : 2.2;
@@ -498,7 +499,7 @@ function trends(data: CreativeData, box: { x: number; y: number; w: number }, th
   for (const [index, key] of TREND_KEYS.entries()) {
     const panelX = box.x + index * pitch;
     const values = rows.map(row => row[key]);
-    add(`creative:trend-title:${key}`, trendTitle(data, key, options), { x: panelX, y: titleY, w: pitch - 12 }, { font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' });
+    add(`creative:trend-title:${key}`, trendTitle(data, key, options), { x: panelX, y: titleY, w: pitch - 12 }, noteText(fonts));
     const cell = { x: panelX + 1, y: sparkTop, w: pitch * 0.72 + 2 * style.padding, h: sparkH + 2 * style.padding };
     const { plot, points } = drawSpark({ id: data.id, rows, key, values, cell, theme, palette, style, dotR, nodes, language: options.locale?.language });
     // The first and the last daily value under their points, so a reader sees the size of the change, not only its shape.
@@ -516,7 +517,7 @@ function trends(data: CreativeData, box: { x: number; y: number; w: number }, th
           elsewhere: dailyShows(rows, key, observed[0]!.i, firstText) });
       }
     }
-    if (values.every(value => value === null)) add(`creative:trend-empty:${key}`, chartString(options, 'unavailable'), { x: panelX, y: sparkTop + 4, w: pitch - 12 }, { font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' });
+    if (values.every(value => value === null)) add(`creative:trend-empty:${key}`, chartString(options, 'unavailable'), { x: panelX, y: sparkTop + 4, w: pitch - 12 }, noteText(fonts));
   }
   return { end, sparks: { x: box.x, y: sparkTop, w: box.w, h: sparkH + 2 * style.padding } };
 }
@@ -528,12 +529,12 @@ function trends(data: CreativeData, box: { x: number; y: number; w: number }, th
 function trendColumn(input: { data: CreativeData; rows: ReturnType<typeof trendRows>; box: { x: number; y: number; w: number }; theme: Theme; add: AddText; nodes: SceneNode[]; fonts: CardFonts; measure: TextMeasurer; sparkH: number; palette?: string; options: CreativeOptions }): { end: number; sparks: Rect } {
   const { data, rows, box, theme, add, nodes, fonts, measure, sparkH, palette, options } = input;
   const style: SparklineStyle = sparkStyle(theme, { padding: 3, dotRadius: 3 });
-  const titleH = fonts.note.size * (fonts.note.lineHeight ?? 1.2);
+  const titleH = lineBox(fonts.note);
   const cellH = sparkH + 2 * style.padding;
   let y = box.y, sparkTop = y;
   for (const [index, key] of TREND_KEYS.entries()) {
     const values = rows.map(row => row[key]);
-    add(`creative:trend-title:${key}`, trendTitle(data, key, options), { ...box, y }, { font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' });
+    add(`creative:trend-title:${key}`, trendTitle(data, key, options), { ...box, y }, noteText(fonts));
     const top = y + titleH + 3;
     if (index === 0) sparkTop = top;
     const observed = values.flatMap((value) => (value === null ? [] : [value]));
@@ -546,12 +547,12 @@ function trendColumn(input: { data: CreativeData; rows: ReturnType<typeof trendR
       const cell = { x: box.x + left - style.padding, y: top, w: box.w - left - lastW - 6 + 2 * style.padding, h: cellH };
       const { plot, points } = drawSpark({ id: data.id, rows, key, values, cell, theme, palette, style, dotR: 2.2, nodes, language: input.options.locale?.language });
       // Centred on its point, kept inside the spark's own band so it never reaches the next title.
-      const centred = (py: number, font: FontSpec) => { const h = font.size * (font.lineHeight ?? 1.2); return Math.max(top, Math.min(py - h / 2, top + cellH - h)); };
+      const centred = (py: number, font: FontSpec) => { const h = lineBox(font); return Math.max(top, Math.min(py - h / 2, top + cellH - h)); };
       add(`creative:trend-last:${key}`, lastText, { x: box.x + box.w - lastW, y: centred(plot.last!.y, fonts.noteStrong), w: lastW },
         { font: fonts.noteStrong, owner: { seriesId: 'daily' }, align: 'end', role: 'value', typeRole: 'footnote', elsewhere: dailyShows(rows, key, observedAt[observedAt.length - 1]!, lastText) });
       if (firstW) add(`creative:trend-first:${key}`, firstText, { x: box.x, y: centred(points[0]!.y, fonts.note), w: firstW },
         { font: fonts.note, owner: { seriesId: 'daily' }, ink: 'inkMuted', role: 'value', typeRole: 'footnote', elsewhere: dailyShows(rows, key, observedAt[0]!, firstText) });
-    } else add(`creative:trend-empty:${key}`, chartString(options, 'unavailable'), { ...box, y: top + 4 }, { font: fonts.note, ink: 'inkMuted', typeRole: 'footnote' });
+    } else add(`creative:trend-empty:${key}`, chartString(options, 'unavailable'), { ...box, y: top + 4 }, noteText(fonts));
     y = top + cellH + 14;
   }
   return { end: y - 14, sparks: { x: box.x, y: sparkTop, w: box.w, h: y - 14 - sparkTop } };
@@ -606,7 +607,8 @@ function layoutFirstFit(data: CreativeData, options: CreativeOptions & Pick<Base
   const pinned = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
   if (!pinned || fits(first)) return first;
   const wide = first.size.width >= THREE_COLUMNS_FROM && !base.stacked;
-  const forms: Form[] = [...(wide ? [{ three: true as const }] : []), { ...(wide ? { three: true as const } : {}), notes: true }, { ...(wide ? { three: true as const } : {}), notes: true, tight: true }];
+  const columns: Form = wide ? { three: true } : {};
+  const forms: Form[] = [...(wide ? [columns] : []), { ...columns, notes: true }, { ...columns, notes: true, tight: true }];
   let best = first;
   for (const form of forms) {
     // A narrower column can overflow its text; that form is then no fit, and the first form still reports the size.

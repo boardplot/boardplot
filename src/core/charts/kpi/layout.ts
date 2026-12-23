@@ -12,6 +12,7 @@ import { structureCount } from '../../structureCounts';
  */
 
 import { fitText, lineBox } from '../../label/fitText';
+import type { OwnerRef } from '../../types/cell';
 import { fittedLabel, stepDownFont } from '../../label/rowFit';
 import type { Rect } from '../../geometry';
 import { formatAutomaticPercent } from '../../format';
@@ -22,7 +23,7 @@ import { withUnit } from '../../unitJoin';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
-import { NormalizeError, normalizeScenario, resolveSize, resolveSubtitle } from '../../normalize/shared';
+import { normalizeScenario, resolveSize, resolveSubtitle } from '../../normalize/shared';
 import { caretBox, caretPath } from '../../svgPath';
 import { chartSizing, resolveSizing } from '../../sizing';
 import { rowDrivenHeight } from '../../rowCanvas';
@@ -39,7 +40,7 @@ import {
 import { cellMeta, type Id } from '../../types/cell';
 import type { KpiData } from '../../types/data';
 import { cardSize } from '../sparkline/card';
-import { emitKpiSpark, kpiSparkPeriodRowHeight, kpiSparkSeries, lastObservedIndex, lastObservedLabel, lastObservedPriority, thinSparkColumns } from '../sparkline/layout';
+import { emitKpiSpark, kpiSparkPeriodRowHeight, kpiSparkSeries, lastObservedIndex, thinSparkColumns } from '../sparkline/layout';
 import { bandFor } from '../../bandSelect';
 import { sparkLabelsRefusal } from './sparkLabels';
 import type { KpiOptions, LabelKind } from '../../types/options';
@@ -50,6 +51,7 @@ import { composedTextRole } from '../../textRole';
 import { columnOverrideWarnings } from '../columnOverrides';
 import { planSteering, type SteeringPlan } from './steering';
 import { maxOf, pushAll } from '../../arrays';
+import { refuseData } from '../refuseData';
 
 export interface KpiMarks {
   /** Scene node of the big value (label-emitted text node). */
@@ -205,16 +207,16 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
 
   // ---- normalize ----
   if (!data || typeof data.label !== 'string') {
-    throw new NormalizeError('missing-label', 'label', 'kpi requires a label', undefined, undefined, ['data', 'label']);
+    refuseData('missing-label', ['label'], 'kpi requires a label');
   }
   if (typeof data.value !== 'number' || !Number.isFinite(data.value)) {
-    throw new NormalizeError('invalid-number', 'value', 'kpi requires a finite numeric value', undefined, undefined, ['data', 'value']);
+    refuseData('invalid-number', ['value'], 'kpi requires a finite numeric value');
   }
   if (data.delta && data.compare) {
-    throw new NormalizeError('conflicting-options', 'compare', 'kpi accepts either delta or compare, not both', undefined, undefined, ['data', 'compare']);
+    refuseData('conflicting-options', ['compare'], 'kpi accepts either delta or compare, not both');
   }
   if (data.compare && (data.compare.length < 1 || data.compare.length > 2)) {
-    throw new NormalizeError('invalid-count', 'compare', 'kpi compare requires one or two entries', undefined, undefined, ['data', 'compare']);
+    refuseData('invalid-count', ['compare'], 'kpi compare requires one or two entries');
   }
   const value = data.value;
   const valueBand = data.bands?.length ? bandFor(value, data.bands) : undefined;
@@ -283,7 +285,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   if (data.delta) {
     const vs = data.delta.vs;
     if (typeof vs !== 'number' || !Number.isFinite(vs)) {
-      throw new NormalizeError('invalid-number', 'delta.vs', 'delta.vs must be a finite number', undefined, undefined, ['data', 'delta', 'vs']);
+      refuseData('invalid-number', ['delta', 'vs'], 'delta.vs must be a finite number');
     }
     const direction = data.delta.direction ?? 'higherIsBetter';
     const { mode, refused } = changeMode(value, vs, data.delta.mode, 'relative', percentMeasure);
@@ -342,10 +344,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   if (data.compare) {
     derived.comparisons = data.compare.map((comparison, index) => {
       if (typeof comparison.vs !== 'number' || !Number.isFinite(comparison.vs)) {
-        throw new NormalizeError('invalid-number', `compare[${index}].vs`, 'comparison reference must be finite', undefined, undefined, ['data', 'compare', index, 'vs']);
+        refuseData('invalid-number', ['compare', index, 'vs'], 'comparison reference must be finite');
       }
       if (typeof comparison.label !== 'string' || comparison.label.trim().length === 0) {
-        throw new NormalizeError('missing-label', `compare[${index}].label`, 'comparison label must be nonblank', undefined, undefined, ['data', 'compare', index, 'label']);
+        refuseData('missing-label', ['compare', index, 'label'], 'comparison label must be nonblank');
       }
       const label = comparison.label.trim();
       const { mode, refused } = changeMode(value, comparison.vs, comparison.mode, 'both', percentMeasure);
@@ -413,10 +415,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   if (data.attainment) {
     const attainment = data.attainment;
     if (typeof attainment.vs !== 'number' || !Number.isFinite(attainment.vs)) {
-      throw new NormalizeError('invalid-number', 'attainment.vs', 'attainment reference must be finite', undefined, undefined, ['data', 'attainment', 'vs']);
+      refuseData('invalid-number', ['attainment', 'vs'], 'attainment reference must be finite');
     }
     if (typeof attainment.label !== 'string' || attainment.label.trim().length === 0) {
-      throw new NormalizeError('missing-label', 'attainment.label', 'attainment label must be nonblank', undefined, undefined, ['data', 'attainment', 'label']);
+      refuseData('missing-label', ['attainment', 'label'], 'attainment label must be nonblank');
     }
     const label = attainment.label.trim();
     const suppressed = attainment.vs <= 0;
@@ -497,15 +499,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     // labels=false and labels.point=false also gate the spark endpoint. The
     // gate wins over an authored cell label, and a suppressed label reserves no
     // endpoint column, so the marks keep the full plot width. The last observed
-    // cell also carries its authored priority: it decides whether 'minimal'
-    // density keeps the endpoint, so it cannot be flattened to the endpoint band.
-    const endpointLabel = kindOn('point') ? lastObservedLabel(sparkSeries.cells) : false;
-    const endpointPriority = kindOn('point') ? lastObservedPriority(sparkSeries.cells) : undefined;
-    // The last observed cell may carry its own format example ('1,234'), which
-    // overrides the card format for the endpoint label only.
+    // cell also carries its own priority and format example for that label.
     const endpointIndex = lastObservedIndex(sparkVals);
-    const endpointFormat = endpointIndex === undefined ? undefined : cellMeta(sparkSeries.cells[endpointIndex]!)?.format;
-    sparkNodeId = emitKpiSpark(nodes, sparkRect, data.spark!.kind, sparkVals, theme, options.palette, fmt, measure, requests, endpointLabel, endpointPriority, endpointFormat,
+    const endpoint = endpointIndex === undefined ? undefined : cellMeta(sparkSeries.cells[endpointIndex]!);
+    sparkNodeId = emitKpiSpark(nodes, sparkRect, data.spark!.kind, sparkVals, theme, options.palette, fmt, measure, requests, kindOn('point') ? endpoint ?? {} : { label: false },
       { heroText: valueFmt, locale: options.locale?.language, ...(data.spark!.labels ? { periods: data.spark!.labels } : {}) });
     pushAll(warnings, thinSparkColumns(nodes.find((node) => node.t === 'rect' && node.part === 'spark'), ['data', 'spark']));
     occupied.claim(sparkRect, 'mark', { seriesId: 'spark' });
@@ -677,23 +674,27 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   let valueFont: FontSpec;
   const fittedComparisons: { visual: ComparisonVisual; rect: Rect; caretPad: number }[] = [];
   let fittedAttainment: { lines: string[]; rect: Rect } | undefined;
+  const addValue = (rect: Rect): void => {
+    requests.push({
+      // The number before any unit the card sets beside it.
+      id: 'total:value', kind: 'total', owner: { categoryId: 'kpi' }, text: valueText, shows: { value: valueFmt }, lines: [valueText], font: valueFont,
+      typeRole: 'kpiValue', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect, penalty: 0 }],
+    });
+  };
+  // The authored note goes through the solver like every other text, so the placement engine knows it is there.
+  const addNote = (rect: Rect): void => {
+    requests.push({
+      id: 'note:kpi', kind: 'category', role: 'note', typeRole: 'footnote', pad: 0, owner: { categoryId: 'kpi' },
+      text: data.note!.trim(), lines: noteLines, font: noteFont, priority: PRIORITY.total,
+      candidates: [{ slot: 'belowValue', rect, penalty: 0 }],
+    });
+  };
   if (steer) {
     minHeight = steerHeight;
     naturalHeight = steerHeight;
     valueFont = steer.valueFont;
-    if (steer.valueRect && kindOn('total')) {
-      requests.push({
-        id: 'total:value', kind: 'total', owner: { categoryId: 'kpi' }, text: valueText, shows: { value: valueFmt }, lines: [valueText], font: valueFont,
-        typeRole: 'kpiValue', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect: steer.valueRect, penalty: 0 }],
-      });
-    }
-    if (steer.noteRect) {
-      requests.push({
-        id: 'note:kpi', kind: 'category', role: 'note', typeRole: 'footnote', pad: 0, owner: { categoryId: 'kpi' },
-        text: data.note!.trim(), lines: noteLines, font: noteFont, priority: PRIORITY.total,
-        candidates: [{ slot: 'belowValue', rect: steer.noteRect, penalty: 0 }],
-      });
-    }
+    if (steer.valueRect && kindOn('total')) addValue(steer.valueRect);
+    if (steer.noteRect) addNote(steer.noteRect);
     pushAll(requests, steer.requests);
     pushAll(nodes, steer.marks);
     for (const mark of steer.marks) {
@@ -793,48 +794,23 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   const rowTop = valueRect.y + valueRect.h + noteBlockH + valueGap;
   const comparisonRowY = showComparisonChips ? rowTop : undefined;
   const attainmentRowY = showAttainmentChip ? packAttainment ? rowTop : rowTop + deltaRowH + comparisonRowH + attainmentGap : undefined;
-  if (kindOn('total')) {
-    requests.push({
-      id: 'total:value',
-      kind: 'total',
-      owner: { categoryId: 'kpi' },
-      text: valueText,
-      // The number before any unit the card sets beside it.
-      shows: { value: valueFmt },
-      lines: [valueText],
-      font: valueFont,
-      typeRole: 'kpiValue',
-      priority: PRIORITY.grandTotal,
-      candidates: [{ slot: 'main', rect: valueRect, penalty: 0 }],
-    });
-  }
+  if (kindOn('total')) addValue(valueRect);
 
+  /** A delta, a comparison or the attainment: one text at one seat. */
+  const addPoint = (id: string, claimIds: string[], owner: OwnerRef, text: string, lines: string[], font: FontSpec, seat: SlotCandidate): void => {
+    requests.push({
+      id: `point:${id}`, claimIds, kind: 'point', role: composedTextRole(text), typeRole: 'label', pad: 0, owner, text, lines, font,
+      priority: PRIORITY.endpoint, candidates: [seat],
+    });
+  };
   // Legacy delta follows the value in its own measured row.
   // The SVG caret sits left of the text with a 4px gap, so the pill
   // rect the solver claims is caretPad wider than the text alone; the text
   // rect shrinks back after solving (caret emission below).
-  if (deltaText !== undefined && kindOn('point')) {
+  if (showDelta) {
     const dsize = deltaBlock(deltaFont);
-    const pillW = dsize.w + caretPad;
-    const candidates: SlotCandidate[] = [{
-      slot: 'belowValue',
-      rect: { x: plot.x, y: rowTop, w: pillW, h: dsize.h },
-      penalty: 0,
-    }];
-    requests.push({
-      id: 'point:delta',
-      claimIds: ['kpi:delta:0'],
-      kind: 'point',
-      role: composedTextRole(deltaText),
-      typeRole: 'label',
-      pad: 0,
-      owner: { categoryId: 'kpi', segmentId: 'delta' },
-      text: deltaText,
-      lines: deltaLines,
-      font: deltaFont,
-      priority: PRIORITY.endpoint,
-      candidates,
-    });
+    addPoint('delta', ['kpi:delta:0'], { categoryId: 'kpi', segmentId: 'delta' }, deltaText!, deltaLines, deltaFont,
+      { slot: 'belowValue', rect: { x: plot.x, y: rowTop, w: dsize.w + caretPad, h: dsize.h }, penalty: 0 });
   }
 
   if (showComparisonChips && comparisonRowY !== undefined) {
@@ -842,20 +818,8 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
       const slot = comparisonBlock.slots[index]!;
       const rect = { x: plot.x + slot.x, y: comparisonRowY + slot.y, w: slot.w, h: slot.h };
       fittedComparisons.push({ visual, rect, caretPad: slot.caretPad });
-      requests.push({
-        id: `point:compare:${index}`,
-        claimIds: [`kpi:delta:${index}`],
-        kind: 'point',
-        role: composedTextRole(visual.text),
-        typeRole: 'label',
-        pad: 0,
-        owner: { categoryId: 'kpi', seriesId: visual.id, segmentId: visual.id },
-        text: visual.text,
-        lines: slot.lines,
-        font: compareFont,
-        priority: PRIORITY.endpoint,
-        candidates: [{ slot: 'comparisonRow', rect, penalty: 0 }],
-      });
+      addPoint(`compare:${index}`, [`kpi:delta:${index}`], { categoryId: 'kpi', seriesId: visual.id, segmentId: visual.id }, visual.text, slot.lines, compareFont,
+        { slot: 'comparisonRow', rect, penalty: 0 });
     });
   }
 
@@ -863,42 +827,11 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     const slot = attainmentBlock.slots[0]!;
     const rect = { x: plot.x + slot.x, y: attainmentRowY + slot.y, w: slot.w, h: slot.h };
     fittedAttainment = { lines: slot.lines, rect };
-    requests.push({
-      id: 'point:attainment',
-      claimIds: ['kpi:attainment'],
-      kind: 'point',
-      role: composedTextRole(derived.attainment!.displayed),
-      typeRole: 'label',
-      pad: 0,
-      owner: { categoryId: 'kpi', seriesId: 'attainment', segmentId: 'attainment' },
-      text: derived.attainment!.displayed,
-      lines: slot.lines,
-      font: compareFont,
-      priority: PRIORITY.endpoint,
-      candidates: [{ slot: 'attainmentRow', rect, penalty: 0 }],
-    });
+    addPoint('attainment', ['kpi:attainment'], { categoryId: 'kpi', seriesId: 'attainment', segmentId: 'attainment' }, derived.attainment!.displayed, slot.lines, compareFont,
+      { slot: 'attainmentRow', rect, penalty: 0 });
   }
 
-  // The authored note is a label like every other text on the card: it goes
-  // through the solver with the rect the layout reserved for it, so the
-  // placement engine knows the text is there. A raw node appended after the
-  // solve is the one thing the contract does not allow a renderer to do.
-  if (noteRect !== undefined) {
-    requests.push({
-      id: 'note:kpi',
-      kind: 'category',
-      role: 'note',
-      typeRole: 'footnote',
-      pad: 0,
-      owner: { categoryId: 'kpi' },
-      text: data.note!.trim(),
-      lines: noteLines,
-      font: noteFont,
-      priority: PRIORITY.total,
-      candidates: [{ slot: 'belowValue', rect: noteRect, penalty: 0 }],
-    });
-  }
-
+  if (noteRect !== undefined) addNote(noteRect);
   }
 
   // ---- solve labels ----

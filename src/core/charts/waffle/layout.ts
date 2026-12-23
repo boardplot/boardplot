@@ -23,6 +23,7 @@ import { defaultSetSpec, engineNumberSpec, exampleSpec, formatWithSpec, roundedN
 import { authoredDecimals } from '../../formatPrecision';
 import { round2, type Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
+import { lineBox } from '../../label/fitText';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from '../../label/solver';
 import { claimId, withUnprintedClaims } from '../../claims/ids';
@@ -49,6 +50,7 @@ import { localeStrings } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { arrowShaftEnd } from '../../annotationArrow';
 import { surfaceFloorPaint } from '../../paints/surface';
+import { refuseData } from '../refuseData';
 
 /** The smallest cell side a panel still reads at, in px, and the largest one an unpinned chart draws. */
 const MIN_PITCH = 8;
@@ -58,8 +60,7 @@ const WHOLE_TOLERANCE = 1e-6;
 const DEFAULT_GRID = { rows: 10, columns: 10 } as const;
 /** Square mode: share of the hue in the pale 100% square; the rest is the page. */
 const PALE_SQUARE = 0.16;
-/** Square mode: the reference outline's dash and the arrow head size, in px. */
-
+/** Square mode: the arrow head size, in px. */
 const ARROW_HEAD = 5;
 /** Square mode: the narrowest gap between panels that still holds an arrow. */
 const ARROW_GUTTER = 28;
@@ -150,6 +151,8 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const palette = chartPalette(theme, options.palette, warnings);
   const measure = options.measure ?? defaultMeasurer;
   const strings = localeStrings(options.locale?.language);
+  const others = options.strings?.others ?? strings.others;
+  const missingGlyph = theme.table?.glyphs?.missing ?? '–';
   const target = options.target ?? DEFAULT_TARGET;
   const grid = options.grid ?? DEFAULT_GRID;
   const fillFrom = options.fillFrom ?? 'bottom';
@@ -164,14 +167,14 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
 
   // ---- normalize: categories are panels, series are segments ----
   if (!data || !Array.isArray(data.categories) || data.categories.length === 0) {
-    throw new NormalizeError('empty-data', 'categories', 'waffle requires at least one category', undefined, undefined, ['data', 'categories']);
+    refuseData('empty-data', ['categories'], 'waffle requires at least one category');
   }
   if (!Array.isArray(data.series) || data.series.length === 0) {
-    throw new NormalizeError('empty-data', 'series', 'waffle requires at least one series', undefined, undefined, ['data', 'series']);
+    refuseData('empty-data', ['series'], 'waffle requires at least one series');
   }
   const cats: Category[] = data.categories.map((c, i) => normalizeCategory(c as never, i));
   const series = data.series.map((s, si) => {
-    if (!s.id) throw new NormalizeError('missing-id', `series[${si}]`, 'series requires an id', undefined, undefined, ['data', 'series', si]);
+    if (!s.id) refuseData('missing-id', ['series', si], 'series requires an id');
     return { ser: s, label: s.label ?? s.id, cells: normalizeSeriesValues(s, cats, si) };
   });
   const square = (options.variant ?? 'cells') === 'square';
@@ -342,7 +345,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const referencePanel = Math.max(0, panels.findIndex((panel) => panel.categoryId !== reference?.categoryId));
 
   const valueText = (si: number, pi: number) => cellValue(series[si]!.cells[pi]!) === null
-    ? theme.table?.glyphs?.missing ?? '–' : formatFor(si, pi)(panels[pi]!.segments[si]!.value);
+    ? missingGlyph : formatFor(si, pi)(panels[pi]!.segments[si]!.value);
   /** The segment value a value text prints (ShownTexts); a missing value prints the glyph and states none. */
   const shownValue = (si: number, pi: number) => cellValue(series[si]!.cells[pi]!) === null ? undefined : { value: valueText(si, pi) };
   const shown: ShownMark[] = [];
@@ -357,10 +360,10 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     return formatWithSpec(value, { ...restSpec, decimals: rounded === value ? restSpec.decimals : Math.max(restSpec.decimals, authoredDecimals(value)) });
   };
   const restText = (pi: number) => series.some((series) => cellValue(series.cells[pi]!) === null)
-    ? theme.table?.glyphs?.missing ?? '–' : restFormat(Math.round((100 - panels[pi]!.total) * 1e9) / 1e9);
+    ? missingGlyph : restFormat(Math.round((100 - panels[pi]!.total) * 1e9) / 1e9);
   const subtotalCount = subtotal?.series.length ?? 0;
   const subtotalText = !subtotal ? '' : series.slice(0, subtotalCount).some((s) => cellValue(s.cells[0]!) === null)
-    ? theme.table?.glyphs?.missing ?? '–' : formatFor(0, 0)(Math.round(panels[0]!.segments.slice(0, subtotalCount).reduce((sum, segment) => sum + segment.value, 0) * 1e9) / 1e9);
+    ? missingGlyph : formatFor(0, 0)(Math.round(panels[0]!.segments.slice(0, subtotalCount).reduce((sum, segment) => sum + segment.value, 0) * 1e9) / 1e9);
 
   // ---- frame; the key names the segments, so it shows with more than one ----
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
@@ -373,7 +376,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   while (series.some(({ ser }) => ser.id === restId)) restId = `_${restId}`;
   let referenceId = '__reference';
   while (series.some(({ ser }) => ser.id === referenceId)) referenceId = `_${referenceId}`;
-  if (!lean && hasRest && series.length > 1) items.push({ id: restId, label: panels.length === 1 ? `${options.strings?.others ?? strings.others} ${restText(0)}` : options.strings?.others ?? strings.others, paint: restPaint });
+  if (!lean && hasRest && series.length > 1) items.push({ id: restId, label: panels.length === 1 ? `${others} ${restText(0)}` : others, paint: restPaint });
   // Lean: the reference label goes to the notes, where a full frame counts it.
   const referenceNote = !!reference && (lean || options.legend === 'none');
   // The key swatch shows the outline corner on the pale ground of the first panel that draws it there,
@@ -435,6 +438,9 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const plot = frame.plot;
 
   // ---- panel columns, text blocks, one grid top ----
+  const boxH = (font: FontSpec): number => measure('0', font).height;
+  /** The height of a block of `lines` lines; none takes no room. */
+  const blockH = (font: FontSpec, lines: number): number => (lines === 0 ? 0 : boxH(font) + (lines - 1) * lineBox(font));
   const space = spaceTokens(theme, size.width);
   const arrows = square && options.arrows === true;
   const n = panels.length;
@@ -462,9 +468,9 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const sideLabelWrap = wrapText(sideLabelText, labelFont, Math.max(sideValueW, VALUE_SIDE_LABEL_EMS * labelFont.size), 3, measure);
   const sideLabelLines = sideLabelText === '' ? [] : sideLabelWrap.lines;
   const sideTextW = Math.max(sideValueW, ...sideLabelLines.map((line) => measure(line, labelFont).width));
-  const sideValueH = measure('0', sideValueFont).height;
-  const sideLabelH = sideLabelLines.length === 0 ? 0 : measure('0', labelFont).height + (sideLabelLines.length - 1) * labelFont.size * (labelFont.lineHeight ?? 1.2);
-  const stackedTopH = (sideLabelLines.length === 0 ? 0 : measure('0', labelFont).height + space.gapTitleSubtitle) + sideValueH + space.gapSubtitlePlot;
+  const sideValueH = boxH(sideValueFont);
+  const sideLabelH = blockH(labelFont, sideLabelLines.length);
+  const stackedTopH = (sideLabelLines.length === 0 ? 0 : boxH(labelFont) + space.gapTitleSubtitle) + sideValueH + space.gapSubtitlePlot;
   const sidePanelW = plot.w - VALUE_SIDE_GAP - sideTextW;
   const sideValuePitch = Math.min(sidePanelW / grid.columns, plot.h / grid.rows);
   const valueSide = sideValueText !== undefined && sideValuePitch >= MIN_PITCH
@@ -512,9 +518,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     if (even.length === panelRows.length) panelRows = even;
   }
   const columns = maxOf(panelRows.map((row) => row.length));
-  const lineH = (font: FontSpec): number => font.size * (font.lineHeight ?? 1.2);
   // ---- readout: entries, fonts and the form (beside or under the grid) ----
-  const others = options.strings?.others ?? strings.others;
   const entries = readout ? [
     ...series.map((s, si) => ({ id: s.ser.id, value: valueText(si, 0), name: s.label, paint: paints[si]!, seriesId: s.ser.id as Id | undefined })),
     ...(hasRest ? [{ id: restId, value: restText(0), name: others, paint: restPaint, seriesId: undefined as Id | undefined }] : []),
@@ -524,10 +528,10 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const valueCol = Math.max(0, maxOf(entries.map((entry) => measure(entry.value, valueFont).width))) + 8;
   const nameW = Math.max(0, maxOf(entries.map((entry) => measure(entry.name, keyFont).width)));
   const entryW = 16 + valueCol + nameW;
-  const entryStep = Math.max(lineH(valueFont), lineH(keyFont)) + 4;
+  const entryStep = Math.max(lineBox(valueFont), lineBox(keyFont)) + 4;
   const subValueW = subtotal ? measure(subtotalText, subValueFont).width : 0;
   const subLabelW = subtotal ? measure(subtotal.label, keyFont).width : 0;
-  const subLineH = subtotal ? measure('0', subValueFont).height : 0;
+  const subLineH = subtotal ? boxH(subValueFont) : 0;
   // Beside: tick, swatch, value, name, then the bracket and the subtotal.
   const readoutSideW = 20 + entryW + (subtotal ? 24 + 18 + Math.max(subValueW, subLabelW) : 0);
   // Under the grid: two columns when two entries fit side by side, then a rule and the subtotal on one line.
@@ -563,7 +567,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const labelW = panels.map((_, pi) => labelRoom(panelRows, pi, panelW));
   const wrapped = labelTexts.map((text, pi) => wrapText(text, labelFont, labelW[pi]!, 6, measure));
   const labelLines = Math.max(0, maxOf(wrapped.map((w, i) => (labelTexts[i] === '' ? 0 : w.lines.length))));
-  const labelBlockH = labelLines === 0 ? 0 : measure('0', labelFont).height + (labelLines - 1) * lineH(labelFont);
+  const labelBlockH = blockH(labelFont, labelLines);
   // Group captions, centred under each group's panels.
   const captionFont: FontSpec = { family: theme.type.family, ...theme.type.label };
   const groupSpans = groups.flatMap((group) => panelRows.flatMap((row, ri) => {
@@ -574,15 +578,15 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     return [{ group, row: ri, x, w, wrap: group.label ? wrapText(group.label, captionFont, w, 20, measure) : undefined }];
   }));
   const captionLines = Math.max(0, maxOf(groupSpans.map((span) => span.wrap?.lines.length ?? 0)));
-  const captionH = captionLines === 0 ? 0 : measure('0', captionFont).height + (captionLines - 1) * lineH(captionFont);
+  const captionH = blockH(captionFont, captionLines);
   // The gap from the headlines to the caption; it holds the group rule. A lean pass keeps the default spacing.
   // The rule sits 8 px under the headline baseline.
   const captionGap = lean ? space.gapSubtitlePlot : square ? SQUARE_CAPTION_GAP : 15;
   const panelValueLines = panels.map((panel, pi) => [
     ...panel.segments.map((_, si) => `${series[si]!.label} ${valueText(si, pi)}`),
-    ...(hasRest ? [`${options.strings?.others ?? strings.others} ${restText(pi)}`] : []),
+    ...(hasRest ? [`${others} ${restText(pi)}`] : []),
   ]);
-  const valueStep = Math.max(lineH(keyFont), maxOf(panelValueLines.flatMap((lines) => lines.map((text) => measure(text, keyFont).height + 4))));
+  const valueStep = Math.max(lineBox(keyFont), maxOf(panelValueLines.flatMap((lines) => lines.map((text) => measure(text, keyFont).height + 4))));
   const preferredValuesH = series.length > 1 && n > 1 ? (series.length + (hasRest ? 1 : 0)) * valueStep + space.gapSubtitlePlot : 0;
   // Wrapped panels repeat the label block, caption and value rows in every row, so the cell floor counts every row.
   const rowCount = panelRows.length;
@@ -595,19 +599,19 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const headlineValues = panels.map((panel, pi) => missing(panel) ? chartString(options, 'notApplicable') : headlineFormat(pi)(panel.total));
   // Total names the sum when it fits; the numeric value alone sets the width floor.
   const headlineTexts = headlineValues.map((value, pi) => {
-    if (value === undefined || series.length === 1 || missing(panels[pi]!)) return value;
+    if (series.length === 1 || missing(panels[pi]!)) return value;
     const named = `${options.strings?.total ?? strings.total} ${value}`;
     return measure(named, { family: figure.family, size: hero.minimum, weight: figure.weight }).width <= panelW ? named : value;
   });
   // One headline size for every panel: the preferred hero size, stepped down until the widest text fits.
-  const widest = (font: FontSpec): number => Math.max(0, maxOf(headlineTexts.map((text) => (text === undefined ? 0 : measure(text, font).width))));
+  const widest = (font: FontSpec): number => Math.max(0, maxOf(headlineTexts.map((text) => measure(text, font).width)));
   let headlineFont: FontSpec = { family: figure.family, size: heroBase, weight: figure.weight, lineHeight: 1.2 };
   // Square mode keeps air between the headlines of adjacent panels: a headline takes at most HEADLINE_SHARE of its panel.
   const headlineRoom = square && n > 1 ? panelW * HEADLINE_SHARE : panelW;
   while (showHeadline && headlineFont.size > hero.minimum && widest(headlineFont) > headlineRoom) {
     headlineFont = { ...headlineFont, size: Math.max(hero.minimum, headlineFont.size - 0.5) };
   }
-  const headlineH = !valueSide && showHeadline && headlineTexts.some((text) => text !== undefined) ? measure('0', headlineFont).height : 0;
+  const headlineH = !valueSide && showHeadline ? boxH(headlineFont) : 0;
   // Square mode prints the headline under the panel, left-aligned with the solid square (the share-squares look).
   const aboveH = square ? 0 : headlineH;
   const gapLabelHeadline = labelBlockH > 0 && aboveH > 0 ? space.gapTitleSubtitle : 0;
@@ -619,11 +623,11 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   // it holds, not those of the tallest row. One row keeps the shared blocks.
   const rowLabelH = panelRows.map((row) => {
     const lines = Math.max(0, maxOf(row.map((pi) => (labelTexts[pi] === '' ? 0 : wrapped[pi]!.lines.length))));
-    return panelRows.length === 1 || lines === 0 ? labelBlockH : measure('0', labelFont).height + (lines - 1) * lineH(labelFont);
+    return panelRows.length === 1 || lines === 0 ? labelBlockH : blockH(labelFont, lines);
   });
   const rowCaptionH = panelRows.map((_, ri) => {
     const lines = Math.max(0, maxOf(groupSpans.filter((span) => span.row === ri).map((span) => span.wrap?.lines.length ?? 0)));
-    return panelRows.length === 1 ? captionH : lines === 0 ? 0 : measure('0', captionFont).height + (lines - 1) * lineH(captionFont);
+    return panelRows.length === 1 ? captionH : blockH(captionFont, lines);
   });
   const rowTopH = rowLabelH.map((h) => topBlockH - labelBlockH + h);
   const gapBelow = square && !lean ? SQUARE_HEADLINE_GAP : space.gapSubtitlePlot;
@@ -643,7 +647,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const frameH = size.height - plot.h;
   // The readout under the grid lets the grid take the full width; beside it, the grid grows to SIDE_NATURAL_PITCH.
   const naturalPitch = keyColumns > 0 ? panelW / grid.columns : Math.min(panelW / grid.columns, readoutSide || valueSide ? SIDE_NATURAL_PITCH : NATURAL_PITCH);
-  const keyH = readoutSide ? Math.max(entries.length * entryStep, subLineH + 4 + lineH(keyFont)) : valueSide ? sideValueH + sideLabelH : 0;
+  const keyH = readoutSide ? Math.max(entries.length * entryStep, subLineH + 4 + lineBox(keyFont)) : valueSide ? sideValueH + sideLabelH : 0;
   // The side key is not part of the floor: below the width that holds it the key stands under the grid.
   // A square is never taller than its panel is wide, so its floor stops there too.
   const floorGridH = square ? Math.min(grid.rows * MIN_PITCH, panelW) : grid.rows * MIN_PITCH;
@@ -666,10 +670,28 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   const referenceSide = reference ? gridW * Math.sqrt(reference.value / 100) : 0;
   const marks: WaffleMarks = { panels: [] };
   const requests: LabelRequest[] = [];
+  /** One text at a fixed place, its size the block's own unless `w` and `h` name another. */
+  const addText = (request: Pick<LabelRequest, 'id' | 'kind' | 'owner' | 'text' | 'font' | 'priority'> & Partial<LabelRequest>, x: number, y: number,
+    w = maxOf((request.lines ?? [request.text]).map((line) => measure(line, request.font).width)), h = request.font.size): void => {
+    requests.push({ typeRole: 'label', lines: [request.text], ...request, candidates: [{ slot: 'main', rect: { x, y, w, h }, penalty: 0 }] });
+  };
+  // The top of a one-line label box whose baseline sits at `baseline`.
+  const topAt = (baseline: number, font: FontSpec): number => baseline - font.size * TEXT_ASCENT;
+  const capH = (font: FontSpec): number => measure.capHeight?.(font) ?? font.size * 0.72;
   const cellSquare = (col: number, row: number, x0: number, y0: number): string => {
     const x = round2(x0 + col * pitch);
     const y = round2(y0 + row * pitch);
     return `M${x} ${y}h${round2(side)}v${round2(side)}h${-round2(side)}z`;
+  };
+  const cellAtIndex = (k: number) => cellAt(k, grid.columns, grid.rows, fillFrom);
+  /** The squares of cells `from` up to `to`, as one path. */
+  const cellsPath = (from: number, to: number, x0: number, y0: number): string => {
+    let d = '';
+    for (let k = from; k < to; k++) {
+      const { col, row } = cellAtIndex(k);
+      d += cellSquare(col, row, x0, y0);
+    }
+    return d;
   };
   panels.forEach((panel, pi) => {
     const x0 = positions[pi]!.x;
@@ -690,11 +712,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
         if (shows) shown.push({ owner: { categoryId: panel.categoryId, seriesId: segment.seriesId }, shows });
         return;
       }
-      let d = '';
-      for (let k = next; k < next + segment.cells; k++) {
-        const { col, row } = cellAt(k, grid.columns, grid.rows, fillFrom);
-        d += cellSquare(col, row, x0, rect.y);
-      }
+      const d = cellsPath(next, next + segment.cells, x0, rect.y);
       next += segment.cells;
       const nodeId = `mark:${segment.seriesId}:${panel.categoryId}`;
       nodes.push({
@@ -706,13 +724,8 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     });
     let restNodeId: Id | undefined;
     if (next < cellCount) {
-      let d = '';
-      for (let k = next; k < cellCount; k++) {
-        const { col, row } = cellAt(k, grid.columns, grid.rows, fillFrom);
-        d += cellSquare(col, row, x0, rect.y);
-      }
       restNodeId = `mark:rest:${panel.categoryId}`;
-      nodes.push({ t: 'path', id: restNodeId, d, fill: restPaint, owner: { categoryId: panel.categoryId, segmentId: 'rest' }, part: 'waffleRest' });
+      nodes.push({ t: 'path', id: restNodeId, d: cellsPath(next, cellCount, x0, rect.y), fill: restPaint, owner: { categoryId: panel.categoryId, segmentId: 'rest' }, part: 'waffleRest' });
     }
     pushText(pi, x0, rect);
     marks.panels.push({ categoryId: panel.categoryId, rect, segments: segmentMarks, ...(restNodeId ? { restNodeId } : {}) });
@@ -744,13 +757,12 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     if (!span.wrap) continue;
     const ruleY = captionTopOf(span.row) - 3;
     if (!lean) nodes.push({ t: 'path', id: `groupRule:${span.group.id}:${span.row}`, d: `M${round2(span.x)} ${round2(ruleY - 4)}V${round2(ruleY)}H${round2(span.x + span.w)}V${round2(ruleY - 4)}`, stroke: { token: 'inkMuted' }, width: strokeToken(theme, 'rule'), owner: { segmentId: span.group.id }, part: 'waffleGroupRule' });
-    const w = Math.min(span.w, Math.max(...span.wrap.lines.map((line) => measure(line, captionFont).width)));
-    requests.push({
+    const w = Math.min(span.w, maxOf(span.wrap.lines.map((line) => measure(line, captionFont).width)));
+    addText({
       id: `group:${span.group.id}:${span.row}`, kind: 'annotation', owner: { segmentId: `group:${span.group.id}` }, text: span.group.label!, lines: span.wrap.lines,
-      font: captionFont, typeRole: 'label', priority: PRIORITY.total, align: 'middle',
+      font: captionFont, priority: PRIORITY.total, align: 'middle',
       ...(span.wrap.truncated ? { title: span.group.label } : {}),
-      candidates: [{ slot: 'main', rect: { x: span.x + (span.w - w) / 2, y: captionTopOf(span.row), w, h: measure('0', captionFont).height + (span.wrap.lines.length - 1) * lineH(captionFont) }, penalty: 0 }],
-    });
+    }, span.x + (span.w - w) / 2, captionTopOf(span.row), w, blockH(captionFont, span.wrap.lines.length));
   }
 
   /** Square mode: the pale 100% square, the solid share square and the reference outline of one panel. */
@@ -793,35 +805,32 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   /** Label above the panel and the headline (above the grid; under the square in square mode). */
   function pushText(pi: number, x0: number, rect: Rect): void {
     const panel = panels[pi]!;
+    const { row } = positions[pi]!;
+    const owner = { categoryId: panel.categoryId };
     // The label block has one height for every panel, so the grids share a top.
     if (labelBlockH > 0 && labelTexts[pi] !== '') {
-      const w = wrapped[pi]!;
-      requests.push({
-        id: `category:${panel.categoryId}`, kind: 'category', owner: { categoryId: panel.categoryId },
-        text: labelTexts[pi]!, lines: w.lines, font: labelFont, typeRole: 'label', priority: PRIORITY.total,
-        ...(w.truncated ? { title: panel.label } : {}),
-        candidates: [{ slot: 'main', rect: { x: x0, y: rowY[positions[pi]!.row]!, w: labelW[pi]!, h: measure('0', labelFont).height + (w.lines.length - 1) * lineH(labelFont) }, penalty: 0 }],
-      });
+      const { lines, truncated } = wrapped[pi]!;
+      addText({ id: `category:${panel.categoryId}`, kind: 'category', owner, text: labelTexts[pi]!, lines, font: labelFont, priority: PRIORITY.total, ...(truncated ? { title: panel.label } : {}) },
+        x0, rowY[row]!, labelW[pi]!, boxH(labelFont) + (lines.length - 1) * lineBox(labelFont));
     }
-    const headline = headlineTexts[pi];
-    if (headlineH > 0 && headline !== undefined) {
-      const w = Math.min(panelW, measure(headline, headlineFont).width);
-      requests.push({
-        id: `total:${panel.categoryId}`, kind: 'total', owner: { categoryId: panel.categoryId },
-        text: headline, lines: [headline], font: headlineFont, typeRole: n > 1 ? 'panelValue' : 'kpiValue', priority: PRIORITY.grandTotal,
-        candidates: [{ slot: 'main', rect: { x: x0, y: square ? rect.y + rect.h + gapBelow : rowY[positions[pi]!.row]! + rowLabelH[positions[pi]!.row]! + gapLabelHeadline, w, h: headlineH }, penalty: 0 }],
-      });
+    const headline = headlineTexts[pi]!;
+    if (headlineH > 0) {
+      addText({ id: `total:${panel.categoryId}`, kind: 'total', owner, text: headline, font: headlineFont, typeRole: n > 1 ? 'panelValue' : 'kpiValue', priority: PRIORITY.grandTotal },
+        x0, square ? rect.y + rect.h + gapBelow : rowY[row]! + rowLabelH[row]! + gapLabelHeadline, Math.min(panelW, measure(headline, headlineFont).width), headlineH);
     }
   }
   if (!square && valuesH > 0) panels.forEach((panel, pi) => {
     const lines = panelValueLines[pi]!;
     lines.forEach((text, i) => {
       const value = series[i] ? valueText(i, pi) : restText(pi);
-      const name = series[i]?.label ?? options.strings?.others ?? strings.others;
+      const name = series[i]?.label ?? others;
       const fitted = wrapText(name, keyFont, Math.max(1, panelW - measure(` ${value}`, keyFont).width), 1, measure);
       const line = `${fitted.lines[0]} ${value}`;
       const shows = series[i] ? shownValue(i, pi) : undefined;
-      requests.push({ id: `value:${panel.categoryId}:${i}`, kind: 'total', owner: { categoryId: panel.categoryId, ...(series[i] ? { seriesId: series[i]!.ser.id } : {}) }, text, lines: [line], ...(shows ? { shows } : {}), ...(fitted.truncated ? { title: text } : {}), font: keyFont, typeRole: 'label', priority: PRIORITY.total, candidates: [{ slot: 'main', rect: { x: positions[pi]!.x, y: marks.panels[pi]!.rect.y + gridH + space.gapSubtitlePlot + i * valueStep, w: Math.min(panelW, measure(line, keyFont).width), h: measure(text, keyFont).height }, penalty: 0 }] });
+      addText({
+        id: `value:${panel.categoryId}:${i}`, kind: 'total', owner: { categoryId: panel.categoryId, ...(series[i] ? { seriesId: series[i]!.ser.id } : {}) },
+        text, lines: [line], ...(shows ? { shows } : {}), ...(fitted.truncated ? { title: text } : {}), font: keyFont, priority: PRIORITY.total,
+      }, positions[pi]!.x, marks.panels[pi]!.rect.y + gridH + space.gapSubtitlePlot + i * valueStep, Math.min(panelW, measure(line, keyFont).width), measure(text, keyFont).height);
     });
   });
   // ---- the one-panel readout ----
@@ -829,8 +838,6 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   if (readout) {
     const rect = marks.panels[0]!.rect;
     const rowMiddle = (row: number): number => rect.y + row * pitch + side / 2;
-    // The top of a one-line label box whose baseline sits at `baseline`.
-    const topAt = (baseline: number, font: FontSpec): number => baseline - font.size * TEXT_ASCENT;
     // The cells of each entry, in fill order: segments first, then the rest.
     let from = 0;
     const ranges = entries.map((_, i) => {
@@ -841,7 +848,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
     });
     const rowsOf = (range: { from: number; to: number }): number[] => {
       const counts = new Map<number, number>();
-      for (let k = range.from; k < range.to; k++) { const { row } = cellAt(k, grid.columns, grid.rows, fillFrom); counts.set(row, (counts.get(row) ?? 0) + 1); }
+      for (let k = range.from; k < range.to; k++) { const { row } = cellAtIndex(k); counts.set(row, (counts.get(row) ?? 0) + 1); }
       const most = Math.max(0, maxOf(counts.values()));
       return [...counts].filter(([, count]) => count === most).map(([row]) => row);
     };
@@ -852,10 +859,15 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
       const owner = entry.seriesId !== undefined ? { seriesId: entry.seriesId } : {};
       // Value and name share one baseline, with their caps centred on the swatch.
       // (measure().height is the line box, not the glyph: it put the caps 3 px low.)
-      const baseline = cy + (measure.capHeight?.(valueFont) ?? valueFont.size * 0.72) / 2;
-      requests.push({ id: `keyValue:${entry.id}`, kind: 'annotation', owner, text: entry.value, lines: [entry.value], font: valueFont, typeRole: 'label', priority: PRIORITY.total, candidates: [{ slot: 'main', rect: { x: x + 16, y: topAt(baseline, valueFont), w: measure(entry.value, valueFont).width, h: valueFont.size }, penalty: 0 }] });
-      requests.push({ id: `key:${entry.id}`, kind: 'annotation', owner, text: entry.name, lines: [entry.name], font: keyFont, typeRole: 'label', priority: PRIORITY.total, candidates: [{ slot: 'main', rect: { x: x + 16 + valueCol, y: topAt(baseline, keyFont), w: measure(entry.name, keyFont).width, h: keyFont.size }, penalty: 0 }] });
+      const baseline = cy + capH(valueFont) / 2;
+      addText({ id: `keyValue:${entry.id}`, kind: 'annotation', owner, text: entry.value, font: valueFont, priority: PRIORITY.total }, x + 16, topAt(baseline, valueFont));
+      addText({ id: `key:${entry.id}`, kind: 'annotation', owner, text: entry.name, font: keyFont, priority: PRIORITY.total }, x + 16 + valueCol, topAt(baseline, keyFont));
       readoutLegend!.items.push({ id: entry.id, swatchNodeId: `key:${entry.id}`, labelId: `label:key:${entry.id}` });
+    };
+    /** The sum and its label, each on its own baseline. */
+    const addSubtotal = (x: number, valueBase: number, labelX: number, labelBase: number): void => {
+      addText({ id: 'subtotal:value', kind: 'total', owner: { segmentId: 'subtotal' }, text: subtotalText, font: subValueFont, priority: PRIORITY.grandTotal }, x, topAt(valueBase, subValueFont));
+      addText({ id: 'subtotal:label', kind: 'annotation', owner: { segmentId: 'subtotal' }, text: subtotal!.label, font: keyFont, priority: PRIORITY.grandTotal }, labelX, topAt(labelBase, keyFont));
     };
     // The covered cells of the subtotal, and the rows they span.
     const coveredCells = panels[0]!.segments.slice(0, subtotalCount).reduce((sum, segment) => sum + segment.cells, 0);
@@ -873,16 +885,14 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
       for (const { i, y } of order) place(i, x, y, true);
       readoutLegend!.rect = { x: rect.x + rect.w + 4, y: rect.y, w: entryW + 16, h: rect.h };
       if (subtotal && coveredCells > 0) {
-        const rows = Array.from({ length: coveredCells }, (_, k) => cellAt(k, grid.columns, grid.rows, fillFrom).row);
+        const rows = Array.from({ length: coveredCells }, (_, k) => cellAtIndex(k).row);
         const top = rect.y + minOf(rows) * pitch;
         const bottom = rect.y + (maxOf(rows) + 1) * pitch - gap;
         const bx = x + entryW + 24;
         nodes.push({ t: 'path', id: 'subtotal:bracket', d: `M${round2(bx)} ${round2(top)}H${round2(bx + 6)}V${round2(bottom)}H${round2(bx)}`, stroke: { token: 'ink' }, width: strokeToken(theme, 'rule'), owner: { segmentId: 'subtotal' }, part: 'waffleSubtotal' });
         // The sum's baseline just above the bracket middle, the label's one line below it.
         const valueBase = (top + bottom) / 2 + 2;
-        const labelBase = valueBase + lineH(keyFont) + 2;
-        requests.push({ id: 'subtotal:value', kind: 'total', owner: { segmentId: 'subtotal' }, text: subtotalText, lines: [subtotalText], font: subValueFont, typeRole: 'label', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect: { x: bx + 18, y: topAt(valueBase, subValueFont), w: subValueW, h: subValueFont.size }, penalty: 0 }] });
-        requests.push({ id: 'subtotal:label', kind: 'annotation', owner: { segmentId: 'subtotal' }, text: subtotal.label, lines: [subtotal.label], font: keyFont, typeRole: 'label', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect: { x: bx + 18, y: topAt(labelBase, keyFont), w: subLabelW, h: keyFont.size }, penalty: 0 }] });
+        addSubtotal(bx + 18, valueBase, bx + 18, valueBase + lineBox(keyFont) + 2);
       }
     } else {
       const top = rect.y + rect.h + space.gapSubtitlePlot;
@@ -893,42 +903,34 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
         const ruleY = round2(top + keyRows * entryStep + 8);
         nodes.push({ t: 'line', id: 'subtotal:rule', x1: plot.x, y1: ruleY, x2: round2(plot.x + plot.w), y2: ruleY, stroke: { token: 'leader' }, width: strokeToken(theme, 'hair'), owner: { segmentId: 'subtotal' }, part: 'waffleSubtotal' });
         const baseline = ruleY + 10 + subLineH;
-        requests.push({ id: 'subtotal:value', kind: 'total', owner: { segmentId: 'subtotal' }, text: subtotalText, lines: [subtotalText], font: subValueFont, typeRole: 'label', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect: { x: plot.x, y: topAt(baseline, subValueFont), w: subValueW, h: subValueFont.size }, penalty: 0 }] });
-        requests.push({ id: 'subtotal:label', kind: 'annotation', owner: { segmentId: 'subtotal' }, text: subtotal.label, lines: [subtotal.label], font: keyFont, typeRole: 'label', priority: PRIORITY.grandTotal, candidates: [{ slot: 'main', rect: { x: plot.x + subValueW + 6, y: topAt(baseline, keyFont), w: subLabelW, h: keyFont.size }, penalty: 0 }] });
+        addSubtotal(plot.x, baseline, plot.x + subValueW + 6, baseline);
       }
     }
   }
   // ---- one panel, one series: the value and the label beside the filled cells ----
   if (valueSide) {
     const rect = marks.panels[0]!.rect;
-    const topAt = (baseline: number, font: FontSpec): number => baseline - font.size * TEXT_ASCENT;
     // The tick stands at the middle of the filled cells; the value's caps sit on it.
     const filled = panels[0]!.filledCells;
     let rowSum = 0;
-    for (let k = 0; k < filled; k++) rowSum += cellAt(k, grid.columns, grid.rows, fillFrom).row;
+    for (let k = 0; k < filled; k++) rowSum += cellAtIndex(k).row;
     const cy = rect.y + (filled > 0 ? rowSum / filled : fillFrom === 'bottom' ? grid.rows - 1 : 0) * pitch + side / 2;
-    const cap = measure.capHeight?.(sideValueFont) ?? sideValueFont.size * 0.72;
+    const cap = capH(sideValueFont);
     const labelStep = labelFont.size * 1.5;
-    const blockTop = (base: number): number => base - cap;
-    const blockBottom = (base: number): number => base + (sideLabelLines.length > 0 ? labelStep + sideLabelH - measure('0', labelFont).height : 0);
+    const underBase = sideLabelLines.length > 0 ? labelStep + sideLabelH - boxH(labelFont) : 0;
     // The block stays inside the grid's height.
     let valueBase = cy + cap / 2;
-    valueBase += Math.max(0, rect.y - blockTop(valueBase));
-    valueBase -= Math.max(0, blockBottom(valueBase) - (rect.y + rect.h));
+    valueBase += Math.max(0, rect.y - (valueBase - cap));
+    valueBase -= Math.max(0, valueBase + underBase - (rect.y + rect.h));
     const x = rect.x + rect.w + VALUE_SIDE_GAP;
     nodes.push({ t: 'line', id: `valueTick:${panels[0]!.categoryId}`, x1: round2(rect.x + rect.w + 4), y1: round2(cy), x2: round2(rect.x + rect.w + 18), y2: round2(cy), stroke: { token: 'leader' }, width: strokeToken(theme, 'hair'), owner: {}, part: 'leader' });
-    requests.push({
-      id: `total:${panels[0]!.categoryId}`, kind: 'total', owner: { categoryId: panels[0]!.categoryId },
-      text: sideValueText!, lines: [sideValueText!], font: sideValueFont, typeRole: 'kpiValue', priority: PRIORITY.grandTotal,
-      candidates: [{ slot: 'main', rect: { x, y: topAt(valueBase, sideValueFont), w: sideValueW, h: sideValueFont.size }, penalty: 0 }],
-    });
+    const owner = { categoryId: panels[0]!.categoryId };
+    addText({ id: `total:${owner.categoryId}`, kind: 'total', owner, text: sideValueText!, font: sideValueFont, typeRole: 'kpiValue', priority: PRIORITY.grandTotal }, x, topAt(valueBase, sideValueFont));
     if (sideLabelLines.length > 0) {
-      requests.push({
-        id: `category:${panels[0]!.categoryId}`, kind: 'category', owner: { categoryId: panels[0]!.categoryId },
-        text: sideLabelText, lines: sideLabelLines, font: labelFont, typeRole: 'label', priority: PRIORITY.total,
+      addText({
+        id: `category:${owner.categoryId}`, kind: 'category', owner, text: sideLabelText, lines: sideLabelLines, font: labelFont, priority: PRIORITY.total,
         ...(sideLabelWrap.truncated ? { title: panels[0]!.label } : {}),
-        candidates: [{ slot: 'main', rect: { x, y: topAt(valueBase + labelStep, labelFont), w: Math.max(...sideLabelLines.map((line) => measure(line, labelFont).width)), h: sideLabelH }, penalty: 0 }],
-      });
+      }, x, topAt(valueBase + labelStep, labelFont), undefined, sideLabelH);
     }
   }
   // ---- text through the label solver ----
@@ -976,8 +978,7 @@ function layoutPass(data: ChartData, options: WaffleOptions, mode: boolean | 'he
   });
 
   // ---- sizing: the floor is the smallest readable cell, and the widest headline at the hero floor ----
-  const headlineMin = showHeadline ? Math.max(0, maxOf(headlineValues.map((text) =>
-    (text === undefined ? 0 : measure(text, { ...headlineFont, size: hero.minimum }).width)))) : 0;
+  const headlineMin = showHeadline ? Math.max(0, maxOf(headlineValues.map((text) => measure(text, { ...headlineFont, size: hero.minimum }).width))) : 0;
   // Square mode: the two-row form with the narrow gap, each label word inside its panel.
   const minPanelW = square
     ? Math.max(SQUARE_MIN_SIDE, Math.ceil(headlineMin), Math.ceil(Math.max(0, maxOf(longestWord))))

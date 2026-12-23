@@ -1,9 +1,8 @@
 import type { Theme } from '../../types/theme';
 import { boundsOf, clamp, inflate, rectsOverlap, type Point, type Rect, type Size } from '../../geometry';
 import { monotonePath, monotoneSegments } from '../../curve';
-import { resolveSize } from '../../normalize/shared';
 import { wrapNameText, wrapText, type FontSpec, type TextMeasurer } from '../../text';
-import { strokeToken, dashToken, panelTypeClass, resolveTheme, themeForWidth } from '../../theme';
+import { strokeToken, dashToken } from '../../theme';
 import type {
   DiagramEdge,
   DiagramNode,
@@ -13,8 +12,13 @@ import type { SceneNode } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
 import {
   chevronPath,
+  drawLaneHeader,
+  drawLanePartition,
+  emptyPreset,
+  laneMembers,
   laneOwner,
   nodeOwner,
+  polylinePath,
   q,
   qPoint,
   qRect,
@@ -24,6 +28,7 @@ import {
 } from './primitives';
 import { automaticEdgeId, diagramSceneId } from './ids';
 import { maxOf, minOf } from '../../arrays';
+import { lineBox } from '../../label/fitText';
 
 export interface PresetLayout {
   nodeRects: Map<string, Rect>;
@@ -74,17 +79,17 @@ export function layoutPreset(theme: Theme, context: PresetContext): PresetLayout
   const reserved = context.options.variant !== 'linear-process' && !external;
   const result = dispatchPreset(theme, reserved ? { ...context, bodySizes: context.sizes, sizes: new Map([...context.sizes].map(([id, size]) =>
     [id, { ...size, height: size.height + (captions.get(id) ?? 0) }])) } : context);
-  if (reserved) for (const [id, height] of captions) {
+  if (!reserved) return result;
+  for (const [id, height] of captions) {
     const rect = result.nodeRects.get(id);
     if (rect) result.nodeRects.set(id, { ...rect, h: Math.max(context.sizes.get(id)!.height, rect.h - height) });
   }
-  if (reserved) for (const edge of result.edges) {
+  for (const edge of result.edges) {
     if (!edge.waypoints || edge.source.portId !== 'auto:tree-out' || edge.target.portId !== 'auto:tree-in') continue;
-    const source = result.nodeRects.get(edge.source.nodeId)!;
-    const target = result.nodeRects.get(edge.target.nodeId)!;
-    edge.waypoints = edge.waypoints.map((point, index) => ({ ...point,
-      y: clamp(((index === 0 ? source.y + source.h / 2 : target.y + target.h / 2) - context.plot.y) / context.plot.h, 0, 1),
-    }));
+    edge.waypoints = edge.waypoints.map(({ x }, index) => {
+      const { y, h } = result.nodeRects.get((index === 0 ? edge.source : edge.target).nodeId)!;
+      return { x, y: plotShare(context.plot, 0, y + h / 2).y };
+    });
   }
   return result;
 }
@@ -107,21 +112,19 @@ function dispatchPreset(theme: Theme, context: PresetContext): PresetLayout {
       return layoutRoadmap(theme, context);
     case 'architecture':
       // Laid out and routed by architecture.ts, before any preset runs.
-      return emptyResult(context.data);
+      return emptyPreset(context.data);
   }
 }
 
-const emptyResult = (data: NormalizedDiagram): PresetLayout => ({
-  nodeRects: new Map(),
-  readingOrder: data.nodes.map((node) => node.id),
-  edges: [...data.edges],
-  syntheticEdgeIds: [],
-  groups: [],
-  lanes: [],
-  decorationScene: [],
-  decorationClaims: [],
-  contentTopReserves: new Map(),
-});
+/** A point of the plot in the shares an edge's waypoints are given in. */
+const plotShare = (plot: Rect, x: number, y: number): Point =>
+  ({ x: clamp((x - plot.x) / plot.w, 0, 1), y: clamp((y - plot.y) / plot.h, 0, 1) });
+
+/** Adds an automatic port to a node once. */
+function ensurePort(nodes: ReadonlyMap<string, DiagramNode>, nodeId: string, port: NonNullable<DiagramNode['ports']>[number]): void {
+  const node = nodes.get(nodeId)!;
+  if (!node.ports?.some((candidate) => candidate.id === port.id)) node.ports = [...(node.ports ?? []), port];
+}
 
 const placeAuthored = (result: PresetLayout, context: PresetContext): void => {
   for (const node of context.data.nodes) {
@@ -184,6 +187,8 @@ function keepClearOf(result: PresetLayout, context: PresetContext, id: string): 
 /** One placement parent per node; other primary edges remain drawn links. */
 function graphTree(data: NormalizedDiagram): {
   ranks: Map<string, number>;
+  /** The nodes of each rank, in the order of data.nodes. */
+  levels: Map<number, DiagramNode[]>;
   nodes: Map<string, DiagramNode>;
   children: Map<string, DiagramNode[]>;
   treeEdges: Set<string>;
@@ -231,30 +236,23 @@ function graphTree(data: NormalizedDiagram): {
       treeEdges.add(edge.id);
     }
   }
-  return { ranks, nodes, children, treeEdges };
-}
-
-function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
-  const result = emptyResult(context.data);
-  const { ranks, nodes, children: primaryChildren, treeEdges: placementEdges } = graphTree(context.data);
   const levels = new Map<number, DiagramNode[]>();
-  for (const node of context.data.nodes) {
+  for (const node of data.nodes) {
     const rank = ranks.get(node.id) ?? 0;
     levels.set(rank, [...(levels.get(rank) ?? []), node]);
   }
+  return { ranks, levels, nodes, children, treeEdges };
+}
+
+function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
+  const result = emptyPreset(context.data);
+  const { ranks, levels, nodes, children: primaryChildren, treeEdges: placementEdges } = graphTree(context.data);
   const root = levels.get(0)![0]!;
   const branches = levels.get(1) ?? [];
   const descendants = new Map<string, DiagramNode[]>();
   for (const branch of branches) {
-    const ordered: DiagramNode[] = [];
-    const visit = (id: string): void => {
-      for (const node of primaryChildren.get(id) ?? []) {
-        ordered.push(node);
-        visit(node.id);
-      }
-    };
-    visit(branch.id);
-    descendants.set(branch.id, ordered);
+    const below = (id: string): DiagramNode[] => (primaryChildren.get(id) ?? []).flatMap((node) => [node, ...below(node.id)]);
+    descendants.set(branch.id, below(branch.id));
   }
   const layerGap = 8 * context.u;
   const nodeGap = 3 * context.u;
@@ -267,16 +265,8 @@ function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
   // drawn as a tree, each child centred under its parent and attached bottom
   // centre to top centre; a wider branch keeps the indented list.
   const laneWidth = branches.length > 0 ? context.plot.w / branches.length : context.plot.w;
-  const treeWidths = new Map<string, number>();
-  const treeWidth = (id: string): number => {
-    const cached = treeWidths.get(id);
-    if (cached !== undefined) return cached;
-    const kids = primaryChildren.get(id) ?? [];
-    const row = kids.reduce((sum, kid) => sum + treeWidth(kid.id), 0) + Math.max(0, kids.length - 1) * nodeGap;
-    const width = Math.max(context.sizes.get(id)!.width, row);
-    treeWidths.set(id, width);
-    return width;
-  };
+  const rowWidth = (kids: readonly DiagramNode[]): number => kids.reduce((sum, kid) => sum + treeWidth(kid.id), 0) + Math.max(0, kids.length - 1) * nodeGap;
+  const treeWidth = (id: string): number => Math.max(context.sizes.get(id)!.width, rowWidth(primaryChildren.get(id) ?? []));
   const treeDepth = (id: string): number => {
     const kids = primaryChildren.get(id) ?? [];
     return kids.length === 0 ? 0 : maxOf(kids.map((kid) => layerGap + context.sizes.get(kid.id)!.height + treeDepth(kid.id)));
@@ -336,7 +326,7 @@ function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
           const parent = result.nodeRects.get(parentId)!;
           const kids = primaryChildren.get(parentId) ?? [];
           if (kids.length === 0) return;
-          const row = kids.reduce((sum, kid) => sum + treeWidth(kid.id), 0) + (kids.length - 1) * nodeGap;
+          const row = rowWidth(kids);
           let left = clamp(parent.x + parent.w / 2 - row / 2, laneX + context.u, laneX + laneWidth - context.u - row);
           for (const kid of kids) {
             const kidSize = context.sizes.get(kid.id)!;
@@ -372,26 +362,18 @@ function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
     .sort((a, b) => a - b)
     .flatMap((rank) => levels.get(rank)!.map((node) => node.id));
   placeAuthored(result, context);
-  const ensureHierarchyPort = (
-    nodeId: string,
-    port: NonNullable<DiagramNode['ports']>[number],
-  ): void => {
-    const node = nodes.get(nodeId)!;
-    if (node.ports?.some((candidate) => candidate.id === port.id)) return;
-    node.ports = [...(node.ports ?? []), port];
-  };
   // Tree edges take their channel once the group frames stand, below.
   const treeEdges: DiagramEdge[] = [];
   result.edges = result.edges.map((edge) => {
     if (!placementEdges.has(edge.id) || edge.waypoints?.length || edge.source.portId || edge.target.portId) return edge;
     const targetRank = ranks.get(edge.target.nodeId) ?? 0;
+    const source = result.nodeRects.get(edge.source.nodeId)!;
+    const target = result.nodeRects.get(edge.target.nodeId)!;
     // Root to branch, and inside a tree branch: bottom centre to top centre.
     if (targetRank === 1 || treeNodes.has(edge.target.nodeId)) {
-      const source = result.nodeRects.get(edge.source.nodeId)!;
-      const target = result.nodeRects.get(edge.target.nodeId)!;
       if (target.y < source.y + source.h) return edge;
-      ensureHierarchyPort(edge.source.nodeId, { id: 'auto:tree-down', at: { side: 'bottom' }, intent: 'out' });
-      ensureHierarchyPort(edge.target.nodeId, { id: 'auto:tree-top', at: { side: 'top' }, intent: 'in', capacity: 1 });
+      ensurePort(nodes, edge.source.nodeId, { id: 'auto:tree-down', at: { side: 'bottom' }, intent: 'out' });
+      ensurePort(nodes, edge.target.nodeId, { id: 'auto:tree-top', at: { side: 'top' }, intent: 'in', capacity: 1 });
       const tree: DiagramEdge = {
         ...edge,
         source: { ...edge.source, portId: 'auto:tree-down' },
@@ -402,50 +384,21 @@ function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
       return tree;
     }
     if (targetRank < 2) return edge;
-    const source = result.nodeRects.get(edge.source.nodeId)!;
-    const target = result.nodeRects.get(edge.target.nodeId)!;
     const siblingEdges = result.edges.filter(
       (candidate) =>
         candidate.dash !== 'dotted' &&
         candidate.source.nodeId === edge.source.nodeId &&
         (ranks.get(candidate.target.nodeId) ?? 0) >= 2,
     );
-    const spineX =
-      target.x -
-      (siblingEdges.some((candidate) => candidate.arrowEnd) ? 3 : 2) *
-        context.u;
-    const sourceChannelY = source.y + source.h + context.u;
-    const targetChannelY = target.y + target.h / 2;
-    const sourcePortId = 'auto:hierarchy-out';
-    const targetPortId = 'auto:hierarchy-in';
-    const siblingCount = siblingEdges.length;
-    ensureHierarchyPort(edge.source.nodeId, {
-      id: sourcePortId,
-      at: { side: 'bottom', offset: 0.2 },
-      intent: 'out',
-      capacity: Math.max(1, siblingCount),
-    });
-    ensureHierarchyPort(edge.target.nodeId, {
-      id: targetPortId,
-      at: { side: 'left' },
-      intent: 'in',
-      capacity: 1,
-    });
+    const spineX = target.x - (siblingEdges.some((candidate) => candidate.arrowEnd) ? 3 : 2) * context.u;
+    ensurePort(nodes, edge.source.nodeId, { id: 'auto:hierarchy-out', at: { side: 'bottom', offset: 0.2 }, intent: 'out', capacity: Math.max(1, siblingEdges.length) });
+    ensurePort(nodes, edge.target.nodeId, { id: 'auto:hierarchy-in', at: { side: 'left' }, intent: 'in', capacity: 1 });
     return {
       ...edge,
-      source: { ...edge.source, portId: sourcePortId },
-      target: { ...edge.target, portId: targetPortId },
+      source: { ...edge.source, portId: 'auto:hierarchy-out' },
+      target: { ...edge.target, portId: 'auto:hierarchy-in' },
       routing: 'orthogonal',
-      waypoints: [
-        {
-          x: clamp((spineX - context.plot.x) / context.plot.w, 0, 1),
-          y: clamp((sourceChannelY - context.plot.y) / context.plot.h, 0, 1),
-        },
-        {
-          x: clamp((spineX - context.plot.x) / context.plot.w, 0, 1),
-          y: clamp((targetChannelY - context.plot.y) / context.plot.h, 0, 1),
-        },
-      ],
+      waypoints: [plotShare(context.plot, spineX, source.y + source.h + context.u), plotShare(context.plot, spineX, target.y + target.h / 2)],
     };
   });
   result.groups = groupsFromMembers(context, result);
@@ -479,7 +432,6 @@ function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
     const below = maxOf(result.groups.map((group) => group.bounds.y + group.bounds.h)) - contentTop - contentHeight;
     if (missing > 0 && (!context.fixedHeight || context.plot.h - contentHeight - missing >= 2 * Math.max(0, below))) return layoutHierarchy(context, missing);
   }
-  const nx = (x: number) => clamp((x - context.plot.x) / context.plot.w, 0, 1);
   const byParent = new Map<string, DiagramEdge[]>();
   for (const edge of treeEdges) byParent.set(edge.source.nodeId, [...(byParent.get(edge.source.nodeId) ?? []), edge]);
   for (const siblings of byParent.values()) {
@@ -490,21 +442,16 @@ function layoutHierarchy(context: PresetContext, titleRoom = 0): PresetLayout {
     const lift = run >= lowest && siblings.some((edge) => frameTop(edge) - u < midway(edge));
     for (const edge of siblings) {
       const target = rectOf(edge.target);
-      const ny = clamp(((lift ? run : midway(edge)) - context.plot.y) / context.plot.h, 0, 1);
-      edge.waypoints = [{ x: nx(source.x + source.w / 2), y: ny }, { x: nx(target.x + target.w / 2), y: ny }];
+      const y = lift ? run : midway(edge);
+      edge.waypoints = [plotShare(context.plot, source.x + source.w / 2, y), plotShare(context.plot, target.x + target.w / 2, y)];
     }
   }
   return result;
 }
 
 function layoutIssueTree(context: PresetContext): PresetLayout {
-  const result = emptyResult(context.data);
-  const { ranks, nodes, children, treeEdges: placementEdges } = graphTree(context.data);
-  const columns = new Map<number, DiagramNode[]>();
-  for (const node of context.data.nodes) {
-    const rank = ranks.get(node.id) ?? 0;
-    columns.set(rank, [...(columns.get(rank) ?? []), node]);
-  }
+  const result = emptyPreset(context.data);
+  const { ranks, levels: columns, nodes, children, treeEdges: placementEdges } = graphTree(context.data);
   const count = maxOf(columns.keys()) + 1;
   const cellW = context.plot.w / count;
   const widths = new Map(
@@ -523,30 +470,22 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     }
   }
   const lefts = issueColumnLefts(widths, labelWidths, count, context.plot.w, context.u);
-  // Reserve the actual wrapped primary and secondary lines at the column width.
+  /** The height of a card's icon and wrapped lines at the column width. */
+  const contentHeight = (node: DiagramNode, secondaryLabel?: string) => {
+    const width = Math.max(1, widths.get(ranks.get(node.id) ?? 0)! - 4 * context.u);
+    const lines = wrapNameText(node.label, context.font, width, 3, context.measure).lines.length
+      + (secondaryLabel ? wrapText(secondaryLabel, context.font, width, 2, context.measure).lines.length : 0);
+    return lines * context.lineHeight + (node.icon || node.shape.kind === 'icon' ? 4.5 * context.u : 0);
+  };
   for (const node of context.data.nodes) {
     if (!node.secondaryLabel) continue;
-    const width = Math.max(1, widths.get(ranks.get(node.id) ?? 0)! - 4 * context.u);
-    const primary = wrapNameText(node.label, context.font, width, 3, context.measure).lines.length;
-    const secondary = wrapText(node.secondaryLabel, context.font, width, 2, context.measure).lines.length;
     const size = context.sizes.get(node.id)!;
-    const icon = node.icon || node.shape.kind === 'icon' ? 4.5 * context.u : 0;
-    context.sizes.set(node.id, { ...size, height: Math.max(size.height, (primary + secondary) * context.lineHeight + icon + 3.5 * context.u) });
+    context.sizes.set(node.id, { ...size, height: Math.max(size.height, contentHeight(node, node.secondaryLabel) + 3.5 * context.u) });
   }
   const nodeGap = 2 * context.u;
-  const subtreeHeights = new Map<string, number>();
-  const subtreeHeight = (id: string): number => {
-    const cached = subtreeHeights.get(id);
-    if (cached !== undefined) return cached;
-    const nodeHeight = context.sizes.get(id)!.height;
-    const descendants = children.get(id) ?? [];
-    const childHeight =
-      descendants.reduce((sum, child) => sum + subtreeHeight(child.id), 0) +
-      Math.max(0, descendants.length - 1) * nodeGap;
-    const height = Math.max(nodeHeight, childHeight);
-    subtreeHeights.set(id, height);
-    return height;
-  };
+  const stackHeight = (kids: readonly DiagramNode[]): number =>
+    kids.reduce((sum, child) => sum + subtreeHeight(child.id), 0) + Math.max(0, kids.length - 1) * nodeGap;
+  const subtreeHeight = (id: string): number => Math.max(context.sizes.get(id)!.height, stackHeight(children.get(id) ?? []));
   const root = columns.get(0)![0]!;
   let totalHeight = subtreeHeight(root.id);
   if (labelWidths.size > 0) {
@@ -554,31 +493,21 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     const plain = new Map(context.sizes);
     const taller = 2 * (context.lineHeight + context.u) + 1;
     for (const [id, size] of plain) context.sizes.set(id, { ...size, height: Math.max(size.height, taller) });
-    subtreeHeights.clear();
     const labelled = subtreeHeight(root.id);
     if (labelled <= context.plot.h + 0.5) totalHeight = labelled;
-    else {
-      for (const [id, size] of plain) context.sizes.set(id, size);
-      subtreeHeights.clear();
-      subtreeHeight(root.id);
-    }
+    else for (const [id, size] of plain) context.sizes.set(id, size);
   }
   if (totalHeight > context.plot.h) {
     // Secondary text may use spare height, but cannot displace a primary label.
     const heights = context.data.nodes.map(node => {
       const size = context.sizes.get(node.id)!;
-      const width = Math.max(1, widths.get(ranks.get(node.id) ?? 0)! - 4 * context.u);
-      const primary = wrapNameText(node.label, context.font, width, 3, context.measure).lines.length;
-      const icon = node.icon || node.shape.kind === 'icon' ? 4.5 * context.u : 0;
-      const minimum = Math.max(7 * context.u, primary * context.lineHeight + icon + 3 * context.u,
-        node.minSize?.height ?? 0, node.size?.height ?? 0);
-      return { id: node.id, size, minimum: node.secondaryLabel ? minimum : size.height };
+      return { id: node.id, size, minimum: node.secondaryLabel
+        ? Math.max(7 * context.u, contentHeight(node) + 3 * context.u, node.minSize?.height ?? 0, node.size?.height ?? 0) : size.height };
     });
     const resize = (fraction: number) => {
       for (const { id, size, minimum } of heights) context.sizes.set(id, {
         ...size, height: minimum + Math.max(0, size.height - minimum) * fraction,
       });
-      subtreeHeights.clear();
       return subtreeHeight(root.id);
     };
     let lo = 0, hi = 1;
@@ -596,10 +525,7 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
     const descendants = children.get(node.id) ?? [];
     let centre = top + height / 2;
     if (descendants.length > 0) {
-      const childTotal =
-        descendants.reduce((sum, child) => sum + subtreeHeight(child.id), 0) +
-        (descendants.length - 1) * nodeGap;
-      let childTop = top + (height - childTotal) / 2;
+      let childTop = top + (height - stackHeight(descendants)) / 2;
       const childCentres = descendants.map((child) => {
         const childHeight = subtreeHeight(child.id);
         const childCentre = placeSubtree(child, childTop, childHeight);
@@ -656,10 +582,7 @@ function layoutIssueTree(context: PresetContext): PresetLayout {
       source: { ...edge.source, portId: 'auto:tree-out' },
       target: { ...edge.target, portId: 'auto:tree-in' },
       routing: 'orthogonal' as const,
-      waypoints: [
-        { x: clamp((trunkX - context.plot.x) / context.plot.w, 0, 1), y: clamp((source.y + source.h / 2 - context.plot.y) / context.plot.h, 0, 1) },
-        { x: clamp((trunkX - context.plot.x) / context.plot.w, 0, 1), y: clamp((target.y + target.h / 2 - context.plot.y) / context.plot.h, 0, 1) },
-      ],
+      waypoints: [plotShare(context.plot, trunkX, source.y + source.h / 2), plotShare(context.plot, trunkX, target.y + target.h / 2)],
     };
   });
   return result;
@@ -691,15 +614,8 @@ function issueColumnLefts(widths: ReadonlyMap<number, number>, labels: ReadonlyM
   return lefts;
 }
 
-/** Adds an automatic port to a node once. */
-function ensurePort(nodes: Map<string, DiagramNode>, nodeId: string, port: NonNullable<DiagramNode['ports']>[number]): void {
-  const node = nodes.get(nodeId)!;
-  if (node.ports?.some((candidate) => candidate.id === port.id)) return;
-  node.ports = [...(node.ports ?? []), port];
-}
-
 function layoutLinear(context: PresetContext): PresetLayout {
-  const result = emptyResult(context.data);
+  const result = emptyPreset(context.data);
   const steps = context.data.nodes;
   const gap = context.u;
   const cellW = (context.plot.w - gap * (steps.length - 1)) / steps.length;
@@ -711,28 +627,8 @@ function layoutLinear(context: PresetContext): PresetLayout {
   const startX = q(context.plot.x + (context.plot.w - contentW) / 2);
   const badgeReserve = 2 * context.u;
   const captions = steps.flatMap((step) => (step.caption ? [step.caption] : []));
-  let captionReserve = 0;
-  if (captions.length > 0) {
-    // The same activation the diagram layout itself performs: a caption
-    // measured at the base scale while the layout emits the class step would
-    // measure a different size than the renderer draws.
-    const theme = themeForWidth(
-      resolveTheme(context.options.theme),
-      panelTypeClass(context.options) ?? resolveSize(context.options.size).width,
-    );
-    const captionFont: FontSpec = {
-      family: theme.type.family,
-      ...theme.type.label,
-    };
-    const captionWidth = Math.max(uniformW, 16 * context.u);
-    captionReserve =
-      context.u +
-      maxOf(captions.map(
-          (caption) =>
-            wrapText(caption, captionFont, captionWidth, 2, context.measure).lines.length *
-            context.lineHeight,
-        ));
-  }
+  const captionReserve = captions.length === 0 ? 0 : context.u + maxOf(captions.map((caption) =>
+    wrapText(caption, context.font, Math.max(uniformW, 16 * context.u), 2, context.measure).lines.length * context.lineHeight));
   const bodyH = Math.min(
     Math.max(
       12 * context.u,
@@ -761,7 +657,7 @@ function layoutLinear(context: PresetContext): PresetLayout {
 }
 
 function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
-  const result = emptyResult(context.data);
+  const result = emptyPreset(context.data);
   const lanes = context.data.lanes;
   const serpentine = context.options.variant === 'customer-journey' && context.options.flow === 'serpentine';
   const rowCount = serpentine && lanes.length > 1 ? 2 : 1;
@@ -773,12 +669,7 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
   const visualRows = Array.from({ length: rowCount }, (_, row) =>
     lanes.slice(row * perRow, Math.min(lanes.length, (row + 1) * perRow)),
   );
-  const membersByLane = new Map(
-    lanes.map((lane) => [
-      lane.id,
-      context.data.nodes.filter((node) => node.laneId === lane.id),
-    ]),
-  );
+  const membersByLane = laneMembers(context.data);
   const cardRows = visualRows.map((rowLanes) => {
     const memberRows = Math.max(
       0,
@@ -849,39 +740,9 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
     });
     result.lanes.push({ id: lane.id, bounds, headerBox, memberNodeIds: members.map((node) => node.id) });
     const fill = context.palette.lane(lane.role, lane.paletteKey);
-    result.decorationScene.push({
-      t: 'path',
-      id: diagramSceneId('lane', lane.id, 'header'),
-      // The return row of a serpentine reads right to left, and says so.
-      d: chevronPath(headerBox, Math.min(2 * context.u, headerBox.w / 6), serpentine && row % 2 === 1),
-      fill,
-      owner: laneOwner(lane.id),
-      part: 'diagramLaneHeader',
-    });
-    result.decorationClaims.push({ rect: headerBox, owner: laneOwner(lane.id), part: 'diagramLaneHeader' });
-    if (local > 0) {
-      const ruleX = q(x);
-      const from = { x: ruleX, y: q(y + headerH) };
-      const to = { x: ruleX, y: q(y + laneH) };
-      result.decorationScene.push({
-        t: 'line',
-        id: diagramSceneId('lane', lane.id, 'partition'),
-        x1: from.x,
-        y1: from.y,
-        x2: to.x,
-        y2: to.y,
-        stroke: { token: 'grid' },
-        width: strokeToken(theme, 'rule'),
-        dash: dashToken(theme, 'reference'),
-        owner: laneOwner(lane.id),
-        part: 'diagramLanePartition',
-      });
-      result.decorationClaims.push({
-        rect: segmentBounds(from, to, 1),
-        owner: laneOwner(lane.id),
-        part: 'diagramLanePartition',
-      });
-    }
+    // The return row of a serpentine reads right to left, and says so.
+    drawLaneHeader(result, lane.id, chevronPath(headerBox, Math.min(2 * context.u, headerBox.w / 6), serpentine && row % 2 === 1), headerBox, fill);
+    if (local > 0) drawLanePartition(result, theme, lane.id, q(x), q(y + headerH), q(y + laneH));
     const anchorY = q(y + headerH + context.u);
     const anchorX = q(x + laneW / 2);
     result.decorationScene.push({
@@ -921,25 +782,10 @@ function layoutJourney(theme: Theme, context: PresetContext): PresetLayout {
         owner: { pointId: node.id },
         part: 'diagramJourneyLeader',
       });
-      const owner = { pointId: node.id };
-      result.decorationClaims.push({
-        rect: segmentBounds(
-          { x: anchorX, y: anchorY },
-          { x: channelX, y: anchorY },
-          1,
-        ),
-        owner,
-        part: 'diagramJourneyLeader',
-      });
-      result.decorationClaims.push({
-        rect: segmentBounds(
-          { x: channelX, y: anchorY },
-          { x: channelX, y: q(rect.y) },
-          1,
-        ),
-        owner,
-        part: 'diagramJourneyLeader',
-      });
+      const corner = { x: channelX, y: anchorY };
+      for (const end of [{ x: anchorX, y: anchorY }, { x: channelX, y: q(rect.y) }]) {
+        result.decorationClaims.push({ rect: segmentBounds(end, corner, 1), owner: { pointId: node.id }, part: 'diagramJourneyLeader' });
+      }
     });
   });
   result.readingOrder = lanes.flatMap((lane) => membersByLane.get(lane.id)!.map((node) => node.id));
@@ -964,7 +810,7 @@ export function circularRing(
   tight = false,
 ): { diameter: number; radius: number } {
   const cap = Math.min(plot.w, plot.h) / 3.5;
-  const lineHeight = text.font.size * (text.font.lineHeight ?? 1.2);
+  const lineHeight = lineBox(text.font);
   const own = (step: DiagramNode): number => {
     const icon = step.icon || step.shape.kind === 'icon' ? 2.5 * lineHeight : 0;
     // A secondary line is drawn inside the node: the node holds its measure.
@@ -995,17 +841,16 @@ export function circularRing(
 
 /** The band above and below a ring: a step's name and one detail line, and the 2u gap to its node. */
 export function circularLabelBand(font: FontSpec, u: number): number {
-  return 2 * font.size * (font.lineHeight ?? 1.2) + 2 * u;
+  return 2 * lineBox(font) + 2 * u;
 }
 
 function layoutCircular(context: PresetContext): PresetLayout {
-  const result = emptyResult(context.data);
+  const result = emptyPreset(context.data);
   const steps = context.data.nodes;
-  const { diameter: ringDiameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges, context.closeSpacing);
+  const { diameter, radius } = circularRing(steps, context.plot, context.u, context, context.data.edges, context.closeSpacing);
   const centre = { x: context.plot.x + context.plot.w / 2, y: context.plot.y + context.plot.h / 2 };
   steps.forEach((node, index) => {
     const angle = -Math.PI / 2 + (index * Math.PI * 2) / steps.length;
-    const diameter = ringDiameter;
     result.nodeRects.set(
       node.id,
       qRect({
@@ -1036,6 +881,9 @@ function layoutCircular(context: PresetContext): PresetLayout {
   return result;
 }
 
+const initiativesOf = (data: Pick<NormalizedDiagram, 'nodes'>, groupId: string) =>
+  data.nodes.filter((node) => node.kind === 'initiative' && node.groupId === groupId);
+
 /**
  * The strategy house's bands at the heights their text needs: a roof of 3.6 lines or 9 % of the width, a pillar header of
  * one line, initiative cells of at least two lines, enabler bands and a
@@ -1046,7 +894,7 @@ export function strategyHouseBands(
   data: Pick<NormalizedDiagram, 'nodes' | 'groups'>, width: number, u: number, font: FontSpec, measure: TextMeasurer,
   headFont: FontSpec = font,
 ) {
-  const lineH = font.size * (font.lineHeight ?? 1.2);
+  const lineH = lineBox(font);
   const groups = data.groups;
   const columnW = width / Math.max(1, groups.length);
   const lines = (node: DiagramNode | undefined, w: number) => node
@@ -1054,8 +902,7 @@ export function strategyHouseBands(
   const objectives = data.nodes.filter((node) => node.kind === 'objective');
   const enablers = data.nodes.filter((node) => node.kind === 'enabler');
   const foundation = data.nodes.find((node) => node.kind === 'foundation');
-  const columns = groups.map((group) => data.nodes
-    .filter((node) => node.kind === 'initiative' && node.groupId === group.id));
+  const columns = groups.map((group) => initiativesOf(data, group.id));
   const rows = Math.max(1, maxOf(columns.map((cells) => cells.length)));
   // A node's label box is its rect less 1.25u above and below: every band
   // keeps its lines plus that inset and a hair of air (2.6u in all).
@@ -1077,7 +924,7 @@ export function strategyHouseBands(
 }
 
 function layoutStrategyHouse(context: PresetContext): PresetLayout {
-  const result = emptyResult(context.data);
+  const result = emptyPreset(context.data);
   const vision = context.data.nodes.find((node) => node.kind === 'vision')!;
   const foundation = context.data.nodes.find((node) => node.kind === 'foundation')!;
   const enablers = context.data.nodes.filter((node) => node.kind === 'enabler');
@@ -1124,8 +971,7 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
       objectives.find((node) => node.groupId === group.id) ?? objectives[groupIndex];
     const titleBox = qRect({ x: x + inset, y: bodyTop, w: columnW - 2 * inset, h: bands.header * k });
     if (objective) result.nodeRects.set(objective.id, titleBox);
-    const initiatives = context.data.nodes
-      .filter((node) => node.kind === 'initiative' && node.groupId === group.id);
+    const initiatives = initiativesOf(context.data, group.id);
     let y = cellTop;
     initiatives.forEach((node, index) => {
       const h = (bands.cells[index] ?? bands.cells[bands.cells.length - 1]!) * k;
@@ -1163,11 +1009,7 @@ function layoutStrategyHouse(context: PresetContext): PresetLayout {
   result.readingOrder = [
     vision.id,
     ...objectives.map((node) => node.id),
-    ...groups.flatMap((group) =>
-      context.data.nodes
-        .filter((node) => node.kind === 'initiative' && node.groupId === group.id)
-        .map((node) => node.id),
-    ),
+    ...groups.flatMap((group) => initiativesOf(context.data, group.id).map((node) => node.id)),
     ...enablers.map((node) => node.id),
     foundation.id,
   ];
@@ -1220,7 +1062,7 @@ function roadmapMilestoneX({ plot, data, u }: PresetContext, laneW: number, mile
 }
 
 function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
-  const result = emptyResult(context.data);
+  const result = emptyPreset(context.data);
   const lanes = context.data.lanes;
   const laneW = context.plot.w / lanes.length;
   const headerH = 7 * context.u;
@@ -1254,38 +1096,8 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
       ordinal++;
     });
     result.lanes.push({ id: lane.id, bounds, headerBox, memberNodeIds: members.map((node) => node.id) });
-    const fill = context.palette.lane(lane.role, lane.paletteKey);
-    result.decorationScene.push({
-      t: 'path',
-      id: diagramSceneId('lane', lane.id, 'header'),
-      d: chevronPath(headerBox, Math.min(2 * context.u, headerBox.w / 6)),
-      fill,
-      owner: laneOwner(lane.id),
-      part: 'diagramLaneHeader',
-    });
-    result.decorationClaims.push({ rect: headerBox, owner: laneOwner(lane.id), part: 'diagramLaneHeader' });
-    if (laneIndex > 0) {
-      const from = { x: q(x), y: q(context.plot.y + headerH) };
-      const to = { x: q(x), y: q(context.plot.y + context.plot.h) };
-      result.decorationScene.push({
-        t: 'line',
-        id: diagramSceneId('lane', lane.id, 'partition'),
-        x1: from.x,
-        y1: from.y,
-        x2: to.x,
-        y2: to.y,
-        stroke: { token: 'grid' },
-        width: strokeToken(theme, 'rule'),
-        dash: dashToken(theme, 'reference'),
-        owner: laneOwner(lane.id),
-        part: 'diagramLanePartition',
-      });
-      result.decorationClaims.push({
-        rect: segmentBounds(from, to, 1),
-        owner: laneOwner(lane.id),
-        part: 'diagramLanePartition',
-      });
-    }
+    drawLaneHeader(result, lane.id, chevronPath(headerBox, Math.min(2 * context.u, headerBox.w / 6)), headerBox, context.palette.lane(lane.role, lane.paletteKey));
+    if (laneIndex > 0) drawLanePartition(result, theme, lane.id, q(x), q(context.plot.y + headerH), q(context.plot.y + context.plot.h));
   });
   result.trajectory = points;
   // Where milestones tie or run back (pins half a pixel apart, no room between pins), the circles stay
@@ -1293,10 +1105,9 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
   const curve = points.map((point) => ({ ...point }));
   curve.forEach((point, index) => { if (index && point.x <= curve[index - 1]!.x) point.x = curve[index - 1]!.x + 0.5; });
   if (points.length > 0) {
-    const d =
-      points.length === 1
-        ? `M${q(points[0]!.x - 2 * context.u)} ${q(points[0]!.y)}L${q(points[0]!.x + 2 * context.u)} ${q(points[0]!.y)}`
-        : monotonePath(curve);
+    // One milestone takes a short level line.
+    const stub = points.length === 1 ? [-1, 1].map((side) => ({ x: q(points[0]!.x + side * 2 * context.u), y: q(points[0]!.y) })) : undefined;
+    const d = stub ? polylinePath(stub) : monotonePath(curve);
     result.decorationScene.push({
       t: 'path',
       id: diagramSceneId('roadmap', 'trajectory'),
@@ -1307,17 +1118,8 @@ function layoutRoadmap(theme: Theme, context: PresetContext): PresetLayout {
       owner: {},
       part: 'diagramTrajectory',
     });
-    const claimPoints =
-      points.length === 1
-        ? [
-            { x: q(points[0]!.x - 2 * context.u), y: q(points[0]!.y) },
-            { x: q(points[0]!.x + 2 * context.u), y: q(points[0]!.y) },
-          ]
-        : monotoneSegments(curve).flatMap((segment, segmentIndex) =>
-            sampleCubic(segment.from, segment.c1, segment.c2, segment.to).slice(
-              segmentIndex === 0 ? 0 : 1,
-            ),
-          );
+    const claimPoints = stub ?? monotoneSegments(curve).flatMap((segment, index) =>
+      sampleCubic(segment.from, segment.c1, segment.c2, segment.to).slice(index === 0 ? 0 : 1));
     claimPoints.slice(0, -1).forEach((from, index) => {
       const to = claimPoints[index + 1]!;
       const midpoint = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
@@ -1370,7 +1172,7 @@ function groupsFromMembers(context: PresetContext, result: PresetLayout, wide: R
   const parents = new Map(result.edges.flatMap((edge) => (edge.target.portId === 'auto:tree-top'
     ? [[edge.target.nodeId, centre(result.nodeRects.get(edge.source.nodeId)!)] as const] : [])));
   const font = context.titleFont;
-  const line = font.size * (font.lineHeight ?? 1.2);
+  const line = lineBox(font);
   const width = (text: string) => context.measure(text, font).width;
   // The line of an indented list stands left of its cards, and belongs inside their frame.
   const spines = new Map(result.edges.flatMap((edge) => (edge.target.portId === 'auto:hierarchy-in'

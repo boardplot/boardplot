@@ -1,13 +1,13 @@
 import type { Rect } from '../../geometry';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
-import type { Paint, SceneNode } from '../../types/scene';
+import type { Paint } from '../../types/scene';
 import { markRolePaint } from '../../theme';
 import type { NormalizedDiagram } from './model';
 import type { OrgChartLayout } from './orgChart';
-import { chevronPath, gapSpread, laneOwner, q, qRect, type DiagramPalette } from './primitives';
-import { diagramSceneId } from './ids';
+import { bareNode, chevronPath, drawLaneHeader, emptyPreset, gapSpread, laneMembers, q, qRect, type DiagramPalette } from './primitives';
 import { maxOf } from '../../arrays';
+import { lineBox } from '../../label/fitText';
 
 /**
  * The compact customer journey: phase chevrons over cards that name the pain
@@ -23,8 +23,7 @@ import { maxOf } from '../../arrays';
 export function journeyEligible(data: NormalizedDiagram, options: DiagramOptions): boolean {
   if (options.variant !== 'customer-journey') return false;
   if (data.edges.length > 0 || data.groups.length > 0 || data.lanes.length === 0 || data.lanes.length > 8) return false;
-  return data.nodes.every((node) => node.kind === 'painPoint' && node.laneId && !node.position && !node.ports?.length
-    && !node.size && !node.minSize && !node.caption && !node.badge && !node.secondaryLabel && !node.label.includes('\n')
+  return data.nodes.every((node) => node.kind === 'painPoint' && node.laneId && bareNode(node) && !node.caption && !node.secondaryLabel
     && (node.shape.kind === 'roundedRect' || node.shape.kind === 'rectangle'));
 }
 
@@ -43,12 +42,12 @@ export function layoutJourneyCompact(
   fixedHeight = false,
 ): OrgChartLayout | undefined {
   const lanes = data.lanes;
-  const members = new Map(lanes.map((lane) => [lane.id, data.nodes.filter((node) => node.laneId === lane.id)]));
+  const members = laneMembers(data);
   // Cards step one size down where the report target's 13 px floor leaves room.
   const card: FontSpec = { ...labelFont, size: labelFont.size > 13 ? labelFont.size - 1 : labelFont.size };
   const bold: FontSpec = { ...card, weight: headWeight };
   const fonts = new Map(data.nodes.map((node) => [node.id, judged(node) ? bold : card]));
-  const lineH = card.size * (card.lineHeight ?? 1.2);
+  const lineH = lineBox(card);
   const pad = 2 * u;
   // Card insets: 26 px to the label behind an icon, 6 px on the right.
   const padRight = 1.2 * u;
@@ -64,14 +63,7 @@ export function layoutJourneyCompact(
   const headerText = (label: string | undefined) => (label ? measure(label, headerFont).width : 0);
   const rects = new Map<string, Rect>();
   const put = (id: string, rect: Rect) => { rects.set(id, qRect(rect)); };
-  const result: OrgChartLayout['preset'] = {
-    nodeRects: rects, readingOrder: lanes.flatMap((lane) => members.get(lane.id)!.map((node) => node.id)),
-    edges: [], syntheticEdgeIds: [], groups: [], lanes: [], decorationScene: [], decorationClaims: [], contentTopReserves: new Map(),
-  };
-  const header = (laneId: string, d: string, box: Rect, fill: Paint): void => {
-    result.decorationScene.push({ t: 'path', id: diagramSceneId('lane', laneId, 'header'), d, fill, owner: laneOwner(laneId), part: 'diagramLaneHeader' } as SceneNode);
-    result.decorationClaims.push({ rect: box, owner: laneOwner(laneId), part: 'diagramLaneHeader' });
-  };
+  const result: OrgChartLayout['preset'] = { ...emptyPreset(data), nodeRects: rects, readingOrder: lanes.flatMap((lane) => members.get(lane.id)!.map((node) => node.id)) };
   let mode: OrgChartLayout['mode'] | undefined;
 
   // Columns: one chevron per phase, the cards below it. A serpentine wraps the
@@ -125,7 +117,7 @@ export function layoutJourneyCompact(
         const d = index === 0
           ? `M${q(box.x)} ${q(box.y)}L${q(box.x + box.w - tip)} ${q(box.y)}L${q(box.x + box.w)} ${q(box.y + box.h / 2)}L${q(box.x + box.w - tip)} ${q(box.y + box.h)}L${q(box.x)} ${q(box.y + box.h)}Z`
           : chevronPath(box, tip, row % 2 === 1);
-        header(lane.id, d, box, palette.lane(lane.role, lane.paletteKey));
+        drawLaneHeader(result, lane.id, d, box, palette.lane(lane.role, lane.paletteKey));
       });
       top += band.bodies + (band.rows > 0 ? headGap : 0) + Math.max(0, band.rows - 1) * rowGap + breakGap * spread;
     });
@@ -141,7 +133,7 @@ export function layoutJourneyCompact(
       mode = 'rows';
       const tipH = 1.2 * u;
       let y = 0;
-      const placed: Array<{ lane: string; box: Rect; cards: Array<[string, Rect]> }> = [];
+      const placed: Array<{ lane: (typeof lanes)[number]; box: Rect; cards: Array<[string, Rect]> }> = [];
       lanes.forEach((lane) => {
         const cards = members.get(lane.id)!;
         const rowHeights: number[] = [];
@@ -159,27 +151,26 @@ export function layoutJourneyCompact(
             out.push([node.id, { x: left + column * (cardW + cardGap), y: cardY, w: cardW, h: rowH }]));
           cardY += rowH + cardGap;
         });
-        placed.push({ lane: lane.id, box: { x: plot.x, y, w: chevronW, h: bodyH }, cards: out });
+        placed.push({ lane, box: { x: plot.x, y, w: chevronW, h: bodyH }, cards: out });
         y += bodyH + u;
       });
       const natural = y - u + tipH;
       const extra = (gapSpread(fixedHeight, plot.h, natural, (placed.length - 1) * u) - 1) * u;
       const height = natural + (placed.length - 1) * extra;
       const top = plot.y + Math.max(0, (plot.h - height) / 2);
-      placed.forEach(({ lane: laneId, box: raw, cards }, index) => {
+      placed.forEach(({ lane, box: raw, cards }, index) => {
         const shift = top + index * extra;
         const box = qRect({ ...raw, y: raw.y + shift });
         for (const [id, rect] of cards) put(id, { ...rect, y: rect.y + shift });
-        const lane = lanes.find((candidate) => candidate.id === laneId)!;
         const mid = box.x + box.w / 2;
         // A notch on top except for the first phase, a point at the bottom.
         const d = `M${q(box.x)} ${q(box.y)}` + (index > 0 ? `L${q(mid)} ${q(box.y + tipH)}` : '')
           + `L${q(box.x + box.w)} ${q(box.y)}L${q(box.x + box.w)} ${q(box.y + box.h)}L${q(mid)} ${q(box.y + box.h + tipH)}L${q(box.x)} ${q(box.y + box.h)}Z`;
         const label = qRect({ x: box.x, y: box.y + (index > 0 ? tipH : 0), w: box.w, h: box.h - (index > 0 ? tipH : 0) });
-        const memberIds = members.get(laneId)!.map((node) => node.id);
+        const memberIds = members.get(lane.id)!.map((node) => node.id);
         const bottom = Math.max(box.y + box.h + tipH, maxOf(memberIds.map((id) => rects.get(id)!.y + rects.get(id)!.h)));
-        result.lanes.push({ id: laneId, bounds: qRect({ x: plot.x, y: box.y, w: plot.w, h: bottom - box.y }), headerBox: label, memberNodeIds: memberIds });
-        header(laneId, d, { ...box, h: box.h + tipH }, palette.lane(lane.role, lane.paletteKey));
+        result.lanes.push({ id: lane.id, bounds: qRect({ x: plot.x, y: box.y, w: plot.w, h: bottom - box.y }), headerBox: label, memberNodeIds: memberIds });
+        drawLaneHeader(result, lane.id, d, { ...box, h: box.h + tipH }, palette.lane(lane.role, lane.paletteKey));
       });
     }
   }

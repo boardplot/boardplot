@@ -3,7 +3,8 @@ import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { NormalizedDiagram } from './model';
 import { childrenOf, levelsOf, plainTree, snap, type FixedRoute, type OrgChartLayout } from './orgChart';
-import { qRect } from './primitives';
+import { emptyPreset, qRect } from './primitives';
+import { lineBox } from '../../label/fitText';
 import { maxOf } from '../../arrays';
 
 /**
@@ -67,8 +68,16 @@ export function layoutIssueTreeCompact(
   const rects = new Map<string, Rect>();
   const put = (id: string, rect: Rect) => { rects.set(id, qRect(rect)); };
   const routes = new Map<string, FixedRoute>();
-  const lineH = labelFont.size * (labelFont.lineHeight ?? 1.2);
+  const lineH = lineBox(labelFont);
   const lineFloor = lineH + 2 * u;
+  /** Out of the parent's right side, along the middle of the gap, into the child. */
+  const bracket = (id: string, parent: Rect, child: Rect, gap: number) => {
+    const from = snap(parent.y + parent.h / 2);
+    const to = snap(child.y + child.h / 2);
+    const x = snap(parent.x + parent.w + gap / 2);
+    routes.set(id, { points: [{ x: parent.x + parent.w, y: from }, ...(from === to ? [] : [{ x, y: from }, { x, y: to }]), { x: child.x, y: to }],
+      sourceSide: 'right', targetSide: 'left' });
+  };
   let mode: OrgChartLayout['mode'] | undefined;
 
   // Columns, left to right.
@@ -108,17 +117,7 @@ export function layoutIssueTreeCompact(
         put(node.id, { x: xs[level]!, y: top + centreOf(node) - h / 2, w: widths[level]!, h });
       }
       for (const edge of data.edges) {
-        const parent = rects.get(edge.source.nodeId)!;
-        const child = rects.get(edge.target.nodeId)!;
-        const from = snap(parent.y + parent.h / 2);
-        const to = snap(child.y + child.h / 2);
-        const x = snap(parent.x + parent.w + gutter / 2);
-        routes.set(edge.id, {
-          points: from === to
-            ? [{ x: parent.x + parent.w, y: from }, { x: child.x, y: to }]
-            : [{ x: parent.x + parent.w, y: from }, { x, y: from }, { x, y: to }, { x: child.x, y: to }],
-          sourceSide: 'right', targetSide: 'left',
-        });
+        bracket(edge.id, rects.get(edge.source.nodeId)!, rects.get(edge.target.nodeId)!, gutter);
       }
     }
   }
@@ -146,10 +145,10 @@ export function layoutIssueTreeCompact(
 
   // An indented outline with the leaves bracketed on the right.
   if (!mode) {
-    for (const [indent, bracket, pad] of [[4.8, 6, 2], [2.8, 2.8, 1.2], [2, 2, 1.2]] as const) {
+    for (const [indent, leafGutter, pad] of [[4.8, 6, 2], [2.8, 2.8, 1.2], [2, 2, 1.2]] as const) {
       const indented = Math.max(...Array.from({ length: depth - 1 }, (_, index) => widest(index + 1))) + 2 * pad * u;
       const leafNeed = widest(depth) + 2 * pad * u;
-      const room = plot.w - (depth - 1) * indent * u - bracket * u;
+      const room = plot.w - (depth - 1) * indent * u - leafGutter * u;
       const spare = room - indented - leafNeed;
       const split = wrapped ? wrappedSplit(room - 4 * pad * u, plot.w - 2 * pad * u) : undefined;
       if (wrapped ? !split : widest(0) + 2 * pad * u > plot.w || spare < 0) continue;
@@ -197,18 +196,11 @@ export function layoutIssueTreeCompact(
       for (const edge of data.edges) {
         const parent = rects.get(edge.source.nodeId)!;
         const child = rects.get(edge.target.nodeId)!;
-        const childLevel = levels.get(edge.target.nodeId)!;
-        const to = snap(child.y + child.h / 2);
-        if (childLevel === depth) {
-          // The bracket: out of the parent's right side, down the bracket, into the leaf.
-          const from = snap(parent.y + parent.h / 2);
-          const x = snap(parent.x + parent.w + (child.x - parent.x - parent.w) / 2);
-          routes.set(edge.id, { points: from === to
-            ? [{ x: parent.x + parent.w, y: from }, { x: child.x, y: to }]
-            : [{ x: parent.x + parent.w, y: from }, { x, y: from }, { x, y: to }, { x: child.x, y: to }],
-            sourceSide: 'right', targetSide: 'left' });
+        if (levels.get(edge.target.nodeId) === depth) {
+          bracket(edge.id, parent, child, child.x - parent.x - parent.w);
           continue;
         }
+        const to = snap(child.y + child.h / 2);
         const x = snap(parent.x + Math.min(indent * u, child.x - parent.x) / 2);
         routes.set(edge.id, { points: [{ x, y: parent.y + parent.h }, { x, y: to }, { x: child.x, y: to }], targetSide: 'left' });
       }
@@ -233,16 +225,6 @@ export function layoutIssueTreeCompact(
     icons: new Map(),
     centred: true,
     rings,
-    preset: {
-      nodeRects: rects,
-      readingOrder: Array.from({ length: depth + 1 }, (_, level) => byLevel(level).map((node) => node.id)).flat(),
-      edges: [...data.edges],
-      syntheticEdgeIds: [],
-      groups: [],
-      lanes: [],
-      decorationScene: [],
-      decorationClaims: [],
-      contentTopReserves: new Map(),
-    },
+    preset: { ...emptyPreset(data), nodeRects: rects, readingOrder: Array.from({ length: depth + 1 }, (_, level) => byLevel(level).map((node) => node.id)).flat() },
   };
 }

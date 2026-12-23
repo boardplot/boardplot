@@ -1,5 +1,5 @@
 import { spread1DResult } from '../../collide';
-import { rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geometry';
+import { rectContains, rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geometry';
 
 /**
  * Outside pie labels on a ring round the circle. Each label hangs off the
@@ -7,7 +7,6 @@ import { rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geom
  * its slice's rim. The labels spread along the ring in slice order, so the
  * leaders keep the slices' order and do not cross.
  */
-
 
 export interface RingItem {
   /** Slice mid-angle, degrees clockwise from 12 o'clock. */
@@ -49,10 +48,11 @@ const CROWDED_DEG = 3;
 const SHRINK_STEPS = [0.92, 0.84, 0.76, 0.7];
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
-const polar = (c: Point, radius: number, deg: number): Point => ({ x: c.x + radius * Math.sin(rad(deg)), y: c.y - radius * Math.cos(rad(deg)) });
+/** The point `radius` from `c`, `deg` clockwise from 12 o'clock. */
+export const polar = (c: Point, radius: number, deg: number): Point => ({ x: c.x + radius * Math.sin(rad(deg)), y: c.y - radius * Math.cos(rad(deg)) });
 
 /** The point of a rect, grown by `pad`, nearest to `p`. */
-export function nearestOnRect(rect: Rect, p: Point, pad = 0): Point {
+function nearestOnRect(rect: Rect, p: Point, pad = 0): Point {
   return {
     x: Math.min(Math.max(p.x, rect.x - pad), rect.x + rect.w + pad),
     y: Math.min(Math.max(p.y, rect.y - pad), rect.y + rect.h + pad),
@@ -85,7 +85,7 @@ function arcSize(form: { w: number; h: number }, deg: number): number {
 /** Seat every item on a ring of this radius round a pie of radius r, each in the form given. */
 function seatRing(items: RingItem[], form: number[], r: number, ring: number, plot: Rect): RingResult {
   const n = items.length;
-  const order = items.map((_, i) => i).sort((a, b) => norm(items[a]!.mid) - norm(items[b]!.mid) || a - b);
+  const order = clockwise(items);
   // The ring opens at the middle of the widest gap between two labels' slices.
   let cut = 0;
   let widest = -1;
@@ -136,30 +136,27 @@ function seatRing(items: RingItem[], form: number[], r: number, ring: number, pl
     }
     if (!crowded) break;
   }
-  const bad = badSeats(items, seats, r, plot);
-  return { r, form: [...form], seats, bad };
+  return { r, form: [...form], seats, bad: badSeats(items, seats, r, plot) };
 }
 
 /** The items whose seat leaves the plot, overlaps another label, or whose leader cuts a slice, a leader or a label. */
 function badSeats(items: RingItem[], seats: RingSeat[], r: number, plot: Rect): Set<number> {
-  const n = items.length;
   const bad = new Set<number>();
-  const ends = seats.map((seat) => seat.to);
-  for (let i = 0; i < n; i++) {
-    const { rect, from } = seats[i]!;
-    if (rect.x < plot.x || rect.y < plot.y || rect.x + rect.w > plot.x + plot.w || rect.y + rect.h > plot.y + plot.h) bad.add(i);
+  seats.forEach(({ rect, from, to }, i) => {
     // A leader that dips under the rim would cut a slice.
-    if (distToSegment(items[i]!.center(r), from, ends[i]!) < r - 0.5) bad.add(i);
-    for (let j = i + 1; j < n; j++) {
-      if (rectsOverlap(rect, seats[j]!.rect, LABEL_GAP - 1)) { bad.add(i); bad.add(j); }
-      if (segmentsCross(from, ends[i]!, seats[j]!.from, ends[j]!)) { bad.add(i); bad.add(j); }
-    }
-    for (let j = 0; j < n; j++) if (j !== i && segmentHitsRect(from, ends[i]!, seats[j]!.rect)) bad.add(i);
-  }
+    if (!rectContains(plot, rect) || distToSegment(items[i]!.center(r), from, to) < r - 0.5) bad.add(i);
+    seats.forEach((other, j) => {
+      if (j > i && (rectsOverlap(rect, other.rect, LABEL_GAP - 1) || segmentsCross(from, to, other.from, other.to))) bad.add(i).add(j);
+      if (j !== i && segmentHitsRect(from, to, other.rect)) bad.add(i);
+    });
+  });
   return bad;
 }
 
-const norm = (deg: number) => ((deg % 360) + 360) % 360;
+/** An angle from 0 up to 360 degrees. */
+export const norm = (deg: number) => ((deg % 360) + 360) % 360;
+
+const clockwise = (items: readonly RingItem[]): number[] => items.map((_, i) => i).sort((a, b) => norm(items[a]!.mid) - norm(items[b]!.mid) || a - b);
 
 /** A slice wider than this (degrees) hangs its label at the side of the pie its arc reaches. */
 const WIDE_SLICE = 90;
@@ -204,7 +201,7 @@ export function placeRing(items: RingItem[], r0: number, plot: Rect, minRadius: 
       const shorter = items.map((item, i) => item.forms.reduce((j, f, m) => (arcSize(f, item.mid) < arcSize(item.forms[j]!, item.mid) ? m : j), form[i]!));
       const pushed = items.map((item, i) => Math.abs(((norm(tried.seats[i]!.angle) - norm(item.mid) + 540) % 360) - 180) > CROWDED_DEG || tried.bad.has(i));
       // A label between two that switch switches too, so a crowded run of labels reads as one.
-      const order = items.map((_, i) => i).sort((a, b) => norm(items[a]!.mid) - norm(items[b]!.mid) || a - b);
+      const order = clockwise(items);
       const switching = items.map((_, i) => pushed[i]! && shorter[i] !== form[i]);
       order.forEach((i, k) => {
         const between = order.length > 2 && switching[order[(k + order.length - 1) % order.length]!] && switching[order[(k + 1) % order.length]!];

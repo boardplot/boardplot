@@ -10,6 +10,7 @@ import type {
   DiagramOptions,
 } from '../../types/diagram';
 import { compareDiagramIds } from './ids';
+import { refuseData } from '../refuseData';
 
 export interface NormalizedDiagram {
   nodes: DiagramNode[];
@@ -24,10 +25,14 @@ export interface NormalizedDiagram {
   groupEnds: Map<string, { source?: string; target?: string }>;
 }
 
-/** The authored item with this id as pointer segments, or none where the id is absent or not unique. */
-export function authoredItem(list: readonly { id: string }[] | undefined, key: string, id: string, ...field: string[]): (string | number)[] | undefined {
-  const matches = (list ?? []).flatMap((item, index) => (item.id === id ? [index] : []));
-  return matches.length === 1 ? ['data', key, matches[0]!, ...field] : undefined;
+/** Refuse a field of the item with this id, or the item. The pointer names the authored item, and is absent where its id is absent or not unique. */
+export function refuseItem(authored: DiagramData, list: 'nodes' | 'edges' | 'groups' | 'lanes', id: string, field: string | undefined, message: string, suggest?: string, code = 'invalid-membership'): never {
+  throw new NormalizeError(code, `${list}[${id}]${field ? `.${field}` : ''}`, message, suggest, undefined, authoredItem(authored, list, id, field));
+}
+
+function authoredItem(authored: DiagramData, list: 'nodes' | 'edges' | 'groups' | 'lanes', id: string, field?: string): (string | number)[] | undefined {
+  const matches = (authored[list] ?? []).flatMap((item, index) => (item.id === id ? [index] : []));
+  return matches.length === 1 ? ['data', list, matches[0]!, ...(field ? [field] : [])] : undefined;
 }
 
 const stableOrder = <T extends { id: string; order?: number }>(items: readonly T[]): T[] =>
@@ -44,7 +49,7 @@ export function normalizeDiagramModel(
   rawData: DiagramData,
   rawOptions: DiagramOptions,
 ): { data: NormalizedDiagram; options: DiagramOptions } {
-  if (!Array.isArray(rawData.nodes) || rawData.nodes.length === 0) throw new NormalizeError('empty-data', 'nodes', 'diagram requires at least one node', undefined, undefined, ['data', 'nodes']);
+  if (!Array.isArray(rawData.nodes) || rawData.nodes.length === 0) refuseData('empty-data', ['nodes'], 'diagram requires at least one node');
   // Presets can add generated ports; keep those on layout-owned nodes.
   const nodes = stableOrder(rawData.nodes).map(node => ({ ...node }));
   const groups = stableOrder(rawData.groups ?? []);
@@ -129,34 +134,34 @@ function validateGroups(data: NormalizedDiagram, options: DiagramOptions & { var
   for (const group of data.groups) {
     const path = [group.id];
     for (let at = group.parentId; at !== undefined; at = byId.get(at)?.parentId) {
-      if (path.includes(at)) throw new NormalizeError('diagram-group-cycle', `groups[${group.id}].parentId`, `the groups ${[...path, at].map((id) => `'${id}'`).join(' → ')} form a cycle`, `remove parentId from group '${at}'`, undefined, authoredItem(authored.groups, 'groups', group.id, 'parentId'));
+      if (path.includes(at)) refuseItem(authored, 'groups', group.id, 'parentId', `the groups ${[...path, at].map((id) => `'${id}'`).join(' → ')} form a cycle`, `remove parentId from group '${at}'`, 'diagram-group-cycle');
       path.push(at);
     }
-    if (path.length > 3) throw new NormalizeError('invalid-membership', `groups[${group.id}].parentId`, `group '${group.id}' sits ${path.length} levels deep, and zones nest up to three`, 'flatten one level', undefined, authoredItem(authored.groups, 'groups', group.id, 'parentId'));
-    if (group.parentId !== undefined && options.flow === 'lanes') throw new NormalizeError('invalid-membership', `groups[${group.id}].parentId`, "flow 'lanes' draws flat zones", "remove parentId, or use flow 'columns'", undefined, authoredItem(authored.groups, 'groups', group.id, 'parentId'));
+    if (path.length > 3) refuseItem(authored, 'groups', group.id, 'parentId', `group '${group.id}' sits ${path.length} levels deep, and zones nest up to three`, 'flatten one level');
+    if (group.parentId !== undefined && options.flow === 'lanes') refuseItem(authored, 'groups', group.id, 'parentId', "flow 'lanes' draws flat zones", "remove parentId, or use flow 'columns'");
   }
   const policies = data.groups.filter((group) => group.kind === 'policy');
-  if (policies.length > 1) throw new NormalizeError('invalid-membership', 'groups', 'an exhibit has one policy strip', `merge group '${policies[1]!.id}' into '${policies[0]!.id}'`, undefined, ['data', 'groups']);
+  if (policies.length > 1) refuseData('invalid-membership', ['groups'], 'an exhibit has one policy strip', `merge group '${policies[1]!.id}' into '${policies[0]!.id}'`);
   const policy = policies[0];
   if (!policy) return;
   if (policy.parentId !== undefined || policy.protected || data.groups.some((group) => group.parentId === policy.id)) {
-    throw new NormalizeError('invalid-membership', `groups[${policy.id}]`, 'a policy strip spans the exhibit, so it takes no parent, no child and no protection', 'use a zone for that', undefined, authoredItem(authored.groups, 'groups', policy.id));
+    refuseItem(authored, 'groups', policy.id, undefined, 'a policy strip spans the exhibit, so it takes no parent, no child and no protection', 'use a zone for that');
   }
   const wired = data.edges.find((edge) => [edge.source.nodeId, edge.target.nodeId].some((id) => data.nodes.find((node) => node.id === id)?.groupId === policy.id));
-  if (wired) throw new NormalizeError('invalid-membership', `edges[${wired.id}]`, `edge '${wired.id}' touches the policy strip, whose items take no edges`, 'move the node to a zone, or remove the edge', undefined, authoredItem(authored.edges, 'edges', wired.id));
+  if (wired) refuseItem(authored, 'edges', wired.id, undefined, `edge '${wired.id}' touches the policy strip, whose items take no edges`, 'move the node to a zone, or remove the edge');
 }
 
 function validateArchitecture(data: NormalizedDiagram, options: DiagramOptions & { variant: 'architecture' }, authored: DiagramData): void {
   validateGroups(data, options, authored);
   const policy = data.groups.find((group) => group.kind === 'policy')?.id;
   if (options.flow === 'lanes') {
-    if (data.lanes.length === 0) throw new NormalizeError('invalid-membership', 'lanes', "flow 'lanes' requires data.lanes", 'add data.lanes, or remove options.flow', undefined, ['data', 'lanes']);
+    if (data.lanes.length === 0) refuseData('invalid-membership', ['lanes'], "flow 'lanes' requires data.lanes", 'add data.lanes, or remove options.flow');
     const vertical = data.lanes.find((lane) => lane.orientation !== 'horizontal');
-    if (vertical) throw new NormalizeError('invalid-membership', `lanes[${vertical.id}].orientation`, "flow 'lanes' stacks horizontal lanes", `set lane '${vertical.id}' to orientation 'horizontal'`, undefined, authoredItem(authored.lanes, 'lanes', vertical.id, 'orientation'));
+    if (vertical) refuseItem(authored, 'lanes', vertical.id, 'orientation', "flow 'lanes' stacks horizontal lanes", `set lane '${vertical.id}' to orientation 'horizontal'`);
     const outside = data.nodes.find((node) => !node.laneId && (policy === undefined || node.groupId !== policy));
-    if (outside) throw new NormalizeError('invalid-membership', `nodes[${outside.id}].laneId`, `flow 'lanes' requires every node to name its lane, and '${outside.id}' names none`, `set nodes[${outside.id}].laneId`, undefined, authoredItem(authored.nodes, 'nodes', outside.id, 'laneId'));
+    if (outside) refuseItem(authored, 'nodes', outside.id, 'laneId', `flow 'lanes' requires every node to name its lane, and '${outside.id}' names none`, `set nodes[${outside.id}].laneId`);
     const policyNode = data.nodes.find((node) => policy !== undefined && node.groupId === policy && node.laneId !== undefined);
-    if (policyNode) throw new NormalizeError('invalid-membership', `nodes[${policyNode.id}].laneId`, `policy node '${policyNode.id}' cannot also belong to a lane`, 'remove laneId from the policy node, or move it out of the policy strip', undefined, authoredItem(authored.nodes, 'nodes', policyNode.id, 'laneId'));
+    if (policyNode) refuseItem(authored, 'nodes', policyNode.id, 'laneId', `policy node '${policyNode.id}' cannot also belong to a lane`, 'remove laneId from the policy node, or move it out of the policy strip');
   } else if (data.lanes.length > 0 || data.nodes.some((node) => node.laneId)) {
     throw new NormalizeError('invalid-membership', 'lanes', "flow 'columns' reads groups, not lanes", "set options.flow to 'lanes', or remove the lanes", undefined,
       data.lanes.length > 0 ? ['data', 'lanes'] : undefined);
@@ -164,17 +169,17 @@ function validateArchitecture(data: NormalizedDiagram, options: DiagramOptions &
   for (const node of data.nodes) {
     // data.nodes is in stable order: each pointer names the authored node with this id.
     for (const [field, fix] of ARCHITECTURE_NODE_REFUSALS) {
-      if (node[field] !== undefined) throw new NormalizeError('invalid-membership', `nodes[${node.id}].${field}`, `variant 'architecture' does not read ${field}`, fix, undefined, authoredItem(authored.nodes, 'nodes', node.id, field));
+      if (node[field] !== undefined) refuseItem(authored, 'nodes', node.id, field, `variant 'architecture' does not read ${field}`, fix);
     }
     if (!['rectangle', 'roundedRect', 'store'].includes(node.shape.kind)) {
-      throw new NormalizeError('invalid-membership', `nodes[${node.id}].shape`, `variant 'architecture' does not draw shape '${node.shape.kind}'`, "use shape 'rectangle', 'roundedRect' or 'store'", undefined, authoredItem(authored.nodes, 'nodes', node.id, 'shape'));
+      refuseItem(authored, 'nodes', node.id, 'shape', `variant 'architecture' does not draw shape '${node.shape.kind}'`, "use shape 'rectangle', 'roundedRect' or 'store'");
     }
-    if (node.shape.kind === 'store' && node.repeat !== undefined) throw new NormalizeError('invalid-membership', `nodes[${node.id}].repeat`, 'a store draws no stacked copies', 'remove repeat, or use a rectangle', undefined, authoredItem(authored.nodes, 'nodes', node.id, 'repeat'));
+    if (node.shape.kind === 'store' && node.repeat !== undefined) refuseItem(authored, 'nodes', node.id, 'repeat', 'a store draws no stacked copies', 'remove repeat, or use a rectangle');
   }
   for (const edge of data.edges) {
-    if (edge.waypoints) throw new NormalizeError('invalid-membership', `edges[${edge.id}].waypoints`, "variant 'architecture' does not read waypoints", 'the engine routes every edge: use track to line up its nodes', undefined, authoredItem(authored.edges, 'edges', edge.id, 'waypoints'));
-    if (edge.routing) throw new NormalizeError('invalid-membership', `edges[${edge.id}].routing`, "variant 'architecture' does not read routing", 'the engine routes every edge: remove routing', undefined, authoredItem(authored.edges, 'edges', edge.id, 'routing'));
-    if (edge.source.portId || edge.target.portId) throw new NormalizeError('invalid-membership', `edges[${edge.id}]`, "variant 'architecture' does not read portId", 'the engine picks the ports: remove portId', undefined, authoredItem(authored.edges, 'edges', edge.id));
+    if (edge.waypoints) refuseItem(authored, 'edges', edge.id, 'waypoints', "variant 'architecture' does not read waypoints", 'the engine routes every edge: use track to line up its nodes');
+    if (edge.routing) refuseItem(authored, 'edges', edge.id, 'routing', "variant 'architecture' does not read routing", 'the engine routes every edge: remove routing');
+    if (edge.source.portId || edge.target.portId) refuseItem(authored, 'edges', edge.id, undefined, "variant 'architecture' does not read portId", 'the engine picks the ports: remove portId');
   }
   // A self-loop sets no order, so it closes no cycle.
   const forward = data.edges.filter((edge) => edge.flow !== 'return' && edge.source.nodeId !== edge.target.nodeId);
@@ -190,8 +195,7 @@ function validateArchitecture(data: NormalizedDiagram, options: DiagramOptions &
   }
   const looped = forward.filter((edge) => waiting.get(edge.source.nodeId)! > 0 && waiting.get(edge.target.nodeId)! > 0);
   if (looped.length > 0) {
-    throw new NormalizeError('diagram-cycle', 'edges', `the forward edges ${looped.map((edge) => `'${edge.id}'`).join(', ')} form a cycle`,
-      `set flow: 'return' on the edge that closes the loop, for example '${looped[looped.length - 1]!.id}'`, undefined, ['data', 'edges']);
+    refuseData('diagram-cycle', ['edges'], `the forward edges ${looped.map((edge) => `'${edge.id}'`).join(', ')} form a cycle`, `set flow: 'return' on the edge that closes the loop, for example '${looped[looped.length - 1]!.id}'`);
   }
   const edgeIds = new Set(data.edges.map((edge) => edge.id));
   const channelled = new Set<string>();
@@ -206,21 +210,25 @@ function validateArchitecture(data: NormalizedDiagram, options: DiagramOptions &
     const edge = data.edges.find((item) => item.id === id)!;
     const other = (end: 'source' | 'target') => data.nodes.find((node) => node.id === edge[end].nodeId)?.groupId;
     const inner = (group: string | undefined, end: 'source' | 'target') => group !== undefined && (ends[end] !== undefined ? groupWithin(data.groups, ends[end]!, group) : groupWithin(data.groups, other(end) ?? '', group));
-    if (inner(ends.source, 'target') || inner(ends.target, 'source')) throw new NormalizeError('invalid-membership', `edges[${id}]`, `edge '${id}' ends on a zone that holds its other end`, 'end it on a node', undefined, authoredItem(authored.edges, 'edges', id));
-    if (ends.source === undefined ? false : data.groups.find((group) => group.id === ends.source)?.kind === 'policy') throw new NormalizeError('invalid-membership', `edges[${id}]`, 'a policy strip takes no edges', 'end the edge on a zone', undefined, authoredItem(authored.edges, 'edges', id, 'source'));
-    if (ends.target === undefined ? false : data.groups.find((group) => group.id === ends.target)?.kind === 'policy') throw new NormalizeError('invalid-membership', `edges[${id}]`, 'a policy strip takes no edges', 'end the edge on a zone', undefined, authoredItem(authored.edges, 'edges', id, 'target'));
+    if (inner(ends.source, 'target') || inner(ends.target, 'source')) refuseItem(authored, 'edges', id, undefined, `edge '${id}' ends on a zone that holds its other end`, 'end it on a node');
+    for (const end of ['source', 'target'] as const) {
+      if (data.groups.find((group) => group.id === ends[end])?.kind === 'policy') throw new NormalizeError('invalid-membership', `edges[${id}]`, 'a policy strip takes no edges', 'end the edge on a zone', undefined, authoredItem(authored, 'edges', id, end));
+    }
   }
   const groupIds = new Set(data.groups.map((group) => group.id));
   const calloutTargets = new Set<string>();
   for (const callout of data.callouts) {
     const target = callout.target;
+    const refuse = (message: string, suggest: string): never => {
+      throw new NormalizeError('invalid-membership', `callouts[${callout.id}].target`, message, suggest, undefined, ['data', 'callouts', data.callouts.indexOf(callout), 'target']);
+    };
     const known = 'nodeId' in target ? data.nodes.some((node) => node.id === target.nodeId) : 'edgeId' in target ? edgeIds.has(target.edgeId) : groupIds.has(target.groupId);
-    if (!known) throw new NormalizeError('invalid-membership', `callouts[${callout.id}].target`, `callout '${callout.id}' names an unknown target`, 'name a node, edge or group of this diagram', undefined, ['data', 'callouts', data.callouts.indexOf(callout), 'target']);
+    if (!known) refuse(`callout '${callout.id}' names an unknown target`, 'name a node, edge or group of this diagram');
     if ('groupId' in target && options.flow === 'lanes' && data.groups.find((group) => group.id === target.groupId)?.kind !== 'policy' && !data.nodes.some((node) => node.groupId === target.groupId)) {
-      throw new NormalizeError('invalid-membership', `callouts[${callout.id}].target`, `callout '${callout.id}' targets empty zone '${target.groupId}', which has no frame in flow 'lanes'`, `add a node to zone '${target.groupId}', or choose another target`, undefined, ['data', 'callouts', data.callouts.indexOf(callout), 'target']);
+      refuse(`callout '${callout.id}' targets empty zone '${target.groupId}', which has no frame in flow 'lanes'`, `add a node to zone '${target.groupId}', or choose another target`);
     }
     const targetKey = 'nodeId' in target ? `node:${target.nodeId}` : 'edgeId' in target ? `edge:${target.edgeId}` : `group:${target.groupId}`;
-    if (calloutTargets.has(targetKey)) throw new NormalizeError('invalid-membership', `callouts[${callout.id}].target`, `callout '${callout.id}' targets a node, edge or zone that already has a callout`, 'merge the callout text into one callout', undefined, ['data', 'callouts', data.callouts.indexOf(callout), 'target']);
+    if (calloutTargets.has(targetKey)) refuse(`callout '${callout.id}' targets a node, edge or zone that already has a callout`, 'merge the callout text into one callout');
     calloutTargets.add(targetKey);
   }
 }
@@ -237,10 +245,10 @@ function validatePreset(data: NormalizedDiagram, options: DiagramOptions, author
     ?? (data.channels.length > 0 ? 'channels' : data.callouts.length > 0 ? 'callouts' : data.inset ? 'inset' : undefined);
   if (architectureOnly !== undefined) {
     throw new NormalizeError('invalid-membership', architectureOnly, `track, span, repeat, protected, shape store, edge flow, group kind, parentId, channels, callouts and inset are read only by variant 'architecture', not '${options.variant}'`, "remove them, or set options.variant to 'architecture'", undefined,
-      onlyNode ? authoredItem(authored.nodes, 'nodes', onlyNode.id) : onlyEdge ? authoredItem(authored.edges, 'edges', onlyEdge.id) : onlyGroup ? authoredItem(authored.groups, 'groups', onlyGroup.id) : ['data', architectureOnly]);
+      onlyNode ? authoredItem(authored, 'nodes', onlyNode.id) : onlyEdge ? authoredItem(authored, 'edges', onlyEdge.id) : onlyGroup ? authoredItem(authored, 'groups', onlyGroup.id) : ['data', architectureOnly]);
   }
   const looped = data.edges.find((edge) => edge.source.nodeId === edge.target.nodeId);
-  if (looped) throw new NormalizeError('invalid-membership', `edges[${looped.id}]`, `self-loops are read only by variant 'architecture', not '${options.variant}'`, 'remove the edge', undefined, authoredItem(authored.edges, 'edges', looped.id));
+  if (looped) refuseItem(authored, 'edges', looped.id, undefined, `self-loops are read only by variant 'architecture', not '${options.variant}'`, 'remove the edge');
   const membership = data.nodes.filter((node) => node.groupId || node.laneId);
   const requireKinds = () => {
     const error = diagramKindError(authored.nodes, options);
@@ -257,25 +265,15 @@ function validatePreset(data: NormalizedDiagram, options: DiagramOptions, author
       );
     }
     if (data.lanes.length === 0 || data.lanes.some((lane) => lane.orientation !== 'vertical')) {
-      throw new NormalizeError(
-        'invalid-membership',
-        'lanes',
-        `variant '${options.variant}' requires vertical lanes`,
-        undefined, undefined, ['data', 'lanes'],
-      );
+      refuseData('invalid-membership', ['lanes'], `variant '${options.variant}' requires vertical lanes`);
     }
     const member = data.nodes.find((node) => !node.laneId);
     if (member) {
-      throw new NormalizeError(
-        'invalid-membership',
-        `nodes[${member.id}].laneId`,
-        `variant '${options.variant}' requires every node to name its phase lane`,
-        undefined, undefined, authoredItem(authored.nodes, 'nodes', member.id, 'laneId'),
-      );
+      refuseItem(authored, 'nodes', member.id, 'laneId', `variant '${options.variant}' requires every node to name its phase lane`);
     }
     requireKinds();
     if (options.variant === 'roadmap' && !data.nodes.some((node) => node.kind === 'milestone')) {
-      throw new NormalizeError('invalid-roadmap', 'nodes', 'roadmap requires at least one milestone', undefined, undefined, ['data', 'nodes']);
+      refuseData('invalid-roadmap', ['nodes'], 'roadmap requires at least one milestone');
     }
     validateMonotonePins(data, options, authored);
     return;
@@ -289,16 +287,16 @@ function validatePreset(data: NormalizedDiagram, options: DiagramOptions, author
     const vision = data.nodes.filter((node) => node.kind === 'vision');
     const foundation = data.nodes.filter((node) => node.kind === 'foundation');
     if (vision.length !== 1 || vision[0]!.shape.kind !== 'roof') {
-      throw new NormalizeError('invalid-strategy-house', 'nodes', 'strategy-house requires exactly one roof-shaped vision', undefined, undefined, ['data', 'nodes']);
+      refuseData('invalid-strategy-house', ['nodes'], 'strategy-house requires exactly one roof-shaped vision');
     }
     if (foundation.length !== 1) {
-      throw new NormalizeError('invalid-strategy-house', 'nodes', 'strategy-house requires exactly one foundation', undefined, undefined, ['data', 'nodes']);
+      refuseData('invalid-strategy-house', ['nodes'], 'strategy-house requires exactly one foundation');
     }
     if (!data.nodes.some((node) => node.kind === 'initiative') || !data.nodes.some((node) => node.kind === 'enabler')) {
-      throw new NormalizeError('invalid-strategy-house', 'nodes', 'strategy-house requires initiatives and enablers', undefined, undefined, ['data', 'nodes']);
+      refuseData('invalid-strategy-house', ['nodes'], 'strategy-house requires initiatives and enablers');
     }
     if (data.groups.length === 0) {
-      throw new NormalizeError('invalid-strategy-house', 'groups', 'strategy-house requires objective groups', undefined, undefined, ['data', 'groups']);
+      refuseData('invalid-strategy-house', ['groups'], 'strategy-house requires objective groups');
     }
     const invalid = data.nodes.find(
       (node) =>
@@ -306,23 +304,13 @@ function validatePreset(data: NormalizedDiagram, options: DiagramOptions, author
         (!node.groupId || !data.groups.some((group) => group.id === node.groupId)),
     );
     if (invalid) {
-      throw new NormalizeError(
-        'invalid-membership',
-        `nodes[${invalid.id}].groupId`,
-        'strategy-house initiatives require an objective group',
-        undefined, undefined, authoredItem(authored.nodes, 'nodes', invalid.id, 'groupId'),
-      );
+      refuseItem(authored, 'nodes', invalid.id, 'groupId', 'strategy-house initiatives require an objective group');
     }
     return;
   }
 
   if (options.variant !== 'hierarchy' && membership.length > 0) {
-    throw new NormalizeError(
-      'invalid-membership',
-      `nodes[${membership[0]!.id}]`,
-      `variant '${options.variant}' does not read group or lane membership`,
-      undefined, undefined, authoredItem(authored.nodes, 'nodes', membership[0]!.id),
-    );
+    refuseItem(authored, 'nodes', membership[0]!.id, undefined, `variant '${options.variant}' does not read group or lane membership`);
   }
   if (data.lanes.length > 0 || (options.variant !== 'hierarchy' && data.groups.length > 0)) {
     throw new NormalizeError(
@@ -359,8 +347,7 @@ function validateRootedDag(data: NormalizedDiagram, variant: 'hierarchy' | 'issu
   const visit = (id: string): void => {
     const at = path.indexOf(id);
     if (at >= 0) {
-      throw new NormalizeError('diagram-cycle', 'edges', `${variant} primary graph contains a cycle: ${[...path.slice(at), id].join(' → ')}`,
-        'remove or dot (dash: dotted) one edge of the loop', undefined, ['data', 'edges']);
+      refuseData('diagram-cycle', ['edges'], `${variant} primary graph contains a cycle: ${[...path.slice(at), id].join(' → ')}`, 'remove or dot (dash: dotted) one edge of the loop');
     }
     if (visited.has(id)) return;
     path.push(id);
@@ -370,11 +357,11 @@ function validateRootedDag(data: NormalizedDiagram, variant: 'hierarchy' | 'issu
   };
   if (roots.length === 0) [...nodeIds].sort(compareDiagramIds).forEach(visit);
   if (roots.length !== 1) {
-    throw new NormalizeError('invalid-root', 'edges', `${variant} requires one primary root, found ${roots.length}`, undefined, undefined, ['data', 'edges']);
+    refuseData('invalid-root', ['edges'], `${variant} requires one primary root, found ${roots.length}`);
   }
   visit(roots[0]!);
   if (visited.size !== nodeIds.size) {
-    throw new NormalizeError('invalid-root', 'edges', `${variant} primary graph is disconnected`, undefined, undefined, ['data', 'edges']);
+    refuseData('invalid-root', ['edges'], `${variant} primary graph is disconnected`);
   }
 }
 
@@ -392,12 +379,7 @@ function validateMonotonePins(data: NormalizedDiagram, options: DiagramOptions, 
     const previous = pinned[index - 1]!.position!;
     const current = pinned[index]!.position!;
     if (current.x <= previous.x || current.y > previous.y) {
-      throw new NormalizeError(
-        'non-monotone-roadmap',
-        `nodes[${pinned[index]!.id}].position`,
-        'authored roadmap milestone positions must increase in x and rise monotonically',
-        undefined, undefined, authoredItem(authored.nodes, 'nodes', pinned[index]!.id, 'position'),
-      );
+      refuseItem(authored, 'nodes', pinned[index]!.id, 'position', 'authored roadmap milestone positions must increase in x and rise monotonically', undefined, 'non-monotone-roadmap');
     }
   }
 }

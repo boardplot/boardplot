@@ -1,8 +1,8 @@
-import { a11yDescription } from '../../a11yDescription';
-import { structureCount } from '../../structureCounts';
 /** Cohort-specific consulting exhibit tables. The legacy heatmap adapter stays
  * untouched; this surface owns its explicit label/size/month tracks. */
 
+import { a11yDescription } from '../../a11yDescription';
+import { structureCount } from '../../structureCounts';
 import { chartString } from '../../strings/cohort';
 import { missesSize, tightSpacingWarning } from '../tableFit';
 import { chartTheme } from '../chartEnv';
@@ -17,7 +17,6 @@ import { NormalizeError, resolveSize, resolveSubtitle } from '../../normalize/sh
 import {
   paintColor,
   resolveSemanticPaletteTheme,
-  resolveTheme,
   emphasisWeight,
   tableEmphasis,
   strokeToken,
@@ -27,8 +26,8 @@ import {
 } from '../../theme';
 import { staticFrame } from '../../footer';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
-import type { Id } from '../../types/cell';
-import type { Geometry, LegendGeometry, LintWarning, Paint, SceneNode, ShownTexts } from '../../types/scene';
+import type { Id, OwnerRef } from '../../types/cell';
+import type { Geometry, LegendGeometry, LintWarning, Paint, SceneNode } from '../../types/scene';
 import { scalePaint, usesThreeColours } from './colorScale';
 import { deriveRetention, missingCohortRate } from './retention';
 import { cohortFormula, cohortMeasure } from './wording';
@@ -52,8 +51,9 @@ import { textScaleOf } from '../../typeFloors';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { fitsRoom, widthsThatFit, withoutWidths } from '../../generatedWidths';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
-import { fitText, type FittedText } from '../../label/fitText';
+import { fitText, lineBox } from '../../label/fitText';
 import { overrideIgnored, widthFloored } from '../heatmap/columnTracks';
+import { TEXT_ALIGN } from '../textAlign';
 import { claimId as claimIdOf, withUnprintedClaims } from '../../claims/ids';
 import { ruleFormatter } from '../../ruleFormatter';
 import { semanticPalettePaint } from '../../palettePaint';
@@ -467,14 +467,14 @@ function exhibitParts(options: CohortOptions) {
   return { showSize, sizeAfterPeriods: showSize && firstBlock === 'periods', heads: options.columnHeads !== false };
 }
 
-const TEXT_ALIGN = { left: 'start', center: 'middle', right: 'end' } as const;
+type Align = 'start' | 'middle' | 'end';
 /** How far aligned text keeps from the edge of a track it does not centre in. */
 const TRACK_INSET = 4;
 /** Where text of `align` anchors in the track from `left`, `width` wide. */
-const anchorIn = (align: 'start' | 'middle' | 'end', left: number, width: number) =>
+const anchorIn = (align: Align, left: number, width: number) =>
   align === 'start' ? left + TRACK_INSET : align === 'end' ? left + width - TRACK_INSET : left + width / 2;
 /** The left edge of text `width` wide, anchored at `x`. */
-const leftOf = (align: 'start' | 'middle' | 'end', x: number, width: number) => (align === 'start' ? x : align === 'middle' ? x - width / 2 : x - width);
+const leftOf = (align: Align, x: number, width: number) => (align === 'start' ? x : align === 'middle' ? x - width / 2 : x - width);
 
 /** The size head's words: an override beats `cohortSizeLabel`, which beats the default. */
 const sizeHeadWords = (options: CohortOptions) => options.columnOverrides?.size?.label ?? options.cohortSizeLabel ?? chartString(options, 'cohortSize');
@@ -561,9 +561,9 @@ function buildExhibit(
   const size = resolveSize(options.size);
   const tightRows = options[TIGHT_SPACING]?.rows === true;
   const rowAir = tightRows ? 6 : 8;
-  let rowH = Math.max(tightRows ? 0 : ROW_H, theme.type.label.size * (theme.type.label.lineHeight ?? 1.2) + rowAir);
-  let headerRowH = Math.max(tightRows ? 0 : HEADER_H, theme.type.axis.size * (theme.type.axis.lineHeight ?? 1.2) + rowAir);
-  const baseRowH = Math.max(BASE_LINE_H, theme.type.label.size * (theme.type.label.lineHeight ?? 1.2) + 4);
+  let rowH = Math.max(tightRows ? 0 : ROW_H, lineBox(theme.type.label) + rowAir);
+  let headerRowH = Math.max(tightRows ? 0 : HEADER_H, lineBox(theme.type.axis) + rowAir);
+  const baseRowH = Math.max(BASE_LINE_H, lineBox(theme.type.label) + 4);
   const measure = options.measure ?? defaultMeasurer;
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   // A narrow card needs every pixel for its columns.
@@ -579,14 +579,16 @@ function buildExhibit(
   const rowData = totalOnTop ? [namedRows.at(-1)!, ...namedRows.slice(0, -1)] : namedRows;
   const { showSize, sizeAfterPeriods, heads } = exhibitParts(options);
   const overrides = options.columnOverrides;
-  const alignOf = (id: string, fallback: 'start' | 'middle' | 'end') => {
+  const alignOf = (id: string, fallback: Align): Align => {
     const align = overrides?.[id]?.align;
     return align === undefined ? fallback : TEXT_ALIGN[align];
   };
-  const headAlignOf = (id: string, fallback: 'start' | 'middle' | 'end') => {
+  const headAlignOf = (id: string, fallback: Align): Align => {
     const align = overrides?.[id]?.headAlign;
     return align === undefined ? alignOf(id, fallback) : TEXT_ALIGN[align];
   };
+  const nameOfPeriod = (period: number) => periodName(data.periodLabel, period, options.locale?.language);
+  const baseText = baseFormatter(rowData, options);
   const totalId = rowData.find(row => row.kind === 'total')?.id;
   // A card that leaves out periods prints its rates in the set of every period the request shows,
   // so a rate reads as it does in the full table.
@@ -621,7 +623,6 @@ function buildExhibit(
   const requests: LabelRequest[] = [];
   const fontById = new Map<Id, FontSpec>();
   const labelInk = new Map<Id, Paint>();
-  const cellPaints = new Map<Id, Paint>();
   const marks: CohortMarks = { cells: [], sizeCells: [] };
   // A subtitle cut by fitting may have lost its unit: read what the frame drew.
   const drawnSubtitle = frame.nodes.flatMap((node) => node.t === 'text' && node.id.startsWith('frame:subtitle') ? node.lines : []).join(' ');
@@ -630,19 +631,22 @@ function buildExhibit(
   // The unit costs no line: it joins the key caption or the header's corner cell.
   const unitCaption = carriesUnit(measureName) ? measureName : `${measureName}${subtitleUnitClause(unit, measureName)}`;
   const totalGap = style === 'stepped' && derived.total ? 6 : 0;
-  const trackFont: FontSpec = { family: theme.type.family, ...theme.type.label, weight: tableEmphasis(theme) };
+  // Cell values use the label step and headers the axis step. Headers and
+  // cells use their role weight; totals and focus use emphasis.
+  const cellFont: FontSpec = { family: theme.type.family, ...theme.type.label };
+  const totalFont: FontSpec = { ...cellFont, weight: tableEmphasis(theme) };
+  const headerFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
   // Field heads (the corner and the size head) print in the table family's head face; period heads are values and keep theirs.
   const headFont = fieldHeadFont(theme);
   const sizeHead = { font: headFont, text: fieldHeadText(sizeHeadRoom(options), theme) };
   // The compact form sets the column ranges and average bases in the secondary step (ticks and markers).
   const stackFont = secondaryFont(theme);
-  let tracks = exhibitTracks(rowData, visible, data, options, trackFont, measure, formatValue, stackFont, sizeHead);
+  let tracks = exhibitTracks(rowData, visible, data, options, totalFont, measure, formatValue, stackFont, sizeHead);
   const regularWidth = tracks.label + tracks.size + visible.length * tracks.month;
-  const nameFont: FontSpec = { family: theme.type.family, ...theme.type.label };
   const gap = options[TIGHT_SPACING]?.names === true ? 4 : 12;
   const labelWidth = overrides?.label?.width;
   const rowNames = fitColumn(rowData.map(row => {
-    const font = row.kind === 'total' ? { ...nameFont, weight: tableEmphasis(theme) } : nameFont;
+    const font = row.kind === 'total' ? totalFont : cellFont;
     const cap = labelWidth === undefined ? Math.max(24, frame.plot.w * 0.3 - 12) : Math.max(1, labelWidth - gap);
     return { text: row.label, font, maxWidth: cap, maxLines: 2,
       wider: labelWidth === undefined ? gutterBudget(cap, frame.plot.w, tracks.size + visible.length * tracks.month) - 12 : cap,
@@ -654,7 +658,7 @@ function buildExhibit(
   // A long authored corner head stops at the band row names may take, and is cut there.
   const cornerShare = cornerWords === undefined ? Infinity : frame.plot.w * 0.45;
   const cornerRoomWords = options[DEFAULT_HEAD_ROOM] ? chartString(options, 'cohort') : cornerWords ?? chartString(options, 'cohort');
-  const cornerReserve = !heads ? 0 : Math.max(measure(cornerRoomWords, nameFont).width + gap, measure(fieldHeadText(cornerRoomWords, theme), headFont).width + gap);
+  const cornerReserve = !heads ? 0 : Math.max(measure(cornerRoomWords, cellFont).width + gap, measure(fieldHeadText(cornerRoomWords, theme), headFont).width + gap);
   tracks.label = labelWidth ?? Math.max(Math.min(cornerReserve, cornerShare), maxOf(rowNames.map(name => name.w + gap)));
   rowH = Math.max(rowH, maxOf(rowNames.map(name => name.h + rowAir)));
 
@@ -668,14 +672,17 @@ function buildExhibit(
     ? `${measureName}${options.unit && !carriesUnit(measureName) ? ` (${options.unit})` : ''}`
     : options.unit ?? measureName;
   // The key caption takes the unit only when the key row still fits; otherwise the corner cell does.
-  const keyFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
-  const flowOf = (override?: string) => steppedKeyFlow(steppedKeyText(scope, caption, steps, options.locale?.language, override), keyFont, measure, frame.plot.w);
+  const keyWith = (override?: string) => {
+    const text = steppedKeyText(scope, caption, steps, options.locale?.language, override);
+    return { ...text, ...steppedKeyFlow(text, headerFont, measure, frame.plot.w) };
+  };
   const keyUnit = !needsUnit || !showSteppedLegend ? undefined
     : scope === 'column' ? chartString(options, 'withinColumnUnit', { unit: unitCaption }) : carriesUnit(caption) ? undefined : unitCaption;
-  const keyCaption = keyUnit !== undefined && flowOf(keyUnit).rows === 1 ? keyUnit : undefined;
+  const keyCaption = keyUnit !== undefined && keyWith(keyUnit).rows === 1 ? keyUnit : undefined;
   // A key wider than the table's room takes more rows.
-  const keyFlow = showSteppedLegend ? flowOf(keyCaption) : undefined;
-  const legendOffset = keyFlow ? LEGEND_H + keyFlow.pitch * (keyFlow.rows - 1) + 10 : 0;
+  const key = showSteppedLegend ? keyWith(keyCaption) : undefined;
+  const keyH = key ? LEGEND_H + key.pitch * (key.rows - 1) : 0;
+  const legendOffset = key ? keyH + 10 : 0;
   const tableTop = frame.plot.y + legendOffset;
   const desiredWidth = tracks.label + tracks.size + visible.length * tracks.month;
   const scale = Math.min(1, frame.plot.w / desiredWidth);
@@ -698,29 +705,24 @@ function buildExhibit(
   // head, so "Low" and "High" have numbers.
   const columnRanges = scope === 'column' && heads
     ? visible.map((period) => {
-      const values = derived.cohorts.flatMap((row) => {
-        const value = period < row.observedPeriods ? row.retention[period] : null;
-        return value === null || value === undefined ? [] : [value];
-      });
-      return period === 0 || values.length === 0 ? undefined : { min: minOf(values), max: maxOf(values) };
+      const rates = observedRates(derived, period).map(({ rate }) => rate);
+      return period === 0 || rates.length === 0 ? undefined : { min: minOf(rates), max: maxOf(rates) };
     })
     : undefined;
   // The compact form: a header, range or base text wider than its column takes two lines.
-  const axisFont: FontSpec = options[STACKED_TEXT] ? stackFont : { family: theme.type.family, ...theme.type.axis };
-  const baseFont: FontSpec = options[STACKED_TEXT] ? stackFont : { family: theme.type.family, ...theme.type.label };
-  const lineH = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2);
+  const axisFont: FontSpec = options[STACKED_TEXT] ? stackFont : headerFont;
+  const baseFont: FontSpec = options[STACKED_TEXT] ? stackFont : cellFont;
   const wrapped = (text: string, font: FontSpec, room: number) => options[STACKED_TEXT] && measure(text, font).width > room ? twoLines(text, font, measure) : [text];
   const sizeHeader = fieldHeadText(sizeHeadWords(options), theme);
-  const sizeHeaderFont: FontSpec = headFont;
   // An authored head text wider than its track wraps, then is cut, because it never costs a period or the chart.
   // Where the rows are already tight it takes no second line.
   const headFit = (text: string, room: number) => (text !== '' && measure(text, headFont).width > room
     ? fitText(text, headFont, Math.max(1, room), tightRows || options[DEFAULT_HEAD_ROOM] === 'oneLine' ? 1 : 2, measure, { target: options.target, typeRole: 'label' }) : undefined);
   const sizeFit = overrides?.size?.label === undefined ? undefined : headFit(sizeHeader, sizeW - 4);
-  const sizeHeaderLines = showSize && heads ? sizeFit?.lines ?? wrapped(sizeHeader, sizeHeaderFont, sizeW - 4) : [];
+  const sizeHeaderLines = showSize && heads ? sizeFit?.lines ?? wrapped(sizeHeader, headFont, sizeW - 4) : [];
   // The size column's figures end this far inside it; the compact form keeps 4 px.
   const sizeEnd = sizeLeft + sizeW - (options[STACKED_TEXT] || sizeAfterPeriods || overrides?.size?.width !== undefined ? 4 : 18) * scale;
-  const sizeAt = (align: 'start' | 'middle' | 'end') => (align === 'end' ? sizeEnd : anchorIn(align, sizeLeft, sizeW));
+  const sizeAt = (align: Align) => (align === 'end' ? sizeEnd : anchorIn(align, sizeLeft, sizeW));
   const sizeHeadAlign = headAlignOf('size', 'end');
   const sizeCellAlign = alignOf('size', 'end');
   const sizeHeadWidth = maxOf(sizeHeaderLines.map((line) => measure(line, headFont).width));
@@ -735,12 +737,12 @@ function buildExhibit(
     const [low, high] = [formatValue(range.min, visible[column]!), formatValue(range.max, visible[column]!)];
     return wrapped(low === high ? low : numberRange(low, high), axisFont, monthW - 4);
   });
-  const baseLines = averageBases?.map((base) => wrapped(chartString(options, 'baseValue', { value: baseFormatter(rowData, options)(base) }), baseFont, monthW - 4));
+  const baseLines = averageBases?.map((base) => wrapped(chartString(options, 'baseValue', { value: baseText(base) }), baseFont, monthW - 4));
   const extraLines = (blocks: string[][] | undefined) => Math.max(0, maxOf((blocks ?? []).map((lines) => lines.length - 1)));
   // A hidden size head keeps its line: the period heads and the range lines under them rest on that height.
-  headerRowH = Math.max(headerRowH, Math.max(1, sizeHeaderLines.length, cornerLines.length) * lineH(sizeHeaderFont) + rowAir);
-  const baseLineH = averageBases ? baseRowH + extraLines(baseLines) * lineH(baseFont) : 0;
-  const headerH = !heads ? 0 : headerRowH + (columnRanges ? baseRowH + extraLines(rangeLines) * lineH(axisFont) : 0);
+  headerRowH = Math.max(headerRowH, Math.max(1, sizeHeaderLines.length, cornerLines.length) * lineBox(headFont) + rowAir);
+  const baseLineH = averageBases ? baseRowH + extraLines(baseLines) * lineBox(baseFont) : 0;
+  const headerH = !heads ? 0 : headerRowH + (columnRanges ? baseRowH + extraLines(rangeLines) * lineBox(axisFont) : 0);
   const naturalRowH = rowH;
   // Wrapped row names can raise the row height past the head row's. Track settings let a table fit at widths where the
   // default does not reach that state, so there a period head stays in its own row, clear of the range line under it.
@@ -763,92 +765,60 @@ function buildExhibit(
     rowH += extra;
     tableBottom += rowData.length * extra;
   }
-  // Cell values use the label step and headers the axis step. Headers and
-  // cells use their role weight; totals and focus use emphasis.
-  const headerFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
-  const cellFont: FontSpec = { family: theme.type.family, ...theme.type.label };
   const strongFont: FontSpec = { ...cellFont, weight: emphasisWeight(theme) };
-  const totalFont: FontSpec = { ...cellFont, weight: tableEmphasis(theme) };
   // The closing row sits on the table's total ground, framed by the total rules; heat cells keep their wash.
   const totalPaint: Paint = totalGround(theme, options.palette);
   const mutedInk: Paint = { token: 'inkMuted' };
   const background: Paint = { token: 'background' };
   const designated = options.designatedPeriod === false ? undefined : options.designatedPeriod ?? 3;
-  const binByPeriod = columnBins(derived, visible, scope, steps, totalId);
+  const bins = scope === 'column' ? columnBins(derived, visible, totalId) : undefined;
 
   // Rules are drawn over the cell fills: a cell that starts on a rule, or the
   // tinted M3 column, covered half of it, so a rule changed weight halfway
   // across the table.
   const rules: SceneNode[] = [];
-  const addLine = (id: Id, x1: number, y1: number, x2: number, y2: number, width: number, stroke: Paint, part: string) => {
-    rules.push({ t: 'line', id, x1, y1, x2, y2, stroke, width, owner: {}, part });
-    occupied.claim({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.max(1, Math.abs(x2 - x1)), h: Math.max(1, Math.abs(y2 - y1)) }, 'axis', {}, part);
+  const addRule = (id: Id, y: number, width: number, stroke: Paint, part: string, claims = true) => {
+    rules.push({ t: 'line', id, x1: tableLeft, y1: y, x2: tableRight, y2: y, stroke, width, owner: {}, part });
+    if (claims) occupied.claim({ x: tableLeft, y, w: Math.max(1, tableRight - tableLeft), h: 1 }, 'axis', {}, part);
   };
   // One rule closes the head block, as on the table; none stands above it.
   const head = headRule(theme);
-  if (heads) addLine('cohort-header-bottom', tableLeft, tableTop + headerH, tableRight, tableTop + headerH, head.width, head.stroke, 'tableRule');
+  if (heads) addRule('cohort-header-bottom', tableTop + headerH, head.width, head.stroke, 'tableRule');
 
-  const addLabel = (
-    id: Id,
-    text: string,
-    rect: Rect,
-    font: FontSpec,
-    ink: Paint,
-    owner: { seriesId?: Id; categoryId?: Id } = {},
-    kind: LabelRequest['kind'] = 'point',
-    insidePaint?: Paint,
-    fitted?: FittedText,
-    align?: 'middle' | 'end',
-    claimId?: Id,
-    /** The record values the label prints (ShownTexts). */
-    shows?: ShownTexts,
-  ) => {
+  const addLabel = (id: Id, rect: Rect, font: FontSpec, ink: Paint, request: Pick<LabelRequest, 'kind' | 'lines'> & Partial<LabelRequest>, insidePaint?: Paint) => {
+    const { kind, lines, owner = {} } = request;
+    const text = request.text ?? lines.join(' ');
+    const headOrKey = kind === 'axisTitle' || kind === 'scale';
     requests.push({
+      typeRole: headOrKey || id.startsWith('cohort-header-range:') ? 'axis' : 'label',
+      ...(owner.categoryId?.startsWith('t') && owner.seriesId ? {
+        noteText: `${rowData.find(row => row.id === owner.seriesId)?.label ?? ''} ${text} (${nameOfPeriod(Number(owner.categoryId.slice(1)))})`,
+      } : {}),
+      ...request,
       id,
-      kind,
-      ...(claimId ? { claimIds: [claimId] } : {}),
-      typeRole: kind === 'axisTitle' || id.startsWith('cohort-header-range:') ? 'axis' : 'label',
       owner,
       text,
-      ...(shows ? { shows } : {}),
-      ...(owner.categoryId?.startsWith('t') && owner.seriesId ? {
-        noteText: `${rowData.find(row => row.id === owner.seriesId)?.label ?? ''} ${text} (${periodName(data.periodLabel, Number(owner.categoryId.slice(1)), options.locale?.language)})`,
-      } : {}),
-      ...(fitted ? fittedLabel(fitted, font) : { lines: [text] }),
-      ...(align ? { align } : {}),
       font,
-      priority: kind === 'axisTitle' ? PRIORITY.endpoint : PRIORITY.interior,
+      priority: headOrKey ? PRIORITY.endpoint : PRIORITY.interior,
       candidates: [{ slot: `${id}:fixed`, rect, penalty: 0, ...(insidePaint ? { insideFill: paintColor(theme, insidePaint), insidePaint } : {}) }],
     });
     fontById.set(id, font);
     labelInk.set(id, ink);
   };
-  // A head or the exhibit label centres in the natural row height, so rows that took spare height do not move it.
-  const measuredRect = (text: string, font: FontSpec, x: number, y: number, align: 'start' | 'middle' | 'end', band = rowH): Rect => {
-    const measured = measure(text, font);
-    return {
-      x: align === 'start' ? x : align === 'middle' ? x - measured.width / 2 : x - measured.width,
-      y: y + (band - measured.height) / 2,
-      w: measured.width,
-      h: measured.height,
-    };
-  };
-  // A wrapped text of the compact form: its lines centred on, starting at or ending at `x`, the block centred in `h` from `y`.
-  const addBlock = (id: Id, lines: string[], font: FontSpec, x: number, y: number, h: number, align: 'start' | 'middle' | 'end', ink: Paint,
-    owner: { seriesId?: Id; categoryId?: Id }, kind: LabelRequest['kind'], title?: string) => {
+  // Lines that start at, centre on or end at `x`, as a block centred in `band` from `y`.
+  const addBlock = (id: Id, lines: string[], font: FontSpec, x: number, y: number, band: number, align: Align, ink: Paint,
+    kind: LabelRequest['kind'], owner?: OwnerRef, title?: string) => {
     const w = maxOf(lines.map((line) => measure(line, font).width));
-    const blockH = lines.length === 1 ? measure(lines[0]!, font).height : lines.length * lineH(font);
-    const rect = { x: leftOf(align, x, w), y: y + (h - blockH) / 2, w, h: blockH };
-    addLabel(id, lines.join(' '), rect, font, ink, owner, kind, undefined,
-      { lines, w, h: blockH, font, ...(title === undefined ? {} : { title }), ...(font === stackFont ? { typeRole: 'secondary' as const } : {}) }, lines.length === 1 || align === 'start' ? undefined : align);
+    const h = lines.length === 1 ? measure(lines[0]!, font).height : lines.length * lineBox(font);
+    addLabel(id, { x: leftOf(align, x, w), y: y + (band - h) / 2, w, h }, font, ink, { kind, lines, owner,
+      ...(title === undefined ? {} : { title }), ...(font === stackFont ? { typeRole: 'secondary' } : {}), ...(lines.length === 1 || align === 'start' ? {} : { align }) });
   };
 
   const keyShowsUnit = showSteppedLegend && (keyCaption !== undefined || (scope === 'classic' && carriesUnit(caption)));
-  const cornerTexts = [unitCaption, subtitleUnitClause(unit, '').trim(), unit];
   const headPaint = headInk();
   const periodHeadAlign = headAlignOf('periods', 'middle');
   const periodCellAlign = alignOf('periods', 'middle');
-  const columnAt = (column: number, align: 'start' | 'middle' | 'end') => (align === 'middle' ? monthLeft + (column + 0.5) * monthW : anchorIn(align, monthLeft + column * monthW, monthW));
+  const columnAt = (column: number, align: Align) => (align === 'middle' ? monthLeft + (column + 0.5) * monthW : anchorIn(align, monthLeft + column * monthW, monthW));
   // Text that names what the columns mean, kept where the head that held it goes.
   const unitInCorner = needsUnit && !keyShowsUnit;
   if (cornerWords !== undefined && heads && unitInCorner && !carriesUnit(cornerWords)) {
@@ -871,59 +841,32 @@ function buildExhibit(
     });
   }
   if (heads) {
+    // An authored head that wraps or is cut centres in the grown head row, any other head in the natural row height,
+    // so rows that took spare height do not move it.
     if (cornerWords !== '') {
-      const cornerAlign = headAlignOf('label', 'start');
+      // A unit that fits nowhere keeps the default "Cohort"; the render pipeline's unit line then names it.
+      const unitCorner = cornerWords === undefined && unitInCorner
+        ? [unitCaption, subtitleUnitClause(unit, '').trim(), unit].find((text) => text !== '' && measure(text, headerFont).width <= cornerRoom) : undefined;
+      const lines = cornerFit?.lines ?? [unitCorner ?? cornerText];
+      const font = unitCorner === undefined ? headFont : headerFont;
       // An aligned corner stays clear of a size head that reaches into the label track.
       const cornerSpan = Math.min(labelW - gap, cornerRoom);
       // A corner wider than that span has no room to align, so it starts at the table edge and keeps its text on the chart.
-      const placeCorner = (width: number) => {
-        if (cornerAlign === 'start' || width <= cornerSpan) return { x: cornerAlign === 'start' ? tableLeft : cornerAlign === 'end' ? tableLeft + cornerSpan : tableLeft + cornerSpan / 2, align: cornerAlign };
-        if (overrides?.label?.headAlign !== undefined && overrides.label.headAlign !== 'left') warnings.push(overrideIgnored('label', 'headAlign', 'the head fills its track, so it has no room to align'));
-        return { x: tableLeft, align: 'start' as const };
-      };
-      if (cornerFit) {
-        const { x, align } = placeCorner(Math.max(...cornerFit.lines.map((line) => measure(line, headFont).width)));
-        addBlock('cohort-header-label', cornerFit.lines, headFont, x, tableTop, headerRowH, align, headPaint, {}, 'axisTitle', cornerFit.title);
-      } else if (cornerWords !== undefined) {
-        const { x, align } = placeCorner(measure(cornerText, headFont).width);
-        addLabel('cohort-header-label', cornerText, measuredRect(cornerText, headFont, x, tableTop, align, naturalRowH), headFont, headPaint, {}, 'axisTitle');
-      } else {
-        // A unit that fits nowhere keeps the default "Cohort"; the render pipeline's unit line then names it.
-        const unitCorner = unitInCorner ? cornerTexts.find((text) => text !== '' && measure(text, headerFont).width <= cornerRoom) : undefined;
-        const corner = unitCorner ?? cornerText;
-        const cornerFont = unitCorner === undefined ? headFont : headerFont;
-        const { x, align } = placeCorner(measure(corner, cornerFont).width);
-        addLabel('cohort-header-label', corner, measuredRect(corner, cornerFont, x, tableTop, align, naturalRowH), cornerFont, headPaint, {}, 'axisTitle');
-      }
+      const aligns = maxOf(lines.map((line) => measure(line, font).width)) <= cornerSpan;
+      const align = aligns ? headAlignOf('label', 'start') : 'start';
+      const headAlign = overrides?.label?.headAlign;
+      if (!aligns && headAlign !== undefined && headAlign !== 'left') warnings.push(overrideIgnored('label', 'headAlign', 'the head fills its track, so it has no room to align'));
+      addBlock('cohort-header-label', lines, font, align === 'start' ? tableLeft : tableLeft + (align === 'end' ? cornerSpan : cornerSpan / 2),
+        tableTop, cornerFit ? headerRowH : naturalRowH, align, headPaint, 'axisTitle', undefined, cornerFit?.title);
     }
     if (showSize && sizeHeader !== '') {
-      if (sizeHeaderLines.length > 1 || sizeFit) addBlock('cohort-header-size', sizeHeaderLines, headFont, sizeAt(sizeHeadAlign), tableTop, headerRowH, sizeHeadAlign, headPaint, {}, 'axisTitle', sizeFit?.title);
-      else addLabel('cohort-header-size', sizeHeader, measuredRect(sizeHeader, headFont, sizeAt(sizeHeadAlign), tableTop, sizeHeadAlign, naturalRowH), headFont, headPaint, {}, 'axisTitle');
+      addBlock('cohort-header-size', sizeHeaderLines, headFont, sizeAt(sizeHeadAlign), tableTop, sizeHeaderLines.length > 1 || sizeFit ? headerRowH : naturalRowH, sizeHeadAlign, headPaint, 'axisTitle', undefined, sizeFit?.title);
     }
     visible.forEach((period, column) => {
-      const text = periodName(data.periodLabel, period, options.locale?.language);
-      const ink: Paint = style === 'pure' && period === designated ? emphasisInk(theme) : headPaint;
-      addLabel(
-        `cohort-header-period:${period}`,
-        text,
-        measuredRect(text, headerFont, columnAt(column, periodHeadAlign), tableTop, periodHeadAlign, headBand),
-        headerFont,
-        ink,
-        {},
-        'axisTitle',
-      );
-      const range = columnRanges?.[column];
-      if (range && options[STACKED_TEXT]) {
-        addBlock(`cohort-header-range:${period}`, rangeLines![column]!, axisFont, columnAt(column, periodHeadAlign), tableTop + headerRowH - 4, headerH - headerRowH, periodHeadAlign, mutedInk, { categoryId: `t${period}` }, 'point');
-      } else if (range) {
-        const rangeFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
-        const [low, high] = [formatValue(range.min, period), formatValue(range.max, period)];
-        const rangeText = low === high ? low : numberRange(low, high);
-        const measured = measure(rangeText, rangeFont);
-        addLabel(`cohort-header-range:${period}`, rangeText,
-          { x: leftOf(periodHeadAlign, columnAt(column, periodHeadAlign), measured.width), y: tableTop + headerRowH - 4 + (baseRowH - measured.height) / 2, w: measured.width, h: measured.height },
-          rangeFont, mutedInk, { categoryId: `t${period}` }, 'point');
-      }
+      const x = columnAt(column, periodHeadAlign);
+      addBlock(`cohort-header-period:${period}`, [nameOfPeriod(period)], headerFont, x, tableTop, headBand, periodHeadAlign,
+        style === 'pure' && period === designated ? emphasisInk(theme) : headPaint, 'axisTitle');
+      if (rangeLines?.[column]!.length) addBlock(`cohort-header-range:${period}`, rangeLines[column]!, axisFont, x, tableTop + headerRowH - 4, options[STACKED_TEXT] ? headerH - headerRowH : baseRowH, periodHeadAlign, mutedInk, 'point', { categoryId: `t${period}` });
     });
   }
 
@@ -968,54 +911,36 @@ function buildExhibit(
       : row.kind === 'total' ? totalGap : 0);
     const rowFont = row.kind === 'total' ? totalFont : cellFont;
     if (style === 'pure' && rowIndex > 0 && row.kind !== 'total' && rowData[rowIndex - 1]!.kind !== 'total') {
-      addLine(`cohort-row-rule:${row.id}`, tableLeft, y, tableRight, y, theme.table?.ruleWidths?.row ?? strokeToken(theme, 'hair'), tableRuleInk(), 'rowRule');
+      addRule(`cohort-row-rule:${row.id}`, y, theme.table?.ruleWidths?.row ?? strokeToken(theme, 'hair'), tableRuleInk(), 'rowRule');
     }
     if (row.kind === 'total') {
       const rule = totalRule(theme);
       nodes.push({ t: 'rect', id: `cohort-total-ground:${row.id}`, rect: { x: tableLeft, y, w: tableRight - tableLeft, h: rowH }, fill: totalPaint, owner: {}, part: 'cohortTotalGround' });
       // On top, the head rule closes the row above; without heads the rule sits on the edge of the row.
-      if (!totalOnTop) addLine(`cohort-total-rule:${row.id}`, tableLeft, y - totalGap / 2, tableRight, y - totalGap / 2, rule.width, rule.stroke, 'totalRule');
-      else if (!heads) rules.push({ t: 'line', id: `cohort-total-rule:${row.id}`, x1: tableLeft, y1: y, x2: tableRight, y2: y, stroke: rule.stroke, width: rule.width, owner: {}, part: 'totalRule' });
+      if (!totalOnTop) addRule(`cohort-total-rule:${row.id}`, y - totalGap / 2, rule.width, rule.stroke, 'totalRule');
+      else if (!heads) addRule(`cohort-total-rule:${row.id}`, y, rule.width, rule.stroke, 'totalRule', false);
       // The rule below sits on the edge of the base line's own row, so it claims no label room.
-      rules.push({ t: 'line', id: `cohort-total-rule-below:${row.id}`, x1: tableLeft, y1: y + rowH, x2: tableRight, y2: y + rowH, stroke: rule.stroke, width: rule.width, owner: {}, part: 'totalRule' });
+      addRule(`cohort-total-rule-below:${row.id}`, y + rowH, rule.width, rule.stroke, 'totalRule', false);
     }
     const rowGround: Paint = row.kind === 'total' ? totalPaint : background;
-    const sizeText = baseFormatter(rowData, options)(row.base);
+    const sizeText = baseText(row.base);
     // An aligned name stops clear of this row's size figure, which can reach out of its track, and starts at the table edge where it has no room to align.
     const nameEnd = Math.min(tableLeft + labelW - gap, showSize && !sizeAfterPeriods ? leftOf(sizeCellAlign, sizeAt(sizeCellAlign), measure(sizeText, rowFont).width) - 4 : Infinity);
-    const nameRoom = nameEnd - tableLeft - rowNames[rowIndex]!.w;
-    addLabel(
-      `cohort-row:${row.id}`,
-      row.label,
-      { x: nameAlign === 'start' || nameRoom <= 0 ? tableLeft : tableLeft + (nameAlign === 'end' ? nameRoom : nameRoom / 2), y: y + (rowH - rowNames[rowIndex]!.h) / 2, w: rowNames[rowIndex]!.w, h: rowNames[rowIndex]!.h },
-      rowFont,
-      { token: 'ink' },
-      { seriesId: row.id },
-      'series',
-      undefined,
-      rowNames[rowIndex],
-      nameAlign === 'start' || nameRoom <= 0 ? undefined : nameAlign,
-    );
+    const name = rowNames[rowIndex]!;
+    const nameRoom = nameEnd - tableLeft - name.w;
+    const aligned = nameAlign === 'start' || nameRoom <= 0 ? undefined : nameAlign;
+    addLabel(`cohort-row:${row.id}`, { x: aligned ? tableLeft + (aligned === 'end' ? nameRoom : nameRoom / 2) : tableLeft, y: y + (rowH - name.h) / 2, w: name.w, h: name.h },
+      rowFont, { token: 'ink' }, { kind: 'series', owner: { seriesId: row.id }, text: row.label, ...fittedLabel(name, rowFont), ...(aligned ? { align: aligned } : {}) });
     if (showSize) {
       const sizeRect: Rect = { x: sizeLeft, y, w: sizeW, h: rowH };
-      const sizeNodeId = `cohort-size:${row.id}`;
-      nodes.push({ t: 'rect', id: sizeNodeId, rect: sizeRect, fill: rowGround, owner: { seriesId: row.id, categoryId: 'cohort-size' }, part: 'cohortSize', display: { value: baseFormatter(rowData, options)(row.base) } });
-      occupied.claim(sizeRect, 'mark', { seriesId: row.id, categoryId: 'cohort-size' }, 'cohortSize');
-      (marks.sizeCells as CohortSizeMark[]).push({ rowId: row.id, rowLabel: row.label, value: row.base, rect: sizeRect, nodeId: sizeNodeId, kind: row.kind });
-      addLabel(
-        `cohort-size-label:${row.id}`,
-        sizeText,
-        measuredRect(sizeText, rowFont, sizeAt(sizeCellAlign), y, sizeCellAlign),
-        rowFont,
-        { token: 'ink' },
-        { seriesId: row.id, categoryId: 'cohort-size' },
-        'point',
-        rowGround,
-        undefined,
-        undefined,
-        undefined,
-        { value: sizeText },
-      );
+      const nodeId = `cohort-size:${row.id}`;
+      const owner = { seriesId: row.id, categoryId: 'cohort-size' };
+      nodes.push({ t: 'rect', id: nodeId, rect: sizeRect, fill: rowGround, owner, part: 'cohortSize', display: { value: sizeText } });
+      occupied.claim(sizeRect, 'mark', owner, 'cohortSize');
+      (marks.sizeCells as CohortSizeMark[]).push({ rowId: row.id, rowLabel: row.label, value: row.base, rect: sizeRect, nodeId, kind: row.kind });
+      const { width: w, height: h } = measure(sizeText, rowFont);
+      addLabel(`cohort-size-label:${row.id}`, { x: leftOf(sizeCellAlign, sizeAt(sizeCellAlign), w), y: y + (rowH - h) / 2, w, h },
+        rowFont, { token: 'ink' }, { kind: 'point', lines: [sizeText], owner, shows: { value: sizeText } }, rowGround);
     }
 
     visible.forEach((period, column) => {
@@ -1027,9 +952,11 @@ function buildExhibit(
         h: style === 'stepped' ? rowH - 1 : rowH,
       };
       const nodeId = `cohort-cell:${row.id}:t${period}`;
+      const owner = { seriesId: row.id, categoryId: `t${period}` };
+      const part = row.kind === 'total' ? 'cohortTotalCell' : 'cohortCell';
       const bin = retention === null || period === 0
         ? null
-        : binByPeriod.get(`${row.id}:${period}`) ?? classicBin(retention * 100, steps);
+        : bins?.get(`${row.id}:${period}`) ?? classicBin(retention * 100, steps);
       const paint: Paint = retention === null || period === 0
         ? rowGround
         : style === 'pure'
@@ -1037,24 +964,23 @@ function buildExhibit(
             ? { token: 'focus', tint: 0.94 }
             : rowGround
           : binPaint(bin!);
-      cellPaints.set(nodeId, paint);
       nodes.push({
         t: 'rect',
         id: nodeId,
         rect,
         fill: paint,
-        owner: { seriesId: row.id, categoryId: `t${period}` },
-        part: row.kind === 'total' ? 'cohortTotalCell' : 'cohortCell',
+        owner,
+        part,
         display: retention === null ? { state: chartString(options, missing ? 'noObservation' : 'notReached') } : { value: formatValue(retention, period) },
       });
-      occupied.claim(rect, 'mark', { seriesId: row.id, categoryId: `t${period}` }, row.kind === 'total' ? 'cohortTotalCell' : 'cohortCell');
+      occupied.claim(rect, 'mark', owner, part);
       (marks.cells as CohortCellMark[]).push({
         rowId: row.id,
         periodId: `t${period}`,
         periodIndex: period,
         rowLabel: row.label,
-        periodLabel: periodName(data.periodLabel, period, options.locale?.language),
-        kind: row.kind === 'total' ? 'total' : 'cohort',
+        periodLabel: nameOfPeriod(period),
+        kind: row.kind,
         rect,
         nodeId,
         retention,
@@ -1073,55 +999,54 @@ function buildExhibit(
             ? { token: 'inkInverse' }
             : { token: 'ink' };
       const periodColumn = periodColumns?.[column];
-      const labelRect = periodColumn
-        ? { x: periodColumn.right - measured.width, y: y + (rowH - measured.height) / 2, w: measured.width, h: measured.height }
-        : measuredRect(text, font, periodCellAlign === 'middle' ? rect.x + rect.w / 2 : anchorIn(periodCellAlign, rect.x, rect.w), y, periodCellAlign);
-      addLabel(
-        `cohort-cell:${row.id}:t${period}`,
-        text,
-        labelRect,
-        font,
-        ink,
-        { seriesId: row.id, categoryId: `t${period}` },
-        row.kind === 'total' ? 'total' : 'point',
-        paint,
-        undefined,
-        periodColumn?.flush ? 'end' : undefined,
-        cellClaim(row, period),
+      const { width: w, height: h } = measured;
+      const x = periodColumn ? periodColumn.right - w : leftOf(periodCellAlign, anchorIn(periodCellAlign, rect.x, rect.w), w);
+      addLabel(nodeId, { x, y: y + (rowH - h) / 2, w, h }, font, ink, {
+        kind: row.kind === 'total' ? 'total' : 'point', lines: [text], owner, claimIds: [cellClaim(row, period)],
+        ...(periodColumn?.flush ? { align: 'end' } : {}),
         // A missing rate prints a dash: it states no value.
-        missing ? undefined : { value: text },
-      );
+        ...(missing ? {} : { shows: { value: text } }),
+      }, paint);
     });
   });
 
   if (averageBases) {
     const y = totalOnTop ? tableTop + headerH + rowH : tableBottom - baseLineH;
-    visible.forEach((period, column) => {
-      if (options[STACKED_TEXT]) {
-        addBlock(`cohort-average-base:t${period}`, baseLines![column]!, baseFont, columnAt(column, periodCellAlign), y, baseLineH, periodCellAlign, mutedInk, { seriesId: totalId, categoryId: `t${period}` }, 'annotation');
-        return;
-      }
-      const text = chartString(options, 'baseValue', { value: baseFormatter(rowData, options)(averageBases[column]!) });
-      const measured = measure(text, baseFont);
-      addLabel(`cohort-average-base:t${period}`, text,
-        { x: leftOf(periodCellAlign, columnAt(column, periodCellAlign), measured.width), y: y + (baseLineH - measured.height) / 2, w: measured.width, h: measured.height },
-        baseFont, mutedInk, { seriesId: totalId, categoryId: `t${period}` }, 'annotation');
-    });
+    visible.forEach((period, column) => addBlock(`cohort-average-base:t${period}`, baseLines![column]!, baseFont, columnAt(column, periodCellAlign), y, baseLineH, periodCellAlign, mutedInk,
+      'annotation', { seriesId: totalId, categoryId: `t${period}` }));
   }
 
   let legend: LegendGeometry | undefined;
   if (style === 'stepped' && !showSteppedLegend) {
-    const key = steppedKeyText(scope, caption, steps, options.locale?.language);
-    legendOff(warnings, 'cohort', [key.caption, ...key.labels.filter(Boolean)]);
+    const hiddenKey = keyWith();
+    legendOff(warnings, 'cohort', [hiddenKey.caption, ...hiddenKey.labels.filter(Boolean)]);
   }
-  if (showSteppedLegend) {
-    legend = addSteppedLegend(nodes, requests, fontById, labelInk, occupied, { ...frame.plot, w: tableRight - tableLeft }, scope, caption, theme, binPaint, measure, steps, keyFlow!, options.locale?.language, keyCaption);
+  if (key) {
+    // Rows above the table, flush left with it, as every key. Every text centres on its 12px swatch row,
+    // so swatch and label stay aligned within ±1px at any line height.
+    const { x, y } = frame.plot;
+    const items: LegendGeometry['items'] = [];
+    const add = (id: Id, text: string, at: { x: number; row: number }) => addBlock(id, [text], headerFont, x + at.x, y + at.row * key.pitch, 12, 'start', mutedInk, 'scale');
+    add('cohort-legend-caption', key.caption, { x: 0, row: 0 });
+    key.labels.forEach((label, index) => {
+      const at = key.swatches[index]!;
+      const swatch: Rect = { x: x + at.x, y: y + at.row * key.pitch, w: 12, h: 12 };
+      const swatchNodeId = `cohort-legend-swatch:${index}`;
+      const labelId = `cohort-legend-label:${index}`;
+      const owner = { categoryId: `bin${index}` };
+      nodes.push({ t: 'rect', id: swatchNodeId, rect: swatch, fill: binPaint(index), owner, part: 'swatch' });
+      occupied.claim(swatch, 'legend', owner, 'swatch');
+      if (!label) return;
+      add(labelId, label, key.names[index]!);
+      items.push({ id: `bin${index}`, swatchNodeId, labelId: `label:${labelId}` });
+    });
+    legend = { rect: { x, y, w: tableRight - tableLeft, h: keyH }, items };
   }
 
   if (options.exhibitLabel) {
     // The label step, letter-spaced.
     const font: FontSpec = { family: theme.type.family, ...theme.type.label, letterSpacing: 2.2 };
-    addLabel('cohort-exhibit-label', options.exhibitLabel, measuredRect(options.exhibitLabel, font, frame.plot.x, 12, 'start', naturalRowH), font, mutedInk, {}, 'axisTitle');
+    addBlock('cohort-exhibit-label', [options.exhibitLabel], font, frame.plot.x, 12, naturalRowH, 'start', mutedInk, 'axisTitle');
   }
   if (frame.frame.sourceNodeId) {
     const sourceNode = nodes.find((node) => node.id === frame.frame.sourceNodeId);
@@ -1129,10 +1054,9 @@ function buildExhibit(
     // Over the notes, the gaps of the automatic height (footGap + 1 to the note, footGap - 5 under the table)
     // where the frame has that room; otherwise 5 px over the note, as over a source line.
     const footGap = spaceTokens(theme, size.width).gapAxisFootnote;
-    const contentBottom = tableBottom;
-    const y = firstNote?.t === 'text' ? Math.max(firstNote.y - footGap - 1, Math.min(firstNote.y - 5, contentBottom + footGap - 5))
+    const y = firstNote?.t === 'text' ? Math.max(firstNote.y - footGap - 1, Math.min(firstNote.y - 5, tableBottom + footGap - 5))
       : sourceNode?.t === 'text' ? sourceNode.y - 5 : undefined;
-    if (sourceNode?.t === 'text' && y !== undefined) addLine('cohort-source-rule', frame.plot.x, y, tableRight, y, strokeToken(theme, 'hair'), { token: 'grid' }, 'sourceRule');
+    if (sourceNode?.t === 'text' && y !== undefined) addRule('cohort-source-rule', y, strokeToken(theme, 'hair'), { token: 'grid' }, 'sourceRule');
   }
 
   const solved = solveLabels(requests, occupied, labelCtx(theme, size, options, {
@@ -1184,32 +1108,23 @@ function buildExhibit(
   }, unprinted);
 }
 
-function columnBins(derived: CohortDerived, visible: number[], scope: 'classic' | 'column', steps: readonly number[], totalId: string | undefined): Map<string, number> {
+/** The rates the cohorts reached in one period. */
+const observedRates = (derived: CohortDerived, period: number) => derived.cohorts.flatMap((row) => {
+  const rate = period < row.observedPeriods ? row.retention[period] : null;
+  return rate === null || rate === undefined ? [] : [{ id: row.id, rate }];
+});
+
+/** Each rate's fifth of its own period's range, the total's too. */
+function columnBins(derived: CohortDerived, visible: number[], totalId: string | undefined): Map<string, number> {
   const result = new Map<string, number>();
   for (const period of visible) {
-    const values = derived.cohorts.flatMap((row) => {
-      const value = period < row.observedPeriods ? row.retention[period] : null;
-      return value === null || value === undefined ? [] : [{ rowId: row.id, value }];
-    });
     if (period === 0) continue;
-    if (scope === 'classic') {
-      values.forEach(({ rowId, value }) => result.set(`${rowId}:${period}`, classicBin(value * 100, steps)));
-      const total = derived.total?.retention[period];
-      if (total !== null && total !== undefined) result.set(`${totalId}:${period}`, classicBin(total * 100, steps));
-      continue;
-    }
-    const min = minOf(values.map(({ value }) => value));
-    const max = maxOf(values.map(({ value }) => value));
-    values.forEach(({ rowId, value }) => {
-      const bin = values.length === 1 || max === min ? 2 : Math.min(4, Math.floor(((value - min) / (max - min)) * 5));
-      result.set(`${rowId}:${period}`, bin);
-    });
+    const rates = observedRates(derived, period);
+    const min = minOf(rates.map(({ rate }) => rate));
+    const max = maxOf(rates.map(({ rate }) => rate));
     const total = derived.total?.retention[period];
-    if (total !== null && total !== undefined) {
-      const bin = values.length === 1 || max === min
-        ? 2
-        : Math.max(0, Math.min(4, Math.floor(((total - min) / (max - min)) * 5)));
-      result.set(`${totalId}:${period}`, bin);
+    for (const { id, rate } of total === null || total === undefined ? rates : [...rates, { id: totalId, rate: total }]) {
+      result.set(`${id}:${period}`, rates.length === 1 || max === min ? 2 : Math.max(0, Math.min(4, Math.floor(((rate - min) / (max - min)) * 5))));
     }
   }
   return result;
@@ -1266,7 +1181,7 @@ function twoLines(text: string, font: FontSpec, measure: TextMeasurer): string[]
   return best;
 }
 
-/** The stepped key's caption and bin labels, drawn by addSteppedLegend and named by legendOff. */
+/** The stepped key's caption and bin labels. */
 function steppedKeyText(scope: 'classic' | 'column', unit: string | undefined, steps: readonly number[], locale?: string, override?: string): { caption: string; labels: string[] } {
   return {
     labels: scope === 'column' ? [chartString({ locale }, 'low'), '', '', '', chartString({ locale }, 'high')] : stepLabels(steps, locale),
@@ -1274,56 +1189,6 @@ function steppedKeyText(scope: 'classic' | 'column', unit: string | undefined, s
     // darker than M1 "64": the caption says so instead of the unit.
     caption: override ?? (scope === 'column' ? chartString({ locale }, 'withinColumn') : unit ?? chartString({ locale }, 'measure')),
   };
-}
-
-function addSteppedLegend(
-  nodes: SceneNode[],
-  requests: LabelRequest[],
-  fontById: Map<Id, FontSpec>,
-  labelInk: Map<Id, Paint>,
-  occupied: ReturnType<typeof createOccupiedIndex>,
-  plot: Rect,
-  scope: 'classic' | 'column',
-  unit: string | undefined,
-  theme: ReturnType<typeof resolveTheme>,
-  binPaint: (bin: number) => Paint,
-  measure: typeof defaultMeasurer,
-  steps: readonly number[],
-  flow: ReturnType<typeof steppedKeyFlow>,
-  locale?: string,
-  override?: string,
-): LegendGeometry {
-  const { labels, caption } = steppedKeyText(scope, unit, steps, locale, override);
-  // The axis step.
-  const font: FontSpec = { family: theme.type.family, ...theme.type.axis };
-  const captionW = measure(caption, font).width;
-  // Rows above the table, flush left with it, as every key.
-  const { x, y } = plot;
-  const items: LegendGeometry['items'] = [];
-  const add = (id: Id, text: string, rect: Rect) => {
-    requests.push({ id, kind: 'scale', typeRole: 'axis', owner: {}, text, lines: [text], font, priority: PRIORITY.endpoint, candidates: [{ slot: `${id}:fixed`, rect, penalty: 0 }] });
-    fontById.set(id, font);
-    labelInk.set(id, { token: 'inkMuted' });
-  };
-  // Centred on the 12px swatch row like the item labels below; the fixed y+2
-  // sat the caption a few px under 'Low' and 'High'.
-  const captionH = measure(caption, font).height;
-  add('cohort-legend-caption', caption, { x, y: y + (12 - captionH) / 2, w: captionW, h: captionH });
-  // Center the label line box on the 12px swatch, so the key and its
-  // label stay aligned within ±1px at any line height.
-  labels.forEach((label, index) => {
-    const swatch: Rect = { x: x + flow.swatches[index]!.x, y: y + flow.swatches[index]!.row * flow.pitch, w: 12, h: 12 };
-    const swatchId = `cohort-legend-swatch:${index}`;
-    const labelId = `cohort-legend-label:${index}`;
-    nodes.push({ t: 'rect', id: swatchId, rect: swatch, fill: binPaint(index), owner: { categoryId: `bin${index}` }, part: 'swatch' });
-    occupied.claim(swatch, 'legend', { categoryId: `bin${index}` }, 'swatch');
-    if (!label) return;
-    const { width, height } = measure(label, font);
-    const at = flow.labels[index]!;
-    add(labelId, label, { x: x + at.x, y: y + at.row * flow.pitch + (12 - height) / 2, w: width, h: height });
-    items.push({ id: `bin${index}`, swatchNodeId: swatchId, labelId: `label:${labelId}` });
-  });
-  return { rect: { x: plot.x, y: plot.y, w: plot.w, h: LEGEND_H + flow.pitch * (flow.rows - 1) }, items };
 }
 
 /**
@@ -1334,13 +1199,12 @@ function addSteppedLegend(
  * on one row. The unnamed bins of the ramp close up between the names of its
  * two ends. `pitch` is the row step, never less than the key's text.
  */
-function steppedKeyFlow(text: { caption: string; labels: string[] }, font: FontSpec, measure: TextMeasurer, width: number) {
-  const { labels } = text;
+function steppedKeyFlow({ caption, labels }: { caption: string; labels: string[] }, font: FontSpec, measure: TextMeasurer, width: number) {
   const last = labels.length - 1;
   const ramp = labels.includes('');
   const wide = labels.map((label) => measure(label, font).width);
   // The ramp opens with a word, so it stands further from the caption than a swatch.
-  const lead = measure(text.caption, font).width + (ramp ? 16 : 10);
+  const lead = measure(caption, font).width + (ramp ? 16 : 10);
   const binsW = wide.reduce((sum, w) => sum + 16 + w, 0);
   const share = (width - binsW) / last;
   const gap = ramp ? 4 : share >= 8 && lead + binsW + 12 * last > width ? Math.min(12, share) : 12;
@@ -1363,5 +1227,5 @@ function steppedKeyFlow(text: { caption: string; labels: string[] }, font: FontS
     if (part.label !== undefined) names[part.label] = { x: x + (part.bin === undefined ? 0 : 16), row };
     x += part.w;
   });
-  return { rows: row + 1, swatches, labels: names, pitch: Math.max(LEGEND_H, measure(text.caption, font).height + 4) };
+  return { rows: row + 1, swatches, names, pitch: Math.max(LEGEND_H, measure(caption, font).height + 4) };
 }

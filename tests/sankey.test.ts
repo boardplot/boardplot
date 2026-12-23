@@ -180,6 +180,22 @@ it('prints node names without values and keeps the marks hover values', () => {
   expect(geometry.labels.some((label) => label.id.startsWith('flow:'))).toBe(true);
 });
 
+// A blank name wraps to no line, and the chart then failed to draw at the widths where name and value need two lines.
+it('draws a node with an empty label at every width', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const links = ids.slice(1).map((target, i) => ({ source: ids[i]!, target, value: 12000 - i * 1500 }));
+  const nodes = ids.map((id) => ({ id, label: id === 'b' || id === 'd' ? '' : `Stage ${id}` }));
+  for (const width of [360, 450, 640]) expect(draw({ links, nodes }, { size: { width } }).labels.find((label) => label.id === 'node:b')!.hidden).toBeUndefined();
+});
+
+// A label nudged off its bar by the author got the leader that marks a label the crowded column moved.
+it('draws no leader for a node label moved by about a line', () => {
+  const data: SankeyData = { links: [{ source: 'a', target: 'b', value: 60 }, { source: 'a', target: 'c', value: 3 }] };
+  const leader = (options: Record<string, unknown>) => draw(data, options).labels.find((label) => label.id === 'node:c')!.leader;
+  expect(leader({})).toBeUndefined();
+  expect(leader({ labelOffsets: { 'node:c': { y: -11 } } })).toBeUndefined();
+});
+
 // One small link left no shared step, and the nodes printed "1.5004B" beside "400.4M".
 it('keeps one magnitude for the nodes when a small link fits no shared step', () => {
   // Default number rule: before "a 1,500M", "u 400.4M".

@@ -46,6 +46,7 @@ import {
 } from './geometry';
 import type { TreemapData, TreemapDerived, TreemapGroupDerived, TreemapItemDerived, TreemapMarks, TreemapOptions } from './types';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { refuseData } from '../refuseData';
 
 /** An unpinned treemap's plot is about this plus a third of the width tall (440 px at 960, 360 at 720). */
 const CONTENT_BASE = 120;
@@ -67,17 +68,17 @@ const LEADER_LINE_HEIGHT = 1.1;
 const CELL_PAD = 3;
 /** A rectangle within this share of a square may lay its squarified row along either side. */
 const NEAR_SQUARE = 0.05;
-/** Group and item borders, in the page colour. */
-
-
 
 interface Group { id: Id; label: string; total: number; paint: Paint; items: Item[] }
 interface Item { id: Id; label: string; group?: Id; value: number; index: number }
 
+/** The fonts of a name and its bold value, and the height of one line of them. */
+interface CellType { name: FontSpec; value: FontSpec; lineH: number }
+
 /** The text plan of one cell: what goes inside, and whether its name goes outside. */
 interface CellText {
   /** `oneLine`: name and value side by side, for a wide, shallow cell. */
-  inside?: { nameLines: string[]; value: boolean; w: number; h: number; at: Pt; oneLine?: true; stepped?: true };
+  inside?: { nameLines: string[]; value: boolean; w: number; h: number; at: Pt; oneLine?: true; type: CellType };
   /** `oneLine`: name and bold value on one line, for a column too long for two-line pairs. */
   outside?: { nameLines: string[]; w: number; h: number; side: 'left' | 'right'; anchor: Pt; oneLine?: true };
   /** The name, with the value, goes to the note line ('rect'). */
@@ -156,7 +157,7 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
 
   // ---- normalize: items, groups, positive values ----
   if (!data || !Array.isArray(data.items) || data.items.length === 0) {
-    throw new NormalizeError('empty-data', 'items', 'treemap requires at least one item', undefined, undefined, ['data', 'items']);
+    refuseData('empty-data', ['items'], 'treemap requires at least one item');
   }
   const leftOut: string[] = [];
   const grouped = data.items.some((item) => item.value !== null && item.value > 0 && item.group !== undefined) || (data.groups?.length ?? 0) > 0;
@@ -180,7 +181,7 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
     }
     return [{ id: item.id, label: item.label ?? item.id, ...(item.group !== undefined ? { group: item.group } : {}), value: item.value, index }];
   });
-  if (items.length === 0) throw new NormalizeError('empty-data', 'items', chartString(options, 'treemapNoPositiveValues'), undefined, undefined, ['data', 'items']);
+  if (items.length === 0) refuseData('empty-data', ['items'], chartString(options, 'treemapNoPositiveValues'));
   if (leftOut.length) options = { ...options, notes: { ...options.notes, show: [...new Set([...(options.notes?.show ?? ['note']), 'disclosure' as const])] } };
   if (shape === 'circle' && items.length > TREEMAP_CIRCLE_MAX_ITEMS) {
     throw new NormalizeError('treemap-circle-too-many-items', 'options.variant',
@@ -258,19 +259,14 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
   const plot = frame.plot;
 
   // ---- fonts ----
-  const nameFont: FontSpec = { family: theme.type.family, ...theme.type.label, ...(shape === 'rect' && fitPx ? { size: fitPx } : {}) };
-  const valueFont: FontSpec = { ...nameFont, weight: emphasisWeight(theme) };
-  const lineH = measure('0', nameFont).height;
+  const typeOf = (name: FontSpec): CellType => ({ name, value: { ...name, weight: emphasisWeight(theme) }, lineH: measure('0', name).height });
+  const labelFont: FontSpec = { family: theme.type.family, ...theme.type.label };
+  const cellType = typeOf(shape === 'rect' && fitPx ? { ...labelFont, size: fitPx } : labelFont);
   // The leader columns of a circle: their own tier, which the fit step can set a step smaller.
   // The columns set their lines at LEADER_LINE_HEIGHT, and a cell holds its name at the stepped size before
   // the name goes out to a column.
-  const outFont: FontSpec = shape === 'circle'
-    ? { ...nameFont, ...(fitPx ? { size: fitPx } : {}), lineHeight: LEADER_LINE_HEIGHT } : nameFont;
-  const outValueFont: FontSpec = { ...outFont, weight: valueFont.weight };
-  const outLineH = measure('0', outFont).height;
-  const cellStepFont: FontSpec | undefined = shape === 'circle' && fitPx ? { ...nameFont, size: fitPx } : undefined;
-  const cellStepValueFont: FontSpec | undefined = cellStepFont ? { ...cellStepFont, weight: valueFont.weight } : undefined;
-  const cellStepLineH = cellStepFont ? measure('0', cellStepFont).height : lineH;
+  const outType = shape === 'circle' ? typeOf({ ...labelFont, ...(fitPx ? { size: fitPx } : {}), lineHeight: LEADER_LINE_HEIGHT }) : cellType;
+  const cellTypes = shape === 'circle' && fitPx ? [cellType, typeOf({ ...labelFont, size: fitPx })] : [cellType];
   const textW = (lines: string[], font: FontSpec): number => Math.max(0, ...lines.map((line) => measure(line, font).width));
 
   // ---- total callout, beside the final circle or below the rectangles ----
@@ -362,24 +358,27 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
   // ---- text plan of every cell inside a region ----
   // An outside name wraps at spaces to a column a fifth of the plot wide, never with an ellipsis.
   // The column is never narrower than the longest word of any name, which it holds anyway.
-  const longestWord = Math.max(0, maxOf(ordered.flatMap((item) => item.label.split(/\s+/).map((word) => measure(word, outFont).width))));
+  const longestWord = Math.max(0, maxOf(ordered.flatMap((item) => item.label.split(/\s+/).map((word) => measure(word, outType.name).width))));
   const columnW = Math.max(56, Math.min(150, Math.max(plot.w * 0.2, longestWord)));
   const columnLines = (label: string): string[] => {
-    const wrapped = wrapText(label, outFont, columnW, 4, measure);
+    const wrapped = wrapText(label, outType.name, columnW, 4, measure);
     if (!wrapped.truncated) return wrapped.lines;
-    const widest = Math.max(...label.split(/\s+/).map((word) => measure(word, outFont).width));
-    return wrapText(label, outFont, Math.max(columnW, widest), 8, measure).lines;
+    const widest = Math.max(...label.split(/\s+/).map((word) => measure(word, outType.name).width));
+    return wrapText(label, outType.name, Math.max(columnW, widest), 8, measure).lines;
   };
   const flatSide = { left: false, right: false };
+  /** The width of a name and its value side by side on one line. */
+  const lineWidth = (item: Item, type: CellType): number => measure(`${item.label} `, type.name).width + measure(valueText(item), type.value).width;
   const planCellText = (item: Item, poly: Polygon, c?: Pt): CellText => {
     const value = valueText(item);
-    const valueW = measure(value, valueFont).width;
     const at = polygonCentroid(poly);
     const span = chordAt(poly, at.y) - 2 * CELL_PAD;
     const seat = (w: number, h: number): Pt | undefined => seatIn(poly, at, w, h);
     // A narrower wrap suits a tall or pointed cell: try the full chord, then narrower steps.
     // A circle cell then tries the stepped size before its name goes out to a column.
-    for (const [font, fontLineH, fontValueW, stepped] of [[nameFont, lineH, valueW, false], ...(cellStepFont ? [[cellStepFont, cellStepLineH, measure(value, cellStepValueFont!).width, true]] : [])] as [FontSpec, number, number, boolean][]) {
+    for (const type of cellTypes) {
+      const font = type.name;
+      const valueW = measure(value, type.value).width;
       for (const share of [1, 0.85, 0.7, 0.6, 0.5, 0.4]) {
         if (span <= 0) continue;
         const wrapped = wrapText(item.label, font, span * share, 3, measure);
@@ -387,23 +386,22 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
         if (wrapped.truncated && shape === 'circle') continue;
         const lines = wrapped.truncated ? wrapCellName(item.label, font, span * share, measure) : wrapped.lines;
         if (!lines || textW(lines, font) > span * share) continue;
-        const w = Math.max(textW(lines, font), fontValueW);
-        const h = fontLineH * (lines.length + 1);
+        const w = Math.max(textW(lines, font), valueW);
+        const h = type.lineH * (lines.length + 1);
         const p = seat(w, h);
-        if (p) return { inside: { nameLines: lines, value: true, w, h, at: p, ...(stepped ? { stepped: true as const } : {}) } };
+        if (p) return { inside: { nameLines: lines, value: true, w, h, at: p, type } };
       }
     }
-    const lineW = measure(`${item.label} `, nameFont).width + valueW;
-    const lineAt = seat(lineW, lineH);
-    if (lineAt) return { inside: { nameLines: [item.label], value: true, w: lineW, h: lineH, at: lineAt, oneLine: true } };
+    const lineW = lineWidth(item, cellType);
+    const lineAt = seat(lineW, cellType.lineH);
+    if (lineAt) return { inside: { nameLines: [item.label], value: true, w: lineW, h: cellType.lineH, at: lineAt, oneLine: true, type: cellType } };
     // A circle cell too small for its pair names it on a leader, name and value together;
     // a sliver under half a percent goes to the note, so the columns stay short.
     if (shape === 'rect' || !c || item.value / total < CIRCLE_NOTE_SHARE) return { noted: true };
     const side: 'left' | 'right' = at.x < c.x ? 'left' : 'right';
-    const outValueW = measure(value, outValueFont).width;
-    if (flatSide[side]) return { outside: { nameLines: [item.label], side, anchor: at, w: measure(`${item.label} `, outFont).width + outValueW, h: outLineH, oneLine: true } };
+    if (flatSide[side]) return { outside: { nameLines: [item.label], side, anchor: at, w: lineWidth(item, outType), h: outType.lineH, oneLine: true } };
     const nameLines = columnLines(item.label);
-    return { outside: { nameLines, side, anchor: at, w: Math.max(textW(nameLines, outFont), outValueW), h: outLineH * (nameLines.length + 1) } };
+    return { outside: { nameLines, side, anchor: at, w: Math.max(textW(nameLines, outType.name), measure(value, outType.value).width), h: outType.lineH * (nameLines.length + 1) } };
   };
   const planText = (cells: Polygon[], c?: Pt): CellText[] => ordered.map((item, i) => planCellText(item, cells[i]!, c));
 
@@ -421,7 +419,7 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
   const contentSide = Math.round(CONTENT_BASE + size.width / 3);
   let wantPlotH = 0;
   // Fit searches live within this request. The unit geometry alone can outlive it.
-  const memoBase = [round2(plot.w), round2(reserveTop), nameFont.family, nameFont.size, valueFont.weight, valueFont.size, outFont.size,
+  const memoBase = [round2(plot.w), round2(reserveTop), labelFont.family, cellType.name.size, cellType.value.weight, outType.name.size,
     options.cellValue ?? '', options.format ?? '', options.unit ?? '', locale ?? ''].join('|');
   // Unpinned, the canvas grows to the columns' height, so the width floor counts their narrow form.
   let wideGutter: { left: number; right: number } | undefined;
@@ -444,8 +442,8 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
       if (!out || out.oneLine || !mixed[out.side]) return t;
       const columnW = Math.max(0, maxOf(plan.flatMap((o) => (o.outside?.side === out.side && !o.outside.oneLine ? [o.outside.w] : []))));
       const item = ordered[k]!;
-      const lineW = measure(`${item.label} `, outFont).width + measure(valueText(item), outValueFont).width;
-      return lineW <= columnW ? { outside: { ...out, nameLines: [item.label], w: lineW, h: outLineH, oneLine: true } } : t;
+      const lineW = lineWidth(item, outType);
+      return lineW <= columnW ? { outside: { ...out, nameLines: [item.label], w: lineW, h: outType.lineH, oneLine: true } } : t;
     });
     const fit = (d: number, columnRoom: number) => {
       flatSide.left = flatSide.right = mixed.left = mixed.right = false;
@@ -601,12 +599,8 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
 
   // ---- outside columns: spread per side, leaders from the cell ----
   const requests: LabelRequest[] = [];
-  const valueLines = new Map<Id, number>();
-  const oneLine = new Map<Id, { text: string; weight?: number }[]>();
-  // The column labels a fit step set smaller than the cells' labels.
-  const outIds = new Set<Id>();
-  // The cell labels a fit step set at the stepped size.
-  const steppedIds = new Set<Id>();
+  /** The type of each drawn cell name, and its name lines; none where name and value share one line. */
+  const drawnType = new Map<Id, { type: CellType; nameLines?: number }>();
   // A leader runs level from a dot in its cell to an elbow just outside the circle, then a short
   // leg to its label. Each column is in the order of its anchors, so no two leaders cross.
   const leaders = new Map<Id, { from: Pt; via: Pt; side: 'left' | 'right'; fill: Paint }>();
@@ -647,13 +641,11 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
       const x = side === 'left' ? columnX.left - out.w : columnX.right;
       const id = `item:${e.item.id}`;
       const lines = out.oneLine ? [`${e.item.label} ${valueText(e.item)}`] : [...out.nameLines, valueText(e.item)];
-      if (out.oneLine) oneLine.set(id, [{ text: `${e.item.label} ` }, { text: valueText(e.item), weight: valueFont.weight }]);
-      else valueLines.set(id, out.nameLines.length);
-      if (outFont !== nameFont) outIds.add(id);
+      drawnType.set(id, { type: outType, ...(out.oneLine ? {} : { nameLines: out.nameLines.length }) });
       const elbow = side === 'left' ? region.x - ELBOW_OUT : region.x + region.w + ELBOW_OUT;
       leaders.set(id, { from: out.anchor, via: { x: elbow, y: out.anchor.y }, side, fill: groupOf.get(e.item.id)!.paint });
       requests.push({
-        id, kind: 'item', owner: ownerOf(e.item), text: lines.join(' '), lines, shows: shownOf(e.item), font: outFont, priority: PRIORITY.interior + round2(e.item.value / total * 100),
+        id, kind: 'item', owner: ownerOf(e.item), text: lines.join(' '), lines, shows: shownOf(e.item), font: outType.name, priority: PRIORITY.interior + round2(e.item.value / total * 100),
         candidates: [{ slot: 'outside', rect: { x, y: spread.positions[k]! - out.h / 2, w: out.w, h: out.h }, penalty: 0, outsidePlot: true, pad: 0 }],
       });
     });
@@ -664,7 +656,7 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
     if (!texts[k]!.noted) return;
     const text = `${item.label} ${valueText(item)}`;
     requests.push({
-      id: `item:${item.id}`, kind: 'item', owner: ownerOf(item), text, lines: [text], shows: shownOf(item), font: nameFont,
+      id: `item:${item.id}`, kind: 'item', owner: ownerOf(item), text, lines: [text], shows: shownOf(item), font: cellType.name,
       priority: PRIORITY.interior, redundant: true, suppressedAs: 'density', candidates: [],
     });
   });
@@ -675,12 +667,12 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
     if (!inside) return;
     const fill = groupOf.get(item.id)!.paint;
     const lines = inside.oneLine ? [`${item.label} ${valueText(item)}`] : [...inside.nameLines, valueText(item)];
-    const id = inside.nameLines.length > 0 ? `item:${item.id}` : `value:${item.id}`;
-    if (inside.oneLine) oneLine.set(id, [{ text: `${item.label} ` }, { text: valueText(item), weight: valueFont.weight }]);
-    else valueLines.set(id, inside.nameLines.length);
-    if (inside.stepped) steppedIds.add(id);
+    // An empty name prints its value alone.
+    const named = inside.nameLines.length > 0;
+    const id = `${named ? 'item' : 'value'}:${item.id}`;
+    drawnType.set(id, { type: inside.type, ...(inside.oneLine ? {} : { nameLines: inside.nameLines.length }) });
     requests.push({
-      id, kind: inside.nameLines.length > 0 ? 'item' : 'point', owner: ownerOf(item), text: `${item.label} ${valueText(item)}`, lines, shows: shownOf(item), font: inside.stepped ? cellStepFont! : nameFont,
+      id, kind: named ? 'item' : 'point', owner: ownerOf(item), text: `${item.label} ${valueText(item)}`, lines, shows: shownOf(item), font: inside.type.name,
       keepWhenDense: item.value / total >= 0.02 ? true : undefined,
       priority: PRIORITY.interior + round2(item.value / total * 100), align: 'middle',
       candidates: [{ slot: 'inside', rect: { x: inside.at.x - inside.w / 2, y: inside.at.y - inside.h / 2, w: inside.w, h: inside.h }, penalty: 0, pad: 0, insideFill: paintColor(theme, fill), insidePaint: fill }],
@@ -710,15 +702,15 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
   });
   const solved = solveLabels(requests, occupied, solveCtx);
   pushAll(warnings, solved.warnings);
-  for (const label of solved.placed) {
+  const led = solved.placed.flatMap((label) => {
     const leader = leaders.get(label.id);
-    if (label.hidden || label.slot !== 'outside' || !leader) continue;
-    const { from, via } = leader;
-    const left = leader.side === 'left';
-    const end = { x: left ? label.rect.x + label.rect.w + 3 : label.rect.x - 3, y: label.rect.y + label.rect.h / 2 };
+    return label.hidden || label.slot !== 'outside' || !leader ? [] : [{ label, ...leader }];
+  });
+  for (const { label, from, via, side } of led) {
+    const end = { x: side === 'left' ? label.rect.x + label.rect.w + 3 : label.rect.x - 3, y: label.rect.y + label.rect.h / 2 };
     label.leader = { d: `M${round2(from.x)} ${round2(from.y)}L${round2(via.x)} ${round2(via.y)}L${round2(end.x)} ${round2(end.y)}`, curved: false };
   }
-  const labelNodes = labelsToNodes(theme, solved.placed, (label) => (label.kind === 'grandTotal' ? totalFont : outIds.has(label.id) ? outFont : steppedIds.has(label.id) ? cellStepFont! : nameFont)).flatMap((node): SceneNode[] => {
+  const labelNodes = labelsToNodes(theme, solved.placed, (label) => (label.kind === 'grandTotal' ? totalFont : drawnType.get(label.id)!.type.name)).flatMap((node): SceneNode[] => {
     if (node.t !== 'text' || !node.id.startsWith('label:')) return [node];
     const id = node.id.slice('label:'.length);
     const label = solved.placed.find((l) => l.id === id)!;
@@ -726,28 +718,23 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
     const toCircle = label.slot === 'outside' && leaders.get(id)?.side === 'left';
     const x = label.align === 'middle' ? label.rect.x + label.rect.w / 2 : toCircle ? label.rect.x + label.rect.w : label.rect.x;
     const align = label.align === 'middle' ? 'middle' : toCircle ? 'end' : 'start';
-    const head = valueLines.get(id);
     if (label.kind === 'grandTotal') return [{ ...node, x: label.rect.x + label.rect.w, align: 'end', typeRole: 'label', role: composedTextRole(label.text) }];
-    const runs = oneLine.get(id);
-    if (runs) return [{ ...node, x, align, runs }];
-    if (head === undefined) return [{ ...node, x, align }];
-    const out = outIds.has(id);
-    const stepped = steppedIds.has(id);
-    const valueNode: SceneNode = {
-      ...node, id: `${node.id}:body`, x, align, y: label.rect.y + head * (out ? outLineH : stepped ? cellStepLineH : lineH), lines: [label.lines[head]!], font: out ? outValueFont : stepped ? cellStepValueFont! : valueFont, role: 'value',
-    };
-    if (head === 0) return [{ ...valueNode, id: node.id, y: node.y }];
+    const { type, nameLines } = drawnType.get(id)!;
+    if (nameLines === undefined) {
+      const value = valueText(ordered.find((item) => item.id === label.owner.categoryId)!);
+      return [{ ...node, x, align, runs: [{ text: label.text.slice(0, -value.length) }, { text: value, weight: type.value.weight }] }];
+    }
+    const valueNode: SceneNode = { ...node, id: `${node.id}:body`, x, align, y: label.rect.y + nameLines * type.lineH, lines: [label.lines[nameLines]!], font: type.value, role: 'value' };
+    if (nameLines === 0) return [{ ...valueNode, id: node.id, y: node.y }];
     // The name lines print no value: the shown texts stay on the value line.
     const { display: _shows, ...nameNode } = node;
-    return [{ ...nameNode, x, align, y: label.rect.y, lines: label.lines.slice(0, head), role: 'category' }, valueNode];
+    return [{ ...nameNode, x, align, y: label.rect.y, lines: label.lines.slice(0, nameLines), role: 'category' }, valueNode];
   });
   pushAll(nodes, labelNodes);
-  for (const label of solved.placed) {
-    const leader = leaders.get(label.id);
-    if (label.hidden || label.slot !== 'outside' || !leader) continue;
+  for (const { label, from, fill } of led) {
     nodes.push({
-      t: 'circle', id: `leader:${label.id}:dot`, cx: round2(leader.from.x), cy: round2(leader.from.y), r: LEADER_DOT_R,
-      fill: contrastInkPaint(leader.fill), owner: label.owner, part: 'leaderDot',
+      t: 'circle', id: `leader:${label.id}:dot`, cx: round2(from.x), cy: round2(from.y), r: LEADER_DOT_R,
+      fill: contrastInkPaint(fill), owner: label.owner, part: 'leaderDot',
     });
   }
   // Supply the chart's group/item order and the final complete omission text to the shared list.
@@ -756,8 +743,7 @@ function layoutTreemapAt(data: TreemapData, options: TreemapOptions, memo: Map<s
   for (const label of solved.placed) {
     if (!label.hidden || !label.owner.categoryId) continue;
     const item = ordered.find(item => item.id === label.owner.categoryId)!;
-    const valueDrawn = solved.placed.some(other => other.id === `value:${item.id}` && !other.hidden);
-    label.noteText = label.kind === 'item' && valueDrawn ? item.label : `${item.label} ${valueText(item)}`;
+    label.noteText = `${item.label} ${valueText(item)}`;
   }
   marks.cells.forEach((mark) => {
     mark.labelNodeId = solved.placed.find((l) => l.owner.categoryId === mark.id && !l.hidden)?.nodeId;
@@ -917,11 +903,6 @@ function pathOf(poly: Polygon): string {
   return `M${poly.map((p) => `${round2(p.x)} ${round2(p.y)}`).join('L')}Z`;
 }
 
-/**
- * The centre nearest the centroid at which a w × h box lies inside a convex
- * cell, CELL_PAD from its edges: the centroid first, then a 9 × 9 grid over
- * the middle 64% of the cell's bounding box, nearest first.
- */
 /** A convex cell's inward edge lines (unit normal and offset) and its box, once per cell: seatIn tests many boxes in it. */
 interface PreparedCell { edges: number[]; x0: number; x1: number; y0: number; y1: number }
 const PREPARED = new WeakMap<Polygon, PreparedCell>();
@@ -956,6 +937,11 @@ function prepared(poly: Polygon): PreparedCell {
   return cell;
 }
 
+/**
+ * The centre nearest the centroid at which a w × h box lies inside a convex
+ * cell, CELL_PAD from its edges: the centroid first, then a 9 × 9 grid over
+ * the middle 64% of the cell's bounding box, nearest first.
+ */
 function seatIn(poly: Polygon, at: Pt, w: number, h: number): Pt | undefined {
   const cell = prepared(poly);
   const bw = cell.x1 - cell.x0;

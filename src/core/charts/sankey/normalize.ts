@@ -3,12 +3,12 @@
  * links, node totals and the Other bucket. No text and no geometry.
  */
 
-import { NormalizeError } from '../../normalize/shared';
 import { parseFormatExample } from '../../formatSpec';
 import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
 import { findCycle, graphColumns, type FlowLink, type FlowNode } from './geometry';
 import type { SankeyData, SankeyOptions } from './types';
+import { refuseData } from '../refuseData';
 
 /** A percent format with nodeValue 'share' or 'value-share' formats the shares, not the flow values. */
 export const sankeyShareFormat = (options: SankeyOptions): string | undefined =>
@@ -41,81 +41,73 @@ export interface SankeyGraph {
   total: number;
   /** The stage of each column, when stages are known or `data.stages` names the columns. */
   columns: { id?: Id; label?: string }[];
-  staged: boolean;
   order: 'flow' | 'data';
-  /** The Other label in this chart's words. */
-  otherLabel: string;
   warnings: LintWarning[];
 }
 
 /** One key part: `%`, `:` and `>` escaped, so a key never reads as two parts. */
-export function keyPart(part: string): string {
-  return part.replace(/%/g, '%25').replace(/:/g, '%3A').replace(/>/g, '%3E');
-}
+const keyPart = (part: string): string => part.replace(/%/g, '%25').replace(/:/g, '%3A').replace(/>/g, '%3E');
 
 const nodeKey = (id: Id, stage?: Id): Id => (stage === undefined ? keyPart(id) : `${keyPart(stage)}:${keyPart(id)}`);
-const linkKey = (source: Id, target: Id): Id => `${source}>${target}`;
 
 export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGraph {
   const warnings: LintWarning[] = [];
   if (!data || !Array.isArray(data.links) || data.links.length === 0) {
-    throw new NormalizeError('empty-data', 'links', 'sankey requires at least one link', 'Add links of source, target and value.', undefined, ['data', 'links']);
+    refuseData('empty-data', ['links'], 'sankey requires at least one link', 'Add links of source, target and value.');
   }
   const staged = data.links[0]!.sourceStage !== undefined || data.links[0]!.targetStage !== undefined;
   data.links.forEach((link, index) => {
     const value = link.value as unknown;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new NormalizeError('sankey-value-missing', `links[${index}].value`, `link ${link.source} → ${link.target} has no numeric value (${String(value)})`,
-        'Send a number, 0 or more, or leave the row out.', undefined, ['data', 'links', index, 'value']);
+      refuseData('sankey-value-missing', ['links', index, 'value'], `link ${link.source} → ${link.target} has no numeric value (${String(value)})`,
+        'Send a number, 0 or more, or leave the row out.');
     }
     if (value < 0) {
-      throw new NormalizeError('sankey-value-negative', `links[${index}].value`, `link ${link.source} → ${link.target} has a negative value ${value}; a flow cannot be negative`,
-        'Send the flow in the other direction as a positive value, or leave the row out.', undefined, ['data', 'links', index, 'value']);
+      refuseData('sankey-value-negative', ['links', index, 'value'], `link ${link.source} → ${link.target} has a negative value ${value}; a flow cannot be negative`,
+        'Send the flow in the other direction as a positive value, or leave the row out.');
     }
     const both = link.sourceStage !== undefined && link.targetStage !== undefined;
     const none = link.sourceStage === undefined && link.targetStage === undefined;
     if (staged ? !both : !none) {
-      throw new NormalizeError('sankey-stage-mixed', `links[${index}]`, `link ${link.source} → ${link.target} ${staged ? 'misses a stage' : 'names a stage'}, while link 0 ${staged ? 'names both stages' : 'names none'}`,
-        'Set sourceStage and targetStage on every link, or on none.', undefined, ['data', 'links', index]);
+      refuseData('sankey-stage-mixed', ['links', index], `link ${link.source} → ${link.target} ${staged ? 'misses a stage' : 'names a stage'}, while link 0 ${staged ? 'names both stages' : 'names none'}`,
+        'Set sourceStage and targetStage on every link, or on none.');
     }
   });
   const zero = data.links.filter((link) => link.value === 0).length;
   if (zero > 0) warnings.push({ code: 'sankey-zero-link', severity: 'info', message: `${zero} link${zero === 1 ? '' : 's'} with value 0 draw nothing` });
   const links = data.links.map((link, index) => ({ link, index })).filter(({ link }) => link.value > 0);
-  if (links.length === 0) throw new NormalizeError('empty-data', 'links', 'every sankey link has value 0, so nothing flows', 'Send at least one link above 0.', undefined, ['data', 'links']);
+  if (links.length === 0) refuseData('empty-data', ['links'], 'every sankey link has value 0, so nothing flows', 'Send at least one link above 0.');
 
   // ---- the shared id order: data.nodes, then first seen in links ----
   const spec = new Map((data.nodes ?? []).map((node) => [node.id, node] as const));
   const idOrder = new Map<Id, number>();
   for (const node of data.nodes ?? []) idOrder.set(node.id, idOrder.size);
-  for (const { link } of links) for (const id of [link.source, link.target]) if (!idOrder.has(id)) idOrder.set(id, idOrder.size);
   const named = new Set(links.flatMap(({ link }) => [link.source, link.target]));
+  for (const id of named) if (!idOrder.has(id)) idOrder.set(id, idOrder.size);
   const unused = (data.nodes ?? []).filter((node) => !named.has(node.id)).map((node) => node.id);
   if (unused.length > 0) warnings.push({ code: 'sankey-unused-node', severity: 'info', message: `data.nodes lists ${unused.map((id) => `'${id}'`).join(', ')}, which no link names, so ${unused.length === 1 ? 'it draws' : 'they draw'} nothing` });
 
   // ---- stages: their order, and the column of each node ----
   let stageIds: Id[] = [];
   if (staged) {
-    const seen: Id[] = [];
-    for (const { link } of links) for (const stage of [link.sourceStage!, link.targetStage!]) if (!seen.includes(stage)) seen.push(stage);
     if (data.stages) {
       stageIds = data.stages.map((stage) => stage.id);
       links.forEach(({ link, index }) => {
         for (const [field, stage] of [['sourceStage', link.sourceStage!], ['targetStage', link.targetStage!]] as const) {
           if (!stageIds.includes(stage)) {
-            throw new NormalizeError('sankey-unknown-stage', `links[${index}].${field}`, `link ${link.source} → ${link.target} names stage '${stage}', which data.stages does not list`,
-              `Add { id: '${stage}' } to data.stages in its place, or correct the stage.`, undefined, ['data', 'links', index, field]);
+            refuseData('sankey-unknown-stage', ['links', index, field], `link ${link.source} → ${link.target} names stage '${stage}', which data.stages does not list`,
+              `Add { id: '${stage}' } to data.stages in its place, or correct the stage.`);
           }
         }
       });
     } else {
-      stageIds = stageOrder(seen, links.map(({ link }) => [link.sourceStage!, link.targetStage!] as const), warnings);
+      stageIds = stageOrder(links.map(({ link }) => [link.sourceStage!, link.targetStage!] as const), warnings);
     }
     links.forEach(({ link, index }) => {
       if (stageIds.indexOf(link.targetStage!) <= stageIds.indexOf(link.sourceStage!)) {
-        throw new NormalizeError('sankey-stage-backward', `links[${index}]`,
+        refuseData('sankey-stage-backward', ['links', index],
           `link ${link.source} (${link.sourceStage}) → ${link.target} (${link.targetStage}) does not run forward: its target stage ${link.targetStage === link.sourceStage ? 'is its source stage' : 'comes before its source stage'}`,
-          'A flow runs from an earlier stage to a later one. Correct the stages, or the order in data.stages.', undefined, ['data', 'links', index]);
+          'A flow runs from an earlier stage to a later one. Correct the stages, or the order in data.stages.');
       }
     });
   }
@@ -146,15 +138,15 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
     const cycle = findCycle(nodes.length, merged.links);
     if (cycle) {
       const names = cycle.map((node) => nodes[node]!.label).join(' → ');
-      throw new NormalizeError('sankey-cycle', 'links', `the links form a cycle: ${names}; a sankey draws flows that run one way`,
-        "Give every link sourceStage and targetStage, so a repeat visit (the same segment next month) is a new node in a later stage.", undefined, ['data', 'links']);
+      refuseData('sankey-cycle', ['links'], `the links form a cycle: ${names}; a sankey draws flows that run one way`,
+        "Give every link sourceStage and targetStage, so a repeat visit (the same segment next month) is a new node in a later stage.");
     }
     const columns = graphColumns(nodes.length, merged.links);
     nodes.forEach((node, i) => { node.column = columns[i]!; });
     columnCount = Math.max(...columns) + 1;
     if (data.stages && data.stages.length !== columnCount) {
-      throw new NormalizeError('sankey-stage-count', 'stages', `data.stages names ${data.stages.length} column${data.stages.length === 1 ? '' : 's'}, while the links draw ${columnCount}`,
-        `Name the ${columnCount} columns left to right, or give links sourceStage and targetStage.`, undefined, ['data', 'stages']);
+      refuseData('sankey-stage-count', ['stages'], `data.stages names ${data.stages.length} column${data.stages.length === 1 ? '' : 's'}, while the links draw ${columnCount}`,
+        `Name the ${columnCount} columns left to right, or give links sourceStage and targetStage.`);
     }
     stageIds = data.stages?.map((stage) => stage.id) ?? [];
   }
@@ -171,39 +163,27 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
     const columnTotal = new Array<number>(columnCount).fill(0);
     for (const node of nodes) columnTotal[node.column]! += node.value;
     const small = (node: GraphNode) => node.value < share * columnTotal[node.column]!;
-    let fold: Set<number>;
-    if (staged) {
-      // One member set in every stage: an id folds where it appears, or nowhere.
-      const ids = [...new Set(nodes.map((node) => node.id))].filter((id) => nodes.every((node) => node.id !== id || small(node)));
-      fold = ids.length >= 2 ? new Set(nodes.flatMap((node, i) => (ids.includes(node.id) ? [i] : []))) : new Set();
-    } else {
-      fold = new Set();
-      for (let column = 0; column < columnCount; column++) {
-        const candidates = nodes.flatMap((node, i) => (node.column === column && small(node) ? [i] : []));
-        if (candidates.length >= 2) candidates.forEach((i) => fold.add(i));
-      }
-    }
+    // With stages an id folds in every stage where it appears, or nowhere.
+    const foldable = nodes.filter((node) => (staged ? nodes.every((same) => same.id !== node.id || small(same)) : small(node)));
+    const fold = new Set(foldable.filter((node) => (staged ? foldable.some((other) => other.id !== node.id)
+      : foldable.some((other) => other !== node && other.column === node.column))));
     if (fold.size > 0) {
       const kept: GraphNode[] = [];
-      const remap = new Map<number, number>();
-      const others = new Map<number, number>();
-      nodes.forEach((node, i) => {
-        if (!fold.has(i)) { remap.set(i, kept.length); kept.push(node); return; }
-        let at = others.get(node.column);
-        if (at === undefined) {
-          at = kept.length;
-          others.set(node.column, at);
-          const stage = staged ? stageIds[node.column] : undefined;
-          kept.push({
-            key: `%other:${node.column}`, id: otherLabel, ...(stage !== undefined ? { stage } : {}), label: otherLabel, column: node.column,
+      const placeOf = nodes.map((node) => {
+        if (!fold.has(node)) return kept.push(node) - 1;
+        let bucket = kept.find((other) => other.other && other.column === node.column);
+        if (!bucket) {
+          bucket = {
+            key: `%other:${node.column}`, id: otherLabel, ...(staged ? { stage: node.stage! } : {}), label: otherLabel, column: node.column,
             value: 0, in: 0, out: 0, first: Number.MAX_SAFE_INTEGER, other: true, members: [],
-          });
+          };
+          kept.push(bucket);
         }
-        kept[at]!.members!.push({ id: node.id, label: node.label, value: node.value });
-        remap.set(i, at);
+        bucket.members!.push({ id: node.id, label: node.label, value: node.value });
+        return kept.indexOf(bucket);
       });
       // An Other node is as tall as its members together, so the column keeps its total.
-      merged = mergeLinks(merged.links.map((link) => ({ ...link, source: remap.get(link.source)!, target: remap.get(link.target)! })), kept);
+      merged = mergeLinks(merged.links.map((link) => ({ ...link, source: placeOf[link.source]!, target: placeOf[link.target]! })), kept);
       nodes.length = 0;
       nodes.push(...kept);
       totals(nodes, merged.links);
@@ -219,7 +199,7 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
       const stage = data.stages?.find((entry) => entry.id === id);
       return id === undefined ? {} : { id, label: stage?.label ?? id };
     }),
-    staged, order: options.order ?? (repeats ? 'data' : 'flow'), otherLabel, warnings,
+    order: options.order ?? (repeats ? 'data' : 'flow'), warnings,
   };
 }
 
@@ -228,7 +208,7 @@ function mergeLinks(list: FlowLink[], nodes: readonly GraphNode[]): { links: Gra
   const byKey = new Map<Id, GraphLink>();
   let duplicates = 0;
   for (const link of list) {
-    const key = linkKey(nodes[link.source]!.key, nodes[link.target]!.key);
+    const key = `${nodes[link.source]!.key}>${nodes[link.target]!.key}`;
     const known = byKey.get(key);
     if (known) { known.value += link.value; duplicates++; continue; }
     byKey.set(key, { ...link, key });
@@ -248,7 +228,8 @@ function totals(nodes: GraphNode[], links: readonly GraphLink[]): void {
  * among those ready. When more than one stage is ready at a step, the links
  * leave the order open; the chart warns. A cycle among stages is refused.
  */
-function stageOrder(seen: readonly Id[], pairs: readonly (readonly [Id, Id])[], warnings: LintWarning[]): Id[] {
+function stageOrder(pairs: readonly (readonly [Id, Id])[], warnings: LintWarning[]): Id[] {
+  const seen = [...new Set(pairs.flat())];
   const into = new Map(seen.map((stage) => [stage, new Set<Id>()]));
   for (const [from, to] of pairs) if (from !== to) into.get(to)!.add(from);
   const order: Id[] = [];
@@ -257,8 +238,8 @@ function stageOrder(seen: readonly Id[], pairs: readonly (readonly [Id, Id])[], 
     const ready = seen.filter((stage) => !order.includes(stage) && [...into.get(stage)!].every((from) => order.includes(from)));
     if (ready.length === 0) {
       const left = seen.filter((stage) => !order.includes(stage));
-      throw new NormalizeError('sankey-stage-backward', 'links', `the stages ${left.map((stage) => `'${stage}'`).join(', ')} link to each other in both directions, so they have no order`,
-        'Correct the stages of the links that run backward, or set the order in data.stages.', undefined, ['data', 'links']);
+      refuseData('sankey-stage-backward', ['links'], `the stages ${left.map((stage) => `'${stage}'`).join(', ')} link to each other in both directions, so they have no order`,
+        'Correct the stages of the links that run backward, or set the order in data.stages.');
     }
     if (ready.length > 1) open = true;
     order.push(ready[0]!);

@@ -1,8 +1,6 @@
 import { generatedIdWarnings } from '../../schema/generatedColumns';
-import { rectLineDistance, type Point, type Rect, type Size } from '../../geometry';
-import { NormalizeError } from '../../normalize/shared';
-import { fitText } from '../../label/fitText';
-import { compileIcon } from '../../icons';
+import { inflate, rectLineDistance, type Point, type Rect, type Size } from '../../geometry';
+import { fitText, lineBox } from '../../label/fitText';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
 import type { DiagramEdge, DiagramGroup, DiagramLane, DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
@@ -11,7 +9,8 @@ import type { Theme } from '../../types/theme';
 import { diagramSceneId } from './ids';
 import { groupWithin, type NormalizedDiagram } from './model';
 import { snap, type FixedRoute, type OrgChartLayout } from './orgChart';
-import { BOX_LABEL_INSET, edgeOwner, laneOwner, nodeOwner, q, qRect, storePath, type DiagramPalette } from './primitives';
+import { BOX_LABEL_INSET, edgeOwner, emptyPreset, groupOwner, iconScene, laneOwner, MinHeap, nodeOwner, pointInRect, q, qPoint, qRect, storePath, type DiagramPalette } from './primitives';
+import { refuseData } from '../refuseData';
 
 /**
  * The architecture diagram: zones side by side or labelled lanes, with every
@@ -65,7 +64,7 @@ interface Env {
   /** Set once an edge had to leave a shared run. */
   parted?: boolean;
   labelBlocks?: Map<string, LabelBlock[]>;
-  nodeText?: Map<string, NodeText | undefined>;
+  nodeText?: Map<string, number | undefined>;
   name: FontSpec;
   text: FontSpec;
   title: FontSpec;
@@ -167,25 +166,31 @@ export function layoutArchitecture(
 function insetWarnings(inset: NonNullable<NormalizedDiagram['inset']>, panelW: number, fonts: ArchitectureFonts, measure: TextMeasurer, u: number): LintWarning[] {
   const tracks = inset.columnOverrides;
   if (!tracks) return [];
+  const rows = inset.rows ?? [];
   const unknown = generatedIdWarnings('diagram', 'columnOverrides', tracks, inset.rows ? ['label', 'value'] : [])
     .map((warning) => ({ ...warning, field: ['data', 'inset', 'columnOverrides', warning.field!.at(-1)!] }));
-  const widest = Math.max(...(inset.rows ?? []).map((row) => (tracks.label?.width ?? measure(row.label, fonts.text).width) + (tracks.value?.width ?? measure(row.value, fonts.name).width) + 2 * u), 0);
+  const widest = Math.max(...insetRowWidths(inset, fonts, measure).map((width) => width + 2 * u), 0);
   const capped = inset.rows !== undefined && (tracks.label?.width !== undefined || tracks.value?.width !== undefined)
     && (widest > panelW + 1 || (tracks.value?.width ?? 0) > Math.floor(panelW / 2));
-  const rows = inset.rows ?? [];
-  const floored = (tracks.label?.width !== undefined && rows.some((row) => row.label.split(/\s+/).some((word) => Math.ceil(measure(word, fonts.text).width) + 1 > tracks.label!.width!)))
-    || (tracks.value?.width !== undefined && rows.some((row) => Math.ceil(measure(row.value, fonts.name).width) + 1 > tracks.value!.width!));
+  const floored = rows.some((row) => linesWidth(row.label.split(/\s+/), fonts.text, measure) > (tracks.label?.width ?? Infinity)
+    || linesWidth([row.value], fonts.name, measure) > (tracks.value?.width ?? Infinity));
   return [...unknown, ...(capped ? [{ code: 'generated-column-width-capped', severity: 'warn' as const, field: ['data', 'inset', 'columnOverrides'],
     message: `the authored inset columns do not fit the ${Math.round(panelW)} px panel, so they were reduced`, suggest: 'Use smaller widths, or give the chart more width.' }] : []),
     ...(floored ? [{ code: 'generated-column-width-floored', severity: 'warn' as const, field: ['data', 'inset', 'columnOverrides'],
       message: 'an authored inset width is narrower than its text, so it was raised', suggest: 'Use a larger width, or leave the width out.' }] : [])];
 }
 
+/** The width of the widest of some lines, on whole pixels. */
+const linesWidth = (lines: readonly string[], font: FontSpec, measure: TextMeasurer) => Math.ceil(Math.max(...lines.map((line) => measure(line, font).width))) + 1;
+
+/** What each inset row asks for: the authored widths, else those of its text. */
+const insetRowWidths = ({ rows, columnOverrides: tracks }: NonNullable<NormalizedDiagram['inset']>, fonts: ArchitectureFonts, measure: TextMeasurer): number[] =>
+  (rows ?? []).map((row) => (tracks?.label?.width ?? measure(row.label, fonts.text).width) + (tracks?.value?.width ?? measure(row.value, fonts.name).width));
+
 /** The panel's width beside the exhibit: what its text asks for, within limits. */
 function insetWidth(inset: NonNullable<NormalizedDiagram['inset']>, plotW: number, fonts: ArchitectureFonts, measure: TextMeasurer, u: number): number {
-  const tracks = inset.columnOverrides;
   const need = Math.max(inset.heading === false ? 0 : measure(inset.title, fonts.title).width,
-    ...(inset.rows ?? []).map((row) => (tracks?.label?.width ?? measure(row.label, fonts.text).width) + (tracks?.value?.width ?? measure(row.value, fonts.name).width) + 3 * u),
+    ...insetRowWidths(inset, fonts, measure).map((width) => width + 3 * u),
     ...(inset.kpis ?? []).flatMap((kpi) => [measure(kpi.value, kpiFont(fonts)).width, measure(kpi.label, fonts.text).width]));
   return q(Math.max(36 * u, Math.min(Math.ceil(need), INSET_MAX_SHARE * plotW)));
 }
@@ -197,7 +202,7 @@ function insetPanel(inset: NonNullable<NormalizedDiagram['inset']>, box: { x: nu
   const labels: NonNullable<OrgChartLayout['channelLabels']> = [];
   const seat = (id: string, text: string, font: FontSpec, x: number, y: number, width: number, align: 'left' | 'right' | 'center' = 'left') => {
     const wrapped = wrapText(text, font, width, 4, measure);
-    const w = Math.ceil(Math.max(...wrapped.lines.map((line) => measure(line, font).width))) + 1;
+    const w = linesWidth(wrapped.lines, font, measure);
     const h = wrapped.lines.length * font.size * (font.lineHeight ?? 1.2);
     labels.push({ id: `inset-label:${id}`, text, rect: qRect({ x: align === 'right' ? x + width - w : align === 'center' ? x + (width - w) / 2 : x, y, w, h }), owner: {}, font });
     return h;
@@ -218,12 +223,12 @@ function insetPanel(inset: NonNullable<NormalizedDiagram['inset']>, box: { x: nu
     y += tallest + 2 * u;
   }
   // An aligned column has one edge: the value column is as wide as its widest value, which also gives the names one room.
-  const widestValue = tracks?.value?.align === undefined && (tracks?.label?.align ?? 'left') === 'left' ? 0 : Math.max(0, ...(inset.rows ?? []).map((row) => Math.ceil(measure(row.value, fonts.name).width) + 1));
-  (inset.rows ?? []).forEach((row, index) => {
-    const value = Math.min(Math.max(Math.ceil(measure(row.value, fonts.name).width) + 1, tracks?.value?.width ?? 0, widestValue), Math.floor(box.w / 2));
+  const rows = inset.rows ?? [];
+  const widestValue = tracks?.value?.align === undefined && (tracks?.label?.align ?? 'left') === 'left' || rows.length === 0 ? 0 : linesWidth(rows.map((row) => row.value), fonts.name, measure);
+  rows.forEach((row, index) => {
+    const value = Math.min(Math.max(linesWidth([row.value], fonts.name, measure), tracks?.value?.width ?? 0, widestValue), Math.floor(box.w / 2));
     const room = box.w - value - 2 * u;
-    const wordFloor = Math.max(0, ...row.label.split(/\s+/).map((word) => Math.ceil(measure(word, fonts.text).width) + 1));
-    const nameW = tracks?.label?.width === undefined ? room : Math.min(room, Math.max(wordFloor, tracks.label.width));
+    const nameW = tracks?.label?.width === undefined ? room : Math.min(room, Math.max(linesWidth(row.label.split(/\s+/), fonts.text, measure), tracks.label.width));
     const name = seat(`row:${index}:label`, row.label, fonts.text, box.x, y, nameW, tracks?.label?.align);
     const worth = seat(`row:${index}:value`, row.value, fonts.name, box.x + box.w - value, y, value, tracks?.value?.align ?? 'right');
     y += Math.max(name, worth) + u;
@@ -247,7 +252,7 @@ function planArchitecture(
   const key = [plot.x, plot.y, plot.w, u, fonts.name.size, fonts.text.size, fonts.title.size, fonts.badge.size].join();
   const planned = plans?.get(key);
   const env: Env = { data, options, plot: { ...plot, h: Infinity }, ...fonts, measure, u, badges,
-    order: planned?.order ?? rankNodes(data), neighbours: planned?.neighbours ?? neighboursOf(data) };
+    order: planned?.order ?? longestPath(data.nodes, data), neighbours: planned?.neighbours ?? neighboursOf(data) };
   if (planned) return emit(planned.arrangement, planned.geometry, planned.routed, { ...env, plot }, palette, theme);
   const finish = (plan: Plan) => {
     plans?.set(key, { ...plan, order: env.order, neighbours: env.neighbours });
@@ -311,16 +316,20 @@ function planArchitecture(
   return finish(last);
 }
 
-/** Longest path over the forward edges, with each return edge read backward. */
-function rankNodes(data: NormalizedDiagram): Map<string, number> {
-  const rank = new Map(data.nodes.map((node) => [node.id, 0]));
-  const steps = data.edges.filter((edge) => !selfLoop(edge)).map((edge) => edge.flow === 'return'
-    ? [edge.target.nodeId, edge.source.nodeId] as const : [edge.source.nodeId, edge.target.nodeId] as const);
-  for (let pass = 0; pass < data.nodes.length; pass++) {
+/** Longest path over the edges between some nodes, with each return edge read backward. */
+function longestPath(nodes: readonly DiagramNode[], data: NormalizedDiagram, stepOf: (from: DiagramNode, to: DiagramNode) => number = () => 1): Map<string, number> {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const rank = new Map(nodes.map((node) => [node.id, 0]));
+  const steps = data.edges.filter((edge) => byId.has(edge.source.nodeId) && byId.has(edge.target.nodeId) && !selfLoop(edge)).map((edge) => {
+    const [from, to] = edge.flow === 'return' ? [edge.target.nodeId, edge.source.nodeId] : [edge.source.nodeId, edge.target.nodeId];
+    return { from, to, step: stepOf(byId.get(from)!, byId.get(to)!) };
+  });
+  for (let pass = 0; pass < nodes.length; pass++) {
     let changed = false;
-    for (const [from, to] of steps) {
-      if (rank.get(to)! < rank.get(from)! + 1 && rank.get(from)! + 1 < data.nodes.length) {
-        rank.set(to, rank.get(from)! + 1);
+    for (const { from, to, step } of steps) {
+      const need = rank.get(from)! + step;
+      if (need > rank.get(to)! && need < nodes.length) {
+        rank.set(to, need);
         changed = true;
       }
     }
@@ -355,8 +364,11 @@ function unitsOf(env: Env): Unit[] {
   const units = tree(undefined, []);
   const free = data.nodes.filter((node) => !node.groupId).sort((a, b) => env.order.get(a.id)! - env.order.get(b.id)!);
   for (const node of free) {
-    const to = data.edges.filter((edge) => edge.flow !== 'return' && !selfLoop(edge) && edge.source.nodeId === node.id).map((edge) => unitIndex(units, edge.target.nodeId)).filter((index) => index >= 0);
-    const from = data.edges.filter((edge) => edge.flow !== 'return' && !selfLoop(edge) && edge.target.nodeId === node.id).map((edge) => unitIndex(units, edge.source.nodeId)).filter((index) => index >= 0);
+    /** The units at the other end of the node's forward edges. */
+    const linked = (here: 'source' | 'target', there: 'source' | 'target') => data.edges.filter((edge) => edge.flow !== 'return' && !selfLoop(edge) && edge[here].nodeId === node.id)
+      .map((edge) => units.findIndex((unit) => unit.nodes.some((other) => other.id === edge[there].nodeId))).filter((index) => index >= 0);
+    const to = linked('source', 'target');
+    const from = linked('target', 'source');
     let seat = to.length > 0 ? Math.min(...to) : from.length > 0 ? Math.max(...from) + 1 : units.length;
     // A frameless run stays out of a nested zone.
     while (seat > 0 && seat < units.length && units[seat]!.chain[0] !== undefined && units[seat - 1]!.chain[0] === units[seat]!.chain[0]) seat++;
@@ -390,8 +402,6 @@ function bandFrames(band: Band): BandFrame[] {
   }
   return [...frames.values()];
 }
-
-const unitIndex = (units: readonly Unit[], id: string): number => units.findIndex((unit) => unit.nodes.some((node) => node.id === id));
 
 /**
  * How many node columns fit a width: as many as hold the widest node with its text on one line, with the narrowest
@@ -442,8 +452,11 @@ function fallbackArrangement(env: Env): Arrangement {
   return env.options.flow === 'lanes' ? arrangeLanes(env, 1)! : arrangeColumns(env, unitsOf(env), 1, 1, 1)!;
 }
 
+/** Seats a node in one column of a band, on one row or on several. */
+type Put = (node: DiagramNode, col: number, r0: number, r1?: number) => void;
+
 function refuseTrack(a: string, b: string): never {
-  throw new NormalizeError('diagram-track-conflict', 'nodes', `nodes '${a}' and '${b}' claim one cell`, `give '${b}' another track`, undefined, ['data', 'nodes']);
+  refuseData('diagram-track-conflict', ['nodes'], `nodes '${a}' and '${b}' claim one cell`, `give '${b}' another track`);
 }
 
 function arrangeColumns(env: Env, units: readonly Unit[], perBand: number, inner: number, cap: number): Arrangement | undefined {
@@ -477,10 +490,13 @@ function arrangeColumns(env: Env, units: readonly Unit[], perBand: number, inner
     const members = slice.map((unit) => ({ ...unit }));
     const band = bands.length;
     const taken = new Map<string, string>();
-    const claim = (id: string, c: number, r: number) => {
-      const other = taken.get(`${c}:${r}`);
-      if (other) refuseTrack(other, id);
-      taken.set(`${c}:${r}`, id);
+    const put: Put = (node, col, r0, r1 = r0) => {
+      for (let r = r0; r <= r1; r++) {
+        const other = taken.get(`${col}:${r}`);
+        if (other) refuseTrack(other, node.id);
+        taken.set(`${col}:${r}`, node.id);
+      }
+      cells.set(node.id, { node, band, c0: col, c1: col, r0, r1 });
     };
     const free = (c: number, r: number) => !taken.has(`${c}:${r}`);
     let cols = 0;
@@ -496,32 +512,21 @@ function arrangeColumns(env: Env, units: readonly Unit[], perBand: number, inner
         for (const node of unit.nodes) {
           const col = cols + ranks.indexOf(local.get(node.id)!);
           if (node.span === 'full') full.push({ node, col });
-          else if (node.track !== undefined) {
-            const row = tracks.indexOf(node.track);
-            claim(node.id, col, row);
-            cells.set(node.id, { node, band, c0: col, c1: col, r0: row, r1: row });
-          } else pending.push({ node, col });
+          else if (node.track !== undefined) put(node, col, tracks.indexOf(node.track));
+          else pending.push({ node, col });
         }
       } else {
         // Too wide for the width: the nodes flow in reading order and leave their tracks.
         const read = [...unit.nodes].sort((a, b) => env.order.get(a.id)! - env.order.get(b.id)!);
         unit.c1 = cols + inner - 1;
-        read.forEach((node, index) => {
-          const col = cols + (index % inner);
-          const row = Math.floor(index / inner);
-          claim(node.id, col, row);
-          cells.set(node.id, { node, band, c0: col, c1: col, r0: row, r1: row });
-        });
+        read.forEach((node, index) => put(node, cols + (index % inner), Math.floor(index / inner)));
       }
       cols = unit.c1 + 1;
     }
     if (cols > cap) return undefined;
-    settleUntracked(pending, cells, free, claim, band, env);
+    settleUntracked(pending, cells, free, put, band, env);
     const rows = Math.max(1, ...[...cells.values()].filter((cell) => cell.band === band).map((cell) => cell.r1 + 1));
-    for (const { node, col } of full) {
-      for (let r = 0; r < rows; r++) claim(node.id, col, r);
-      cells.set(node.id, { node, band, c0: col, c1: col, r0: 0, r1: rows - 1 });
-    }
+    for (const { node, col } of full) put(node, col, 0, rows - 1);
     bands.push({ cols, rows, units: members });
   }
   compressRows(cells, bands);
@@ -529,25 +534,8 @@ function arrangeColumns(env: Env, units: readonly Unit[], perBand: number, inner
 }
 
 /** Each edge inside a unit steps one column, unless its ends sit on different tracks and can stack. */
-function localColumns(unit: Unit, env: Env): Map<string, number> {
-  const ids = new Map(unit.nodes.map((node) => [node.id, node]));
-  const col = new Map(unit.nodes.map((node) => [node.id, 0]));
-  const steps = env.data.edges.filter((edge) => ids.has(edge.source.nodeId) && ids.has(edge.target.nodeId) && !selfLoop(edge))
-    .map((edge) => (edge.flow === 'return' ? [edge.target.nodeId, edge.source.nodeId] : [edge.source.nodeId, edge.target.nodeId]) as [string, string]);
-  for (let pass = 0; pass < unit.nodes.length; pass++) {
-    let changed = false;
-    for (const [from, to] of steps) {
-      const [a, b] = [ids.get(from)!.track, ids.get(to)!.track];
-      const need = col.get(from)! + (a !== undefined && b !== undefined && a !== b ? 0 : 1);
-      if (need > col.get(to)! && need < unit.nodes.length) {
-        col.set(to, need);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-  return col;
-}
+const localColumns = (unit: Unit, env: Env): Map<string, number> =>
+  longestPath(unit.nodes, env.data, (from, to) => (from.track !== undefined && to.track !== undefined && from.track !== to.track ? 0 : 1));
 
 /**
  * A node without a track takes the track of its neighbours, and spans the
@@ -555,7 +543,7 @@ function localColumns(unit: Unit, env: Env): Map<string, number> {
  */
 function settleUntracked(
   pending: Array<{ node: DiagramNode; col: number }>, cells: Map<string, Cell>,
-  free: (c: number, r: number) => boolean, claim: (id: string, c: number, r: number) => void, band: number, env: Env,
+  free: (c: number, r: number) => boolean, put: Put, band: number, env: Env,
 ): void {
   const rest = [...pending];
   const inBand = (id: string) => (cells.get(id)?.band === band ? cells.get(id) : undefined);
@@ -571,14 +559,12 @@ function settleUntracked(
     const hi = Math.max(...near.map((cell) => cell.r1));
     const span = near.length > 1 && hi > lo && Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).every((r) => free(col, r));
     if (span) {
-      for (let r = lo; r <= hi; r++) claim(node.id, col, r);
-      cells.set(node.id, { node, band, c0: col, c1: col, r0: lo, r1: hi });
+      put(node, col, lo, hi);
       continue;
     }
     let row = near.length > 0 ? lo : 0;
     while (!free(col, row)) row++;
-    claim(node.id, col, row);
-    cells.set(node.id, { node, band, c0: col, c1: col, r0: row, r1: row });
+    put(node, col, row);
   }
 }
 
@@ -614,7 +600,10 @@ function arrangeLanes(env: Env, cap: number): Arrangement | undefined {
     const seated = nodes.filter((node) => node.span !== 'full');
     if (seated.length > 0) {
       if (reflow) {
-        seated.forEach((node, index) => cells.set(node.id, { node, band: 0, c0: index % cols, c1: index % cols, r0: row + Math.floor(index / cols), r1: row + Math.floor(index / cols) }));
+        seated.forEach((node, index) => {
+          const [col, line] = [index % cols, row + Math.floor(index / cols)];
+          cells.set(node.id, { node, band: 0, c0: col, c1: col, r0: line, r1: line });
+        });
         row += Math.ceil(seated.length / cols);
       } else {
         seatLane(seated, tracks, cols, row, cells, env);
@@ -670,8 +659,6 @@ function widenToNeighbours(cells: Map<string, Cell>, env: Env): void {
   }
 }
 
-interface NodeText { height: number }
-
 const lockWidth = (node: DiagramNode, u: number) => (node.protected ? 3.5 * u : 0);
 
 /** What a repeated node gives up to its stacked copies. */
@@ -686,25 +673,23 @@ function frontRect(node: DiagramNode, rect: Rect): Rect {
 /** The curve of a store's ends. */
 const storeCap = (node: DiagramNode, u: number) => (node.shape.kind === 'store' ? 2 * u : 0);
 
-function nodeText(node: DiagramNode, width: number, env: Env): NodeText | undefined {
+/** The height of a node's text at a width, or undefined where it does not fit. */
+function nodeText(node: DiagramNode, width: number, env: Env): number | undefined {
   const cache = env.nodeText ??= new Map();
   const key = `${node.id}:${width}`;
-  if (cache.has(key)) return cache.get(key);
-  const result = measureNodeText(node, width, env);
-  cache.set(key, result);
-  return result;
+  if (!cache.has(key)) cache.set(key, measureNodeText(node, width, env));
+  return cache.get(key);
 }
 
-function measureNodeText(node: DiagramNode, width: number, env: Env): NodeText | undefined {
+function measureNodeText(node: DiagramNode, width: number, env: Env): number | undefined {
   const { name, text, measure, options, u } = env;
   const inner = width - 4 * u - (node.icon ? 3.5 * u : 0) - lockWidth(node, u);
   if (inner < 1) return undefined;
-  const lineH = (font: FontSpec) => font.size * (font.lineHeight ?? 1.2);
   const lead = fitText(node.label, name, inner, 3, measure, { target: options.target, typeRole: 'label' });
   if (lead.title !== undefined) return undefined;
   const second = node.secondaryLabel ? fitText(node.secondaryLabel, text, inner, 2, measure, { target: options.target, typeRole: 'label' }) : undefined;
   if (second?.title !== undefined) return undefined;
-  return { height: lead.lines.length * lineH(name) + (second ? 0.5 * u + second.lines.length * lineH(text) : 0) };
+  return lead.lines.length * lineBox(name) + (second ? 0.5 * u + second.lines.length * lineBox(text) : 0);
 }
 
 /** Turns cells and gap widths into pixels and corridor lines. */
@@ -712,11 +697,9 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
   const { plot, u, title, measure } = env;
   const lanesFlow = arrangement.lanes !== undefined;
   const pad = 2.5 * u;
-  const titleH = title.size * (title.lineHeight ?? 1.2);
+  const titleH = lineBox(title);
   // A zone title centred on its frame keeps 2 px above the nodes, also where the unit is small.
   const laneZoneGap = Math.max(0, titleH / 2 + 2 - 2 * u);
-  const innerGap = 2 * GAP_HALF;
-  const unitGap = 2 * GAP_HALF;
   const gap = (key: string, base: number) => Math.max(base, gaps.get(key) ?? 0);
   const laneLabel = lanesFlow && !arrangement.labelAbove ? laneLabelWidth(env) : 0;
   const geometry: Geometry = { rects: new Map(), textBoxes: new Map(), icons: new Map(), badges: new Map(), zones: [], loops: [], loopReach: new Map(), locks: new Map(), lanes: [], labelClaims: [], xs: [], ys: [], gaps: [], width: plot.w, labelLeft: plot.x + laneLabel };
@@ -729,9 +712,7 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
   const axisX: Array<[number, string?]> = [[left - Math.max(outerL, 2 * PITCH) / 2, 'oL'], [right + Math.max(outerR, 2 * PITCH) / 2, 'oR']];
   const axisY: Array<[number, string?]> = [];
   const strip = placePolicy(geometry, env);
-  if (strip === undefined) {
-    if (!force) return undefined;
-  }
+  if (strip === undefined && !force) return undefined;
   const flowTop = plot.y + (strip ?? 0);
   let y = flowTop;
   const spans = new Map<string, { frame: BandFrame; x0: number; x1: number; y0: number; y1: number; lines: string[]; opened: number }>();
@@ -740,9 +721,8 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
     const key = (axis: string, index: number) => `${axis}:${b}:${index}`;
     const frames = lanesFlow ? [] : bandFrames(band);
     const opening = frames.filter((frame) => !spans.has(frame.group.id));
-    const unitAfter = new Set(band.units.map((unit) => unit.c1));
     let fixed = 0;
-    for (let c = 0; c + 1 < band.cols; c++) fixed += gap(key('v', c), unitAfter.has(c) ? unitGap : innerGap);
+    for (let c = 0; c + 1 < band.cols; c++) fixed += gap(key('v', c), 2 * GAP_HALF);
     if (!lanesFlow) fixed += frames.length * 2 * pad;
     const avail = right - left - fixed;
     if (avail / band.cols < 1 && !force) return undefined;
@@ -758,7 +738,7 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
       x += columnW;
       x += frames.filter((frame) => frame.c1 === c).length * pad;
       if (c + 1 < band.cols) {
-        const width = gap(key('v', c), unitAfter.has(c) ? unitGap : innerGap) + spare;
+        const width = gap(key('v', c), 2 * GAP_HALF) + spare;
         geometry.gaps.push({ key: key('v', c), axis: 'v', rect: { x, y: 0, w: width, h: 0 } });
         axisX.push([x + width / 2, key('v', c)]);
         x += width;
@@ -774,12 +754,10 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
       const width = columnW * (cell.c1 - cell.c0 + 1) + colX[cell.c1]! - colX[cell.c0]! - columnW * (cell.c1 - cell.c0);
       const stack = stackOf(cell.node);
       const text = nodeText(cell.node, width - stack, env);
-      if (!text) {
-        if (!force) return undefined;
-      }
+      if (text === undefined && !force) return undefined;
       const badge = env.badges.get(cell.node.id);
-      const height = Math.max(11 * u, (text?.height ?? 0) + 3 * u + (badge ? badge.height + 0.5 * u : 0) + 2 * storeCap(cell.node, u)) + stack;
-      textH.set(cell.node.id, text?.height ?? 0);
+      const height = Math.max(11 * u, (text ?? 0) + 3 * u + (badge ? badge.height + 0.5 * u : 0) + 2 * storeCap(cell.node, u)) + stack;
+      textH.set(cell.node.id, text ?? 0);
       heights.set(cell.node.id, height);
       if (cell.r0 === cell.r1) rowH[cell.r0] = Math.max(rowH[cell.r0]!, height);
     }
@@ -824,14 +802,14 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
       // A label without a seat beside the loop makes it reach deeper, as a gutter grows for any other edge.
       const loop = env.data.edges.filter((edge) => selfLoop(edge) && own.some((cell) => cell.r1 === r && cell.node.id === edge.source.nodeId));
       for (const edge of loop) geometry.loopReach.set(edge.id, gap(`loop:${edge.id}`, LOOP_REACH * u));
-      if (loop.length > 0) cursor += Math.max(...loop.map((edge) => geometry.loopReach.get(edge.id)!)) + PITCH + (loop.some((edge) => edge.label) ? env.text.size * (env.text.lineHeight ?? 1.2) + TEXT_CLEARANCE + 1 : 0);
+      if (loop.length > 0) cursor += Math.max(...loop.map((edge) => geometry.loopReach.get(edge.id)!)) + PITCH + (loop.some((edge) => edge.label) ? lineBox(env.text) + TEXT_CLEARANCE + 1 : 0);
       if (lane && r === lane.r1) {
         const laneBox = geometry.lanes.at(-1)!;
         cursor += 2 * u;
         laneBox.bounds.h = cursor - laneBox.bounds.y;
       }
       if (r + 1 < band.rows) {
-        const width = gap(key('h', r), lane && r === lane.r1 ? 2 * GAP_HALF - 4 * u : innerGap);
+        const width = gap(key('h', r), lane && r === lane.r1 ? 2 * GAP_HALF - 4 * u : 2 * GAP_HALF);
         geometry.gaps.push({ key: key('h', r), axis: 'h', rect: { x: plot.x, y: cursor, w: plot.w, h: width } });
         axisY.push([cursor + width / 2, key('h', r)]);
         cursor += width;
@@ -857,7 +835,7 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
       const badge = env.badges.get(id);
       const cap = storeCap(cell.node, u);
       const reserve = (badge ? badge.height + 0.5 * u : 0) + 2 * cap;
-      if (badge) geometry.badges.set(id, qRect({ x: rect.x + rect.w - badge.width - u - lockWidth(cell.node, u), y: rect.y + u, ...{ w: badge.width, h: badge.height } }));
+      if (badge) geometry.badges.set(id, qRect({ x: rect.x + rect.w - badge.width - u - lockWidth(cell.node, u), y: rect.y + u, w: badge.width, h: badge.height }));
       const icon = cell.node.icon ? 3.5 * u : 0;
       const box = textH.get(id)!;
       const bodyTop = rect.y + reserve + (rect.h - reserve - box) / 2;
@@ -890,11 +868,8 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
   }
   for (const { frame, x0, x1, y0, y1, lines } of spans.values()) {
     const width = Math.max(...lines.map((line) => measure(line, title).width));
-    const titleBox = qRect({ x: x0 + 2 * u - 4, y: y0 + 2 * u, w: width + 8, h: lines.length * titleH });
-    geometry.labelClaims.push(titleBox);
-    if (frame.group.protected) addZoneLock(geometry, frame.group.id, titleBox, u);
-    geometry.zones.push({ id: frame.group.id, bounds: qRect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }), titleBox,
-      memberNodeIds: zoneMembers(frame.group.id, env), dashed: false, depth: frame.depth });
+    addZone(geometry, frame.group, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { y: y0 + 2 * u, w: width, h: lines.length * titleH }, u,
+      { memberNodeIds: zoneMembers(frame.group.id, env), dashed: false, depth: frame.depth });
   }
   geometry.gaps.push({ key: 'oL', axis: 'v', rect: { x: left - Math.max(outerL, 2 * PITCH), y: flowTop, w: Math.max(outerL, 2 * PITCH), h: y - flowTop } });
   geometry.gaps.push({ key: 'oR', axis: 'v', rect: { x: right, y: flowTop, w: Math.max(outerR, 2 * PITCH), h: y - flowTop } });
@@ -910,11 +885,18 @@ function place(arrangement: Arrangement, gaps: ReadonlyMap<string, number>, env:
 
 const zoneMembers = (id: string, env: Env) => env.data.nodes.filter((node) => node.groupId !== undefined && groupWithin(env.data.groups, node.groupId, id)).map((node) => node.id);
 
-function addZoneLock(geometry: Geometry, id: string, titleBox: Rect, u: number): void {
-  const size = 2.5 * u;
-  const lock = qRect({ x: titleBox.x + titleBox.w, y: titleBox.y + (Math.min(titleBox.h, 3 * u) - size) / 2, w: size, h: size });
-  geometry.locks.set(id, lock);
-  geometry.labelClaims.push(lock);
+/** Adds a zone and keeps lines off its title and its lock. */
+function addZone(geometry: Geometry, group: DiagramGroup, bounds: Rect, title: { y: number; w: number; h: number }, u: number,
+  zone: Pick<Geometry['zones'][number], 'memberNodeIds' | 'dashed' | 'depth' | 'policy'>): void {
+  const titleBox = qRect({ x: bounds.x + 2 * u - 4, y: title.y, w: title.w + 8, h: title.h });
+  geometry.labelClaims.push(titleBox);
+  if (group.protected) {
+    const size = 2.5 * u;
+    const lock = qRect({ x: titleBox.x + titleBox.w, y: titleBox.y + (Math.min(titleBox.h, 3 * u) - size) / 2, w: size, h: size });
+    geometry.locks.set(group.id, lock);
+    geometry.labelClaims.push(lock);
+  }
+  geometry.zones.push({ id: group.id, bounds: qRect(bounds), titleBox, ...zone });
 }
 
 /**
@@ -926,7 +908,7 @@ function placePolicy(geometry: Geometry, env: Env): number | undefined {
   const group = data.groups.find((item) => item.kind === 'policy');
   if (!group) return 0;
   const items = data.nodes.filter((node) => node.groupId === group.id);
-  const titleH = title.size * (title.lineHeight ?? 1.2);
+  const titleH = lineBox(title);
   const pad = 2 * u;
   const inner = plot.w - 2 * pad;
   const wide = (node: DiagramNode) => measure(node.label, name).width + (node.icon ? 3.5 * u : 0);
@@ -939,9 +921,9 @@ function placePolicy(geometry: Geometry, env: Env): number | undefined {
   for (let start = 0; start < items.length; start += columnsWide) {
     const row = items.slice(start, start + columnsWide);
     const texts = row.map((node) => nodeText(node, columnW + 4 * u, env));
-    if (texts.some((text) => !text)) return undefined;
+    if (texts.includes(undefined)) return undefined;
     // Round up to the drawing grid: a box rounded down to its nearest half pixel can end a hair short of its own text, and the second line is then dropped.
-    const height = Math.ceil(Math.max(...texts.map((text) => text!.height)) * 2) / 2;
+    const height = Math.ceil(Math.max(...texts as number[]) * 2) / 2;
     row.forEach((node, index) => {
       const rect = qRect({ x: plot.x + pad + index * (columnW + pad), y, w: columnW, h: height });
       const icon = node.icon ? 3.5 * u : 0;
@@ -952,9 +934,8 @@ function placePolicy(geometry: Geometry, env: Env): number | undefined {
     y += height + u;
   }
   const y1 = y - u + 1.5 * u;
-  const titleBox = qRect({ x: plot.x + 2 * u - 4, y: y0 - titleH / 2, w: measure(group.title, title).width + 8, h: titleH });
-  geometry.labelClaims.push(titleBox);
-  geometry.zones.push({ id: group.id, bounds: qRect({ x: plot.x, y: y0, w: plot.w, h: y1 - y0 }), titleBox, memberNodeIds: items.map((node) => node.id), dashed: true, depth: 0, policy: true });
+  addZone(geometry, group, { x: plot.x, y: y0, w: plot.w, h: y1 - y0 }, { y: y0 - titleH / 2, w: measure(group.title, title).width, h: titleH }, u,
+    { memberNodeIds: items.map((node) => node.id), dashed: true, depth: 0, policy: true });
   return y1 + 3 * u - plot.y;
 }
 
@@ -994,13 +975,9 @@ function laneZones(geometry: Geometry, env: Env, clearance: number): void {
     const y0 = Math.min(...rects.map((rect) => rect.y)) - 2 * u - clearance;
     const x1 = Math.max(...rects.map((rect) => rect.x + rect.w)) + 1.5 * u;
     const y1 = Math.max(...rects.map((rect) => rect.y + rect.h)) + 1.5 * u;
-    const bounds = qRect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-    const height = title.size * (title.lineHeight ?? 1.2);
-    const width = measure(group.title, title).width;
-    const titleBox = qRect({ x: x0 + 2 * u - 4, y: y0 - height / 2, w: width + 8, h: height });
-    geometry.labelClaims.push(titleBox);
-    if (group.protected) addZoneLock(geometry, group.id, titleBox, u);
-    geometry.zones.push({ id: group.id, bounds, titleBox, memberNodeIds: members.map((node) => node.id), dashed: true, depth: 0 });
+    const h = lineBox(title);
+    addZone(geometry, group, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { y: y0 - h / 2, w: measure(group.title, title).width, h }, u,
+      { memberNodeIds: members.map((node) => node.id), dashed: true, depth: 0 });
   }
 }
 
@@ -1124,7 +1101,7 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
   // Each self-loop holds its corner of the gutter before any other edge routes.
   const loops = new Map(data.edges.filter(selfLoop).map((edge) => [edge.id, selfLoopRoute(rects.get(edge.source.nodeId)!, geometry.loopReach.get(edge.id) ?? LOOP_REACH * env.u, env)]));
   geometry.loops = [...loops.values()].map(([a, b, c]) => ({ x: a!.x, y: a!.y, w: c!.x - a!.x, h: b!.y - a!.y }));
-  const stubClaims = [...geometry.labelClaims, ...geometry.loops].map((claim) => grown(claim, TEXT_CLEARANCE));
+  const stubClaims = [...geometry.labelClaims, ...geometry.loops].map((claim) => inflate(claim, TEXT_CLEARANCE));
   const blocked = obstacleGrid(geometry, W, H);
   const zones = geometry.zones.filter((zone) => !zone.policy);
   const frameUse = frameCrossings(geometry, zones, W, H);
@@ -1161,7 +1138,7 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
     cost.fill(Infinity);
     prev.fill(-1);
     goal.fill(Infinity);
-    const heap = new StateHeap(cost);
+    const heap = new MinHeap<number>((a, b) => cost[a]! < cost[b]! || (cost[a] === cost[b] && a < b));
     const startSide = new Map<number, Side>();
     const endSide = new Map<number, Side>();
     const across = sourceRect.x < targetRect.x + targetRect.w && targetRect.x < sourceRect.x + sourceRect.w;
@@ -1176,9 +1153,9 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
       const crossLines = horizontal ? sideLines(ys, rect.y, rect.y + rect.h) : sideLines(xs, rect.x, rect.x + rect.w);
       for (const cross of crossLines) {
         const lines = horizontal ? xs : ys;
-        const edgePos = side === 'left' ? rect.x : side === 'right' ? rect.x + rect.w : side === 'top' ? rect.y : rect.y + rect.h;
+        const edgePos = sidePosition(side, rect);
         const outward = side === 'right' || side === 'bottom';
-        const index = outward ? lines.findIndex((line) => line.pos > edgePos + NODE_CLEARANCE) : findLast(lines, (line) => line.pos < edgePos - NODE_CLEARANCE);
+        const index = outward ? lines.findIndex((line) => line.pos > edgePos + NODE_CLEARANCE) : lines.filter((line) => line.pos < edgePos - NODE_CLEARANCE).length - 1;
         if (index < 0) continue;
         const i = horizontal ? index : cross;
         const j = horizontal ? cross : index;
@@ -1207,7 +1184,6 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
       open(side, sourceRect, true);
       open(side, targetRect, false);
     }
-    const self = edgeIndex;
     const friendlyUsers = order.slice(0, edgeIndex).map((other) => joins(other, edge));
     const incompatible = (users: readonly number[] | undefined) => {
       let count = 0;
@@ -1287,8 +1263,8 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
       const seg = horizontal ? Math.min(ai, bi) + aj * W : ai + Math.min(aj, bj) * W;
       const map = horizontal ? useH : useV;
       const users = map.get(seg);
-      if (users) users.push(self);
-      else map.set(seg, [self]);
+      if (users) users.push(edgeIndex);
+      else map.set(seg, [edgeIndex]);
     }
     const first = startSide.get(trail[0]!)!;
     const lastSide = endSide.get(bestEnd)!;
@@ -1298,9 +1274,7 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
 
   const all = runs.flat();
   const counts = assignTracks(all, order, joins);
-  const offsets = (run: Run) => trackOffset(run, counts);
-  let polylines = runs.map((path) => polyline(path, geometry, offsets));
-  polylines = settleCrossings(all, runs, counts, order, geometry, polylines, joins);
+  const polylines = settleCrossings(all, runs, counts, order, geometry, joins);
   order.forEach((edge, index) => {
     const loop = loops.get(edge.id);
     if (loop) polylines[index] = loop;
@@ -1313,7 +1287,7 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
   });
 
   const needs = new Map<string, number>();
-  const need = (keys: readonly string[], value: number) => keys.forEach((key) => needs.set(key, Math.max(needs.get(key) ?? 0, value)));
+  const need = (keys: readonly string[], value: number) => keys.forEach((key) => raise(needs, key, value));
   for (const [key, tracks] of counts) {
     const [axis, index] = key.split(':');
     const line = (axis === 'h' ? ys : xs)[Number(index)]!;
@@ -1322,14 +1296,10 @@ function routeOnce(geometry: Geometry, env: Env, outward: ReadonlySet<string>, j
     else if (tracks > 1) need(line.keys, (tracks - 1) * PITCH + 2 * GAP_HALF);
   }
   problems.push(...lineProblems(order, polylines, rects, geometry, data, zones, joins));
-  const segmentBoxes = polylines.map((points) => {
-    const boxes: Rect[] = [];
-    forSegments(points, (a, b) => boxes.push({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }));
-    return boxes;
-  });
+  const segmentBoxes = polylines.map((points) => segmentsOf(points).map(([a, b]) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) })));
   const rules = geometry.lanes.flatMap((lane) => (lane.rule === undefined ? [] : [{ x: env.plot.x, y: lane.rule, w: env.plot.w, h: 1 }]));
   const frames = geometry.zones.flatMap(({ bounds: { x, y, w, h } }) => [{ x, y, w, h: 1 }, { x, y: y + h, w, h: 1 }, { x, y, w: 1, h }, { x: x + w, y, w: 1, h }]);
-  const labelBlockers = labelClaims(segmentBoxes, [...geometry.rects.values(), ...geometry.labelClaims, ...rules, ...frames]);
+  const labelBlockers = [...geometry.rects.values(), ...geometry.labelClaims, ...rules, ...frames, ...segmentBoxes.flat()];
   return { order, polylines, segmentBoxes, loops: geometry.loops, seats: new Map(), labelBlockers, routes, dots: junctions(order, polylines, joins), needs, problems };
 }
 
@@ -1390,17 +1360,12 @@ function selfLoopRoute(rect: Rect, depth: number, env: Env): Point[] {
   return [{ x: left, y: bottom }, { x: left, y: reach }, { x: right, y: reach }, { x: right, y: bottom }];
 }
 
-function findLast<T>(items: readonly T[], test: (item: T) => boolean): number {
-  for (let index = items.length - 1; index >= 0; index--) if (test(items[index]!)) return index;
-  return -1;
-}
-
 function obstacleGrid(geometry: Geometry, W: number, H: number): { h: Uint8Array; v: Uint8Array; vertex: Uint8Array } {
   const { xs, ys } = geometry;
   const grid = { h: new Uint8Array(W * H), v: new Uint8Array(W * H), vertex: new Uint8Array(W * H) };
   const boxes = [
-    ...[...geometry.rects.values()].map((rect) => ({ x: rect.x - NODE_CLEARANCE, y: rect.y - NODE_CLEARANCE, w: rect.w + 2 * NODE_CLEARANCE, h: rect.h + 2 * NODE_CLEARANCE })),
-    ...geometry.labelClaims.map((rect) => ({ x: rect.x - TEXT_CLEARANCE, y: rect.y - TEXT_CLEARANCE, w: rect.w + 2 * TEXT_CLEARANCE, h: rect.h + 2 * TEXT_CLEARANCE })),
+    ...[...geometry.rects.values()].map((rect) => inflate(rect, NODE_CLEARANCE)),
+    ...geometry.labelClaims.map((rect) => inflate(rect, TEXT_CLEARANCE)),
     ...geometry.loops,
   ];
   for (const box of boxes) {
@@ -1421,43 +1386,8 @@ function obstacleGrid(geometry: Geometry, W: number, H: number): { h: Uint8Array
   return grid;
 }
 
-class StateHeap {
-  private items: number[] = [];
-  constructor(private cost: Float64Array) {}
-  get size(): number { return this.items.length; }
-  private less(a: number, b: number): boolean { return this.cost[a]! < this.cost[b]! || (this.cost[a] === this.cost[b] && a < b); }
-  push(state: number): void {
-    const items = this.items;
-    items.push(state);
-    let index = items.length - 1;
-    while (index > 0) {
-      const parent = (index - 1) >> 1;
-      if (!this.less(items[index]!, items[parent]!)) break;
-      [items[index], items[parent]] = [items[parent]!, items[index]!];
-      index = parent;
-    }
-  }
-  pop(): number {
-    const items = this.items;
-    const top = items[0]!;
-    const tail = items.pop()!;
-    if (items.length > 0) {
-      items[0] = tail;
-      let index = 0;
-      for (;;) {
-        const left = 2 * index + 1;
-        const right = left + 1;
-        let least = index;
-        if (left < items.length && this.less(items[left]!, items[least]!)) least = left;
-        if (right < items.length && this.less(items[right]!, items[least]!)) least = right;
-        if (least === index) break;
-        [items[index], items[least]] = [items[least]!, items[index]!];
-        index = least;
-      }
-    }
-    return top;
-  }
-}
+/** Where a side stands on the axis that a line leaves it along. */
+const sidePosition = (side: Side, rect: Rect) => (side === 'left' ? rect.x : side === 'right' ? rect.x + rect.w : side === 'top' ? rect.y : rect.y + rect.h);
 
 function runsOf(trail: readonly number[], W: number, geometry: Geometry, source: Rect, target: Rect, sourceSide: Side, targetSide: Side, edge: number): Run[] {
   const { xs, ys } = geometry;
@@ -1466,10 +1396,9 @@ function runsOf(trail: readonly number[], W: number, geometry: Geometry, source:
     const i = vertex % W;
     return { i, j: (vertex - i) / W, horizontal: (state & 3) % 2 === 0 };
   };
-  const coordinate = (side: Side, rect: Rect) => (side === 'left' ? rect.x : side === 'right' ? rect.x + rect.w : side === 'top' ? rect.y : rect.y + rect.h);
   const runs: Run[] = [];
   const head = at(trail[0]!);
-  let run: Run = { edge, horizontal: head.horizontal, line: head.horizontal ? head.j : head.i, from: coordinate(sourceSide, source), to: 0, fromLine: -1, toLine: -1, track: 0 };
+  let run: Run = { edge, horizontal: head.horizontal, line: head.horizontal ? head.j : head.i, from: sidePosition(sourceSide, source), to: 0, fromLine: -1, toLine: -1, track: 0 };
   for (let index = 1; index < trail.length; index++) {
     const point = at(trail[index]!);
     if (point.horizontal === run.horizontal) continue;
@@ -1479,7 +1408,7 @@ function runsOf(trail: readonly number[], W: number, geometry: Geometry, source:
     runs.push(run);
     run = { edge, horizontal: point.horizontal, line: point.horizontal ? corner.j : corner.i, from: run.horizontal ? ys[corner.j]!.pos : xs[corner.i]!.pos, to: 0, fromLine: run.horizontal ? corner.j : corner.i, toLine: -1, track: 0 };
   }
-  run.to = coordinate(targetSide, target);
+  run.to = sidePosition(targetSide, target);
   runs.push(run);
   return runs;
 }
@@ -1512,24 +1441,11 @@ function assignTracks(runs: readonly Run[], order: readonly DiagramEdge[], joins
   return counts;
 }
 
-function trackOffset(run: Run, counts: ReadonlyMap<string, number>): number {
-  const tracks = counts.get(lineKey(run)) ?? 1;
-  return (run.track - (tracks - 1) / 2) * PITCH;
-}
-
-function polyline(path: readonly Run[], geometry: Geometry, offset: (run: Run) => number): Point[] {
+function polyline(path: readonly Run[], geometry: Geometry, counts: ReadonlyMap<string, number>): Point[] {
   if (path.length === 0) return [];
-  const position = (run: Run) => (run.horizontal ? geometry.ys : geometry.xs)[run.line]!.pos + offset(run);
-  const first = path[0]!;
-  const last = path.at(-1)!;
-  const points: Point[] = [first.horizontal ? { x: first.from, y: position(first) } : { x: position(first), y: first.from }];
-  for (let index = 1; index < path.length; index++) {
-    const a = path[index - 1]!;
-    const b = path[index]!;
-    points.push(a.horizontal ? { x: position(b), y: position(a) } : { x: position(a), y: position(b) });
-  }
-  points.push(last.horizontal ? { x: last.to, y: position(last) } : { x: position(last), y: last.to });
-  return points.map((point) => ({ x: q(point.x), y: q(point.y) }));
+  const position = (run: Run) => (run.horizontal ? geometry.ys : geometry.xs)[run.line]!.pos + (run.track - (counts.get(lineKey(run))! - 1) / 2) * PITCH;
+  const at = (run: Run, along: number) => qPoint(run.horizontal ? { x: along, y: position(run) } : { x: position(run), y: along });
+  return [at(path[0]!, path[0]!.from), ...path.map((run, index) => at(run, path[index + 1] ? position(path[index + 1]!) : run.to))];
 }
 
 /** Crossings between edges that do not join, or only those of the pairs that hold a `moved` edge. */
@@ -1550,13 +1466,15 @@ function crossings(polylines: readonly Point[][], order: readonly DiagramEdge[],
   return total;
 }
 
+const segmentsOf = (points: readonly Point[]): Array<[Point, Point]> => points.slice(1).map((b, index) => [points[index]!, b]);
+
 function forSegments(points: readonly Point[], visit: (a: Point, b: Point) => void): void {
   for (let index = 1; index < points.length; index++) visit(points[index - 1]!, points[index]!);
 }
 
 /** Reverse the tracks of a corridor where this removes crossings. */
-function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: ReadonlyMap<string, number>, order: readonly DiagramEdge[], geometry: Geometry, start: Point[][], joins: Joins): Point[][] {
-  let polylines = start;
+function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: ReadonlyMap<string, number>, order: readonly DiagramEdge[], geometry: Geometry, joins: Joins): Point[][] {
+  let polylines = runs.map((path) => polyline(path, geometry, counts));
   let score = crossings(polylines, order, joins);
   const keys = [...counts].filter(([, tracks]) => tracks > 1).map(([key]) => key).sort();
   for (const key of keys) {
@@ -1566,7 +1484,7 @@ function settleCrossings(all: readonly Run[], runs: readonly Run[][], counts: Re
     members.forEach((run) => { run.track = tracks - 1 - run.track; });
     // Only the edges on this corridor move, so only their lines and crossings change.
     const moved = new Set(members.map((run) => run.edge));
-    const trial = polylines.map((line, edge) => (moved.has(edge) ? polyline(runs[edge]!, geometry, (run) => trackOffset(run, counts)) : line));
+    const trial = polylines.map((line, edge) => (moved.has(edge) ? polyline(runs[edge]!, geometry, counts) : line));
     const next = score - crossings(polylines, order, joins, moved) + crossings(trial, order, joins, moved);
     if (next < score) {
       score = next;
@@ -1582,7 +1500,7 @@ function lineProblems(order: readonly DiagramEdge[], polylines: readonly Point[]
     const points = polylines[index]!;
     if (points.length === 0) return;
     // A track offset can push an end past its node's side, so the line would float.
-    if (!touches(points[0]!, endRect(edge, 'source', geometry, data)) || !touches(points.at(-1)!, endRect(edge, 'target', geometry, data))) problems.push(edge.id);
+    if (!pointInRect(points[0]!, endRect(edge, 'source', geometry, data)) || !pointInRect(points.at(-1)!, endRect(edge, 'target', geometry, data))) problems.push(edge.id);
     // Each edge crosses the frames on its path through the zones, once each.
     // A return edge inside an open zone may loop out through its gutter and back.
     for (const zone of zones) {
@@ -1593,7 +1511,7 @@ function lineProblems(order: readonly DiagramEdge[], polylines: readonly Point[]
     forSegments(points, (a, b) => {
       for (const [id, rect] of rects) {
         const own = id === edge.source.nodeId || id === edge.target.nodeId;
-        if (segmentHits(a, b, own ? { x: rect.x + 1, y: rect.y + 1, w: rect.w - 2, h: rect.h - 2 } : { x: rect.x - 1, y: rect.y - 1, w: rect.w + 2, h: rect.h + 2 })) problems.push(edge.id);
+        if (segmentHits(a, b, inflate(rect, own ? -1 : 1))) problems.push(edge.id);
       }
     });
     for (let other = index + 1; other < order.length; other++) {
@@ -1610,18 +1528,12 @@ function lineProblems(order: readonly DiagramEdge[], polylines: readonly Point[]
   return problems;
 }
 
-const touches = (point: Point, rect: Rect) => point.x >= rect.x && point.x <= rect.x + rect.w && point.y >= rect.y && point.y <= rect.y + rect.h;
-
 function segmentHits(a: Point, b: Point, rect: Rect): boolean {
   const x0 = Math.min(a.x, b.x);
   const x1 = Math.max(a.x, b.x);
   const y0 = Math.min(a.y, b.y);
   const y1 = Math.max(a.y, b.y);
   return x0 < rect.x + rect.w && x1 > rect.x && y0 < rect.y + rect.h && y1 > rect.y;
-}
-
-function grown(rect: Rect, by: number): Rect {
-  return { x: rect.x - by, y: rect.y - by, w: rect.w + 2 * by, h: rect.h + 2 * by };
 }
 
 /** A seat above the plot would sit on the title, where the label solver hides it, so it does not count as clear. */
@@ -1646,22 +1558,13 @@ function labelsApart(box: Rect, labels: Iterable<Rect>, u: number): boolean {
 
 /** Every obstacle boundary in this band, shared by seats that slide along it. */
 function slidePositions(box: Rect, axis: 'x' | 'y', claims: readonly Rect[], positions = new Set<number>()): number[] {
-  if (axis === 'x') {
-    const top = box.y - TEXT_CLEARANCE;
-    const bottom = top + (box.h + 2 * TEXT_CLEARANCE);
-    for (const claim of claims) {
-      if (top >= claim.y + claim.h || claim.y >= bottom) continue;
-      positions.add(Math.floor(2 * (claim.x - box.w - TEXT_CLEARANCE)) / 2);
-      positions.add(Math.ceil(2 * (claim.x + claim.w + TEXT_CLEARANCE)) / 2);
-    }
-  } else {
-    const left = box.x - TEXT_CLEARANCE;
-    const right = left + (box.w + 2 * TEXT_CLEARANCE);
-    for (const claim of claims) {
-      if (left >= claim.x + claim.w || claim.x >= right) continue;
-      positions.add(Math.floor(2 * (claim.y - box.h - TEXT_CLEARANCE)) / 2);
-      positions.add(Math.ceil(2 * (claim.y + claim.h + TEXT_CLEARANCE)) / 2);
-    }
+  const [cross, thick, size] = axis === 'x' ? ['y', 'h', 'w'] as const : ['x', 'w', 'h'] as const;
+  const from = box[cross] - TEXT_CLEARANCE;
+  const to = from + (box[thick] + 2 * TEXT_CLEARANCE);
+  for (const claim of claims) {
+    if (from >= claim[cross] + claim[thick] || claim[cross] >= to) continue;
+    positions.add(Math.floor(2 * (claim[axis] - box[size] - TEXT_CLEARANCE)) / 2);
+    positions.add(Math.ceil(2 * (claim[axis] + claim[size] + TEXT_CLEARANCE)) / 2);
   }
   return Array.from(positions);
 }
@@ -1682,12 +1585,6 @@ function slideLabel(box: Rect, axis: 'x' | 'y', from: number, to: number, claims
     offset = distance;
   }
   return best;
-}
-
-function labelClaims(segmentBoxes: readonly Rect[][], blockers: readonly Rect[]): Rect[] {
-  const claims = [...blockers];
-  for (const boxes of segmentBoxes) for (const box of boxes) claims.push(box);
-  return claims;
 }
 
 /** Segment boxes reject distant seats before the exact distance calculation. */
@@ -1726,7 +1623,10 @@ interface EdgeLabelSeats {
   pass: number;
 }
 
-const gapContains = (item: Gap, point: Point) => point.x >= item.rect.x && point.x <= item.rect.x + item.rect.w && point.y >= item.rect.y && point.y <= item.rect.y + item.rect.h;
+/** Raises what a gutter needs. */
+const raise = (needs: Map<string, number>, key: string, value: number) => needs.set(key, Math.max(needs.get(key) ?? 0, value));
+/** The plot without the column of the lane headings. */
+const labelPlot = (geometry: Geometry, { plot }: Env): Rect => ({ ...plot, x: geometry.labelLeft, w: plot.x + plot.w - geometry.labelLeft });
 const segmentMiddle = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const labelGutterWidth = (width: number, seg: [Point, Point]) => (seg[0].x === seg[1].x ? 2 : 1) * (width + 2 * (TEXT_CLEARANCE + 1));
 
@@ -1739,23 +1639,21 @@ function edgeLabelBlocks(edge: DiagramEdge, env: Env): LabelBlock[] {
   const cached = cache.get(edge.id);
   if (cached) return cached;
   const { text, measure } = env;
-  const lineH = text.size * (text.lineHeight ?? 1.2);
-  const one = Math.ceil(measure(edge.label!, text).width) + 1;
-  const two = wrapText(edge.label!, text, Math.ceil(one * 0.6), 2, measure);
+  const lineH = lineBox(text);
+  const one = linesWidth([edge.label!], text, measure);
   // A callout on this edge sits at the end of its label, inside the same seat.
   const disc = env.data.callouts.some((callout) => 'edgeId' in callout.target && callout.target.edgeId === edge.id) ? discSize(env) + 2 : 0;
   const blocks = [{ width: one + disc, height: Math.max(lineH, disc) }];
-  const three = wrapText(edge.label!, text, Math.ceil(one * 0.42), 3, measure);
-  for (const wrapped of [two, three]) {
-    if (!wrapped.truncated && wrapped.lines.length > 1) blocks.push({ width: Math.ceil(Math.max(...wrapped.lines.map((line) => measure(line, text).width))) + 1 + disc, height: wrapped.lines.length * lineH });
+  for (const [lines, share] of [[2, 0.6], [3, 0.42]] as const) {
+    const wrapped = wrapText(edge.label!, text, Math.ceil(one * share), lines, measure);
+    if (!wrapped.truncated && wrapped.lines.length > 1) blocks.push({ width: linesWidth(wrapped.lines, text, measure) + disc, height: wrapped.lines.length * lineH });
   }
   cache.set(edge.id, blocks);
   return blocks;
 }
 
 function prepareLabelSeats(edge: DiagramEdge, points: Point[], geometry: Geometry, env: Env, plot: Rect): EdgeLabelSeats {
-  const segments: Array<[Point, Point]> = [];
-  forSegments(points, (a, b) => segments.push([a, b]));
+  const segments = segmentsOf(points);
   const flat = segments.filter((s) => s[0].y === s[1].y).sort(longestFirst);
   const upright = segments.filter((s) => s[0].x === s[1].x).sort(longestFirst);
   const blocks = edgeLabelBlocks(edge, env);
@@ -1869,7 +1767,7 @@ function placeLabels(
   const blockers = lines.labelBlockers;
   const spacing: Rect[] = [];
   const otherLabels: Rect[] = [];
-  const plot = { ...env.plot, x: geometry.labelLeft, w: env.plot.x + env.plot.w - geometry.labelLeft };
+  const plot = labelPlot(geometry, env);
   const rows = geometry.gaps.filter((item) => item.axis === 'h');
   for (let index = 0; index < order.length; index++) {
     const edge = order[index]!;
@@ -1909,7 +1807,7 @@ function placeLabels(
       const key = `${axis}:${axis === 'x' ? box.y : box.x}:${box.w}:${box.h}`;
       let band = prepared.bands.get(key);
       if (!band) {
-        const halo = grown(box, TEXT_CLEARANCE);
+        const halo = inflate(box, TEXT_CLEARANCE);
         band = {
           blockers: axis === 'x'
             ? blockers.filter((rect) => halo.y < rect.y + rect.h && rect.y < halo.y + halo.h)
@@ -1973,22 +1871,22 @@ function placeLabels(
       const room = points[0]!.x - off - 2 - geometry.rects.get(edge.source.nodeId)!.x;
       const need = (block: LabelBlock) => q(block.height) / 2 + off;
       const block = blocks.find((item) => need(item) > reach && item.width <= room) ?? blocks.at(-1)!;
-      needs.set(`loop:${edge.id}`, Math.max(needs.get(`loop:${edge.id}`) ?? 0, Math.ceil(need(block))));
+      raise(needs, `loop:${edge.id}`, Math.ceil(need(block)));
       continue;
     }
     // A return tries the outer corridors before any gutter grows.
     if (edge.flow === 'return' && !outward.has(edge.id)) continue;
     const block = blocks.at(-1)!;
     const tall = 2 * (block.height + off + TEXT_CLEARANCE);
-    const along = flat.find((seg) => segmentLength(seg) >= block.width + 2 * off && rows.some((row) => gapContains(row, segmentMiddle(seg))));
+    const gapAt = (seg: [Point, Point], gaps: readonly Gap[]) => gaps.find((item) => pointInRect(segmentMiddle(seg), item.rect));
+    const along = flat.filter((seg) => segmentLength(seg) >= block.width + 2 * off).map((seg) => gapAt(seg, rows)).find(Boolean);
     if (along) {
-      const row = rows.find((item) => gapContains(item, segmentMiddle(along)))!;
-      needs.set(row.key, Math.max(needs.get(row.key) ?? 0, tall));
+      raise(needs, along.key, tall);
       continue;
     }
-    const longest = [...segments].sort((a, b) => segmentLength(b) - segmentLength(a))[0];
+    const longest = [...segments].sort(longestFirst)[0];
     if (!longest) continue;
-    const inside = geometry.gaps.find((item) => gapContains(item, segmentMiddle(longest)));
+    const inside = gapAt(longest, geometry.gaps);
     // A wide label does not fit a gutter beside the nodes: it takes a row gutter that the run crosses.
     // A line along a gutter runs down its middle, so a label beside it takes half the gutter.
     // A row already as tall as the label asks for holds another label, so a row that can still grow comes first.
@@ -2010,7 +1908,7 @@ function placeLabels(
       });
       if (tracks.length > 0) wide = Math.max(wide, 2 * (block.width + 2 * off) + Math.max(...tracks) - Math.min(...tracks));
     }
-    needs.set(gap.key, Math.max(needs.get(gap.key) ?? 0, gap.axis === 'v' ? wide : tall));
+    raise(needs, gap.key, gap.axis === 'v' ? wide : tall);
     if (gap.axis === 'v' && block !== blocks[0]) needs.set(`want:${gap.key}`, labelGutterWidth(blocks[0]!.width, longest));
   }
   return out;
@@ -2024,11 +1922,10 @@ function placeChannels(
   const { text, measure, data } = env;
   const out: Routed['channels'] = [];
   if (data.channels.length === 0) return out;
-  const blockers = labelClaims(segmentBoxes, [...geometry.rects.values(), ...geometry.labelClaims, ...labels.values()]);
+  const blockers = [...geometry.rects.values(), ...geometry.labelClaims, ...labels.values(), ...segmentBoxes.flat()];
   const otherLabels = [...labels.values()];
   const claims = [...blockers, ...otherLabels.map((box) => spacedLabel(box, env.u))];
-  const plot = { ...env.plot, x: geometry.labelLeft, w: env.plot.x + env.plot.w - geometry.labelLeft };
-  const lineH = text.size * (text.lineHeight ?? 1.2);
+  const plot = labelPlot(geometry, env);
   for (const channel of data.channels) {
     const crossing = (gap: Gap, points: readonly Point[]): number[] => {
       const hits: number[] = [];
@@ -2047,20 +1944,21 @@ function placeChannels(
     }
     const hits = members.flatMap((points) => crossing(gap, points)).sort((a, b) => a - b);
     const room = gap.axis === 'v' ? gap.rect.w - 2 * TEXT_CLEARANCE - 2 : Math.abs(hits.at(-1)! - hits[0]!) - 2 * TEXT_CLEARANCE - 2;
-    const oneLine = Math.ceil(measure(channel.label, text).width) + 1;
+    const oneLine = linesWidth([channel.label], text, measure);
     // One line where the width allows it: the gutter grows, and a width it cannot spare wraps the label.
     if (gap.axis === 'v') needs.set(`want:${gap.key}`, oneLine + 2 * GAP_HALF);
     const wrapped = wrapText(channel.label, text, Math.max(1, Math.min(oneLine, room > 0 ? room : oneLine)), 2, measure);
-    const width = Math.ceil(Math.max(...wrapped.lines.map((line) => measure(line, text).width))) + 1;
-    const height = wrapped.lines.length * lineH;
+    const width = linesWidth(wrapped.lines, text, measure);
+    const height = wrapped.lines.length * lineBox(text);
+    const along = (size: number) => (hits.length > 1 ? (hits[0]! + hits.at(-1)!) / 2 - size / 2 : hits[0]! + 2 * TEXT_CLEARANCE);
     const box = gap.axis === 'v'
-      ? { x: gap.rect.x + (gap.rect.w - width) / 2, y: hits.length > 1 ? (hits[0]! + hits.at(-1)!) / 2 - height / 2 : hits[0]! + 2 * TEXT_CLEARANCE, w: width, h: height }
-      : { x: hits.length > 1 ? (hits[0]! + hits.at(-1)!) / 2 - width / 2 : hits[0]! + 2 * TEXT_CLEARANCE, y: gap.rect.y + (gap.rect.h - height) / 2, w: width, h: height };
+      ? { x: gap.rect.x + (gap.rect.w - width) / 2, y: along(height), w: width, h: height }
+      : { x: along(width), y: gap.rect.y + (gap.rect.h - height) / 2, w: width, h: height };
     const rect = wrapped.truncated ? undefined : slideLabel(qRect(box), gap.axis === 'v' ? 'y' : 'x', hits[0]!, hits.at(-1)!, claims,
       (seat) => labelClear(seat, blockers, plot) && (otherLabels.length === 0 || labelsApart(seat, otherLabels, env.u)));
-    if (wrapped.truncated || !rect) {
+    if (!rect) {
       problems.push(`channel:${channel.id}`);
-      needs.set(gap.key, Math.max(needs.get(gap.key) ?? 0, gap.axis === 'v' ? width + 2 * GAP_HALF : height + 2 * GAP_HALF));
+      raise(needs, gap.key, (gap.axis === 'v' ? width : height) + 2 * GAP_HALF);
       continue;
     }
     // The first line sits at the box's left edge, so each channel line stays one block.
@@ -2151,19 +2049,12 @@ function emit(arrangement: Arrangement, geometry: Geometry, routed: Routed, env:
     if (route) route.labelBox = calloutEdges.has(id) ? { ...label, w: label.w - discSize(env) - 2 } : label;
   }
   const scene: SceneNode[] = [];
-  const claims: OrgChartLayout['preset']['decorationClaims'] = [];
   const overlay: SceneNode[] = [];
   const ink: Paint = { token: 'inkMuted' };
-  const lock = (id: string, box: Rect, owner: SceneNode['owner']) => compileIcon('lock', box).forEach((primitive, index) => {
-    const common = { id: diagramSceneId('lock', id, String(index)), owner, part: 'diagramIcon' };
-    overlay.push((primitive.kind === 'circle'
-      ? { t: 'circle', ...common, cx: primitive.cx, cy: primitive.cy, r: primitive.r, stroke: ink, strokeWidth: strokeToken(theme, 'rule') }
-      : { t: 'path', ...common, d: primitive.d, stroke: ink, width: strokeToken(theme, 'rule'), lineCap: 'round' }) as SceneNode);
-  });
-  const innerFrame = (id: string, rect: Rect, owner: SceneNode['owner']) => {
-    const [x, y, w, h] = [q(rect.x + PROTECTED_INSET), q(rect.y + PROTECTED_INSET), q(rect.w - 2 * PROTECTED_INSET), q(rect.h - 2 * PROTECTED_INSET)];
-    return { t: 'path', id: diagramSceneId('protected', id), d: `M${x} ${y}H${q(x + w)}V${q(y + h)}H${x}Z`, stroke: { token: 'axis' }, width: hair, owner, part: 'diagramGroup' } as SceneNode;
-  };
+  const lock = (id: string, box: Rect, owner: SceneNode['owner']) => overlay.push(...iconScene('lock', box, 'lock', id, ink, strokeToken(theme, 'rule'), owner));
+  const framePath = ({ x, y, w, h }: Rect) => `M${x} ${y}H${q(x + w)}V${q(y + h)}H${x}Z`;
+  const innerFrame = (id: string, rect: Rect, owner: SceneNode['owner']) =>
+    ({ t: 'path', id: diagramSceneId('protected', id), d: framePath(qRect(inflate(rect, -PROTECTED_INSET))), stroke: { token: 'axis' }, width: hair, owner, part: 'diagramGroup' }) as SceneNode;
   const fronts = new Map<string, Rect>();
   for (const node of data.nodes) {
     const rect = geometry.rects.get(node.id)!;
@@ -2181,8 +2072,8 @@ function emit(arrangement: Arrangement, geometry: Geometry, routed: Routed, env:
   }
   for (const zone of geometry.zones) {
     if (!groupById.get(zone.id)!.protected) continue;
-    (zone.dashed ? overlay : scene).push(innerFrame(zone.id, zone.bounds, { seriesId: zone.id }));
-    lock(zone.id, geometry.locks.get(zone.id)!, { seriesId: zone.id });
+    (zone.dashed ? overlay : scene).push(innerFrame(zone.id, zone.bounds, groupOwner(zone.id)));
+    lock(zone.id, geometry.locks.get(zone.id)!, groupOwner(zone.id));
   }
   // A hollow marker where a channel edge or any edge crosses a protected frame. It claims no security property.
   const channelled = new Set(data.channels.flatMap((channel) => channel.edgeIds));
@@ -2202,26 +2093,22 @@ function emit(arrangement: Arrangement, geometry: Geometry, routed: Routed, env:
   const disc = discSize(env);
   const discs = data.callouts.map((callout, index) => {
     const target = callout.target;
-    const seat = (point: Point) => qRect({ x: point.x - disc / 2, y: point.y - disc / 2, w: disc, h: disc });
-    const text = String(index + 1);
+    const at = (x: number, y: number, owner: SceneNode['owner']) => ({ id: callout.id, text: String(index + 1), rect: qRect({ x, y, w: disc, h: disc }), owner });
+    const centred = ({ x, y }: Point, owner: SceneNode['owner']) => at(x - disc / 2, y - disc / 2, owner);
     if ('nodeId' in target) {
       const front = fronts.get(target.nodeId)!;
       const node = data.nodes.find((item) => item.id === target.nodeId)!;
       // The top right corner, clear of a zone title and of a lock or badge inside the node.
       const inset = (node.protected || node.badge ? 6 : 2) * env.u;
-      return { id: callout.id, text, rect: seat({ x: front.x + front.w - inset - disc / 2, y: front.y }), owner: nodeOwner(target.nodeId) };
+      return centred({ x: front.x + front.w - inset - disc / 2, y: front.y }, nodeOwner(target.nodeId));
     }
     if ('groupId' in target) {
       const zone = geometry.zones.find((item) => item.id === target.groupId)!;
-      return { id: callout.id, text, rect: seat({ x: zone.bounds.x + zone.bounds.w - 3 * env.u, y: zone.bounds.y }), owner: { seriesId: zone.id } };
+      return centred({ x: zone.bounds.x + zone.bounds.w - 3 * env.u, y: zone.bounds.y }, groupOwner(zone.id));
     }
     const label = routed.labels.get(target.edgeId);
-    if (label) return { id: callout.id, text, rect: qRect({ x: label.x + label.w - disc, y: label.y + (label.h - disc) / 2, w: disc, h: disc }), owner: edgeOwner(target.edgeId) };
-    const points = routed.routes.get(target.edgeId)!.points;
-    let longest: [Point, Point] = [points[0]!, points[1]!];
-    const length = ([a, b]: [Point, Point]) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-    forSegments(points, (a, b) => { if (length([a, b]) > length(longest)) longest = [a, b]; });
-    return { id: callout.id, text, rect: seat({ x: (longest[0].x + longest[1].x) / 2, y: (longest[0].y + longest[1].y) / 2 }), owner: edgeOwner(target.edgeId) };
+    if (label) return at(label.x + label.w - disc, label.y + (label.h - disc) / 2, edgeOwner(target.edgeId));
+    return centred(segmentMiddle(segmentsOf(routed.routes.get(target.edgeId)!.points).sort(longestFirst)[0]!), edgeOwner(target.edgeId));
   });
   const lanes = geometry.lanes.map(({ rule, ...lane }) => {
     if (rule !== undefined) {
@@ -2232,10 +2119,10 @@ function emit(arrangement: Arrangement, geometry: Geometry, routed: Routed, env:
     return lane;
   });
   for (const zone of geometry.zones.filter((item) => item.dashed)) {
-    const { x, y, w, h } = zone.bounds;
-    scene.push({ t: 'path', id: diagramSceneId('group', zone.id), d: `M${x} ${y}H${x + w}V${y + h}H${x}Z`, fill: zoneFills.get(zone.id) ?? { token: 'background' }, stroke: { token: 'axis' }, width: hair,
-      dash: dashToken(theme, 'reference'), owner: { seriesId: zone.id }, part: 'diagramGroup' } as SceneNode);
-    scene.push({ t: 'rect', id: diagramSceneId('group', zone.id, 'title'), rect: zone.titleBox, fill: { token: 'background' }, owner: { seriesId: zone.id }, part: 'diagramGroupTitle' } as SceneNode);
+    const owner = groupOwner(zone.id);
+    scene.push({ t: 'path', id: diagramSceneId('group', zone.id), d: framePath(zone.bounds), fill: zoneFills.get(zone.id) ?? { token: 'background' }, stroke: { token: 'axis' }, width: hair,
+      dash: dashToken(theme, 'reference'), owner, part: 'diagramGroup' } as SceneNode);
+    scene.push({ t: 'rect', id: diagramSceneId('group', zone.id, 'title'), rect: zone.titleBox, fill: { token: 'background' }, owner, part: 'diagramGroupTitle' } as SceneNode);
   }
   routed.dots.forEach((dot, index) => {
     scene.push({ t: 'circle', id: diagramSceneId('junction', String(index)), cx: dot.x, cy: dot.y, r: 3, fill: { token: 'inkMuted' }, owner: {}, part: 'diagramJunction' } as SceneNode);
@@ -2276,9 +2163,9 @@ function emit(arrangement: Arrangement, geometry: Geometry, routed: Routed, env:
   return {
     mode: 'columns',
     preset: {
-      nodeRects: fronts, readingOrder, edges, syntheticEdgeIds: [],
+      ...emptyPreset(data), nodeRects: fronts, readingOrder, edges,
       groups: geometry.zones.map(({ id, bounds, titleBox, memberNodeIds }) => ({ id, bounds, titleBox, memberNodeIds })),
-      lanes, decorationScene: scene, decorationClaims: claims, contentTopReserves: new Map(),
+      lanes, decorationScene: scene,
     },
     routes: routed.routes, fonts, labelBoxes: geometry.textBoxes, icons: geometry.icons, rings, fills, plainShape: true, paths, overlay, discs,
     badges: geometry.badges,

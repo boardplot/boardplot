@@ -20,7 +20,7 @@ import { segmentTooShort } from '../band/labels';
 import { warnIncompleteComposition, warnShareRoundingDrift } from '../../dataGaps';
 import type { LintWarning, ShownTexts } from '../../types/scene';
 import { colCx, colW, type MekkoArea, type MekkoDomain, type MekkoEnv, type MekkoMarkGeometry, type MekkoPaints, type NormSer } from './model';
-import { GUTTER_GAP, UPPER_TIER_GAP, kindSetting } from './plot';
+import { GUTTER_GAP, LEADER_NAME_AIR, UPPER_TIER_GAP, kindSetting } from './plot';
 import { composedTextRole } from '../../textRole';
 import { planValueAxisTitle, valueAxisTitleRequest } from '../../axis';
 import { unitPrinted } from '../../frame';
@@ -61,7 +61,7 @@ function composeParts(
   for (const c of content) {
     if (c === 'absolute' && values.abs !== null) parts.push([c, example ? formatterFromExample(example, env.options.locale?.language)(values.abs) : values.absIsPct ? env.cellPctFmt(values.abs) : absFmt(values.abs)]);
     else if (c === 'percent' && values.pct !== null) parts.push([c, (env.options.rounding === 'sum-consistent' ? values.pctText : undefined) ??
-      (example ? formatterFromExample(example, env.options.locale?.language)(values.pct) : values.authoredPct ? env.authoredPctFmt(values.pct) : values.pctText ?? env.pctFmt(values.pct))]);
+      (example ? formatterFromExample(example, env.options.locale?.language)(values.pct) : values.authoredPct ? env.cellPctFmt(values.pct) : values.pctText ?? env.pctFmt(values.pct))]);
     else if (c === 'category' && catLabel) parts.push([c, catLabel]);
     else if (c === 'series' && serLabel) parts.push([c, serLabel]);
   }
@@ -77,10 +77,6 @@ function printedSegmentShare(env: MekkoEnv, domain: MekkoDomain, s: NormSer, ci:
   const example = s.vals[ci]!.format ?? s.format;
   if (example) return roundedNumber(share, exampleSpec(example, env.options.locale?.language));
   return printedShare(share, domain.shareDecimals.get(domain.cats[ci]!.id) ?? shareDecimals(share));
-}
-
-function composeText(...args: Parameters<typeof composeParts>): string {
-  return composeParts(...args).map(([, text]) => text).join(' ');
 }
 
 /**
@@ -113,14 +109,6 @@ export function segmentValueText(env: MekkoEnv, domain: MekkoDomain, s: NormSer,
 }
 
 /**
- * Segment labels: percent → share %, unit → absolute; bar mode has none (its
- * value is the total). Candidates follow the label cascade: centered
- * inside if it fits → contrasting backing → outside with auto-routed leader.
- * Interior columns have no gaps, so outside slots usually collide and the
- * label hides — that is the intended sliver behavior; edge columns escape
- * sideways.
- */
-/**
  * The value lines the annotation pass draws after this solve ('mean', the
  * default, is the width-weighted mean here), as rules across the plot.
  */
@@ -147,6 +135,14 @@ function clearOfRules(candidates: SlotCandidate[], segment: Rect, rules: readonl
   });
 }
 
+/**
+ * Segment labels: percent → share %, unit → absolute; bar mode has none (its
+ * value is the total). Candidates follow the label cascade: centered
+ * inside if it fits → contrasting backing → outside with auto-routed leader.
+ * Interior columns have no gaps, so outside slots usually collide and the
+ * label hides — that is the intended sliver behavior; edge columns escape
+ * sideways.
+ */
 function segmentLabels(ctx: LabelCtx, geometry: MekkoMarkGeometry): void {
   const { env, domain, area, paints } = ctx;
   const { mode, cats } = domain;
@@ -277,7 +273,7 @@ export function columnTotalText(env: MekkoEnv, domain: MekkoDomain, ci: number, 
   const series = domain.series[0]!;
   const example = domain.mode === 'bar' ? series.vals[ci]!.format ?? series.format : undefined;
   return example ? formatterFromExample(example, env.options.locale?.language)(value)
-    : (domain.mode === 'bar' || (domain.mode === 'unit' && domain.series.length === 1)) && series.vals[ci]!.isPct ? (domain.mode === 'bar' ? env.authoredPctFmt : env.cellPctFmt)(value) : env.totalFmt(value);
+    : (domain.mode === 'bar' || (domain.mode === 'unit' && domain.series.length === 1)) && series.vals[ci]!.isPct ? env.cellPctFmt(value) : env.totalFmt(value);
 }
 
 /**
@@ -292,6 +288,10 @@ export function columnShownText(env: MekkoEnv, domain: MekkoDomain, ci: number):
 
 /** The solver's 2 px of air to a rule, plus a hair so the seat is free, not touching. */
 const TOTAL_RULE_AIR = 2.05;
+
+/** A column that draws something, or says what is missing. */
+const columnVisible = (domain: MekkoDomain, area: MekkoArea, ci: number): boolean =>
+  colW(area, ci) >= 0.5 && (domain.anyByCat[ci]! || domain.incomplete.has(domain.cats[ci]!.id));
 
 const gutterColumn = (area: MekkoArea, ci: number): boolean => area.gutter > 0 && ci === area.xEdge.length - 2;
 
@@ -312,28 +312,28 @@ function totalText({ env, domain }: LabelCtx, ci: number, unit?: string): string
   const { mode } = domain;
   const c = domain.cats[ci]!;
   const s0 = domain.series[0]!;
-  const totalContent = contentOf(env, 'total', ['absolute']);
-  let text = '';
-  if (totalContent) {
-    if (mode === 'bar') {
-      if (domain.plottedAt(s0, ci) !== null) text = columnShownText(env, domain, ci);
-    } else {
-      text = composeText(env, totalContent, { abs: domain.columnTotals[c.id]!, pct: null, absIsPct: mode === 'unit' && domain.series.length === 1 && s0.vals[ci]!.isPct }, c.label ?? c.id, '', undefined, env.totalFmt);
-    }
-  }
+  const content = contentOf(env, 'total', ['absolute']);
+  const text = !content ? ''
+    : mode === 'bar' ? (domain.plottedAt(s0, ci) !== null ? columnShownText(env, domain, ci) : '')
+      : composeParts(env, content, { abs: domain.columnTotals[c.id]!, pct: null, absIsPct: mode === 'unit' && domain.series.length === 1 && s0.vals[ci]!.isPct }, c.label ?? c.id, '', undefined, env.totalFmt).map(([, part]) => part).join(' ');
   // The shared join: a currency sign where the locale writes it ("$10,000", "10.000 $").
   return text && unit ? withUnit(text, unit, false, env.options.locale?.language) : text;
 }
 
+/** Whether a column prints a total: its whole is known and it is drawn. */
+const printsTotal = ({ domain, area }: LabelCtx, ci: number): boolean => {
+  const { id } = domain.cats[ci]!;
+  return area.showTotals && columnVisible(domain, area, ci) && !domain.invalidAt(ci) && !domain.incomplete.has(id) && !domain.wholeUnknown.has(id);
+};
+
 /** A column's total: percent/unit the absolute column total, bar the value itself. */
-function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top: number; bot: number }, unit?: string): void {
+function totalLabel(ctx: LabelCtx, ci: number, edges: { top: number; bot: number }, unit?: string): void {
   const { env, domain, area, paints } = ctx;
   const { mode } = domain;
   const c = domain.cats[ci]!;
   const s0 = domain.series[0]!;
   const val0 = s0.vals[ci]!;
   const barV = mode === 'bar' ? domain.plottedAt(s0, ci) : null;
-  const totalContent = contentOf(env, 'total', ['absolute']);
   let text = totalText(ctx, ci, unit);
   // A bar's total is its record's value: the label's text, the first one's unit joined, is its shown text.
   const shows = mode === 'bar' && barV !== null && text ? { value: text } : undefined;
@@ -341,7 +341,7 @@ function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top
   // sum of its parts; the word says so (North: 30 up, -6 down, net 24).
   const net = Boolean(text) && mode === 'unit' && domain.posTop[ci]! > 0 && domain.negBot[ci]! < 0;
   if (net) text = chartString(env.options, 'netValue', { v1: text });
-  if (!text || !visibleCol || domain.invalidAt(ci) || domain.incomplete.has(c.id) || domain.wholeUnknown.has(c.id) || (mode !== 'bar' && domain.unknownTotals.has(c.id))) return;
+  if (!text) return;
   const tsize = env.measure(text, area.strongFont);
   // A negative total hangs under its column, in unit mode as in bar mode.
   const negative = mode === 'bar' ? barV !== null && barV < 0 : mode === 'unit' && domain.columnTotals[c.id]! < 0;
@@ -379,7 +379,7 @@ function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top
     kind: 'total',
     claimIds: [`stack:total:${c.id}`],
     owner,
-    ...(mode === 'bar' ? {} : namesOnly(totalContent?.filter((part) => part !== 'percent'), undefined)),
+    ...(mode === 'bar' ? {} : namesOnly(contentOf(env, 'total', ['absolute'])?.filter((part) => part !== 'percent'), undefined)),
     ...(net ? { role: composedTextRole(text) } : {}),
     text,
     ...(shows ? { shows } : {}),
@@ -397,37 +397,34 @@ function totalLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top
  * as every other column does; it never swaps them across the axis.
  * A date or numeric name: centred on the column, one row, no stagger slots.
  */
-function categoryLabel(ctx: LabelCtx, ci: number, visibleCol: boolean, edges: { top: number; bot: number }, totals: readonly LabelRequest[]): void {
+function categoryLabel(ctx: LabelCtx, ci: number, edges: { top: number; bot: number }, totals: readonly LabelRequest[]): void {
   const { area } = ctx;
   const { catPlan, dateNumericTicks } = area;
+  const visibleCol = columnVisible(ctx.domain, area, ci);
   const c = ctx.domain.cats[ci]!;
   if (!visibleCol && ctx.domain.incomplete.has(c.id)) return;
   const { info, left: tx, width } = nameBlock(ctx, ci);
-  const at = (slot: string, y: number, penalty: number): SlotCandidate => ({ slot, rect: { x: tx, y, w: info.w, h: info.h }, penalty });
-  const aboveY = edges.top - (area.showTotals ? area.totalH + 4 : 2) - info.h - 2;
   const pack = area.namePack;
-  const packed = (slot: string, y: number, penalty: number): SlotCandidate => ({ slot, rect: { x: pack!.left[ci]!, y, w: info.w, h: info.h }, penalty });
-  // Percent: a name that did not fit its column stands on a second tier over the first names and their totals.
-  const upperY = edges.top - (area.showTotals ? area.totalH + 4 : 2) - 2 - (catPlan.rowHeight + area.widthLineH) - UPPER_TIER_GAP - info.h;
-  // A stacked name stands one row of names and the tier gap higher for each tier under it.
-  const tierUp = Math.max(0, (pack?.row[ci] ?? 0) - 1) * ((pack?.tierH ?? 0) + area.widthLineH + UPPER_TIER_GAP);
-  const candidates: SlotCandidate[] = area.catsOnTop
-    ? (pack?.row[ci] ?? 0) >= 1
-      ? [{ ...packed('aboveTier', upperY - tierUp, 0), ...upperLeader(ctx, ci, info.w, edges, totals) }]
-      : [at('aboveColumn', aboveY, 0), ...(dateNumericTicks ? [] : [at('aboveColumnShifted', aboveY - catPlan.rowHeight, 1)])]
-    : pack
-      ? (pack.row[ci] === 1 ? [{ ...packed('belowShifted', area.catRowY + info.h + 2, 0), ...tierLeader(ctx, ci, info.w, edges) }] : [packed('below', area.catRowY, 0), packed('belowShifted', area.catRowY + info.h + 2, 1)])
-      : [
-        at('below', area.catRowY, 0),
-        ...(dateNumericTicks ? [] : [at('belowShifted', area.catRowY + catPlan.rowHeight, 1)]),
-      ];
+  const tier = pack?.row[ci] ?? 0;
+  const packed = pack && (!area.catsOnTop || tier >= 1);
+  const at = (slot: string, y: number, penalty = 0): SlotCandidate => ({ slot, rect: { x: packed ? pack.left[ci]! : tx, y, w: info.w, h: info.h }, penalty });
+  const overTotal = edges.top - (area.showTotals ? area.totalH + 4 : 2);
+  const aboveY = overTotal - info.h - 2;
+  const candidates: SlotCandidate[] = !area.catsOnTop
+    ? tier === 1
+      ? [{ ...at('belowShifted', area.catRowY + info.h + 2), ...tierLeader(ctx, ci, info.w, edges) }]
+      : [at('below', area.catRowY), ...(dateNumericTicks ? [] : [at('belowShifted', area.catRowY + (pack ? info.h + 2 : catPlan.rowHeight), 1)])]
+    : packed
+      // Percent: a name that did not fit its column stands on a tier over the first names and their totals, one row of names and the tier gap higher for each tier under it.
+      ? [{ ...at('aboveTier', overTotal - 2 - (catPlan.rowHeight + area.widthLineH) - UPPER_TIER_GAP - info.h - (tier - 1) * (pack.tierH! + area.widthLineH + UPPER_TIER_GAP)), ...upperLeader(ctx, ci, info.w, edges, totals) }]
+      : [at('aboveColumn', aboveY), ...(dateNumericTicks ? [] : [at('aboveColumnShifted', aboveY - catPlan.rowHeight, 1)])];
   ctx.requests.push({
     id: `category:${c.id}`,
     kind: 'category',
     owner: { categoryId: c.id },
     text: c.label ?? c.id,
     lines: info.lines,
-    ...(width || (pack && !area.catsOnTop) || (pack?.row[ci] ?? 0) >= 1 ? { align: 'middle' as const } : categoryLineAlign(catPlan, ci)),
+    ...(width || packed ? { align: 'middle' as const } : categoryLineAlign(catPlan, ci)),
     ...(info.title !== undefined ? { title: info.title } : {}),
     font: catPlan.font,
     priority: PRIORITY.endpoint,
@@ -458,6 +455,20 @@ function nameBlock(ctx: LabelCtx, ci: number): { info: MekkoArea['catPlan']['inf
 }
 
 /**
+ * The lines on which a leader may run between a packed name of width `w` and its own column, nearest to the column's
+ * centre first, `step` px apart: inside the column and the name, and clear of every name it passes.
+ */
+function leaderLines(area: MekkoArea, ci: number, w: number, step: number, passed: readonly { left: number; right: number }[]): number[] {
+  const left = area.namePack!.left[ci]!;
+  const lo = Math.max(area.xEdge[ci]! + 1, left + 2);
+  const hi = Math.min(area.xEdge[ci + 1]! - 1, left + w - 2);
+  if (lo > hi) return [];
+  const centre = Math.max(lo, Math.min(hi, colCx(area, ci)));
+  return [centre, ...Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, k) => lo + k * step).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))]
+    .filter((x) => passed.every((name) => x < name.left - LEADER_NAME_AIR || x > name.right + LEADER_NAME_AIR));
+}
+
+/**
  * A name on the second tier over a percent mekko hangs from a thin vertical
  * leader down to the top of its column's total, on a line that no
  * first-tier name covers; with no such line the name draws without one.
@@ -465,10 +476,6 @@ function nameBlock(ctx: LabelCtx, ci: number): { info: MekkoArea['catPlan']['inf
 function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; bot: number }, totals: readonly LabelRequest[]): Pick<SlotCandidate, 'leaderFrom' | 'leaderVertical' | 'leaderLineHeight'> {
   const { area, domain } = ctx;
   const pack = area.namePack!;
-  const left = pack.left[ci]!;
-  const lo = Math.max(area.xEdge[ci]! + 1, left + 2);
-  const hi = Math.min(area.xEdge[ci + 1]! - 1, left + w - 2);
-  if (lo > hi) return {};
   // The names under this one: the first tier, and the upper tiers below its own.
   const first = domain.cats.flatMap((_, cj) => {
     if (cj === ci || !area.catPlan.keep[cj] || area.catPlan.infos[cj]!.w === 0) return [];
@@ -477,13 +484,10 @@ function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number;
     const block = nameBlock(ctx, cj);
     return [{ left: block.left, right: block.left + block.info.w }];
   });
-  const clear = (x: number) => first.every((name) => x < name.left - 3 || x > name.right + 3);
-  const centre = Math.max(lo, Math.min(hi, (area.xEdge[ci]! + area.xEdge[ci + 1]!) / 2));
-  const xs = [centre, ...Array.from({ length: Math.floor((hi - lo) * 2) + 1 }, (_, k) => lo + k / 2).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))];
   // Of the clear lines, the nearest one that keeps 2 px from the totals of the neighbours, or else the most air.
   const foreign = totals.filter((r) => r.owner.categoryId !== domain.cats[ci]!.id);
   const air = (at: number) => Math.min(2, ...foreign.map((r) => totalAir(r, at)));
-  const x = xs.filter(clear).sort((a, b) => air(b) - air(a))[0];
+  const x = leaderLines(area, ci, w, 0.5, first).sort((a, b) => air(b) - air(a))[0];
   if (x === undefined) return {};
   return { leaderFrom: { x, y: edges.top - (area.showTotals ? area.totalH + 3 : 1) }, leaderVertical: true, leaderLineHeight: lineBox(area.catPlan.font) };
 }
@@ -497,16 +501,8 @@ function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number;
 function tierLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number; bot: number }): Pick<SlotCandidate, 'leaderFrom' | 'leaderVertical'> {
   const { area, domain } = ctx;
   const pack = area.namePack!;
-  const left = pack.left[ci]!;
-  const lo = Math.max(area.xEdge[ci]! + 1, left + 2);
-  const hi = Math.min(area.xEdge[ci + 1]! - 1, left + w - 2);
-  if (lo > hi) return {};
-  const clear = (x: number) => domain.cats.every((_, cj) => cj === ci || pack.row[cj] !== 0
-    || x < pack.left[cj]! - 3 || x > pack.left[cj]! + pack.width[cj]! + 3);
-  const centre = Math.max(lo, Math.min(hi, (area.xEdge[ci]! + area.xEdge[ci + 1]!) / 2));
-  // The column centre first, then the nearest clear line within the column and the name.
-  const xs = [centre, ...Array.from({ length: Math.floor(hi - lo) + 1 }, (_, k) => lo + k).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))];
-  const x = xs.find(clear);
+  const first = domain.cats.flatMap((_, cj) => (pack.row[cj] === 0 ? [{ left: pack.left[cj]!, right: pack.left[cj]! + pack.width[cj]! }] : []));
+  const x = leaderLines(area, ci, w, 1, first)[0];
   if (x === undefined) return {};
   const hangs = edges.bot > area.y0 + 0.5;
   const y = (hangs && area.showTotals ? edges.bot + area.totalH + 2 : Math.max(edges.bot, area.y0)) + 4;
@@ -595,14 +591,12 @@ export function planMekkoLabels(
   // With no subtitle to name it, the chart unit rides the first total.
   const totalsUnit = percentTotalsUnit(domain) ??
     (domain.mode !== 'percent' && env.options.unit && !unitPrinted({ subtitle: resolveSubtitle(env.options.subtitle), unit: env.options.unit, unitShown: env.options.unitShown }) ? env.options.unit : undefined);
-  const visible = (ci: number) => colW(area, ci) >= 0.5 && (domain.anyByCat[ci]! || domain.incomplete.has(domain.cats[ci]!.id));
-  const printed = totalsUnit && area.showTotals ? domain.cats.flatMap((c, ci) =>
-    (visible(ci) && !domain.invalidAt(ci) && !domain.incomplete.has(c.id) && !domain.wholeUnknown.has(c.id) ? [ci] : [])) : [];
-  const unitCol = printed.find((ci) => env.measure(totalText(ctx, ci, totalsUnit), area.strongFont).width + 4 <= colW(area, ci) + (gutterColumn(area, ci) ? area.gutter : 0)) ?? printed[0];
+  const printed = domain.cats.map((_, ci) => ci).filter((ci) => printsTotal(ctx, ci));
+  const unitCol = !totalsUnit ? undefined : printed.find((ci) => env.measure(totalText(ctx, ci, totalsUnit), area.strongFont).width + 4 <= colW(area, ci) + (gutterColumn(area, ci) ? area.gutter : 0)) ?? printed[0];
   const edges = domain.cats.map((_, ci) => ({ top: y(Math.max(domain.posTop[ci]!, 0)), bot: Math.max(y0, y(Math.min(0, domain.negBot[ci]!))) }));
-  if (area.showTotals) domain.cats.forEach((_, ci) => totalLabel(ctx, ci, visible(ci), edges[ci]!, ci === unitCol ? totalsUnit : undefined));
+  for (const ci of printed) totalLabel(ctx, ci, edges[ci]!, ci === unitCol ? totalsUnit : undefined);
   const seated = area.catsOnTop ? seatTotals(ctx) : [];
-  if (area.showCats) domain.cats.forEach((_, ci) => categoryLabel(ctx, ci, visible(ci), edges[ci]!, seated));
+  if (area.showCats) domain.cats.forEach((_, ci) => categoryLabel(ctx, ci, edges[ci]!, seated));
   if (area.catsOnTop) dropForeignTotals(ctx, seated);
   if (hasLabelPosition(env.options)) for (let i = 0; i < ctx.requests.length; i++) {
     const request = ctx.requests[i]!;

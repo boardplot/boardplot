@@ -4,7 +4,8 @@ import type { DiagramNode, DiagramOptions } from '../../types/diagram';
 import type { Paint } from '../../types/scene';
 import type { NormalizedDiagram } from './model';
 import type { OrgChartLayout } from './orgChart';
-import { q, qRect } from './primitives';
+import { bareNode, emptyPreset, q, qRect } from './primitives';
+import { lineBox } from '../../label/fitText';
 import { maxOf } from '../../arrays';
 
 /**
@@ -20,8 +21,7 @@ import { maxOf } from '../../arrays';
 export function linearEligible(data: NormalizedDiagram, options: DiagramOptions): boolean {
   if (options.variant !== 'linear-process') return false;
   if (data.edges.length > 0 || data.groups.length > 0 || data.lanes.length > 0 || data.nodes.length === 0) return false;
-  return data.nodes.every((node) => node.kind === 'step' && node.shape.kind === 'chevron' && !node.position
-    && !node.ports?.length && !node.size && !node.minSize && !node.badge && !node.secondaryLabel && !node.label.includes('\n'));
+  return data.nodes.every((node) => node.kind === 'step' && node.shape.kind === 'chevron' && bareNode(node) && !node.secondaryLabel);
 }
 
 export function layoutLinearCompact(
@@ -39,8 +39,8 @@ export function layoutLinearCompact(
   const steps = data.nodes;
   const n = steps.length;
   const size = nameFont.size;
-  const lineH = size * (nameFont.lineHeight ?? 1.2);
-  const captionLineH = captionFont.size * (captionFont.lineHeight ?? 1.2);
+  const lineH = lineBox(nameFont);
+  const captionLineH = lineBox(captionFont);
   const nameW = (node: DiagramNode) => measure(node.label, nameFont).width;
   const disc = q(Math.max(20, badgeFont.size * 1.5, maxOf(steps.map((node) => measure(badgeText(node), badgeFont).width + 2 * u))));
   const discGap = 1.5 * u;
@@ -53,10 +53,7 @@ export function layoutLinearCompact(
   const captionBoxes = new Map<string, { rect: Rect; lines: string[] }>();
   const extent: Rect[] = [];
   const fonts = new Map(steps.map((node) => [node.id, nameFont]));
-  const result: OrgChartLayout['preset'] = {
-    nodeRects: rects, readingOrder: steps.map((node) => node.id),
-    edges: [], syntheticEdgeIds: [], groups: [], lanes: [], decorationScene: [], decorationClaims: [], contentTopReserves: new Map(),
-  };
+  const result: OrgChartLayout['preset'] = { ...emptyPreset(data), nodeRects: rects };
   const captionLines = (node: DiagramNode, width: number) => node.caption
     ? wrapText(node.caption, captionFont, Math.max(1, width), 2, measure) : undefined;
   let mode: OrgChartLayout['mode'] | undefined;
@@ -72,7 +69,7 @@ export function layoutLinearCompact(
   const nameLines = (node: DiagramNode) => wrapText(node.label, nameFont, Math.max(1, nameRoom), 2, measure);
   const linesW = (lines: string[]) => Math.max(...lines.map((line) => measure(line, nameFont).width));
   const rowFits = nameRoom >= 12 * u && steps.every((node) => !nameLines(node).truncated)
-    && steps.every((node) => { const lines = captionLines(node, pitch - u); return !lines || !lines.truncated; });
+    && steps.every((node) => !captionLines(node, pitch - u)?.truncated);
   if (rowFits) {
     mode = 'columns';
     const captionH = Math.max(0, maxOf(steps.map((node) => (captionLines(node, pitch - u)?.lines.length ?? 0) * captionLineH)));
