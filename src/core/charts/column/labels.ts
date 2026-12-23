@@ -1054,7 +1054,7 @@ export function seatNamedColumns(
     const [nameLabel, value] = [find(nameId), find(valueId)];
     const nameShown = nameLabel && !nameLabel.hidden;
     const shown = nameShown ? nameLabel : value;
-    if (!request || !value || !shown || shown.hidden || (nameShown && !value.hidden) || value.hidden === 'redundant' || value.pinned || shown.leader) continue;
+    if (!request || !value || !shown || shown.hidden || (nameShown && !value.hidden) || value.hidden === 'redundant' || value.pinned || ctx.labelOffsets?.[valueId] || shown.leader) continue;
     const claim = occupied.hitsWhich(shown.rect, LABEL_PAD).find((entry) => entry.kind === 'label' && entry.owner === shown.owner);
     if (!claim) continue;
     occupied.release(claim);
