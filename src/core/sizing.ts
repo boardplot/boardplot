@@ -809,23 +809,6 @@ export function declaredSizing<D, O extends ChartOptions, M extends object, DV e
 }
 
 /**
- * A slope's content height is the taller of its two
- * end-label stacks at the label pitch (the line box, never under 13 px, as
- * the slope spreads them), never less than the plot the same spec gets on
- * a 720 x 405 canvas, plus the frame around the plot. A label the
- * chart hid as redundant claims no room.
- */
-function slopeContentHeight(geometry: Geometry<object, object>, plotAt720: number): number {
-  const { plot, size, labels } = geometry;
-  const stacks = [0, 0];
-  for (const label of labels) {
-    if (label.kind !== 'series' || label.hidden === 'redundant') continue;
-    stacks[label.rect.x + label.rect.w / 2 < plot.x + plot.w / 2 ? 0 : 1]! += Math.max(label.rect.h, 13);
-  }
-  return Math.ceil(size.height - plot.h + Math.max(...stacks, plotAt720) - 1e-6);
-}
-
-/**
  * Refuse explicit undersizing; unsized charts can grow to their measured floor.
  *
  * a refusal's minimum is measured at the refused frame, in that
@@ -2004,7 +1987,7 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
 }
 
 /** Call state must not appear in a chart's returned derived options. */
-function withoutCallState<O extends ChartOptions>(options: O | undefined): O | undefined {
+export function withoutCallState<O extends ChartOptions>(options: O | undefined): O | undefined {
   if (!options || !(CARD_HEIGHT_MEMO in options || LAYOUT_CALL in options || FULL_LAYOUT_PROBE in options || FIXED_SIZE_PROBE in options
     || ACCEPTANCE_PROBE in options || RETAIN_TABLE_RESULT in options)) return options;
   const { [CARD_HEIGHT_MEMO]: _card, [LAYOUT_CALL]: _call, [FULL_LAYOUT_PROBE]: _probe, [FIXED_SIZE_PROBE]: _fixed,
@@ -2396,37 +2379,12 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   // The fixed-slot drop order in fitOrRepair keeps a subtitle that does not fit in the notes list.
   const heightShort = tight && requested.height < declared.minHeight;
   if (kept) {
-    // It already has the natural height that the slope steps below measure.
+    // It is at its content height already.
     held!.result = undefined;
     const floor = kept.refused ? undefined : hardPlotFloor.get(kept.frame);
     if (floor !== undefined && !kept.refused) kept.frame.plotMinHeight = floor;
-  } else if (definition.type === 'slope' && !geometry.refused && (layoutOptions as { variant?: string } | undefined)?.variant === 'diverging') {
-    // Diverging panels measure their own natural height (slope/diverging.ts).
-    const naturalHeight = geometry.sizing!.naturalHeight;
-    if (options?.size === undefined && !nested && Math.abs(naturalHeight - geometry.size.height) > 2) {
-      geometry = layout({ ...layoutOptions, size: { width: geometry.size.width, height: naturalHeight } } as O);
-    }
-  } else if (definition.type === 'slope' && !geometry.refused) {
-    let referenceHeight = geometry.plot.h;
-    if (geometry.size.width !== 720 || geometry.size.height !== 405) {
-      // The 720 px reference is the wide card: its own class and the theme the author gave, not the narrow card's.
-      const referenceOptions = { ...layoutOptions, theme: ownTheme(layoutOptions ?? {}), size: { width: 720, height: 405 } } as O;
-      // Only the narrow cap is lifted: a card that stepped down to the S class keeps it.
-      withTypeClassCap(typeClassCap() === 'XS' ? undefined : typeClassCap(), () => {
-        const measured = definition.referencePlotHeight?.(data, withoutCallState(referenceOptions));
-        if (measured !== undefined) referenceHeight = measured;
-        else {
-          const reference = layout(referenceOptions);
-          if (!reference.refused) referenceHeight = reference.plot.h;
-        }
-      });
-    }
-    const naturalHeight = slopeContentHeight(geometry, referenceHeight);
-    // An unpinned slope is drawn at its content height; a pinned one reports it.
-    if (options?.size === undefined && !nested && Math.abs(naturalHeight - geometry.size.height) > 2) {
-      geometry = layout({ ...layoutOptions, size: { width: geometry.size.width, height: naturalHeight } } as O);
-    }
-    if (!geometry.refused) geometry.sizing = { ...geometry.sizing, naturalHeight } as ResolvedSizing;
+  } else if (definition.atContentHeight && !geometry.refused) {
+    geometry = definition.atContentHeight(geometry, data, layoutOptions ?? {} as O, layout, options?.size === undefined && !nested);
   }
   if (held && !hard) held.readsHard = hardRead;
   // The check below writes to the drawing. A refused one waits as it is now for the check at the hard minimum.
