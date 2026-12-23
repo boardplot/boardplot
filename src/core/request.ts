@@ -1179,8 +1179,21 @@ function heightNamedBy(probe: LayoutResult, height: number): number | undefined 
   return undefined;
 }
 
+/** The search for the height a chart draws. React measures only refused charts, which have none, so a chart bundle does not link it. */
+let findDrawnHeight: typeof drawnHeight | undefined;
+
 /** The measurement of a layout already made; the CLI judges the geometry it measured. */
 export function measureLayout(request: ResolvedChartRequest, result: LayoutResult): ChartMeasurement {
+  findDrawnHeight = drawnHeight;
+  return measureMade(request, result);
+}
+
+/** A refused layout with the size that `measure` names. */
+export function measuredRefusal(request: ResolvedChartRequest, result: RefusedLayout): RefusedLayout {
+  return measureMade(request, result).refused!;
+}
+
+function measureMade(request: ResolvedChartRequest, result: LayoutResult): ChartMeasurement {
   const run = preparedLayout(request);
   try { return measureWithLayout(request, result, run); } finally { run.finish(); }
 }
@@ -1506,7 +1519,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
       if (!request.fixed.height) return result.size.height;
       // A probe that draws the same chart at the same width is the answer; the floor bounds the search.
       const run = preparedLayout(request);
-      try { return drawnHeight(result, floorHeight, size => run({ ...request.options, size }), request.size.height); } finally { run.finish(); }
+      try { return findDrawnHeight!(result, floorHeight, size => run({ ...request.options, size }), request.size.height); } finally { run.finish(); }
     },
     warnings,
     ...(result.refused ? { refused: { ...result, sizing, warnings } }
@@ -1520,6 +1533,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
 }
 
 export function measureResolvedRequest(request: ResolvedChartRequest): ChartMeasurement {
+  findDrawnHeight = drawnHeight;
   const first = measureMarginStep(request);
   const flip = first.refused ? classFlipRequest(request, first.refused as LayoutResult) : undefined;
   const flipped = flip && measureMarginStep(flip);
