@@ -25,7 +25,7 @@ import { marginBracketLayout } from '../../annotateLinks';
 import { memoFormatterFromExample, seriesRasterFormatter } from '../../formatSpec';
 import { numberMinus } from '../../numberMarks';
 import { clamp, deltaGap, type Rect } from '../../geometry';
-import { createOccupiedIndex } from '../../label/occupied';
+import { commitClaims, createOccupiedIndex } from '../../label/occupied';
 import { labelsToNodes } from '../../label/emit';
 import { isOthersFill, othersSeparation } from '../../markVisibility';
 import {
@@ -381,7 +381,7 @@ export function layoutButterfly(
   }
   // On one scale, a side whose longest bar is a sliver of the other's
   // cannot be read; the fix is the per-pane scale.
-  const sideMax = (side: 'a' | 'b') => Math.max(0, maxOf(rows.map((r) => Math.abs((side === 'a' ? r.a : r.b) ?? 0))));
+  const sideMax = (side: 'a' | 'b') => Math.max(0, maxOf(rows.map((r) => Math.abs(r[side] ?? 0))));
   if (sharedScale && Math.min(sideMax('a'), sideMax('b')) > 0 &&
     Math.min(sideMax('a'), sideMax('b')) < SLIVER_SIDE_SHARE * Math.max(sideMax('a'), sideMax('b'))) {
     const small = sideMax('a') < sideMax('b') ? aLabel : bLabel;
@@ -630,22 +630,24 @@ export function layoutButterfly(
   /** A value as its label prints it, before the cell's `${value}` text: the cell format, else the pane's. */
   const valueText = (v: number, meta: CellMeta | null, side: 'a' | 'b'): string =>
     meta?.format ? byExample(meta.format, paneUnit(side))(v) : (side === 'a' ? fmtA : fmtB)(v);
-  const textOf = (v: number | null, meta: CellMeta | null, side: 'a' | 'b'): string => {
+  const textOf = (r: Row, side: 'a' | 'b'): string => {
+    const v = r[side];
     if (v === null) return '';
-    const custom = meta?.label;
+    const meta = r[`${side}Meta`];
     const text = valueText(v, meta, side);
-    if (typeof custom === 'string') return custom.replace(/\$\{value\}/g, text);
-    return text;
+    return typeof meta?.label === 'string' ? meta.label.replace(/\$\{value\}/g, text) : text;
   };
   const valueSlot = comparison?.valueSlot ?? 'value';
   const room = comparison?.bracketRoom ?? { left: 0, right: 0 };
   // Comparison exhibits already use a readable 20 px run. A comparison
   // disclosed in the footer does not need a bracket gutter on the canvas.
   const comparisonRun = annotations.some(ann => ann.kind === 'cagr' || ann.kind === 'diff') ? 20 : 40;
-  const minimumPane = (side: 'a' | 'b', bracketRoom: number) => comparisonRun + (valuesOff ? 0 : Math.max(0, maxOf(rows.map((r) => {
-    const text = textOf(side === 'a' ? r.a : r.b, side === 'a' ? r.aMeta : r.bMeta, side);
+  const valueRun = (side: 'a' | 'b') => Math.max(0, maxOf(rows.map((r) => {
+    const text = textOf(r, side);
     return text ? measure(text, labelFont).width + 10 : 0;
-  })))) + bracketRoom;
+  })));
+  const valueRuns = { a: valueRun('a'), b: valueRun('b') };
+  const minimumPane = (side: 'a' | 'b', bracketRoom: number) => comparisonRun + (valuesOff ? 0 : valueRuns[side]) + bracketRoom;
   // The widest centre column that leaves both panes their minimum, brackets included.
   const panesMinimum = comparisonRun === 20 ? minimumPane('a', room.left) + minimumPane('b', room.right)
     : 2 * Math.max(minimumPane('a', room.left), minimumPane('b', room.right));
@@ -688,17 +690,9 @@ export function layoutButterfly(
   const absB = rows.map((r) => Math.abs(r.b ?? 0));
   const maxA = Math.max(0, maxOf(absA));
   const maxB = Math.max(0, maxOf(absB));
-  const reserve = (side: 'a' | 'b'): number => {
-    const widths = rows.map((r) => {
-      const v = side === 'a' ? r.a : r.b;
-      const meta = side === 'a' ? r.aMeta : r.bMeta;
-      const t = textOf(v, meta, side);
-      return t ? measure(t, labelFont).width : 0;
-    });
-    return Math.min(paneW * 0.5, Math.max(0, maxOf(widths)) + 10) + (side === 'a' ? room.left : room.right);
-  };
-  const availA = Math.max(20, paneW - reserve('a'));
-  const availB = Math.max(20, paneW - reserve('b'));
+  const avail = (side: 'a' | 'b') => Math.max(20, paneW - (Math.min(paneW * 0.5, Math.max(10, valueRuns[side])) + (side === 'a' ? room.left : room.right)));
+  const availA = avail('a');
+  const availB = avail('b');
   // No value axis exists here, so nothing consumes a nice max: unbounded snap
   // is pure dead pane width. Zero pins the bottom edge; the bound caps top-edge
   // overshoot (the domain-economy invariant).
@@ -759,9 +753,9 @@ export function layoutButterfly(
       if (signed) return signedPxPerUnit(side, w - bound, w);
       let k = Infinity;
       for (const r of rows) {
-        const v = Math.abs((side === 'a' ? r.a : r.b) ?? 0);
+        const v = Math.abs(r[side] ?? 0);
         if (v <= 0) continue;
-        const text = valuesOff ? '' : textOf(side === 'a' ? r.a : r.b, side === 'a' ? r.aMeta : r.bMeta, side);
+        const text = valuesOff ? '' : textOf(r, side);
         // A value label takes at most half an even pane, a delta after it up to 70%: the pane beside a bracket is
         // narrower, and its values still print in full.
         // On a paneFit card a value that goes inside the bar end takes no tail.
@@ -795,7 +789,7 @@ export function layoutButterfly(
       if (ann.kind !== 'delta') continue;
       const at = typeof ann.at === 'string' ? { categoryId: ann.at } : ann.at as { categoryId?: Id; seriesId?: Id };
       if (at.categoryId !== r.id || (at.seriesId ?? sB.id) !== (side === 'a' ? sA.id : sB.id)) continue;
-      const own = side === 'a' ? r.a : r.b;
+      const own = r[side];
       const vs = typeof ann.vs === 'number' ? ann.vs : (() => {
         const ref = typeof ann.vs === 'string' ? { categoryId: ann.vs } : ann.vs as { categoryId?: Id; seriesId?: Id };
         const row = rows.find((x) => x.id === ref.categoryId);
@@ -813,7 +807,7 @@ export function layoutButterfly(
 
   // The room after a bar end for its value label, and a delta after it.
   function rowTail(r: Row, side: 'a' | 'b', w: number): number {
-    const text = valuesOff ? '' : textOf(side === 'a' ? r.a : r.b, side === 'a' ? r.aMeta : r.bMeta, side);
+    const text = valuesOff ? '' : textOf(r, side);
     const valueTail = Math.min(w * 0.5, text ? VALUE_GAP + measure(text, labelFont).width : 0);
     return Math.max(valueTail, Math.min(w * 0.7, valueTail + deltaTail(r, side)));
   }
@@ -821,7 +815,7 @@ export function layoutButterfly(
   // and its positive bars (each with its label) outward from the zero line.
   function signedPxPerUnit(side: 'a' | 'b', avail: number, w: number): number {
     const items = rows.flatMap((r) => {
-      const v = side === 'a' ? r.a : r.b;
+      const v = r[side];
       return v === null ? [] : [{ v, tail: rowTail(r, side, w) }];
     });
     const smallest = Math.min(...items.filter((item) => item.v !== 0).map((item) => Math.abs(item.v)));
@@ -852,7 +846,7 @@ export function layoutButterfly(
   function negativeRoom(side: 'a' | 'b'): number {
     const w = side === 'a' ? paneWA : paneWB;
     return maxOf(rows.map((r) => {
-      const v = side === 'a' ? r.a : r.b;
+      const v = r[side];
       return v !== null && v < 0 ? lenOf[side](-v) + rowTail(r, side, w) : 0;
     }));
   }
@@ -873,20 +867,14 @@ export function layoutButterfly(
   const labelRequests: LabelRequest[] = [];
 
   // category-axis baselines: bars anchor on the center column's edges
-  const baselineLeftId = 'axis:baseline:left';
-  const baselineRightId = 'axis:baseline:right';
-  nodes.push({
-    t: 'line', id: baselineLeftId,
-    x1: zeroX.a, y1: rowsTop, x2: zeroX.a, y2: rowsBottom,
-    stroke: { token: 'axis' }, width: strokeToken(theme, 'rule'), owner: {}, part: 'baseline',
-  });
-  nodes.push({
-    t: 'line', id: baselineRightId,
-    x1: zeroX.b, y1: rowsTop, x2: zeroX.b, y2: rowsBottom,
-    stroke: { token: 'axis' }, width: strokeToken(theme, 'rule'), owner: {}, part: 'baseline',
-  });
-  occupied.claim({ x: zeroX.a - 0.6, y: rowsTop, w: 1.2, h: rowsBottom - rowsTop }, 'axis', {});
-  occupied.claim({ x: zeroX.b - 0.6, y: rowsTop, w: 1.2, h: rowsBottom - rowsTop }, 'axis', {});
+  for (const side of ['a', 'b'] as const) {
+    nodes.push({
+      t: 'line', id: `axis:baseline:${side === 'a' ? 'left' : 'right'}`,
+      x1: zeroX[side], y1: rowsTop, x2: zeroX[side], y2: rowsBottom,
+      stroke: { token: 'axis' }, width: strokeToken(theme, 'rule'), owner: {}, part: 'baseline',
+    });
+    occupied.claim({ x: zeroX[side] - 0.6, y: rowsTop, w: 1.2, h: rowsBottom - rowsTop }, 'axis', {});
+  }
 
   // extreme rows (largest |value| per series) get the 'extreme' priority band
   const extremeA = maxA > 0 ? rows[absA.indexOf(maxA)]?.id : undefined;
@@ -906,8 +894,8 @@ export function layoutButterfly(
 
     for (const side of ['a', 'b'] as const) {
       const series = side === 'a' ? sA : sB;
-      const v = side === 'a' ? r.a : r.b;
-      const meta = side === 'a' ? r.aMeta : r.bMeta;
+      const v = r[side];
+      const meta = r[`${side}Meta`];
       const shownText = v === null ? undefined : valueText(v, meta, side);
       const len = v === null ? 0 : Math.max(lenOf[side](Math.abs(v)), 0.5);
       const dir = dirOf(side, v);
@@ -971,7 +959,7 @@ export function layoutButterfly(
         continue;
       }
       // ---- value label at the bar end (outside-end; inside-end fallback) ----
-      const text = textOf(v, meta, side);
+      const text = textOf(r, side);
       // The label prints the value unless an authored text leaves out `${value}`.
       const shows: ShownTexts | undefined = meta?.label === false || (typeof meta?.label === 'string' && !meta.label.includes('${value}'))
         ? undefined : { [valueSlot]: shownText! };
@@ -1068,6 +1056,7 @@ export function layoutButterfly(
     const text = side === 'a' ? aLabel : bLabel;
     const tsize = measure(text, strongFont);
     const paneCenter = side === 'a' ? plot.x + paneWA / 2 : centerX1 + paneWB / 2;
+    const seat = (slot: string, x: number, penalty: number) => ({ slot, rect: { x, y: plot.y, w: tsize.width, h: tsize.height }, penalty });
     const centered = clamp(
       paneCenter - tsize.width / 2,
       side === 'a' ? plot.x : centerX1,
@@ -1084,26 +1073,9 @@ export function layoutButterfly(
       redundant: labelsOff('series'),
       candidates: [
         // Each header stands at its pane's inner edge, by the names.
-        ...(paneFit ? [{
-          slot: 'aboveInner',
-          rect: { x: side === 'a' ? centerX0 - tsize.width : centerX1, y: plot.y, w: tsize.width, h: tsize.height },
-          penalty: -1,
-        }] : []),
-        {
-          slot: 'aboveCenter',
-          rect: { x: centered, y: plot.y, w: tsize.width, h: tsize.height },
-          penalty: 0,
-        },
-        {
-          slot: 'aboveOuter',
-          rect: {
-            x: side === 'a' ? plot.x : plot.x + plot.w - tsize.width,
-            y: plot.y,
-            w: tsize.width,
-            h: tsize.height,
-          },
-          penalty: 1,
-        },
+        ...(paneFit ? [seat('aboveInner', side === 'a' ? centerX0 - tsize.width : centerX1, -1)] : []),
+        seat('aboveCenter', centered, 0),
+        seat('aboveOuter', side === 'a' ? plot.x : plot.x + plot.w - tsize.width, 1),
       ],
     });
   }
@@ -1118,7 +1090,7 @@ export function layoutButterfly(
   if (ownAxis) {
     for (const side of ['a', 'b'] as const) {
       // Panes on one scale draw the same span, so the two axes read alike.
-      const shown = rows.flatMap((r) => (sharedScale ? [r.a, r.b] : [side === 'a' ? r.a : r.b])).filter((v): v is number => v !== null);
+      const shown = rows.flatMap((r) => (sharedScale ? [r.a, r.b] : [r[side]])).filter((v): v is number => v !== null);
       if (shown.length === 0) continue;
       // The axis spans the data: from the longest negative bar to the longest positive one.
       const lo = signed ? Math.min(0, ...shown) : 0;
@@ -1195,7 +1167,7 @@ export function layoutButterfly(
     const sid = norm.seriesId ?? sB.id;
     const side = sid === sA.id ? 'a' : sid === sB.id ? 'b' : null;
     if (!side) return null;
-    const v = side === 'a' ? r.a : r.b;
+    const v = r[side];
     if (v === null) return null;
     const len = Math.max(lenOf[side](Math.abs(v)), 0.5);
     return {
@@ -1229,42 +1201,48 @@ export function layoutButterfly(
     return from && to ? [(from.y + to.y) / 2] : [];
   }).sort((a, b) => a - b);
   const wrapLead = comparison?.paneFit === true && size.width < 480 && bracketMiddles.every((y, i) => i === 0 || y - bracketMiddles[i - 1]! > twoLines + 2);
-  const brackets = marginBracketLayout(theme, { left: outerEdge.left - BRACKET_CLEAR, right: outerEdge.right + BRACKET_CLEAR }, { wrapLead });
-  const annResult = runAnnotatePass({
-    annotations,
-    resolve,
-    comparisonLayout: brackets,
-    defaultSpan:
-      rows.length >= 2 ? { from: rows[0]!.id, to: rows[rows.length - 1]!.id } : undefined,
-    occupied,
-    plot,
-    theme: emphasisLabelTheme(comparison?.settledMinWidth === undefined ? theme
-      : { ...theme, type: { ...theme.type, label: { ...theme.type.label, size: labelFont.size } } }),
-    plainLabelWeight: theme.type.label.weight,
-    calloutRowPitch: rowDriven ? band.step : undefined,
-    calloutLeavesRow: true,
-    calloutLeaderClear: 'preferred',
-    measure,
-    format: opts.format,
-    locale: opts.locale?.language,
-    levelSpec: bothSides ? rasterA.spec : undefined,
-    strings: opts.strings,
-    differenceFormat: comparison?.differenceFormat,
-    solveCtx,
-  });
-  pushAll(warnings, annResult.warnings);
-  if (redesign) seatDeltas();
+  const settled = comparison?.settledMinWidth !== undefined;
+  // Every pass starts from the claims of the bars and the values.
+  const annotate = (labelSize: number) => {
+    const claims = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+    commitClaims(claims, occupied);
+    const brackets = marginBracketLayout(theme, { left: outerEdge.left - BRACKET_CLEAR, right: outerEdge.right + BRACKET_CLEAR }, { wrapLead });
+    const result = runAnnotatePass({
+      annotations,
+      resolve,
+      comparisonLayout: brackets,
+      defaultSpan:
+        rows.length >= 2 ? { from: rows[0]!.id, to: rows[rows.length - 1]!.id } : undefined,
+      occupied: claims,
+      plot,
+      theme: emphasisLabelTheme({ ...theme, type: { ...theme.type, label: { ...theme.type.label, size: labelSize } } }),
+      plainLabelWeight: theme.type.label.weight,
+      calloutRowPitch: rowDriven ? band.step : undefined,
+      calloutLeavesRow: true,
+      calloutLeaderClear: 'preferred',
+      measure,
+      format: opts.format,
+      locale: opts.locale?.language,
+      levelSpec: bothSides ? rasterA.spec : undefined,
+      strings: opts.strings,
+      differenceFormat: comparison?.differenceFormat,
+      solveCtx,
+    });
+    if (redesign) seatDeltas(result.labels);
+    return { ...result, claims, reach: brackets.need() };
+  };
+  let annResult = annotate(settled ? labelFont.size : theme.type.label.size);
   // A delta beside its own value, on its row, sits one label height after the
   // value at every width, with no dash: a dash before a negative delta reads
   // as a minus sign ('60 – −21').
-  function seatDeltas(): void {
+  function seatDeltas(labels: PlacedLabel[]): void {
     annotations.forEach((ann, index) => {
       if (ann.kind !== 'delta') return;
       const at = typeof ann.at === 'string' ? { categoryId: ann.at } : ann.at as { categoryId?: Id; seriesId?: Id };
       const i = rows.findIndex((r) => r.id === at.categoryId);
       const sid = at.seriesId ?? sB.id;
       if (i < 0 || (sid !== sA.id && sid !== sB.id)) return;
-      const label = annResult.labels.find((l) => l.id === `annotation:${defaultAnnotationId(ann, index)}` && !l.hidden);
+      const label = labels.find((l) => l.id === `annotation:${defaultAnnotationId(ann, index)}` && !l.hidden);
       if (!label || label.lines && label.lines.length > 1) return;
       const rowY = band.position(i);
       const cy = label.rect.y + label.rect.h / 2;
@@ -1289,7 +1267,7 @@ export function layoutButterfly(
     });
   }
   // A bracket that runs past the plot takes its width from the bars, once a side.
-  const reach = brackets.need();
+  const { reach } = annResult;
   const over = {
     left: reach.left > 0 && outerEdge.left - BRACKET_CLEAR - reach.left < plot.x - 0.5,
     right: reach.right > 0 && outerEdge.right + BRACKET_CLEAR + reach.right > plot.x + plot.w + 0.5,
@@ -1307,8 +1285,6 @@ export function layoutButterfly(
     return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
   }
 
-  // ---- emit ----
-  const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
   const leftMinimum = minimumPane('a', leftBracket ? room.left : 0);
   const rightMinimum = minimumPane('b', rightBracket ? room.right : 0);
   const minWidth = comparison?.settledMinWidth ?? size.width - plot.w + centerW + (comparisonRun === 20
@@ -1323,11 +1299,11 @@ export function layoutButterfly(
       : right ? { left: room.left, right: 0 } : { left: 0, right: 0 };
     return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true });
   }
-  // Which brackets draw is settled in the theme's label size. The row type draws their texts smaller, so the bars take
-  // the room the texts leave: at least that of the shortest text, and all of it where a side stacks two brackets.
-  const settled = comparison?.settledMinWidth !== undefined;
+  // Which brackets draw is settled in the theme's label size. The row type draws their texts smaller, so the bars take the room the
+  // texts leave: at least that of the shortest text, and all of it where a side stacks two brackets. With no room, only the texts change.
   const shrink = settled ? 0 : 1 - labelFont.size / theme.type.label.size;
-  if (rowDriven && (settled || shrink > 0) && (leftBracket || rightBracket)) {
+  if (rowDriven && shrink > 0 && (leftBracket || rightBracket) && !room.left && !room.right) annResult = annotate(labelFont.size);
+  else if (rowDriven && (settled || shrink > 0) && (leftBracket || rightBracket)) {
     const fitted = (side: 'left' | 'right') => {
       const texts = annResult.labels.filter((label) => label.slot === 'bracket' && (side === 'left') === (label.rect.x < centerX0));
       return room[side] && texts.length ? Math.min(room[side], reach[side] + BRACKET_CLEAR - shrink * minOf(texts.map((label) => label.rect.w))) : room[side];
@@ -1337,6 +1313,10 @@ export function layoutButterfly(
       return layoutButterfly(data, options, { ...comparison, bracketRoom, roomSettled: true, settledMinWidth: minWidth });
     }
   }
+
+  // ---- emit ----
+  const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
+  pushAll(warnings, annResult.warnings);
   pushAll(nodes, annResult.nodes);
   pushAll(nodes, labelsToNodes(theme, allLabels, (l) =>
       l.kind === 'series' || l.id.startsWith(HEAD_PREFIX)
@@ -1374,7 +1354,7 @@ export function layoutButterfly(
     axes: [
       {
         axis: 'y',
-        baselineNodeId: baselineLeftId,
+        baselineNodeId: 'axis:baseline:left',
         ticks: rows.map((r, i) => ({
           at: r.id,
           pos: band.position(i) + band.bandwidth / 2,
@@ -1390,7 +1370,7 @@ export function layoutButterfly(
     derived: { diffs },
     a11y: a11yDescription(opts, chartString(opts, 'butterflyName'), [structureCount('categories', rows.length, undefined, opts)]),
     warnings,
-    debug: { occupied: occupied.snapshot(), decisions: [...solved.decisions, ...annResult.decisions] },
+    debug: { occupied: annResult.claims.snapshot(), decisions: [...solved.decisions, ...annResult.decisions] },
   };
 }
 
@@ -1418,7 +1398,7 @@ function centerColumnWidth(
     cap = Math.min(cap, Math.max(48, input.widest ?? cap));
   }
   const soft = Math.min(input.authored ?? clamp(input.natural, 48, input.plotW * 0.35), cap);
-  if (input.authored !== undefined) return soft;
+  if (input.authored !== undefined || input.natural <= soft) return soft;
   const needed = names.map((name) =>
     fitText(name.label, name.font, soft - 16, input.maxLines, input.measure, {
       wider: input.plotW * GUTTER_MAX_SHARE - 16, target: input.target, typeRole: 'axis',

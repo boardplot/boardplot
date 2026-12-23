@@ -39,7 +39,6 @@ import { structureCount } from '../../structureCounts';
  */
 
 import { nextStaircase, runStaircase, seatStaircase, STAIRCASE, STAIRCASE_MAX_PAD } from '../../label/staircase';
-import { keepBandTotals } from '../band/valueNotes';
 import { partialIds } from '../../partialPeriod';
 import { NO_STACK_MEAN, noTotal } from '../../stackAdds';
 import { emitForecastDividers, placeForecastHeaders } from '../line/forecast';
@@ -385,7 +384,7 @@ export function layoutCombo(
       columns.length === 0 ? [] : ['center', 'insideEnd', 'insideBase']);
   }
   const base = withLocaleStrings(options);
-  const draw = (seats?: ReferenceSeats) => layoutSeats(seats ? { ...base, [REFERENCE_SEATS]: seats } as ComboOptions : base, options => keepBandTotals(options, next => {
+  const draw = (seats?: ReferenceSeats) => layoutSeats(seats ? { ...base, [REFERENCE_SEATS]: seats } as ComboOptions : base, next => {
     let pad = (next as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
     const at = (room: number) => layoutComboPass(data, { ...next, [BAND_PAD]: room } as ComboOptions);
     let result = at(pad);
@@ -405,7 +404,7 @@ export function layoutCombo(
     result = withBracketRoom(result, (room) => at(pad + room));
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;
-  }));
+  });
   const geometry = data.series.some(series => series.role === 'reference') ? seatReferences(draw) : draw();
   return Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true });
 }

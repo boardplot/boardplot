@@ -464,8 +464,9 @@ function leaderLines(area: MekkoArea, ci: number, w: number, step: number, passe
   const hi = Math.min(area.xEdge[ci + 1]! - 1, left + w - 2);
   if (lo > hi) return [];
   const centre = Math.max(lo, Math.min(hi, colCx(area, ci)));
-  return [centre, ...Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, k) => lo + k * step).sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))]
-    .filter((x) => passed.every((name) => x < name.left - LEADER_NAME_AIR || x > name.right + LEADER_NAME_AIR));
+  return [centre, ...Array.from({ length: Math.floor((hi - lo) / step) + 1 }, (_, k) => lo + k * step)]
+    .filter((x) => passed.every((name) => x < name.left - LEADER_NAME_AIR || x > name.right + LEADER_NAME_AIR))
+    .sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
 }
 
 /**
@@ -487,7 +488,8 @@ function upperLeader(ctx: LabelCtx, ci: number, w: number, edges: { top: number;
   // Of the clear lines, the nearest one that keeps 2 px from the totals of the neighbours, or else the most air.
   const foreign = totals.filter((r) => r.owner.categoryId !== domain.cats[ci]!.id);
   const air = (at: number) => Math.min(2, ...foreign.map((r) => totalAir(r, at)));
-  const x = leaderLines(area, ci, w, 0.5, first).sort((a, b) => air(b) - air(a))[0];
+  const lines = leaderLines(area, ci, w, 0.5, first);
+  const x = lines.find((at) => air(at) === 2) ?? lines.sort((a, b) => air(b) - air(a))[0];
   if (x === undefined) return {};
   return { leaderFrom: { x, y: edges.top - (area.showTotals ? area.totalH + 3 : 1) }, leaderVertical: true, leaderLineHeight: lineBox(area.catPlan.font) };
 }

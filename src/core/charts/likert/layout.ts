@@ -690,7 +690,6 @@ export function layoutLikert(
     text: (item: NormItem) => string | false;
   }
 
-  const share = (i: number) => (item: NormItem) => shareOf(item, i);
   const printed = (i: number) => (item: NormItem) => {
     const value = shareOf(item, i);
     // A zero share paints a zero-width rect; a "0%" beside it would be text
@@ -698,58 +697,34 @@ export function layoutLikert(
     return roundedNumber(value, shareSpec) === 0 ? (false as const) : shareFmt(value);
   };
 
-  const negativeEmissions: Emission[] = [];
-  const positiveEmissions: Emission[] = [];
-
+  /** Option `i` on one side of the centre, or its half on that side. */
+  const emission = (i: number, sign: 1 | -1, half?: 'neg' | 'pos'): Emission => ({
+    id: seriesIdOf(i, half),
+    label: labelOf(i),
+    fill: ramp[i]!.css,
+    value: (item) => sign * shareOf(item, i) / (half ? 2 : 1),
+    // Under 'split' the option is one segment drawn as two halves. The positive half
+    // carries its FULL share, and bar centres it on both halves together,
+    // across the centre line (`halves` below), so the number names the
+    // option's whole block. On one half it would name a block half its size, and
+    // "20%" on each half is a share no respondent gave. The centre rule stays
+    // behind the bars; the footnote lists the shares only when one did not fit.
+    text: half === 'neg' ? () => false : printed(i),
+  });
   // INNERMOST FIRST on both sides: the bar layout stacks each side outward from
   // zero in series order, so the FIRST negative series sits adjacent to the
   // centre line. Emitting the scale in its natural order would therefore put
   // 'strongly disagree' INSIDE 'disagree' — the extreme option must end up
   // outermost, so each side is emitted from the centre out.
-  if (oddScale && (neutralMode === 'split' || neutralMode === 'negative')) {
-    negativeEmissions.push({
-      id: seriesIdOf(neutralIndex, neutralMode === 'split' ? 'neg' : undefined),
-      label: labelOf(neutralIndex),
-      fill: ramp[neutralIndex]!.css,
-      value: (item) => -shareOf(item, neutralIndex) / (neutralMode === 'split' ? 2 : 1),
-      // Under 'split' the positive half carries the option's label.
-      text: neutralMode === 'split' ? () => false : printed(neutralIndex),
-    });
-  }
-  for (const i of [...negativeIndices].reverse()) {
-    negativeEmissions.push({
-      id: seriesIdOf(i),
-      label: labelOf(i),
-      fill: ramp[i]!.css,
-      value: (item) => -shareOf(item, i),
-      text: printed(i),
-    });
-  }
-  if (oddScale && (neutralMode === 'split' || neutralMode === 'positive')) {
-    positiveEmissions.push({
-      id: seriesIdOf(neutralIndex, neutralMode === 'split' ? 'pos' : undefined),
-      label: labelOf(neutralIndex),
-      fill: ramp[neutralIndex]!.css,
-      value: (item) => shareOf(item, neutralIndex) / (neutralMode === 'split' ? 2 : 1),
-      // Under 'split' the option is one segment drawn as two halves. This half
-      // carries its FULL share, and bar centres it on both halves together,
-      // across the centre line (`halves` below), so the number names the
-      // option's whole block. On one half it would name a block half its size, and
-      // "20%" on each half is a share no respondent gave. The centre rule stays
-      // behind the bars; the footnote lists the shares only when one did not
-      // fit.
-      text: printed(neutralIndex),
-    });
-  }
-  for (const i of positiveIndices) {
-    positiveEmissions.push({
-      id: seriesIdOf(i),
-      label: labelOf(i),
-      fill: ramp[i]!.css,
-      value: share(i) as (item: NormItem) => number,
-      text: printed(i),
-    });
-  }
+  const split = neutralMode === 'split';
+  const negativeEmissions = [
+    ...(oddScale && (split || neutralMode === 'negative') ? [emission(neutralIndex, -1, split ? 'neg' : undefined)] : []),
+    ...[...negativeIndices].reverse().map((i) => emission(i, -1)),
+  ];
+  const positiveEmissions = [
+    ...(oddScale && (split || neutralMode === 'positive') ? [emission(neutralIndex, 1, split ? 'pos' : undefined)] : []),
+    ...positiveIndices.map((i) => emission(i, 1)),
+  ];
   const emissions = [...negativeEmissions, ...positiveEmissions];
 
   const barData: ChartData = {
@@ -954,6 +929,7 @@ export function layoutLikert(
   };
   const annotationPass = likertAnnotationPass(data, shares, net, opts.format, brackets, columnsAndStatements);
   annotationPass.skipWhenEmpty = !opts.annotations?.length;
+  annotationPass.starts = new Map();
   if (!ownTracks && !comparing && !fixedRows && annotationPass.skipWhenEmpty && isCachedTextMeasurer(measure)) {
     annotationPass.footnoteRows = surveyFootnoteRows();
   }
@@ -1466,42 +1442,6 @@ function alignToScale(
 }
 
 /**
- * The diverging bad -> neutral -> good tone ramp. The disagree side is the
- * theme's bad fill; the agree side is its colour-blind good fill
- * (color.colorblind.goodFill, else color.colorblind.good), a blue in every
- * preset. Red against green folds the two sides into one beige for a
- * red-green colour-blind reader; red against blue keeps them apart.
- * Theme tokens tinted toward
- * the theme background, exactly as heatmap builds its value ramp; the mapping
- * keeps its bad/good extremes fixed because sign semantics are declared, not
- * ramped. The compatible neutral centre may take the
- * selected palette's base identity. Each step toward the centre lightens.
- *
- * READ THE ARGUMENT: `tint(color, amount, background)` is
- * `mixColors(color, background, 1 - amount)` (src/core/color.ts:66), so
- * `amount` IS THE AMOUNT OF BACKGROUND — it keeps (1 - amount) of `color`,
- * which is what scatter/marks.ts (quadrantTint) spells out and what heatmap's ladder
- * assumes when it runs 0.85 (palest) -> 0.24 -> the bare token (strongest,
- * heatmap/layout.ts:181-186). The extreme takes amount 0 — the token itself —
- * and each step toward the centre adds background. Passing a STRENGTH here
- * would invert the ramp and paint the two options a Likert exists to show
- * in the exact page colour.
- *
- * `RAMP_MAX_TINT` is the innermost step and the floor of the ladder, the same
- * role pie's `RAMP_MAX_TINT = 0.82` plays (pie/layout.ts:246): a cap that
- * keeps the palest step off the page colour. 0.40 keeps 60% of the token,
- * strong enough that the mildest option reads apart from the pale neutral
- * (NEUTRAL_WASH) and from the mildest option of the other side.
- *
- * VISIBILITY IS NOT ASSUMED, IT IS MEASURED. Every step is checked against the
- * background at the repo's own bar for a categorical fill —
- * `seriesBackgroundFloor` in themeValidate.ts:207, 3:1 on a dark surface and
- * 1.4:1 on a light one — and any step under it is pulled back toward the token
- * until it clears. If even the bare token cannot clear it, the theme itself is
- * at fault (themeValidate raises `semantic-invisible` for exactly this) and
- * the exhibit says so rather than painting an invisible mark in silence.
- */
-/**
  * Refuse a key this type does not understand, naming it and where it sits.
  *
  * A Likert denominator is the sum of the DECLARED options, so an undeclared
@@ -1524,12 +1464,19 @@ function assertNoUnknownKeys(node: unknown, path: string, allowed: string[]): vo
   );
 }
 
+/** The background share of the mildest step: it keeps 60% of the token, so the step reads apart from the pale neutral and from the other side. */
 const RAMP_MAX_TINT = 0.4;
 /** The neutral's wash: paler than any coloured option, still held to the mark floor. */
 const NEUTRAL_WASH = 0.78;
 /** The contrast one option keeps from its neighbour toward the extreme where a fill near the mark floor leaves no room for a wash. */
 const RAMP_APART = 1.5;
 
+/**
+ * The diverging bad -> neutral -> good tone ramp. The agree side takes the theme's colour-blind good fill,
+ * a blue in every preset: red against green folds the two sides into one beige for a red-green colour-blind reader.
+ * The extreme is the token itself, and each step toward the centre adds background. A step that would sink under
+ * the mark floor is pulled back toward its token; a token that cannot clear the floor is reported, not painted in silence.
+ */
 function divergingRamp(
   length: number,
   negativeIndices: number[],
@@ -1653,7 +1600,7 @@ function likertBarOptions(options: LikertOptions, labelSize: number): BaseOption
 }
 
 /** Reuse only the drawing below an equivalent frame. The survey owns one set of rows and column tracks. */
-function surveyFootnoteRows(): BarRowsForFrame<Geometry<BarMarks, BarDerived>> {
+function surveyFootnoteRows(): BarRowsForFrame {
   type Drawing = Geometry<BarMarks, BarDerived>;
   type Entry = { frame: BarArea['frame']; plot: Rect; claims: ReturnType<OccupiedIndex['snapshot']>;
     rows: BarArea['catLines']; before: LintWarning[]; geometry: Drawing; warnings: LintWarning[] };

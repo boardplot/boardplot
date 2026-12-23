@@ -65,7 +65,6 @@ const domainFields = [
 ] as const satisfies readonly (keyof BarInput)[];
 type DomainOptions = Pick<BarInput, typeof domainFields[number]>;
 
-/** The label text of a bar or segment: the display value with the cell's `${value}` override; null when the cell hides it. */
 /**
  * The running categories whose bar value prints the to-date words under it
  * ("31.2" over "to date"), as on combo and column: a single grouped series'

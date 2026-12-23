@@ -576,17 +576,17 @@ function seatUpperNames(
     for (const lines of forms) {
       const rows = Math.max(...set.map((ci) => lines[ci]!.length));
       const most = rows > 1 ? least - lineH : least;
-      if (height(1, rows) > most) continue;
+      const tiers = UPPER_TIERS.filter((count) => height(count, rows) < Infinity && height(count, rows) <= most).length;
+      if (tiers === 0) continue;
       const pack = oneTier(set, lines.map((text) => text.join('\n')));
       const seats: UpperStack | undefined = set.every((ci) => pack.row[ci]! >= 0) ? new Map(set.map((ci) => [ci, { tier: 1, left: pack.left[ci]! }]))
-        : stackUpperNames(set, pack.width, row, base);
-      const h = seats ? height(Math.max(...[...seats.values()].map(({ tier }) => tier)), rows) : Infinity;
-      if (h > most || h === Infinity) continue;
-      least = h;
+        : stackUpperNames(set, pack.width, row, base, tiers);
+      if (!seats) continue;
+      least = height(Math.max(...[...seats.values()].map(({ tier }) => tier)), rows);
       seated = { names: set, lines, pack: {
         width: pack.width, tierH: rows * lineH,
-        left: pack.left.map((left, ci) => seats!.get(ci)?.left ?? left),
-        row: pack.row.map((_, ci) => seats!.get(ci)?.tier ?? (names.includes(ci) ? -1 : 0)),
+        left: pack.left.map((left, ci) => seats.get(ci)?.left ?? left),
+        row: pack.row.map((_, ci) => seats.get(ci)?.tier ?? (names.includes(ci) ? -1 : 0)),
       } };
     }
     return seated;
@@ -604,8 +604,8 @@ function seatUpperNames(
   return best;
 }
 
-/** The most upper tiers a percent mekko stacks its names on. */
-export const MAX_UPPER_TIERS = 3;
+/** The upper tiers a percent mekko stacks its names on. */
+const UPPER_TIERS = [1, 2, 3];
 /** At most this many upper names are stacked by search. */
 const STACK_SEARCH_MAX = 6;
 /** Air a leader keeps from a name it passes. */
@@ -618,21 +618,21 @@ const stackMemo = new Map<string, UpperStack | undefined>();
 const STACK_MEMO_MAX = 64;
 
 /**
- * Percent: the upper names on up to MAX_UPPER_TIERS tiers over the first one.
+ * Percent: the upper names on up to `tiers` tiers over the first one.
  * Each name centres over its own column (one wider than an edge column stands against that edge), keeps NAME_GAP to its tier
  * neighbours, and has a vertical leader line inside its column and its name
  * that passes clear of every name on a lower tier. The search takes the
  * fewest tiers, then the fewest names on the higher tiers. Undefined where no
  * stack names them all, or there are more than STACK_SEARCH_MAX names.
  */
-function stackUpperNames(upper: readonly number[], width: readonly number[], { xEdge, lo, hi }: NameRow, base: readonly Span[]): UpperStack | undefined {
+function stackUpperNames(upper: readonly number[], width: readonly number[], { xEdge, lo, hi }: NameRow, base: readonly Span[], tiers: number): UpperStack | undefined {
   if (upper.length < 2 || upper.length > STACK_SEARCH_MAX) return undefined;
   const names = upper.map((ci) => ({ w: width[ci]!, x0: xEdge[ci]!, x1: xEdge[ci + 1]! }));
   // The layout passes and the height search ask for the same stack again (eight times in dense-10-columns).
-  const key = JSON.stringify([upper, names, base, lo, hi]);
+  const key = JSON.stringify([upper, names, base, lo, hi, tiers]);
   if (!stackMemo.has(key)) {
     if (stackMemo.size >= STACK_MEMO_MAX) stackMemo.clear();
-    const found = searchUpperStack(names, base, lo, hi);
+    const found = searchUpperStack(names, base, lo, hi, tiers);
     stackMemo.set(key, found && new Map(upper.map((ci, k) => [ci, found[k]!])));
   }
   return stackMemo.get(key);
@@ -640,34 +640,29 @@ function stackUpperNames(upper: readonly number[], width: readonly number[], { x
 
 /**
  * The least distance, as a share of `half`, from `centre` to a whole-px x in
- * [from, to] that keeps LEADER_NAME_AIR from every name; undefined where none
- * does. The nearest such x lies at the centre or at an end of a clear run: the
- * range's ends, or one px past a name's edge.
+ * [from, to] that keeps LEADER_NAME_AIR from every name; undefined where none does.
  */
 function nearestClearLeader(from: number, to: number, centre: number, half: number, under: readonly Span[]): number | undefined {
-  let best = Infinity;
-  const offer = (x: number) => {
-    if (x >= from && x <= to && under.every((name) => x < name.left - LEADER_NAME_AIR || x > name.right + LEADER_NAME_AIR)) best = Math.min(best, Math.abs(x - centre) / half);
+  // The first clear line from `x` on, past each name that covers it.
+  const clear = (x: number, right: boolean): number => {
+    const name = under.find((span) => x >= span.left - LEADER_NAME_AIR && x <= span.right + LEADER_NAME_AIR);
+    return name ? clear(right ? Math.floor(name.right + LEADER_NAME_AIR) + 1 : Math.ceil(name.left - LEADER_NAME_AIR) - 1, right) : x;
   };
-  for (const x of [from, to, Math.floor(centre), Math.floor(centre) + 1]) offer(x);
-  for (const name of under) {
-    offer(Math.ceil(name.left - LEADER_NAME_AIR) - 1);
-    offer(Math.floor(name.right + LEADER_NAME_AIR) + 1);
-  }
-  return best < Infinity ? best : undefined;
+  const seats = [clear(Math.min(to, Math.floor(centre)), false), clear(Math.max(from, Math.floor(centre) + 1), true)].filter((x) => x >= from && x <= to);
+  return seats.length > 0 ? Math.min(...seats.map((x) => Math.abs(x - centre))) / half : undefined;
 }
 
 /** The tier and left edge of each of `names`, given by its width and its column's edges. */
-function searchUpperStack(names: readonly { w: number; x0: number; x1: number }[], base: readonly Span[], lo: number, hi: number): { tier: number; left: number }[] | undefined {
+function searchUpperStack(names: readonly { w: number; x0: number; x1: number }[], base: readonly Span[], lo: number, hi: number, most: number): { tier: number; left: number }[] | undefined {
   const n = names.length;
   if (names.some(({ w }) => w > hi - lo)) return undefined;
   // A name wider than its edge column stands against that edge.
   const maxL = names.map(({ w, x1 }) => Math.max(lo, Math.min(hi - w, x1 - w / 2)));
   const minL = names.map(({ w, x0 }, k) => Math.min(maxL[k]!, Math.max(lo, x0 - w / 2)));
   // The leader's distance from its column's centre, as a share of the half width; undefined where no line is clear.
-  const leaderOff = (k: number, left: number, under: readonly Span[]): number | undefined => {
-    const { w, x0, x1 } = names[k]!;
-    return nearestClearLeader(Math.ceil(Math.max(x0 + 1, left + 2)), Math.floor(Math.min(x1 - 1, left + w - 2)), (x0 + x1) / 2, Math.max(1, (x1 - x0) / 2), under);
+  const leaderOff = (k: number, { left, right }: Span, under: readonly Span[]): number | undefined => {
+    const { x0, x1 } = names[k]!;
+    return nearestClearLeader(Math.ceil(Math.max(x0 + 1, left + 2)), Math.floor(Math.min(x1 - 1, right - 2)), (x0 + x1) / 2, Math.max(1, (x1 - x0) / 2), under);
   };
   // Seats each tier left to right, lowest tier first, on its centred, lowest or highest seat after its neighbour.
   const place = (tierOf: readonly number[], tiers: number): { left: number[]; off: number } | undefined => {
@@ -676,34 +671,42 @@ function searchUpperStack(names: readonly { w: number; x0: number; x1: number }[
     const seatTier = (t: number, under: readonly Span[]): boolean => {
       if (t > tiers) return true;
       const ks = tierOf.flatMap((tier, k) => (tier === t ? [k] : []));
-      const go = (i: number, prevRight: number): boolean => {
-        if (i === ks.length) return seatTier(t + 1, [...under, ...ks.map((k) => ({ left: left[k]!, right: left[k]! + names[k]!.w }))]);
+      const go = (i: number, prevRight: number, over: readonly Span[]): boolean => {
+        if (i === ks.length) return seatTier(t + 1, over);
         const k = ks[i]!;
         const { w, x0, x1 } = names[k]!;
         const low = Math.max(minL[k]!, prevRight + NAME_GAP);
         const high = maxL[k]!;
         if (low > high + 0.01) return false;
         for (const at of new Set([Math.min(Math.max((x0 + x1) / 2 - w / 2, low), high), low, high])) {
-          const off = leaderOff(k, at, under);
+          const name = { left: at, right: at + w };
+          const off = leaderOff(k, name, under);
           if (off === undefined) continue;
+          // A name on a higher tier still needs a clear line in its column.
+          const next = [...over, name];
+          if (tierOf.some((tier, j) => tier > t && leaderOff(j, { left: -Infinity, right: Infinity }, next) === undefined)) continue;
           left[k] = at;
           offs[k] = off;
-          if (go(i + 1, at + w)) return true;
+          if (go(i + 1, name.right, next)) return true;
         }
         return false;
       };
-      return go(0, -Infinity);
+      return go(0, -Infinity, under);
     };
     return seatTier(1, base) ? { left, off: offs.reduce((sum, off) => sum + off, 0) } : undefined;
   };
-  for (let tiers = 1; tiers <= MAX_UPPER_TIERS; tiers++) {
+  // Wherever they stand, name k has no room before name j on one tier, or covers the whole column of name j on a tier over it.
+  const clash = names.map((a, k) => names.map((_, j) => k < j && minL[k]! + a.w + NAME_GAP > maxL[j]! + 0.01));
+  const covers = names.map((a, k) => names.map(({ x0, x1 }) => maxL[k]! - LEADER_NAME_AIR <= Math.ceil(x0 + 1) && minL[k]! + a.w + LEADER_NAME_AIR >= Math.floor(x1 - 1)));
+  const possible = (tierOf: readonly number[]) => tierOf.every((t, k) => !tierOf.some((u, j) => (t === u ? clash[k]![j] : t < u && covers[k]![j])));
+  for (let tiers = 1; tiers <= most; tiers++) {
     // Every assignment of the names to the tiers: the leaders nearest their
     // column centres win (a leader at a column's edge reads as the neighbour's),
     // then the fewest names on the higher tiers.
     let best: { tierOf: number[]; left: number[]; off: number; sum: number } | undefined;
     for (let code = 0; code < tiers ** n; code++) {
       const tierOf = names.map((_, k) => Math.floor(code / tiers ** k) % tiers + 1);
-      const seated = tierOf.includes(tiers) ? place(tierOf, tiers) : undefined;
+      const seated = tierOf.includes(tiers) && possible(tierOf) ? place(tierOf, tiers) : undefined;
       if (!seated) continue;
       const sum = tierOf.reduce((total, t) => total + t, 0);
       if (!best || seated.off < best.off - 1e-9 || (seated.off <= best.off + 1e-9 && sum < best.sum)) best = { tierOf, ...seated, sum };
