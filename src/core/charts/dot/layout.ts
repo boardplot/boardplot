@@ -1411,7 +1411,7 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   // ---- emit ----
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
   // A target's tolerance and attainment fills go behind the dots, the lines and the gridlines, as on bar and column.
-  spliceAnnotationNodes(nodes, annResult.nodes, new Set(passAnns.flatMap((a) => (a.kind === 'valueLine' ? [a.id!] : []))));
+  spliceAnnotationNodes(nodes, annResult.nodes);
   pushAll(
     nodes,
     labelsToNodes(theme, allLabels, (l) =>

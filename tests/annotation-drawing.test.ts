@@ -6,6 +6,10 @@ import { layoutLine } from '../src/core/charts/line/layout';
 import { render } from '../src/cli/render';
 import '../src/core/charts';
 import { getChartDefinition } from '../src/core/registry';
+import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
+import { getFixtures } from '../src/fixtures';
+import { segmentHitsRect } from '../src/core/geometry';
+import { leaderPieces } from '../src/core/label/solver';
 import { layoutPie } from '../src/core/charts/pie/layout';
 
 const columns = {
@@ -58,6 +62,45 @@ it('text at a value inside a bar draws there', () => {
   const text = geometry.labels.find((label) => label.id === 'annotation:T')!;
   expect(text.hidden).toBeFalsy();
   expect(text.slot).toBe('at');
+});
+
+// An arrow to a column top meets the value printed there: it lost its head to that value, or its head vanished in the dark column, and read as a plain line.
+it('an arrow that meets a value ends before it with its head', () => {
+  const data = { categories: columns.categories, series: [{ id: 's', label: 'S', values: [100, 60, 120] }] };
+  const definition = getChartDefinition('column')!;
+  const geometry = definition.layout(definition.normalize(data), { size: { width: 480, height: 320 }, annotations: [{ kind: 'arrow', id: 'down', from: 'a', to: 'b' }, { kind: 'arrow', id: 'up', from: 'b', to: 'c' }] } as never) as ReturnType<typeof layoutColumn>;
+  const head = (id: string) => geometry.scene.find((node) => node.id.includes('drawingHead') && node.owner.annotationId === id) as { d: string; fill: object };
+  const value = geometry.labels.find((label) => label.kind === 'point' && label.owner.categoryId === 'b')!.rect;
+  const points = [...head('down').d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+  expect(points).toHaveLength(3);
+  expect(points.every(([x, y]) => x < value.x || y < value.y)).toBe(true);
+  expect(head('up').fill).toMatchObject({ theme: { kind: 'line-on-fill' } });
+});
+
+// A callout on a negative bar was squeezed between the row's name and the bar, or dropped, while its row was empty past the zero line.
+it('a callout on a negative bar stands past the zero line in its own row', () => {
+  const definition = getChartDefinition('bar')!;
+  const data = { categories: ['Onboarding', 'Checkout', 'Search', 'Support', 'Billing'], series: [{ id: 's', label: 'Change', values: [12, 8, 3, -4, -15] }] };
+  for (const width of [360, 480, 600]) {
+    const geometry = definition.layout(definition.normalize(data), { size: { width, height: 240 }, annotations: [{ kind: 'callout', id: 'c', at: { categoryId: 'Billing' }, text: 'New flow since May launch' }] } as never) as ReturnType<typeof layoutColumn>;
+    const label = geometry.labels.find((entry) => entry.owner.annotationId === 'c')!;
+    const bar = geometry.scene.find((node) => node.t === 'rect' && node.id.startsWith('mark:') && node.owner.categoryId === 'Billing') as { rect: { x: number; y: number; w: number; h: number } };
+    expect(label.hidden).toBeUndefined();
+    expect(label.rect.x).toBeGreaterThan(bar.rect.x + bar.rect.w);
+    expect(Math.abs(label.rect.y + label.rect.h / 2 - bar.rect.y - bar.rect.h / 2)).toBeLessThan(2);
+  }
+});
+
+// A mark's own value held the only seat a text on that category had, so the plainest text annotation never drew at any size.
+it('text on a category stands past the value printed there', () => {
+  const data = { ...columns, series: [{ id: 's', label: 'S', values: [40, -60, -25] }] };
+  const geometry = layoutColumn(data, { size: { width: 480, height: 320 }, annotations: [{ kind: 'text', id: 'T', at: 'a', text: 'Price rise in spring' }, { kind: 'text', id: 'N', at: 'c', text: 'A longer remark on this' }] } as never);
+  const find = (test: (label: (typeof geometry.labels)[number]) => boolean) => geometry.labels.find(test)!;
+  const value = (id: string) => find((label) => label.kind === 'point' && label.owner.categoryId === id).rect;
+  const [over, under] = [find((label) => label.id === 'annotation:T'), find((label) => label.id === 'annotation:N')];
+  expect([over.hidden, under.hidden]).toEqual([undefined, undefined]);
+  expect(over.rect.y + over.rect.h).toBeLessThan(value('a').y);
+  expect(under.rect.y).toBeGreaterThan(value('c').y + value('c').h);
 });
 
 // A note takes a plain date on a time axis, so a drawing written the same way must not fail as an unknown anchor.
@@ -385,4 +428,39 @@ it('a callout in a grid tier seats at 360 px, wrapped over its column', async ()
     { kind: 'callout', id: 'a', at: { categoryId: 'c0', seriesId: 's' }, text: 'Supplier switch delayed launches' },
     { kind: 'note', id: 'b', at: { categoryId: 'c1', seriesId: 's' }, text: 'Demand returned after launch' }] } } as never, return: ['svg'] }).body as { warnings?: { code: string }[] };
   expect((pair.warnings ?? []).map((warning) => warning.code)).not.toContain('label-hidden');
+});
+
+// A callout with a headline on the last period drew its leader through the name and value at the end of a line.
+it('a callout with a headline takes a seat whose leader runs through no other label', () => {
+  const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
+  const geometry = getChartDefinition('combo')!.layout({ categories: categories.map((id) => ({ id, label: id })), series: [
+    { id: 'a', label: 'Volume', values: [40, 44, 47, 52, 55, 61, 66, 72] },
+    { id: 'b', label: 'Gross margin', kind: 'line', values: [60, 62, 65, 68, 70, 75, 80, 85] },
+    { id: 'c', label: 'Cost', kind: 'line', values: [50, 52, 55, 58, 60, 65, 70, 73] },
+  ] } as never, { title: 'Volume and cost', labels: { point: ['series', 'absolute'] }, valueLabels: 'ends', size: { width: 640, unit: 'px' },
+    annotations: [{ kind: 'callout', id: 'peak', at: 'Aug', text: 'Peak season demand', headline: 'Record' }] } as never) as ReturnType<typeof layoutColumn>;
+  const pieces = leaderPieces(geometry.labels.find((label) => label.id === 'annotation:peak')!.leader!.d, 32);
+  const named = geometry.labels.find((label) => label.text === 'Gross margin 85')!;
+  expect(pieces.some(([a, b]) => segmentHitsRect(a, b, named.rect))).toBe(false);
+});
+
+// The icon of a callout stood at the far end of its text, so the leader ran back behind the words.
+it('the icon of a callout stands at the end of its text that faces the mark', () => {
+  const { data, options, annotations } = getFixtures('line').find((fixture) => fixture.id === 'trajectory-highlights')!;
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', data, options: { ...options, size: { width: 480, unit: 'px' } }, annotations } as never));
+  if (geometry.refused) throw new Error('refused');
+  const label = geometry.labels.find((entry) => entry.text === 'Target run-rate reached')!;
+  expect(label.leader).toBeDefined();
+  expect(leaderPieces(label.leader!.d, 32).some(([a, b]) => segmentHitsRect(a, b, label.rect))).toBe(false);
+});
+
+// At slide type the row kept for period arrows was too low for their names, so the arrows fell into the plot and ran through the data.
+it('period arrows of a line chart stand above the plot at slide type', () => {
+  const { data, options, annotations } = getFixtures('line').find((fixture) => fixture.id === 'shared-recession-period-bands')!;
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', data, options: { ...options, target: 'slide', size: { width: 960, height: 540, unit: 'px' } }, annotations } as never));
+  if (geometry.refused) throw new Error('refused');
+  const arrows = geometry.scene.filter((node) => node.part === 'bandBracket') as { y1: number }[];
+  expect(arrows).toHaveLength(2);
+  const shade = geometry.scene.find((node) => node.part === 'band') as { rect: { y: number } };
+  for (const arrow of arrows) expect(arrow.y1).toBeLessThan(shade.rect.y);
 });

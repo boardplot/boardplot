@@ -69,6 +69,16 @@ export const GAP_BRACKET_REFUSED = Symbol('gapBracketRefused');
 /** Internal option: px of top headroom a second pass reserves for era band labels that could not fit on the first pass. Authored JSON cannot set it. */
 export const BAND_PAD = Symbol('bandPad');
 
+/** Internal geometry key: px of top headroom a tolerance band lacks (AnnotatePassResult.toleranceNeed). */
+export const TOLERANCE_NEED = Symbol('toleranceNeed');
+
+/** Whether a chart laid out again still draws every label it drew before, in the same words. */
+export function keepsLabels(before: readonly PlacedLabel[], after: readonly PlacedLabel[]): boolean {
+  const key = (label: PlacedLabel) => `${label.id}\n${label.text}`;
+  const drawn = new Set(after.filter((label) => label.hidden === undefined).map(key));
+  return before.every((label) => label.hidden !== undefined || drawn.has(key(label)));
+}
+
 /**
  * The series pairs a delta or diff compares at the last category, where the
  * line draws a gap bracket (gapBracketApplies: asked for, or 'auto' over a

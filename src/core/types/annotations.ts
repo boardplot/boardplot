@@ -91,7 +91,7 @@ export type Annotation<X extends string | number = Id> =
       text?: string;
       /** Numeric value and tolerance are fractions; multiply by 100 before layout. Independent of data.valueKind. */
       valueKind?: 'fraction';
-      value?: number | 'mean'; // default 'mean'; weighted mean on mekko
+      value?: number | 'mean'; // default 'mean'; weighted mean on mekko; bullet, pvm, slope and waterfall need a number
       /**
        * Which series the computed 'mean' is measured over (line charts;
        * default: the first drawn data series). Scoping fields are refused
@@ -295,7 +295,7 @@ export const ANNOTATION_KIND_PURPOSES: Record<AnnotationKind, string> = {
   valueLine: 'Draws a reference line at an authored value or an engine-computed mean, with optional tolerance shading and attainment fill between the line and resolved actuals.',
   indicator100: "Maps 100 through the chart's value scale and draws a side tick with a 100% label.",
   band: 'Draws an inclusive category span as a shaded band or bracket, or a value-axis plan corridor, tolerance band or attainment fill, with a collision-managed label.',
-  text: 'Places authored text at a point through the label solver: on the point, or above, below, right or left of it. The text prints as written.',
+  text: 'Places authored text at a point through the label solver: on the point, above, below, right or left of it, or past the value printed there. The text prints as written.',
   line: 'Draws a straight line between two points or from a text annotation, in the ink and rule width of a bracket; a stretch that would cross text is cut.',
   arrow: 'Draws a straight arrow between two points or from a text annotation to a point, in the theme arrow look (`marks.arrow`); a stretch that would cross text is cut.',
   box: 'Draws an unfilled box with two points as opposite corners, wrapping whole category bands, in the ink and rule width of a bracket; text inside the box stays free.',

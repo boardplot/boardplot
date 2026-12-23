@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import '../src/core/charts';
 import { getFixtures } from '../src/fixtures';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
+import type { SceneNode } from '../src/core/types/scene';
 
 function layout(type: string, id: string, options: Record<string, unknown>) {
   const fixture = getFixtures(type).find((f) => f.id === id)!;
@@ -107,5 +108,160 @@ it('takes the value-line label off with labels.valueLine false and keeps the lin
       expect(geometry.labels.filter((l) => l.kind === 'valueLine')).toEqual([]);
       expect(geometry.scene.some((n) => n.part === 'valueLine')).toBe(true);
     }
+  }
+});
+
+// The opaque tolerance band was painted on top on these types: it erased bars, points and lines without a warning.
+it('draws a target tolerance band behind the marks and its line on top', () => {
+  const series = [{ id: 'a', label: 'A', values: [20, 30] }, { id: 'b', label: 'B', values: [28, 22] }];
+  const cases = {
+    waterfall: { items: [{ id: 's', label: 'Start', type: 'total', value: 20 }, { id: 'p', label: 'Price', value: 10 }, { id: 'e', label: 'End', type: 'total' }] },
+    variance: { categories: ['X', 'Y'], series: [series[0], { ...series[1], role: 'reference', scenario: 'PY' }] },
+    mekko: { categories: ['X', 'Y'], series },
+    slope: { categories: ['X', 'Y'], series },
+    scatter: { points: [{ id: 'a', x: 1, y: 20 }, { id: 'b', x: 2, y: 30 }] },
+  };
+  for (const [type, data] of Object.entries(cases)) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [{ kind: 'valueLine', value: type === 'variance' ? 2 : 25, tolerance: type === 'variance' ? 1 : 3 }], options: type === 'variance' ? { variance: { of: 'a', vs: 'b' } } : {} } as never));
+    if (geometry.refused) throw new Error('refused');
+    const at = (test: (node: SceneNode) => boolean) => geometry.scene.flatMap((node, i) => test(node) ? [i] : []);
+    const marks = at((node) => node.t !== 'text' && (node.owner.categoryId ?? node.owner.seriesId ?? node.owner.pointId) !== undefined);
+    const [band] = at((node) => node.part === 'band'), [line] = at((node) => node.part === 'valueLine');
+    expect(marks.length, type).toBeGreaterThan(0);
+    expect(band, type).toBeLessThan(marks[0]!);
+    expect(line, type).toBeGreaterThan(marks[marks.length - 1]!);
+  }
+});
+
+// The wash behind a highlighted category or row covered the tolerance band there, while the key still named the range.
+it('draws a target tolerance band over the wash of a highlighted category, and an era shade under it', () => {
+  const categories = ['X', 'Y'], series = [{ id: 'a', label: 'A', values: [20, 30] }, { id: 'b', label: 'B', values: [28, 22] }];
+  for (const type of ['column', 'bar', 'dot']) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: { categories, series }, options: { highlight: 'X' }, annotations: [
+      { id: 'goal', kind: 'valueLine', value: 25, tolerance: 3 }, ...(type === 'dot' ? [] : [{ id: 'era', kind: 'band', from: 'X', to: 'Y' }]),
+    ] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const order = geometry.scene.flatMap((node) => node.part === 'band' ? [node.owner.annotationId] : node.part === 'highlightBand' || node.part === 'rowTint' ? ['wash'] : []);
+    expect(order, type).toEqual(type === 'dot' ? ['wash', 'goal'] : ['era', 'wash', 'goal']);
+  }
+});
+
+// A corridor too low for two lines of text printed one bound inside the plot and the other outside its right edge.
+it('prints both bounds of a low corridor beside its right end', () => {
+  const data = { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], series: [{ id: 'c', label: 'Volume', values: [30, 32, 35, 37, 36, 40] }] };
+  for (const [low, high] of [[31, 38], [34, 37]]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data, options: { size: { width: 720, unit: 'px' } }, annotations: [{ id: 'plan', kind: 'band', style: 'corridor', low, high }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const [bottom, top] = ['low', 'high'].map((end) => geometry.labels.find((label) => label.id === `annotation:plan:${end}`)!);
+    expect([bottom!.hidden, top!.hidden]).toEqual([undefined, undefined]);
+    expect(bottom!.rect.x).toBe(top!.rect.x);
+    expect(top!.rect.y + top!.rect.h).toBeLessThan(bottom!.rect.y);
+  }
+});
+
+// The attainment took over the value line's record: the reading listed the author's words as the engine's result, and the line's hover card read the ratio as its value.
+it('keeps the record of an attainment apart from the record of its value line', () => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'Orders', values: [80, 90] }] },
+    annotations: [{ id: 'goal', kind: 'valueLine', value: 100, attainment: true, label: 'quota' }] } as never));
+  if (geometry.refused) throw new Error('refused');
+  expect(geometry.annotations.map((placed) => [placed.id, placed.computedText, placed.derivation?.basis, placed.derivation?.raw])).toEqual([
+    ['goal', 'quota 100', 'authored', 100], ['goal:attainment', '90%', 'derived', 0.9],
+  ]);
+});
+
+// On a phone card the average's name was clamped onto the edge of the picture, left of the title, while the plot had a free seat.
+it('keeps the average label off the edge of a phone card', () => {
+  for (const width of [360, 400]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', options: { title: 'Losses narrow', unit: '€m', source: 'Illustrative data', averageMarker: true, size: { width, unit: 'px' } },
+      data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'], series: [{ id: 's', label: 'S', values: [-42, -45, -75, -93, -90, -68, -72, -51, -26, -32] }] } } as never));
+    if (geometry.refused) throw new Error('refused');
+    const label = geometry.labels.find((entry) => entry.kind === 'valueLine')!;
+    expect(label.hidden).toBeUndefined();
+    expect(label.rect.x).toBeGreaterThanOrEqual(geometry.plot.x);
+  }
+});
+
+// Asking for the 100% mark removed it: its default side is the left, and the column chart kept room for it on the right only.
+it('draws an authored 100% mark at its default side', () => {
+  const data = { categories: ['2024', '2025'], series: [{ id: 'a', label: 'A', values: [36, 46] }, { id: 'b', label: 'B', values: [60, 61] }] };
+  for (const width of [360, 720]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data, options: { variant: 'stacked100', size: { width, unit: 'px' } }, annotations: [{ kind: 'indicator100', id: 'full' }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const label = geometry.labels.find((entry) => entry.id === 'indicator100:full')!;
+    expect(label.hidden).toBeUndefined();
+    expect(label.rect.x + label.rect.w).toBeLessThan(geometry.plot.x);
+    expect(geometry.scene.some((node) => node.part === 'indicator100')).toBe(true);
+  }
+});
+
+// The plot cut a tolerance band that ends above the data, while the key and the hover card stated its full range.
+it('gives a tolerance band that ends above the axis of a column or combo chart the room it needs', () => {
+  const data = { categories: ['North', 'South'], series: [{ id: 's', label: 'Sales', values: [45, 55] }] };
+  const heights = new Set<number>();
+  const share = (type: string, value: unknown, tolerance: number, max?: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, ...(max ? { options: { valueAxis: { max } } } : {}), annotations: [{ id: 'goal', kind: 'valueLine', value, tolerance }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    heights.add(geometry.size.height);
+    const band = geometry.scene.find((node) => node.part === 'band' && node.t === 'rect') as { rect: { h: number } };
+    const column = geometry.scene.find((node) => node.owner.categoryId === 'South' && node.owner.seriesId === 's' && 'rect' in node) as { rect: { h: number } };
+    return band.rect.h / column.rect.h * 55;
+  };
+  for (const type of ['column', 'combo']) {
+    heights.clear();
+    for (const value of [50, 'mean']) for (const tolerance of [25, 35]) expect(share(type, value, tolerance), `${type} ${value}`).toBeCloseTo(tolerance * 2, 1);
+    // A band that needs more height than names over the columns may take ends at the axis.
+    expect(share(type, 50, 500), type).toBeCloseTo(60, 1);
+    // The band never makes the chart taller.
+    expect(heights.size, type).toBe(1);
+    // An authored maximum still ends the axis and the band.
+    expect(share(type, 50, 25, 60), type).toBeCloseTo(35, 1);
+  }
+});
+
+// At a fixed height the room for the band shortened the columns, and the change bracket and its number were dropped.
+it('gives a tolerance band no room that costs a label', () => {
+  const values = [412, 398, 431, 447, 452, 468, 503, 497, 488, 512, 534, 561];
+  const labels = (tolerance?: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({
+      type: 'column', data: { categories: values.map((_, i) => ({ id: `m${i}`, label: `M${i + 1}` })), series: [{ id: 's', label: 'Orders', values }] },
+      options: { title: 'Orders rise', source: 'Illustrative data', labelDensity: 'minimal', size: { width: 720, height: 280 } },
+      annotations: [{ id: 'change', kind: 'diff', placement: 'label', from: { categoryId: 'm0' }, to: { categoryId: 'm11' } }, { id: 'goal', kind: 'valueLine', value: 533, tolerance }],
+    } as never));
+    if (geometry.refused) throw new Error('refused');
+    return geometry.labels.filter((label) => !label.hidden).map((label) => label.text);
+  };
+  expect(labels()).toContain('+36%');
+  expect(labels(160)).toContain('+36%');
+});
+
+// The attainment fill covered the whole category slot, so it read as a second, wider column behind the first.
+it('paints an attainment fill as wide as its column or bar, over it past the target', () => {
+  const data = { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'Orders', values: [80, 125] }] };
+  for (const [type, side] of [['column', ['x', 'w']], ['combo', ['x', 'w']], ['bar', ['y', 'h']]] as const) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [{ id: 'goal', kind: 'valueLine', value: 100, attainment: true }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    for (const category of ['Q1', 'Q2']) {
+      const at = (parts: string[]) => geometry.scene.findIndex((node) => node.owner.categoryId === category && parts.includes(node.part!));
+      const mark = at(['bar', 'segment']), fill = at(['attainment']);
+      const [drawn, painted] = [mark, fill].map((index) => (geometry.scene[index] as Extract<SceneNode, { t: 'rect' }>).rect);
+      for (const key of side) expect(painted![key], `${type} ${category}`).toBeCloseTo(drawn![key], 3);
+      expect(fill > mark, `${type} ${category}`).toBe(category === 'Q2');
+    }
+  }
+  // On a stack the fill shows on each side of the segments, above the target too.
+  const stack = { ...data, series: [...data.series, { id: 't', label: 'Returns', values: [10, 20] }] };
+  for (const [type, size] of [['column', 'w'], ['combo', 'w'], ['bar', 'h']] as const) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: stack, ...(type === 'combo' ? {} : { options: { variant: 'stacked' } }), annotations: [{ id: 'goal', kind: 'valueLine', value: 100, attainment: true }] } as never));
+    if (geometry.refused) throw new Error('refused');
+    const rect = (part: string) => (geometry.scene.find((node) => node.owner.categoryId === 'Q2' && node.part === part) as Extract<SceneNode, { t: 'rect' }>).rect;
+    expect(rect('attainment')[size], type).toBeGreaterThan(rect('segment')[size]);
+  }
+});
+
+// The name of a narrow band took the row over it, and the two bounds the row was for did not print.
+it('prints both bounds and the name of a band on narrow bar charts', () => {
+  for (const id of ['plan-corridor', 'tolerance-band']) for (const width of [340, 480]) {
+    const labels = layout('bar', id, { averageMarker: false, size: { width, unit: 'px' } }).labels.filter((label) => label.owner.annotationId);
+    expect(labels.filter((label) => !label.hidden).length, `${id} ${width}`).toBe(3);
   }
 });

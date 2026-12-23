@@ -41,6 +41,7 @@ import { structureCount } from '../../structureCounts';
 
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { runAnnotatePass } from '../../annotatePass';
+import { spliceAnnotationNodes } from '../../annotateFields';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import type { RoundingAdjustment } from '../../shareRounding';
@@ -187,7 +188,8 @@ function assembleMekkoGeometry(input: {
   const { frame, catPlan, showCats } = area;
   const catFont = catPlan.font;
   const allLabels: PlacedLabel[] = [...solved.placed, ...annotated.labels];
-  const nodes = [...frame.nodes, ...geometry.nodes, ...annotated.nodes];
+  const nodes = [...frame.nodes, ...geometry.nodes];
+  spliceAnnotationNodes(nodes, annotated.nodes);
   pushAll(nodes, labelsToNodes(env.theme, allLabels, (l) =>
       l.kind === 'total' || l.kind === 'grandTotal'
         ? area.strongFont

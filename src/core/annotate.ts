@@ -33,7 +33,7 @@ import { arrowLook } from './annotationArrow';
 import { anchorValueBox, arrowSeats, calloutArrowLook, calloutArrowReach, finishCalloutHeads, leaderCrossesLabel, leadersOffAnchorValues, valueEdgeToward, type CalloutHeadPlan } from './annotateCallout';
 import { composedTextRole, computedTextRole } from './textRole';
 import { drawCagrArm, drawDiffArm, drawSpanBracket, trimAnnotationGuides, type ArmDrawPass } from './annotateArms';
-import { boxCorners, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeats, type DrawingCuts } from './annotateDrawing';
+import { boxCorners, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeatPastValue, textSeats, type DrawingCuts } from './annotateDrawing';
 import type { ComparisonLayout } from './annotateLinks';
 import type { GapBracketFrame, GapBracketPlan } from './annotateGapBracket';
 import { wrapText, type FontSpec, type TextMeasurer } from './text';
@@ -328,6 +328,10 @@ export interface AnnotatePassInput {
   meanSpan?(scope: { from?: Id; to?: Id }): string | undefined;
   /** Category outer edges for inclusive background bands. */
   resolveCategoryBand?: (categoryId: Id) => CategoryBand | null;
+  /** The width of the drawn columns or the thickness of the drawn bars (TargetScaleInput). */
+  columnSize?: TargetScaleInput['columnSize'];
+  /** The share of the plot a tolerance band may take as headroom (TargetScaleInput). */
+  toleranceHeadroom?: number;
   /** Category bands that only drawings read: a box given by category wraps the band (charts with no resolveCategoryBand). */
   drawingCategoryBand?: (categoryId: Id) => CategoryBand | null;
   /**
@@ -401,6 +405,8 @@ export interface AnnotatePassResult {
   legDeficit: number;
   /** Pixels of top plot headroom needed for era band labels that could not fit without headroom (0 when all fit). */
   bandNeed: number;
+  /** Pixels of top plot headroom that tolerance bands lack, each cut at the plot without them (0 when all fit). */
+  toleranceNeed: number;
   /** Pixels the right margin lacks for the gap brackets beside the labels at the line ends (0 when they fit). */
   gapBracketNeed: number;
   /** Annotations whose bracket number found no seat: a second pass refuses them the bracket (GapBracketFrame.refused). */
@@ -482,6 +488,7 @@ interface AnnotateRun {
   eraBands: EraBandPlan[];
   seq: number;
   legDeficit: number;
+  toleranceNeed: number;
 }
 
 type PercentChangeKind = 'cagr' | 'diff' | 'delta';
@@ -545,6 +552,7 @@ interface AnnotationScope extends ArmDrawPass {
   warnings: LintWarning[];
   bandSpans: { id: Id; rect: Rect }[];
   eraBands: EraBandPlan[];
+  addToleranceNeed: (pixels: number) => void;
   run: AnnotateRun;
 }
 
@@ -641,6 +649,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     eraBands: [],
     seq: 0,
     legDeficit: 0,
+    toleranceNeed: 0,
   };
   const bandSpans: { id: Id; rect: Rect }[] = [];
   input.annotations.forEach((ann, n) => {
@@ -704,6 +713,9 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
       priority: ann.priority ?? (ann.kind === 'diff' ? PRIORITY.grandTotal : undefined),
       addLegDeficit: (pixels) => {
         run.legDeficit = Math.max(run.legDeficit, pixels);
+      },
+      addToleranceNeed: (pixels) => {
+        run.toleranceNeed = Math.max(run.toleranceNeed, pixels);
       },
     };
     // The scope owns the log; a comparison hook reached through the arm
@@ -1400,7 +1412,7 @@ function valueLineMean(
       : ann.value;
   if (v === undefined) {
     if (input.meanMissing !== undefined) warn(s, 'no-mean', `valueLine '${id}': ${input.meanMissing}`, SHARES_OF_ONE_WHOLE_FIX);
-    else warn(s, 'no-mean', `valueLine '${id}': no mean available`);
+    else warn(s, 'no-mean', `valueLine '${id}': this chart computes no mean, so no line is drawn`, "give the line a number, such as value: 40");
     return undefined;
   }
   return { v, scopedMean };
@@ -1567,6 +1579,7 @@ function valueLineLabel(
   const rightTicks = input.occupied.snapshot().filter(claim => claim.kind === 'axis' && claim.rect.w > 0 && claim.rect.h > 0 && claim.rect.x >= plotRight - 0.5);
   const rightSeat = Math.max(plotRight, maxOf(rightTicks.map(claim => claim.rect.x + claim.rect.w))) + 4;
   const x = marginInTickColumn || marginTooNarrow ? input.plot.x + 4 : marginX;
+  const marginSeat = (penalty: number): SlotCandidate[] => [{ slot: 'lineEndMargin', rect: { x: marginX, y: y - size.height / 2, w: size.width, h: size.height }, penalty }];
   const candidates =
     axis === 'x'
       ? [
@@ -1605,9 +1618,7 @@ function valueLineLabel(
             : []),
           { slot: 'lineEndShifted', rect: { x, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 1 },
           { slot: 'lineEndLow', rect: { x, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 2 },
-          ...(x !== marginX
-            ? [{ slot: 'lineEndMargin', rect: { x: marginX, y: y - size.height / 2, w: size.width, h: size.height }, penalty: 3 }]
-            : []),
+          ...(x !== marginX && !marginTooNarrow ? marginSeat(3) : []),
           // A left label whose start is taken by the data steps to the line's right end, above or below it.
           { slot: 'insideEnd', rect: { x: input.plot.x + input.plot.w - size.width, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 4 },
           { slot: 'insideEndLow', rect: { x: input.plot.x + input.plot.w - size.width, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 5 },
@@ -1616,6 +1627,8 @@ function valueLineLabel(
             { slot: `insideAlong${i + 1}`, rect: { x: at, y: y - size.height - LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 6 },
             { slot: `insideAlong${i + 1}Low`, rect: { x: at, y: y + LINE_LABEL_GAP, w: size.width, h: size.height }, penalty: 6 },
           ]),
+          // Clamped onto the edge of the picture: only where every seat in the plot is taken.
+          ...(marginTooNarrow ? marginSeat(7) : []),
         ];
   // Last resort before the label is lost: the same seats 1 px nearer the line.
   const tight = axis === 'x' ? [] : candidates.flatMap((c) => Math.abs(c.rect.y + c.rect.h - (y - LINE_LABEL_GAP)) < 1e-6 || Math.abs(c.rect.y - (y + LINE_LABEL_GAP)) < 1e-6
@@ -1768,7 +1781,7 @@ function placeDrawingText(s: AnnotationScope, ann: Extract<Annotation, { kind: '
     font,
     priority: ann.priority ?? PRIORITY.extreme,
     noLeader: true,
-    candidates: textSeats(at, size),
+    candidates: [...textSeats(at, size), ...textSeatPastValue(input, at, size)],
   });
   s.placed.push({ id, kind: 'text', computedText: ann.text, tone: 'neutral', nodeIds: [], labelId: `annotation:${id}` });
 }
@@ -1938,7 +1951,10 @@ function calloutLabel(
   const mk = (slot: string, x: number, y: number, penalty: number, leader = false) => {
     const labelRect = { x, y, w, h };
     if (glyph) {
-      const chipOnRight = slot.startsWith('left');
+      // The chip stands at the end of the text that faces the mark, so its leader does not run back behind the text.
+      // It keeps the room of the seat: the text moves over by the chip.
+      const chipOnRight = slot.startsWith('left') || at.x > x + w / 2 + 0.5;
+      if (chipOnRight && !slot.startsWith('left')) labelRect.x -= gap + glyph.radius;
       const chipCenter = {
         x: chipOnRight
           ? labelRect.x + labelRect.w + gap
@@ -1956,7 +1972,9 @@ function calloutLabel(
       glyph.placements.set(slot, { groupRect, labelRect, chipCenter, anchor });
       return { slot, rect: groupRect, penalty, leaderLengthBound: Math.abs(chipCenter.x - anchor.x) + Math.abs(chipCenter.y - anchor.y) };
     }
-    return { slot, rect: labelRect, penalty, ...(leader ? { leaderFrom: edgeToward(labelRect) } : {}) };
+    // Between a note and the value beside it, a leader too short outside the value's own air reads as a minus sign: none is drawn.
+    const stub = at.printed !== undefined && box.w > 0 && !leaderFor({ slot, rect: labelRect, penalty, leaderFrom: valueEdgeToward(box, labelRect), leaderVertical: true });
+    return { slot, rect: labelRect, penalty, ...(leader && !stub ? { leaderFrom: edgeToward(labelRect) } : {}) };
   };
   const stackMembers = (kind === 'callout' || kind === 'note' || kind === 'delta') ? input.annotations.filter((other) =>
     ['callout', 'note', 'delta'].includes(other.kind) && 'at' in other && other.at !== undefined && samePoint(other.at as AnchorRef)) : [];
@@ -1985,6 +2003,14 @@ function calloutLabel(
     const place = Math.max(0, stackMembers.indexOf(ann));
     for (let k = 0; k < sharing; k++) stackSeats.push(mk(`aboveStack${k}`, at.x - w / 2, base - h - k * (h + 4), 0.1 * (1 + Math.abs(k - place))));
   }
+  // A row's own labels and marks, level with the anchor.
+  const rowClaims = input.calloutRowPitch !== undefined && (kind === 'callout' || kind === 'note')
+    ? input.occupied.hitsWhich({ x: input.plot.x, y: sideY - 2, w: input.plot.w, h: 4 }) : [];
+  // The seat right of a negative bar starts past the bar's zero end: at the anchor, its left end, the text would lie on the bar.
+  const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap
+    ? maxOf([right, ...rowClaims.filter((claim) => claim.kind === 'mark').map((claim) => claim.rect.x + claim.rect.w)]) : right;
+  const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => claim.kind === 'label' && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
+  const besideZero = (rect: Rect) => zeroEnd > right ? { leaderFrom: { x: zeroEnd, y: Math.min(Math.max(rect.y + rect.h / 2, top), bottom) } } : {};
   let all: SlotCandidate[] = [
     mk(
       'above',
@@ -1995,7 +2021,9 @@ function calloutLabel(
     ),
     // Beside a point anchor a glyph's disc sits centred on the point
     // it stands for, and its text beside the disc; beside a box it keeps off it.
-    mk('right', right + gap * (onPoint ? 1 : 2), sideY - h / 2, prefer === 'right' ? -1 : 1, true),
+    zeroEnd > right
+      ? { ...mk('right', rowRight, sideY - h / 2, prefer === 'right' ? -1 : 3.2), ...besideZero({ x: rowRight, y: sideY - h / 2, w, h }) }
+      : mk('right', right + gap * (onPoint ? 1 : 2), sideY - h / 2, prefer === 'right' ? -1 : 1, true),
     mk('left', left - w - gap * (onPoint ? 1 : 2), sideY - h / 2, prefer === 'left' ? -1 : 2, true),
     mk(
       'below',
@@ -2042,8 +2070,8 @@ function calloutLabel(
     ? input.calloutRowPitch : undefined;
   if (reach !== undefined) {
     // The row's own labels (a bar's value or total) stand beside the anchor, so the text starts past them.
-    const rowLabels = input.occupied.hitsWhich({ x: input.plot.x, y: sideY - 2, w: input.plot.w, h: 4 }).filter((claim) => claim.kind === 'label');
-    const from = Math.max(right + gap * 2, ...rowLabels.filter((claim) => claim.rect.x >= right - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
+    const rowLabels = rowClaims.filter((claim) => claim.kind === 'label');
+    const from = rowRight;
     const to = Math.min(left - gap * 2, ...rowLabels.filter((claim) => claim.rect.x + claim.rect.w <= left + 1).map((claim) => claim.rect.x - gap));
     const wrapBeside = (slot: string, room: number, penalty: number) => {
       if (room >= w || room < lineH * 4) return [];
@@ -2052,7 +2080,7 @@ function calloutLabel(
       if (pieces.some((piece) => piece.truncated) || wrapped.length < 2 || wrapped.length > 3) return [];
       const ww = Math.max(...wrapped.map((line) => input.measure(line, font).width));
       const rect = { x: slot === 'rightWrap' ? from : to - ww, y: sideY - (lineH * wrapped.length) / 2, w: ww, h: lineH * wrapped.length };
-      return [{ slot, rect, penalty, lines: wrapped, leaderFrom: edgeToward(rect) }];
+      return [{ slot, rect, penalty, lines: wrapped, leaderFrom: edgeToward(rect), ...(slot === 'rightWrap' ? besideZero(rect) : {}) }];
     };
     all = [...all, ...wrapBeside('rightWrap', input.plot.x + input.plot.w - from, 3.45), ...wrapBeside('leftWrap', to - input.plot.x, 3.46)]
       .sort((a, b) => a.penalty - b.penalty);
@@ -2074,21 +2102,27 @@ function calloutLabel(
   const freeSize = glyph
     ? { w: glyph.radius * 2 + 7 + w, h: Math.max(glyph.radius * 2, h) }
     : { w, h };
-  const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h);
-  if (free) {
-    // A free spot straight over or under its anchor (a pie
-    // callout over its slice) leads from above or below.
-    all.push({
-      ...mk(
-        'freeSpot',
-        glyph ? free.x + glyph.radius * 2 + 7 : free.x,
-        glyph ? free.y + (freeSize.h - h) / 2 : free.y,
-        99,
-        true,
-      ),
-      leaderVertical: true,
-    });
-  }
+  // A free spot straight over or under its anchor (a pie
+  // callout over its slice) leads from above or below.
+  const freeSeat = (spot: Point): SlotCandidate => ({
+    ...mk(
+      'freeSpot',
+      glyph ? spot.x + glyph.radius * 2 + 7 : spot.x,
+      glyph ? spot.y + (freeSize.h - h) / 2 : spot.y,
+      99,
+      true,
+    ),
+    leaderVertical: true,
+  });
+  // Whether the leader a seat draws runs through a label of another mark; undefined for a seat that draws none.
+  // Columns route a straight leader around the labels after the solve (clearStraightLeaders).
+  const crosses = (candidate: SlotCandidate): boolean | undefined => {
+    const chip = glyph?.placements.get(candidate.slot);
+    const leader = chip ? calloutGlyphLeader(chip.chipCenter, chip.anchor, glyph!.radius) : leaderFor(candidate);
+    return leader && !(input.calloutColumnStack && !leader.curved) && leaderCrossesLabel(leader.d, input.occupied, at.owner);
+  };
+  const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h, (spot) => (kind !== 'callout' && kind !== 'note') || crosses(freeSeat(spot)) === false);
+  if (free) all.push(freeSeat(free));
   // A text wider than the room around its point wraps to 2 to 4 lines at a measured width,
   // after every one-line seat and the free spot, so a callout that drew before draws the same.
   if ((kind === 'callout' || kind === 'note') && !glyph && head.arrow !== true && head.headline === undefined && !input.gridCallouts) {
@@ -2138,10 +2172,15 @@ function calloutLabel(
       seat('aboveRightWrap', Math.min(wRight + gap * 2, input.plot.x + input.plot.w - ww), wTop - hh - gap, 3.2, true);
       seat('belowLeftWrap', Math.max(input.plot.x, wLeft - ww - gap * 2), wBottom + gap, 3.3, true);
       seat('belowRightWrap', Math.min(wRight + gap * 2, input.plot.x + input.plot.w - ww), wBottom + gap, 3.4, true);
-      const spot = input.calloutLeavesRow ? findFreeSpot(input.occupied, input.plot, at, ww, hh) : null;
+      const spot = input.calloutLeavesRow ? findFreeSpot(input.occupied, input.plot, at, ww, hh, () => true) : null;
       if (spot) seat('freeSpotWrap', spot.x, spot.y, 50, true);
     }
     all.push(...wrappedSeats.sort((a, b) => a.penalty - b.penalty));
+  }
+  // No line crosses text: a seat whose leader runs through a label comes after every seat whose leader is clear.
+  if (kind === 'callout' || kind === 'note') {
+    const crossing = new Set(all.filter(crosses));
+    all = [...all.filter((candidate) => !crossing.has(candidate)), ...crossing];
   }
   // On a row chart a seat whose middle lies nearer another row than its own reads as the text of that row.
   if (reach !== undefined) {
@@ -2407,6 +2446,7 @@ function finishAnnotatePass(
     warnings: [...warnings, ...solved.warnings],
     legDeficit: run.legDeficit,
     bandNeed,
+    toleranceNeed: run.toleranceNeed,
     gapBracketNeed: Math.max(0, maxOf(run.gapBrackets.map((plan) => plan.need))),
     gapBracketHidden: run.gapBrackets
       .filter((plan) => solved.placed.find((label) => label.id === plan.annotation.labelId)?.hidden)
@@ -2618,7 +2658,8 @@ function calloutGlyphNodes(
  * Deterministic nearest-free-rect scan: spiral over a coarse grid from the
  * anchor outward, return the first spot where a w×h rect fits fully inside
  * the plot without hitting any claim, with a line label's air to every
- * label where the plot has such a spot. Null when the plot is truly packed.
+ * label where the plot has such a spot, and a leader that is `clear` before all.
+ * Null when the plot is truly packed.
  */
 function findFreeSpot(
   occupied: OccupiedIndex,
@@ -2626,6 +2667,7 @@ function findFreeSpot(
   at: { x: number; y: number },
   w: number,
   h: number,
+  clear: (spot: Point) => boolean,
 ): { x: number; y: number } | null {
   const STEP = 22;
   const candidates: { x: number; y: number; d2: number }[] = [];
@@ -2640,13 +2682,17 @@ function findFreeSpot(
   // Closer to another label than a line label keeps, the two read as one ("Record month 190"):
   // a spot with that air comes first, and a crowded plot still takes the nearest free one.
   let nearest: { x: number; y: number } | null = null;
+  let roomy: { x: number; y: number } | null = null;
   for (const c of candidates.slice(0, 400)) {
     const rect = { x: c.x, y: c.y, w, h };
     if (occupied.hits(rect, 3)) continue;
-    if (!occupied.hitsWhich(rect, LINE_LABEL_AIR).some((claim) => claim.kind === 'label')) return { x: c.x, y: c.y };
-    nearest ??= { x: c.x, y: c.y };
+    const spot = { x: c.x, y: c.y };
+    nearest ??= spot;
+    if (occupied.hitsWhich(rect, LINE_LABEL_AIR).some((claim) => claim.kind === 'label')) continue;
+    if (clear(spot)) return spot;
+    roomy ??= spot;
   }
-  return nearest;
+  return roomy ?? nearest;
 }
 
 function formatYears(years: number): string {

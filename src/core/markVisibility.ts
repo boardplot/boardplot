@@ -1117,6 +1117,14 @@ function linesOverFills(scene: SceneNode[], own: (node: SceneNode) => boolean): 
   scene.forEach((node, index) => {
     if (crossableFill(node)) fills.push({ node, index });
     out.push(node);
+    // The head of a drawn arrow that ends inside a bar takes the paint of its shaft there.
+    if (node.t === 'path' && node.part === 'drawing' && node.fill !== undefined && own(node)) {
+      const points = polygonRings(node.d).flat();
+      const under = fills.filter(({ node: fill }) => fill.t === 'rect' && points.every(([x, y]) =>
+        x >= fill.rect.x && x <= fill.rect.x + fill.rect.w && y >= fill.rect.y && y <= fill.rect.y + fill.rect.h)).at(-1)?.node.fill;
+      if (under) out[out.length - 1] = { ...node, fill: { token: 'ink', theme: { kind: 'line-on-fill', base: node.fill, fill: under } } };
+      return;
+    }
     if (fills.length === 0 || !own(node) || !behindText(node) || KEEP_INK_OVER_FILLS.has(node.part) || node.stroke === undefined || ('token' in node.stroke && node.stroke.theme?.kind === 'line-on-fill')) return;
     const segments = straightSegments(node);
     if (!segments || segments.length === 0) return;

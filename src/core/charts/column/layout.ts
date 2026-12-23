@@ -28,7 +28,7 @@ import { stackBreakReversesOrder } from '../band/breakOrder';
  */
 
 import { maxOf } from '../../arrays';
-import { BAND_PAD, hiddenValueLineReserve, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, hiddenValueLineReserve, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { PARTIAL_KEY, partialIds, toDateFits, toDateRoom } from '../../partialPeriod';
@@ -42,7 +42,7 @@ import { fmtPathNumber as fmt } from '../../curve';
 import { labelsToNodes } from '../../label/emit';
 import type { OccupiedIndex } from '../../label/occupied';
 import { labelCtx, leaderTerminus, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
-import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, type DigitSeated } from '../../sizing';
+import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, plotForFloor, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, type DigitSeated } from '../../sizing';
 import type { TickBandDerived } from '../../label/tickRow';
 import type { RangeMark } from '../../rangeRules';
 import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry, type RatioTierRequestState } from '../../ratioTier';
@@ -379,6 +379,9 @@ function annotateColumn(
     ...(domain.meanMissing ? { meanMissing: domain.meanMissing } : {}),
     meanSpan: domain.meanSpan,
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.center(i), 'x'),
+    // A 100% axis ends at 100, and an authored maximum ends the axis.
+    toleranceHeadroom: variant !== 'stacked100' && domain.va.max === undefined ? STAIRCASE_MAX_PAD : 0,
+    columnSize: (seriesId) => variant !== 'grouped' && dataSeries.length > 1 ? undefined : scene.marks.bars.flatMap<{ seriesId?: Id; rect: Rect }>((bar) => bar.segments ?? [bar]).find((bar) => !seriesId || bar.seriesId === seriesId)?.rect.w,
     partialCategories: partialIds(cats),
   });
 }
@@ -480,7 +483,7 @@ function assembleColumnGeometry(
       raw: point.growthPct,
     },
   }));
-  spliceAnnotationNodes(nodes, annotated.nodes);
+  spliceAnnotationNodes(nodes, annotated.nodes, allLabels);
   const totalIds = new Set(domain.cats.filter((c) => c.role === 'total').map((c) => c.id));
   const bandLabelIds = new Set(
     annotated.placed.filter((ann) => ann.kind === 'band').map((ann) => ann.labelId),
@@ -826,7 +829,17 @@ function layoutColumnSettled(
   if (panelTypeClass(options) === undefined && pass.categoryNotes.length > 0) {
     options = run({ ...options, [CATEGORY_NOTES]: pass.categoryNotes, [POINTED_NOTES]: pass.categoryNotes } as AnomalyColumnOptions);
   }
-  settleBandHeadroom(options);
+  options = settleBandHeadroom(options);
+  // A tolerance band that ends over the plot gets the headroom it lacks, kept only where it costs no label.
+  // The size checks read the plot without that headroom, so the band changes no chart size.
+  if (pass.toleranceNeed > 0) {
+    const before = pass;
+    const chrome = minimumChrome;
+    run({ ...options, [BAND_PAD]: ((options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0) + Math.ceil(pass.toleranceNeed) } as AnomalyColumnOptions);
+    if (pass.toleranceNeed > 0 || !keepsLabels(before.geometry.labels, pass.geometry.labels)) pass = before;
+    else Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: plotForFloor(before.geometry) });
+    minimumChrome = chrome;
+  }
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
   if (Number.isFinite(minimumChrome)) plotChromeFloor.set(pass.geometry.frame, minimumChrome);
   else plotChromeFloor.delete(pass.geometry.frame);
@@ -1077,6 +1090,7 @@ interface ColumnPass {
   categoryNotes: string[];
   legDeficit: number;
   bandNeed: number;
+  toleranceNeed: number;
   valueLineReserve: number;
   tickReserve: number;
   unseated: number;
@@ -1368,6 +1382,6 @@ function layoutColumnPass(
       ? geometry.labels.filter((label) => label.id === entry.labelId && label.hidden !== undefined) : [])
     : [];
   const seatNeed = Math.ceil(maxOf(unseatedLabels.map((label) => label.rect.h))) + CALLOUT_SEAT_AIR;
-  const pass: ColumnPass = { geometry, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
+  const pass: ColumnPass = { geometry, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
   return pass;
 }

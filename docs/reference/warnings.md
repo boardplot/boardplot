@@ -20,6 +20,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `annotation-text-as-label` | info | yes | core/normalize/optionShapes.ts |
 | `annotation-unsupported-stacked100` | warn |  | band |
 | `annotation-value-on-mark` | info |  | core/annotate.ts |
+| `annotation-value-unknown` | warn |  | core/registry.ts |
 | `anomaly-all-flagged` | warn |  | column |
 | `anomaly-axis-break-ignored` | warn |  | column |
 | `anomaly-composition-conflict` | error |  | column, line |

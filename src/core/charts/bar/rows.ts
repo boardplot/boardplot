@@ -373,6 +373,7 @@ function annotateBar(
     ...(domain.meanMissing ? { meanMissing: domain.meanMissing } : {}),
     xScale: area.x,
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.position(i) + band.bandwidth / 2, 'y'),
+    columnSize: (seriesId) => domain.variant !== 'grouped' && domain.dataSeries.length > 1 ? undefined : scene.marks.rows.flatMap((row) => row.bars).find((bar) => !seriesId || bar.seriesId === seriesId)?.rect.h,
     valueAxis: 'horizontal',
     calloutRowPitch: band.step,
     partialCategories: partialIds(cats),
@@ -420,7 +421,7 @@ function assembleBarGeometry(
   const { tickFont, labelFont, strongFont, band } = area;
   const { nodes } = scene;
   const allLabels: PlacedLabel[] = [...solved.placed, ...annotated.labels];
-  spliceAnnotationNodes(nodes, annotated.nodes);
+  spliceAnnotationNodes(nodes, annotated.nodes, allLabels);
   pushAll(
     nodes,
     labelsToNodes(theme, allLabels, (l) =>

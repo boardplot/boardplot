@@ -13,7 +13,7 @@ import { caseInsensitiveValue } from './inputConversion';
 import type { z } from 'zod';
 import { englishSourceFallback, withChartDefaultStrings, withLocaleStrings } from './strings';
 import { withNumberMarks } from './numberMarks';
-import type { Annotation, AnnotationKind } from './types/annotations';
+import { annotationRef, defaultAnnotationId, type Annotation, type AnnotationKind } from './types/annotations';
 import type { Id, OwnerRef } from './types/cell';
 import type { BaseOptions, RenderTarget } from './types/options';
 import { AUTHORED_EXAMPLES, withChartFormats, withUnitStandIns, writtenExamples } from './formatSpec';
@@ -558,6 +558,19 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         suggest: def.annotationKinds.join(', ') || 'none',
       });
     }
+    anns?.forEach((a, i) => {
+      if (a.kind !== 'valueLine' && a.kind !== 'indicator100' || !supported.has(a.kind)) return;
+      const check = (field: 'axis' | 'side', value: unknown, allowed: readonly string[], used: string) => {
+        if (value === undefined || allowed.includes(value as string)) return;
+        const { segments } = annotationRef(a, i);
+        geo.warnings.push({ code: 'annotation-value-unknown', severity: 'warn', owner: { annotationId: defaultAnnotationId(a, i) },
+          ...(segments.length ? { field: [...segments, field] } : {}),
+          message: `${a.kind} ${field} '${String(value)}' is not ${allowed.map((name) => `'${name}'`).join(' or ')}, so ${used}`,
+          suggest: field === 'axis' && def.type === 'scatter' ? 'For a vertical line at an x value, set options.quadrants.x.' : `Set ${field} to ${allowed.map((name) => `'${name}'`).join(' or ')}.` });
+      };
+      if (a.kind === 'valueLine') check('axis', a.axis, ['primary', 'secondary'], 'the line stands on the primary value axis');
+      check('side', a.side, ['left', 'right'], 'it sets no side');
+    });
     const empty = noPlottedValuesWarning(data);
     if (empty) geo.warnings.push(empty);
     const categoryCuts = new Set(geo.warnings.filter(w => w.code === 'category-labels-truncated')
