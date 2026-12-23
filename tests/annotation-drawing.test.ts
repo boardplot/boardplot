@@ -613,3 +613,19 @@ it('a box between bullet rows with their own scales draws', () => {
   const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'bullet', data: { rows }, options: { annotations: [{ kind: 'box', id: 'B', from: 'a', to: 'b' }] } } as never)) as never as ReturnType<typeof layoutColumn>;
   expect(geometry.scene.filter((node) => node.part === 'drawing').length).toBeGreaterThanOrEqual(4);
 });
+
+const drawn = (type: string, data: unknown, options: unknown) => getChartDefinition(type)!.layout(data as never, options as never) as ReturnType<typeof layoutColumn>;
+const pathYs = (geometry: ReturnType<typeof layoutColumn>, id: RegExp) => geometry.scene.flatMap((node) =>
+  node.t === 'path' && id.test(node.id) ? [...node.d.matchAll(/[ML]\S+ (-?[\d.]+)/g)].map((match) => Number(match[1])) : []);
+
+// The bracket took the axis titles for the top of its column and ran through the chart title.
+it.each(['cagr', 'diff'] as const)('a %s bracket on a combo with axis titles stays under them', (kind) => {
+  const geometry = drawn('combo', { categories: ['2019', '2020', '2021', '2022', '2023', '2024'], series: [
+    { id: 'r', label: 'Revenue', values: [323, 342, 358, 381, 402, 429] },
+    { id: 'u', label: 'Units', kind: 'line', axis: 'secondary', values: [21, 25, 27, 33, 42, 48] },
+  ] }, { title: 'Units more than double', subtitle: 'Revenue and units sold', axisTitles: { primary: 'Revenue, $m', secondary: 'Units sold, k' },
+    size: { width: 640, height: 400 }, annotations: [{ kind, from: '2019', to: '2024' }] });
+  const titles = geometry.scene.filter((node) => node.t === 'text' && node.part === 'axisTitle') as { y: number }[];
+  expect(titles).toHaveLength(2);
+  expect(Math.min(...pathYs(geometry, /:arm:/))).toBeGreaterThan(Math.max(...titles.map(({ y }) => y)) + 8);
+});
