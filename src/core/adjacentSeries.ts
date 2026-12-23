@@ -1,5 +1,5 @@
 import { parseColor } from './color';
-import { effectiveFill, paintColor } from './theme';
+import { drawsStackRamp, effectiveFill, paintColor } from './theme';
 import type { Id } from './types/cell';
 import type { AdjacentSeriesPaintSample, LintWarning, Paint, PaintWarningRule, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
@@ -27,7 +27,7 @@ const ORDERED_STEP_FLOOR = 3;
 
 const orderedRung = (sample: SeriesColorSample, theme: Theme): boolean => {
   const kind = sample.paint !== undefined && 'theme' in sample.paint ? sample.paint.theme?.kind : undefined;
-  return kind === 'ordered-ramp' || kind === 'group-ramp' || kind === 'neutral-ramp' || (kind === 'stack-ramp' && (theme.color.stack?.length ?? 0) >= 2);
+  return kind === 'ordered-ramp' || kind === 'group-ramp' || kind === 'neutral-ramp' || (kind === 'stack-ramp' && drawsStackRamp(theme));
 };
 
 /** A likert step is a wash kept `apart` from its side's extreme; the extreme is its base. */

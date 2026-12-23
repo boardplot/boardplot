@@ -214,6 +214,24 @@ describe('design system colours', () => {
       .find(w => w.code === 'series-indistinguishable');
     expect(bandWarning?.suggest).toMatch(/^use distinct colours, shapes or patterns/);
   });
+
+  // Two highlighted series drew in one accent, so neither the marks nor the key told them apart.
+  it.each([['column', 'grouped'], ['column', 'stacked'], ['bar', 'grouped'], ['bar', 'stacked100'], ['mekko', undefined], ['combo', undefined], ['line', 'stacked-area']])('gives each of two highlighted series its own colour (%s %s)', (type, variant) => {
+    for (const preset of ['bridge', 'notation-dark']) {
+      const { scene } = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['a', 'b'], series: ['s0', 's1', 's2', 's3'].map((id, i) => ({ id, label: `Series ${i}`, values: [20 + i, 24 - i] })) },
+        options: { ...(variant ? { variant } : {}), legend: 'top', theme: preset, highlight: ['s0', 's2'] } } as never)) as unknown as { scene: { owner?: { seriesId?: string }; fill?: never; t: string }[] };
+      const fills = new Map(scene.flatMap((node) => node.owner?.seriesId && node.fill && node.t !== 'text' ? [[node.owner.seriesId, paintColor(resolveTheme(preset), node.fill)] as const] : []));
+      expect(new Set(fills.values()).size, preset).toBe(4);
+    }
+  });
+
+  // A stack draws on color.stack, but it was told that its series share a colour of color.series, or that a colour there is too pale.
+  it.each(['column', 'bar'])('judges the colours a stack draws, not the series ramp it leaves unused (%s)', (type) => {
+    const codes = (variant: string) => (render({ spec: { type, data: { categories: ['a'], series: Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, label: `Series ${i}`, values: [20 + i] })) },
+      options: { title: 'Series', variant, theme: { preset: 'standard', overrides: { color: { series: ['#0B3D66', '#2F7DB8', '#C9DAEA'] } } } } } }).body.warnings as { code: string }[]).map((w) => w.code);
+    expect(codes('stacked').filter((code) => /^series-/.test(code))).toEqual([]);
+    expect(codes('grouped')).toEqual(expect.arrayContaining(['series-colour-repeated', 'series-invisible']));
+  });
 });
 
 describe('actionable input refusals', () => {

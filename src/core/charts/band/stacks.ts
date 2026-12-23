@@ -410,7 +410,7 @@ export function withoutShareAnnotations<O extends { annotations?: Annotation[] }
 }
 
 /** The note of a 100% stack that names the categories with a missing part and no authored whole. */
-export function knownPartsSharesNote(cats: readonly { id: Id; label?: string; total100?: number }[], incomplete: ReadonlySet<Id>, options: BaseOptions): string[] {
+export function knownPartsSharesNote(cats: readonly { id: Id; label?: string; total100?: number }[], incomplete: ReadonlySet<Id>, options: BaseOptions, note = disclosureNote): string[] {
   const names = cats.flatMap((c) => (c.total100 === undefined && incomplete.has(c.id) ? [c.label ?? c.id] : []));
-  return names.length ? [disclosureNote(stringFields(options.strings!.knownPartsShares!, { categories: cappedItems(names, options).join(', ') }))] : [];
+  return names.length ? [note(stringFields(options.strings!.knownPartsShares!, { categories: cappedItems(names, options).join(', ') }))] : [];
 }

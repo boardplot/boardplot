@@ -310,3 +310,16 @@ it('stacked100 prints shares at the percent format every series sets (bar, colum
     expect(shares, type).toEqual(['30.0%', '48.8%', '51.2%', '70.0%']);
   }
 });
+
+// A 100% column without one part filled up to 100% with the other part, and nothing on the chart said so.
+it('stacked100 column says under its name that a part is missing, and a pinned chart that draws keeps drawing', () => {
+  const data = {
+    categories: [{ id: 'q1', label: 'Q1' }, { id: 'q2', label: 'Q2' }, { id: 'q3', label: 'Q3', total100: 100 }, { id: 'all', label: 'All', role: 'total' }],
+    series: [{ id: 'a', label: 'A', values: [60, 60, 60, 60] }, { id: 'b', label: 'B', values: [40, null, null, null] }],
+  };
+  const draw = (options: object) => (render({ format: 'svg', return: ['svg', 'reading'], spec: { type: 'column', data, options: { variant: 'stacked100', title: 'T', ...options } } }).body as any);
+  const open = draw({ size: { width: 480 } });
+  expect(open.svg.match(/\(partial\)/g)).toHaveLength(1);
+  expect(open.reading.notes.map((note: { text: string }) => note.text)).toContain('Q2: shares of known parts only.');
+  expect(draw({ size: { width: 480, height: 260 }, notes: { show: ['disclosure'] } }).ok).toBe(true);
+});

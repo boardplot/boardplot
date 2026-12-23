@@ -21,6 +21,7 @@ import { disclosuresShown, shownNoteKinds, withEngineNotes } from './notes';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { defaultMeasurer, isCachedTextMeasurer, type TextMeasurer, withWrappedTexts } from './text';
 import { maxOf } from './arrays';
+import { LATE_SEAT, type LateSeated } from './label/lateSeat';
 import { sourceFollowsContent } from './sourceFollows';
 
 const ROW_TYPES = new Set(['bar', 'bartable', 'bullet', 'butterfly', 'gantt', 'likert', 'cohort', 'table', 'funnel', 'status', 'heatmap']);
@@ -393,11 +394,15 @@ let shareRead = false;
 export const DIGIT_SEAT = Symbol('boardplot.digitSeat');
 export interface DigitSeated { [DIGIT_SEAT]?: { noted: boolean; hidden?: true; lineH: number } }
 
+/** Why a label is hidden, or was before it took a seat behind every other label (LATE_SEAT). */
+const hiddenAtFirst = (label: PlacedLabel): PlacedLabel['hidden'] => label.hidden ?? (label as LateSeated)[LATE_SEAT];
+
 /** A value that lost its regular seat, or one held in the chart's last-resort digit seat. */
 function notedForSize(label: PlacedLabel): boolean {
+  const hidden = hiddenAtFirst(label);
   return label.noted === true || (label as DigitSeated)[DIGIT_SEAT]?.noted === true
-    || (!label.printedIn && ((label.hidden === 'redundant' && label.kind === 'segment' && label.owed)
-      || (label.hidden === 'collision' && (label.kind === 'segment' || label.kind === 'grandTotal'
+    || (!label.printedIn && ((hidden === 'redundant' && label.kind === 'segment' && label.owed)
+      || (hidden === 'collision' && (label.kind === 'segment' || label.kind === 'grandTotal'
         || label.owner.pointId !== undefined || label.id.startsWith('quadrant:caption:')))));
 }
 
@@ -408,7 +413,7 @@ function notedForSize(label: PlacedLabel): boolean {
 export function hiddenForSpace<M extends object, D extends object>(result: LayoutResult<M, D>): number {
   if (result.refused) return Infinity;
   return result.labels.filter((label) => notedForSize(label) || label.noteCounted || (label as DigitSeated)[DIGIT_SEAT]?.hidden
-    || ((label.hidden === 'collision' || label.hidden === 'density') && label.kind !== 'tick')).length;
+    || (['collision', 'density'].includes(hiddenAtFirst(label)!) && label.kind !== 'tick')).length;
 }
 
 /** Whether a drawn chart owes segment values and prints none of them. */

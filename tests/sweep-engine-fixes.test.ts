@@ -6,7 +6,7 @@ import { getFixtures } from '../src/fixtures';
 import { canDraw, layoutResolvedRequest, renderSvg, resolveChartRequest } from '../src/index';
 import { render } from '../src/cli/render';
 import { contrastRatio } from '../src/core/color';
-import { resolveTheme } from '../src/core/theme';
+import { paintColor, resolveTheme } from '../src/core/theme';
 import { measureText } from '../src/core/text';
 
 /** Lay out a catalog fixture through the request path the CLI and React use. */
@@ -534,6 +534,112 @@ describe('chart layout edge cases', () => {
     expect(Array.from(body.svg.matchAll(/>([^<>]*\$260)<\//g), match => match[1])).toEqual(['Sun $260']);
   });
 
+  // The tallest stack printed its name with one segment's value ("W12 172") beside a total of 433.
+  it('names the stack with the largest total and prints no segment value beside the name', () => {
+    const week = (peak: number, single: number) => Array.from({ length: 20 }, (_, i) => (i === 11 ? peak : i === 4 ? single : 30 + (i % 7)));
+    const spec = { type: 'column', data: { categories: Array.from({ length: 20 }, (_, i) => `W${i + 1}`), series: [
+      { id: 'online', label: 'Online', values: week(165, 180) }, { id: 'stores', label: 'Stores', values: week(172, 1) }, { id: 'partners', label: 'Partners', values: week(96, 1) },
+    ] }, options: { variant: 'stacked', size: { width: 340 } } };
+    const labels = (layoutResolvedRequest(resolveChartRequest(spec as never)) as any).labels.filter((label: any) => !label.hidden);
+    expect(labels.filter((label: any) => label.id.startsWith('extreme:')).map((label: any) => label.text)).toEqual(['W12']);
+    expect(labels.find((label: any) => label.id === 'grandTotal:W12').text).toBe('433');
+    // The largest stack last: its name stood where the latest plan value prints, and that value went missing.
+    const last = { type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [
+      { id: 'a', label: 'A', values: [50, 82, 69, 62, 52, 52, 62, 79, 76, 90, 89, 79, 61, 66, 95, 94] }, { id: 'b', label: 'B', values: [58, 84, 83, 74, 55, 49, 50, 75, 89, 96, 94, 76, 64, 76, 81, 95] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [111, 166, 149, 133, 101, 96, 113, 147, 170, 190, 185, 152, 131, 144, 182, 180] },
+    ] }, options: { variant: 'stacked', size: { width: 340 } } };
+    expect((layoutResolvedRequest(resolveChartRequest(last as never)) as any).labels.find((label: any) => label.id === 'tick:pl:W16').hidden).toBeUndefined();
+  });
+
+  // The highest column printed its name and hid its number, although lower columns printed theirs.
+  it('prints the value of the most extreme column with its name', () => {
+    const texts = (width: number, height: number, names: string[], values: number[], options = {}) => (layoutResolvedRequest(resolveChartRequest({ type: 'column',
+      data: { categories: names, series: [{ id: 'orders', label: 'Orders', values }] }, options: { size: { width, height }, ...options } } as never)) as any).labels
+      .filter((label: any) => !label.hidden && label.kind === 'annotation').map((label: any) => label.text);
+    const week = (at: number) => Array.from({ length: 30 }, (_, i) => (i === at ? 146 : 60 + ((i * 17) % 50)));
+    const weeks = week(0).map((_, i) => `W${i + 1}`);
+    expect(texts(480, 320, weeks, week(27))).toEqual(['W28 146']);
+    expect(texts(480, 320, weeks, week(29))).toEqual(['W30 146']);
+  });
+
+  // The key showed the series colour although each drawn column had its own fill, so no mark matched the key.
+  it.each(['column', 'bar', 'combo'])('keys a series in the fill most of its marks wear when none wears the series colour (%s)', (type) => {
+    const [grey, red] = ['#8a8f98', '#c0392b'];
+    const keyFill = (fills: (string | undefined)[]) => {
+      const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['a', 'b', 'c', 'd'], series: [
+        { id: 'net', label: 'Net', values: fills.map((fill, i) => ({ number: i + 2, ...(fill ? { fill } : {}) })) },
+        { id: 'other', label: 'Other', values: [3, 5, 4, 6], ...(type === 'combo' ? { kind: 'line' } : {}) },
+      ] }, options: { legend: 'top' } } as never)) as any;
+      const { swatchNodeId } = layout.legend.items.find((item: any) => item.id === 'net');
+      return layout.scene.find((node: any) => node.id === swatchNodeId).fill.css;
+    };
+    expect(keyFill([red, red, red, red])).toBe(red);
+    expect(keyFill([red, grey, grey, red])).toBe(red);
+    expect(keyFill([red, grey, grey, grey])).toBe(grey);
+    expect(keyFill([red, red, red, undefined])).toBeUndefined();
+  });
+
+  // A series with values only in the running month had a hatched key beside the hatched key of that month.
+  it.each(['column', 'bar'])('keys a series of the running period alone without that period\'s hatch (%s)', (type) => {
+    const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: [{ id: 'jan' }, { id: 'feb' }, { id: 'mar', partial: true }], series: [
+      { id: 'core', label: 'Core', values: [40, 45, 20] }, { id: 'new', label: 'New line', values: [null, null, 12] },
+    ] }, options: { variant: 'stacked', legend: 'top' } } as never)) as any;
+    const key = layout.legend.items.find((item: any) => item.id === 'new');
+    expect(layout.scene.find((node: any) => node.id === key.swatchNodeId).pattern).toBeUndefined();
+  });
+
+  // A highlighted column of a dense chart printed no value beside a taller column, while plain columns printed theirs.
+  it.each([[1, 14], [-1, 18]])('raises a highlighted value clear of a much taller neighbour on a leader (sign %i)', (sign, at) => {
+    const values = [80, 99, 104, 91, 71, 58, 63, 83, 102, 106, 93, 73, 60, 66, 85, 104, 109, 95, 75, 63, 69, 88, 107, 111, 97, 77, 65, 71, 91, 109, 113].map((v) => v * sign);
+    const labels = (options: object) => (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: values.map((_, i) => `D${i + 1}`), series: [{ id: 'a', label: 'Orders', values }] }, options: { ...options, size: { width: 480 } } } as never)) as any).labels.filter((l: any) => l.kind === 'point' && !l.hidden);
+    const value = labels({ highlight: [`D${at + 1}`] }).find((l: any) => l.owner.categoryId === `D${at + 1}`);
+    expect(value?.leader).toBeDefined();
+  });
+
+  // A crowded stack prints every second total by position, so the highest, first or last total went missing though the space over its column was free,
+  // and a pin on a missing total did nothing and said nothing.
+  it('prints the highest and first total of a thinned stack and answers a pin on a total it leaves out', () => {
+    const own = [20, 22, 21, 25, 24, 23, 26, 30, 28, 27, 26, 25, 30, 32, 50, 29, 31, 33, 30, 28];
+    const draw = (options: object) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: own.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values: own }, { id: 'b', label: 'b', values: own.map(() => 5) },
+    ] }, options: { variant: 'stacked', size: { width: 420, height: 260 }, ...options } } as never)) as any;
+    const printed = (layout: any) => layout.labels.filter((l: any) => l.kind === 'grandTotal' && !l.hidden).map((l: any) => l.owner.categoryId);
+    const plain = printed(draw({}));
+    expect(plain).toEqual(expect.arrayContaining(['d1', 'd15', 'd20']));
+    expect(plain).not.toContain('d3');
+    // A target line keeps its caption and the highest total.
+    const target = draw({ annotations: [{ kind: 'valueLine', value: 33, label: 'Target' }] });
+    expect(printed(target)).toContain('d15');
+    expect(target.labels.some((l: any) => /^Target/.test(l.text) && !l.hidden)).toBe(true);
+    expect(printed(draw({ labelPlacements: { 'grandTotal:d3': 'aboveStack' } }))).toEqual(expect.arrayContaining([...plain, 'd3']));
+    const wrong = draw({ labelPlacements: { 'grandTotal:d3': 'nowhere' } });
+    expect(wrong.warnings).toContainEqual(expect.objectContaining({ code: 'unknown-slot' }));
+  });
+
+  // A last week with one known part has the same number for the part and the total: the chart did not draw at all.
+  it('draws a crowded stack whose last column has one known part', () => {
+    const labels = (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [
+      { id: 'on', label: 'Online', values: [292, 358, 451, 337, 321, 286, 308, 435, 550, 462, 473, 401, 320, 323, 458, null] }, { id: 'st', label: 'Stores', values: [392, 611, 722, 590, 434, 375, 410, 579, 708, 778, 594, 652, 539, 607, 653, 930] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [686, 984, 1203, 958, 804, 642, 741, 1071, 1293, 1172, 1136, 1120, 799, 978, 1157, 872] },
+    ] }, options: { variant: 'stacked', labelDensity: 'full', size: { width: 340 } } } as never)) as any).labels;
+    expect(labels.some((label: any) => !label.hidden && label.owner.categoryId === 'W16' && label.text === '930')).toBe(true);
+  });
+
+  // "Net 4.9" stood over the next column and hid that column's own total, so it read as its value.
+  it.each(['column', 'combo'])('a net total in narrow gaps stands over its own column (%s)', (type) => {
+    const base = [15, 12, 9, 6, 5.4, 5.8, 3.9, 3.6, 3.4, 3.5, 2.9, 2.3];
+    const spec = { type, data: { categories: base.map((_, i) => `T${i + 1}`), series: [
+      { id: 'a', label: 'Own', values: base }, { id: 'b', label: 'Change', values: base.map((_, i) => (i === 5 ? -0.9 : 0.3)) },
+      ...(type === 'combo' ? [{ id: 'l', label: 'Rate', kind: 'line', values: base.map(() => 0.5) }] : []),
+    ] }, options: { ...(type === 'column' ? { variant: 'stacked' } : {}), size: { width: 560 } } };
+    const labels = (layoutResolvedRequest(resolveChartRequest(spec as never)) as any).labels;
+    const at = (id: string) => labels.find((label: any) => label.id === id && !label.hidden).rect;
+    const middle = (id: string) => at(id).x + at(id).w / 2;
+    const pitch = middle('category:T7') - middle('category:T6');
+    expect(Math.abs(middle('grandTotal:T6') - middle('category:T6'))).toBeLessThan(pitch / 4);
+    expect(Math.abs(middle('grandTotal:T7') - middle('category:T7'))).toBeLessThan(pitch / 4);
+  });
+
   // A grouped chart with thinned values needs no discarded label solve before it draws its axis.
   it('solves thinned grouped values only with the fallback axis', () => {
     const data = {
@@ -857,6 +963,120 @@ describe('chart layout edge cases', () => {
       annotations: [{ kind: 'abs', id: 'top', at: { pointId: 'a' } }], options: { title: 'Share against growth', labels: { point: false } } };
     const scatter = (render({ spec, return: ['reading'] }).body as any).reading.omissions.map((item: any) => item.labelId);
     expect(scatter).toEqual(['point:a', 'point:b']);
+  });
+
+  // The plot edge pushed the last value over the taller column beside it, so 251 read as the peak and the peak itself, 256, printed no value.
+  it('keeps the last value over its own column in the margin beside the plot, and prints the taller neighbour', () => {
+    const values = [120, 139, 142, 129, 113, 111, 126, 147, 156, 146, 129, 122, 133, 154, 168, 163, 146, 135, 141, 161, 178, 179, 164, 149, 150, 167, 187, 193, 181, 165, 160, 174, 195, 206, 199, 181, 172, 181, 202, 217, 215, 199, 186, 189, 208, 227, 230, 216, 201, 199, 215, 235, 244, 234, 217, 210, 222, 243, 256, 251];
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: values.map((_, i) => `${2023 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`), series: [{ id: 'a', label: 'Orders', values }] },
+      options: { title: 'Orders', size: { width: 720 } } } as never)) as any;
+    const printed = geometry.labels.filter((label: any) => !label.hidden);
+    const last = printed.find((label: any) => label.owner.categoryId === '2027-12');
+    const column = geometry.marks.bars.find((bar: any) => bar.categoryId === '2027-12').rect;
+    expect(Math.abs(last.rect.x + last.rect.w / 2 - column.x - column.w / 2)).toBeLessThan(1);
+    expect(last.rect.x + last.rect.w).toBeLessThanOrEqual(geometry.size.width);
+    expect(printed.some((label: any) => label.kind === 'point' && label.owner.categoryId === '2027-11')).toBe(true);
+  });
+
+  // The shorter column's value was lifted onto the seat of its taller neighbour or took it first, so one value of the pair was missing though there was room over it.
+  it.each([[['a', 'b']], [['b', 'a']]])('prints the value of the taller column of a pair under the lifted value of the shorter one (ids %j)', (ids) => {
+    const draw = (ids: string[], values: number[][]) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: {
+      categories: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'],
+      series: values.map((row, i) => ({ id: ids[i], label: `Part ${i + 1}`, values: row })),
+    }, options: { title: 'Orders by part', variant: 'grouped', size: { width: 320 } } } as never)) as any;
+    const geometry = draw(ids, [[95, 89, 107, 123, 99, 114], [94, 104, 95, 103, 111, -136]]);
+    const points = geometry.labels.filter((label: any) => label.kind === 'point');
+    expect(points.filter((label: any) => label.hidden).map((label: any) => label.text)).toEqual([]);
+    const at = (text: string) => points.find((label: any) => label.text === text);
+    expect(at('123').rect.y).toBeGreaterThanOrEqual(at('103').rect.y + at('103').rect.h);
+    expect(at('103').leader).toBeDefined();
+  });
+
+  // The first prior-year value stood in the column of the axis numbers, so the axis seemed to step 0, 20, 30, 40.
+  it('stands the first reference value close to its tick', () => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 12 }, (_, i) => `M${i + 1}`), series: [
+      { id: 'a', label: 'Actual', values: [40, 47, 54, 61, 45, 52, 59, 43, 50, 57, 41, 48] }, { id: 'b', label: 'Plan', scenario: 'PL', values: [35, 42, 49, 56, 40, 47, 54, 38, 45, 52, 36, 43] },
+      { id: 'p', label: 'Prior year', scenario: 'PY', role: 'reference', values: [30, 37, 44, 51, 35, 42, 49, 33, 40, 47, 31, 38] },
+    ] }, options: { title: 'Orders', variant: 'grouped', size: { width: 343 } } } as never)) as any;
+    const at = (id: string) => geometry.scene.find((node: any) => node.id === id).x;
+    expect(at('label:tick:p:M1')).toBeGreaterThan(at('axis:y:tick:1') + 4);
+    // Where the column's own value takes that seat, the value stands further out: it went missing.
+    const plan = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 12 }, (_, i) => `Q${(i % 4) + 1} ${24 + Math.floor(i / 4)}`), series: [
+      { id: 'a', label: 'Online', values: [701815, 955434, 1098267, 966161, 673177, 636987, 849295, 839515, 1094757, 1373039, 1168640, 901304] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [679416, 928907, 1161566, 980659, 654677, 671427, 883808, 890835, 1049638, 1319189, 1189073, 859834] },
+    ] }, options: { size: { width: 480 } } } as never)) as any;
+    expect(plan.labels.find((label: any) => label.id === 'tick:pl:Q1 24').hidden).toBeUndefined();
+  });
+
+  // Half of a range lies inside its own bar, where the whisker had the colour of the bar: 16 to 21 around 18 read as "plus 3" only.
+  it.each(['column', 'bar'])('draws the half of a range inside its bar in a colour that reads there (%s)', (type) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['A', 'B'], series: [{ id: 'a', label: 'Index', values: [{ number: 18, range: { low: 16, high: 21 } }, { number: 14, range: { low: 12, high: 17 } }] }] },
+      options: { title: 'Index', size: { width: 480 } } } as never)) as any;
+    for (const name of ['bridge', 'bridge-dark'] as const) {
+      const theme = resolveTheme(name);
+      const fill = paintColor(theme, geometry.scene.find((node: any) => node.t === 'rect' && node.owner?.categoryId === 'A').fill);
+      const low = geometry.scene.find((node: any) => node.id === 'range:a:A:low');
+      expect(contrastRatio(paintColor(theme, low.stroke), fill)).toBeGreaterThan(4.5);
+    }
+  });
+
+  // The cut of an axis break ran through the only seat of the largest segment, so the chart left out its largest value.
+  it.each(['column', 'bar', 'waterfall', 'waterfall horizontal'])('prints the value of a stacked segment beside the break that cuts it (%s)', (name) => {
+    const [type, variant = 'stacked'] = name.split(' ');
+    const parts = (base: number, added: number) => [{ id: 'base', label: 'Base', value: base }, { id: 'new', label: 'New', value: added }];
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type,
+      data: type === 'waterfall'
+        ? { items: [{ id: 'a', label: '2023', type: 'total', segments: parts(800, 100) }, { id: 'b', label: 'Growth', segments: parts(20, 20) }, { id: 'c', label: '2024', type: 'total', segments: parts(820, 120) }] }
+        : { categories: ['a', 'c'], series: [{ id: 'base', label: 'Base', values: [800, 820] }, { id: 'new', label: 'New', values: [20, 40] }] },
+      options: { title: 'Revenue', valueAxis: { break: { from: 50, to: 760 } }, size: { width: 720 }, ...(name === 'waterfall' ? {} : { variant }) } } as never)) as any;
+    const cut = geometry.scene.find((node: any) => node.part === 'barBreak');
+    const side = (label: any) => name === 'column' || name === 'waterfall' ? (cut.y1 + cut.y2) / 2 - label.rect.y : label.rect.x - (cut.x1 + cut.x2) / 2;
+    for (const text of ['800', '820']) expect(side(geometry.labels.find((label: any) => label.text === text && !label.hidden))).toBeGreaterThan(0);
+  });
+
+  // The axis was rounded before the break cut it, so half of the plot stood empty over the longest mark, with steps of 200 and 500 on one scale.
+  it.each(['column', 'bar'])('ends a broken axis close to the largest value (%s)', (type) => {
+    const spec = (show: boolean) => layoutResolvedRequest(resolveChartRequest({ type, data: { categories: ['A', 'B', 'C', 'D', 'E'], series: [{ id: 's', label: 'Sales', values: [5200, 310, 280, 190, 120] }] },
+      options: { valueAxis: { show, break: { from: 400, to: 5000 } }, size: { width: 560 } } } as never)) as any;
+    for (const show of [false, true]) {
+      const { marks, plot, labels, warnings } = spec(show);
+      const [rect] = type === 'column' ? [marks.bars[0].rect] : [marks.rows[0].bars[0].rect];
+      expect(type === 'column' ? rect.h / plot.h : rect.w / plot.w).toBeGreaterThan(0.75);
+      expect(labels.filter((label: any) => !label.hidden && label.text === '5,200').length).toBe(1);
+      expect(warnings.map((warning: any) => warning.code)).not.toContain('ink-envelope');
+    }
+  });
+
+  // The hidden axis ended on a round step below the columns, which left an empty strip between the category names and the key.
+  it('seats the category names of columns below zero as close to the key as without them', () => {
+    const layout = (low: number[], show = false) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C'],
+      series: [{ id: 'a', label: 'Core', values: [40, 35, 44] }, { id: 'b', label: 'Other', values: low }] },
+      options: { variant: 'stacked', legend: 'bottom', valueAxis: { show }, size: { width: 480, height: 400 } } } as never)) as any;
+    const names = (geometry: any) => geometry.labels.find((label: any) => label.kind === 'category').rect.y;
+    expect(names(layout([-8, -5, -12]))).toBeCloseTo(names(layout([8, 5, 12])), 0);
+    expect(layout([-8, -5, -12], true).labels.map((label: any) => label.text).concat(layout([-8, -5, -12], true).scene.flatMap((node: any) => node.lines ?? []))).toContain('\u221220');
+  });
+
+  // The digits of the lowest thin segment counted room for descenders they do not have, and cut a hole into the zero line under the bar.
+  it('keeps the zero line whole under the digits of the lowest thin segment', () => {
+    const { data, options } = getFixtures('waterfall').find((fixture) => fixture.id === 'interview-status-buildup')! as any;
+    const { scene } = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data, options: { ...options, size: { width: 340 } } } as never)) as any;
+    expect(scene.filter((node: any) => node.part === 'baseline').map((node: any) => node.t)).toEqual(['line']);
+  });
+
+  // A leader that passed a number was cut into strokes that floated between the value and its column, or bent over the next column.
+  it('draws the leader of a lifted value whole and straight over its own column', () => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'], series: [
+      { id: 'a', label: 'Orders', values: [50400, 8900, 11100, 700, 700, 5300, 300, 700, 400] }, { id: 'b', label: 'Returns', values: [52000, 12400, 15500, 268, 917, 5600, 217, 453, 458] },
+    ] }, options: { variant: 'grouped', valueLabels: 'all', labelDensity: 'full', size: { width: 395 } } } as never)) as any;
+    const led = geometry.labels.filter((label: any) => label.kind === 'point' && !label.hidden && label.leader);
+    expect(led.length).toBeGreaterThan(5);
+    for (const label of led) {
+      const column = geometry.marks.bars.find((bar: any) => bar.seriesId === label.owner.seriesId && bar.categoryId === label.owner.categoryId).rect;
+      const [x, , x2] = /^M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)$/.exec(label.leader.d)!.slice(1).map(Number) as number[];
+      expect(x2).toBe(x);
+      expect(x! > column.x && x! < column.x + column.w).toBe(true);
+    }
   });
 
   // A small compact card dropped the rebase note to keep its plot, so two undrawn series left no trace on the page or in the reading.

@@ -8,6 +8,7 @@ import { stringFields } from '../../strings';
 import { BAND_PAD } from '../../annotateParts';
 import { valueLineHasTargetExtras } from '../../annotateFields';
 import { drawnToleranceBands, toleranceLegendKeys } from '../../valueLineDomain';
+import { triesSeat } from '../band/seatTrial';
 import { axisTitleAllowed, planCategoryTitle, planValueAxisTitle, tickRowTitleEnd, valueAxisTitleText, valueAxisUnit } from '../../axis';
 import { authoredNotes, cappedItems, frameTextOptions, normalizeLegendOption, plotHeightAfter, shareUnitOptions, solveFrame, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
 import type { Rect } from '../../geometry';
@@ -21,7 +22,7 @@ import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialLege
 import { axisBreakInvalid } from '../../axisBreakInvalid';
 import { axisBreakHeightOrderWarning } from '../../axisBreakOrder';
 import { breakStyleRefusal, stackBreakReversesOrder } from '../band/breakOrder';
-import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, brokenLinearScale, invalidLinearBreakReason, linearScale, niceDomain, type LinearBreak } from '../../scale';
+import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, brokenAxisEnds, brokenLinearScale, invalidLinearBreakReason, linearScale, niceDomain, type LinearBreak } from '../../scale';
 import { resolveSize } from '../../normalize/shared';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import { hiddenKey } from '../../hiddenSeries';
@@ -41,6 +42,7 @@ import { valueFitOf } from '../../grid/valueFit';
 import { bandSteps, EXACT_DOMAIN, NO_NAME_COLUMN, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAT_BAND_GAP, CAT_MAX_LINES, COMPACT_MIN_BAR, COMPACT_NAME_GAP, compactBand, CUT_NOTES, fixedBarRow, isNarrowLiveBar, LABEL_GAP, LEFT_ROOM, LIVE_NAME_ROW_GAP, NAME_TRACK, RIGHT_ROOM, TOTAL_TRACK, type BarArea, type BarDomain } from './model';
 import type { BarLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
+import { keyLook } from '../band/keyLook';
 import { referenceLabelText, SHARE_ROW_SWATCH } from './labels';
 import { textScaleOf } from '../../typeFloors';
 import { disclosureNote, disclosuresShown } from '../../notes';
@@ -89,18 +91,10 @@ function buildLegend(domain: BarDomain, paints: BarLegendPaints, warnings: LintW
     : domain.keySeries.map((s, place) => {
         // A series a reader hid keeps its entry, as a hollow box.
         if (dataSeries[s.lastVisibleIndex ?? place] !== s) return hiddenKey(s.id, s.label, place);
-        // A series whose every drawn bar looks the same is keyed in that look, hatch included.
-        const looks = s.cells.flatMap((cell, ci) => (cell.v === null ? [] : [paints.cell(s, cats[ci]!, cell.meta, cell.v)]));
-        const first = looks[0];
-        if (first && looks.every((look) => look.pattern === first.pattern && look.outline === first.outline &&
-          paints.css(look.paint, look.pattern) === paints.css(first.paint, first.pattern))) {
-          return { id: s.id, label: s.label, paint: first.paint, pattern: first.pattern };
-        }
-        if (uniformScenario.size > 0) {
-          return { id: s.id, label: s.label, paint: paints.identity(s) };
-        }
-        const { paint, pattern } = paints.scenario(s, '', null);
-        return { id: s.id, label: s.label, paint, pattern };
+        const own: ReturnType<BarLegendPaints['scenario']> = uniformScenario.size > 0 ? { paint: paints.identity(s) } : paints.scenario(s, '', null);
+        // A running period has its own key, so its hatch is left out.
+        const looks = s.cells.flatMap((cell, ci) => (cell.v === null ? [] : [paints.cell(s, { ...cats[ci]!, partial: undefined }, cell.meta, cell.v)]));
+        return { id: s.id, label: s.label, paint: own.paint, pattern: own.pattern, ...keyLook(looks, (paint) => paints.css(paint), own.paint) };
       });
   /**
    * Every pattern the CELLS will paint. The series keys above call
@@ -478,7 +472,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     });
     const said: LintWarning[] = [];
     const stepped = applyTickStep(nice, shownTickStep(options.valueAxis?.tickStep, options.valueAxis?.show === true, said), said);
-    return { nice, stepped, said };
+    return { nice, stepped, said, fN };
   };
   let axis = axisOf(lo, hi);
   const dataAxis = axis;
@@ -521,6 +515,13 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   if (activeBreak && variant !== 'grouped' && stackBreakReversesOrder(brokenLinearScale([dLo, dHi], [plot.x, plot.x + plot.w], activeBreak), domain.stacks)) {
     warnings.push(axisBreakHeightOrderWarning());
     activeBreak = undefined;
+  }
+  const { fN } = axis;
+  // The panels of a shared scale keep the end of that scale.
+  if (activeBreak && !stepTicks && fN !== undefined && triesSeat(options)) {
+    // The label room is a share of the whole plot, so of the drawn values it is a larger one.
+    const room = [fN, fP].map((share) => share / Math.max(0.3, 1 - fP - fN)) as [number, number];
+    [dLo, dHi] = brokenAxisEnds([dLo, dHi], [lo, hi, ...domain.rendered], activeBreak, room, options.valueAxis?.show === true, options.valueAxis, options.annotations ?? []);
   }
   const x = activeBreak
     ? brokenLinearScale([dLo, dHi], [plot.x, plot.x + plot.w], activeBreak)

@@ -4,7 +4,7 @@
  */
 
 import { partialPattern } from '../../partialPeriod';
-import { effectiveFill, neutralRampPaint, paintColor, seriesPaint as themeSeriesPaint, stackApartPaint, stackRampPaint } from '../../theme';
+import { drawsStackRamp, effectiveFill, neutralRampPaint, paintColor, rampSlots, seriesPaint as themeSeriesPaint, stackApartPaint, stackRampPaint, stepsAccent } from '../../theme';
 import { signColorOverrides, signPaint } from '../band/sign';
 import { scenarioFillPattern, scenarioSlotPaint, seriesScenarioRole } from '../../scenarioPairs';
 import type { CellMeta, Id, Scenario } from '../../types/cell';
@@ -47,8 +47,13 @@ export function barPaints(domain: BarDomain, warnings: LintWarning[]): BarLegend
   // receding series or a rest beyond a net line keeps every series in its own colour.
   const marked = highlighted || beyondNet.size > 0 || dataSeries.some((s) => s.colorRole !== undefined || highlights.has(s.id));
   const stackPlain = (domain.variant === 'stacked' || domain.variant === 'stacked100') && palette === undefined && !marked ? plainParts : [];
-  // A plain series of a stack beside authored colours keeps apart from them in the active theme (domain's rampSlots input).
-  const stackOwn = stacked && plainParts.length < dataSeries.length ? dataSeries.map((s) => s.ownPaint) : undefined;
+  // A plain series of a stack beside authored colours, or beside two accent steps, keeps apart from them in the active theme (domain's rampSlots input).
+  const stackOwn = (stacked && plainParts.length < dataSeries.length) || stepsAccent(dataSeries, highlights) ? dataSeries.map((s) => s.ownPaint) : undefined;
+  // A stack on another ramp draws no step of the series ramp, so none repeats.
+  if (!stackGreys.length && !(stackPlain.length > 1 && drawsStackRamp(theme))) {
+    const dealt = stacked ? dataSeries : dataSeries.filter((s) => s.ownPaint || !domain.scenarioPartner.has(s.id));
+    rampSlots(theme, dealt.map((s) => s.ownPaint), palette, { labels: dealt.map((s) => s.label), warnings });
+  }
   // Every bar asks for its series' scenario, and the answer reads every cell of the series.
   const scenarios = new Map<NormSeries, Scenario | undefined>();
   const scenarioOf = (s: NormSeries): Scenario | undefined => {
@@ -70,7 +75,7 @@ export function barPaints(domain: BarDomain, warnings: LintWarning[]): BarLegend
     if (partner) return seriesIdentityPaint(partner, scenario);
     if (dataSeries.length === 1) return themeSeriesPaint(s.slot, palette, scenario, true);
     if (stackPlain.length > 1 && stackPlain.includes(s)) return stackRampPaint(stackPlain.indexOf(s), stackPlain.length, s.slot);
-    if (stackOwn) return stackApartPaint(stackOwn, dataSeries.indexOf(s), s.slot, palette);
+    if (stackOwn && (stacked || !scenario)) return stackApartPaint(stackOwn, dataSeries.indexOf(s), s.slot, palette);
     if (stacked) return themeSeriesPaint(s.slot, palette);
     return scenarioSlotPaint(s.slot, palette, scenario);
   };

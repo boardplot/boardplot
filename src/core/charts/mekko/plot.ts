@@ -25,6 +25,7 @@ import {
   canvasMargin,
   effectiveFill,
   colorRolePaints,
+  highlightRoles,
   paintColor,
   rampSlots,
   seriesPaint as themeSeriesPaint,
@@ -54,16 +55,16 @@ export function mekkoPaints(env: MekkoEnv, domain: MekkoDomain, warnings: LintWa
   // A series with its own paint keeps it; the ramp series skip a step that
   // paints the same colour, so no two series of one chart look alike.
   // Series that share a colour role take distinct steps of it.
-  const roles = colorRolePaints(series);
+  const roles = colorRolePaints(highlightRoles(series, highlights));
   const slots = rampSlots(theme, series.map((s): Paint | undefined =>
-    s.fill ? { css: s.fill } : s.colorRole ? roles.get(s.id)! : highlights.has(s.id) ? { token: 'focus' } : undefined,
+    s.fill ? { css: s.fill } : roles.get(s.id),
   ), palette, series.length > 1 ? { labels: series.map((s) => s.label), warnings } : undefined);
   const receding = recedingSeriesId(series, highlights);
   // Two or more plain series beside a highlight recede on the neutral ramp, strongest to quietest.
   const rampIds = recedingRampIds(series, highlights);
   const base = (s: NormSer, dataIdx: number, scenario = s.scenario): Paint => {
     if (s.fill) return { css: s.fill };
-    if (s.colorRole) return roles.get(s.id)!;
+    if (roles.has(s.id)) return roles.get(s.id)!;
     if (s.id === receding) return mutedMarkPaint();
     const step = rampIds.indexOf(s.id);
     if (step >= 0) return neutralRampPaint(step, rampIds.length, scenario === 'FC');
@@ -74,7 +75,7 @@ export function mekkoPaints(env: MekkoEnv, domain: MekkoDomain, warnings: LintWa
     if (val.fill) return { css: val.fill };
     // The Others column keeps each series' own fill, as the key shows
     // it; its name says it is pooled.
-    if (highlights.has(cat.id) || highlights.has(s.id)) return { token: 'focus' };
+    if (highlights.has(cat.id) || highlights.has(s.id)) return (highlights.has(s.id) && !s.colorRole && roles.get(s.id)) || { token: 'focus' };
     if (mode === 'bar' && v < 0 && !s.fill && !s.colorRole) return signedFillPaint('bad');
     if (val.scenario) {
       return series.length === 1 ? themeSeriesPaint(dataIdx, palette, val.scenario) : base(s, dataIdx, val.scenario);

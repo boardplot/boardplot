@@ -794,8 +794,10 @@ const FRAME_TEXT_PARTS = new Set(['title', 'subtitle', 'source', 'footnote', 'no
 /** Where the glyphs of a text line sit in its line box, as a share of the font size (TEXT_ASCENT 0.88 less the ascender 0.74; plus the descender 0.21). */
 const GLYPH_TOP = 0.14;
 const GLYPH_BOTTOM = 1.09;
+/** Digits, signs and a comma's tail end above the descender: the px over the glyph box's bottom that they leave free. */
+const digitAir = (text: string, size: number): number => /^[\d\s.,+%−–-]+$/.test(text) ? size * (GLYPH_BOTTOM - TEXT_ASCENT - (text.includes(',') ? 0.13 : 0.02)) : 0;
 
-interface GlyphBox { x0: number; y0: number; x1: number; y1: number; ax: number; ay: number; cos: number; sin: number }
+interface GlyphBox { /** digitAir of its text. */ air?: number; x0: number; y0: number; x1: number; y1: number; ax: number; ay: number; cos: number; sin: number }
 
 /**
  * Whether one unrotated line of text, its line box at `top` and its glyphs from x0 to x1,
@@ -831,7 +833,7 @@ function glyphBoxes(scene: readonly SceneNode[], near: (y0: number, y1: number) 
       if (angle === 0 && !near(top + font.size * GLYPH_TOP + dy, top + font.size * GLYPH_BOTTOM + dy)) return;
       const width = measureText(text, font).width + (font.letterSpacing ?? 0) * Math.max(0, [...text].length - 1);
       const x0 = node.align === 'start' ? node.x : node.align === 'end' ? node.x - width : node.x - width / 2;
-      boxes.push({ x0: x0 + dx, x1: x0 + width + dx, y0: top + font.size * GLYPH_TOP + dy, y1: top + font.size * GLYPH_BOTTOM + dy,
+      boxes.push({ air: digitAir(text, font.size), x0: x0 + dx, x1: x0 + width + dx, y0: top + font.size * GLYPH_TOP + dy, y1: top + font.size * GLYPH_BOTTOM + dy,
         ax: node.x + dx, ay: node.y + font.size * TEXT_ASCENT + dy, cos: Math.cos(-angle), sin: Math.sin(-angle) });
     });
   }
@@ -927,7 +929,9 @@ function linesBehindText(scene: SceneNode[]): SceneNode[] {
       const a: [number, number] = [x1 + dx, y1 + dy];
       const b: [number, number] = [x2 + dx, y2 + dy];
       const cuts: [number, number][] = [];
-      for (const box of nearBoxes(a, b, half + REFERENCE_LABEL_CLEARANCE)) {
+      for (const near of nearBoxes(a, b, half + REFERENCE_LABEL_CLEARANCE)) {
+        // The zero line is the foot of the bars: it stays whole under the digits of a thin segment that stand clear of it.
+        const box = near.air && node.part === 'baseline' ? { ...near, y1: near.y1 - near.air } : near;
         // A line through the glyphs or within 1 px of them breaks (a line never touches text);
         // one that passes further away stays whole.
         if (!segmentInBox(a, b, box, half + TEXT_TOUCH_PX)) continue;
@@ -1098,7 +1102,8 @@ function spanOverlap(a: readonly [number, number][], b: readonly [number, number
  * measured from the line's start, so the dash pattern runs on unbroken
  * across the fill edges (an importer that drops stroke-dashoffset
  * still draws the same dashes). Only straight lines split; a line that crosses no
- * fill keeps its node.
+ * fill keeps its node. A range whisker is data, and splits too: its lower half
+ * lies inside its own bar.
  */
 /**
  * Lines over fills that keep their paint: gridlines are furniture, a bar
@@ -1107,6 +1112,10 @@ function spanOverlap(a: readonly [number, number][], b: readonly [number, number
  * page-colour casing (band/ticks.ts).
  */
 const KEEP_INK_OVER_FILLS = new Set(['grid', 'gridline', 'barBreak', 'bandEdge', 'referenceTick', 'referenceLine']);
+
+/** The rail and caps of a range, whose part over its own bar has no other ground to read on. */
+const splitsOverFills = (node: SceneNode): node is Extract<SceneNode, { t: 'line' | 'path' }> =>
+  (node.t === 'line' && (node.part === 'rangeRail' || node.part === 'rangeCap')) || behindText(node);
 
 function linesOverFills(scene: SceneNode[], own: (node: SceneNode) => boolean): SceneNode[] {
   if (!scene.some(crossableFill)) return scene;
@@ -1124,7 +1133,7 @@ function linesOverFills(scene: SceneNode[], own: (node: SceneNode) => boolean): 
       if (under) out[out.length - 1] = { ...node, fill: { token: 'ink', theme: { kind: 'line-on-fill', base: node.fill, fill: under } } };
       return;
     }
-    if (fills.length === 0 || !own(node) || !behindText(node) || KEEP_INK_OVER_FILLS.has(node.part) || node.stroke === undefined || ('token' in node.stroke && node.stroke.theme?.kind === 'line-on-fill')) return;
+    if (fills.length === 0 || !own(node) || !splitsOverFills(node) || KEEP_INK_OVER_FILLS.has(node.part) || node.stroke === undefined || ('token' in node.stroke && node.stroke.theme?.kind === 'line-on-fill')) return;
     const segments = straightSegments(node);
     if (!segments || segments.length === 0) return;
     const [ox, oy, ex, ey] = segments[0]!;

@@ -1609,10 +1609,12 @@ it('keeps the thinned grand total when a pin names another one', () => {
     { id: 'a', label: 'A', values: categories.map((_, i) => 1200000 + i * 51234) },
     { id: 'b', label: 'B', values: categories.map((_, i) => 900000 + i * 31234) },
   ] };
-  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data, options: { title: 'T', variant: 'stacked', size: { width: 560, height: 360 }, labelPlacements: { 'grandTotal:c0': 'aboveNeighbours' } } })) as Geometry;
-  const shown = (id: string) => geometry.labels.some(label => label.id === `grandTotal:${id}` && label.hidden === undefined);
-  expect(shown('c1')).toBe(true);
-  expect(shown('c0')).toBe(false);
+  const totals = (labelPlacements?: Record<string, string>) => (layoutResolvedRequest(resolveChartRequest({ type: 'column', data, options: { title: 'T', variant: 'stacked', size: { width: 560, height: 360 }, ...(labelPlacements ? { labelPlacements } : {}) } })) as Geometry)
+    .labels.filter(label => label.kind === 'grandTotal' && label.hidden === undefined).map(label => label.owner.categoryId);
+  const pinned = totals({ 'grandTotal:c4': 'aboveStack' });
+  expect(pinned).toContain('c1');
+  // The pinned total prints only where its seat is free: every total of the chart without the pin stays.
+  expect(pinned).toEqual(expect.arrayContaining(totals()));
 });
 
 // A roadmap milestone is a small circle with its name outside, so its secondary text had no seat inside the circle and went to an off-page note.

@@ -31,11 +31,13 @@ import {
   type ColumnPaints,
   type FlagMarker,
   type NormSer,
+  RULE_TEXT_ONLY,
 } from './model';
 import { kindContent as contentOf } from '../labelOn';
 import { cellValueFmt, integratedTick, shareTextOf } from './domain';
 import type { ColumnStaircaseMemo } from './plot';
 import { rangeWhisker } from '../band/rangeWhisker';
+import { triesSeat } from '../band/seatTrial';
 import { anomalyRuleLines, drawAnomalyRules, emitAnomalyFlag } from './anomaly';
 import { pushAll } from '../../arrays';
 
@@ -554,6 +556,9 @@ function netLineMarks(domain: ColumnDomain, area: ColumnArea, nodes: SceneNode[]
     return stacks[ci]!.segments[dataSeries.findIndex((series) => series.id === netLineSeries.id)]?.end;
   });
   const claimOwner = { annotationId: 'netLine' };
+  // A tick without connectors stands out of its column, up to 4 px each side as on a bar, so it reads as a mark
+  // and not as one more seam. In a dense chart, where its end would take a value's seat, it keeps the column's width.
+  const overhang = netLineSteps || !triesSeat(domain.options) ? 0 : Math.max(0, Math.min(4, (band.step - band.bandwidth) / 2 - 1));
   const line = (id: string, x1: number, y1: number, x2: number, y2: number, owner: { seriesId?: Id; categoryId: Id }, claim: Rect) => {
     nodes.push({ t: 'line', id, x1, y1, x2, y2, stroke: { token: 'markInk' }, width: strokeToken(domain.theme, 'rule'), owner, part: 'netLine' });
     claims.claim(claim, 'mark', claimOwner, 'netLine');
@@ -561,8 +566,8 @@ function netLineMarks(domain: ColumnDomain, area: ColumnArea, nodes: SceneNode[]
   edgeValues.forEach((value, ci) => {
     if (value === undefined) return;
     const yy = y(value);
-    const x1 = band.position(ci);
-    const x2 = x1 + band.bandwidth;
+    const x1 = band.position(ci) - overhang;
+    const x2 = band.position(ci) + band.bandwidth + overhang;
     const owner = {
       ...(netLineSeries ? { seriesId: netLineSeries.id } : {}),
       categoryId: cats[ci]!.id,
@@ -580,7 +585,7 @@ function netLineMarks(domain: ColumnDomain, area: ColumnArea, nodes: SceneNode[]
   });
   let last = edgeValues.length - 1;
   while (last >= 0 && edgeValues[last] === undefined) last--;
-  return last >= 0 ? { x: band.position(last) + band.bandwidth, y: y(edgeValues[last]!) } : undefined;
+  return last >= 0 ? { x: band.position(last) + band.bandwidth + overhang, y: y(edgeValues[last]!) } : undefined;
 }
 
 /** Whether a category's total is a net that falls inside its own stack. */
@@ -654,10 +659,11 @@ export function layoutColumnMarks(
   // Reserving space in topPad is not the same as HOLDING it: a promoted value
   // label on a tall flagged column reaches upward past plot.y and can take the
   // band, hiding the rule. The reserve is therefore claimed,
-  // under the rule label's own annotation id so only that label may use it.
+  // under the rule label's own annotation id so only that label may use it. With
+  // RULE_TEXT_ONLY it is as wide as the text, so a flagged column beside it keeps its value.
   if (area.ruleH > 0) {
     claims.claim(
-      { x: frame.plot.x, y: frame.plot.y, w: frame.plot.w, h: area.ruleH },
+      { x: frame.plot.x, y: frame.plot.y, w: RULE_TEXT_ONLY in domain.options ? 8 + Math.max(...area.ruleWrap!.lines.map((line) => domain.measure(line, area.tickFont).width)) : frame.plot.w, h: area.ruleH },
       'annotation',
       { annotationId: 'anomaly:rule' },
     );

@@ -2382,10 +2382,11 @@ function stackApartColor(theme: Theme, source: { own: (Paint | null)[]; index: n
  * Step `index` of `count` on `color.stack`: the steps themselves while the
  * series fit them, else even shares between the ends, through the steps.
  */
+/** Whether plain stacked series draw on `color.stack`; without two steps there they keep the series ramp. */
+export const drawsStackRamp = (theme: Theme): boolean => (theme.color.stack?.length ?? 0) >= 2;
+
 function stackRampColor(theme: Theme, source: { index: number; count: number; slot: number }): string {
-  const ramp = theme.color.stack;
-  if (!ramp || ramp.length < 2) return seriesColor(theme, source.slot);
-  return rampStep(ramp, source.index, source.count);
+  return drawsStackRamp(theme) ? rampStep(theme.color.stack!, source.index, source.count) : seriesColor(theme, source.slot);
 }
 
 export function rampStep(ramp: readonly string[], index: number, count: number): string {
@@ -2604,6 +2605,14 @@ export function colorRolePaints(series: readonly { id: string; colorRole?: strin
   }
   return paints;
 }
+
+/** The series with each highlighted one, where it has no colour of its own, in the role 'highlight': two or more then take its steps (colorRolePaints). */
+export const highlightRoles = <S extends { id: string; colorRole?: string; fill?: string }>(series: readonly S[], highlights: ReadonlySet<string>): S[] =>
+  series.map((s) => s.fill || s.colorRole || !highlights.has(s.id) ? s : { ...s, colorRole: 'highlight' });
+
+/** Whether two or more series take steps of the accent: a plain series beside them then keeps apart from each step (stackApartPaint). */
+export const stepsAccent = (series: readonly { id: string; colorRole?: string; fill?: string }[], highlights: ReadonlySet<string>): boolean =>
+  series.filter((s) => !s.fill && !s.colorRole && highlights.has(s.id)).length > 1;
 
 /** A mark's colour role as its paint token: the neutral paints a mark through `neutralMark`. */
 export function markRoleToken(role: string): PaintToken {

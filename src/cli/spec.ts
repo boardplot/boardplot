@@ -18,7 +18,7 @@ import {
 } from '../core/doc/document';
 import { gridPanelOptionTargets, validateChartInput } from '../core/doc/chartValidation';
 import { resolveSharedScale } from '../core/grid/sharedScale';
-import { resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
+import { drawsStackRamp, resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
 import { ownedDocumentCopy } from '../core/doc/ownedDocumentCopy';
 import { sceneThemeBindings } from '../core/repaintGeometry';
 import type { GridMarks } from '../core/grid/layoutGrid';
@@ -210,7 +210,9 @@ function geometryThemeUsage(geometry: Geometry, theme: Theme): ThemeUsage {
     const object = value as Record<string, unknown>;
     if (typeof object.type === 'string') types.add(object.type);
     const source = object.theme as Record<string, unknown> | undefined;
-    if (typeof object.token === 'string' && source?.kind !== 'series' && source?.kind !== 'colorblind') add(object.token);
+    // A stack on color.stack paints no step of color.series.
+    if (source?.kind === 'stack-ramp' && drawsStackRamp(theme)) roles.add('stack');
+    else if (typeof object.token === 'string' && source?.kind !== 'series' && source?.kind !== 'colorblind') add(object.token);
     if (object.kind === 'series' && typeof object.index === 'number') {
       const palette = typeof object.palette === 'string' ? object.palette : undefined;
       const ramp = palette === undefined ? undefined : theme.color.palettes?.[palette];

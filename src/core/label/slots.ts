@@ -14,7 +14,7 @@ export function stackSegmentCandidates(
   tsize: { width: number; height: number },
   fits: boolean,
   fillCss: string,
-  opts: { baselineY?: number; leaderY?: number; tightLast?: boolean; insidePaint?: SlotCandidate['insidePaint']; insidePattern?: SlotCandidate['insidePattern'] } = {},
+  opts: { baselineY?: number; leaderY?: number; tightLast?: boolean; insidePaint?: SlotCandidate['insidePaint']; insidePattern?: SlotCandidate['insidePattern']; parts?: readonly Rect[] } = {},
 ): SlotCandidate[] {
   return segmentLabelCandidates('vertical', rect, tsize, fillCss, {
     fits,
@@ -23,6 +23,7 @@ export function stackSegmentCandidates(
     baseline: opts.baselineY,
     leaderPosition: opts.leaderY,
     tightLast: opts.tightLast,
+    parts: opts.parts,
   });
 }
 

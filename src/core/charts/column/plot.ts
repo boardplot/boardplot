@@ -50,15 +50,16 @@ import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
 import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
-import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
+import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
+import { keyLook } from '../band/keyLook';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve } from './anomaly';
 import { segmentHatchGround } from './marks';
 import { referenceMarkerKey } from '../band/ticks';
 import { knownPartsSharesNote, netLineName } from '../band/stacks';
-import { disclosuresShown } from '../../notes';
+import { disclosureNote, disclosuresShown, quietMethodNote } from '../../notes';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '../../label/staircase';
 import { textScaleOf } from '../../typeFloors';
@@ -87,21 +88,15 @@ export const CATEGORY_NOTES = Symbol('categoryNotes');
  */
 export const CAGR_PAD = Symbol('cagrPad');
 
-/** The paint and pattern every drawn column of a series shares, or nothing when they differ. */
-function uniformCellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number): Pick<LegendItemInput, 'paint' | 'pattern'> | object {
-  let first: { paint: Paint; pattern: ReturnType<typeof paints.pattern> } | undefined;
-  for (const [ci, c] of domain.cats.entries()) {
+/** The look a series' key takes from its drawn columns (band/keyLook.ts), with the ground of its hatch. A running period has its own key, so its hatch is left out. */
+function cellLook(domain: ColumnDomain, paints: ColumnLegendPaints, s: NormSer, i: number, own: Paint): Pick<LegendItemInput, 'pattern' | 'hatchGround'> & { paint?: Paint } {
+  const look = keyLook(domain.cats.flatMap((c, ci) => {
     const v = domain.plottedOf(s, ci);
-    if (v === null || (domain.variant !== 'grouped' && v === 0)) continue;
     const val = s.vals[ci]!;
-    const paint = paints.cell(s, val, c, i);
-    const pattern = paints.pattern(s, val, c);
-    if (!first) first = { paint, pattern };
-    else if (pattern !== first.pattern || (paint !== first.paint && paints.css(paint) !== paints.css(first.paint))) return {};
-  }
-  if (!first) return {};
-  const hatchGround = segmentHatchGround(domain.variant === 'grouped' ? 'bar' : 'segment', first.pattern, first.paint);
-  return { paint: first.paint, pattern: first.pattern, ...(hatchGround ? { hatchGround } : {}) };
+    return v === null || (domain.variant !== 'grouped' && v === 0) ? [] : [{ paint: paints.cell(s, val, c, i), pattern: paints.pattern(s, val, { ...c, partial: undefined }) }];
+  }), paints.css, own);
+  const hatchGround = look.paint && segmentHatchGround(domain.variant === 'grouped' ? 'bar' : 'segment', look.pattern, look.paint);
+  return { ...look, ...(hatchGround ? { hatchGround } : {}) };
 }
 
 /**
@@ -134,13 +129,14 @@ function columnLegendItems(domain: ColumnDomain, paints: ColumnLegendPaints): Le
         const i = s.lastVisibleIndex ?? place;
         const label = edgePrinted.has(s.id) ? s.label : domain.seriesCagr.get(s.id)?.text ?? s.label;
         // A series a reader hid keeps its entry, as a hollow box.
-        return dataSeries[i] !== s ? hiddenKey(s.id, label, place) : {
+        if (dataSeries[i] !== s) return hiddenKey(s.id, label, place);
+        const paint = legendUsesSeriesIdentity ? paints.identity(s) : paints.base(s, i);
+        return {
           id: s.id,
           label,
-          paint: legendUsesSeriesIdentity ? paints.identity(s) : paints.base(s, i),
+          paint,
           pattern: legendUsesSeriesIdentity ? undefined : seriesPattern(s),
-          // A series whose every drawn column looks the same is keyed in that look, hatch included.
-          ...uniformCellLook(domain, paints, s, i),
+          ...cellLook(domain, paints, s, i, paint),
         };
       });
   // Series the edge names do not repeat in the key.
@@ -446,9 +442,15 @@ export function columnValueNotes(domain: ColumnDomain): string[] {
   ];
 }
 
-/** A total that misses a part adds the known parts; the note names the parts it lacks. A 100% stack names the category. */
+/** The columns of a 100% stack that miss a part: they fill up to 100% with the known parts alone. */
+export function knownPartsShares(domain: ColumnDomain): ColumnDomain['cats'] {
+  return domain.variant !== 'stacked100' ? [] : domain.cats.filter((c) => domain.incompleteCats.has(c.id) && c.total100 === undefined && c.role !== 'total');
+}
+
+/** A total that misses a part adds the known parts; the note names the parts it lacks. A 100% column's note names the column. */
 function knownPartsNote(domain: ColumnDomain): string[] {
-  if (domain.variant === 'stacked100') return knownPartsSharesNote(domain.cats, domain.incompleteCats, domain.options);
+  // A pinned chart keeps its height for the plot: the note is in the list alone.
+  if (domain.variant === 'stacked100') return knownPartsSharesNote(knownPartsShares(domain), domain.incompleteCats, domain.options, staticFrame.pinned ? quietMethodNote : disclosureNote);
   if (domain.variant !== 'stacked' || domain.gtContent === null || domain.incompleteCats.size === 0) return [];
   const { options } = domain;
   return caveatNoteLine(options.strings!.knownPartsTotals!, domain.cats.flatMap((c, ci) => {
@@ -782,8 +784,18 @@ function columnBand(
     };
   };
   const planRow = (b: typeof band, ticked?: ReturnType<typeof dateTickRow>, rotate?: false) => {
-    const input = rowInput(b, ticked, rotate);
-    const plan = planCategoryRow(input);
+    let input = rowInput(b, ticked, rotate);
+    let plan = planCategoryRow(input);
+    // A 100% column that misses a part says so under its name, unless the words cost the row a name.
+    const partial = PARTIAL_NAMES in options && !ticked ? knownPartsShares(domain) : [];
+    if (partial.length) {
+      const words = { ...input, under: cats.map((c, ci) => input.under?.[ci] ?? (partial.includes(c) ? options.strings!.incomplete : undefined)) };
+      const marked = planCategoryRow(words);
+      if (marked.rotation === plan.rotation && plan.keep.every((kept, ci) => !kept || (marked.keep[ci] && (plan.infos[ci]!.truncated || !marked.infos[ci]!.truncated)))) {
+        input = words;
+        plan = marked;
+      }
+    }
     if (!stair && memo?.heightAxes && b === width.band && rotate === undefined && !ticked && input.everyName
       && !domain.highlights.size && !cats.some(c => c.role === 'total' || c.date !== undefined)) {
       retainRotation(input, measuredRotatedNames(input));
@@ -965,7 +977,8 @@ export function columnPlotArea(
     const chrome = plotChromeFloor.get(frame.frame);
     if (chrome !== undefined) {
       // Each headroom constraint is affine in canvas height; their intersection gives the floor.
-      const q = hangingEnd < 0 && hangingRoom > 0 && dHi > dLo ? (hangingEnd - dLo) / (dHi - dLo) : 0;
+      const [low] = domain.wholeAxis ?? [dLo];
+      const q = hangingEnd < 0 && hangingRoom > 0 && dHi > low ? (hangingEnd - low) / (dHi - low) : 0;
       const room = hangingEnd < 0 ? hangingRoom : 0;
       const bare = chrome + catBandH + ratioTierHeight + 8 + valueAxisTitleBand(axisTitle, theme, measure) + growthAndCagr + ruleH;
       const unrowed: [number, number][] = [[1, -bare], [1 / (1 - q), -(bare + room) / (1 - q)]];
@@ -1045,6 +1058,7 @@ export function columnPlotArea(
 
   function atPad(frame: FrameResult, pad: number): ColumnArea {
     const rawBandPad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+    const whole = domain.wholeAxis ?? [dLo, dHi];
     const baseTopPad = 8 + axisTitleBand + headerRows + ruleH + pad;
     const plotH0NoBand = frame.plot.h - catBandH - ratioTierHeight - baseTopPad;
     const hangingReserveNoBand = hangingLabelReserve(plotH0NoBand, [dLo, dHi], hangingEnd, hangingRoom);
@@ -1069,7 +1083,7 @@ export function columnPlotArea(
     };
     // event keys and rotated categories cannot consume the mark area.
     const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
-    frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - (plotH0NoBand - hangingReserveNoBand));
+    frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - (plotH0NoBand - hangingLabelReserve(plotH0NoBand, whole, hangingEnd, hangingRoom)));
     // value axis: measure first, shrink the plot, gridlines behind marks
     if (valueAxisReserve > 0) {
       plot.x += valueAxisReserve;
@@ -1079,7 +1093,9 @@ export function columnPlotArea(
     const groupRow = showCatRow && cats.some(cat => cat.group !== undefined)
       ? columnGroupRow(cats, band, catPlan(), measure, plot.h - minPlot)
       : undefined;
-    const plotBeforeGroupRow = groupRow ? { ...plot } : undefined;
+    // An axis end moved to the lowest mark keeps the chart's height: the strip it freed counts as plot, as before.
+    const strip = Math.max(0, hangingReserve - hangingLabelReserve(plotH0, whole, hangingEnd, hangingRoom));
+    const floorPlot = groupRow || strip > 0 ? { ...plot, h: plot.h + strip } : undefined;
     if (groupRow) plot.h = Math.max(1, plot.h - groupRow.height);
     const y = domain.activeBreak
       ? brokenLinearScale([dLo, dHi], [plot.y + plot.h, plot.y], domain.activeBreak)
@@ -1087,7 +1103,7 @@ export function columnPlotArea(
     return {
       frame, axisFmt, axisSpec, tier, tickFont, labelFont, strongFont, gtH, ruleOn, ruleText, ruleWrap, ruleH, axisTitle, axisTitleBand, topPad, band,
       quietBand, catPlan, ...(intervalTicks ? { intervalTicks } : {}), showCatRow,
-      ...(groupRow ? { groupRow, plotBeforeGroupRow } : {}),
+      ...(groupRow ? { groupRow } : {}), ...(floorPlot ? { floorPlot } : {}),
       tickReserve: tickReserve + (groupRow?.height ?? 0), catBandH: catBandH + hangingReserve + (groupRow?.height ?? 0),
       // The names may rise to the frame top, under the rule and the axis title.
       ...(stair ? { stairTop: frame.plot.y + ruleH + (axisTitle ? axisTitle.height + 8 : 0) } : {}),

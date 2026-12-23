@@ -19,14 +19,16 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, ShownTexts } from '../../types/scene';
-import { compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
+import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
+import { netTotalCandidates } from '../band/netTotals';
+import { triesSeat } from '../band/seatTrial';
 import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
-import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
+import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
 import { netLineName, onePartDrawn, printsValue } from '../band/stacks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
 import { emphasisWeight } from '../../theme';
@@ -46,6 +48,8 @@ import {
   type ColumnPaints,
   PY_TICK_LEAD,
   PLAN_TICK_REACH,
+  EDGE_IN_MARGIN,
+  TALLER_FIRST,
 } from './model';
 import { composedTextRole } from '../../textRole';
 import { textScaleOf } from '../../typeFloors';
@@ -322,7 +326,14 @@ function pointRequests(
   // A running category's value says so under it, in the secondary step and the muted ink.
   const toDateIds = toDateOnValues(domain);
   const toDate = options.strings?.toDate ?? chartString(options, 'toDate');
-  const clampX = (r: Rect): Rect => ({ ...r, x: Math.max(area.plot.x, Math.min(r.x, area.plot.x + area.plot.w - r.w)) });
+  const edgeSeat = (options as { [EDGE_IN_MARGIN]?: 'after' | 'first' })[EDGE_IN_MARGIN];
+  const clampX = (r: Rect, own: Rect): Rect => {
+    const held = { ...r, x: Math.max(area.plot.x, Math.min(r.x, area.plot.x + area.plot.w - r.w)) };
+    if (!edgeSeat || !coversTaller(held, own, scene.bars)) return held;
+    const margin = { ...r, x: Math.min(r.x, domain.size.width - 4 - r.w) };
+    // A value too wide for the margin stays where it was: a seat halfway names no column.
+    return own.x <= margin.x + margin.w / 2 ? margin : held;
+  };
   // A highlighted value draws in the emphasis weight (label emit), so its seat is measured at it.
   const boldFont = { ...pointFont, weight: emphasisWeight(domain.theme) };
   const seated = pendingPoints.map((point) => {
@@ -332,10 +343,10 @@ function pointRequests(
     const flag = scene.flagMarkers.get(c.id);
     const outset = flag && flag.outside ? ANOMALY_FLAG_GAP + ANOMALY_FLAG_H : 0;
     const natural = rangeOf(s, ci) ? undefined : pointCandidates(rect, tsize, v < 0, '', y, undefined, outset)[0]!.rect;
-    return { ...point, words, tsize, outset, natural: natural && clampX(natural) };
+    return { ...point, words, tsize, outset, natural: natural && clampX(natural, rect) };
   });
   const rows = valueSeatRows(seated.map(({ natural, place }) => natural && { rect: natural, negative: place.v < 0 }), scene.bars.map(({ rect }) => rect));
-  for (const [index, { place, text, shows, priority, protect, hl, words, tsize, outset }] of seated.entries()) {
+  for (const [index, { place, text, shows, priority, protect, hl, words, tsize, outset, natural }] of seated.entries()) {
     const { s, si, c, ci, v, rect } = place;
     // Too thin for every series: the first carries the values. A highlighted
     // value is still offered, and the solver drops it last.
@@ -343,6 +354,8 @@ function pointRequests(
     const val = s.vals[ci]!;
     const insidePaint = paints.cell(s, val, c, si);
     const insidePattern = paints.pattern(s, val, c);
+    const after = edgeSeat === 'after' && !protect && ci === cats.length - 1 && natural !== undefined
+      && scene.bars.some((bar) => bar.rect.h > rect.h && overlapsAcross(bar.rect, natural));
     requests.push({
       id: `point:${s.id}:${c.id}`,
       kind: 'point',
@@ -352,9 +365,9 @@ function pointRequests(
       lines: words?.lines ?? [text],
       ...words?.request,
       typeRole: 'label', font: pointFont,
-      priority,
+      priority: after ? PRIORITY.interior : priority,
       // Equal priorities seat left to right, not in id order ('s10' before 's9'), so a stagger alternates rows.
-      order: ci,
+      order: TALLER_FIRST in options ? ci + dataSeries.filter((x) => Math.abs(x.vals[ci]?.v ?? 0) > Math.abs(v)).length / dataSeries.length : ci,
       ...(protect ? { protect } : {}),
       ...(hl ? { emphasis: true } : {}),
       // Columns that touch (a histogram's bins) leave no air between them: a
@@ -364,8 +377,11 @@ function pointRequests(
       ...(typeof val.labelOverride === 'string' ? { keepWhenDense: true as const } : {}),
       // A point label prints no percent part (label-part-unavailable).
       ...namesOnly(content!.filter((part) => part !== 'percent'), val.labelOverride),
-      candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id))
-        .map(candidate => ({ ...candidate, rect: clampX(candidate.rect), insidePaint, insidePattern })),
+      candidates: pointCandidates(rect, tsize, v < 0, paints.inside(s, val, c, si), y, rangeOf(s, ci), outset, rows[index], scene.refTickYs.get(c.id), scene.behindTickYs.get(c.id), options, hl)
+        .map(candidate => ({ ...candidate, rect: clampX(candidate.rect, rect), insidePaint, insidePattern }))
+        // A raised value that the plot edge moves off its own column would read as the neighbour's, one below the plot as a category name.
+        .filter(candidate => !candidate.leaderFrom || (Math.abs(candidate.rect.x + candidate.rect.w / 2 - candidate.leaderFrom.x) <= rect.w
+          && candidate.rect.y + candidate.rect.h <= area.plot.y + area.plot.h)),
     });
   }
   return pointFont;
@@ -490,7 +506,8 @@ export function planColumnValueLabels(
           rect,
           tsize,
           paints.inside(s, val, c, si),
-          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader },
+          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader,
+            parts: breakParts('vertical', rect, tsize, area.y.break?.position, scene.bars.filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) },
         )), rect, tsize, val.labelOverride === false || (sliver && !hl)),
       };
       // A sliver the note would name keeps its value when the digits fit the segment.
@@ -745,7 +762,14 @@ export function planColumnTotals(
     && totals.filter((total, ci) => total && skips(ci)).length > 1
     ? planCrowdedRow(totals.map((total, ci) => total ? posTopP[ci] : null), area.plot,
       ci => !skips(ci), protectedAt, idAt, domain.options.labelDensity) : undefined;
+  const late = thinned && variant !== 'stacked100' && triesLateTotals(domain.options, domain.annList.some(annotation => annotation.kind === 'valueLine'))
+    ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null)) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
+  const row = totals.some((total) => total?.net) ? seats(totalFont) : [];
+  const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
+    { x: band.position(n), y: y(posTopP[n]!), w: band.bandwidth, h: y(negBotP[n]!) - y(posTopP[n]!) },
+    ...(row[n] && !skips(n) ? [{ ...row[n]!, x: row[n]!.x - 4, w: row[n]!.w + 8 }] : []),
+  ]);
   cats.forEach((c, ci) => {
     const total = totals[ci];
     if (!total) return;
@@ -754,18 +778,11 @@ export function planColumnTotals(
     const tsize = words?.size ?? measure(text, net ? strongFont : totalFont);
     const above = posTopP[ci]! > 0 || negBotP[ci]! === 0;
     const cx = band.center(ci);
-    const netY = y(stackTotals[c.id]!);
-    const netX = band.position(ci) + band.bandwidth + NET_TICK_REACH + 3;
     // A total stands at its column's top, no higher and never inside the
     // column, where it would read as a part.
     const totalCandidates = net
-      ? [
-        { slot: 'rightOfNet', rect: box(netX, netY - tsize.height / 2, tsize), penalty: 0 },
-        { slot: 'rightOfNetAbove', rect: box(netX, netY - tsize.height - 2, tsize), penalty: 1 },
-        { slot: 'rightOfNetBelow', rect: box(netX, netY + 2, tsize), penalty: 2 },
-        // Dense columns leave no room beside the tick: the net then stands over its column, as a total does.
-        { slot: 'aboveNet', rect: box(cx - tsize.width / 2, y(posTopP[ci]!) - tsize.height - 4, tsize), penalty: 3 },
-      ]
+      ? netTotalCandidates(domain.options, tsize, band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
+        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci))
       : totalLabelCandidates('vertical', { x: cx, y: above ? y(posTopP[ci]!) : y(negBotP[ci]!) }, tsize, above ? 'positive' : 'negative').slice(0, 1)
         // An edge column's total stays on the plot, as a grouped value does. A
         // reference line across the seat does not move it: it crosses the line on a halo.
@@ -792,6 +809,7 @@ export function planColumnTotals(
       ...(net ? { role: 'category' as const } : {}),
       ...(skipped ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
+      ...(!net && above && late?.(ci, totalCandidates[0]!, { center: cx, width: band.bandwidth }, 4 * lineBox(totalFont) + 2 * 4)),
       ...(!net && !words && valueAlone && linked.has(`grandTotal:${c.id}`) ? { printedIn: linked.get(`grandTotal:${c.id}`) } : {}),
       owner: { categoryId: c.id },
       text,
@@ -908,7 +926,9 @@ export function planColumnLabels(
           { slot: 'rightOfTickAbove', rect: box(primaryX, ry - size.height - 4, size), penalty: 2 },
           { slot: 'rightOfTickBelow', rect: box(primaryX, ry + 4, size), penalty: 3 },
           // Left of its tick, between two ticks of its series, a value reads as the left neighbour's.
-        ...(ci > 0 && domain.plottedOf(s, ci - 1) !== null ? [] : [{ slot: 'leftOfTick', rect: box(bx - 12 - size.width, ry - size.height / 2, size), penalty: 4 }]),
+          // First just past the tick's end, if the page edge leaves it air, then further out, clear of the column's own value.
+          ...(ci > 0 && domain.plottedOf(s, ci - 1) !== null ? [] : [bx - leadOf(ci, integrated) - size.width, bx - 12 - size.width]
+            .flatMap((x, i) => (i === 0 && x < 4 ? [] : [{ slot: 'leftOfTick', rect: box(x, ry - size.height / 2, size), penalty: 4 + i }]))),
         // A side seat keeps its centre in the gaps beside its column: centred over a neighbour's column (above
         // its top, where the seat is free) the value reads as that column's plan.
         ].filter((candidate) => {
@@ -937,7 +957,7 @@ export function planColumnLabels(
     });
   }
   rightEdgeSeriesRequests(domain, area, requests);
-  const namedExtreme = extremeNameRequest(domain, area, scene, requests);
+  const named = area.showCatRow ? namedColumns(domain, area, scene, requests) : [];
   if (area.showCatRow) categoryRequests(domain, area, requests);
   if (area.groupRow) {
     const names = area.catPlan();
@@ -955,46 +975,65 @@ export function planColumnLabels(
   }, domain.density, domain.options.labelPlacements, {
     categories: cats.length, last: domain.options.mode === 'compact' ? cats.at(-1)?.id : undefined, pitch: band.step / (variant === 'grouped' ? domain.dataSeries.length : 1), orientation: 'vertical', measure,
   });
-  return { growthPoints, namedExtreme };
+  return { growthPoints, named };
 }
+
+/** A column whose name the category row leaves out, with the labels that print its name and its value. */
+interface NamedColumn { place: BarPlace; nameId: string; valueId: string }
 
 /**
  * Where the category row thins its names, the most extreme column
  * still says which period it is and what it holds, beside its end ("P36
- * -241"), so the outlier the reader's eye goes to is named.
+ * -241"), so the outlier the reader's eye goes to is named. On a stack that
+ * column is the one with the largest total. A highlighted column says its name too.
  */
-function extremeNameRequest(domain: ColumnDomain, area: ColumnArea, scene: Pick<ColumnMarkGeometry, 'bars'>, requests: LabelRequest[]) {
-  // A date row thins its ticks by rhythm, and the period reads off it.
-  if (domain.options.labels === false || !area.showCatRow || area.catPlan().dateNumeric || area.catPlan().keep.every(Boolean)) return;
-  const extreme = scene.bars.reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
-  if (!extreme || area.catPlan().keep[extreme.ci]) return;
+function namedColumns(domain: ColumnDomain, area: ColumnArea, scene: Pick<ColumnMarkGeometry, 'bars'>, requests: LabelRequest[]): NamedColumn[] {
+  // A date row thins its ticks by rhythm, and the period reads off it. Every 100% stack is equally high.
+  const { keep, dateNumeric } = area.catPlan();
+  if (domain.options.labels === false || domain.variant === 'stacked100' || dateNumeric || keep.every(Boolean)) return [];
+  const grouped = domain.variant === 'grouped';
+  const places = grouped ? scene.bars : stackPlaces(domain, area, scene.bars);
+  const extreme = places.reduce<BarPlace | undefined>((best, place) => (!best || Math.abs(place.v) > Math.abs(best.v) ? place : best), undefined);
+  if (!extreme) return [];
+  const named = grouped && domain.dataSeries.length === 1
+    ? places.filter((place) => place !== extreme && !keep[place.ci] && domain.highlights.has(place.c.id))
+      .map((place) => ({ place, nameId: `highlightName:${place.c.id}`, valueId: `point:${place.s.id}:${place.c.id}` })) : [];
   const { c, s, ci, v } = extreme;
-  const content = domain.variant === 'grouped' ? contentOf(domain.options, 'point', ['absolute']) : null;
+  if (keep[ci]) return named;
   const name = c.label ?? c.id;
-  const request = extremeLabel(domain, area, extreme, content ? name : `${name} ${domain.valueSpec.forSeries(s)(v)}`);
-  requests.push(request);
-
-  const mode = domain.options.valueLabels;
-  const override = s.vals[ci]!.labelOverride;
-  if (mode === undefined || mode === 'none' || !content?.includes('absolute') || override === false
-    || (typeof override === 'string' && !printsValue(override))) return;
-  if (!chosenValueIndices(mode, s.vals.map(cell => cell.v)).has(ci)) return;
-  const value = domain.absOf(s, ci);
-  if (value !== null) return { extreme, id: request.id, value: cellValueFmt(domain, s, ci)(value) };
+  const nameId = grouped ? `extreme:${s.id}:${c.id}` : `extreme:${c.id}`;
+  const label = endLabel(domain, area, extreme, nameId, [!grouped || contentOf(domain.options, 'point', ['absolute']) ? name : `${name} ${domain.valueSpec.forSeries(s)(v)}`]);
+  // The seat over a stack is its total's, and the room right of the last one belongs to its reference and part values.
+  requests.push(grouped ? label : { ...label, owner: { categoryId: c.id }, candidates: label.candidates.filter(({ slot }) =>
+    slot === 'atEnd' ? !domain.gtContent : slot === 'atEndLeft' || ci < domain.cats.length - 1) });
+  return [{ place: extreme, nameId, valueId: grouped ? `point:${s.id}:${c.id}` : `grandTotal:${c.id}` }, ...named];
 }
 
-function extremeLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }: BarPlace, text: string): LabelRequest {
+/** Each stack as one place: its total, and its box from the baseline to the end on the total's side. */
+function stackPlaces(domain: ColumnDomain, area: ColumnArea, bars: readonly BarPlace[]): BarPlace[] {
+  return domain.cats.flatMap((c, ci) => {
+    const part = bars.find((bar) => bar.ci === ci);
+    if (!part) return [];
+    const v = domain.stackTotals[c.id]!;
+    const end = area.y(v < 0 ? domain.negBotP[ci]! : domain.posTopP[ci]!);
+    return [{ ...part, v, rect: { ...part.rect, y: Math.min(end, area.y0), h: Math.abs(area.y0 - end) } }];
+  });
+}
+
+/** A bold label over a column's end, or beside it. */
+function endLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }: BarPlace, id: string, lines: string[]): LabelRequest {
   // Measured in the face it is drawn in: the layout draws an annotation in the emphasis weight.
   const font = { ...area.labelFont, weight: emphasisWeight(domain.theme) };
-  const size = domain.measure(text, font);
+  const size = linesSize(lines, font, domain.measure);
   const cx = rect.x + rect.w / 2;
   const endY = v < 0 ? rect.y + rect.h + 4 : rect.y - size.height - 4;
   const box = (x: number, y: number): Rect => ({ x, y, w: size.width, h: size.height });
+  const text = lines.join(' ');
   return {
-    id: `extreme:${s.id}:${c.id}`,
+    id,
     kind: 'annotation', role: composedTextRole(text, 'note'),
     owner: { seriesId: s.id, categoryId: c.id },
-    text, lines: [text], typeRole: 'label', font,
+    text, lines, ...(lines.length > 1 ? { align: 'middle' as const } : {}), typeRole: 'label', font,
     priority: PRIORITY.valueLine,
     candidates: [
       { slot: 'atEnd', rect: box(cx - size.width / 2, endY), penalty: 0 },
@@ -1004,39 +1043,64 @@ function extremeLabel(domain: ColumnDomain, area: ColumnArea, { c, s, v, rect }:
   };
 }
 
-/** Replace a drawn name only after the selected value has failed to take its own seat. */
-export function seatExtremeValue(
-  domain: ColumnDomain, area: ColumnArea, named: NonNullable<ReturnType<typeof extremeNameRequest>>,
+/**
+ * Where a named column prints its name or its value alone, print both on one label at its end: on
+ * one line ("W22 125"), else on two. Where the pair has no seat,
+ * the drawn label stays, but a value `valueLabels` asks for takes the seat of the name.
+ */
+export function seatNamedColumns(
+  domain: ColumnDomain, area: ColumnArea, named: readonly NamedColumn[], requests: readonly LabelRequest[],
   solved: SolveResult, occupied: OccupiedIndex, ctx: SolveCtx,
 ): void {
-  const { extreme, id, value } = named;
-  const at = solved.placed.findIndex(label => label.id === id);
-  const name = solved.placed[at];
-  if (!name || name.hidden || !occupied.release) return;
-  const point = solved.placed.find(label => label.id === `point:${extreme.s.id}:${extreme.c.id}`);
-  if (point && !point.hidden) return;
-  const claim = occupied.hitsWhich(name.rect, LABEL_PAD).find(entry => entry.kind === 'label' && entry.owner === name.owner);
-  if (!claim) return;
+  if (!occupied.release || (domain.density === 'minimal' && !domain.options.valueLabels)) return;
+  for (const { place, nameId, valueId } of named) {
+    const find = (id: string) => solved.placed.find((label) => label.id === id);
+    const request = requests.find((entry) => entry.id === valueId);
+    const [nameLabel, value] = [find(nameId), find(valueId)];
+    const nameShown = nameLabel && !nameLabel.hidden;
+    const shown = nameShown ? nameLabel : value;
+    if (!request || !value || !shown || shown.hidden || (nameShown && !value.hidden) || value.hidden === 'redundant' || shown.leader) continue;
+    const claim = occupied.hitsWhich(shown.rect, LABEL_PAD).find((entry) => entry.kind === 'label' && entry.owner === shown.owner);
+    if (!claim) continue;
+    occupied.release(claim);
 
-  occupied.release(claim);
-  const seat = (text: string) => solveLabels([{ ...extremeLabel(domain, area, extreme, text), shows: { value } }], occupied, ctx);
-  let replacement = seat(name.text ? `${name.text} ${value}` : value);
-  if (name.text && replacement.placed[0]!.hidden) replacement = seat(value);
-  if (replacement.placed[0]!.hidden) {
-    occupied.claim(name.rect, 'label', name.owner);
-    return;
-  }
-
-  solved.placed[at] = replacement.placed[0]!;
-  const decision = solved.decisions.findIndex(entry => entry.labelId === id);
-  if (decision >= 0) solved.decisions[decision] = replacement.decisions[0]!;
-  if (point) {
-    point.hidden = 'redundant';
-    point.printedIn = id;
-    delete point.owed;
-    const previous = solved.decisions.find(entry => entry.labelId === point.id);
-    if (previous) previous.reason = `printed in label '${id}'`;
-    solved.warnings = solved.warnings.filter(warning => warning.code !== 'label-hidden' || warning.detail?.labelId !== point.id);
+    const name = place.c.label ?? place.c.id;
+    const { x, w } = area.plot;
+    const { rect } = place;
+    const seat = (lines: string[], sides: boolean) => {
+      const label = endLabel(domain, area, place, nameId, lines);
+      const [over, ...beside] = label.candidates;
+      // Over its column: centred, else flush with the column's right or left edge, else clear of a taller neighbour.
+      const flush = [rect.x + rect.w - over!.rect.w, rect.x].map((x, i) => ({ ...over!, slot: i ? 'atEndFromLeft' : 'atEndFromRight', rect: { ...over!.rect, x }, penalty: 0.25 * (i + 1) }));
+      const line = over!.rect.h / lines.length;
+      const raised = [line / 2, line].map((lift, i) => ({ ...over!, slot: 'atEndRaised', rect: { ...over!.rect, y: over!.rect.y + (place.v < 0 ? lift : -lift) }, penalty: 0.75 + i / 10 }));
+      return solveLabels([{ ...label, owner: request.owner, ...(request.shows ? { shows: request.shows } : {}),
+        candidates: (sides ? beside : [over!, ...flush, ...raised]).filter((seat) => seat.rect.x >= x && seat.rect.x + seat.rect.w <= x + w) }], occupied, ctx);
+    };
+    const pairs = request.text.includes(name) ? [[request.text]]
+      : [[`${name} ${request.text}`], place.v < 0 ? [request.text, name] : [name, request.text]];
+    let next: SolveResult | undefined;
+    for (const sides of [false, true]) for (const lines of pairs) {
+      if (next) break;
+      const trial = seat(lines, sides);
+      if (!trial.placed[0]!.hidden) next = trial;
+    }
+    if (!next && nameShown && domain.options.valueLabels) {
+      next = [false, true].map((sides) => seat([request.text], sides)).find((trial) => !trial.placed[0]!.hidden);
+    }
+    if (!next) {
+      occupied.claim(shown.rect, 'label', shown.owner);
+      continue;
+    }
+    const put = <T,>(list: T[], at: number, entry: T) => { if (at < 0) list.push(entry); else list[at] = entry; };
+    put(solved.placed, solved.placed.findIndex((label) => label.id === nameId), next.placed[0]!);
+    put(solved.decisions, solved.decisions.findIndex((entry) => entry.labelId === nameId), next.decisions[0]!);
+    value.hidden = 'redundant';
+    value.printedIn = nameId;
+    delete value.owed;
+    const previous = solved.decisions.find((entry) => entry.labelId === valueId);
+    if (previous) previous.reason = `printed in label '${nameId}'`;
+    solved.warnings = solved.warnings.filter((warning) => warning.code !== 'label-hidden' || (warning.detail?.labelId !== valueId && warning.detail?.labelId !== nameId));
   }
 }
 
@@ -1088,9 +1152,12 @@ const SEAT_PAD = 2;
  * step. `stagger`: a second row over the first seats of the neighbours it
  * spans, so dense sorted columns keep every other value one row up on a short
  * leader instead of dropping it. Both are label tops (bottoms for negative
- * values); the seat itself is the natural seat moved to that edge.
+ * values); the seat itself is the natural seat moved to that edge. `clear`:
+ * where taller neighbours push the stagger more than one line step away, the
+ * edges for a highlighted value: clear of the columns and of the neighbours'
+ * first seats, then clear of the columns alone.
  */
-interface SeatRows { lifted?: number; stagger: number }
+interface SeatRows { lifted?: number; stagger: number; clear?: number[] }
 
 /** The boxes, in x order, that can come within `gap` of a box's x span: dense groups hold thousands of columns. */
 function nearInX<T extends { x: number; w: number }>(boxes: readonly T[], gap: number): (box: { x: number; w: number }) => T[] {
@@ -1128,14 +1195,24 @@ function valueSeatRows(naturals: readonly ({ rect: Rect; negative: boolean } | u
     const row1 = first[i];
     if (!seat || !row1) return undefined;
     let stagger = seat.negative ? row1.y + step(row1) : row1.y - step(row1);
+    let clear = row1.y;
     for (const other of seatsNear(row1)) {
       // The stagger never takes the row a neighbour's first seat needs, whatever order the solver seats them in.
       if (other.j === i || naturals[other.j]!.negative !== seat.negative || !spans(row1, other, SERIES_VALUE_GAP)) continue;
-      stagger = seat.negative ? Math.max(stagger, other.y + other.h + SEAT_PAD + 0.5) : Math.min(stagger, other.y - SEAT_PAD - 0.5 - row1.h);
+      const past = seat.negative ? other.y + other.h + SEAT_PAD + 0.5 : other.y - SEAT_PAD - 0.5 - row1.h;
+      stagger = seat.negative ? Math.max(stagger, past) : Math.min(stagger, past);
+      clear = seat.negative ? Math.max(clear, past) : Math.min(clear, past);
     }
-    return { ...(row1.lifted === undefined ? {} : { lifted: row1.lifted }), stagger };
+    return { ...(row1.lifted === undefined ? {} : { lifted: row1.lifted }), stagger, ...(Math.abs(stagger - seat.rect.y) > step(row1) + 1e-6 ? { clear: [clear, row1.y] } : {}) };
   });
 }
+
+/** Whether a value pushed left of the centre of its own column stands over a neighbour that reaches further. */
+export function coversTaller(label: Rect, own: Rect, bars: readonly { rect: Rect }[]): boolean {
+  return own.x + own.w / 2 - label.x - label.w / 2 > 1 && bars.some(({ rect }) => rect.h > own.h && overlapsAcross(rect, label));
+}
+
+const overlapsAcross = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x;
 
 /** Grouped bars: one consistent reading line — above the top (below for
  *  negatives), lifted clear of taller neighbours, a second staggered row,
@@ -1154,6 +1231,8 @@ function pointCandidates(
   tickYs: readonly number[] = [],
   /** The y of each plan tick drawn behind this category's columns. */
   behindYs: readonly number[] = [],
+  options: ColumnDomain['options'] = {},
+  highlighted = false,
 ): SlotCandidate[] {
   const cx = rect.x + rect.w / 2;
   const markTop = rect.y;
@@ -1183,8 +1262,12 @@ function pointCandidates(
   // distance to the tick: every column short of plan keeps one seat, at every width. The other
   // seats follow, so a pin (labelPlacements) still finds them.
   const shortOfPlan = inside && !range && behindYs.some((ty) => (negative ? ty > yBot + 0.5 : ty < yTop - 0.5));
+  // A highlighted value beside a much taller column rises clear of it on a leader, as far as a total may: four lines and two seat gaps.
+  const clear = (slot: string): SlotCandidate[] => highlighted && rows?.clear !== undefined && triesSeat(options)
+    ? rows.clear.map((edge) => ({ slot, rect: { x: cx - w / 2, y: edge, w, h }, penalty: 0.5, reach: 4 * h + 2 * 4, leaderFrom: { x: cx, y: negative ? yBot : yTop }, leaderVertical: true as const })) : [];
   const insideFirst = (seats: SlotCandidate[]): SlotCandidate[] => !shortOfPlan ? seats : [
-    { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, insideFill },
+    // A tick just past the end claims 2 px on each side of its line, behind the column. The 2 px from the end already keep the value clear of it.
+    { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, ...(behindYs.some((ty) => Math.abs(ty - (negative ? markBot : markTop)) < 2 + LABEL_PAD) && triesSeat(options) ? { pad: 0 } : {}), insideFill },
     ...seats.filter((seat) => seat.slot !== 'insideEnd').map((seat) => ({ ...seat, penalty: seat.penalty + 1 })),
   ];
   if (!negative) {
@@ -1196,6 +1279,7 @@ function pointCandidates(
       { slot: 'outsideTop', rect: { x: cx - w / 2, y: yTop - h - 4, w, h }, penalty: 0, overRules: true },
       ...(blocked ? underTick(0.25, markTop + 2) : []),
       ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideTopLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
+      ...clear('outsideTopLifted'),
       {
         slot: 'outsideTopShifted',
         rect: { x: cx - w / 2, y: rows?.stagger ?? yTop - 2 * h - 8, w, h },
@@ -1210,6 +1294,7 @@ function pointCandidates(
     { slot: 'outsideBottom', rect: { x: cx - w / 2, y: yBot + 4, w, h }, penalty: 0, overRules: true },
     ...(blocked ? underTick(0.25, markBot - h - 2) : []),
     ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideBottomLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
+    ...clear('outsideBottomLifted'),
     {
       slot: 'outsideBottomShifted',
       rect: { x: cx - w / 2, y: rows?.stagger ?? yBot + h + 8, w, h },

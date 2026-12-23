@@ -27,6 +27,7 @@ import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '
 import { segmentSeparationStroke } from '../../markVisibility';
 import { scenarioLegendKeys } from '../../label/legendFidelity';
 import { referenceMarkerKey } from '../band/ticks';
+import { keyLook } from '../band/keyLook';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { isDateNumericTickSequence, MONTH_START } from '../../label/tickRow';
 import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialKeyForced, partialLegendKeys, partialPattern, RUNNING_PERIOD_LEGEND_ID, saysToDate, toDateFits } from '../../partialPeriod';
@@ -39,6 +40,9 @@ import {
   effectiveFill,
   labelsOffKeepsNames,
   colorRolePaints,
+  highlightRoles,
+  stackApartPaint,
+  stepsAccent,
   markRoleToken,
   mutedMarkPaint,
   paintColor,
@@ -226,6 +230,8 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
   // steps of one ladder: the fill colour for columns alone, the stroke colour once a line shares it.
   const lineIds = new Set(domain.lines.map((s) => s.id));
   const roles = colorRolePaints([...columns, ...domain.lines], (id) => !lineIds.has(id));
+  // Two or more highlighted column series take steps of the accent, and a plain one keeps apart from them.
+  const accents = stepsAccent(columns, highlights) ? colorRolePaints(highlightRoles(columns, highlights)) : undefined;
   const column = (s: NormSer, colIdx: number): Paint => {
     if (s.fill) return { css: s.fill };
     if (s.colorRole) return roles.get(s.id)!;
@@ -233,6 +239,7 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
     const themed = tinted(s, s.scenario);
     if (themed) return themed;
     if (columns.length === 1) return themeSeriesPaint(colIdx, palette, s.scenario);
+    if (accents) return stackApartPaint(columns.map((x) => x.fill ? { css: x.fill } : accents.get(x.id) ?? roles.get(x.id)), colIdx, colIdx, palette);
     return themeSeriesPaint(colIdx, palette);
   };
   // A derived highlight (pareto's vital few, HIGHLIGHT_KEY) is no authored
@@ -240,7 +247,7 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
   const derived = (domain.options as { [HIGHLIGHT_KEY]?: HighlightKey })[HIGHLIGHT_KEY] !== undefined;
   const cell: ComboPaints['cell'] = (s, val, cat, colIdx) => {
     if (val.fill) return { css: val.fill };
-    if (highlights.has(cat.id) || highlights.has(s.id)) return derived ? themeSeriesPaint(0, palette) : { token: 'focus' };
+    if (highlights.has(cat.id) || highlights.has(s.id)) return derived ? themeSeriesPaint(0, palette) : (highlights.has(s.id) && accents?.get(s.id)) || { token: 'focus' };
     if (derived && !val.scenario && !s.fill && !s.colorRole) return { token: 'rest' };
     if (val.scenario) {
       const themed = tinted(s, val.scenario);
@@ -248,6 +255,10 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
       return columns.length === 1 ? themeSeriesPaint(colIdx, palette, val.scenario) : column(s, colIdx);
     }
     return column(s, colIdx);
+  };
+  const key: ComboPaints['key'] = (s, colIdx) => {
+    const own = column(s, colIdx);
+    return keyLook(cats.flatMap((cat, ci) => s.vals[ci]!.v ? [{ paint: cell(s, s.vals[ci]!, cat, colIdx) }] : []), css, own).paint ?? own;
   };
   const pattern: ComboPaints['pattern'] = (s, val, cat) => partialPattern(cat, scenarioPattern(s, val));
   const inside: ComboPaints['inside'] = (s, val, cat, colIdx) =>
@@ -299,7 +310,7 @@ export function comboPaints(env: ComboEnv, domain: ComboDomain): ComboPaints {
     return { ...(outline ? { stroke: outline.stroke, width: outline.strokeWidth } : {}),
       separation: { fillStep: true, fill, backing: { token: 'background' } } };
   };
-  return { edge, css, column, cell, pattern, inside, top, line, lineHollow, lineWidth, dash, ref };
+  return { edge, css, column, key, cell, pattern, inside, top, line, lineHollow, lineWidth, dash, ref };
 }
 
 function scenarioPattern(s: NormSer, val: Pick<NormVal, 'scenario'>): 'hatch45' | 'outline' | undefined {
@@ -373,9 +384,9 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   const columnItems: LegendItemInput[] = onlyEncodings ? [] : columns.map((s, i) => ({
     id: s.id,
     label: s.label,
-    paint: paints.column(s, i),
+    paint: paints.key(s, i),
     pattern: s.scenario === 'FC' ? 'hatch45' : s.scenario === 'PL' ? 'outline' : undefined,
-    ...paints.edge(paints.column(s, i), scenarioPattern(s, {})),
+    ...paints.edge(paints.key(s, i), scenarioPattern(s, {})),
   }));
   const painted = columns.flatMap((s) => s.vals.flatMap((val) => (val.v === null || val.v === 0 ? [] : [scenarioPattern(s, val)])));
   // The dual-axis key rule: a series its axis title keys with a swatch leaves the key row.
@@ -754,14 +765,14 @@ export function comboPlotArea(
     // With no tick column to stand over, the titles key their series in one row from the left.
     ...(domain.ticksFromLabels ? { row: true } : {}),
     paintOf: (s) => s.kind === 'column'
-      ? highlights.has(s.id) ? { token: 'focus' } : columnTitlePaint(paints.column(s, columns.indexOf(s)))
+      ? highlights.has(s.id) ? { token: 'focus' } : columnTitlePaint(paints.key(s, columns.indexOf(s)))
       : paints.line(s, lines.indexOf(s)),
     ...(domain.anatomy || axisKeyedSeries(domain).size > 0 ? {
       swatchOf: (s: NormSer) => !domain.anatomy && !axisKeyedSeries(domain).has(s.id) ? undefined : s.kind === 'line'
         ? { kind: 'line' as const, paint: paints.line(s, lines.indexOf(s)), width: paints.lineWidth(s, lines.indexOf(s)), dash: paints.dash(s),
           lineCap: paints.dash(s)?.join(',') === dashToken(theme, 'dotted').join(',') ? 'round' as const : 'butt' as const,
           ...(paints.lineHollow(s) ? { hollow: true } : {}) }
-        : { kind: 'box' as const, paint: s.kind === 'column' && highlights.has(s.id) ? { token: 'focus' as const } : s.kind === 'column' ? paints.column(s, columns.indexOf(s)) : paints.line(s, lines.indexOf(s)) },
+        : { kind: 'box' as const, paint: s.kind === 'column' ? paints.key(s, columns.indexOf(s)) : paints.line(s, lines.indexOf(s)) },
     } : {}),
   });
   pushAll(warnings, axisTitles.warnings);

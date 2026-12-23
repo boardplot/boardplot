@@ -31,7 +31,7 @@ import { resolveCellRange, type DataRange } from '../../rangeRules';
 import { defaultMeasurer, isCachedTextMeasurer } from '../../text';
 import { requestMemo } from '../../layoutPlan';
 import { barPaints, barSeriesScenario } from './paints';
-import { colorRolePaints, strokeToken, panelTypeClass, rampSlots, resolveTheme, themeForWidth, typeWidthClass } from '../../theme';
+import { colorRolePaints, highlightRoles, strokeToken, panelTypeClass, rampSlots, resolveTheme, themeForWidth, typeWidthClass } from '../../theme';
 import type { Annotation } from '../../types/annotations';
 import { cellMeta, cellValue, isPctCell, type CellMeta, type Id, type Scenario } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -548,11 +548,10 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
   const highlights = new Set(resolveHighlight(options.highlight));
   // A series with its own paint keeps it; the ramp series skip a step that
   // paints the same colour, so no two series of one chart look alike.
-  const roles = colorRolePaints(keySeries);
+  const roles = colorRolePaints(highlightRoles(keySeries, highlights));
   for (const s of keySeries) {
     if (s.fill) s.ownPaint = { css: s.fill };
-    else if (s.colorRole) s.ownPaint = roles.get(s.id);
-    else if (highlights.has(s.id)) s.ownPaint = { token: 'focus' };
+    else if (roles.has(s.id)) s.ownPaint = roles.get(s.id);
   }
   // A scenario series takes the colour of its actual (scenarioPairs). A series whose cells all
   // carry one scenario counts as that scenario. Grouped bars pair in authored order, so sorting the
@@ -562,7 +561,7 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
   // A paired scenario series of grouped bars takes no ramp step of its own. One with its own
   // paint keeps it, so it stays in the deal and the plain series step past its colour.
   const dealt = stacked ? keySeries : keySeries.filter((s) => s.ownPaint || !scenarioPartner.has(s.id));
-  const slots = rampSlots(theme, dealt.map((s) => s.ownPaint), paletteRamp ? options.palette : undefined, { labels: dealt.map((s) => s.label), warnings });
+  const slots = rampSlots(theme, dealt.map((s) => s.ownPaint), paletteRamp ? options.palette : undefined);
   dealt.forEach((s, i) => (s.slot = slots[i]!));
   const basis = barBasis(variant, cats, dataSeries, warnings);
   // While a reader hides a series, the shares keep the precision of every series, and an authored bound (a scale group's too) its range.

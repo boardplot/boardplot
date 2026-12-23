@@ -74,8 +74,16 @@ it.each([
   const codes = (body.warnings as { code: string }[]).map((warning) => warning.code);
   expect(codes).toContain('category-stride');
   expect(codes).not.toContain('category-labels-rotated');
-  expect(body.svg).toContain(`>${categories[7]!.label}<`);
+  expect(body.svg).toMatch(new RegExp(`>${categories[7]!.label}( 66)?<`));
   expect(categories.filter(({ label }) => body.svg.includes(`>${label.replace('<', '&lt;')}<`)).length).toBeGreaterThanOrEqual(4);
+});
+
+// A highlighted bin that is not the highest one lost its name when the row thinned: a blue bar with a bare number.
+it('a highlighted bin the row leaves out says its name with its value', () => {
+  const categories = Array.from({ length: 16 }, (_, i) => ({ id: `b${i}`, label: `${100 + 10 * i}-${110 + 10 * i}` }));
+  const spec = { type: 'column', data: { categories, series: [{ id: 'a', label: 'Orders', values: [3, 6, 11, 19, 30, 44, 58, 66, 63, 52, 39, 27, 17, 10, 5, 2] }] }, options: { highlight: ['b11'] } };
+  const body = render({ spec, format: 'svg', target: 'dashboard', width: '334px', height: '320px' }).body as any;
+  expect(body.svg.replace(/<\/?tspan[^>]*>/g, ' ')).toMatch(/> *210-220 +27 *</);
 });
 
 // Codes joined by a hyphen look like ranges; read as bins, a narrow card would leave most of them without a name.

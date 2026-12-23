@@ -53,6 +53,7 @@ import { barHalves, cagrInset, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, CAT_MAX_L
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPlotArea, solveBarFrame, barPassText } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
+import { layoutSeats } from '../band/seatTrial';
 import { keepBandTotals } from '../band/valueNotes';
 import { textScaleOf } from '../../typeFloors';
 import { maxOf, pushAll } from '../../arrays';
@@ -160,7 +161,9 @@ export function layoutBarRows(
 ): Geometry<BarMarks, BarDerived> {
   const dropped: LintWarning[] = [];
   options = barOptionsForLayout(options, dropped);
-  const layout = (next: BarOptions) => layoutBarSized(data, next, annotationPass, features);
+  const draw = (next: BarOptions) => layoutBarSized(data, next, annotationPass, features);
+  // A broken axis ends close to its values unless that costs a value its seat.
+  const layout = options.valueAxis?.break ? (next: BarOptions) => layoutSeats(next, draw) : draw;
   // A content-fit host often asks for exactly the shorter chart we drew to check its
   // minimum. Keep that private drawing for one retry, including its fitted notes.
   // Once returned, the chart belongs to its caller and cannot be handed out again.

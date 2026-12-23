@@ -36,7 +36,7 @@ import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { noTotal } from '../../stackAdds';
 import { emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
-import { segmentHitsRect, type Point, type Rect } from '../../geometry';
+import { rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geometry';
 import { leaderPath, linePath } from '../../svgPath';
 import { fmtPathNumber as fmt } from '../../curve';
 import { labelsToNodes } from '../../label/emit';
@@ -59,12 +59,16 @@ import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
 import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } from './domain';
-import { COLUMN_LABEL_PAD, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatExtremeValue, type DigitSeats } from './labels';
+import { COLUMN_LABEL_PAD, coversTaller, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns, type DigitSeats } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
-import { lastTickOverflow, PLAN_TICK_REACH, PY_TICK_LEAD, TICK_LABEL_RESERVE, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal } from './model';
+import { type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, EDGE_IN_MARGIN, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
 import { columnPaints } from './paints';
-import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
+import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
+import { keylessAreaFits } from '../band/keylessFit';
+import { layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
+import { disclosuresShown } from '../../notes';
+import { brokenAxisEnds, drawnExtent } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
 import type { EmittedLane } from '../../eventLane';
@@ -72,11 +76,11 @@ import { plotChromeFloor, POINTED_NOTES, type InternalFootnoteOptions } from '..
 import { nextStaircase, STAIRCASE, probeStaircasePadding, runStaircase, seatStaircase, settleStaircase, staircaseNameSeats, staircaseShortOnHeight, staircaseState, STAIRCASE_MAX_PAD, type StaircaseOutcome } from '../../label/staircase';
 import type { Theme } from '../../types/theme';
 import { pushAll } from '../../arrays';
-import { freedChromeOf, partNeedOf, staticFrame } from '../../footer';
+import { freedChromeOf, partNeedOf, recordFreedChrome, staticFrame } from '../../footer';
 import { HOST_CLAIMS } from '../../claims/ids';
 
 /** Route straight leaders around printed boxes, or cut their blocked runs, with the shared gap. */
-function clearStraightLeaders(labels: PlacedLabel[], theme: Theme): void {
+function clearStraightLeaders(labels: PlacedLabel[], bars: readonly { rect: Rect }[], theme: Theme): void {
   const visible = labels.filter((label) => !label.hidden);
   const pad = REFERENCE_LABEL_CLEARANCE + strokeToken(theme, 'rule') / 2 + 0.01;
   for (const label of visible) {
@@ -89,6 +93,18 @@ function clearStraightLeaders(labels: PlacedLabel[], theme: Theme): void {
     if (!match) continue;
     const [x, y, x2, y2] = match.slice(1).map(Number) as [number, number, number, number];
     const dx = x2 - x, dy = y2 - y;
+    // A straight rise stays whole: a cut would leave strokes that float between the value and its column.
+    // Where a number touches the leader of a value, it moves aside over its own column.
+    if (dx === 0) {
+      const own = label.owner.annotationId === undefined && bars.find(({ rect }) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y - 2 && y <= rect.y + rect.h + 2);
+      const reach = own ? Math.min(own.rect.w, label.rect.w) / 2 - 1 : 0;
+      const clearAt = (at: number) => !visible.some((other) => other !== label && segmentHitsRect({ x: at, y }, { x: at, y: y2 }, other.rect, 1.5 + strokeToken(theme, 'rule') / 2));
+      const shift = Array.from({ length: Math.max(1, Math.floor(reach) * 2 + 1) }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2)).find((step) => clearAt(x + step));
+      if (shift !== undefined) {
+        if (shift !== 0) label.leader = { d: linePath([{ x: x + shift, y }, { x: x + shift, y: y2 }]), curved: false };
+        continue;
+      }
+    }
     const cuts: [number, number][] = [];
     for (const other of visible) {
       const r = other.rect;
@@ -493,7 +509,7 @@ function assembleColumnGeometry(
   if (allLabels.some((label) => !label.hidden && label.leader)) {
     for (const label of allLabels) if (label.kind === 'grandTotal' || label.kind === 'total') label.halo = true;
   }
-  clearStraightLeaders(allLabels, domain.theme);
+  clearStraightLeaders(allLabels, scene.bars, domain.theme);
   // A highlighted mark's value and name print in the emphasis weight and the full ink.
   for (const label of allLabels) {
     if ((label.kind === 'point' || label.kind === 'category') && label.owner.annotationId === undefined
@@ -539,7 +555,7 @@ function assembleColumnGeometry(
     type: 'column',
     size: domain.size,
     plot: area.plot,
-    ...(area.plotBeforeGroupRow ? { [PLOT_FLOOR_RECT]: area.plotBeforeGroupRow } : {}),
+    ...(area.floorPlot ? { [PLOT_FLOOR_RECT]: area.floorPlot } : {}),
     scene: measuring ? nodes : withSegmentSeams(joinHatchPeers(nodes), domain.theme),
     labels: lane ? [...allLabels, ...lane.labels] : allLabels,
     axes,
@@ -605,7 +621,7 @@ export function layoutColumn(
   const resolved = withoutShareAnnotations(
     withValueLabelDefaults(ribbonDefaults(withLocaleStrings(options)), 'column', options.valueAxis?.percent ? 'stacked100' : options.variant, dropped),
     options.variant === 'stacked100' || Boolean(options.valueAxis?.percent), dropped);
-  const geometry = layoutColumnKeyed(data, resolved, keepEachValue);
+  const geometry = layoutSeats(resolved, (options) => layoutColumnKeyed(data, options, keepEachValue));
   geometry.warnings.push(...dropped);
   return geometry;
 }
@@ -814,7 +830,7 @@ function layoutColumnSettled(
   // Kept where no other label loses its seat for it; for a value that had no seat, only where more values print.
   if (pass.tickReserve > 0 && !(TICK_LABEL_RESERVE in options)) {
     const before = pass;
-    const hidden = (ticks: boolean) => pass.geometry.labels.filter((label) => (label.kind === 'tick') === ticks && label.hidden !== undefined).length;
+    const hidden = (ticks: boolean) => pass.geometry.labels.filter((label) => (label.kind === 'tick') === ticks && label.hidden !== undefined && label.printedIn === undefined).length;
     const [others, ticks] = [hidden(false), hidden(true)];
     const reserved = run({ ...options, [TICK_LABEL_RESERVE]: pass.tickReserve } as AnomalyColumnOptions);
     // The columns move closer together for that room: a value pushed past the left margin lost its seat too.
@@ -845,6 +861,57 @@ function layoutColumnSettled(
     else Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: plotForFloor(before.geometry) });
     minimumChrome = chrome;
   }
+  const losesText = (before: ColumnPass) => losesLabel(before.geometry.labels, pass.geometry.labels);
+  // Two values of one category can want the same seat. Then the taller column's value seats first, with up to one row
+  // more over the plot for the lifted one, where every other label keeps its seat.
+  let seatRoom = 0;
+  const values = options.variant === 'grouped' ? pass.geometry.labels.filter((label) => label.kind === 'point') : [];
+  if (values.some((lost) => lost.hidden === 'collision' && values.some((label) => !label.hidden && label.owner.categoryId === lost.owner.categoryId
+    && rectsOverlap(label.rect, lost.rect, 6)))) {
+    const before = pass, chrome = minimumChrome;
+    // A leader routed around a number, or cut by one.
+    const broken = ({ geometry }: ColumnPass) => geometry.labels.filter((label) => !label.hidden && label.leader && /L.*[LM]/.test(label.leader.d)).length;
+    const pad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+    for (const room of [0, 6, 18]) {
+      const next = run({ ...options, [TALLER_FIRST]: true, ...(room ? { [BAND_PAD]: pad + room } : {}) } as AnomalyColumnOptions);
+      minimumChrome = chrome;
+      if (!losesText(before) && losesLabel(pass.geometry.labels, before.geometry.labels) && broken(pass) <= broken(before)) {
+        seatRoom = before.geometry.plot.h - pass.geometry.plot.h;
+        minimumChrome += seatRoom;
+        options = next;
+        break;
+      }
+      pass = before;
+    }
+  }
+  // The last value may stand in the margin right of the plot, over its own column instead of a taller neighbour.
+  const { bars } = pass.geometry.marks;
+  if (pass.geometry.labels.some((label) => label.kind === 'point' && !label.hidden && !label.leader
+    && bars.some((bar) => bar.seriesId === label.owner.seriesId && bar.categoryId === label.owner.categoryId && coversTaller(label.rect, bar.rect, bars)))) {
+    const before = pass, chrome = minimumChrome;
+    // Best with the neighbour's value right over its own column, and the last value on a leader where it must rise.
+    for (const seat of ['after', 'first'] as const) {
+      const margin = run({ ...options, [EDGE_IN_MARGIN]: seat } as AnomalyColumnOptions);
+      minimumChrome = chrome;
+      if (!losesText(before)) { options = margin; break; }
+      pass = before;
+    }
+  }
+  // A value may stand beside the anomaly rule's text, where that costs no other label its seat.
+  if (pass.geometry.labels.some((label) => label.id === 'anomaly:rule')) {
+    const before = pass;
+    const beside = run({ ...options, [RULE_TEXT_ONLY]: true } as AnomalyColumnOptions);
+    if (losesText(before)) pass = before;
+    else options = beside;
+  }
+  // A 100% column that misses a part says so under its name where the note naming it does not print.
+  // Kept where no label loses its seat and the plot its room for the line of words.
+  if (pass.knownShares && !(disclosuresShown(options) && !staticFrame.pinned)) {
+    const before = pass;
+    run({ ...options, [PARTIAL_NAMES]: true } as AnomalyColumnOptions);
+    if (losesText(before) || !keylessAreaFits(options, pass.geometry, pass.geometry.plot, pass.geometry.size.height, true)) pass = before;
+  }
+  recordFreedChrome(pass.geometry.frame, 'seat-room', -seatRoom);
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
   if (Number.isFinite(minimumChrome)) plotChromeFloor.set(pass.geometry.frame, minimumChrome);
   else plotChromeFloor.delete(pass.geometry.frame);
@@ -1092,6 +1159,8 @@ function measureStackedOpening(data: ChartData, options: AnomalyColumnOptions, s
 
 interface ColumnPass {
   geometry: Geometry<ColumnMarks, ColumnDerived>;
+  /** A 100% column misses a part (knownPartsShares). */
+  knownShares: boolean;
   categoryNotes: string[];
   legDeficit: number;
   bandNeed: number;
@@ -1139,6 +1208,15 @@ function layoutColumnPass(
     axisProbe!.prepared = { domain, paints, warnings: warnings.slice(0, preparedWarnings) };
     throw AXIS_FALLBACK;
   };
+  const whole = domain.wholeAxis ?? [domain.dLo, domain.dHi] as [number, number];
+  // No tick reads the round low end of a hidden axis, and it left an empty strip under the category names.
+  const bare = !domain.va.show && !domain.activeBreak && whole[0] < 0 && domain.va.min === undefined && !domain.anomaly;
+  if ((bare || domain.activeBreak && !domain.stepTicks) && triesSeat(options)) {
+    domain.wholeAxis = whole;
+    [domain.dLo, domain.dHi] = domain.activeBreak
+      ? brokenAxisEnds(whole, domain.axisValues, domain.activeBreak, [0.08, 0.08], domain.va.show === true, domain.va, domain.annList)
+      : [drawnExtent(whole, domain.axisValues, domain.annList)?.[0] ?? whole[0], whole[1]];
+  } else [domain.dLo, domain.dHi] = whole;
   const { size, theme } = domain;
   // Grouped values cannot return after the solver. Stacks have late digit seats;
   // ratio badges, running periods and staircase retries can change what counts.
@@ -1181,6 +1259,7 @@ function layoutColumnPass(
   if (inline) return layoutColumnPass(inline, options, keepEachValue);
   if (domain.activeBreak && domain.variant !== 'grouped' && stackBreakReversesOrder(area.y, domain.stacks)) {
     domain.activeBreak = undefined;
+    [domain.dLo, domain.dHi] = whole;
     // The frame has no break note; only the plot's total row and scale change.
     delete framed.frame.frame.plotMinHeight;
     plotChromeFloor.delete(framed.frame.frame);
@@ -1292,7 +1371,7 @@ function layoutColumnPass(
   const pointFont = planColumnValueLabels(domain, paints, area, scene, requests, warnings, digits, testTotals);
   const checkOmitted = probeStack && !digits.requests.length
     && requests.every(req => req.kind !== 'segment' || (req.redundant && !req.printedIn && req.pinnedSlot === undefined));
-  const { growthPoints, namedExtreme } = planColumnLabels(domain, area, scene, requests, labelWarnings, checkOmitted ? needAxis : undefined);
+  const { growthPoints, named } = planColumnLabels(domain, area, scene, requests, labelWarnings, checkOmitted ? needAxis : undefined);
   const solveCtx: SolveCtx = labelCtx(theme, size, options, {
     density: domain.density,
     measure: domain.measure,
@@ -1314,7 +1393,7 @@ function layoutColumnPass(
         && requests.filter(request => request.owner.categoryId === id && columnValue(request)).length === 1) throw AXIS_FALLBACK;
     } : undefined;
   const solved = solveLabels(keepValuesWithoutAxis(requests, domain.density, domain.va.show === true), occupied, solveCtx, checkTotal);
-  if (namedExtreme) seatExtremeValue(domain, area, namedExtreme, solved, occupied, solveCtx);
+  seatNamedColumns(domain, area, named, requests, solved, occupied, solveCtx);
   // A running period keeps a cue: a to-date value without a seat, or words wider than the drawn column, bring the hatch key back.
   const toDate = toDateOnValues(domain);
   if (toDate.size > 0 && (!toDateFits(domain.options.strings?.toDate ?? chartString(domain.options, 'toDate'), theme, domain.measure, toDateRoom(area.band.bandwidth))
@@ -1393,6 +1472,6 @@ function layoutColumnPass(
       ? geometry.labels.filter((label) => label.id === entry.labelId && label.hidden !== undefined) : [])
     : [];
   const seatNeed = Math.ceil(maxOf(unseatedLabels.map((label) => label.rect.h))) + CALLOUT_SEAT_AIR;
-  const pass: ColumnPass = { geometry, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
+  const pass: ColumnPass = { geometry, knownShares: knownPartsShares(domain).length > 0, categoryNotes, legDeficit: annotated.legDeficit, bandNeed: annotated.bandNeed, toleranceNeed: annotated.toleranceNeed, valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir, unseated: unseatedLabels.length, seatNeed: unseatedLabels.length > 0 ? seatNeed : 0, ...(staircase ? { staircase } : {}) };
   return pass;
 }

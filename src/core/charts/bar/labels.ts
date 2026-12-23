@@ -16,7 +16,7 @@ import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, ShownMark, ShownTexts } from '../../types/scene';
 import type { FontSpec, TextMeasurer } from '../../text';
 import { SWATCH_RESERVE } from '../../label/emit';
-import { compactValueTextSize, acrossValueLines, fitsInside, overValueLines, segmentLabelCandidates, segmentTooShort, steppedInsideSeat, warnSliverLabels } from '../band/labels';
+import { breakParts, compactValueTextSize, acrossValueLines, fitsInside, overValueLines, segmentLabelCandidates, segmentTooShort, steppedInsideSeat, warnSliverLabels } from '../band/labels';
 import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { REFERENCE_MARKER_R } from '../band/ticks';
@@ -306,7 +306,8 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         ...(restHidden ? restValueHiding(`${s.label} ${text} (${noteName(cat)})`) : {}),
         // Inside the segment only: past the bar end a value reads as the row's
         // total, and on a 100 % bar it repeats one segment's share unnamed.
-        candidates: acrossValueLines(stepped ? [stepped] : segmentLabelCandidates('horizontal', rect, tsize, paintCss, { insidePaint: paint, insidePattern: pattern })),
+        candidates: acrossValueLines(stepped ? [stepped] : segmentLabelCandidates('horizontal', rect, tsize, paintCss, { insidePaint: paint, insidePattern: pattern,
+          parts: breakParts('horizontal', rect, tsize, area.x.break?.position, scene.bars.flat().filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) })),
       });
     }
     // A stack with a missing part prints the sum of its drawn parts, as on column; a 100% bar has no known whole.

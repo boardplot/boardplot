@@ -1017,7 +1017,8 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
 function printedText(geometry: Geometry<object, object>): Map<string, number> {
   const printed = new Map<string, number>();
   const add = (key: string) => printed.set(key, (printed.get(key) ?? 0) + 1);
-  const lane = new Set(geometry.labels.filter((label) => /(^|\/)event:/.test(label.id)).map((label) => label.nodeId));
+  // The label of the highest column holds its name, its value or both, so it counts once, as an event text does.
+  const lane = new Set(geometry.labels.filter((label) => /(^|\/)(event|extreme):/.test(label.id)).map((label) => label.nodeId));
   for (const node of geometry.scene) {
     if (node.part === 'eventMarker') add(node.id);
     else if (node.t === 'text' && !lane.has(node.id)) for (const word of node.lines.join(' ').split(/\s+/)) add(word);

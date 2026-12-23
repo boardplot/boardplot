@@ -170,6 +170,10 @@ export interface ColumnDomain extends ColumnEnv {
   negBotP: number[];
   dLo: number;
   dHi: number;
+  /** Every value the axis draws a mark or a line for. */
+  axisValues: readonly number[];
+  /** The rounded ends of the axis, once the layout moved them to the drawn values. */
+  wholeAxis?: [number, number];
   /** The ticks of an authored `valueAxis.tickStep`; the domain spans them exactly. */
   stepTicks?: number[];
   meanValue: number | undefined;
@@ -233,7 +237,7 @@ export interface ColumnArea {
   quietBand: boolean;
   catPlan: () => CategoryRowPlan;
   groupRow?: ReturnType<typeof columnGroupRow>;
-  plotBeforeGroupRow?: Rect;
+  floorPlot?: Rect;
   /** categoryAxis.dateTicks: true at the first category of each calendar interval. */
   intervalTicks?: readonly boolean[];
   showCatRow: boolean;
@@ -310,12 +314,22 @@ export const PANEL_KEYED = Symbol.for('boardplot.panelKeyed');
 /** The right room the last column's reference value needs; column and combo are laid out again with it. */
 export const TICK_LABEL_RESERVE = Symbol('tickLabelReserve');
 
+
+/** Within a category the taller column's value takes its seat first, so a value lifted clear of that column does not stand on it. */
+export const TALLER_FIRST = Symbol('tallerFirst');
+/** The last value, which the plot edge would push over a taller neighbour, stays over its own column in the margin right of the plot: 'after' that neighbour's value has its seat, or 'first'. */
+export const EDGE_IN_MARGIN = Symbol('edgeInMargin');
+/** Set for the pass that holds only the width of the anomaly rule's text, not its whole row. */
+export const RULE_TEXT_ONLY = Symbol('ruleTextOnly');
+/** Set for the pass that says '(partial)' under the name of a 100% column that misses a part. */
+export const PARTIAL_NAMES = Symbol('partialNames');
+
 const LAST_KINDS: ReadonlySet<PlacedLabel['kind']> = new Set(['tick', 'grandTotal', 'annotation']);
 
 /** How far the last category's drawn reference values, totals and ranges pass `end`, the frame margin; negative where they end before it. */
 export const lastTickOverflow = (labels: readonly PlacedLabel[], lastId: Id | undefined, end: number): number =>
   Math.ceil(maxOf(labels.flatMap((label) =>
-    LAST_KINDS.has(label.kind) && label.hidden === undefined && label.owner.categoryId === lastId ? [label.rect.x + label.rect.w - end] : [])));
+    LAST_KINDS.has(label.kind) && (label.hidden === undefined || label.printedIn !== undefined) && label.owner.categoryId === lastId ? [label.rect.x + label.rect.w - end] : [])));
 
 /** Most a plan tick behind its column reaches past each side. */
 export const PLAN_TICK_REACH = 4;
