@@ -174,8 +174,11 @@ function carriesNumber(text: string, v: number): boolean {
 /** Internal mark on the annotations of the layout that draws brackets and arrows in their tightest form (inTightForm). Authored JSON cannot set it. */
 export const TIGHT_FORM = Symbol('tightForm');
 
+/** Whether these annotations draw in their tightest form, for a place that asks (tightForm) once it knows that its drawing depends on the answer. */
+export const drawsTight = (annotations: readonly Annotation[]): boolean => annotations.some((annotation) => TIGHT_FORM in annotation);
+
 /** Whether these annotations draw in their tightest form. */
 export function tightForm(annotations: readonly Annotation[]): boolean {
   tightAsked.times++;
-  return annotations.some((annotation) => TIGHT_FORM in annotation);
+  return drawsTight(annotations);
 }

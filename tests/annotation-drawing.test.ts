@@ -671,3 +671,18 @@ it('the arrow head of a difference over another bar takes the paint of its line'
   const head = geometry.scene.find((node) => node.part === 'arrowHead') as { fill: { theme?: { kind: string } } };
   expect(head.fill.theme?.kind).toBe('line-on-fill');
 });
+
+// A difference without a seat takes its place before the other labels. That second try starts from the marks of the first: marks that a label adds must not draw twice.
+it('a line that seats its difference first draws each ratio badge once', () => {
+  const values = Array.from({ length: 60 }, (_, i) => 100 + 4 * (i % 8));
+  const geometry = layoutLine({
+    categories: values.map((_, i) => ({ id: `c${i}`, label: `FY${20 + i}` })),
+    series: [{ id: 'market', label: 'Market', values: values.map((value) => value + 6) }, { id: 'output', label: 'Output', values }],
+  }, {
+    seriesLabels: 'end', size: { width: 1000, height: 500 }, valueAxis: { show: true },
+    ratioTier: { id: 'rate', label: 'Operating rate', numeratorSeriesId: 'output', denominatorSeriesId: 'market', at: ['c0', 'c2', 'c4', 'c7'] },
+    annotations: [{ kind: 'diff', from: 'c0', to: 'c59' }],
+  } as never);
+  const ids = geometry.scene.map((node) => node.id);
+  expect(new Set(ids).size).toBe(ids.length);
+});

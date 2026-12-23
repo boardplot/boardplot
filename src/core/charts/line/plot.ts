@@ -239,7 +239,7 @@ export function lineReserves(env: LineEnv, domain: LineDomain, paints: LinePaint
     namesAtPlotEdge: isBump || domain.x?.range?.cut.hi === true || annList.some((a) => a.kind === 'band' && (a.divider === 'end' || a.divider === 'both') && a.to === lastId),
     indicatorLeftReserve: annList.some((a) => a.kind === 'indicator100' && (a.side ?? 'left') === 'left') ? indicatorW('left') : 0,
     indicatorRightReserve: annList.some((a) => a.kind === 'indicator100' && a.side === 'right') ? indicatorW('right') : 0,
-    referenceBands: planReferenceBandColumn(options.referenceBands, size.width, text.tickFont, measure, labelEdgeAir(env.theme, options, size.width, 4)),
+    referenceBands: options.referenceBands?.length ? planReferenceBandColumn(options.referenceBands, size.width, text.tickFont, measure, labelEdgeAir(env.theme, options, size.width, 4)) : undefined,
   };
 }
 

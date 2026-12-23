@@ -62,7 +62,7 @@ import type {
 } from './types/scene';
 import type { Theme } from './types/theme';
 import { lineLabelGutterLines } from './annotateHost';
-import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, namedLineText, pruneOrphanAnnotationArms, tightForm } from './annotateParts';
+import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, namedLineText, pruneOrphanAnnotationArms, drawsTight, tightForm } from './annotateParts';
 import { SHARES_OF_ONE_WHOLE_FIX } from './stackAdds';
 import { maxOf, pushAll } from './arrays';
 
@@ -750,7 +750,7 @@ function armOrder(input: AnnotatePassInput): number[] {
     const [a, b = a] = (ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to] : anchorRefs(ann)).map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
     if (a && b) spans.set(n, rows ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
   });
-  if (spans.size < 2 || tightForm(input.annotations)) return order;
+  if (spans.size < 2) return order;
   const sorted = new Set<number>();
   const take = (n: number): void => {
     const [lo, hi] = spans.get(n)!;
@@ -759,7 +759,8 @@ function armOrder(input: AnnotatePassInput): number[] {
   };
   for (const n of spans.keys()) take(n);
   const slots = sorted.values();
-  return order.map((n) => (spans.has(n) ? slots.next().value! : n));
+  const inside = order.map((n) => (spans.has(n) ? slots.next().value! : n));
+  return inside.some((n, i) => n !== i) && tightForm(input.annotations) ? order : inside;
 }
 
 /** A mean scoped with `seriesId` is anchored to that series and prints in its format. */
@@ -2403,7 +2404,8 @@ function solveRequests(input: AnnotatePassInput, run: AnnotateRun, labelRequests
   const readsAsTick = ({ rect, leaderFrom }: SlotCandidate) => tickColumns.some((column) =>
     rectsOverlap(column, leaderFrom ? rect : { x: rect.x + rect.w / 2, y: rect.y, w: 0, h: rect.h }));
   if (chart.length === 0) for (const request of labelRequests) {
-    if (request.role !== 'value' || !request.candidates.some(readsAsTick) || tightForm(input.annotations)) continue;
+    if (request.role !== 'value' || !request.candidates.some(readsAsTick) || drawsTight(input.annotations)) continue;
+    request.tightSeats ??= request.candidates.map(({ slot }) => slot);
     request.candidates = request.candidates.map((seat) => (readsAsTick(seat) ? { ...seat, penalty: seat.penalty + 100 } : seat))
       .sort((p, q) => p.penalty - q.penalty);
   }
@@ -2415,7 +2417,14 @@ function solveRequests(input: AnnotatePassInput, run: AnnotateRun, labelRequests
   // Emit the font used to measure each annotation, including axis-sized band labels.
   // Only a pass that receives the chart's target emits the measured font; most chart types pass none.
   if (input.target) for (const request of requests) request.fontStep ??= request.font;
-  return settleEraBands(input, run, requests);
+  const settled = settleEraBands(input, run, requests);
+  // The tightest form gives a label the same seat where every seat it would try before is one that this form found taken.
+  for (const { id, candidates, tightSeats } of labelRequests) if (tightSeats) {
+    const label = settled.solved.placed.find((entry) => entry.id === id)!, at = tightSeats.indexOf(label.slot);
+    const untried = candidates.slice(candidates.findIndex(({ slot }) => slot === label.slot) + 1);
+    if (!label.hidden && (at < 0 || untried.some(({ slot }) => tightSeats.includes(slot) && tightSeats.indexOf(slot) < at))) tightForm(input.annotations);
+  }
+  return settled;
 }
 
 /**

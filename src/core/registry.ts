@@ -30,7 +30,7 @@ import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
 import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
-import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, OWN_EDGE_AIR, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
+import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, OWN_EDGE_AIR, panelTypeClass, SAME_EDGE_AIR, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
 import { DEFAULT_TARGET, laneForm, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm } from './target';
 import type { Category } from './types/data';
@@ -855,7 +855,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       const hidesFewer = (next: Geometry<M, DV>) => hiddenLabels(next) < hiddenLabels(geo);
       // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its
       // labels for that, they keep their own air to the edge.
-      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && labelsBesidePlot(geo, authored, def.type)) {
+      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && !(SAME_EDGE_AIR in geo) && labelsBesidePlot(geo, authored, def.type)) {
         const { labels } = geo;
         // A category row chooses its own names.
         take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => missesLabel(next.labels, labels, ({ hidden, kind }) => hidden === undefined && kind !== 'category'), true);

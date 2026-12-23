@@ -6,7 +6,7 @@ import { emphasisWeight, strokeToken, dashToken } from './theme';
  */
 
 import { rectsOverlap, type Point, type Rect } from './geometry';
-import { PRIORITY, seatsOf, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
+import { PRIORITY, seatsOf, SERIES_VALUE_GAP, type LabelRequest, type SlotCandidate } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
 import { computedTextRole } from './textRole';
@@ -18,7 +18,7 @@ import type { TextMeasurer, FontSpec } from './text';
 import type { AnchorResolution, AnnotatePassInput } from './annotate';
 import { maxOf, minOf, pushAll } from './arrays';
 import { fmtPathNumber as fmt } from './curve';
-import { tightForm } from './annotateParts';
+import { drawsTight, tightForm } from './annotateParts';
 
 const ARM_CLEARANCE = 10;
 const ARM_STEP = 8;
@@ -301,9 +301,9 @@ function drawLiftedCagrArm(
 ): void {
   const { input, nodes } = pass;
   const { font, tsize } = measureArmLabel(input, text);
-  const tight = tightForm(input.annotations);
+  const tight = () => tightForm(input.annotations);
   // In its tightest form a growth rate of the columns ends over the line: a leg down to them takes the seat of a change of the line.
-  if (tight && kind === 'cagr') [a, b] = [{ ...a, underLines: false }, { ...b, underLines: false }];
+  if (kind === 'cagr' && (a.underLines || b.underLines) && tight()) [a, b] = [{ ...a, underLines: false }, { ...b, underLines: false }];
   // An anchor inside a stack or under another line gets a leg down to itself;
   // in a stack the leg steps beside the labels above it, the start leftward, the arrow rightward.
   const buriedA = buried(input.occupied, a);
@@ -318,7 +318,7 @@ function drawLiftedCagrArm(
   const look = armLook(input.theme);
   // A difference drawn as the growth bracket prints on its run too, as on column.
   const compact = input.cagrLabelOnArm === true || kind !== 'cagr';
-  const earlier = tight ? [] : pass.labelRequests;
+  const earlier = pass.labelRequests;
   // The text of a shorter bracket under this one has no box yet: a leg stops above the seat it takes on its run.
   // Two brackets from one column share the start leg, which breaks around text on the run instead.
   const sharedStart = (id: Id | undefined) => input.occupied.some({ x: a.x, y: input.plot.y, w: 0, h: input.plot.h }, 1, ({ owner, part, rect }) =>
@@ -327,10 +327,11 @@ function drawLiftedCagrArm(
   const topAt = (x: number, anchor: AnchorResolution) => {
     const top = laneTop(input.occupied, input.plot.y, x, anchor.y, anchor.owner, input.laneCeiling);
     const shared = (id: Id | undefined) => anchor !== b && sharedStart(id);
-    return Math.min(top, ...earlier.flatMap(({ candidates, owner }) => candidates.filter(({ slot, rect: r }, i) =>
+    const over = Math.min(...earlier.flatMap(({ candidates, owner }) => candidates.filter(({ slot, rect: r }, i) =>
       // Text over a run moves a shared leg only where the chart has the room; without it, that text takes the run.
       (slot === 'onArm' ? !shared(owner.annotationId) : compact && i === 0 && slot === 'aboveArm' && (!shared(owner.annotationId) || r.y - ARM_START_GAP - MIN_LEG >= armTop))
       && x >= r.x - look.half - 2 && x <= r.x + r.w + look.half + 2).map(({ rect }) => rect.y)));
+    return over < top && !tight() ? over : top;
   };
   const startY = topAt(spanX0, leftAnchor);
   const endY = topAt(spanX1, rightAnchor);
@@ -338,7 +339,7 @@ function drawLiftedCagrArm(
   const fromY = direction === 1 ? startY : endY;
   const toY = direction === 1 ? endY : startY;
   // Over a run too short to show on both sides of it, the label stands above the run.
-  const onArm = compact && (tight || (spanX1 - spanX0 - tsize.width) / 2 - ON_ARM_CLEARANCE >= MIN_RUN_BESIDE_LABEL);
+  const onArm = compact && ((spanX1 - spanX0 - tsize.width) / 2 - ON_ARM_CLEARANCE >= MIN_RUN_BESIDE_LABEL || tight());
   const endGap = compact ? ARM_END_GAP_ON_ARM : ARM_END_GAP;
   const endpointCeiling = Math.min(startY, endY) - ARM_CLEARANCE - 8;
   const labelX = (spanX0 + spanX1) / 2 - tsize.width / 2;
@@ -362,7 +363,7 @@ function drawLiftedCagrArm(
     const labelRect = labelAt(armY);
     const blocked = input.occupied.hits(armRect, 2) || input.occupied.hits(labelRect, 2)
       || seats.some((seat) => rectsOverlap(seat, armRect, stubs ? 4 : 2) || rectsOverlap(seat, labelRect, 2)
-        || stubs && rectsOverlap(seat, { x: a.x - 3, y: armY - 3, w: 6, h: STUB + 6 }, 2));
+        || stubs && rectsOverlap(seat, { x: a.x - 3, y: armY - 3, w: 6, h: STUB + 6 }, 2)) && !tight();
     if (armY <= endpointCeiling && !blocked) break;
     // A blocked label that has left the band over the plot runs
     // into the header. Report the overshoot, so a chart that can grow its band
@@ -663,7 +664,7 @@ function drawVerticalLevelDiff(
   const y1 = b.y;
   const gap = Math.max(14, input.plot.w * 0.05);
   // The tightest form keeps the arrow in free room, with its number at its middle, over it or under it.
-  const roomy = !tightForm(input.annotations);
+  const roomy = !drawsTight(input.annotations), ask = () => !tightForm(input.annotations);
   const candidatesX = [
     (a.x + b.x) / 2,
     Math.max(a.x, b.x) + gap,
@@ -675,7 +676,7 @@ function drawVerticalLevelDiff(
   const stripFree = (sx: number) =>
     input.occupied.hitsWhich(
       { x: sx - 3, y: Math.min(y0, y1), w: 6, h: Math.max(Math.abs(y1 - y0), 1) }, 2,
-    ).every((claim) => (roomy && claim.part === 'referenceLine' && !input.labelRequests) || [a, b].some((anchor) =>
+    ).every((claim) => (claim.part === 'referenceLine' && !input.labelRequests && ask()) || [a, b].some((anchor) =>
       anchor.lineAnchored && Math.abs(sx - anchor.x) < 0.5 &&
       claim.kind === 'mark' && !claim.polygon && claim.owner.seriesId === anchor.owner.seriesId &&
       anchor.x >= claim.rect.x - 2 && anchor.x <= claim.rect.x + claim.rect.w + 2 &&
@@ -705,11 +706,12 @@ function drawVerticalLevelDiff(
   const { font, tsize } = measureArmLabel(input, text);
   const midY = (y0 + y1) / 2;
   // A value line at the arrow's middle takes both seats there: the label then stands on that line.
-  const line = !roomy || input.labelRequests ? undefined : input.occupied.hitsWhich({ x: x - 3, y: midY - tsize.height / 2, w: 6, h: tsize.height }, 2).find(({ part }) => part === 'referenceLine');
+  const crossed = input.labelRequests ? undefined : input.occupied.hitsWhich({ x: x - 3, y: midY - tsize.height / 2, w: 6, h: tsize.height }, 2).find(({ part }) => part === 'referenceLine');
+  const line = crossed && ask() ? crossed : undefined;
   const [top, bottom] = [Math.min(y0, y1), Math.max(y0, y1)];
   const middle = midY - tsize.height / 2, above = top - tsize.height - 4;
   const seat = seatsOf(tsize);
-  const seats = (width: number, at = seatsOf({ ...tsize, width })) => [
+  const seats = (width: number, at = seatsOf({ ...tsize, width })): SlotCandidate[] => [
     { ...at('right', x + 6, middle, 0), needsBacking: true },
     { ...at('left', x - 6 - width, middle, 1), needsBacking: true },
     at('above', x - width / 2, above, 2),
@@ -728,9 +730,9 @@ function drawVerticalLevelDiff(
       ...(x - tsize.width < input.plot.x ? [] : [seat('aboveValue', x - tsize.width, top - tsize.height * 2 - 10, 6)]),
     ] : []),
     ...(line ? [x + 6, x - 6 - tsize.width].map((left, i) => ({ ...seat(i === 0 ? 'rightOverLine' : 'leftOverLine', left, line.rect.y - 4 - tsize.height, 8 + i), needsBacking: true })) : []),
-  ].map((seat) => (roomy && input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label')
+  ].map((seat) => (input.occupied.some({ ...seat.rect, y: seat.rect.y + tsize.height / 2, h: 0 }, SERIES_VALUE_GAP, ({ kind }) => kind === 'label') && roomy
     ? { ...seat, penalty: seat.penalty + 10 } : seat)).sort((p, q) => p.penalty - q.penalty)
-    .concat(short === text ? [] : seats(input.measure(short, font).width).map((seat) => ({ ...seat, lines: [short], penalty: seat.penalty + 20 }))), [lineId, headId], derivation, 'diff', changeTone(computed));
+    .concat(short === text ? [] : seats(input.measure(short, font).width).map((seat) => ({ ...seat, lines: [short], penalty: seat.penalty + 20 }))), [lineId, headId], derivation, 'diff', changeTone(computed), roomy ? { tightSeats: seats(tsize.width).map(({ slot }) => slot) } : undefined);
 }
 
 /**

@@ -108,7 +108,7 @@ export function planLineLabels(
   const merged = new Set<Id>();
   const namesMuted = bumpNamesMuted(env, domain.options);
   const bounded = !isBump && !isArea && !domain.fan ? { lineHeight: labelH, fallback: false, wide: usesWideEndLabels(domain.options), widen: false,
-    edgeAir: OWN_END_AIR in domain.options ? END_NAME_AIR : labelEdgeAir(env.theme, domain.options, size.width, END_NAME_AIR) } : undefined;
+    get edgeAir() { return OWN_END_AIR in domain.options ? END_NAME_AIR : labelEdgeAir(env.theme, domain.options, size.width, END_NAME_AIR); } } : undefined;
   const endpointLeaderAnchors = placeEndpointLabels({
     endLabels, endSwatchReserve, endpointSwatches,
     // The names start just past the line ends, or past the plot edge (reserves.namesAtPlotEdge).
@@ -153,6 +153,10 @@ export function planLineLabels(
     ...(focusValue ? { focusFont: focusValue } : {}),
     toDate: { ids: lineToDateIds(env, domain, text), words: domain.options.strings?.toDate ?? chartString(domain.options, 'toDate'), theme: env.theme, measure },
   };
+  // The end names start the pass again, wider or in the key, so nobody reads its other labels.
+  if (bounded?.widen || bounded?.fallback && !usesEndLabelKey(domain.options)) {
+    return { labelRequests, ratioTierRequestState, endpointLeaderAnchors, catLabelsShown: false, xPartialGroups: [], endpointFallback: bounded.fallback, endpointWiden: bounded.widen, wouldShow: pointWouldShows(valueInput), tieShows: [] };
+  }
   // bump: entity names at the first ranked point, in the rail left of the
   // rank ticks; an entrant's name stands left of its own first marker, clear
   // of the value over it.
