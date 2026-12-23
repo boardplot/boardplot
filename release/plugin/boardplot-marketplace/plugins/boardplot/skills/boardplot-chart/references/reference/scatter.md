@@ -142,7 +142,7 @@ A `cell` is a number, null or a value object; see [Value cell](options.md#value-
 | sizeLegend.label | string |  |  | Name of the size measure above the key, such as 'Revenue, €bn'. |
 | qualitativeAxes | boolean |  |  | Axes that read as directions, not scales: no tick numbers and no gridlines; each axis prints strings.axisLow ('Lower') and strings.axisHigh ('Higher') at its ends and its title in bold between two arrows, the y axis in a column left of the plot. Needs axisTitles. Positions keep their numeric scale. |
 
-Plus the [shared options](options.md). This type does not accept `detailFields`, `labelPosition`, `valueAxis.break`, `hatchStrength`, `rounding`. This type ignores `rowLabels`, `categoryAxis`, `categoryLabels`, `secondaryAxis`, `sort`, `topN`, `bandFraction` with an `option-ignored` warning.
+Plus the [shared options](options.md). This type does not accept `detailFields`, `labelPosition`, `valueAxis.break`, `hatchStrength`, `rounding`. This type ignores `rowLabels`, `categoryAxis`, `categoryLabels`, `secondaryAxis`, `sort`, `topN`, `bandFraction`, `valueAxis.percent` with an `option-ignored` warning.
 
 ## Annotations
 

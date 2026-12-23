@@ -2,7 +2,7 @@ import { comboLineMarkers, inkLeadLine, netInsideStack } from './plot';
 import { netTotalTick } from '../column/netTick';
 import { sk } from '../band/stacks';
 import type { Theme } from '../../types/theme';
-import { strokeToken, dashToken, secondaryFont } from '../../theme';
+import { strokeToken, dashToken, hatchGroundPaint, secondaryFont } from '../../theme';
 /**
  * Combo phase 2: the scales in, scene nodes out. The value axes and
  * the baseline, one stacked column group per category, the reference ticks,
@@ -24,7 +24,7 @@ import type { Id } from '../../types/cell';
 import type { AxisGeometry, Paint } from '../../types/scene';
 import { markerPath, pathFor as linePathFor } from '../line/shared';
 import { REFERENCE_MARKER_R, referenceCasing, referenceMarkerPaint, referenceTickGeometry } from '../band/ticks';
-import { primaryLineMean, SECONDARY_FULL_DOMAIN } from './domain';
+import { SECONDARY_FULL_DOMAIN } from './domain';
 import type { ComboMarks } from './layout';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints, type LinePlan, type NormSer } from './model';
 
@@ -172,6 +172,8 @@ function columnMarks(ctx: MarkCtx): void {
           rect,
           fill: cellFill,
           pattern: cellPat,
+          // Stripes on their series tint, as on column and bar (barMark.ts).
+          ...(cellPat === 'hatch45' ? { hatchGround: hatchGroundPaint(cellFill) } : {}),
           ...(cellSep ?? {}),
           ...(washed ? {} : { separation: { fillStep: true as const, fill: cellFill, backing: { token: 'background' as const }, pattern: cellPat } }),
           owner: { seriesId: s.id, categoryId: c.id },
@@ -196,10 +198,11 @@ function columnMarks(ctx: MarkCtx): void {
   // referenceStyle and referenceTick mean what they mean on bar and column.
   const style = domain.options.referenceStyle ?? 'tick';
   for (const s of refs) {
+    const yFor = s.axis === 'secondary' ? area.y2 : y;
     cats.forEach((c, ci) => {
       const v = s.vals[ci]!.v;
       if (v === null) return;
-      const ry = y(v);
+      const ry = yFor(v);
       const bx = band.position(ci);
       const bw = band.bandwidth;
       const owner = { seriesId: s.id, categoryId: c.id };
@@ -499,10 +502,10 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
     marks: { columns: [], lines: [], referenceTicks: [] },
     segEdges: new Map(),
     yieldingTicks: [],
+    valueLifts: new Map(),
     areaGrounds: [],
     segments: [],
     plans: [],
-    meanValue: undefined,
   };
   const ctx: MarkCtx = { env, domain, area, paints, g };
   comboAxes(ctx);
@@ -517,16 +520,10 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
   const ringed = domain.options.latestPoint === 'ring' ? ringedSeries(g.plans) : undefined;
   for (const plan of g.plans) lineMark(ctx, plan, areaIds.get(plan), ringed);
   // valueLine pre-claims (same trick as column): labels never sit under the line
-  const { cats, columns, posTop, negBot } = domain;
-  // a column stack whose parts do not add has no mean.
-  g.meanValue = !domain.columnsAdd ? undefined : domain.sourceMean ?? (
-    columns.length > 0 && cats.length > 0
-      ? cats.reduce((a, _, ci) => a + posTop[ci]! + negBot[ci]!, 0) / cats.length
-      : primaryLineMean(g.plans, domain.secondaryActive));
   (domain.options.annotations ?? []).forEach((ann, n) => {
     if (ann.kind !== 'valueLine') return;
     const annId = ann.id ?? `valueLine-${n + 1}`;
-    const v = ann.value === 'mean' || ann.value === undefined ? g.meanValue : ann.value;
+    const v = ann.value === 'mean' || ann.value === undefined ? domain.mean : ann.value;
     if (v === undefined) return;
     // Every rule is claimed as column claims it, so a total may cross it on a halo (labels.ts).
     // A secondary-axis rule lies where the secondary scale puts it; the primary scale would claim an unrelated row.

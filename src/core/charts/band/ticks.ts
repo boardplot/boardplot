@@ -7,7 +7,8 @@ import type { Theme } from '../../types/theme';
  */
 
 import type { LegendItemInput } from '../../frame';
-import type { Rect } from '../../geometry';
+import { boxGap, type Rect } from '../../geometry';
+import type { SlotCandidate } from '../../label/solver';
 import type { OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, SceneNode } from '../../types/scene';
 import { linearScale, type LinearBreak, type LinearScale } from '../../scale';
@@ -39,6 +40,20 @@ export function referenceCasing(id: string, line: { x1: number; y1: number; x2: 
     ? { x: Math.min(line.x1, line.x2), y: line.y1 - pad, w: Math.abs(line.x2 - line.x1), h: 2 * pad }
     : { x: line.x1 - pad, y: Math.min(line.y1, line.y2), w: 2 * pad, h: Math.abs(line.y2 - line.y1) };
   return { t: 'rect', id: `${id}:casing`, rect, fill: { token: 'background' }, owner, part: 'referenceCasing' };
+}
+
+/**
+ * The seats of a reference value with the misleading ones last: nearer another category's mark of its
+ * series, the value reads as that category's. They stay offered, so the value is never lost.
+ */
+export function ownReferenceFirst(
+  seats: SlotCandidate[], owner: OwnerRef, marks: readonly { seriesId: string; categoryId: string; rect: Rect }[], misread: (seat: SlotCandidate) => boolean = () => false,
+): SlotCandidate[] {
+  const row = marks.filter((mark) => mark.seriesId === owner.seriesId);
+  const own = row.find((mark) => mark.categoryId === owner.categoryId);
+  const last = (seat: SlotCandidate) => misread(seat)
+    || (own !== undefined && row.some((mark) => mark !== own && boxGap(seat.rect, mark.rect) + 1 < boxGap(seat.rect, own.rect)));
+  return [...seats.filter((seat) => !last(seat)), ...seats.filter(last).map((seat) => ({ ...seat, lastResort: true as const }))];
 }
 
 interface ReferenceTickGeometry {

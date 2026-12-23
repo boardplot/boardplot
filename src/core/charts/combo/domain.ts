@@ -17,7 +17,7 @@ import { roundingUnavailable, shareRoundingNotes, sumConsistentShares, type Roun
 import { comboValueLabels, FIRST_END_BELOW_TOTALS } from './endpoints';
 import { unitConflict, unitConflictRefusal } from '../../schema/units';
 import { defaultSetSpec, engineFormatterFromExample, formatStatWithSpec, formatWithSpec, parseFormatExample, ruleStatistics, percentRasterFormatter, roundedNumber, seriesRasterFormatter } from '../../formatSpec';
-import { averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope, averageOfUnaddedSums, warnIncompleteStacks } from '../band/stacks';
+import { averageMarkerLine, averageMarkerMean, averageMarkerSpan, averageMarkerScope, averageOfUnaddedSums, plottedMean, warnIncompleteStacks } from '../band/stacks';
 import { anomalyCorridor, anomalyModel, refuseAnomalySpec } from '../column/anomaly';
 import type { LineAnomaly } from '../line/model';
 import {
@@ -99,7 +99,7 @@ function comboAxisGate(options: ComboOptions, seriesNorm: readonly NormSer[], co
     }
   }
   if (ruler) {
-    const demoted = seriesNorm.filter(s => s.role !== 'reference' && s.axis === 'secondary');
+    const demoted = seriesNorm.filter(s => s.axis === 'secondary');
     if (demoted.length > 0) {
       for (const s of demoted) s.axis = 'primary';
       const ids = demoted.map(s => `'${s.id}'`).join(', ');
@@ -112,19 +112,31 @@ function comboAxisGate(options: ComboOptions, seriesNorm: readonly NormSer[], co
       });
     }
   }
-  for (const s of columns) {
+  for (const s of [...columns, ...seriesNorm.filter((s) => s.role === 'reference' && s.kind === 'column')]) {
     if (s.axis === 'secondary') {
       s.axis = 'primary';
       warnings.push({
         code: 'dual-axis',
         severity: 'warn',
-        message: `column series '${s.id}' cannot use the secondary axis — treated as primary`,
+        message: `${s.role === 'reference' ? 'reference' : 'column'} series '${s.id}' ${s.role === 'reference' ? "needs kind: 'line' to" : 'cannot'} use the secondary axis — treated as primary`,
         owner: { seriesId: s.id },
       });
     }
   }
   const secondaryRequested = lines.filter((s) => s.axis === 'secondary');
   const secondaryActive = secondaryRequested.length > 0;
+  // A reference reads against the right scale of a line or area; it draws no scale of its own.
+  if (!secondaryActive) for (const s of seriesNorm) {
+    if (s.role !== 'reference' || s.axis !== 'secondary') continue;
+    s.axis = 'primary';
+    warnings.push({
+      code: 'secondary-axis-ignored',
+      severity: 'warn',
+      message: `reference series '${s.id}' stays on the primary scale: no line or area series draws a secondary scale`,
+      suggest: `set axis: 'secondary' on the line series '${s.id}' refers to, or remove axis from '${s.id}'`,
+      field: ['data', 'series', seriesNorm.indexOf(s), 'axis'],
+    });
+  }
   if (secondaryActive) {
     warnings.push({
       code: 'dual-axis',
@@ -187,15 +199,15 @@ function roundTick(v: number): number {
 }
 
 /** Mean over all primary-axis line values (valueLine default for line-only combos). */
-export function primaryLineMean(
-  plans: { s: { axis: string; vals: { v: number | null }[] }; pts: unknown[] }[],
+function primaryLineMean(
+  series: { axis: string; vals: { v: number | null }[] }[],
   secondaryActive: boolean,
 ): number | undefined {
   let sum = 0;
   let n = 0;
-  for (const p of plans) {
-    if (secondaryActive && p.s.axis === 'secondary') continue;
-    for (const val of p.s.vals) {
+  for (const s of series) {
+    if (secondaryActive && s.axis === 'secondary') continue;
+    for (const val of s.vals) {
       if (val.v === null) continue;
       sum += val.v;
       n++;
@@ -565,7 +577,7 @@ function floatedLineScales(
   clearance: number,
 ): { primary: { dLo: number; dHi: number; pticks: number[] }; secondaryDomain: [number, number]; range: [number, number] } | undefined {
   const secondary = lines.filter((s) => s.axis === 'secondary');
-  if (secondary.some((s) => s.kind === 'area')) return undefined;
+  if (secondary.some((s) => s.kind === 'area' && s.role !== 'reference')) return undefined;
   const values = secondary.flatMap((s) => s.vals.flatMap((val) => (val.v === null ? [] : [val.v])));
   if (valueLine) values.push(valueLine.lo, valueLine.hi);
   if (values.length === 0) return undefined;
@@ -743,6 +755,11 @@ function comboAnomalyModel(
 
 /** Internal: the second run of a combo whose default-hidden value axis left a column total without a seat. */
 export const TOTALS_AXIS = Symbol('boardplot.comboTotalsAxis');
+/** Internal: how the reference values take their seats where the default ones cost another label its seat (layoutCombo). */
+export type ReferenceSeats = 'yield' | 'named';
+export const REFERENCE_SEATS = Symbol('boardplot.comboReferenceSeats');
+/** Internal: the ids of the reference values that rank after the column values in the second run. */
+export const REFERENCE_YIELDS = Symbol('boardplot.comboReferenceYields');
 /** Pareto's 100% maps to the grand total, including a non-tick domain end. */
 export const SECONDARY_FULL_DOMAIN = Symbol('boardplot.secondaryFullDomain');
 /** Measured column-label clearance, as a share of the drawn scale height. */
@@ -795,6 +812,19 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   }
   const columns = dataSeries.filter((s) => s.kind === 'column');
   const lines = dataSeries.filter((s) => s.kind !== 'column');
+  // A reference draws one mark per category, never a stroke of its own pattern.
+  if ((options.referenceStyle ?? 'tick') !== 'line') for (const s of refs) {
+    if (s.lineStyle !== 'dashed' && s.lineStyle !== 'dotted') continue;
+    const index = seriesNorm.indexOf(s);
+    warnings.push({
+      code: 'option-ignored',
+      severity: 'warn',
+      message: `lineStyle '${s.lineStyle}' has no effect on the reference series '${s.id}': a combo draws a reference as one mark per category, in options.referenceStyle`,
+      suggest: "Set options.referenceStyle 'line' for dashed reference marks, or remove lineStyle.",
+      field: ['data', 'series', index, 'lineStyle'],
+      fix: [{ op: 'remove', path: `/data/series/${index}/lineStyle` }],
+    });
+  }
   const chartInterpolation = options.interpolate ?? 'linear';
   const gate = comboAxisGate(options, seriesNorm, columns, lines, warnings);
   const { secondaryActive } = gate;
@@ -834,14 +864,13 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   // Without a format the percent cells are one percent set under the default rule.
   const pctSpec = options.format ? undefined : { ...defaultSetSpec(pctValues, options.locale?.language, undefined, { kind: 'percent' }), suffix: '%' };
   const pctFmt = pctSpec ? (value: number) => formatWithSpec(value, pctSpec) : percentRasterFormatter(pctValues, options.locale?.language);
-  const sourceMean = options.viewDomain || options.window
-    ? columns.length > 0 && cats.length > 0
-      ? columns.reduce((sum, series) => sum + series.vals.reduce((n, value) => n + (value.v ?? 0), 0), 0) / cats.length
-      : primaryLineMean(lines.map((s) => ({ s, pts: [] })), secondaryActive)
-    : undefined;
   // the column stack has a total, and a mean, only when its parts add.
   const addsOver = (series: NormSer[]) => stackAdds(series.map((s) => ({ label: s.label, unit: s.unit, pctCells: s.vals.some((val) => val.isPct) })), options.unit, undefined);
   const columnsAdd = addsOver(columns);
+  // Read before a window or zoom, so it keeps every source category; one without a column value is a gap, never a stack of 0.
+  const mean = !columnsAdd ? undefined
+    : columns.length > 0 ? plottedMean('all', true, cats.length, columns, (s, _si, ci) => s.vals[ci]!.v)
+      : primaryLineMean(lines, secondaryActive);
   const averageRun = comboAverageRun(options, cats, columns, lines, warnings, addsOver);
   // The anomaly rule reads every source period of the one line, before a window or zoom.
   const anomalyRun = options.anomaly
@@ -891,7 +920,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   let sLoRaw = pinnedSecondary?.[0] ?? 0;
   let sHiRaw = pinnedSecondary?.[1] ?? 0;
   for (const s of [...lines, ...refs]) {
-    const secondary = s.axis === 'secondary' && secondaryActive && s.role !== 'reference';
+    const secondary = s.axis === 'secondary' && secondaryActive;
     for (const val of s.vals) {
       if (val.v === null) continue;
       if (secondary) {
@@ -962,7 +991,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
   const floatValuesPrint = anomalyRun?.onSecondary === true
     || ['all', 'extremes'].includes(comboValueLabels(options, anatomy, cats.length, true))
       && options.labels !== false && options.labels?.point !== false;
-  const floatOver = (clearance: number) => floatValuesPrint && hi <= maxOf(posTop) ? floatedLineScales(maxOf(posTop), lines, secondaryLine, clearance) : undefined;
+  const floatOver = (clearance: number) => floatValuesPrint && hi <= maxOf(posTop) ? floatedLineScales(maxOf(posTop), [...lines, ...refs], secondaryLine, clearance) : undefined;
   const floated = lineBandScaleInput && !shared
     ? floatOver((options as { [FLOAT_BAND_CLEARANCE]?: number })[FLOAT_BAND_CLEARANCE] ?? lineBandScaleInput.clearance ?? LINE_CLEARANCE) : undefined;
   if (floated) primary = floated.primary;
@@ -978,10 +1007,10 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
       shared ? { step: shared.secondaryStep, start: 0 } : aligned?.secondary);
   const fmtSecondary = secondarySpec.fmt;
   // A secondary '%' series prints its '%' like the right axis does.
-  const scaleFmtOf = (s: NormSer) => (s.axis === 'secondary' && secondaryActive && s.role !== 'reference'
+  const scaleFmtOf = (s: NormSer) => (s.axis === 'secondary' && secondaryActive
     ? (s.unit === '%' ? secondarySpec.fmtPercent : fmtSecondary) : fmt);
   const valueFmtOf = (s: NormSer, value?: NormVal): ((v: number) => string) => {
-    const onSecondary = s.axis === 'secondary' && secondaryActive && s.role !== 'reference';
+    const onSecondary = s.axis === 'secondary' && secondaryActive;
     if (value?.format || s.format) return (onSecondary ? secondarySpec : valueSpec).forSeries(s, value?.format);
     if (!onSecondary && options.format) return fmt;
     return value?.isPct ? pctFmt : scaleFmtOf(s);
@@ -1048,7 +1077,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
     pctFmt,
     valueFmtOf,
     totalFmtOf,
-    sourceMean,
+    mean,
     meanSpan,
     averageMarkerId,
     stackTotals,

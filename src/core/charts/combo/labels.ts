@@ -11,19 +11,23 @@ import { drawnStroke } from '../../curve';
 import { linePlans } from './marks';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { HOST_CLAIMS } from '../../claims/ids';
-import { sideAwayFrom, type Rect } from '../../geometry';
+import { rectContains, sideAwayFrom, type Rect } from '../../geometry';
 import { preparePolyline, type PolylineQueries } from '../../polyline';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import { seatValuesOnGround } from '../../label/areaGround';
 import { shadesFills } from '../line/shared';
-import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import { pointOwnership, readsAsOwnPoint } from '../../label/ownership';
+import type { OccupiedClaim, OccupiedIndex } from '../../label/occupied';
+import { isColumnPart, PRIORITY, sameOwner, solveLabels, valueLabelGap, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
+import type { LabelContent } from '../../types/options';
 import type { LintWarning, Paint, PlacedLabel, ShownTexts } from '../../types/scene';
 import { isIncomplete } from '../../dataGaps';
 import { fitsInside, segmentLabelCandidates, linesSize, valueRowCrowded, valueShareLines, warnShareParts } from '../band/labels';
+import { DIGIT_SEAT, type DigitSeated } from '../../sizing';
 import { stepDownFont } from '../../label/rowFit';
 import { textScaleOf } from '../../typeFloors';
 import { anchorComboAxisTitles } from './axisTitles';
-import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, FIRST_END_BELOW_TOTALS, nearerOwnLine, withinOneFill } from './endpoints';
+import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, FIRST_END_BELOW_TOTALS, markerGap, nearerOwnLine, withinOneFill } from './endpoints';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { composeParts, composeWithShows, contentOf, growthLine, netInsideStack, toDateOnTotals } from './plot';
 import { NET_TICK_REACH } from '../column/netTick';
@@ -31,7 +35,9 @@ import { netTotalCandidates } from '../band/netTotals';
 import { toDateLabel } from '../../partialPeriod';
 import { namesOnly } from '../../markVisibility';
 import { composedTextRole } from '../../textRole';
-import { REFERENCE_MARKER_R } from '../band/ticks';
+import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
+import { tickKeyed } from '../column/model';
+import { REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { rankValueLabels } from '../band/valueDensity';
 import { lineBox } from '../../label/fitText';
 import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
@@ -51,7 +57,6 @@ const SHIFTED_TOTAL_GAP = 6;
 
 /** The air between a line point and the bottom of the value box above it. */
 export const ABOVE_POINT_GAP = 5;
-
 
 /** Segments shorter than this auto-hide their label (unless density=full). */
 const SLIVER_MIN_H = 8;
@@ -353,9 +358,10 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const leftSeat = ci === 0 && !skips(ci) && tsize.width + 4 > band.bandwidth && strokes.length > 0 && above && leftX >= LEFT_SEAT_MIN_X
       ? [{ slot: 'aboveStackLeft', rect: { x: leftX, y: edgeY - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 2 }] : [];
     // Over that first point, the total lifts only as far as the rising curve and its marker need,
-    // short of the seat two rows up.
+    // short of the seat two rows up. The curve's slice boxes over-claim, so a few steps follow the first lift.
     const lift = curveStartsOnTop && above ? clearLift({ ...at('aboveStack', edgeY - tsize.height - 4, 0).rect }, strokes, 2 * tsize.height + 4) : undefined;
-    const liftedSeat = lift !== undefined && lift >= MARKER_R ? [at('aboveStackLifted', edgeY - tsize.height - 4 - lift - 2, 1)] : [];
+    const liftedSeats: SlotCandidate[] = [];
+    if (lift !== undefined && lift >= MARKER_R) for (let dy = lift + 2; dy === lift + 2 || dy < tsize.height + 4; dy += 2) liftedSeats.push({ ...at('aboveStackLifted', edgeY - tsize.height - 4 - dy, 1), pad: 0 });
     // The total prints the stack's sum, so its request names that claim (claims/browser.ts stackTotalClaims).
     const named = { noteText: `${domain.columns.length === 1 ? noteName(domain.columns[0]!) : chartString(domain.options, 'total')} ${text}${words ? ` ${words.lines[1]}` : ''} (${noteName(c)})`,
       claimIds: [`stack:total:${c.id}`] };
@@ -400,7 +406,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
         // An average marker across this seat does not move the total: it
         // crosses the rule on a halo, as on column.
         { ...at(above ? 'aboveStack' : 'belowStack', above ? edgeY - tsize.height - 4 : edgeY + 4, 0), ...(crossesRules ? { overRules: true } : {}) },
-        ...(curveStartsOnTop ? [...leftSeat, ...liftedSeat] : []),
+        ...(curveStartsOnTop ? [...leftSeat, ...liftedSeats] : []),
         { ...shiftedClear(at(above ? 'aboveStackShifted' : 'belowStackShifted', above ? edgeY - 2 * tsize.height - 8 : edgeY + tsize.height + 8, 1), ci), ...(crossesRules ? { overRules: true } : {}) },
         ...(curveStartsOnTop ? [] : leftSeat),
       ], edgeY, lineYs(ci), insideEnd,
@@ -435,47 +441,85 @@ function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
 /** The lead the tallest and the lowest column total take over a crowding neighbour; under the next priority band. */
 const EXTREME_TOTAL_BONUS = 50;
 
+/** Air between a column and the reference value beside it. */
+const TICK_LEAD = 5;
+
 /** Air between a left-standing total and the line's start point, and the leftmost x it may take. */
 const LEFT_SEAT_AIR = 6;
 const LEFT_SEAT_MIN_X = 8;
 
 /**
  * Every reference prints its value and name beside its mark, as
- * on bar and column ("54.0 Plan"), in the seat the column values leave.
+ * on bar and column ("54.0 Plan"), in the seat the column values leave. As on
+ * column, the values of the only reference drop a name that the key has where
+ * the gap between two columns cannot hold it.
  */
-function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, requests: LabelRequest[]): void {
+function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, paints: ComboPaints, requests: LabelRequest[]): void {
   const content = contentOf(domain, 'tick', ['absolute', 'series']);
   if (!content) return;
   const { band, y, tickFont } = area;
   const marker = domain.options.referenceStyle === 'marker';
-  for (const s of domain.refs) domain.cats.forEach((c, ci) => {
-    const val = s.vals[ci]!;
-    if (val.v === null) return;
-    const composed = composeParts(domain, content, { abs: val.v, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
-    const text = valueShareLines(composed.parts).join(' ');
-    const { width: w, height: h } = env.measure(text, tickFont);
-    const ry = y(val.v);
-    const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
-    const cx = band.center(ci);
-    const right = band.position(ci) + band.bandwidth + 5;
-    requests.push({
-      id: `tick:${s.id}:${c.id}`,
-      kind: 'tick',
-      owner: { seriesId: s.id, categoryId: c.id },
-      text, ...(composed.shows ? { shows: composed.shows } : {}), lines: [text], typeRole: 'label', font: tickFont,
-      priority: PRIORITY.reference,
-      candidates: [
+  const gap = band.step - band.bandwidth;
+  const named = (domain.options as { [REFERENCE_SEATS]?: ReferenceSeats })[REFERENCE_SEATS] === 'named';
+  for (const s of domain.refs) {
+    const compose = (ci: number, parts: LabelContent) => {
+      const val = s.vals[ci]!, c = domain.cats[ci]!;
+      return composeWithShows(val.labelOverride, domain, typeof val.labelOverride === 'string' ? ['absolute'] : parts, { abs: val.v!, isPct: val.isPct }, c.label ?? c.id, s.label, domain.valueFmtOf(s, val));
+    };
+    const nameless = !named && domain.refs.length === 1 && content.includes('series') && tickKeyed(domain.options as Parameters<typeof tickKeyed>[0], area.frame.legend, s.id)
+      && domain.cats.some((_, ci) => ci < domain.cats.length - 1 && s.vals[ci]!.v !== null && s.vals[ci]!.labelOverride === undefined
+        && TICK_LEAD + env.measure(compose(ci, content).text, tickFont).width > gap);
+    const parts = nameless ? content.filter((part) => part !== 'series') : content;
+    domain.cats.forEach((c, ci) => {
+      const val = s.vals[ci]!;
+      if (val.v === null) return;
+      const composed = compose(ci, parts);
+      // An authored text prints as written, its `${value}` as the plain value.
+      const text = typeof val.labelOverride === 'string' ? val.labelOverride.replace(/\$\{value\}/g, composed.text) : composed.text;
+      if (!text) return;
+      const { width: w, height: h } = env.measure(text, tickFont);
+      const ry = (s.axis === 'secondary' ? area.y2 : y)(val.v);
+      const seat = (slot: string, x: number, top: number, penalty: number): SlotCandidate => ({ slot, rect: { x, y: top, w, h }, penalty });
+      const cx = band.center(ci);
+      const left = band.position(ci);
+      const right = left + band.bandwidth + TICK_LEAD;
+      const owner = { seriesId: s.id, categoryId: c.id };
+      const id = `tick:${s.id}:${c.id}`;
+      // On its column the value takes the ink that reads on the fill, as a segment value does.
+      const onColumn = (slot: string, top: number, penalty: number): SlotCandidate => {
+        const place = seat(slot, cx - w / 2, top, penalty);
+        const ground = geometry.segments.find((segment) => segment.ci === ci && rectContains(segment.rect, place.rect, 0));
+        if (!ground) return { ...place, overColumns: true, needsBacking: true };
+        const cell = ground.s.vals[ci]!, pattern = paints.pattern(ground.s, cell, c);
+        return { ...place, overColumns: true, onFill: { seriesId: ground.s.id, fill: paints.inside(ground.s, cell, c, ground.si), paint: paints.cell(ground.s, cell, c, ground.si), ...(pattern && pattern !== 'outline' ? { pattern } : {}) } };
+      };
+      const seats = [
         ...(marker ? [seat('rightOfMarker', cx + REFERENCE_MARKER_R + 4, ry - h / 2, 0), seat('leftOfMarker', cx - REFERENCE_MARKER_R - 4 - w, ry - h / 2, 0.5)] : []),
         seat('rightOfTick', right, ry - h / 2, 1),
         seat('rightOfTickAbove', right, ry - h - 4, 2),
         seat('rightOfTickBelow', right, ry + 4, 3),
-        seat('leftOfTick', band.position(ci) - 7 - w, ry - h / 2, 4),
-        // Where the gaps are taken, on the column above or below its tick, on a halo.
-        { ...seat('aboveTickOnColumn', cx - w / 2, ry - h - 3, 5), overColumns: true, needsBacking: true },
-        { ...seat('belowTickOnColumn', cx - w / 2, ry + 3, 6), overColumns: true, needsBacking: true },
-      ],
+        seat('leftOfTick', left - 7 - w, ry - h / 2, 4),
+        // Where the gaps are taken, on the column above or below its tick.
+        onColumn('aboveTickOnColumn', ry - h - 3, 5),
+        onColumn('belowTickOnColumn', ry + 3, 6),
+      ];
+      requests.push({
+        id,
+        kind: 'tick',
+        owner,
+        text, ...(composed.shows ? { shows: composed.shows } : {}), lines: [text], typeRole: 'label', font: tickFont,
+        priority: (domain.options as { [REFERENCE_YIELDS]?: ReadonlySet<string> })[REFERENCE_YIELDS]?.has(id) ? PRIORITY.interior - 1 : PRIORITY.reference,
+        redundant: val.labelOverride === false,
+        candidates: named ? seats : ownReferenceFirst(seats, owner, geometry.marks.referenceTicks, ({ slot, rect }) => {
+          // Left of its tick, between two ticks of its series, or centred over a neighbour's column, a value reads as the neighbour's.
+          // A seat past the frame's left edge breaks the edge that the title and the key keep.
+          const mid = rect.x + rect.w / 2;
+          return (slot === 'leftOfTick' && ci > 0 && s.vals[ci - 1]!.v !== null) || rect.x < area.frame.plot.x
+            || (ci > 0 && mid < left - gap) || (ci < domain.cats.length - 1 && mid > left + band.step);
+        }),
+      });
     });
-  });
+  }
 }
 
 /**
@@ -485,15 +529,16 @@ function referenceLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
  * nearer a line mark stay as the last resort, so a total is never lost. The
  * solver still keeps every outer seat inside the plot and one step from the first.
  */
-function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: number[], inside: SlotCandidate | undefined, tieIsOwn: boolean, insideLast: readonly SlotCandidate[] = []): SlotCandidate[] {
+function nearestOwnMarkFirst(outer: SlotCandidate[], edgeY: number, lineYs: number[], inside: SlotCandidate | undefined, stacked: boolean, insideLast: readonly SlotCandidate[] = []): SlotCandidate[] {
   const own = (c: SlotCandidate) => {
     const cy = c.rect.y + c.rect.h / 2;
     // A line point on the column top (within half a pixel) is a tie: the column's own mark where
-    // tieIsOwn, else a rival, never decided by float noise (a total-scaled Pareto starts its curve there).
-    return lineYs.every((ly) => Math.abs(ly - edgeY) < 0.5 ? tieIsOwn : Math.abs(cy - ly) > Math.abs(cy - edgeY));
+    // the columns stack, else a rival, never decided by float noise (a total-scaled Pareto starts its curve there).
+    return lineYs.every((ly) => Math.abs(ly - edgeY) < 0.5 ? stacked : Math.abs(cy - ly) > Math.abs(cy - edgeY));
   };
-  return [...outer.filter(own), ...(inside ? [inside] : []), ...outer.filter((c) => !own(c)).map(c => ({ ...c, lastResort: true as const })),
-    ...insideLast].map((c, penalty) => ({ ...c, penalty }));
+  const far = outer.filter((c) => !own(c)).map(c => ({ ...c, lastResort: true as const }));
+  // Inside a stack a deep total reads as a segment's value; in a single column it reads as the column's.
+  return [...outer.filter(own), ...(inside ? [inside] : []), ...(stacked ? [...far, ...insideLast] : [...insideLast, ...far])].map((c, penalty) => ({ ...c, penalty }));
 }
 
 /**
@@ -552,7 +597,7 @@ function appendEndpointRequests(
         adjacentAxisActive: endpoint.first ? domain.showPrimaryAxis : rightAxisActive, highlights: env.highlights, first: endpoint.first, firstBelowTotals: (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true,
         sharesOnColumns: (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] === true,
         allowOnColumn: !domain.lineBand,
-        bounds: s.kind === 'line' && (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] !== true ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }));
+        bounds: s.kind === 'line' && (domain.options as { [FIRST_END_BELOW_TOTALS]?: boolean })[FIRST_END_BELOW_TOTALS] !== true ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }));
     }
   }
 }
@@ -577,7 +622,7 @@ export function paretoCurveFitsWithoutGutters(env: ComboEnv, domain: ComboDomain
  * where the other lines leave more air there, and never nearer
  * another line than its own.
  */
-function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: Pick<ComboMarkGeometry, 'plans'>, requests: LabelRequest[], strokes: readonly PolylineQueries[], fills: readonly Rect[]): void {
+function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, geometry: Pick<ComboMarkGeometry, 'plans'> & Partial<Pick<ComboMarkGeometry, 'valueLifts'>>, requests: LabelRequest[], strokes: readonly PolylineQueries[], fills: readonly Rect[]): void {
   const { labelFont, frame } = area;
   const labelH = env.measure('0', labelFont).height;
   const mode = comboValueLabels(domain.options, domain.anatomy, domain.cats.length, domain.lineFloat !== undefined);
@@ -638,6 +683,9 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
       const slots = domain.columns.length > 0
         ? [...clear, ...clear.map((candidate) => ({ ...candidate, slot: `${candidate.slot}OnColumn`, penalty: candidate.penalty + 10, needsBacking: true, overColumns: true }))]
         : clear;
+      const lifts: SlotCandidate[] = [];
+      for (let dy = 0; dy < labelH + 4; dy += 2) lifts.push({ slot: 'aboveLifted', rect: { x: centeredX, y: aboveY - dy, w: size.width, h: labelH }, penalty: 0 });
+      geometry.valueLifts?.set(`point:${s.id}:${category.id}`, () => nearerOwnLine(clearOfStrokes(lifts, strokes), ownQueries, otherQueries));
       requests.push({
         id: `point:${s.id}:${category.id}`,
         kind: 'point',
@@ -652,6 +700,119 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
         candidates: withinOneFill(slots, fills),
       });
     }
+  }
+}
+
+/**
+ * A value the solver seated a whole row over its point comes down to the least lift that is free. It moves
+ * after every label has its seat, so no other label loses one.
+ */
+export function lowerLiftedValues(solved: SolveResult, geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx, fontSize: number): void {
+  const raised = solved.placed.filter((label) => label.hidden === undefined && !label.pinned && label.slot.startsWith('aboveShifted')
+    && geometry.valueLifts.has(label.id) && ctx.labelOffsets?.[label.id] === undefined);
+  if (raised.length === 0) return;
+  const model = pointOwnership(ctx.pointOwnership!);
+  for (const label of raised) {
+    const own = model.pointOf(label.owner.seriesId, label.owner.categoryId)!;
+    const gap = valueLabelGap(ctx.canvas!.w, fontSize) - 2;
+    const mine = (claim: OccupiedClaim) => claim.kind === 'label' && sameOwner(claim.owner, label.owner);
+    const blocks = (rect: Rect) => (claim: OccupiedClaim) => !mine(claim) && !(claim.kind === 'mark'
+      && (claim.owner.seriesId === label.owner.seriesId || label.slot.includes('OnColumn') && isColumnPart(claim.part) && rectContains(claim.rect, rect, 0)));
+    const seat = geometry.valueLifts.get(label.id)!().find(({ rect }) => readsAsOwnPoint(rect, own, model, fontSize)
+      && !occupied.some(rect, 2, blocks(rect))
+      && !occupied.some({ ...rect, x: rect.x - gap, w: rect.w + 2 * gap }, 2, (claim) => claim.kind === 'label' && !mine(claim)));
+    if (!seat) continue;
+    releaseLabel(occupied, { ...label, rect: { ...label.rect, h: own.y - label.rect.y } });
+    occupied.claim(seat.rect, 'label', label.owner);
+    delete label.leader;
+    label.rect = seat.rect;
+    label.slot = label.slot.replace(/^aboveShifted/, seat.slot).replace(/Led$/, '');
+  }
+}
+
+/** Takes the claims of a placed label back. */
+function releaseLabel(occupied: OccupiedIndex, label: PlacedLabel): void {
+  for (const claim of occupied.hitsWhich(label.rect, 0)) if (claim.kind === 'label' && sameOwner(claim.owner, label.owner)) occupied.release!(claim);
+}
+
+/** Seats a few labels again among the labels already placed. It keeps the new seats only when none of the labels is lost. */
+function reseat(solved: SolveResult, requests: LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx): boolean {
+  const ids = new Set(requests.map((request) => request.id));
+  const before = solved.placed.filter((label) => ids.has(label.id));
+  const printed = before.filter((label) => label.hidden === undefined);
+  if (printed.some((label) => label.pinned || label.leader)) return false;
+  for (const label of printed) releaseLabel(occupied, label);
+  const again = solveLabels(requests, occupied, ctx);
+  const after = new Map(again.placed.map((label) => [label.id, label] as const));
+  if (printed.some((label) => after.get(label.id)?.hidden !== undefined)) {
+    for (const label of again.placed) if (label.hidden === undefined) releaseLabel(occupied, label);
+    for (const label of printed) occupied.claim(label.rect, 'label', label.owner);
+    return false;
+  }
+  // The height searches still see a value gained here as hidden, so it never makes the chart shorter.
+  for (const label of before) if (label.hidden !== undefined && after.get(label.id)!.hidden === undefined)
+    (after.get(label.id) as DigitSeated)[DIGIT_SEAT] = { noted: label.hidden !== 'redundant' || label.owed === true, lineH: label.rect.h };
+  solved.placed = solved.placed.map((label) => after.get(label.id) ?? label);
+  solved.decisions = [...solved.decisions.filter((decision) => !ids.has(decision.labelId)), ...again.decisions];
+  solved.warnings = solved.warnings.filter((warning) => warning.code !== 'label-hidden' || after.get(String(warning.detail?.labelId))?.hidden !== undefined || !after.has(String(warning.detail?.labelId)));
+  return true;
+}
+
+/** The least air between the figures of a stack total and its column, a line or a line point. */
+const TIGHT_TOTAL_GAP = 2;
+
+/**
+ * A stack total inside its top part reads as that part's value. Where a line leaves less room over the stack than
+ * the usual seat needs, the total stands closer over it, measured on its figures, and the part takes its seat back.
+ * It moves after every label has its seat, so no label is lost, and it stays inside where the figures do not fit either.
+ */
+export function raiseStackTotals(solved: SolveResult, requests: LabelRequest[], domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx): void {
+  if (domain.columns.length < 2 || hasLabelPosition(domain.options)) return;
+  const inside = solved.placed.filter((label) => label.id.startsWith('grandTotal:') && label.hidden === undefined && !label.pinned
+    && label.slot.startsWith('insideEnd') && label.lines.length === 1 && ctx.labelOffsets?.[label.id] === undefined);
+  if (inside.length === 0) return;
+  const strokes = comboStrokes(geometry).map(preparePolyline);
+  const points = geometry.plans.flatMap((plan) => plan.pts);
+  for (const label of inside) {
+    const ci = domain.cats.findIndex((c) => c.id === label.owner.categoryId);
+    if (domain.totalColumns[ci] || domain.posTop[ci]! <= 0) continue;
+    const top = area.y(domain.posTop[ci]!);
+    const font = label.font ?? area.labelFont;
+    const cap = ctx.measure!.capHeight?.(font) ?? font.size * 0.72;
+    // The figures stand in the middle of their line box.
+    const air = (label.rect.h - cap) / 2;
+    for (let gap = air + 3; gap >= TIGHT_TOTAL_GAP; gap -= 0.5) {
+      const rect = { ...label.rect, y: top - gap - cap - air };
+      const figures = { ...rect, y: top - gap - cap, h: cap };
+      if (strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
+        || points.some((point) => markerGap(figures, point, MARKER_R) < TIGHT_TOTAL_GAP)
+        || occupied.some(figures, 2, (claim) => claim.kind !== 'mark' && !(claim.kind === 'label' && sameOwner(claim.owner, label.owner)))) continue;
+      releaseLabel(occupied, label);
+      occupied.claim(rect, 'label', label.owner);
+      label.rect = rect;
+      label.slot = 'aboveStackTight';
+      label.ink = { token: 'ink' };
+      delete label.backing;
+      delete label.leader;
+      reseat(solved, requests.filter((request) => request.kind === 'segment' && request.owner.categoryId === label.owner.categoryId), occupied, ctx);
+      break;
+    }
+  }
+}
+
+/**
+ * A column value over a reference mark above its column reads as the reference value, so it goes into its column.
+ * It moves after every label has its seat, so no label is lost, and it stays where the column has no free seat.
+ */
+export function seatColumnValuesUnderReferences(solved: SolveResult, requests: LabelRequest[], domain: ComboDomain, area: ComboArea, geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx): void {
+  if (domain.columns.length !== 1 || hasLabelPosition(domain.options)) return;
+  for (const { categoryId, rect } of geometry.marks.referenceTicks) {
+    const label = solved.placed.find((placed) => placed.id === `grandTotal:${categoryId}`);
+    if (label?.slot !== 'aboveStackShifted' || label.hidden !== undefined || ctx.labelOffsets?.[label.id] !== undefined) continue;
+    const middle = rect.y + rect.h / 2;
+    if (middle < label.rect.y + label.rect.h || middle > area.y(domain.posTop[domain.cats.findIndex((c) => c.id === categoryId)]!)) continue;
+    const request = requests.find((other) => other.id === label.id)!;
+    reseat(solved, [{ ...request, candidates: request.candidates.filter((seat) => seat.slot.startsWith('insideEnd')) }], occupied, ctx);
   }
 }
 
@@ -797,7 +958,7 @@ export function planComboLabels(
   if (!deferInterior) linePointLabels(env, domain, area, geometry, requests, strokes, fills);
   // A value may sit on an area where it clears that fill's edges by the solver's pad; another series' value keeps off a shaded one.
   seatValuesOnGround(requests, geometry.areaGrounds, 2, (ground) => paints.css(ground.paint), !shadesFills(domain.options.annotations ?? []), ['point', 'grandTotal']);
-  referenceLabels(env, domain, area, requests);
+  referenceLabels(env, domain, area, geometry, paints, requests);
   growthLabels(env, area, requests);
   if (area.showCatTickRow) categoryLabels(domain, area, requests);
   placeCategoryTitle(area.catPlan, area.plot.x + area.plot.w, area.catRowY + 6, requests);

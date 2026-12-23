@@ -105,7 +105,7 @@ export interface AnchorResolution {
   format?: string;
   /** The value is a percent level: a difference of two such anchors is in percentage points. */
   percentLevel?: boolean;
-  /** A column total that lines may run over (combo): a difference draws its legs down to the column, not to the line. */
+  /** A column total that lines may run over (combo): a bracket draws its legs down to the column, not to the line. */
   underLines?: boolean;
   /** The value as the anchored mark's own value label prints it (unit, scale, precision); an `abs` without a format prints it. */
   markValueText?: string;

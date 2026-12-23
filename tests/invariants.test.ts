@@ -222,6 +222,8 @@ function assertGeometry(type: string, geometry: Geometry, theme: Theme, fixtureI
         legacyOwnMark(label, item)
       ) return false;
       if (item.kind === 'annotation' && label.owner.annotationId === item.owner.annotationId) return false;
+      // A stack total close under a line keeps clear of the line itself with its figures, not with its line box.
+      if (label.slot === 'aboveStackTight' && item.kind === 'mark' && item.owner.seriesId !== undefined) return false;
       // A gantt span or rule name may sit across an event or today rule (the crossableRule claim part):
       // the rule breaks around it. Only that part is exempt, and only while no drawn rule piece crosses the label.
       if (item.part === CROSSABLE_RULE_PART && label.kind === 'item') {

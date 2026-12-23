@@ -49,7 +49,7 @@ import { partialKeyForced, runningPeriodIds, saysToDate, toDateFits } from '../.
 import { chartString } from '../../strings';
 import { anomalyCorridor, columnAnomalyModel, refuseColumnEncodings, type AnomalyModel } from './anomaly';
 import type { ColumnDomain, ColumnEnv, ColumnVariant, ComputedTotal, IntegratedValue, NormSer } from './model';
-import { PANEL_KEYED } from './model';
+import { tickKeyed } from './model';
 import type { AnomalyColumnOptions } from './types';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import { numberMinus } from '../../numberMarks';
@@ -92,12 +92,6 @@ export function pyTickKeyed(domain: Pick<ColumnDomain, 'options' | 'pyRef'>, leg
 // The tick keeps its place beside a filtered stack even when the growth rate no longer applies.
 export function integratedTick(domain: ColumnDomain, series: NormSer, ci: number): boolean {
   return domain.pyRef === series && domain.stacks[ci]!.hasValue;
-}
-
-/** Whether the key names reference series `id` and its tick values keep the default content. */
-export function tickKeyed(options: AnomalyColumnOptions, legend: { items: { id: Id }[] } | undefined, id: Id): boolean {
-  if (kindSetting(options, 'tick') !== true) return false;
-  return legend?.items.some((item) => item.id === id) === true || (options as { [PANEL_KEYED]?: boolean })[PANEL_KEYED] === true;
 }
 
 /**

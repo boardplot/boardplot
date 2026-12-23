@@ -115,8 +115,8 @@ export interface ComboDomain {
   valueFmtOf: (s: NormSer, value?: NormVal) => (v: number) => string;
   /** Formatter for category `ci`'s column stack total: the one column's value formatter, else the primary raster. */
   totalFmtOf: (ci: number) => (v: number) => string;
-  /** With a view window, the mean over the source categories (valueLine 'mean'). */
-  sourceMean: number | undefined;
+  /** The mean a valueLine 'mean' draws, over the source categories that have a value. */
+  mean: number | undefined;
   /** The periods a mean covers where a window or zoom draws fewer (viewportMeanSpan). */
   meanSpan: (scope?: { from?: Id; to?: Id }) => string | undefined;
   /** The id of the averageMarker's value line, when one is drawn. */
@@ -193,6 +193,8 @@ export interface ComboArea {
   /** Top of the category row: under the lowest column and the total hanging under it. */
   catRowY: number;
   plot: Rect;
+  /** The plot that the size checks read, where the drawn one gives the lowest line value its room. */
+  floorPlot?: Rect;
   rightTickX: number;
   y: LinearScale;
   y0: number;
@@ -255,10 +257,11 @@ export interface ComboMarkGeometry {
   segEdges: Map<string, { v0: number; v1: number; v: number }>;
   segments: SegmentPlace[];
   plans: LinePlan[];
-  meanValue: number | undefined;
   /** Right ticks a value-line label may take the place of, decided after the annotation pass. */
   yieldingTicks: { labelId: Id; annotationId: Id; rect: Rect }[];
   /** The area fills as drawn, where another series' value may sit (label/areaGround.ts). */
   areaGrounds: AreaGround[];
+  /** Per line value: the seats close over its point, lowest first (lowerLiftedValues). */
+  valueLifts: Map<Id, () => SlotCandidate[]>;
 }
 

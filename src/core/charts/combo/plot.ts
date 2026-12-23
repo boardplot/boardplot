@@ -47,6 +47,7 @@ import {
   mutedMarkPaint,
   paintColor,
   panelTypeClass,
+  hatchGroundPaint,
   seriesPaint as themeSeriesPaint,
   emphasisWeight,
   strokeToken,
@@ -66,7 +67,7 @@ import { comboValueLabels, endpointGutters, FIRST_END_BELOW_TOTALS, INSIDE_ENDPO
 import type { ForecastBoundary } from '../line/forecast';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboPaints, type GrowthItem, type NormSer, type NormVal } from './model';
 import { formatShare } from '../../format';
-import { comboBandFraction, primaryLineMean, secondaryPrimaryRange } from './domain';
+import { comboBandFraction, secondaryPrimaryRange } from './domain';
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
@@ -75,6 +76,8 @@ import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
 import { inLegendOrder } from '../../legendOrder';
+import { fixedHeightCanvas } from '../../rowCanvas';
+import { triesSeat } from '../band/seatTrial';
 
 /** Clear air between the plot's right edge and the right-hand tick column. */
 const RIGHT_TICK_GAP = 8;
@@ -92,12 +95,12 @@ const GROWTH_ONE_LINE_SHARE = 0.2;
 /**
  * Each series' growth from its first to its last value, the line's first.
  * The columns' growth is that of the stack total. A series whose first value
- * is not positive has no growth rate and states none. A partial category is no end of a growth rate; the rate runs
- * between complete categories, and its name says the span when that span
+ * is not positive has no growth rate and states none. A partial category, or a stack total that lacks a part, is no end of a
+ * growth rate; the rate runs between complete categories, and its name says the span when that span
  * does not reach both axis ends.
  */
 function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[] {
-  const { cats, columns, lines, stackTotals, anyByCat } = domain;
+  const { cats, columns, lines, stackTotals, anyByCat, incompleteCats } = domain;
   const items: (GrowthItem & { rate: number })[] = [];
   const label = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
   const growth = (values: (number | null)[], name: string): Omit<GrowthItem, 'seriesId' | 'axis' | 'ink'> & { rate: number } | undefined => {
@@ -116,7 +119,7 @@ function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[
   const lineGrowth = line && growth(line.vals.map((val) => val.v), line.label);
   if (line && lineGrowth) items.push({ seriesId: line.id, ...lineGrowth, axis: 'secondary', ink: 'ink' });
   const columnGrowth = columns.length > 0
-    ? growth(cats.map((c, ci) => (anyByCat[ci] ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '')
+    ? growth(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '')
     : undefined;
   if (columnGrowth) items.push({ seriesId: columns[0]!.id, ...columnGrowth, axis: 'primary', ink: 'inkMuted' });
   // The growth rates are changes in percent: one signed set.
@@ -386,6 +389,7 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
     label: s.label,
     paint: paints.key(s, i),
     pattern: s.scenario === 'FC' ? 'hatch45' : s.scenario === 'PL' ? 'outline' : undefined,
+    ...(s.scenario === 'FC' ? { hatchGround: hatchGroundPaint(paints.column(s, i)) } : {}),
     ...paints.edge(paints.key(s, i), scenarioPattern(s, {})),
   }));
   const painted = columns.flatMap((s) => s.vals.flatMap((val) => (val.v === null || val.v === 0 ? [] : [scenarioPattern(s, val)])));
@@ -838,11 +842,7 @@ export function comboPlotArea(
   const valueLineFont = { ...labelFont, weight: emphasisWeight(theme) };
   const rightLineLabels = (domain.options.annotations ?? []).filter(a => a.kind !== 'event').flatMap((annotation, index) => {
     if (annotation.kind !== 'valueLine' || annotation.label === false || (annotation.side ?? 'right') !== 'right') return [];
-    const value = typeof annotation.value === 'number' ? annotation.value : domain.columnsAdd
-      ? domain.sourceMean ?? (columns.length > 0 && cats.length > 0
-        ? cats.reduce((sum, _, ci) => sum + domain.posTop[ci]! + domain.negBot[ci]!, 0) / cats.length
-        : primaryLineMean(domain.lines.map(s => ({ s, pts: [] })), domain.secondaryActive))
-      : undefined;
+    const value = typeof annotation.value === 'number' ? annotation.value : domain.mean;
     if (value === undefined) return [];
     const example = annotation.format ?? domain.options.format;
     // Without a format the label prints what the annotation pass prints: a typed value as a late
@@ -948,8 +948,19 @@ export function comboPlotArea(
   // total hanging under it; the plot makes that room.
   const hangingRoom = showCatTickRow && domain.options.labels !== false ? Math.max(measure('0', labelFont).height, gtH) + 4 : 0;
   const lowest = Math.min(0, minOf(domain.negBot));
-  // A stack's total hangs under it when nothing of the stack is above zero.
-  const hangingEnd = Math.min(0, minOf(domain.negBot.map((bottom, ci) => (domain.posTop[ci]! <= 0 ? bottom : 0))));
+  const { dLo, dHi, pticks, secondaryDomain } = domain;
+  const secondaryRange = secondaryDomain ? domain.lineFloat?.range ?? secondaryPrimaryRange(options, secondaryDomain, pticks) : undefined;
+  // Where a value of this series stands on the primary scale.
+  const onPrimary = (series: NormSer, value: number): number => series.axis === 'secondary' && secondaryDomain && secondaryDomain[1] > secondaryDomain[0]
+    ? secondaryRange![0] + (value - secondaryDomain[0]) / (secondaryDomain[1] - secondaryDomain[0]) * (secondaryRange![1] - secondaryRange![0]) : value;
+  const lowestOf = (series: readonly NormSer[]): number => Math.min(0, ...series.map((s) => minOf(s.vals.map((val) => (val.v === null ? 0 : onPrimary(s, val.v))))));
+  const lowestLine = lowestOf(lines);
+  // A stack's total hangs under it when nothing of the stack is above zero, and a line's value under its lowest point.
+  // A fixed height takes the line's room from the plot: the line gets it only where it costs no label, and the size checks leave it out.
+  const stackEnd = Math.min(0, minOf(domain.negBot.map((bottom, ci) => (domain.posTop[ci]! <= 0 ? bottom : 0))));
+  const pinned = fixedHeightCanvas(options);
+  const underLine = lowestLine < lowest && (!pinned || triesSeat(options));
+  const hangingEnd = underLine ? Math.min(lowestLine, stackEnd) : stackEnd;
   const rawBandPad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
   const baseTopPad = topPad;
   const plotH0NoBand = frame.plot.h - catBandH - baseTopPad;
@@ -976,31 +987,30 @@ export function comboPlotArea(
   };
   // keep room for the value labels and for separated anomaly labels.
   const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
-  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - (plotH0NoBand - hangingReserveNoBand));
+  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot
+    - (plotH0NoBand - (pinned ? hangingLabelReserve(plotH0NoBand, [dLo, dHi], stackEnd, hangingRoom) : hangingReserveNoBand)));
   if (showPrimaryAxis) {
     plot.x += leftAxisReserve;
     plot.w = Math.max(10, plot.w - leftAxisReserve);
   }
   plot.w = Math.max(10, plot.w - rightReserve);
-  const { dLo, dHi, pticks, secondaryDomain } = domain;
-  const secondaryRange = secondaryDomain ? domain.lineFloat?.range ?? secondaryPrimaryRange(options, secondaryDomain, pticks) : undefined;
   // A line end needs a free text row above its point and any column there.
   // Reserve only the missing room inside the scale. Frame height is unchanged.
   const endpointAir = columns.length === 0 || !(dHi > dLo) || sharesOnColumns ? 0 : Math.max(0,
     maxOf([...texts.first, ...texts.last].flatMap(([id, end]) => {
       const series = lines.find(s => s.id === id);
       if (series?.kind !== 'line' || end.suppressed) return [];
-      const raw = series.vals[end.ci]!.v ?? dLo;
-      const lower = secondaryRange?.[0] ?? pticks[0]!;
-      const upper = secondaryRange?.[1] ?? pticks[pticks.length - 1]!;
-      const plotted = series.axis === 'secondary' && secondaryDomain && secondaryDomain[1] > secondaryDomain[0]
-        ? lower + (raw - secondaryDomain[0]) / (secondaryDomain[1] - secondaryDomain[0]) * (upper - lower) : raw;
-      const value = Math.max(plotted, domain.posTop[end.ci]!);
+      const raw = series.vals[end.ci]!.v;
+      const value = Math.max(raw === null ? dLo : onPrimary(series, raw), domain.posTop[end.ci]!);
       const share = Math.max(0, Math.min(1, (dHi - value) / (dHi - dLo)));
       const room = measure(end.text, labelFont).height + MARKER_R + 4;
       return share < 1 ? [Math.ceil((room - share * plot.h) / (1 - share))] : [];
     })));
   const y = linearScale([dLo, dHi], [plot.y + plot.h, plot.y + Math.min(endpointAir, plot.h / 3)]);
+  const y2 = secondaryDomain ? linearScale(secondaryDomain, [y(secondaryRange![0]), y(secondaryRange![1])]) : y;
+  const plotBottom = plot.y + plot.h + hangingReserve;
+  // A line or a reference that runs under the lowest column would cross the names there: they stand under the last tick, or under that mark and its value.
+  const lowestMark = Math.min(lowestLine, lowestOf(domain.refs));
   // The engine's own date labels make a date row whatever their words (catPlan.dateNumeric).
   const dateNumericTicks = catPlan.dateNumeric || dateNames;
   return {
@@ -1010,15 +1020,17 @@ export function comboPlotArea(
     dateNumericTicks,
     // A date row stays at the plot's bottom band; prose reads under the
     // lowest column and the value or total hanging under it.
-    catRowY: dateNumericTicks ? plot.y + plot.h + hangingReserve : categoryRowTop(y, lowest, hangingEnd, hangingRoom),
+    catRowY: dateNumericTicks ? plotBottom : y(lowestMark) <= y(lowest) + 0.5 || lowestLine < lowest && !underLine ? categoryRowTop(y, lowest, hangingEnd, hangingRoom)
+      : showPrimaryAxis || rightAxisActive ? plotBottom : Math.min(plotBottom, y(lowestMark) + hangingRoom),
     showCatTickRow, catBandH, plot,
+    ...(pinned && underLine ? { floorPlot: { ...plot, h: plot.h + hangingReserve - hangingLabelReserve(plotH0, [dLo, dHi], stackEnd, hangingRoom) } } : {}),
     // The names may rise to the frame top, under the axis titles.
     ...(stair ? { stairTop: frame.plot.y + axisTitles.height } : {}),
     rightTickX: plot.x + plot.w + RIGHT_TICK_GAP,
     anomalyLabelX: plot.x + plot.w + rightAxisReserve + gutters.last + growthReserve + 4,
     y,
     y0: y(0),
-    y2: secondaryDomain ? linearScale(secondaryDomain, [y(secondaryRange![0]), y(secondaryRange![1])]) : y,
+    y2,
     ...(growthList.length > 0 ? {
       growth: {
         x: plot.x + plot.w + rightAxisReserve + GROWTH_GAP - 2, valueFont: growthValueFont, nameFont: growthNameFont, oneLine: growthPlan.oneLine,

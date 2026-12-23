@@ -351,7 +351,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         ? { ...(suppressTitle ? { title: '' } : {}), ...(labels !== undefined ? { labels } : {}) }
         : {}),
       ...panelAnnotations(panel),
-      ...(legendInput && def.type === 'column' ? { [Symbol.for('boardplot.panelKeyed')]: true } : {}),
+      ...(legendInput && (def.type === 'column' || def.type === 'combo') ? { [Symbol.for('boardplot.panelKeyed')]: true } : {}),
       ...(uniformLineEndpointLegend && def.type === 'line'
         ? { gridEndpointIdentity: 'legend' as const }
         : {}),
