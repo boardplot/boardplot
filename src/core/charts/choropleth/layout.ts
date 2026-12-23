@@ -1,4 +1,5 @@
 import { a11yDescription } from '../../a11yDescription';
+import { chartString as sharedString } from '../../strings';
 import { chartString } from '../../strings/choropleth';
 import { disclosureNote } from '../../notes';
 import { chartTheme } from '../chartEnv';
@@ -48,11 +49,11 @@ import type {
   ChoroplethMarks,
   ChoroplethOptions,
 } from './types';
-import { buildGeoScale, geoLabelFont, quietLandPaint, ingestGeoRegions, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoPolarityCaption, geoScaleHints, KEY_BESIDE_GAIN } from '../geoScale';
+import { buildGeoScale, geoLabelFont, quietLandPaint, ingestGeoRegions, geoStatePattern, geoStateLabel, geoStateLegend, geoStateCounts, geoScaleHints, shareDarkInk, KEY_BESIDE_GAIN } from '../geoScale';
 import { compareText } from '../../text';
 import { geoOverlayDiameter, geoOverlayInFrame, geoOverlayLegend, renderGeoOverlays, reserveGeoOverlayGlyphs } from './overlays';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
-import { layoutMapKeys, mapMemberColumnWidth, mapKeysSize, MAP_GAP, smallRegionIds, shortestRegionName, valueTable, VALUE_TABLE_MAX_ROWS } from './smallMembers';
+import { layoutMapKeys, MORE_MEMBERS, mapMemberColumnWidth, mapKeysSize, MAP_GAP, smallRegionIds, shortestRegionName, valueTable, VALUE_TABLE_MAX_ROWS } from './smallMembers';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { chartSizing, FRAME_FIT_PROBE, type FrameFitProbe, heightOmitted, MAP_WIDTH_BOUND, type MapWidthProbe, copyFitDrawing, sameContent, resolveSizing } from '../../sizing';
 import { fitsRoom, widthsThatFit } from '../../generatedWidths';
@@ -61,7 +62,7 @@ import { textScaleOf } from '../../typeFloors';
 import type { GeoOverlay } from './overlayTypes';
 import { geoOptionRefusals } from './geoRefusals';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
-import { outsideLabelGuard } from './outsideLabels';
+import { inPolygon, outsideLabelGuard } from './outsideLabels';
 import { pushAll } from '../../arrays';
 import { ruleFormatter } from '../../ruleFormatter';
 
@@ -83,7 +84,7 @@ interface RegionLabelVariant {
   font: FontSpec;
   leader: boolean;
   /** A callout off the map: its seats are built against what is placed when its turn comes. */
-  callout?: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit) => RegionCallout;
+  callout?: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit, start?: FittedGeoRegion) => RegionCallout;
 }
 
 interface RegionCallout {
@@ -114,6 +115,8 @@ interface PreparedMapFit {
 
 type RegionLabelSolveResult = ReturnType<typeof solveLabels> & {
   fontByLabel: Map<string, FontSpec>;
+  /** Starts the leaders that cross their own region twice on the near shore, over what `occupied` holds by then. */
+  shorten?: (occupied: OccupiedIndex) => void;
 };
 
 type CalloutLabel = Pick<RegionLabelSolveResult['placed'][number], 'id' | 'kind' | 'hidden' | 'rect' | 'backing' | 'leader'>;
@@ -140,6 +143,8 @@ function sameCalloutClaim(a: OccupiedClaim, b: OccupiedClaim): boolean {
 const MAP_PAD = 8;
 /** A plot this much wider than tall is a wide slot: the one where an unnamed key may stand beside the map. */
 const WIDE_SLOT = 1.6;
+/** The least plot width of a map whose key lists regions. */
+const MIN_MAP_W = 200;
 // The mandatory inset-scale footnote consumes one dashboard frame line.
 const US_MAP_PAD_Y = 6;
 const LEADER_GUTTER = 92;
@@ -165,6 +170,8 @@ const REGION_VALUES_MIN_WIDTH = 560;
 /** A leader longer than this share of the map width sends its region to the table. */
 const LISTED_LEADER_FRACTION = 0.2;
 const LISTED_PASSES = 4;
+/** A pass whose list may move the key beside the map, and one whose list counts the regions it leaves out. */
+const ROOMY_PASS = LISTED_PASSES + 1, COUNTED_PASS = LISTED_PASSES + 2;
 /** The value table may take this share of the map row beside the map; else it goes under the map. */
 const TABLE_MAX_SHARE = 0.45;
 const TABLE_GAP = 16;
@@ -307,6 +314,8 @@ function layoutMapPass(
   noteTrial?: MapNoteTrial,
   checkListedKey?: { taller?: number },
   rootFrameProbe?: FrameFitProbe,
+  /** The map stands in for a value table that found no place: it keeps the plain list, and the table is its other form. */
+  forTable = false,
 ): Geometry<ChoroplethMarks, ChoroplethDerived> {
   // A taller listed alternative, a changed table or a map grown by its rows
   // can change the winning drawing. The one-frame shortcut excludes these.
@@ -552,10 +561,9 @@ function layoutMapPass(
     // A classed key labels its class joins on boundary ticks.
     classRanges: false,
     midpointLabel: options.scale?.kind === 'diverging' ? options.scale.midpointLabel : undefined,
-    // Which end is better; the band ranges say which class an edge joins.
-    caption: geoPolarityCaption(scale, options) ? `${geoPolarityCaption(scale, options)}.` : undefined,
     // A small region the data never names has nothing to list: the map does not label it either.
     smallIds: new Set([...smallIds].filter((id) => valuesById.has(id))), pack, values: valuesById, states: statesById, theme, measure, fmt, occupied, solveCtx,
+    ...(pass === COUNTED_PASS ? { more: labelPolicy.eligibleIds.size } : {}),
     // One list title at every width, for small regions and dropped labels alike.
     smallTitle: chartString(options, 'hiddenMapLabels'),
   } as const;
@@ -571,21 +579,36 @@ function layoutMapPass(
   }
   // An unnamed key stands in a column beside the map, instead of a row above it, when the map
   // comes out clearly larger that way: a wide slot of a set height, which the key row would eat. The
-  // choice counts the small regions only, so a later pass that lists more labels keeps it.
+  // choice counts the small regions only, so a later pass that lists more labels keeps it; in a roomy
+  // pass the longer list may move the key into the column too.
   let position: 'right' | 'left' | 'bottom' | 'top' | 'auto' = named ? legendOptions.position : 'auto';
   const widthFloor = PLOT_W_FLOOR_DEMOTED * size.width;
-  if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h) try {
-    const decide = { ...keyBase, smallIds: new Set([...baseSmallIds].filter((id) => valuesById.has(id))) };
-    const mapWidthFor = (w: number, h: number) => Math.min(w - 2 * MAP_PAD, (Math.min(h, sideCapH) - 2 * yPad) / packAspect);
-    const rowH = mapKeysSize({ ...decide, position, plot: plot0 }).h;
-    const columnW = mapKeysSize({ ...decide, position: 'right', plot: plot0 }).w;
-    // A column that leaves the map under the width floor of a side key stays a row.
-    if (plot0.w - columnW - MAP_GAP >= widthFloor
-      && mapWidthFor(plot0.w - columnW - MAP_GAP, plot0.h) > KEY_BESIDE_GAIN * mapWidthFor(plot0.w, plot0.h - rowH - MAP_GAP)) position = 'right';
-  } catch (error) {
-    // A key that does not fit the column keeps its row.
-    if (!(error instanceof NormalizeError) || error.code !== 'geo-key-overflow') throw error;
-  }
+  const keyMaxW = Math.max(1, plot0.w - MAP_GAP - widthFloor);
+  const mapWidthFor = (w: number, h: number) => Math.min(w - 2 * MAP_PAD, (Math.min(h, sideCapH) - 2 * yPad) / packAspect);
+  /** The width of the drawn map beside a key column and under a key row that hold these regions; 0 where the key does not fit. */
+  const mapWidths = (ids: ReadonlySet<string>, more?: number) => {
+    const list = ids !== baseSmallIds;
+    const keys = { ...keyBase, more, ...(list ? { keyMaxW } : {}), smallIds: new Set([...ids].filter((id) => valuesById.has(id))) };
+    const widthAt = (position: 'right' | 'top') => {
+      try {
+        const { w, h } = mapKeysSize({ ...keys, position, plot: plot0 });
+        // A key column that leaves the map under the width floor of a side key stays a row. A list may
+        // take more: a roomy pass has a floor of its own for the drawn map.
+        return position === 'top' ? mapWidthFor(plot0.w, plot0.h - h - MAP_GAP)
+          : plot0.w - w - (list ? 0 : MAP_GAP) >= (list ? MIN_MAP_W : widthFloor) && (!list || h <= plot0.h) ? mapWidthFor(plot0.w - w - MAP_GAP, plot0.h) : 0;
+      } catch (error) {
+        // A key that does not fit the column keeps its row.
+        if (!(error instanceof NormalizeError) || error.code !== 'geo-key-overflow') throw error;
+        return 0;
+      }
+    };
+    return { beside: widthAt('right'), under: widthAt('top') };
+  };
+  if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h
+    && [baseSmallIds, ...(pass >= ROOMY_PASS ? [smallIds] : [])].some((ids) => {
+      const { beside, under } = mapWidths(ids, ids === smallIds ? keyBase.more : undefined);
+      return beside > KEY_BESIDE_GAIN * under;
+    })) position = 'right';
   // A key the spec put beside the map stays there while the map keeps its share of the width; else it stands in the row above.
   if (named && (position === 'right' || position === 'left')) {
     let columnW = Infinity;
@@ -604,7 +627,7 @@ function layoutMapPass(
       position = 'top';
     }
   }
-  const keyInput = { ...keyBase, position } as const;
+  const keyInput = { ...keyBase, position, ...(!named && pass >= ROOMY_PASS ? { keyMaxW } : {}) } as const;
   let sideKeyH = 0;
   // A key whose labels do not fit the block keeps the row over the map.
   if (sideWanted) try {
@@ -707,7 +730,7 @@ function layoutMapPass(
   // and the listed passes take over. When they do not fit, or a region would
   // lose its value, the table goes under the map: values before map size.
   if (table && !tablePlace && tableMode === 'auto') {
-    const fallback = layoutMapPass(data, { ...options, valueTable: false }, listed, pass, new Map(), omittedOverlays, noteTrial);
+    const fallback = layoutMapPass(data, { ...options, valueTable: false }, listed, pass, new Map(), omittedOverlays, noteTrial, undefined, undefined, true);
     const valueLost = (geometry: typeof fallback) => geometry.labels.some(label => label.kind === 'category' && label.hidden && label.hidden !== 'redundant'
       && valuesById.get(label.owner.categoryId!) != null
       && !geometry.labels.some(cell => cell.id === `small-member-value:${label.owner.categoryId}` && !cell.hidden));
@@ -717,7 +740,9 @@ function layoutMapPass(
   if (table && !tablePlace) mapArea = { ...area, h: Math.min(area.h, naturalMapH(area.w)) };
   const tableDrawn = table && tablePlace ? table.draw(tablePlace.x, tablePlace.y, tablePlace.perColumn, occupied, solveCtx, tablePlace.width, tablePlace.full) : undefined;
   // Callouts stay in the band the map stands in, not in the empty rest of a tall frame.
-  const mapCtx: SolveCtx = { ...solveCtx, plot: { ...solveCtx.plot, h: mapArea.y + mapArea.h - solveCtx.plot.y } };
+  // Beside a list they keep the list's gap, so no callout reads as a part of it.
+  const listBeside = pass >= ROOMY_PASS && (small.position === 'right' || small.position === 'left');
+  const mapCtx: SolveCtx = { ...solveCtx, plot: { ...solveCtx.plot, ...(listBeside ? { x: mapArea.x, w: mapArea.w } : {}), h: mapArea.y + mapArea.h - solveCtx.plot.y } };
   const naturalHeight = Math.ceil(size.height - area.h + naturalAreaH - 1e-6);
   const mapLabels = { ...labelPolicy, eligibleIds: new Set([...labelPolicy.eligibleIds].filter((id) => !smallIds.has(id))),
     leaderIds: new Set([...labelPolicy.leaderIds].filter((id) => !smallIds.has(id))) };
@@ -733,7 +758,7 @@ function layoutMapPass(
   }
   const sizing = resolveSizing(chartSizing('choropleth'), size, {
     ...(smallIds.size ? { minWidth: size.width - frameResult.plot.w +
-      (small.position === 'right' || small.position === 'left' ? small.blocks.w + 200 : Math.max(200, small.blocks.w)) } : {}),
+      (small.position === 'right' || small.position === 'left' ? small.blocks.w + MIN_MAP_W : Math.max(MIN_MAP_W, small.blocks.w)) } : {}),
     minHeight: Math.max(size.height - frameResult.plot.h + small.minPlotH,
       size.height - area.h + (table && tablePlace ? sideForm ? Math.max(minMapHeight, sideBlockH)
         : tablePlace.y === area.y ? Math.max(minMapHeight, table.size(tablePlace.perColumn).h)
@@ -883,7 +908,7 @@ function layoutMapPass(
     if (!geoOverlayInFrame(anchor, mapFrame) || (heightReady && glyphDiscs.some(prior => Math.hypot(anchor.x - prior.x, anchor.y - prior.y) < radius + prior.radius))) nextOmitted.add(overlay.id);
     else glyphDiscs.push({ ...anchor, radius });
   });
-  if (nextOmitted.size > omittedOverlays.size) return layoutMapPass(data, options, listed, pass, new Map(), nextOmitted, noteTrial);
+  if (nextOmitted.size > omittedOverlays.size) return layoutMapPass(data, options, listed, pass, new Map(), nextOmitted, noteTrial, undefined, undefined, forTable);
 
   const nodes: SceneNode[] = [...frameResult.nodes];
   // Region outline, the grammar's hair stroke. It is centred on the path, so a
@@ -1023,6 +1048,16 @@ function layoutMapPass(
     (overlay, index) => resolveChoroplethOverlayAnchor(overlay, index, fitted, idIndex, pack), occupied);
 
   const solved = drawnLabels?.solved ?? solveRegionLabels(labelPlans, occupied, mapCtx, outsideFits);
+  shareDarkInk(solved.placed);
+  // A list without the room for every region counts the regions it leaves out, once the map has its labels.
+  const moreRow = small.placed.find((label) => label.id === MORE_MEMBERS);
+  if (moreRow) {
+    const count = solved.placed.filter((label) => label.hidden).length;
+    if (count) {
+      moreRow.text = sharedString(options, 'moreListed', { count });
+      moreRow.lines = [moreRow.text];
+    } else small.placed.splice(small.placed.indexOf(moreRow), 1);
+  }
   // The complete value table is already the second home for an unplaced map label.
   if (tableDrawn) for (const label of solved.placed) {
     const id = label.owner.categoryId;
@@ -1056,7 +1091,7 @@ function layoutMapPass(
   }
   pushAll(warnings, solved.warnings);
   pushAll(warnings, tableDrawn?.warnings ?? []);
-  const overlayResult = renderGeoOverlays({ options,
+  const drawOverlays = (occupied: OccupiedIndex, under?: Parameters<typeof renderGeoOverlays>[0]['under']) => renderGeoOverlays({ options,
     overlays: data.overlays ?? [],
     omitted: omittedOverlays,
     frame: mapFrame,
@@ -1074,7 +1109,28 @@ function layoutMapPass(
     theme,
     measure,
     ignoredBaseParts: new Set(['region', 'noDataHatch']),
+    regionLabels: solved.placed,
+    under,
   });
+  const nearest = overlays.length ? createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height }) : occupied;
+  if (overlays.length) for (const claim of occupied.snapshot()) nearest.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+  let overlayResult = drawOverlays(nearest);
+  const onOneFill = overlays.length ? drawOverlays(occupied, (rect) => {
+    const box = { x: rect.x - 1, y: rect.y, w: rect.w + 2, h: rect.h };
+    for (const mark of marks.regions) {
+      const region = mark.state === 'not-in-data' ? undefined : fitted.regions.find(({ id }) => id === mark.id);
+      if (!region) continue;
+      if (candidatesMeetingOutline([{ slot: '', rect: box, penalty: 0 }], region)[0]) return 'edge';
+      if (region.polygons.some((polygon) => inPolygon(rect, polygon))) return mark.state !== 'value' ? 'edge' : { insideFill: paintColor(theme, mark.fill), insidePaint: mark.fill };
+    }
+    return undefined;
+  }) : undefined;
+  // A marker text that keeps off the outlines can take the seat of another one, and the count of printed
+  // texts chooses the list and the map size. So the texts move only where the same ones print.
+  if (onOneFill?.labels.every((label, index) => !label.hidden === !overlayResult.labels[index]!.hidden)) overlayResult = onOneFill;
+  else occupied = nearest;
+  // Every text of the map has its seat by now, so a region label that moves takes none from a marker text.
+  solved.shorten?.(occupied);
   pushAll(warnings, overlayResult.warnings);
   if (overlayResult.marks.length) marks.overlays = overlayResult.marks;
 
@@ -1155,6 +1211,7 @@ function layoutMapPass(
   // Both moves, and passes below them, can reach the same listed set; each
   // set is laid out once per frame.
   let rejectedKey: string | undefined;
+  let drawn = geometry;
   for (const move of [[...lost, ...far], lost, lost.length ? [...labelPolicy.eligibleIds] : []]) {
     if (!move.length) continue;
     const ids = new Set([...(listed ?? []), ...move]);
@@ -1187,9 +1244,55 @@ function layoutMapPass(
       // A longer list must not widen a side key past the width floor.
       ((position !== 'right' && position !== 'left') || next.plot.w >= widthFloor) &&
       (next.sizing?.minHeight ?? 0) <= next.size.height && hidden(next) <= hidden(geometry);
-    if (fits) return next;
+    if (fits) { drawn = next; break; }
   }
-  return geometry;
+  if (pass || !pinnedHeight || table || forTable) return drawn;
+  // On a set height the list takes its room from the map. A roomy pass gives the map more of it, and
+  // stands only where it prints every region name, value and marker text of the drawing above.
+  const drawnWidth = ({ derived: { mapFrame: { w, h } } }: typeof geometry) => Math.min(w, h / packAspect);
+  const printed = (from: typeof geometry) => new Set(from.labels.flatMap(({ id, owner, hidden, shows, text }) => {
+    const region = owner.categoryId;
+    return hidden ? [] : id === `category:${region}` ? shows ? [region!, `${region}=`] : [region!]
+      : id === `small-member-value:${region}` ? [`${region}=`] : id.startsWith('overlay:') ? [`${id}:${text}`] : [];
+  }));
+  const unlabelled = (from: typeof geometry) => from.labels.flatMap(({ id, owner: { categoryId }, hidden }) =>
+    hidden && id === `category:${categoryId}` && valuesById.has(categoryId!) ? [categoryId!] : []);
+  const required = printed(drawn);
+  const left = unlabelled(drawn).sort(compareText);
+  /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
+  const roomy = (floor: number, must: readonly string[], count?: number) => {
+    for (;;) {
+      const ids = [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
+      const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
+      if (Math.max(beside, under) < floor) return undefined;
+      const next = layoutMapPass(data, options, new Set(ids), count === undefined ? ROOMY_PASS : COUNTED_PASS, new Map(), omittedOverlays, noteTrial);
+      if (drawnWidth(next) < floor || next.labels.some((label) => label.hidden && label.slot === 'smallMember')
+        || (next.sizing?.minHeight ?? 0) > size.height || (next.sizing?.minWidth ?? 0) > size.width) return undefined;
+      const shown = printed(next);
+      const missing = new Set([...[...required].filter((item) => !shown.has(item)).map((item) => item.replace(/=$/, '')), ...(count === undefined ? unlabelled(next) : [])]);
+      if (!missing.size) return next;
+      if ([...missing].some((id) => !valuesById.has(id) || ids.includes(id))) return undefined;
+      must = [...must, ...missing];
+    }
+  };
+  // A list that names more regions takes room from the map down to the floor of a side key; else the map must come out clearly larger.
+  const least = Math.min(PLOT_W_FLOOR_DEMOTED * drawnWidth(geometry), drawnWidth(drawn));
+  const complete = left.length || drawnWidth(drawn) < drawnWidth(geometry)
+    ? roomy(left.length ? least : KEY_BESIDE_GAIN * drawnWidth(drawn), unlabelled(geometry)) : undefined;
+  if (complete || !left.length) return complete ?? drawn;
+  // No list holds every region: the longest one that fits keeps the list's order and counts the others.
+  // It takes the room the map leaves free, and room from the map only where that holds no list.
+  const held = drawn.labels.flatMap(({ id, owner }) => (id === `small-member-value:${owner.categoryId}` ? [owner.categoryId!] : []));
+  for (const floor of [drawnWidth(drawn), least]) {
+    let best: typeof geometry | undefined;
+    for (let low = Math.max(1, held.length), high = valuesById.size; low <= high;) {
+      const count = (low + high) >> 1;
+      const next = roomy(floor, held, count);
+      if (next) { best = next; low = count + 1; } else high = count - 1;
+    }
+    if (best) return best;
+  }
+  return drawn;
 }
 
 function prepareMapLayout(pack: GeoPack, plot: Rect, laneSpan: { y: number; h: number }, occupied: OccupiedIndex, valuesById: Map<string, number | null>, labelPolicy: RegionLabelPolicy, visibleMarkerIds: Set<string>, theme: Theme,
@@ -1444,7 +1547,6 @@ function solveRegionLabels(
   const calloutLabels = () => {
     if (!labelOccupied) {
       labelOccupied = createOccupiedIndex(ctx.canvas ?? ctx.plot);
-      const isLabelOrLeader = (claim: OccupiedClaim) => claim.kind === 'label' || claim.part === 'regionLeader';
       const claims = calloutPass && result.placed.length === inlineCount
         ? calloutPass.claims.filter(isLabelOrLeader) : occupied.snapshot(isLabelOrLeader);
       for (const claim of claims) {
@@ -1455,6 +1557,7 @@ function solveRegionLabels(
   };
   const regionHit = calloutPass && escalated >= 12 ? regionWitnesses(calloutPass.claims, ctx.plot) : undefined;
   const solvedLeaders: { placed: ReturnType<typeof solveLabels>['placed'][number]; region: FittedGeoRegion }[] = [];
+  const placedCallouts: Parameters<typeof shortenCallout>[0][] = [];
   for (const item of unresolved.slice(0, escalated)) {
     const callout = item.plan.variants.find((variant) => variant.callout);
     if (callout) {
@@ -1485,6 +1588,7 @@ function solveRegionLabels(
           const to = calloutTerminus(from, placed.rect);
           placed.leader = { d: polylinePath([from, to]), curved: false };
           claimLeaderRoute([from, to], occupied, item.plan.region.id);
+          placedCallouts.push({ placed, region: item.plan.region, search: (start, occupied, labels) => callout.callout!(occupied, ctx.plot, labels, ctx.canvas, regionHit, start) });
           continue;
         }
       }
@@ -1506,6 +1610,9 @@ function solveRegionLabels(
   if (calloutPass) calloutPasses.set(outsideFits, calloutPass);
   // A gutter probe reads only hidden labels once placement ends.
   if (!reads) routeAndClaimLeaders(solvedLeaders, result.placed, ctx.plot, occupied, outsideFits);
+  if (!reads && placedCallouts.length) result.shorten = (occupied) => {
+    for (const callout of placedCallouts) shortenCallout(callout, outsideFits, occupied);
+  };
   return result;
 }
 
@@ -2316,8 +2423,8 @@ function labelPlanForRegion(
           request: regionLabelRequest(region, compactText, compactFont, priority, [], valueText),
           font: compactFont,
           leader: false,
-          callout: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit) =>
-            calloutCandidates(region, compactText, compactFont, measure, occupied, plot, outsideFits, crossingCallouts, labels, canvas, regionHit),
+          callout: (occupied: OccupiedIndex, plot: Rect, labels: OccupiedIndex, canvas?: Rect, regionHit?: RegionHit, start = region) =>
+            calloutCandidates(start, compactText, compactFont, measure, occupied, plot, outsideFits, crossingCallouts, labels, canvas, regionHit),
         },
       ];
   if (leaderLane) {
@@ -3086,6 +3193,8 @@ function calloutTerminus(from: GeoPoint, rect: Rect): GeoPoint {
   return [Math.max(x, Math.min(from[0], x + (rect.w + 4))), Math.max(y, Math.min(from[1], y + (rect.h + 4)))];
 }
 
+const isLabelOrLeader = (claim: OccupiedClaim) => claim.kind === 'label' || claim.part === 'regionLeader';
+
 type RegionHit = (rect: Rect) => OccupiedClaim | undefined;
 
 /** A cell suggests one fixed region rectangle. Only an exact padded overlap can block a seat. */
@@ -3219,6 +3328,58 @@ function calloutCandidates(
   }
   const sorted = (candidates.length ? candidates : crossingCandidates).sort((a, b) => a.penalty - b.penalty || compareText(a.slot, b.slot));
   return { candidates: bestOnly && sorted.length ? [sorted[0]!] : sorted, hatchBlocked };
+}
+
+/**
+ * A leader that leaves its region and crosses it again (an island, a bay's far shore) starts at
+ * another inner point of the region's main shape, where that gives a shorter leader over one shore.
+ */
+function shortenCallout(
+  { placed, region, search }: { placed: ReturnType<typeof solveLabels>['placed'][number]; region: FittedGeoRegion; search: (start: FittedGeoRegion, occupied: OccupiedIndex, labels: OccupiedIndex) => RegionCallout },
+  outsideFits: ReturnType<typeof outsideLabelGuard>,
+  occupied: OccupiedIndex,
+): void {
+  const { anchor } = region;
+  if (!recrossed(region, anchor, placed.rect)) return;
+  const main = region.polygons.find((polygon) => inPolygon(anchor, polygon));
+  if (!main) return;
+  const labels = createOccupiedIndex({ x: 0, y: 0, w: 0, h: 0 });
+  for (const claim of occupied.snapshot(isLabelOrLeader)) labels.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+  const old = calloutTerminus([anchor.x, anchor.y], placed.rect);
+  let best = Math.hypot(old[0] - anchor.x, old[1] - anchor.y);
+  let route: GeoPoint[] | undefined;
+  const step = CALLOUT_MAX_LEADER / 3;
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+    const x = anchor.x + i * step, y = anchor.y + j * step;
+    if (![[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].every(([dx, dy]) => inPolygon({ x: x + dx!, y: y + dy! }, main))) continue;
+    const seat = search({ ...region, anchor: { ...anchor, x, y, clearance: 0 } }, occupied, labels).candidates[0];
+    if (!seat || recrossed(region, { x, y }, seat.rect)) continue;
+    const to = calloutTerminus([x, y], seat.rect);
+    const length = Math.hypot(to[0] - x, to[1] - y);
+    if (length >= best || !outsideFits(region.id, seat.rect, [x, y], to)) continue;
+    best = length;
+    placed.rect = { ...seat.rect };
+    placed.slot = seat.slot;
+    route = [[x, y], to];
+  }
+  if (!route) return;
+  placed.leader = { d: polylinePath(route), curved: false };
+  occupied.claim(placed.rect, 'label', placed.owner);
+  claimLeaderRoute(route, occupied, region.id);
+}
+
+/** Whether the leader runs over its own region again after it left it. A fjord's edge or an islet, under 6 px, does not count. */
+function recrossed(region: FittedGeoRegion, from: { x: number; y: number }, rect: Rect): boolean {
+  const to = calloutTerminus([from.x, from.y], rect);
+  const samples = Math.ceil(Math.hypot(to[0] - from.x, to[1] - from.y) / 2);
+  let left = false, again = 0;
+  for (let i = 1; i <= samples; i++) {
+    const point = { x: from.x + ((to[0] - from.x) * i) / samples, y: from.y + ((to[1] - from.y) * i) / samples };
+    const own = region.polygons.some((polygon) => inPolygon(point, polygon));
+    if (own && left && ++again >= 3) return true;
+    left ||= !own;
+  }
+  return false;
 }
 
 /** The sample indices 0..samples whose 1 px box can meet [lo, hi] on one axis, widened by one sample each side. */

@@ -461,3 +461,44 @@ describe('a value that cannot be drawn', () => {
     }
   });
 });
+
+// The plate under a code on hatch covered the outline of its tile, so a marked tile without data lost its corner.
+test('keeps the plate of a code inside its hatched tile', () => {
+  // At 560 px the mark moves the code to the lower left; at 400 px the code nearly fills its tile.
+  const plates = [560, 400].flatMap((width) => {
+    const map = layoutTilemap({ pack: 'us-states', regions: [{ id: 'US-AK', value: null }, { id: 'US-NM', value: null }, { id: 'US-OR', value: 4 }],
+      overlays: [{ id: 'ak', label: 'AK 55%', at: { region: 'US-AK' }, glyph: { kind: 'harvey', value: 0.55 } }] }, { size: { width } });
+    return map.scene.flatMap((node) => (node.t === 'rect' && node.part === 'labelPlate'
+      ? [{ plate: node.rect, tile: map.marks.regions.find((region) => region.id === node.owner.categoryId)!.rect }] : []));
+  });
+  expect(plates.length).toBeGreaterThan(2);
+  for (const { plate, tile } of plates) {
+    expect(plate.x).toBeGreaterThan(tile.x);
+    expect(plate.y).toBeGreaterThan(tile.y);
+    expect(plate.x + plate.w).toBeLessThan(tile.x + tile.w);
+    expect(plate.y + plate.h).toBeLessThan(tile.y + tile.h);
+  }
+});
+
+// A world tile map at report width named IS and FI, whose letters are narrow, and left US, CN and DE without a code.
+test('steps every code of a small tile down together, so a wide code keeps its seat', () => {
+  const map = layoutTilemap({ pack: 'world', regions: ['US', 'CN', 'DE', 'GB'].map((id, i) => ({ id, value: i })) }, { size: { width: 900 } });
+  const drawn = new Set(map.labels.filter((label) => !label.hidden).map((label) => label.owner.categoryId));
+  expect(['US', 'CN', 'DE', 'GB', 'IS'].filter((id) => !drawn.has(id))).toEqual([]);
+  const sizes = new Set(map.scene.flatMap((node) => (node.t === 'text' && node.part === 'category' ? [node.font.size] : [])));
+  expect(sizes.size).toBe(1);
+});
+
+// On a card, the marks covered the code or the value of exactly the states that the chart is about.
+test('a mark on a small tile gives way to the code and the value', () => {
+  const marked = ['US-AK', 'US-MO', 'US-RI', 'US-HI'];
+  const print = (width: number) => {
+    const map = layoutTilemap({ pack: 'us-states', regions: marked.map((id, i) => ({ id, value: 40 + i })),
+      overlays: marked.map((region, i) => ({ id: region, label: 'Site', at: { region }, size: i ? 'lg' as const : 'md' as const, glyph: { kind: 'harvey' as const, value: 0.5 } })) },
+    { size: { width } });
+    expect(map.marks.overlays).toHaveLength(marked.length);
+    return marked.map((id) => map.labels.find((label) => label.id === `category:${id}` && !label.hidden)?.text);
+  };
+  expect(print(500)).toEqual(['AK 40', 'MO 41', 'RI 42', 'HI 43']);
+  expect(print(400)).toEqual(['AK', 'MO', 'RI', 'HI']);
+});

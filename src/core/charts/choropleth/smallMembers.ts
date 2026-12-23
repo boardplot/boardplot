@@ -1,3 +1,4 @@
+import { chartString as sharedString } from '../../strings';
 import { chartString } from '../../strings/choropleth';
 import type { NamedColumnState } from '../../schema/namedColumns';
 import { decodeGeoPack } from '../../geo/decode';
@@ -11,7 +12,7 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { LegendGeometry, SceneNode, ShownTexts, TextRole } from '../../types/scene';
 import type { Theme } from '../../types/theme';
 import { emphasisWeight, strokeToken } from '../../theme';
-import { geoStatePattern, geoStateLabel, type ScaleModel } from '../geoScale';
+import { geoPolarityCaption, geoStatePattern, geoStateLabel, type ScaleModel } from '../geoScale';
 import { compareText } from '../../text';
 import type { ChoroplethOptions } from './types';
 import { composedTextRole } from '../../textRole';
@@ -59,7 +60,7 @@ export const MAP_GAP = 12;
 const MIN_MAP_H = 80;
 
 interface MapKeysInput {
-  options?: Pick<ChoroplethOptions, 'locale' | 'strings'>;
+  options: Pick<ChoroplethOptions, 'locale' | 'strings' | 'scale'>;
   target: ChoroplethOptions['target'];
   /** The chart's `textScale`; the labels' step floor scales with it. */
   textScale: number;
@@ -79,14 +80,16 @@ interface MapKeysInput {
   classRanges?: boolean;
   /** The key's width, when the layout sets it (the full row, or the block beside the map). */
   keyWidth?: number;
+  /** The widest key in a column beside the map, unless its list is wider. */
+  keyMaxW?: number;
   /** Measure only: return the blocks' size before anything is drawn or claimed. */
   dryRun?: boolean | 'memberColumn';
   /** A listed pass can reject its frame before it solves or claims any legend cells. */
   checkHeight?: (minPlotH: number, mapPlot: Rect) => void;
   midpointLabel: string | undefined;
-  /** A line under the ramp saying which end is better, on a diverging scale. */
-  caption: string | undefined;
   smallIds: Set<string>;
+  /** The list cannot hold every region without a label: its last row says how many it leaves out. */
+  more?: number;
   /** The table's heading: 'Small members', or what the regions have in common. */
   smallTitle: string;
   pack: Pick<GeoPack, 'regions'>;
@@ -101,6 +104,9 @@ interface MapKeysInput {
 
 /** Horizontal room between two key labels on one row. */
 const LABEL_GAP = 6;
+
+/** The last row of a list that cannot hold every region without a label. */
+export const MORE_MEMBERS = 'small-members:more';
 
 interface KeyText {
   id: string;
@@ -220,14 +226,16 @@ function mapKeysOnce(input: MapKeysInput) {
   const valueW = Math.max(0, maxOf(members.map((member) => width(textOf(member.value, member.listed, member.state), memberFont))));
   const columnGap = members.length > VALUE_TABLE_MAX_ROWS ? MAP_GAP / 2 : MAP_GAP;
   const columnW = SWATCH + SWATCH_GAP + codeW + 12 + valueW + columnGap;
+  const moreText = input.more === undefined || !members.length ? undefined : sharedString(input.options, 'moreListed', { count: input.more });
+  const cells = members.length + (moreText ? 1 : 0);
   /** The block at most `maxW` wide and at least `minRows` tall; more rows when the width runs out. */
   const smallBlock = (maxW: number, minRows: number) => {
-    const rows = Math.max(1, minRows, Math.ceil(members.length / Math.max(1, Math.floor((maxW + columnGap) / columnW))));
-    const columns = Math.ceil(members.length / rows);
+    const rows = Math.max(1, minRows, Math.ceil(cells / Math.max(1, Math.floor((maxW + columnGap) / columnW))));
+    const columns = Math.ceil(cells / rows);
     return {
       rows,
-      smallW: members.length ? Math.max(width(smallTitle, heading), columns * columnW - columnGap) : 0,
-      smallH: members.length ? headerH + Math.min(rows, members.length) * rowH : 0,
+      smallW: members.length ? Math.max(width(smallTitle, heading), columns * columnW - columnGap, moreText ? (columns - 1) * columnW + width(moreText, memberFont) : 0) : 0,
+      smallH: members.length ? headerH + Math.min(rows, cells) * rowH : 0,
     };
   };
   const columnRows = (keyH: number) => Math.floor((plot.h - keyH - BLOCK_GAP - headerH) / rowH);
@@ -296,13 +304,15 @@ function mapKeysOnce(input: MapKeysInput) {
     if (midAbove) y += midLines.length * edgeLineH + 3;
     const rampY = y;
     if (hasRamp) y += RAMP_H + labelDrop + Math.max(edgeRowH, midIn && !midAbove ? edgeLineH : 0);
-    const caption = hasRamp && input.caption ? wrapText(input.caption, edgeFont, keyW, 2, measure).lines : [];
+    // A direction that does not print keeps its room, here and among the claims: moved labels could cost a region its value.
+    const direction = hasRamp ? geoPolarityCaption(input.options) : undefined;
+    const caption = direction ? wrapText(direction.text, edgeFont, keyW, 2, measure).lines : [];
     const captionY = y + 3;
     if (caption.length) y = captionY + caption.length * edgeLineH;
     const noDataY = y + (noValueKeys.length && hasRamp ? 6 : 0);
     if (noValueKeys.length) y = noDataY + rowH * noValueKeys.length;
     const keyH = y;
-    return { keyW, at, plan, edgeFont, edgeRowPitch, midLines, midLeft, midAbove, titleWrap, titleLines, midLabelY, rampY, noDataY, keyH, caption, captionY };
+    return { keyW, at, plan, edgeFont, edgeRowPitch, midLines, midLeft, midAbove, titleWrap, titleLines, midLabelY, rampY, noDataY, keyH, caption, captionPrinted: direction?.printed, captionY };
   };
 
   // ---- where the blocks go, and how wide the key may be there ----
@@ -312,10 +322,21 @@ function mapKeysOnce(input: MapKeysInput) {
   // small members go under the key.
   const position = input.position === 'auto' ? 'top' : input.position;
   const column = position === 'right' || position === 'left';
+  const fitColumnKey = (keyW: number) => {
+    if (input.keyMaxW === undefined || keyW <= input.keyMaxW) return fitKey(keyW);
+    let capped;
+    try { capped = fitKey(input.keyMaxW); } catch (error) {
+      // Ticks that do not fit the capped key keep the key's own width.
+      if (!(error instanceof NormalizeError) || error.code !== 'geo-key-overflow') throw error;
+      return fitKey(keyW);
+    }
+    const listW = smallBlock(Infinity, columnRows(capped.keyH)).smallW;
+    return listW > input.keyMaxW ? fitKey(Math.min(keyW, listW)) : capped;
+  };
   const besideCap = plot.w - (members.length ? BLOCK_GAP + oneColumnW : 0);
-  const { keyW, at, plan, edgeFont, edgeRowPitch, midLines, midLeft, midAbove, titleWrap, titleLines, midLabelY, rampY, noDataY, keyH, caption, captionY } =
+  const { keyW, at, plan, edgeFont, edgeRowPitch, midLines, midLeft, midAbove, titleWrap, titleLines, midLabelY, rampY, noDataY, keyH, caption, captionPrinted, captionY } =
     column
-      ? fitKey(Math.max(1, Math.min(input.keyWidth ?? natural, plot.w / 2)))
+      ? fitColumnKey(Math.max(1, Math.min(input.keyWidth ?? natural, plot.w / 2)))
       : fitKey(Math.max(1, Math.min(input.keyWidth ?? natural, besideCap >= Math.min(natural, RAMP_MIN_W) ? besideCap : plot.w)));
 
   // ---- placement ----
@@ -388,7 +409,8 @@ function mapKeysOnce(input: MapKeysInput) {
       addText('legend-mid', midLines, keyX + midLeft, midAbove ? keyY + midLabelY : labelY, edgeFont, composedTextRole(midText),
         midLines.join(' ') !== midText ? midText : undefined);
     }
-    if (caption.length) addText('legend-caption', caption, keyX, keyY + captionY, edgeFont, 'caption');
+    if (captionPrinted) addText('legend-caption', caption, keyX, keyY + captionY, edgeFont, 'caption');
+    else if (caption.length) occupied.claim({ x: keyX, y: keyY + captionY, w: Math.max(...caption.map((line) => width(line, edgeFont))), h: caption.length * lineOf(edgeFont) }, 'label', {});
     items.push({ id: 'ramp', swatchNodeId: 'legend-ramp:0', labelId: `label:${titleLines.length ? 'legend-title' : 'legend-edge:0'}` });
   }
   for (const [index, item] of noValueKeys.entries()) {
@@ -438,6 +460,12 @@ function mapKeysOnce(input: MapKeysInput) {
     const shows = !state && member.listed && member.value !== null ? { value } : undefined;
     add(`small-member-value:${member.id}`, value, left + columnW - columnGap - width(value, memberFont), ry, 'point', member.id, shows);
   });
+  if (moreText) {
+    const ry = smallY + headerH + (members.length % rows) * rowH;
+    requests.push({ id: MORE_MEMBERS, kind: 'annotation', typeRole: 'label', owner: {}, text: moreText, lines: [moreText], font: memberFont,
+      priority: PRIORITY.endpoint, role: 'caption',
+      candidates: [{ slot: 'smallMember', rect: { x: smallX + Math.floor(members.length / rows) * columnW, y: ry + (rowH - lineOf(memberFont)) / 2, w: width(moreText, memberFont), h: lineOf(memberFont) }, penalty: 0 }] });
+  }
   const cellContext = members.length && hasCompleteTextWidths(input.measure)
     ? { ...input.solveCtx, fixedCells: true as const } : input.solveCtx;
   const solved = solveLabels(requests, occupied, cellContext);

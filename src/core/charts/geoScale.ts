@@ -15,7 +15,7 @@ import type { LegendItemInput } from '../frame';
 import { NAMED_COLUMN_STATES, NAMED_STATE_PATTERN, type NamedColumnState } from '../schema/namedColumns';
 import { colorblindPaint } from '../theme';
 import type { Direction } from '../types/cell';
-import type { LintWarning, Paint } from '../types/scene';
+import type { LintWarning, Paint, PlacedLabel } from '../types/scene';
 import type { Theme } from '../types/theme';
 import { exampleSpec, formatWithSpec, MAGNITUDE_DIVISOR, parseFormatExample, roundedNumber } from '../formatSpec';
 import { autoDecimals, MAX_FORMAT_DECIMALS } from '../formatPrecision';
@@ -98,20 +98,25 @@ export function geoScaleHints(values: readonly number[], options: GeoScaleOption
   return hints;
 }
 
-/**
- * The words a diverging key owes the reader: its poles paint good and bad, so
- * the key says which end is better. A sequential ramp judges
- * nothing and says nothing.
- */
-export function geoPolarityCaption(scale: Pick<ScaleModel, 'polarity'>, options?: Pick<import('../types/options').BaseOptions, 'locale' | 'strings'>): string | undefined {
-  if (scale.polarity === null) return undefined;
-  return chartString(options, scale.polarity === 'lowerIsBetter' ? 'lowerIsBetterCapital' : 'higherIsBetterCapital');
+/** The printed labels on a map's fills share one dark ink, as the values of a matrix do. */
+export function shareDarkInk(labels: readonly PlacedLabel[]): void {
+  const onFill = labels.flatMap((label) =>
+    !label.hidden && !label.halo && 'token' in label.ink && label.ink.theme?.kind === 'contrast-ink' ? [{ label, ink: label.ink, theme: label.ink.theme }] : []);
+  // One entry per distinct fill keeps the shared list short.
+  const matrix = [...new Map(onFill.map(({ theme }) => [JSON.stringify(theme.fill), theme.fill])).values()];
+  if (matrix.length > 1) for (const { label, ink, theme } of onFill) label.ink = { ...ink, theme: { ...theme, matrix } };
 }
 
 /** On a diverging key's list, the two end entries say which is better. */
 function poleWord(polarity: Direction | null, index: number, last: number, options?: Pick<import('../types/options').BaseOptions, 'locale' | 'strings'>): string {
   if (polarity === null || (index !== 0 && index !== last)) return '';
   return (index === 0) === (polarity === 'lowerIsBetter') ? chartString(options, 'betterPole') : chartString(options, 'worsePole');
+}
+
+/** The words under a choropleth's key that say which side of the midpoint is better; `printed` only when the author says so. */
+export function geoPolarityCaption({ scale, ...options }: GeoScaleOptions): { text: string; printed: boolean } | undefined {
+  if (scale?.kind !== 'diverging') return undefined;
+  return { text: `${chartString(options, scale.polarity === 'lowerIsBetter' ? 'lowerIsBetterCapital' : 'higherIsBetterCapital')}.`, printed: scale.polarity !== undefined };
 }
 
 /** How far toward the background a diverging ramp's two sides run at the midpoint. */
