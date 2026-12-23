@@ -119,6 +119,13 @@ it('keeps the line break of an event label in the key', () => {
   expect(texts).toContainEqual(['Supply halted', 'Freight costs reset']);
 });
 
+// The wider card grew by the second line of the event name, and the narrower card stayed a line lower.
+it('keeps a narrow card as tall as a wider one beside an event name of two lines', () => {
+  const fixture = getFixtures('line').find(({ id }) => id === 'oil-event-context')!;
+  const height = (width: number) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line', ...fixture, options: { ...fixture.options, size: { width } } } as never))).size.height;
+  expect([320, 400].map((width) => height(width) >= height(480))).toEqual([true, true]);
+});
+
 // The slanted leaders took nine more pixels, so a short chart that drew before was refused.
 it('gives up the extra height of the slanted leaders before it refuses a short chart', () => {
   const categories = Array.from({ length: 13 }, (_, i) => ({ id: `w${i}`, label: `W${i + 1}` }));

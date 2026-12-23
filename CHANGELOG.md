@@ -507,6 +507,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Docs
 
+- Docs: the manual and the agent skill say when to use the straight arrow of a `cagr` and when the bracket.
 - Docs: the options reference and `describe` name the four table encodings: `heat`, `inCellBar`, `arrow` and `polarityBadge`, for a table and for a DimSwitch.
 - Docs: the React reference now says that a wrapper of a table with cell selection needs `overflow: clip` to cut its content. `overflow: hidden` and a sideways scroll box stop the summary line from staying at the bottom edge.
 

@@ -20,6 +20,10 @@ When the chart supports row mapping, pass the user's data file as `rowsFile` wit
 
 Read `ok`, `warnings`, `reading` and the actual returned format before using a render. PNG can fall back to SVG. Follow error `fix` or `suggest` for a refusal. [Errors and warnings](references/manual.md#reading-errors-and-warnings) and [PNG output](references/manual.md#png-output) cover repairs. Set `outDir` when files are needed, or request `return: ["reading", "svg"]` for inline SVG. With `outDir`, `return: []` leaves the reading out of the answer, and `outputs` names the written files.
 
+## Growth rates
+
+For one growth rate over columns that rise or fall over time, add `{ "kind": "cagr", "shape": "arrow" }`: a straight arrow with the rate in an oval. Keep the default bracket for overlapping periods, bars, waterfalls, slope charts, Pareto charts and a combo with a line above its columns. Put one rate per series beside its name with `seriesLabels.cagr`. [Choosing a CAGR form](references/manual.md#choosing-a-cagr-form) compares the forms.
+
 ## Match the destination
 
 Change only the charts the user requests. Boardplot draws charts. Use the destination's authoring tool to place them in a deck, page or report.

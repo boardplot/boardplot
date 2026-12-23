@@ -642,3 +642,12 @@ it('draws a reference series in its own line style, in the plot and in the key',
   };
   expect([undefined, 'solid', 'dotted', 'dashed'].map(style => dash(style))).toEqual(['dashed', 'solid', 'dotted', 'dashed']);
 });
+
+// A value that its dense row left out listed no seat, so its author found no slot to pin it to.
+it('lists the seat of a value that a dense rank chart leaves out', () => {
+  const rows = [[994, 4256, 709, 4108, 3619, 3444, 1314, 4597], [654, 3161, 3490, 2936, 1417, 4689, 1435, 3651], [3210, 1835, 2678, 4487, 4328, 2277, 4368, 949]];
+  const { labels } = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+    data: { categories: rows[0]!.map((_, i) => `P${i + 1}`), series: rows.map((values, i) => ({ id: `s${i}`, values })) },
+    options: { variant: 'bump', valueLabels: 'all', size: { width: 340 } } } as never)));
+  expect(labels.find(label => label.id === 'point:s0:P4')).toMatchObject({ hidden: 'density', slot: 'aboveRight', slots: ['aboveRight'] });
+});

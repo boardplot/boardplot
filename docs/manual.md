@@ -38,7 +38,7 @@ Every chart is one JSON object, the spec.
 - `type` names the chart type. `boardplot_list` returns all of them with their aliases.
 - `data` has the shape of that type. `boardplot_describe` lists its fields.
 - `options` is optional. It holds the title, subtitle, unit, source, axes and labels, plus the options of the type. `options.target` names the medium the chart is read in and `options.size` its slot; see [Sizing](#sizing). The subtitle prints the unit after its measure ("Revenue in $m"); a unit that neither the subtitle, an axis title nor a value label prints gets the warning `unit-not-shown`. So does a unit set only on the data series: it sets the scale and the digits, and `options.unit` prints it.
-- `annotations` is optional. An annotation attaches a callout, note, difference arrow, CAGR arrow or value line to a data id, and the engine computes the number it prints. A `cagr` draws a bracket over the marks. With `shape: "arrow"` it draws one straight arrow with the rate in an oval on it, and falls back to the bracket with the warning `cagr-arrow-no-room` where no straight line clears the chart or the span is too short for the oval.
+- `annotations` is optional. An annotation attaches a callout, note, difference arrow, CAGR arrow or value line to a data id, and the engine computes the number it prints. A `cagr` draws a bracket over the marks. With `shape: "arrow"` it draws one straight arrow with the rate in an oval on it, and falls back to the bracket with the warning `cagr-arrow-no-room` where no straight line clears the chart or the span is too short for the oval. [Choosing a CAGR form](#choosing-a-cagr-form) says when to use which.
 - `theme` is optional. It takes a preset name or a theme object; see [Themes](#themes).
 
 `options.valueAxis.tickStep` sets ticks at multiples of a positive step and extends the linear axis outward without cutting data, except that dot keeps its data ends when at least two multiples fit inside. The step must give 1 to 20 intervals, otherwise nice ticks are drawn with `tick-step-ignored`.
@@ -1004,6 +1004,47 @@ Each label of an SVG render carries `label:` and its id in `data-id`, such as `l
 - A callout with an icon or a status moves with its chip, and its leader still ends at its anchor.
 - A bracket's offset moves its label only, not its run.
 - On a horizontal waterfall, `x` and `y` stay screen pixels.
+
+### Choosing a CAGR form
+
+A growth rate has four forms. Choose by what the reader compares.
+
+| The chart shows | Form | Setting |
+| --- | --- | --- |
+| Columns, plain or stacked, whose totals rise or fall over time, with one growth rate as the message | One straight arrow over the columns, the rate in an oval | `{ "kind": "cagr", "shape": "arrow" }` |
+| Two or more overlapping periods, for example 2019 to 2024 and 2022 to 2024 | Bracket. Its label names the years. | `{ "kind": "cagr", "from": "2019", "to": "2024" }` |
+| Horizontal bars, a waterfall, a Pareto or a slope chart | Bracket. A straight arrow would run against the order of the values or lie almost flat. | `{ "kind": "cagr" }` |
+| Columns with a line above them (combo) | Bracket. The arrow finds no free path under the line. | `{ "kind": "cagr", "from": { "categoryId": "2019", "seriesId": "revenue" }, "to": { "categoryId": "2024", "seriesId": "revenue" } }` |
+| A stacked column whose series grow at different rates | The rate beside each series name | `"seriesLabels": { "cagr": true }` |
+| Many rows, each with its own growth rate | A growth column in a bar table | `"cascade": { "growth": { "measure": "cagr" } }` |
+
+- The arrow shows the direction at a glance and has no long legs beside the columns. Its slope follows the columns, not the rate, so the reader takes the rate from the oval.
+- Where the highest column stands in the middle, the arrow lies almost flat. The bracket then reads better.
+- On a single line or an area, either form works. The line shows the growth already, so add a rate only when the title needs it.
+- One chart takes one form for its total growth. Series rates can stand beside it.
+
+This spec draws the arrow over a stacked column:
+
+```json
+{
+  "type": "column",
+  "data": {
+    "categories": [
+      { "id": "2022", "label": "2022" },
+      { "id": "2023", "label": "2023" },
+      { "id": "2024", "label": "2024" },
+      { "id": "2025", "label": "2025E" }
+    ],
+    "series": [
+      { "id": "core", "label": "Core platform", "values": [180, 235, 305, 385] },
+      { "id": "addons", "label": "Add-ons", "values": [28, 74, 152, 268] },
+      { "id": "cloud", "label": "Dedicated cloud", "values": [64, 82, 106, 132] }
+    ]
+  },
+  "options": { "variant": "stacked", "title": "Recurring revenue grows 42% a year", "unit": "$m" },
+  "annotations": [{ "kind": "cagr", "shape": "arrow" }]
+}
+```
 
 ### Where a bracket stands
 
