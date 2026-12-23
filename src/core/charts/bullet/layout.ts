@@ -1621,12 +1621,13 @@ export function layoutBullet(
     // row label (left band, right-aligned toward the rows)
     if (labelOn('category')) {
       const cl = catLines[ri]!;
+      const nameAlign = overrides?.label?.align ?? options.rowLabels?.align ?? 'left';
       labelRequests.push({
         id: `category:${row.id}`,
         kind: 'category',
         owner,
         text: row.label,
-        ...fittedLabel(cl, catFont),
+        ...fittedLabel(cl, catFont, stacked ? 'left' : nameAlign),
         font: catFont,
         priority:
           PRIORITY.endpoint + (highlights.has(row.id) ? PRIORITY.highlightBonus : 0),
@@ -1634,7 +1635,7 @@ export function layoutBullet(
           {
             slot: 'left',
             rect: {
-              x: stacked ? plot.x : rowLabelX(plot0.x, cols ? cp.colLeftW : catBandW, cl.w, overrides?.label?.align ?? options.rowLabels?.align ?? 'left'),
+              x: stacked ? plot.x : rowLabelX(plot0.x, cols ? cp.colLeftW : catBandW, cl.w, nameAlign),
               y: stacked ? cardTop : rowCenter - cl.h / 2,
               w: cl.w,
               h: cl.h,
@@ -1651,7 +1652,7 @@ export function layoutBullet(
         columnInks.set(id, { token: 'inkMuted' });
         labelRequests.push({
           id, kind: 'annotation', role: 'note', owner, text: direction, lines: [direction], font: cp.noteFont, priority: PRIORITY.interior, pad: 0,
-          candidates: [{ slot: 'left', rect: { x: rowLabelX(plot0.x, cp.colLeftW, dsize.width, overrides?.label?.align ?? options.rowLabels?.align ?? 'left'), y: rowCenter + cl.h / 2 + LINE_GAP, w: dsize.width, h: dsize.height }, penalty: 0 }],
+          candidates: [{ slot: 'left', rect: { x: rowLabelX(plot0.x, cp.colLeftW, dsize.width, nameAlign), y: rowCenter + cl.h / 2 + LINE_GAP, w: dsize.width, h: dsize.height }, penalty: 0 }],
         });
       }
     }

@@ -53,6 +53,21 @@ it('does not step a dot value past a target line onto another dot', () => {
   expect(covered).toEqual([]);
 });
 
+// On a card a dumbbell prints each name above its pair, and a zero or target line under the names took all of them off the chart.
+it.each([[0, []], [5, [{ kind: 'valueLine', value: 6, label: 'Target' }]]])('keeps the row names of a dumbbell card over the line at the left (first value %i)', (first, annotations) => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'dot',
+    data: {
+      categories: ['Consumer goods', 'Industrial services', 'Energy and utilities'].map((label, i) => ({ id: `c${i}`, label })),
+      series: [{ id: 'a', label: '2024', values: [first, 12, 25] }, { id: 'b', label: '2025', values: [4, 16, 31] }],
+    },
+    annotations,
+    options: { variant: 'dumbbell', size: { width: 480, unit: 'px' } },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  expect(geometry.labels.filter((l) => l.kind === 'category' && l.hidden)).toEqual([]);
+});
+
 // Bar position preferences must keep legacy pins, scales and explicit auto output intact.
 it('keeps grouped bar and column auto output, pins and plot geometry', () => {
   const data = { categories: [{ id: 'a' }, { id: 'b' }], series: [{ id: 'value', values: [80, -60] }] };

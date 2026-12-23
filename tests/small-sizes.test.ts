@@ -60,6 +60,23 @@ it('renders a short scatter without extra layouts for plot-height advice', () =>
   expect(repaired.warnings.some((w: any) => w.code === 'plot-under-floor')).toBe(false);
 });
 
+// A short card draws small bubbles, and the size key printed its two values over each other.
+it('keeps the two values of a bubble size key apart on a short card', () => {
+  const points = [[5, 13, 180], [7, 37, 220], [5, 89, 5], [20, 85, 50], [11, 76, 60], [39, 89, 150], [41, 25, 40], [72, 45, 210], [92, 50, 160], [82, 32, 15], [19, 38, 110], [92, 5, 120]]
+    .map(([x, y, size], i) => ({ id: `p${i}`, label: `Region ${i}`, x, y, size }));
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: { points }, options: { target: 'dashboard', title: 'Quality rises with price', axisTitles: { x: 'Price', y: 'Quality' }, size: { width: 480, height: 280 } } } as never)) as Geometry;
+  const values = geometry.scene.filter((node) => node.part === 'sizeKeyValue') as Array<{ y: number; font: { size: number } }>;
+  expect(values).toHaveLength(2);
+  expect(values[1]!.y - values[0]!.y).toBeGreaterThanOrEqual(values[0]!.font.size);
+});
+
+// The taller key took the only seat of a bubble's name.
+it('keeps every bubble name where the size key has no room to grow', () => {
+  const { data, options, annotations } = getFixtures('scatter').find((fixture) => fixture.id === 'portfolio-bubbles')!;
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data, annotations, options: { ...options, target: undefined, size: { width: 460, height: 340 } } } as never)) as Geometry;
+  expect(geometry.labels.find((label) => label.id === 'point:railbridge')?.hidden).toBeUndefined();
+});
+
 const shortCombo = {
   type: 'combo', data: { categories: ['Q1', 'Q2', 'Q3', 'Q4'], series: [
     { id: 'r', label: 'Revenue', kind: 'column', values: [10, 12, 14, 13] },

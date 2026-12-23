@@ -129,13 +129,17 @@ function withoutLoneWord(text: string, fitted: FittedText, maxLines: number, mea
  * Label-request fields for a fitted text: the drawn lines, the `<title>` of a
  * cut, and the stepped-down font when the policy shrank it (the solver carries
  * it to the placed label, and emission prefers it over the chart's font).
+ * In a right-aligned name column (rowLabelX in ../geometry.ts) every line of a
+ * wrapped name ends at the right edge.
  */
-export function fittedLabel(fitted: FittedText, base: FontSpec): TypographyMetadata & {
+export function fittedLabel(fitted: FittedText, base: FontSpec, align?: 'left' | 'right' | 'center'): TypographyMetadata & {
   lines: string[];
   title?: string;
   fontStep?: FontSpec;
+  align?: 'end';
 } {
   return {
+    ...(align === 'right' && fitted.lines.length > 1 ? { align: 'end' as const } : {}),
     ...(fitted.typeRole !== undefined ? { typeRole: fitted.typeRole } : {}),
     lines: fitted.lines,
     ...(fitted.title !== undefined ? { title: fitted.title } : {}),

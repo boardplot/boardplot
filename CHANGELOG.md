@@ -148,9 +148,26 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Sankey: node names stay whole on a mid-width card that has the room. The labels of the first stage move onto the flow for this. Before, names of the middle stages could break with a hyphen. With `columnOverrides`, the chart places its labels as before.
 - Sankey: stage headings on a narrow card wrap and move apart, and none is dropped.
 
+### Scatter
+
+- Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
+
+### Dot
+
+- Dot: a dumbbell chart of 480 px or less keeps its row names where a zero line or a target line crosses them. Before, all names could disappear.
+
+### Box
+
+- Box with `options.format`: each axis tick prints as its own value. Before, a format without decimals could print the ticks as 1, 1, 1, 2, 2, 2.
+- Box with `boxValues: 'all'`: a quartile or whisker end without room is left out on its own row only. Before, it disappeared from every row. A value that ran past the edge of the chart moves back inside where that place is free.
+
 ### Sparkline
 
 - Sparkline, KPI card and table: a line or area trend leaves the periods before its first value and after its last value empty. Before, each of them had a hollow ring at the foot, level with the lowest value. A missing value between two values keeps its dotted bridge and ring. A column trend keeps its rings on the zero line.
+
+### Labels
+
+- Dot, bar, box, bullet and Likert: in a right-aligned name column, every line of a wrapped row name is flush right. Dot charts align names right by default, and the other charts do so with `rowLabels.align: 'right'`. Before, both edges of a wrapped name were ragged. For names on one left edge, set `rowLabels: { align: 'left' }`. There is no option to bring back the ragged lines.
 
 ### Callouts and comments
 

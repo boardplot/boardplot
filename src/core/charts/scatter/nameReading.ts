@@ -104,6 +104,28 @@ export function middleNearerOther(rect: Rect, own: NameMark, marks: readonly Nam
   return !nearestIsOwn({ x: ink.x + ink.w / 2, y: ink.y + ink.h / 2, w: 0, h: 0 }, own, clumpFor(own, marks).apart);
 }
 
+/** A mark at most this far off the ink's span on one axis stands level with the text, or straight over or under it. */
+const ALIGNED = 2;
+/** A mark this much nearer than another reads as the nearer one. */
+const NEARER_BY = 3;
+
+/**
+ * The points whose mark the text stands beside, so the eye pairs it with them: the mark is level with the text or straight over or under it, less than one line away, and nearer than the own mark. A leader does
+ * not undo that, as on line points (besideOtherPoint in ../../label/ownership.ts). For a name with no leader a mark
+ * about as near counts too, unless its own mark is aligned with the text itself.
+ */
+export function marksBeside(rect: Rect, led: boolean, own: NameMark, marks: readonly NameMark[], fontSize: number): NameMark[] {
+  const { x, y, w, h } = inkBox(rect, fontSize);
+  const ownX = Math.max(x - own.cx, 0, own.cx - x - w), ownY = Math.max(y - own.cy, 0, own.cy - y - h);
+  if (!led && Math.min(ownX, ownY) <= ALIGNED) return [];
+  const reach = Math.min(fontSize * 1.2, Math.hypot(ownX, ownY) - own.r + (led ? -NEARER_BY : NEARER_BY));
+  return clumpFor(own, marks).apart.filter(({ id, cx, cy, r }) => {
+    if (cy + r + reach < y || cy - r - reach > y + h) return false; // most marks of a dense chart
+    const dx = Math.max(x - cx, 0, cx - x - w), dy = Math.max(y - cy, 0, cy - y - h);
+    return id !== own.id && r > 0 && Math.min(dx, dy) <= ALIGNED && Math.hypot(dx, dy) - r < reach;
+  });
+}
+
 interface Clump { apart: NameMark[]; nearby?: NameMark[]; top: number; bottom: number; widened: Map<number, NameMark[]> }
 
 /**

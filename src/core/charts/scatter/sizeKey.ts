@@ -117,6 +117,9 @@ export function sizeKeyTitleExceedsPlot(env: ScatterEnv): boolean {
   return env.measure(title, font).width + 2 * KEY_INSET > maxPlotW / 2;
 }
 
+/** Values that move apart can make the rings block taller; `tight` keeps them level with their rings, over each other on small ones (layoutScatter). */
+export const sizeKeyForm = { tight: false, taller: false };
+
 /** The nested size key drawn inside the plot: its nodes and the rects it takes (the rings, the measure). */
 export interface PlotSizeKey {
   nodes: SceneNode[];
@@ -154,8 +157,12 @@ export function plotSizeKey(
   const title = typeof env.options.sizeLegend === 'object' ? env.options.sizeLegend.label : undefined;
   const titleSize = title ? env.measure(title, font) : { width: 0, height: 0 };
   const ringsW = 2 * R + KEY_TICK_PAST + KEY_TEXT_GAP + textW;
-  // The rings block: both rings, their ticks and values; the large value rises half a line over the ring.
-  const ringsH = textH / 2 + 2 * R;
+  // Each value stands level with its ring's top; on small rings it moves down until it clears the value before it (digits have no descender).
+  const valueYs = radii.reduce<number[]>((ys, r, i) => [...ys, Math.max(2 * (R - r), i > 0 && !sizeKeyForm.tight ? ys[i - 1]! + font.size * 1.1 : 0)], []);
+  // The rings block: both rings, their ticks and values; the large value rises half a line over the ring, and a value that moved down may pass the rings' lowest point.
+  const movedDown = valueYs.some((y, i) => y > 2 * (R - radii[i]!));
+  const ringsH = textH / 2 + (movedDown ? Math.max(2 * R, valueYs.at(-1)! + textH / 2) : 2 * R);
+  if (ringsH > textH / 2 + 2 * R) sizeKeyForm.taller = true;
   const titleGap = 3;
   const w = Math.max(ringsW, titleSize.width);
   // A plot corner may take up to half the plot each way; a 2x2 box is checked against the box itself.
@@ -201,7 +208,8 @@ export function plotSizeKey(
   if (!at) return undefined;
   const ringsRight = at.rings.x + ringsW;
   const cx = ringsRight - ringsW + R;
-  const bottom = at.rings.y + ringsH;
+  const top0 = at.rings.y + textH / 2;
+  const bottom = top0 + 2 * R;
   const owner = {};
   const nodes: SceneNode[] = [];
   if (title && at.title) {
@@ -212,9 +220,9 @@ export function plotSizeKey(
   });
   radii.forEach((r, i) => {
     const top = bottom - 2 * r;
-    const tickEnd = cx + R + KEY_TICK_PAST;
-    nodes.push({ t: 'line', id: `sizeKey:tick:${i}`, x1: cx, y1: top, x2: tickEnd, y2: top, stroke: { token: 'inkMuted' }, width: strokeToken(env.theme, 'hair'), owner, part: 'sizeKeyTick' });
-    nodes.push({ t: 'text', id: `sizeKey:value:${i}`, x: tickEnd + KEY_TEXT_GAP, y: top - textH / 2, lines: [texts[i]!], align: 'start', typeRole: 'axis', font, ink: { token: 'inkMuted' }, owner, part: 'sizeKeyValue' });
+    const tickEnd = cx + R + KEY_TICK_PAST, valueY = top0 + valueYs[i]!;
+    nodes.push({ t: 'line', id: `sizeKey:tick:${i}`, x1: cx, y1: top, x2: tickEnd, y2: valueY, stroke: { token: 'inkMuted' }, width: strokeToken(env.theme, 'hair'), owner, part: 'sizeKeyTick' });
+    nodes.push({ t: 'text', id: `sizeKey:value:${i}`, x: tickEnd + KEY_TEXT_GAP, y: valueY - textH / 2, lines: [texts[i]!], align: 'start', typeRole: 'axis', font, ink: { token: 'inkMuted' }, owner, part: 'sizeKeyValue' });
   });
   const rects = [at.rings, ...(at.title ? [at.title] : [])];
   return { nodes, rects };

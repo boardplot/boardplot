@@ -358,7 +358,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
         kind: 'category',
         owner: { categoryId: cat.id },
         text: cat.label,
-        ...fittedLabel(cl, tickFont),
+        ...fittedLabel(cl, tickFont, alignRow && !area.namesAbove ? options.rowLabels?.align : undefined),
         typeRole: 'axis', font: tickFont,
         priority: PRIORITY.endpoint + bonus(cat.id),
         candidates: [

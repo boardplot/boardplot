@@ -38,7 +38,7 @@ import { sameContent } from '../../sizing';
 import { layoutStepKey, spaceTokens, emphasisWeight, strokeToken, dashToken } from '../../theme';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex, type OccupiedClaim, type OccupiedIndex } from '../../label/occupied';
-import { leaderPieces, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
+import { leaderPieces, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import { resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, isCachedTextMeasurer } from '../../text';
 import { defaultAnnotationId, type AnchorRef, type Annotation } from '../../types/annotations';
@@ -50,7 +50,7 @@ import { pointCountText } from '../clamp';
 import { inView, resolveScatterDomain, resolveScatterEnv } from './domain';
 import { planScatterLabels, scatterSolveCtx } from './labels';
 import { DENSE_POINTS, layoutScatterMarks, quadrantBoxRect, sizeMarkerOf, type ScatterMarkGeometry } from './marks';
-import { plotSizeKey, sizeKeyTitleExceedsPlot, sizeKeyItems, type PlotSizeKey } from './sizeKey';
+import { plotSizeKey, sizeKeyForm, sizeKeyTitleExceedsPlot, sizeKeyItems, type PlotSizeKey } from './sizeKey';
 import { QUADRANT_BOXES, quadrantBoxName, type ScatterDerived, type ScatterDomain, type ScatterEnv, type ScatterPaints, type ScatterMarks, type ScatterPlotArea } from './model';
 import { type ScatterFrameMeasurements, scatterDotRadius, scatterPaints, scatterPlotArea, solveScatterFrame } from './plot';
 import { gridZones, zoneKeyItems } from './zones';
@@ -457,6 +457,55 @@ function seatLostNames(requests: LabelRequest[], occupied: OccupiedIndex, ctx: S
   return seated;
 }
 
+/**
+ * The last step on a finished plot: a name that stands beside another point's mark moves to a free seat that
+ * stands clear, on a leader if needed. With no such seat the name stays, so the step never costs a name.
+ */
+function clearOtherMarks(start: ProbeSolve, requests: LabelRequest[], nameSeats: ScatterMarkGeometry['nameSeats'], bubbles: boolean, ctx: SolveCtx, size: { width: number; height: number }, keys: readonly Rect[]): ProbeSolve {
+  const byId = new Map(requests.map((request) => [request.id, request]));
+  const seatsOf = (label: PlacedLabel) => nameSeats?.get(label.owner.pointId!);
+  const isName = (label: PlacedLabel) => !label.hidden && String(label.id).startsWith('point:');
+  const movable = (label: PlacedLabel) => isName(label) && !ctx.pins[label.id] && !ctx.labelOffsets?.[label.id];
+  const pad = ctx.labelPad ?? 2;
+  let { result, index } = start;
+  /** Seats the names anew, all or none. */
+  const reseat = (moves: Map<PlacedLabel, SlotCandidate[]>): boolean => {
+    const others = result.placed.filter((label) => isName(label) && !moves.has(label));
+    const moving = [...moves].map(([label, seats]) => ({ ...byId.get(label.id)!, candidates: seats.filter(({ rect }) =>
+      !keys.some((key) => rectGap(rect, key) < KEY_LABEL_GAP) && !others.some((other) => readsAsOne(rect, other.rect))) }));
+    if (moving.some(({ candidates }) => candidates.length === 0)) return false;
+    const owners = new Set([...moves.keys()].map((label) => label.owner));
+    const next = copyOccupied(index, size);
+    for (const claim of next.hitsWhich({ x: -1e6, y: -1e6, w: 2e6, h: 2e6 })) if (claim.kind === 'label' && owners.has(claim.owner)) next.release!(claim);
+    const { placed, decisions } = solveLabels(moving, next, { ...ctx, labelOffsets: undefined });
+    if (placed.some((label, i) => label.hidden || placed.some((other, j) => j < i && readsAsOne(label.rect, other.rect)))) return false;
+    const label = new Map(placed.map((entry) => [entry.id, entry])), decision = new Map(decisions.map((entry) => [entry.labelId, entry]));
+    result = { ...result, placed: result.placed.map((entry) => label.get(entry.id) ?? entry), decisions: result.decisions.map((entry) => decision.get(entry.labelId) ?? entry) };
+    index = next;
+    return true;
+  };
+  for (const { id } of result.placed) {
+    const label = result.placed.find((entry) => entry.id === id)!;
+    const beside = movable(label) ? seatsOf(label)?.astray(label) : undefined;
+    if (!beside) continue;
+    // Beside a point that prints no name of its own, the name is read as that point's: then any leader is better, and
+    // up to two other names make room. Beside a named point it is only hard to pair: no other name moves for it, and it
+    // takes no long leader, except a dot's name that already has one.
+    const wrong = !beside.length || beside.some((mark) => !result.placed.some((other) => isName(other) && other.owner.pointId === mark.id));
+    const clear = seatsOf(label)!.clear().filter(({ slot }) => wrong || (label.leader && !bubbles) || !/Steep|Far(3Half|4)/.test(slot));
+    const seats = clear.map((seat) => ({ seat, hits: index.hitsWhich(seat.rect, seat.pad ?? pad).filter((claim) => claim.owner !== label.owner && !(claim.kind === 'mark' && claim.owner.pointId === label.owner.pointId)
+      && !(seat.overRules && claim.part === 'referenceLine')) }));
+    if (seats.some(({ hits }) => !hits.length) && reseat(new Map([[label, clear]]))) continue;
+    if (wrong) for (const { seat, hits } of seats) {
+      const blockers = result.placed.filter((other) => other !== label && movable(other) && hits.some((claim) => claim.kind === 'label' && claim.owner === other.owner));
+      if (blockers.length > 2 || hits.some((claim) => !blockers.some((other) => other.owner === claim.owner))) continue;
+      if (reseat(new Map([[label, [seat]], ...blockers.map((other) => [other, seatsOf(other)!.clear()
+        .filter((c) => !rectsOverlap(c.rect, seat.rect, pad))] as [PlacedLabel, SlotCandidate[]])]))) break;
+    }
+  }
+  return { result, index };
+}
+
 /** The shared commitClaims without the tick columns: the solver keeps point names out of them. */
 function commitClaims(occupied: OccupiedIndex, phase: OccupiedIndex): void {
   phase.copyTo!(occupied);
@@ -642,17 +691,32 @@ function scatterHeightInputs(data: ScatterData, options: ScatterStrategyOptions 
 }
 
 export function layoutScatter(...args: Parameters<typeof layoutScatterRun>): ReturnType<typeof layoutScatterRun> {
-  if (seatProbe.depth === 0) {
+  const outer = seatProbe.depth === 0;
+  if (outer) {
     seatProbe.left = SEAT_PROBE_BUDGET;
     seatProbe.dotLeft = DOT_SEAT_PROBES;
+    sizeKeyForm.taller = false;
   }
   seatProbe.depth++;
+  let geometry: ReturnType<typeof layoutScatterRun>;
   try {
-    return withLeaderPathNumbers(() => layoutScatterRun(...args));
+    geometry = withLeaderPathNumbers(() => layoutScatterRun(...args));
   } finally {
     seatProbe.depth--;
   }
+  if (!outer || !sizeKeyForm.taller || sizeKeyForm.tight) return geometry;
+  // The taller size key took room: where that costs any text, the chart keeps the tight key.
+  sizeKeyForm.tight = true;
+  try {
+    const tight = layoutScatter(...args);
+    const left = printedTexts(geometry);
+    return printedTexts(tight).every((text) => left.includes(text) && left.splice(left.indexOf(text), 1)) ? geometry : tight;
+  } finally {
+    sizeKeyForm.tight = false;
+  }
 }
+
+const printedTexts = (geometry: Pick<Geometry, 'scene'>): string[] => geometry.scene.flatMap((node) => (node.t === 'text' ? [node.lines.join(' ')] : []));
 
 function layoutScatterRun(
   data: ScatterData,
@@ -892,6 +956,7 @@ function layoutScatterRun(
   if (merged.callouts.size > 0 && solved.placed.some((label) => label.hidden && String(label.id).startsWith('point:') && merged.callouts.has(label.owner.pointId!))) {
     return pick(layoutScatter(data, options, valueTier, sizeKeyInRow, calloutMode === 'line' ? 'wrap' : 'off', valueInsideOnly, keepKey, retryInputs));
   }
+  ({ result: solved, index: occupied } = clearOtherMarks({ result: solved, index: occupied }, requests, geometry.nameSeats, domain.bubbleMode, solveCtx, env.size, plotKey?.rects ?? []));
   const notedIds = new Set(solved.placed.filter(label => label.noted).map(label => label.id));
   pushAll(warnings, solved.warnings.map(warning => warning.code === 'label-hidden'
     && notedIds.has(String(warning.detail?.labelId)) ? { ...warning, severity: 'info' as const } : warning));

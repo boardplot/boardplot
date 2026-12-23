@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { layoutColumn } from '../src/core/charts/column/layout';
 import { layoutWaterfall } from '../src/core/charts/waterfall/layout';
 import { getChartDefinition } from '../src/core/registry';
+import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { getFixtures } from '../src/fixtures';
 
 const bridge = { items: [
@@ -147,4 +148,20 @@ it('a moved callout leads back to its mark', () => {
   const leader = (label(geometry, 'annotation:callout-1').leader as { d: string }).d.match(/-?[\d.]+/g)!.map(Number);
   const bar = geometry.marks.bars.find((entry) => entry.id === 'costs')!.rect;
   expect(leader[1]).toBeCloseTo(bar.y, 1);
+});
+
+// A name on a leader stood level with another point whose own name was left out, so the reader gave that point the wrong name.
+it('a point name moves off the mark of an unnamed point, and no name is lost for it', () => {
+  const fixture = getFixtures('scatter').find((entry) => entry.id === 'score-vs-cost-log')! as { data: unknown; options: object };
+  const { size: _size, width: _width, height: _height, ...options } = fixture.options as Record<string, unknown>;
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: fixture.data, options: { ...options, size: { width: 480, unit: 'px' } } } as never)) as never as {
+    marks: { points: { id: string; cx: number; cy: number; r: number }[] };
+    labels: { id: string; hidden?: string; leader?: unknown; owner: { pointId?: string }; rect: { x: number; y: number; w: number; h: number } }[];
+  };
+  const names = geometry.labels.filter((entry) => entry.id.startsWith('point:'));
+  const unnamed = names.filter((entry) => entry.hidden).map((entry) => entry.owner.pointId);
+  expect(unnamed).toHaveLength(2);
+  const beside = names.filter((entry) => !entry.hidden && entry.leader).flatMap(({ owner, rect }) => geometry.marks.points.filter(({ id, cx, cy, r }) =>
+    unnamed.includes(id) && Math.hypot(Math.max(rect.x - cx, 0, cx - rect.x - rect.w), Math.max(rect.y - cy, 0, cy - rect.y - rect.h)) - r < 14).map(({ id }) => `${owner.pointId} beside ${id}`));
+  expect(beside).toEqual([]);
 });

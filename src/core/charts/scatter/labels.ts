@@ -11,8 +11,8 @@ import { emphasisWeight, strokeToken } from '../../theme';
 import type { Rect } from '../../geometry';
 import { rectContains, rectsOverlap } from '../../geometry';
 import { wrapText } from '../../text';
-import { labelCtx, leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
-import { middleNearerOther, nameReadsAsOwn } from './nameReading';
+import { labelCtx, leaderFor, leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
+import { marksBeside, middleNearerOther, nameReadsAsOwn } from './nameReading';
 import type { Id } from '../../types/cell';
 import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
 import { HIGHLIGHT_RING_GAP, quadrantBoxRect, type PlacedPoint, type ScatterMarkGeometry } from './marks';
@@ -119,6 +119,13 @@ const fineDirections: typeof directions = [
   ...farDirections, ['rightHigh', fineX, -fineY], ['rightLow', fineX, fineY], ['leftHigh', -fineX, -fineY], ['leftLow', -fineX, fineY],
 ];
 
+// The leader seats of a name that would else stand beside another mark: steeper runs and rings between the others too.
+const allDirections: typeof directions = [
+  ...fineDirections, ['aboveRightSteep', fineY, -fineX], ['aboveLeftSteep', -fineY, -fineX], ['belowRightSteep', fineY, fineX], ['belowLeftSteep', -fineY, fineX],
+];
+const farRings: [string, number][] = [['Far', RING2_GAP], ['Far3', RING3_GAP], ['Far4', RING4_GAP]];
+const allRings: typeof farRings = [farRings[0]!, ['Far2Half', 23], farRings[1]!, ['Far3Half', 38], farRings[2]!];
+
 /**
  * Spiral point labeler: insideCenter for bubbles the
  * text fits into, then 8 directions at ring 1 (adjacent), then the same 8
@@ -130,7 +137,7 @@ function spiralCandidates(
   r: number,
   tsize: { width: number; height: number },
   insideFill?: string,
-  fine = false,
+  fine: boolean | 'all' = false,
   /** Offer the sideways-slid seats above and below (bubbles). */
   slide = false,
 ): SlotCandidate[] {
@@ -170,11 +177,11 @@ function spiralCandidates(
   }
   // A bubble's value has no adjacent seat to fall back on, so its far rings
   // add four directions 22.5 degrees off the sides.
-  for (const [ring, baseGap] of [['Far', RING2_GAP], ['Far3', RING3_GAP], ['Far4', RING4_GAP]] as const) {
+  for (const [ring, baseGap] of fine === 'all' ? allRings : farRings) {
     // Every far seat is a displaced name, so it stands to a side where its
     // leader can reach it from the marker's edge; the solver draws no
     // leader straight up or down.
-    for (const [slot, ux, uy] of fine ? fineDirections : farDirections) {
+    for (const [slot, ux, uy] of fine === 'all' ? allDirections : fine ? fineDirections : farDirections) {
       // the leader's gutter and minimum drawn length total one text height.
       const gap = Math.max(baseGap, (h + 1) / Math.abs(ux));
       out.push({
@@ -474,6 +481,8 @@ function pointLabelRequests(
   seatMemo: Map<string, SlotCandidate[]> = new Map(),
   /** Label paints by point (ScatterMarkGeometry.paintMemo). */
   paintMemo: NonNullable<ScatterMarkGeometry['paintMemo']> = new Map(),
+  /** Filled per named point (ScatterMarkGeometry.nameSeats). */
+  nameSeats?: ScatterMarkGeometry['nameSeats'],
 ): void {
   const { options, highlights } = env;
   const { bubbleMode, sizeMax } = domain;
@@ -564,7 +573,7 @@ function pointLabelRequests(
       }
       return boxed;
     };
-    const seats = (text: string, insideFill: string | undefined, fine = false, font = area.fonts.label, block?: { width: number; height: number }, name = false): SlotCandidate[] => {
+    const seats = (text: string, insideFill: string | undefined, fine: boolean | 'all' = false, font = area.fonts.label, block?: { width: number; height: number }, name = false): SlotCandidate[] => {
       const key = `${String(p.id)}\u0000${text}\u0000${insideFill}\u0000${fine}\u0000${font.size}/${font.weight}\u0000${block ? `${block.width}x${block.height}` : ''}\u0000${name}`;
       const known = seatMemo.get(key);
       if (known) return [...known];
@@ -586,7 +595,7 @@ function pointLabelRequests(
       seatMemo.set(key, ordered);
       return [...ordered];
     };
-    const buildSeats = (text: string, insideFill: string | undefined, fine: boolean, font: typeof area.fonts.label, block?: { width: number; height: number }): SlotCandidate[] => {
+    const buildSeats = (text: string, insideFill: string | undefined, fine: boolean | 'all', font: typeof area.fonts.label, block?: { width: number; height: number }): SlotCandidate[] => {
       // A name never sits in a tick row, under the plot or left of it.
       // A slid seat stops short of the plot's side (it moves at most half its width).
       const plotSlid = (c: SlotCandidate): SlotCandidate => c.slot.includes('Slide')
@@ -738,6 +747,18 @@ function pointLabelRequests(
         : lines.length > 1
           ? { width: Math.max(...lines.map((line) => env.measure(line, nameFont).width)), height: lines.length * lineH }
           : undefined;
+      // For clearOtherMarks (layout.ts). A far seat whose leader is not drawn is astray too.
+      const beside = (rect: Rect, led: boolean) => (led || !bubbleMode ? marksBeside(rect, led, ownMark, marks, font.size) : []);
+      let clearSeats: SlotCandidate[] | undefined;
+      nameSeats?.set(p.id, {
+        astray: ({ rect, slot, leader }) => {
+          const others = beside(rect, !!leader);
+          return others.length || (!leader && slot.includes('Far')) ? others : undefined;
+        },
+        clear: () => (clearSeats ??= seats(name, undefined, 'all', nameFont, block, true)
+          .map((c) => (c.leaderFrom ? { ...c, leaderVertical: true } : c))
+          .filter((c) => c.rect.y >= area.plot.y && c.penalty !== BETWEEN_TIER && !c.leaderFrom === !leaderFor(c) && beside(c.rect, !!c.leaderFrom).length === 0)),
+      });
       requests.push({
         id: `point:${p.id}`,
         // The value a clipped point really has prints in its name.
@@ -815,7 +836,7 @@ export function planScatterLabels(
     dividerTagRequests(domain.quadrants, area, env, requests, geometry.cutTicks);
     quadrantCaptionRequests(env, domain, area, geometry.split, requests, warnings, bubbles);
   }
-  pointLabelRequests(env, domain, area, geometry.placed, geometry.rules, paints, requests, warnings, geometry.seatMemo ??= new Map(), geometry.paintMemo ??= new Map());
+  pointLabelRequests(env, domain, area, geometry.placed, geometry.rules, paints, requests, warnings, geometry.seatMemo ??= new Map(), geometry.paintMemo ??= new Map(), geometry.nameSeats ??= new Map());
   trendLabelRequest(env, area, geometry, requests);
   return requests;
 }
