@@ -2062,6 +2062,15 @@ it('drops the category title when it would hide a label, and keeps an empty titl
   expect(empty.labels.filter(label => label.hidden).length).toBe(plain.labels.filter(label => label.hidden).length);
 });
 
+// The height of a narrow card with an event lane came from wider cards without the title, so the title took its row from the plot.
+it('gives a category title the same height on a narrow card as on a wide one', () => {
+  const { data, options, annotations } = getFixtures('combo').find(f => f.id === 'weekly-events-lane')!;
+  const height = (width: number, categoryAxis?: { title: string }) => layoutResolvedRequest(resolveChartRequest({
+    type: 'combo', data, annotations, options: { ...options, size: { width }, ...(categoryAxis ? { categoryAxis } : {}) },
+  } as never)).size.height;
+  expect(height(320, { title: 'Week' }) - height(320)).toBeCloseTo(height(480, { title: 'Week' }) - height(480));
+});
+
 // Four groups of three labelled bars were refused on the slide-16x9 preset while the space between the groups stood empty.
 it('closes the gap between the groups of a bar chart before it refuses a low canvas', () => {
   const request = (height: number, extra: object = {}) => ({ type: 'bar', data: {

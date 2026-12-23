@@ -496,8 +496,8 @@ const REFERENCE_SUBTITLE_PLOT_GAP = 12;
 const REFERENCE_FOOTER_GAP = 12;
 
 /** Call only when the chrome certifies that smaller heights cannot keep the plot floor. */
-export function fixedPlotChrome(result: FrameResult, reserve = 0): void {
-  const chrome = frameChrome.get(result.frame);
+export function fixedPlotChrome(result: FrameResult, reserve = 0, measured = result.frame): void {
+  const chrome = frameChrome.get(measured);
   if (chrome !== undefined) plotChromeFloor.set(result.frame, chrome + reserve);
 }
 

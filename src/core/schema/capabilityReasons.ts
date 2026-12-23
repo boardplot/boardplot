@@ -4,6 +4,7 @@
  * key or a reader wants the descriptions, so the CLI, the MCP and BoardplotChart
  * answer with the full reason, and a page of valid charts never loads them.
  */
+import { NO_BAR_RIBBONS } from './barRibbons';
 import { notImplemented } from './shared';
 import { CATEGORY_AXIS_SUPPORT, IGNORED_OPTION_KEYS, LEGEND_DRAWS, valueAxisRefusal, type OPTION_CAPABILITY, type VALUE_AXIS_CAPABILITY, type VALUE_AXIS_ONLY } from './capability';
 
@@ -197,7 +198,7 @@ const ALTERNATIVES: Readonly<Record<string, Readonly<Record<string, string>>>> =
     '*': "orientation is the chart type: type 'bar' draws horizontal bars and type 'column' vertical ones",
     waterfall: 'a waterfall turns with options.variant',
   },
-  ribbons: { bar: "bar rows are items, not a sequence, and ribbons draw a rank flow from period to period; type 'column' with variant 'stacked' draws them" },
+  ribbons: { bar: NO_BAR_RIBBONS },
   rowLabels: { '*': "aligned row labels belong to horizontal rows such as type 'bar'; this type prints its category labels on one baseline already" },
   categoryLabels: { '*': "type 'column', 'combo' or 'pareto' over columns sorted by height takes categoryLabels 'staircase'", bar: 'a horizontal bar prints each name beside its row already' },
   categoryAxis: { '*': CATEGORY_AXIS_SUPPORT },
