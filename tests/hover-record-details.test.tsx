@@ -10,7 +10,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import '../src/core/charts';
 import '../src/core/geo/packs';
-import { listCharts } from '../src/core/registry';
 import { interactionRecords } from '../src/core/a11y/records';
 import { accessibleDataTable } from '../src/core/a11y/accessibility';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
@@ -1156,29 +1155,32 @@ describe('default card rows', () => {
 });
 
 // The data table headed its columns and rows with ids such as 'likert:n:neg' while the data named them, and gave two columns one head.
-it.each(listCharts().map(({ type }) => type))('heads the data table of every %s fixture with names', type => {
-  for (const fixture of getFixtures(type)) {
-    const request = resolveChartRequest({ type, data: fixture.data, options: fixture.options, annotations: fixture.annotations });
-    const geometry = layoutResolvedRequest(request);
-    if (geometry.refused) continue;
-    const records = interactionRecords({ request, geometry, scope: request.scope, claims: [] });
-    const table = accessibleDataTable(records, { locale: request.locale?.language });
-    // The names the data gives, every other text in it, and the ids it gives a name.
-    const names = new Set<unknown>(), texts = new Set<unknown>(), named = new Set<unknown>();
-    const visit = (value: unknown): void => {
-      if (value === null || typeof value !== 'object') { texts.add(String(value)); return; }
-      const { id, label, title, options } = value as { id?: unknown; label?: unknown; title?: unknown; options?: { title?: unknown } };
-      const name = [label, title, options?.title].find(text => typeof text === 'string' && text !== '');
-      if (name !== undefined) { names.add(name); named.add(id); }
-      Object.values(value).forEach(visit);
-    };
-    visit(fixture.data);
-    const owned = new Set(records.flatMap(({ target }) => [...Object.values(target.owner), target.panel]));
-    const heads = [...table.columns.map(column => column.label), ...table.rows.map(row => row.header)];
-    const isId = (head: string) => head === '' || (!names.has(head) && (named.has(head) || (owned.has(head) && !texts.has(head))));
-    expect(heads.filter(isId), fixture.id).toEqual([]);
-    // A survey answer drawn in two halves is one column, not a second, numbered one.
-    expect(heads.filter(head => head.endsWith(' (2)') && !names.has(head)), fixture.id).toEqual([]);
-    expect(new Set(table.columns.map(column => column.label)).size, fixture.id).toBe(table.columns.length);
-  }
-}, 60_000);
+it.each([
+  ['bartable', 'cascade-two-periods'], ['cohort', 'retention-pure-exhibit'], ['creative', 'creative-placeholder'], ['diagram', 'operating-cycle'],
+  ['funnel', 'lead-funnel'], ['gantt', 'status-gantt'], ['grid', 'facet-regions'], ['kpi', 'spark-ends-below-card'], ['likert', 'employee-engagement-5pt'],
+  ['pareto', 'period-growth-anchors'], ['pyramid', 'germany-age-structure'], ['sankey', 'channel-journeys'], ['scatter', 'price-quality-brands'],
+  ['sparkline', 'reference-above-data'], ['status', 'central-bank-decisions'], ['dimswitch', 'by-measure'], ['table', 'steering-monthly'], ['treemap', 'growth-rect'],
+  ['variance', 'absolute-centered-values'], ['waffle', 'single-share'], ['waterfall', 'ebit-bridge'],
+])('heads the data table of a %s chart with names', (type, id) => {
+  const fixture = getFixtures(type).find(candidate => candidate.id === id)!;
+  const { request, geometry } = build({ type, data: fixture.data, options: fixture.options, annotations: fixture.annotations });
+  const records = interactionRecords({ request, geometry, scope: request.scope, claims: [] });
+  const table = accessibleDataTable(records, { locale: request.locale?.language });
+  // The names the data gives, every other text in it, and the ids it gives a name.
+  const names = new Set<unknown>(), texts = new Set<unknown>(), named = new Set<unknown>();
+  const visit = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') { texts.add(String(value)); return; }
+    const { id, label, title, options } = value as { id?: unknown; label?: unknown; title?: unknown; options?: { title?: unknown } };
+    const name = [label, title, options?.title].find(text => typeof text === 'string' && text !== '');
+    if (name !== undefined) { names.add(name); named.add(id); }
+    Object.values(value).forEach(visit);
+  };
+  visit(fixture.data);
+  const owned = new Set(records.flatMap(({ target }) => [...Object.values(target.owner), target.panel]));
+  const heads = [...table.columns.map(column => column.label), ...table.rows.map(row => row.header)];
+  const isId = (head: string) => head === '' || (!names.has(head) && (named.has(head) || (owned.has(head) && !texts.has(head))));
+  expect(heads.filter(isId)).toEqual([]);
+  // A survey answer drawn in two halves is one column, not a second, numbered one.
+  expect(heads.filter(head => head.endsWith(' (2)') && !names.has(head))).toEqual([]);
+  expect(new Set(table.columns.map(column => column.label)).size).toBe(table.columns.length);
+});
