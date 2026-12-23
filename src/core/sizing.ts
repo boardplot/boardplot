@@ -16,7 +16,7 @@ import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER
 import { isVarianceTier } from './grid/varianceTiers';
 import { isRefused } from './schema/refusals';
 import { AUTO_LEGEND } from './legendPolicy';
-import { copyFrame, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
+import { copyFrame, laneRoomOf, LIVE_NOTE_SHOW, liveFooterExtra, partNeedOf, staticFrame } from './footer';
 import { disclosuresShown, shownNoteKinds, withEngineNotes } from './notes';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { defaultMeasurer, isCachedTextMeasurer, type TextMeasurer, withWrappedTexts } from './text';
@@ -1527,7 +1527,7 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   try {
     // The 480 px reference lays out in its own class, not in the class a flipped card is forced into.
     const wider = withNarrow(undefined, () => layout(data, raw as O));
-    height = isRefused(wider) ? undefined : wider.size.height;
+    height = wider.refused ? undefined : wider.size.height - laneRoomOf(wider.frame);
   } catch (error) {
     if (!(error instanceof NormalizeError)) throw error;
   }
@@ -1571,17 +1571,25 @@ function fitOnce<D, O extends ChartOptions, M extends object, DV extends object>
       && classStepWidth(resolveSize(options.size, options.target).width) < WIDE_CANVAS_MIN_WIDTH
       && hasCompleteTextWidths(column.measure ?? defaultMeasurer)) ? {} : undefined;
   const result = findFit(definition, data, options, compactFallback, atSize, columnSearch);
-  if (result.refused || !measuredColumnHeights.has(result)) return result;
+  if (result.refused) return result;
+  const room = widthOnly(options?.size) ? laneRoomOf(result.frame) : 0;
+  if (!room && !measuredColumnHeights.has(result)) return result;
   // Only the winning height reaches the complete fixed-layout evaluator and its result cache.
-  const size = { width: result.size.width, height: result.size.height };
-  const fixed = { ...options, size } as O;
-  // The chosen chart gets a fresh scene and can use the same measured widths as its trials.
-  if (columnSearch) columnHeightSearch.set(size, columnSearch);
-  try {
-    return atSize ? atSize(fixed, compactFallback) : fitSizeMemo(definition, data, fixed, compactFallback);
-  } finally {
-    if (columnSearch) columnHeightSearch.delete(size);
-  }
+  const drawAt = (height: number) => {
+    const size = { width: result.size.width, height };
+    const fixed = { ...options, size } as O;
+    // The chosen chart gets a fresh scene and can use the same measured widths as its trials.
+    if (columnSearch) columnHeightSearch.set(size, columnSearch);
+    try {
+      return atSize ? atSize(fixed, compactFallback) : fitSizeMemo(definition, data, fixed, compactFallback);
+    } finally {
+      if (columnSearch) columnHeightSearch.delete(size);
+    }
+  };
+  const drawn = drawAt(result.size.height + room);
+  // The grown canvas can hold a higher event lane than the trial did.
+  const more = room && !drawn.refused ? laneRoomOf(drawn.frame) - room : 0;
+  return more > 0 ? drawAt(drawn.size.height + more) : drawn;
 }
 
 function findFit<D, O extends ChartOptions, M extends object, DV extends object>(

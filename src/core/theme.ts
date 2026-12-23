@@ -14,7 +14,7 @@ import type { Margin } from './geometry';
 import { markVisibilityFloor } from './markVisibility';
 import { READER_LABEL_MIN_PX, tableHeadFloorPx } from './typeFloors';
 import { NormalizeError } from './normalize/shared';
-import { narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass, TYPE_ROLES } from './target';
+import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass, TYPE_ROLES } from './target';
 export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
@@ -125,9 +125,9 @@ const CLASS_ORDER: readonly TypeWidthClass[] = ['S', 'M', 'L'];
 
 let marginBelow = false;
 
-/** The type class cap and the canvas margin step of the running layout: the part of a layout cache key they set. */
+/** The type class cap, the canvas margin step and the event lane form of the running layout: the part of a layout cache key they set. */
 export function layoutStepKey(): string {
-  return (typeClassCap() ?? '') + (marginBelow ? '<' : '') + narrowModeKey();
+  return (typeClassCap() ?? '') + (marginBelow ? '<' : '') + narrowModeKey() + (laneForm() ?? '');
 }
 
 /**

@@ -1034,7 +1034,7 @@ function layoutLinePass(
   // The event lane sizes itself and the key with the frame and plot passes.
   const settle = (held: LineReserves, sink: LintWarning[]) => settleEventLane({
     annotations: held.annList, categories: domain.cats, events: options.events, language: options.locale?.language,
-    colorblindSafe: options.colorblindSafe, inline: true, footnotesOff: (options as InternalFootnoteOptions).footnotesOff,
+    colorblindSafe: options.colorblindSafe, inline: true, options, footnotesOff: (options as InternalFootnoteOptions).footnotesOff,
     theme, measure, size, compact: options.mode === 'compact',
     solve: (key, w) => ({ ...solveLineFrame(env, domain, paints, text, held, w, key), key }),
     area: (framed, w) => {

@@ -43,6 +43,7 @@ export interface AnnotateEngine {
   runAnnotatePass: typeof import('./annotate').runAnnotatePass;
   settleEventLane: typeof import('./eventLane').settleEventLane;
   emitEventLane: typeof import('./eventLane').emitEventLane;
+  fullestLane: typeof import('./eventLane').fullestLane;
   drawCagrArm: typeof import('./annotateArms').drawCagrArm;
   drawHorizontalLevelDiff: typeof import('./annotateArms').drawHorizontalLevelDiff;
   corridorEdgeRects: typeof import('./annotateTargets').corridorEdgeRects;

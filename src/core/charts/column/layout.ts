@@ -1155,7 +1155,7 @@ function layoutColumnPass(
   let areaWarningsAt = 0;
   const settled = settleEventLane({
     annotations: domain.annList, categories: domain.cats, events: options.events, language: options.locale?.language,
-    colorblindSafe: options.colorblindSafe, inline: false, footnotesOff: (options as InternalFootnoteOptions).footnotesOff,
+    colorblindSafe: options.colorblindSafe, inline: false, options, footnotesOff: (options as InternalFootnoteOptions).footnotesOff,
     theme, measure: domain.measure, size, compact: options.mode === 'compact',
     solve: (key, w) => solveColumnFrame(domain, paints, w, key, staircaseMemo),
     area: (framed, w) => {

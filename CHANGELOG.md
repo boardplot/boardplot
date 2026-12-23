@@ -273,6 +273,18 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - A note beside its value draws no short dash between the two. Before, the dash could read as a minus sign.
 - Column and combo: both bounds of a low corridor stand beside its right end where the page has room. Before, one bound could print inside the plot and the other outside.
 
+### Event lane
+
+- Column, line and combo: a chart with a numbered event key draws a clearer event lane. It does so only where the clearer lane prints every value, event name and numbered ring that the earlier lane prints. Else the chart keeps the earlier lane. A grid chooses one lane for all its panels. There is no option to choose the lane.
+- Column, line and combo: in the clearer event lane, numbered rings of neighbouring periods stand clear of each other. A ring that moves aside has a short leader to its own period. More rings than one row holds stand in two rows.
+- Column, line and combo: in the clearer event lane, a value label or band name leaves the place of an event marker or event text free. So each number in the event key has its marker on the chart.
+- Column, line and combo: in the clearer event lane, the numbered rings stand over their periods also beside an event key at the side.
+- Column, line and combo: in the clearer event lane, the chart key shows each event kind with its own glyph and colour. The event key keeps the glyph ahead of a title where it drops the kind label. Before, the chart key showed a ring for each kind.
+- Column, line and combo: in the clearer event lane, a compact card names the event kinds beside its series key. A card too short for the names leaves them off and reports `event-lane-compact`.
+- Column, line and combo: in the clearer event lane, a line break in an event label stays a line break in the event key.
+- Column, line and combo: in the clearer event lane, the event key of a short chart with a fixed height uses more columns, and the plot keeps more height. A short line chart also holds no extra row for a last value that its end label prints.
+- Column, line and combo: in the clearer event lane, a chart without a set height grows by the rows that the lane and the key add. The plot keeps its height.
+
 ### Themes and colours
 
 - Theme `bridge-dark`: the fourth stack colour is `#4E64AE` and reads apart from the third. Before, it was `#4A6BD8`, a blue that looked almost the same. To bring back the old colour, set `theme: { preset: 'bridge-dark', overrides: { color: { stack: ['#DCE4FA', '#8FA8F0', '#5477F2', '#4A6BD8'] } } }`.

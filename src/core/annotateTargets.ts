@@ -79,7 +79,7 @@ export interface TargetScaleInput {
 }
 
 export function isCeilingClaim(o: OccupiedRect, ceilingRects?: readonly Rect[]): boolean {
-  if (o.kind === 'frame' || o.kind === 'legend' || o.part === 'axisTitle' || o.part === 'axis:y:title') return true;
+  if (o.kind === 'frame' || o.kind === 'legend' || o.part === 'axisTitle' || o.part === 'axis:y:title' || o.part === 'eventSeat') return true;
   if (o.kind === 'label' && ceilingRects?.some((r) => rectsOverlap(o.rect, r, 1))) return true;
   return false;
 }

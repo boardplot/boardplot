@@ -501,7 +501,7 @@ function layoutComboFramePass(
     const rows: FrameWidthMeasurements = {};
     return settleEventLane({
       annotations: domain.options.annotations ?? [], categories: domain.cats, events: options.events, language: options.locale?.language,
-      inline: false, footnotesOff: (options as InternalFootnoteOptions).footnotesOff,
+      inline: false, options, footnotesOff: (options as InternalFootnoteOptions).footnotesOff,
       theme: env.theme, measure: env.measure, size, compact: options.mode === 'compact',
       solve: reuse ? (key, out) => {
         prepared ??= prepareComboFrame(env, domain, paints, frameWarnings);

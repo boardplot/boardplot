@@ -16,7 +16,7 @@ import { runAnnotatePass } from './annotate';
 import { drawCagrArm, drawHorizontalLevelDiff } from './annotateArms';
 import { corridorEdgeRects } from './annotateTargets';
 import { publishDeferred } from './deferred';
-import { emitEventLane, settleEventLane } from './eventLane';
+import { emitEventLane, fullestLane, settleEventLane } from './eventLane';
 import { defaultAnnotationId } from './types/annotations';
 import type { PlacedLabel } from './types/scene';
 
@@ -32,7 +32,7 @@ function valueAnnotationLabels(labels: readonly PlacedLabel[], annotations: unkn
 }
 
 export function linkAnnotateEngine(): void {
-  publishDeferred('annotate', { runAnnotatePass, settleEventLane, emitEventLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects });
+  publishDeferred('annotate', { runAnnotatePass, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects });
 }
 
 linkAnnotateEngine();

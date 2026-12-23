@@ -32,7 +32,7 @@ import { groundEdges } from './label/emit';
 import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
 import { classStepWidth, colorblindRoles, DEFAULT_PRESET, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
-import { DEFAULT_TARGET, resolveTargetSize, TARGET_SIZE, withDefaultTarget } from './target';
+import { DEFAULT_TARGET, laneForm, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm } from './target';
 import type { Category } from './types/data';
 import { presentationInfo } from './themeGeometry';
 import { chartRefusals, isRefused } from './schema/refusals';
@@ -853,7 +853,15 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       return geo;
     });
   };
-  const registered = def.finishLayout?.(layoutWithFooter) ?? layoutWithFooter;
+  // A chart with a numbered event key draws its fuller lane where that costs no text of the plain one. A grid chooses for all its panels.
+  const layoutWithLane: typeof def.layout = (data, options) => laneForm() !== undefined ? layoutWithFooter(data, options) : withLayoutMemo(() => {
+    const plain = withLaneForm(null, () => layoutWithFooter(data, options));
+    if (plain.refused || isRefused(plain) || !plain.scene.some((node) => node.part === 'eventKey')) return plain;
+    // The prepared call holds the results of the plain lane.
+    const { [LAYOUT_CALL]: _call, ...own } = { ...options } as O & { [LAYOUT_CALL]?: unknown };
+    return loadedDeferred('annotate')!.fullestLane(plain, () => layoutWithFooter(data, own as unknown as O));
+  });
+  const registered = def.finishLayout?.(layoutWithLane) ?? layoutWithLane;
   if (captionSizedPanelLayouts.has(def.layout) && !def.finishLayout && !def.prepareLayout && !def.namesMustPrint) {
     captionSizedPanelLayouts.add(registered);
   }

@@ -26,19 +26,23 @@ import { dayText } from './dateNames';
 import { eventReading } from './eventReading';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
-import { recordPartNeed } from './footer';
+import { LANE_ROOM, recordFreedChrome, recordPartNeed } from './footer';
 import { wrapFootnote, type FrameBand, type FrameResult, type LegendItemInput } from './frame';
-import type { Rect, Size } from './geometry';
+import type { Point, Rect, Size } from './geometry';
 import { parseISODate } from './isoDate';
 import { parseTimeText } from './isoTime';
+import { spread1DResult } from './collide';
 import type { OccupiedClaim, OccupiedIndex } from './label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx } from './label/solver';
 import { NormalizeError } from './normalize/shared';
+import { isRefused } from './schema/refusals';
+import { heightOmitted } from './sizing';
+import { laneForm, TARGET_SIZE, withLaneForm, type LaneForm, type TargetSizeOptions } from './target';
 import { isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from './text';
 import { colorblindPaint, microType, typeWidthClass, emphasisWeight, strokeToken, dashToken } from './theme';
 import { annotationRef, defaultAnnotationId, type Annotation, type EventGlyph, type EventOptions, type EventTone } from './types/annotations';
 import type { Id, OwnerRef } from './types/cell';
-import type { LintWarning, Paint, PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
+import type { Geometry, LayoutResult, LintWarning, Paint, PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
 import { maxOf, minOf, pushAll } from './arrays';
 
@@ -75,7 +79,7 @@ const byTime = (a: LaneEvent, b: LaneEvent) => a.pos - b.pos || a.order - b.orde
 
 /** The title as the lane and the key set it: with a compact +N when more changes share the date. */
 const shownTitle = (ev: LaneEvent) => (ev.more > 0 ? `${ev.title} +${ev.more}` : ev.title);
-/** The one line a key or a marker request holds for an event. */
+/** The one line a marker request holds for an event. */
 const plainTitle = (ev: LaneEvent) => shownTitle(ev).replace(/\n/g, ' ');
 const detailLines = (detail: string | string[] | undefined): string[] => (detail === undefined ? [] : Array.isArray(detail) ? detail : [detail]);
 
@@ -227,8 +231,10 @@ interface EventKeyEntry {
 
 interface EventKeyInput {
   entries: EventKeyEntry[];
-  /** The compact form: entries packed into as many columns as shorten the key. */
-  dense?: boolean;
+  /** Entries packed into as many columns as shorten the key, where every title sets in this many lines at most. */
+  dense?: number;
+  /** Every column keeps the same width. */
+  even?: true;
   title?: string;
 }
 
@@ -291,26 +297,39 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
   // Two columns when the width holds two of 380px, or when every entry fits
   // one line of a half column (a titles-only key on a narrow canvas).
   const half = (width - KEY_COL_GAP) / 2;
+  const titleWidth = (e: EventKeyEntry) => maxOf(e.title.split('\n').map((line) => measure(line, f.title).width));
+  const groupWidth = (e: EventKeyEntry) => (e.group ? measure(e.group, f.noteBold).width : 0) + (e.glyph ? 11 * f.glyphS : 0);
   const oneLine = (e: EventKeyEntry) => 2 * f.ringR + 5 + (e.date ? measure(e.date, f.note).width + 8 : 0)
-    + (e.group ? measure(e.group, f.noteBold).width + 11 * f.glyphS + 8 : 0) + measure(e.title, f.title).width
+    + (e.group ? groupWidth(e) + 8 : 0) + titleWidth(e)
     + (e.detail ? 6 + measure(e.detail, f.note).width : 0);
   const firstH = Math.max(f.titleLH, 2 * f.ringR + 1);
   const titleH = key.title ? f.noteLH + 2 : 0;
   const build = (cols: number) => {
     const colW = (width - (cols - 1) * KEY_COL_GAP) / cols;
     const perCol = Math.ceil(n / cols);
-    const columns = Array.from({ length: cols }, (_, c) => {
+    const parts = Array.from({ length: cols }, (_, c) => {
       const entries = key.entries.slice(c * perCol, (c + 1) * perCol);
       const dateW = Math.max(0, maxOf(entries.map((e) => (e.date ? measure(e.date, f.note).width : 0))));
-      const groupW = Math.max(0, maxOf(entries.map((e) => (e.group ? measure(e.group, f.noteBold).width + (e.glyph ? 11 * f.glyphS : 0) : 0))));
+      const groupW = Math.max(0, maxOf(entries.map(groupWidth)));
       const dateX = 2 * f.ringR + 5;
       const groupX = dateX + (dateW > 0 ? dateW + 8 : 0);
-      const textX = groupX + (groupW > 0 ? groupW + 8 : 0);
-      const textW = Math.max(40, colW - textX);
+      const textX = groupX + groupW + (entries.some((e) => e.group) ? 8 : 0);
+      return { entries, dateX, dateW, groupX, textX, need: textX + Math.max(0, maxOf(entries.map(titleWidth))) };
+    });
+    // Where a title of a packed key wraps in an even column, the columns that have air give it their room.
+    const spare = (width - (cols - 1) * KEY_COL_GAP - parts.reduce((sum, part) => sum + part.need, 0)) / cols;
+    const share = key.dense && !key.even && spare >= 0 && parts.some((part) => part.need > colW);
+    let nextX = 0;
+    const columns = parts.map(({ entries, need, ...at }) => {
+      const x = nextX;
+      const w = share ? need + spare : colW;
+      nextX += w + KEY_COL_GAP;
+      const textW = Math.max(40, w - at.textX);
       let y = 0;
       const rows = entries.map((e) => {
-        const titleW = measure(e.title, f.title).width;
-        const titleLines = titleW <= textW ? [e.title] : wrapFootnote(e.title, f.title, textW, measure);
+        const titleW = titleWidth(e);
+        // An authored line break stays, and each line wraps on its own.
+        const titleLines = e.title.split('\n').flatMap((line) => (measure(line, f.title).width <= textW ? [line] : wrapFootnote(line, f.title, textW, measure)));
         let first = '';
         let rest = e.detail ?? '';
         if (rest && titleLines.length === 1) {
@@ -332,25 +351,23 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
         y += h + KEY_ENTRY_GAP;
         return row;
       });
-      return { rows, dateX, dateW, groupX, textX, h: Math.max(0, y - KEY_ENTRY_GAP) };
+      return { ...at, x, rows, h: Math.max(0, y - KEY_ENTRY_GAP) };
     });
     return { cols, colW, columns, h: titleH + Math.max(...columns.map((column) => column.h)) };
   };
-  // The compact key packs its entries into as few lines as the width allows: the column count
-  // with the lowest key, where every title still sets in two lines at most. Else one or two columns.
-  const packed = key.dense
-    ? Array.from({ length: Math.min(n, KEY_PACK_MAX) }, (_, i) => build(i + 1))
-      .filter((layout) => layout.colW >= KEY_PACK_COL_MIN && layout.columns.every((column) => column.rows.every((row) => row.titleLines.length <= 2)))
-      .reduce<ReturnType<typeof build> | undefined>((best, layout) => (best === undefined || layout.h < best.h ? layout : best), undefined)
-    : undefined;
-  const { colW, columns, h } = packed ?? build(n > 1 && (width >= 2 * KEY_COL_MIN + KEY_COL_GAP || key.entries.every((e) => oneLine(e) <= half)) ? 2 : 1);
+  // One or two columns. A dense key packs its entries into as few lines as the width allows: the column
+  // count with the lowest key. The compact key wraps a title for it, the full key keeps each on its line.
+  const plain = () => build(n > 1 && (width >= 2 * KEY_COL_MIN + KEY_COL_GAP || key.entries.every((e) => oneLine(e) <= half)) ? 2 : 1);
+  const { columns, h } = Array.from({ length: key.dense ? Math.min(n, KEY_PACK_MAX) : 0 }, (_, i) => build(i + 1))
+    .filter((layout) => layout.colW >= KEY_PACK_COL_MIN && layout.columns.every((column) => column.rows.every((row) => row.titleLines.length <= key.dense!)))
+    .reduce<ReturnType<typeof build> | undefined>((best, layout) => (best === undefined || layout.h < best.h ? layout : best), key.dense === 1 ? plain() : undefined) ?? plain();
   const draw = (top: number, nid: (part: string) => Id): SceneNode[] => {
     const nodes: SceneNode[] = [];
     const text = (x: number, y: number, lines: string[], font: FontSpec, ink: Paint, owner: OwnerRef, align: 'start' | 'middle' | 'end' = 'start', role: 'note' | 'value' = 'note', title?: string) =>
       nodes.push({ t: 'text', id: nid('eventKey'), x: r2(x), y: r2(y), lines, align, typeRole: font === f.num ? 'micro' : font === f.title ? 'axis' : 'footnote', font, ink, ...(title ? { title } : {}), owner, part: 'eventKey', role });
     if (key.title) text(x0, top, [key.title], f.noteBold, { token: 'inkMuted' }, {});
-    columns.forEach((column, c) => {
-      const cx0 = x0 + c * (colW + KEY_COL_GAP);
+    columns.forEach((column) => {
+      const cx0 = x0 + column.x;
       for (const row of column.rows) {
         const owner = { annotationId: row.e.id };
         const rowTop = top + titleH + row.y;
@@ -361,13 +378,14 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
         nodes.push(eventRingNode(theme, cx0 + f.ringR, midY, f.ringR, row.e.paint, nid('eventKey'), owner, 'eventKey'));
         text(cx0 + f.ringR, midY - 0.53 * f.num.size, [String(row.e.n)], f.num, { token: 'ink' }, owner, 'middle', 'value');
         if (row.e.date) text(cx0 + column.dateX + column.dateW, at(f.note), [row.e.date], f.note, { token: 'inkMuted' }, owner, 'end');
-        if (row.e.group) {
+        // Without its kind label an entry keeps the glyph, ahead of the title: the key row names the shape.
+        if (row.e.glyph || row.e.group) {
           let gx = cx0 + column.groupX;
           if (row.e.glyph) {
             nodes.push(eventGlyphNode(row.e.glyph, gx + 3.6 * f.glyphS, base - 0.35 * f.note.size, f.glyphS, row.e.paint, nid('eventKey'), owner, 'eventKey'));
             gx += 11 * f.glyphS;
           }
-          text(gx, at(f.noteBold), [row.e.group], f.noteBold, { token: 'inkMuted' }, owner);
+          if (row.e.group) text(gx, at(f.noteBold), [row.e.group], f.noteBold, { token: 'inkMuted' }, owner);
         }
         text(cx0 + column.textX, titleTop, row.titleLines, f.title, { token: 'ink' }, owner, 'start', 'note', row.e.reading);
         if (row.first) text(cx0 + column.textX + row.titleW + 6, at(f.note), [row.first], f.note, { token: 'inkMuted' }, owner);
@@ -382,33 +400,38 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
 }
 
 /** The event key as a frame band, with the key-row entries its marks need when the key does not name them. */
-function eventKeyBand(key: EventKeyInput, theme: Theme, measure: TextMeasurer, legend: LegendItemInput[] = [], yields = false): FrameBand {
+function eventKeyBand(key: EventKeyInput, theme: Theme, measure: TextMeasurer, legend: LegendItemInput[] = [], besideSeries: FrameBand['legendBesideSeries'] = 'all'): FrameBand {
   const make = (): FrameBand => {
     const layout: FrameBand['layout'] = (x, width) => keyBand(key, x, width, theme, measure);
-    return { layout, ...(legend.length > 0 ? { legend, ...(yields ? { legendYieldsToSeries: true } : {}) } : {}) };
+    return { layout, ...(legend.length > 0 ? { legend, legendBesideSeries: besideSeries } : {}) };
   };
   if (!hasCompleteTextWidths(measure)) return make();
   // The key wraps at the available width. Its draw function takes the final top and node IDs.
-  const signature = JSON.stringify([key, legend, yields, eventFonts(theme), strokeToken(theme, 'mark')]);
+  const signature = JSON.stringify([key, legend, besideSeries, eventFonts(theme), strokeToken(theme, 'mark')]);
   return requestMemo(measure, 'event-key:' + signature, () => {
     const fresh = make();
     return { ...fresh, layout: (x: number, width: number) => requestMemo(fresh, `${x}:${width}`, () => fresh.layout(x, width)) };
   });
 }
 
+/** The legend key of each event glyph. */
+const GLYPH_KEYS: Record<EventGlyph, Partial<LegendItemInput>> = {
+  triangle: { key: 'triangle', down: true }, dot: { key: 'marker', radius: 4 }, diamond: { key: 'diamond' }, square: { key: 'box', radius: 4 },
+};
+
 /**
  * One row above the plot says what each event colour and each
- * period bracket means, with or without the key's detail lines: a ring in
- * the kind's colour, as the markers are drawn, and the bracket as a bar.
+ * period bracket means, with or without the key's detail lines: the kind's
+ * glyph where the event key draws it, else its ring, and the bracket as a bar.
  */
-function eventLegendItems(events: readonly LaneEvent[], language?: string): LegendItemInput[] {
+function eventLegendItems(events: readonly LaneEvent[], glyphs: boolean, language?: string): LegendItemInput[] {
   const items: LegendItemInput[] = [];
   const seen = new Set<string>();
   for (const ev of [...events].sort(byTime)) {
     if (!ev.group) continue;
     if (!seen.has(ev.group)) {
       seen.add(ev.group);
-      items.push({ id: `__event:${ev.group}`, label: ev.group, paint: { token: 'background' }, stroke: ev.paint, key: 'marker' });
+      items.push({ id: `__event:${ev.group}`, label: ev.group, ...(glyphs ? { paint: ev.paint, ...GLYPH_KEYS[ev.glyph ?? 'dot'] } : { paint: { token: 'background' }, stroke: ev.paint, key: 'marker' }) });
     }
     if (ev.period && !seen.has(`${ev.group}:period`)) {
       seen.add(`${ev.group}:period`);
@@ -559,6 +582,7 @@ interface LanePlan {
   placed: Placed[];
   /** Numbered markers with key entries, in time order. */
   keyed: LaneEvent[];
+  strip: MarkerStrip;
   /** Under `footnotes: false`: the events that needed the key, left off the canvas. */
   keyOff: LaneEvent[];
   inline: Block[];
@@ -566,6 +590,66 @@ interface LanePlan {
   tracks: number;
   height: number;
   fonts: Fonts;
+}
+
+/** Where the numbered rings stand: how far each is off its pole, in one row or alternating between two. */
+interface MarkerStrip {
+  dx: Map<Id, number>;
+  rows: number;
+  /** A ring gave way to the ring of another period: every ring then has a leader down to its own pole. */
+  fan: boolean;
+  /** The strip with the air under it, down to the lane's bottom edge. */
+  h: number;
+}
+
+/** Vertical air between two rows of rings. */
+const MARKER_ROW_GAP = 3;
+
+/**
+ * Rings in time order, each as near its pole as a clear gap to the next ring allows, and clear of the
+ * poles of the text blocks where they leave room. More rings than one row holds stand in two rows.
+ */
+function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean): MarkerStrip {
+  const d = 2 * f.ringR;
+  if (!laneForm()) {
+    // The plain lane spreads the rings of one period only.
+    const dx = keyed.map((ev) => {
+      const own = keyed.filter((other) => other.ci === ev.ci);
+      return [ev.id, (own.indexOf(ev) - (own.length - 1) / 2) * (d + MARKER_GAP)] as const;
+    });
+    return { dx: new Map(dx), rows: 1, fan: false, h: keyed.length ? d + 5 : 0 };
+  }
+  const spread = (list: LaneEvent[], lo: number, hi: number, gap = MARKER_GAP) => {
+    const { positions, fits } = spread1DResult(list.map((ev) => ({ desired: axis.x(ev.ci), size: d })), [lo, hi], gap);
+    // A ring a hair off its pole stays on it: its leader would only look bent.
+    return { fits, positions: positions.map((x, i) => (Math.abs(x - axis.x(list[i]!.ci)) < 0.3 * gap ? axis.x(list[i]!.ci) : x)) };
+  };
+  // A ring may stand on the plot's edge, half outside it.
+  const ends: [number, number] = [Math.min(bounds[0], axis.plot.x - f.ringR), Math.max(bounds[1], axis.plot.x + axis.plot.w + f.ringR)];
+  const poles = placed.map((p) => p.block.ev.ci).filter((ci) => !keyed.some((ev) => ev.ci === ci)).map(axis.x).sort((a, b) => a - b);
+  const parts = [...poles, Infinity].map((pole, i) => spread(keyed.filter((ev) => axis.x(ev.ci) < pole && !(axis.x(ev.ci) < poles[i - 1]!)),
+    i > 0 ? poles[i - 1]! + 2 : ends[0], pole < Infinity ? pole - 2 : ends[1]));
+  let rows = 1;
+  let xs = parts.flatMap((part) => part.positions);
+  if (!parts.every((part) => part.fits)) {
+    // A full row first tightens its gaps, then the rings alternate between two rows.
+    let whole = spread(keyed, ...ends);
+    if (!whole.fits) whole = spread(keyed, ...ends, 2);
+    if (!whole.fits) {
+      rows = 2;
+      whole = spread(keyed, ...ends, (MARKER_GAP - d) / 2);
+    }
+    xs = whole.positions;
+  }
+  const poleOf = (ci: number) => {
+    const own = xs.filter((_, i) => keyed[i]!.ci === ci);
+    return own.reduce((sum, x) => sum + x, 0) / own.length;
+  };
+  const fan = rows > 1 || keyed.some((ev) => Math.abs(poleOf(ev.ci) - axis.x(ev.ci)) > 0.5);
+  return {
+    dx: new Map(keyed.map((ev, i) => [ev.id, xs[i]! - axis.x(ev.ci)])), rows, fan,
+    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (Number(fan && leaderRoom) + Number(laneForm() === 'air')) * f.ringR : 0,
+  };
 }
 
 function extent(p: { block: Block; side: 'right' | 'left' }, x: number): [number, number] {
@@ -580,7 +664,7 @@ function extent(p: { block: Block; side: 'right' | 'left' }, x: number): [number
  * the key. With no key (`footnotes: false`) such an event is left off: a
  * numbered marker would point at a key that is not there.
  */
-function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: number, bounds: [number, number], f: Fonts, measure: TextMeasurer, noKey = false): LanePlan {
+function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: number, bounds: [number, number], f: Fonts, measure: TextMeasurer, noKey: boolean, leaderRoom: boolean): LanePlan {
   const maxW = Math.min(230, axis.plot.w / 3.6);
   const placed: Placed[] = [];
   const keyed: LaneEvent[] = [];
@@ -643,14 +727,14 @@ function planLane(events: LaneEvent[], axis: LaneAxis, count: number, rows: numb
   const usedRows = placed.length ? maxOf(placed.map((p) => p.row)) + 1 : 0;
   const rowH = Math.max(0, maxOf(placed.map((p) => p.block.h)));
   const tracks = trackEnds.length;
-  const markers = keyed.length > 0;
-  const height = usedRows * (rowH + ROW_GAP) + (tracks ? tracks * TRACK + 2 : 0) + (markers ? 2 * f.ringR + 5 : 0);
-  return { events: drawn, count, rows: usedRows, rowH, placed, keyed, keyOff, inline, trackOf, tracks, height: height > 0 ? height + 2 : 0, fonts: f };
+  const strip = markerStrip(keyed, placed, axis, bounds, f, leaderRoom);
+  const height = usedRows * (rowH + ROW_GAP) + (tracks ? tracks * TRACK + 2 : 0) + strip.h;
+  return { events: drawn, count, rows: usedRows, rowH, placed, keyed, strip, keyOff, inline, trackOf, tracks, height: height > 0 ? height + 2 : 0, fonts: f };
 }
 
 /** The key entries: the numbered events in time order. */
-function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates: boolean; dense: boolean }, title?: string): EventKeyInput | undefined {
-  const { detail, group, dates, dense } = form;
+function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; glyph: boolean; dates: boolean; dense: number }, title?: string): EventKeyInput | undefined {
+  const { detail, group, glyph, dates, dense } = form;
   if (plan.keyed.length === 0) return undefined;
   return {
     entries: plan.keyed.map((ev, i) => ({
@@ -658,8 +742,9 @@ function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates
       n: i + 1,
       paint: ev.paint,
       ...(dates && ev.date ? { date: ev.date } : {}),
-      ...(group && ev.group ? { group: ev.group, ...(ev.glyph ? { glyph: ev.glyph } : {}) } : {}),
-      title: plainTitle(ev),
+      ...(group && ev.group ? { group: ev.group } : {}),
+      ...(glyph && ev.group && ev.glyph ? { glyph: ev.glyph } : {}),
+      title: laneForm() ? shownTitle(ev) : plainTitle(ev),
       reading: eventReading(ev.reading),
       ...(detail && ev.detail.length ? { detail: ev.detail.join(' · ') } : {}),
     })),
@@ -672,6 +757,8 @@ function keyInput(plan: LanePlan, form: { detail: boolean; group: boolean; dates
 const LANE_PLOT_FLOOR = 0.4;
 /** A plot under this height is a strip: the lane gives up its text blocks, then the key its dates (the compact plot floor of core/sizing). */
 const COMPACT_PLOT_FLOOR = 80;
+/** The plot height under which 'plot-under-min' warns: here a second line of the key row costs too much. */
+const LOW_PLOT = 120;
 /** The floor a frame band with a key is held to (the demoted floor: legend or notes of two lines and more). */
 const KEY_BAND_FLOOR = 0.5;
 
@@ -701,6 +788,8 @@ export interface LaneSettleInput<F, A> {
   inline: boolean;
   /** `footnotes: false`: no event key, and the events that needed it are left off. */
   footnotesOff?: boolean;
+  /** The chart's options, for the canvas. */
+  options: TargetSizeOptions & { size?: unknown };
   /** A continuous x axis; its axis function then sets `continuous`. */
   scale?: LaneScale;
   theme: Theme;
@@ -716,8 +805,53 @@ export interface LaneSettleInput<F, A> {
   keyHeights?: () => Map<FrameBand, number> | undefined;
 }
 
-export function settleEventLane<F extends { frame: FrameResult }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
-  const s = { ...input, events: resolveEvents(input), count: input.categories.length, options: input.events };
+/** The heights of a lane's parts from its top: the text rows, the period tracks, the centre line of each marker. */
+function laneRows(plan: LanePlan, top: number) {
+  const tracksTop = top + plan.rows * (plan.rowH + ROW_GAP);
+  const r = plan.fonts.ringR;
+  const stripY = tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + r + 1;
+  return {
+    rowTop: (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP),
+    tracksTop,
+    markerY: (index: number) => stripY + (index % plan.strip.rows) * (2 * r + MARKER_ROW_GAP),
+  };
+}
+
+const SEAT = 'eventSeat';
+
+/**
+ * The lane draws last, and its texts and markers have one seat each. Holding the seats in the
+ * frame's claims makes a value or a band name find another one; `emitEventLane` gives them back.
+ */
+function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis: LaneAxis, measure: TextMeasurer): void {
+  const f = plan.fonts;
+  const { rowTop, tracksTop, markerY } = laneRows(plan, top);
+  const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
+  for (const { block, row, side } of plan.placed) {
+    for (const line of blockLines(block, axis.x(block.ev.ci), rowTop(row), side, f)) hold(block.ev, line.rect);
+  }
+  // The number's seat and the round of the ring, less the 2px the label solver adds: a value may stand close under a ring.
+  const r = f.ringR - 3.5;
+  plan.keyed.forEach((ev, i) => {
+    const [x, y] = [axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, markerY(i)];
+    const w = measure(String(i + 1), f.num).width;
+    hold(ev, { x: x - w / 2, y: y - r - 2, w, h: 2 * r + 2 });
+    hold(ev, { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, Array.from({ length: 16 }, (_, k) => ({ x: x + r * Math.sin(k * Math.PI / 8), y: y - r * Math.cos(k * Math.PI / 8) })));
+  });
+  for (const ev of plan.events) {
+    const track = plan.trackOf.get(ev.id);
+    if (track !== undefined) hold(ev, periodRect(plan, ev, axis, tracksTop, track));
+  }
+}
+
+/** A period bar with its end ticks. */
+function periodRect(plan: LanePlan, ev: LaneEvent, axis: LaneAxis, tracksTop: number, track: number): Rect {
+  const x = xAt(axis, ev.period!.from, plan.count);
+  return { x, y: tracksTop + track * TRACK, w: Math.max(1, xAt(axis, ev.period!.to, plan.count) - x), h: 6 };
+}
+
+export function settleEventLane<F extends { frame: FrameResult; claims: OccupiedIndex }, A>(input: LaneSettleInput<F, A>): SettledLane<F, A> {
+  const s = { ...input, events: resolveEvents(input), count: input.categories.length };
   if (s.events.length === 0) {
     const framed = s.solve(undefined, s.warnings);
     return { framed, area: s.area(framed, s.warnings) };
@@ -726,15 +860,26 @@ export function settleEventLane<F extends { frame: FrameResult }, A>(input: Lane
   const firstWarnings: LintWarning[] = [];
   const first = s.solve(undefined, firstWarnings);
   const keyHeights = s.keyHeights?.();
-  const axis = s.axis(s.area(first, []));
-  const band = first.frame.plot;
-  const bounds: [number, number] = [Math.max(band.x, axis.plot.x - 20), Math.min(band.x + band.w, axis.plot.x + axis.plot.w + 20)];
+  let axis = s.axis(s.area(first, []));
+  const boundsOf = (band: Rect): [number, number] => [Math.max(band.x, axis.plot.x - 20), Math.min(band.x + band.w, axis.plot.x + axis.plot.w + 20)];
+  let bounds = boundsOf(first.frame.plot);
+  let moved = false;
   // The compact form: one row of numbered markers, a key of "n date title" packed into few lines.
   const lean = s.compact;
-  let rows: number = s.compact ? 0 : s.options?.rows ?? { S: 1, M: 1, L: 2 }[typeWidthClass(s.size.width)];
+  let rows: number = s.compact ? 0 : input.events?.rows ?? { S: 1, M: 1, L: 2 }[typeWidthClass(s.size.width)];
   let detail = !s.compact;
   let group = !s.compact;
   let dates = true;
+  // The title lines of a packed key: the compact key packs, and so does a full key where the packed form then gives the plot its floor.
+  let dense = lean ? 2 : 0;
+  const form = laneForm();
+  // An automatic height grows to the plain key instead.
+  const pinned = input.options[TARGET_SIZE]?.fixed.height ?? !heightOmitted(input.options.size);
+  let mayPack = !!form && !lean && pinned;
+  // The slanted leaders of spread rings take a little more height, which a short plot takes back first.
+  let leaderRoom = !!form && form !== 'spare';
+  // On a compact card the ring of a kind names its colour, so a kind's period bar needs no entry of its own beside the series.
+  let kinds: FrameBand['legendBesideSeries'] = lean ? leaderRoom ? 'markers' : 'none' : 'all';
   const stableMetrics = isCachedTextMeasurer(s.measure);
   let plan: LanePlan | undefined;
   let framed!: typeof first;
@@ -742,23 +887,25 @@ export function settleEventLane<F extends { frame: FrameResult }, A>(input: Lane
   let dateArea: A | undefined;
   let dateAreaWarnings: LintWarning[] = [];
   const dropped: string[] = [];
-  const compacted: string[] = [];
+  let hasKinds = false;
   // The plot band the full key leaves, measured before the key drops a part.
   let fullBand: number | undefined;
   for (;;) {
     // Shortening the key leaves the events in the same rows on the same axis.
-    if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true);
-    const key = keyInput(plan, { detail, group, dates, dense: lean }, s.options?.keyTitle);
+    if (!plan || !stableMetrics) plan = planLane(s.events, axis, s.count, rows, bounds, f, s.measure, s.footnotesOff === true, leaderRoom);
+    const key = keyInput(plan, { detail, group, glyph: form && kinds !== 'none' ? true : group, dates, dense }, input.events?.keyTitle);
     frameWarnings = key ? [] : firstWarnings;
     // The key row explains the event colours and brackets whether or not the key keeps its detail lines.
-    const keyBand = key && eventKeyBand(key, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, s.language), lean);
+    const keyBand = key && eventKeyBand(form ? key : { ...key, even: true }, s.theme, s.measure, group ? [] : eventLegendItems(plan.keyed, !!form, s.language), kinds);
     const knownHeight = keyBand && keyHeights?.get(keyBand);
     const drawKey = () => keyBand ? s.solve(keyBand, frameWarnings) : first;
     if (knownHeight === undefined) framed = drawKey();
     const bandH = knownHeight ?? framed.frame.plot.h;
     if (keyBand && knownHeight === undefined) keyHeights?.set(keyBand, bandH);
+    const canDropRoom: boolean = leaderRoom && plan.strip.fan;
     if (plan.rows > 0 && bandH - plan.height < LANE_PLOT_FLOOR * s.size.height) {
-      rows = plan.rows - 1;
+      if (!canDropRoom) rows = plan.rows - 1;
+      leaderRoom &&= !canDropRoom;
       plan = undefined;
       continue;
     }
@@ -772,32 +919,63 @@ export function settleEventLane<F extends { frame: FrameResult }, A>(input: Lane
         dropped.push(drop);
         continue;
       }
+      if (mayPack) {
+        mayPack = false;
+        dense = 1;
+        continue;
+      }
     }
     // The compact form may not leave the plot under its floor: its key then shortens to "n title". Full mode keeps its own ladder
     // (rows, detail, kind labels): its size floor is measured with the full lane, and a pinned canvas that lacks room draws compact.
     if (knownHeight !== undefined) framed = drawKey();
     const canDropDates = key && dates && key.entries.some((entry) => entry.date);
+    const seriesKey = !!framed.frame.legend?.items.some((item) => !item.id.startsWith('__event'));
+    hasKinds = lean && (keyBand?.legend?.length ?? 0) > 0 && seriesKey;
+    const canDropKinds = hasKinds && kinds !== 'none';
     // A custom measurer can change on each call. Keep its original plot trial.
-    if (canDropDates || !stableMetrics) {
+    if ((form ? key : canDropDates) || !stableMetrics) {
       const shifted = plan.height > 0
         ? { ...framed, frame: { ...framed.frame, plot: { ...framed.frame.plot, y: framed.frame.plot.y + plan.height, h: framed.frame.plot.h - plan.height } } }
         : framed;
       dateAreaWarnings = [];
       const checked = s.area(shifted, dateAreaWarnings);
-      if (s.axis(checked).plot.h < COMPACT_PLOT_FLOOR && canDropDates) {
-        dates = false;
-        compacted.push('dates');
+      const plotH = s.axis(checked).plot.h;
+      const short = plotH < COMPACT_PLOT_FLOOR;
+      if (short && canDropRoom) {
+        leaderRoom = false;
+        plan = undefined;
+        continue;
+      }
+      if (dense && !lean && (short || (seriesKey && plotH < LOW_PLOT && framed.frame.legend!.rect.h > 1.5 * f.noteLH))) {
+        // Two title lines may still make the room. Else the key packs no further, and a canvas that lacks room
+        // draws compact. Beside a series key that form keeps more of a low plot: its key row holds in one line.
+        dense = dense === 1 && !seriesKey ? 2 : 0;
+        continue;
+      }
+      if (short && (canDropKinds || canDropDates)) {
+        if (canDropKinds) kinds = 'none';
+        else dates = false;
+        continue;
+      }
+      // A key beside the plot narrows it: the rings stand over the periods where they end up.
+      const settled = s.axis(checked);
+      if (form && !moved && [0, s.count - 1].some((ci) => Math.abs(settled.x(ci) - axis.x(ci)) > 0.5)) {
+        moved = true;
+        axis = settled;
+        bounds = boundsOf(framed.frame.plot);
+        plan = undefined;
         continue;
       }
       if (s.reuseDateArea) dateArea = checked;
     }
     break;
   }
+  const compacted = [...(dates ? [] : ['dates']), ...(kinds === 'none' && hasKinds ? ['kind names'] : [])];
   if (compacted.length) {
     s.warnings.push({
       code: 'event-lane-compact',
       severity: 'info',
-      message: `the compact event key left out its ${compacted.join(' and ')}: with them the plot would fall under ${COMPACT_PLOT_FLOOR}px. Every event stays whole in the SVG title and description, the interaction records and the hover card`,
+      message: `the compact event key left out its ${compacted.join(' and ')}: with them the plot would fall under ${COMPACT_PLOT_FLOOR}px or lose a label. Every event stays whole in the SVG title and description, the interaction records and the hover card`,
       suggest: 'draw the chart taller, or set fewer events',
     });
   }
@@ -823,8 +1001,44 @@ export function settleEventLane<F extends { frame: FrameResult }, A>(input: Lane
     : framed;
   // An automatic height grows to the canvas whose plot band holds the full key at its floor; the frame around the band keeps its height.
   if (fullBand !== undefined) recordPartNeed(framed.frame.frame, Math.ceil((s.size.height - fullBand) / (1 - KEY_BAND_FLOOR) - 1e-6));
+  if (form && !pinned && plan.keyed.length) {
+    // The kind names and the clear rings add their height to an automatic canvas, not to the plot's cost.
+    const plainKey = group ? undefined : keyInput(plan, { detail, group, glyph: false, dates, dense }, input.events?.keyTitle);
+    const plainH = plainKey ? s.solve(eventKeyBand({ ...plainKey, even: true }, s.theme, s.measure, eventLegendItems(plan.keyed, true, s.language), lean ? 'none' : 'all'), []).frame.plot.h : framed.frame.plot.h;
+    recordFreedChrome(framed.frame.frame, LANE_ROOM, framed.frame.plot.h - plainH - (plan.strip.h - 2 * f.ringR - 5));
+  }
   if (dateArea !== undefined) pushAll(s.warnings, dateAreaWarnings);
-  return { framed: shifted, area: dateArea ?? s.area(shifted, s.warnings), lane: { plan, top } };
+  const area = dateArea ?? s.area(shifted, s.warnings);
+  if (form && form !== 'spare') holdLaneSeats(shifted.claims, plan, top, s.axis(area), s.measure);
+  return { framed: shifted, area, lane: { plan, top } };
+}
+
+/** What a drawn chart prints: its words with their count, the names of the events beside their poles, and the numbered rings. */
+function printedText(geometry: Geometry<object, object>): Map<string, number> {
+  const printed = new Map<string, number>();
+  const add = (key: string) => printed.set(key, (printed.get(key) ?? 0) + 1);
+  const lane = new Set(geometry.labels.filter((label) => /(^|\/)event:/.test(label.id)).map((label) => label.nodeId));
+  for (const node of geometry.scene) {
+    if (node.part === 'eventMarker') add(node.id);
+    else if (node.t === 'text' && !lane.has(node.id)) for (const word of node.lines.join(' ').split(/\s+/)) add(word);
+  }
+  for (const label of geometry.labels) if (!label.hidden && lane.has(label.nodeId) && label.slot !== 'marker') add(label.id);
+  return printed;
+}
+
+/** The first form of the lane that prints every value, name and ring of the plain chart, else the plain chart. */
+export function fullestLane<M extends object, DV extends object>(plain: Geometry<M, DV>, draw: () => LayoutResult<M, DV>): Geometry<M, DV> {
+  const needed = printedText(plain);
+  for (const form of ['held', 'air', 'spare'] satisfies LaneForm[]) {
+    const next = withLaneForm(form, draw);
+    if (next.refused || isRefused(next)) continue;
+    const printed = printedText(next);
+    if ([...needed].some(([key, count]) => (printed.get(key) ?? 0) < count)) continue;
+    // The plain lane still draws at its own smaller minimum.
+    if (next.sizing && plain.sizing) next.sizing = { ...next.sizing, minWidth: plain.sizing.minWidth, minHeight: plain.sizing.minHeight };
+    return next;
+  }
+  return plain;
 }
 
 export interface EmittedLane {
@@ -857,9 +1071,8 @@ export function emitEventLane(theme: Theme, input: {
   const { plan, top, axis, occupied } = input;
   const f = plan.fonts;
   const laneBottom = top + plan.height;
-  const rowTop = (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP);
-  const tracksTop = top + plan.rows * (plan.rowH + ROW_GAP);
-  const stripY = tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + f.ringR + 1;
+  const { rowTop, tracksTop, markerY } = laneRows(plan, top);
+  for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
   // The runs of a pole from y1: it stops 3px above the first mark or label under the lane. A series name
   // (a key row or an axis title over the plot) is no stop: the pole breaks around it, 3px clear, and runs on to the data.
   const poleRuns = (x: number, y1: number): [number, number][] => {
@@ -890,17 +1103,13 @@ export function emitEventLane(theme: Theme, input: {
   const number = new Map(plan.keyed.map((ev, i) => [ev.id, i + 1] as const));
   const byCat = new Map<number, LaneEvent[]>();
   for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
-  const markerAt = new Map<Id, number>();
-  for (const [ci, list] of byCat) {
-    list.forEach((ev, k) => {
-      // Markers of one category stand apart by a clear gap, never ring on ring.
-      const cx = axis.x(ci) + (k - (list.length - 1) / 2) * (2 * f.ringR + MARKER_GAP);
-      markerAt.set(ev.id, cx);
-      const text = String(number.get(ev.id));
-      const w = input.solveCtx.measure(text, f.num).width;
-      fixed(`event:${ev.id}`, ev.id, `${text} — ${plainTitle(ev)}`, [text], f.num,
-        { x: cx - w / 2, y: stripY - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
-    });
+  const ringAt = new Map(plan.keyed.map((ev, i) => [ev.id, { x: axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, y: markerY(i) }] as const));
+  for (const ev of [...byCat.values()].flat()) {
+    const text = String(number.get(ev.id));
+    const w = input.solveCtx.measure(text, f.num).width;
+    const ring = ringAt.get(ev.id)!;
+    fixed(`event:${ev.id}`, ev.id, `${text} — ${plainTitle(ev)}`, [text], f.num,
+      { x: ring.x - w / 2, y: ring.y - f.ringR + 1.5, w, h: 2 * f.ringR - 3 }, 'marker', 'value');
   }
   // Inline blocks (line): beside the rule inside the plot, on a halo; one request per block.
   for (const block of plan.inline) {
@@ -984,28 +1193,40 @@ export function emitEventLane(theme: Theme, input: {
   // Markers: one pole per category, unless a block already drew it. Rings set
   // side by side flank the pole, so a tie under them, centre to centre, carries
   // them onto it; the pole leaves from the tie's midpoint, the category x.
+  // Rings that made room for the rings of other periods each lead down to their pole instead.
   for (const [ci, list] of byCat) {
     const visible = list.filter((ev) => shown(`event:${ev.id}`));
     if (visible.length === 0) continue;
     const x = axis.x(ci);
-    const tieY = stripY + f.ringR;
-    const centres = visible.map((ev) => markerAt.get(ev.id)!);
+    const tieY = markerY(0) + f.ringR;
+    const centres = visible.map((ev) => ringAt.get(ev.id)!.x);
     const [x0, x1] = [Math.min(x, minOf(centres)), Math.max(x, maxOf(centres))];
-    if (x1 - x0 > 0.5) {
+    if (plan.strip.fan) {
+      const bend = markerY(plan.strip.rows - 1) + f.ringR;
+      // A value may rise into the lane under a ring: the leaders then end 3px above it.
+      const end = Math.max(bend, Math.min(laneBottom, minOf(occupied.hitsWhich({ x: x0 - 1, y: bend, w: x1 - x0 + 2, h: laneBottom - bend }).filter((o) => o.kind === 'label').map((o) => o.rect.y)) - 3));
+      for (const ev of visible) {
+        const ring = ringAt.get(ev.id)!;
+        const owner = { annotationId: ev.id };
+        const from = ring.y + f.ringR;
+        own(ev.id, { t: 'path', id: `ann:${ev.id}:leader`, d: `M ${r2(ring.x)} ${r2(from)}${bend - from > 0.5 ? ` L ${r2(ring.x)} ${r2(bend)}` : ''} L ${r2(x)} ${r2(end)}`, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
+        occupied.claim({ x: Math.min(x, ring.x) - 1, y: from, w: Math.abs(x - ring.x) + 2, h: end - from }, 'annotation', owner, 'eventPole');
+      }
+    } else if (x1 - x0 > 0.5) {
       const owner = { annotationId: visible[0]!.id };
       own(visible[0]!.id, { t: 'line', id: `ann:${visible[0]!.id}:tie`, x1: x0, y1: tieY, x2: x1, y2: tieY, stroke: { token: 'leader' }, width: strokeToken(theme, 'rule'), owner, part: 'eventPole' });
       occupied.claim({ x: x0, y: tieY - 1, w: x1 - x0, h: 2 }, 'annotation', owner, 'eventPole');
     }
-    if (!polesAt.has(ci)) pole(visible[0]!, x, tieY);
+    if (!polesAt.has(ci)) pole(visible[0]!, x, plan.strip.fan ? laneBottom : tieY);
     for (const ev of visible) {
-      const cx = markerAt.get(ev.id)!;
+      const { x: cx, y: cy } = ringAt.get(ev.id)!;
       const owner = { annotationId: ev.id };
-      own(ev.id, eventRingNode(theme, cx, stripY, f.ringR, ev.paint, `ann:${ev.id}:marker`, owner, 'eventMarker', readingOf.get(ev.id), true));
-      anchorAdd(ev.id, { x: cx - f.ringR, y: stripY - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR });
-      occupied.claim({ x: cx - f.ringR, y: stripY - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR }, 'annotation', owner, 'eventMarker');
+      own(ev.id, eventRingNode(theme, cx, cy, f.ringR, ev.paint, `ann:${ev.id}:marker`, owner, 'eventMarker', readingOf.get(ev.id), true));
+      anchorAdd(ev.id, { x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR });
+      occupied.claim({ x: cx - f.ringR, y: cy - f.ringR, w: 2 * f.ringR, h: 2 * f.ringR }, 'annotation', owner, 'eventMarker');
       const label = labelById.get(`event:${ev.id}`)!;
       label.nodeId = `label:${label.id}`;
-      own(ev.id, { t: 'text', id: label.nodeId, x: cx, y: stripY - 0.53 * f.num.size, lines: label.lines, align: 'middle', typeRole: 'micro', font: f.num, ink: { token: 'ink' }, owner, part: 'annotation', role: 'value' });
+      own(ev.id, { t: 'text', id: label.nodeId, x: cx, y: cy - 0.53 * f.num.size, lines: label.lines, align: 'middle', typeRole: 'micro', font: f.num, ink: { token: 'ink' }, owner, part: 'annotation', role: 'value' });
     }
   }
   // Inline blocks: drawn from their one placed label, on the side of its slot.
@@ -1033,7 +1254,7 @@ export function emitEventLane(theme: Theme, input: {
     own(ev.id, { t: 'line', id: `ann:${ev.id}:period`, x1: x0, y1: y, x2: x1, y2: y, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
     own(ev.id, { t: 'line', id: `ann:${ev.id}:period:start`, x1: x0, y1: y - 3, x2: x0, y2: y + 3, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
     if (!ev.period!.open) own(ev.id, { t: 'line', id: `ann:${ev.id}:period:end`, x1: x1, y1: y - 3, x2: x1, y2: y + 3, stroke: ev.paint, width: strokeToken(theme, 'rule'), owner, part: 'eventPeriod' });
-    occupied.claim({ x: x0, y: y - 3, w: Math.max(1, x1 - x0), h: 6 }, 'annotation', owner, 'eventPeriod');
+    occupied.claim(periodRect(plan, ev, axis, tracksTop, t), 'annotation', owner, 'eventPeriod');
   }
   const placed: PlacedAnnotation[] = [...plan.events].sort(byTime).map((ev) => {
     const n = number.get(ev.id);

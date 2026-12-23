@@ -55,6 +55,20 @@ export const ownTheme = <T extends { theme?: unknown }>(options: T): T['theme'] 
 export const narrowType = (type: string): boolean => !NARROW_EXCLUDED.has(type);
 export const narrowModeKey = (): string => narrowMode ?? '';
 
+/**
+ * How an event lane draws: null while a chart draws its plain lane, undefined before it chose. 'held' spreads the rings, names
+ * the kinds in the key and holds the places of its texts and rings before the values are solved. 'air' also stands the rings
+ * higher. 'spare' spreads the rings only. `fullestLane` (core/eventLane) tries them in this order.
+ */
+export type LaneForm = 'held' | 'air' | 'spare';
+let laneFormNow: LaneForm | null | undefined;
+export const laneForm = (): LaneForm | null | undefined => laneFormNow;
+export function withLaneForm<T>(form: LaneForm | null, run: () => T): T {
+  const outer = laneFormNow;
+  laneFormNow = form;
+  try { return run(); } finally { laneFormNow = outer; }
+}
+
 export function narrowDashboard(target: RenderTarget | undefined, width: number, type: string): boolean {
   return target === 'dashboard' && !NARROW_EXCLUDED.has(type) && (narrowMode ? narrowMode === 'on' : width < 400);
 }

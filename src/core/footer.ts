@@ -59,10 +59,15 @@ export const staticFrame = { pinned: false, countable: false, live: true };
  */
 const freedChrome = new WeakMap<FrameGeometry, Map<string, number>>();
 export function recordFreedChrome(frame: FrameGeometry, source: string, px: number): void {
-  if (!(px > 0)) return;
+  if (!px) return;
   let entry = freedChrome.get(frame);
   if (!entry) freedChrome.set(frame, entry = new Map());
   entry.set(source, px);
+}
+/** The source of the rows an event lane adds: negative, so the plot keeps its height and the canvas grows by them (`laneRoomOf`). */
+export const LANE_ROOM = 'event-lane';
+export function laneRoomOf(frame: FrameGeometry): number {
+  return Math.max(0, Math.ceil(-(freedChrome.get(frame)?.get(LANE_ROOM) ?? 0) - 1e-6));
 }
 /** The header and footer room the rules freed on this frame (0 when none). */
 export function freedChromeOf(frame: FrameGeometry | undefined): number {

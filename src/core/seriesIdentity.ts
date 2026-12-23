@@ -30,13 +30,14 @@ export interface SeriesIdentity {
   hollow?: boolean;
   /**
    * 'harvey' draws a Harvey ball filled `level` quarters (0–4) in `paint`.
-   * 'triangle' draws the anomaly flag marker, a triangle pointing up.
+   * 'triangle' draws the anomaly flag marker, a triangle pointing up, or an event's, which points `down`.
    * 'tick' draws a reference tick as a bar crosses it, a vertical stroke the
    * key's height; a column's tick is the horizontal 'line'. 'whisker' draws
    * an interval, a vertical stem with a cap at each end (every
    * reference is keyed in its real shape).
    */
   key?: 'box' | 'line' | 'marker' | 'harvey' | 'triangle' | 'diamond' | 'bracket' | 'tick' | 'whisker' | 'sizes' | 'glyph' | 'heading';
+  down?: boolean;
   /** 'glyph': the text a mark prints as its shape (a table's ↑ ↗ → ↘ ↓), in `paint` at the key font. */
   glyph?: string;
   /**
@@ -63,7 +64,7 @@ export interface SeriesIdentity {
   lineCap?: 'butt' | 'round' | 'square';
   /** Stroke weight of a 'line', 'tick' or 'whisker' key, or of a marker's ring, as the mark draws it; 1.5 by default. */
   width?: number;
-  /** A 'marker' key's radius when it draws the mark at the mark's own size; half the key box by default. */
+  /** A 'marker' or 'box' key's radius (half its side) when it draws the mark at the mark's own size; half the key box by default. */
   radius?: number;
   /**
    * Optional 1px outline on a `box` key, or the ring of a `marker` key (a
