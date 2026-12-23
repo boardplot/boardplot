@@ -146,14 +146,16 @@ function labelNodes(env: GanttEnv, domain: GanttDomain, labels: PlacedLabel[]) {
 
 const spills = (label: PlacedLabel, bar: Rect): boolean => label.slot === 'insideBacked' && !rectContains(bar, label.rect);
 
-/** Phase 5: the scene in paint order, the sizing record, the axis ticks and the accessible description. */
 /** The draws in the stacked form: layoutAuthoredColumns reads which form the spec without its settings takes. */
 const stackedForms = new WeakSet<Geometry<GanttMarks, GanttDerived>>();
 // Internal trials compare labels, widths and warnings. Only the selected trial exports a scene.
 const trialScenes = new WeakMap<Geometry<GanttMarks, GanttDerived>, () => SceneNode[]>();
+// The height the rows of a layout take on an open canvas of a given height.
+const rowHeights = new WeakMap<Geometry<GanttMarks, GanttDerived>, (height: number) => number | undefined>();
 // The draw that lists the hidden milestone names of a layout in its notes.
 const unlistedNames = new WeakMap<Geometry<GanttMarks, GanttDerived>, () => Geometry<GanttMarks, GanttDerived>>();
 
+/** Phase 5: the scene in paint order, the sizing record, the axis ticks and the accessible description. */
 function assembleGanttGeometry(input: {
   env: GanttEnv;
   domain: GanttDomain;
@@ -385,15 +387,10 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   // A fixed height keeps the table form when the stacked rows would not fit it.
   const { frame, claims, band } = ganttFrame(env, domain, paints, warnings, milestoneKey, heightOpen, listedKey, !notesOff, keyed.size ? undefined : prepared?.frameMeasurements);
   commitClaims(occupied, claims);
-  const grow = rowDrivenHeight({
-    options: autoHeight ? { ...options, size: undefined } : options,
-    width: size.width,
-    height: size.height,
-    chromeH: size.height - band.bodyH,
-    // A row's natural pitch is its cap: 40 px, or what a milestone cluster
-    // needs. Brackets and cluster leaders sit inside it.
-    rowsH: band.naturalRowsH,
-  });
+  // A row's natural pitch is its cap: 40 px, or what a milestone cluster
+  // needs. Brackets and cluster leaders sit inside it.
+  const rowsAt = (height: number) => rowDrivenHeight({ options: { ...options, size: undefined }, width: size.width, height, chromeH: size.height - band.bodyH, rowsH: band.naturalRowsH });
+  const grow = autoHeight || options.size === undefined ? rowsAt(size.height) : undefined;
   const grown = () => layoutGanttPass(data, { ...options, size: { width: size.width, height: grow! } }, prepared, keyed, autoHeight, flags);
   // The flag plan reads the rows at their natural height: extra canvas height does not change it.
   const planning = flags.rows.size > 0 && !flags.pitch;
@@ -405,6 +402,8 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     return layoutGanttPass(data, { ...options, [BADGE_LEVELS]: badgeLevelCount } as GanttOptions, prepared, keyed, autoHeight, flags);
   }
   // Plan the flag levels on the drawn timeline, then lay the chart out with those row heights.
+  // A flag row on a fixed height grows only into free height: rows that fill it draw the same at every flag height.
+  const canGrow = heightOpen || band.naturalRowsH <= band.bodyH;
   if (planning) {
     // Preserve the drawing's callback order when the caller measures text.
     const rows = env.measure === defaultMeasurer
@@ -413,7 +412,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     const pitch = new Map(rows
       .map(place => [place.row.id, flagRowPitch(planRowFlags(env, domain, body, place))] as const).filter(([, pitch]) => pitch > band.lanePitch));
     flags = { rows: flags.rows, pitch, lane: flags.lane };
-    if (pitch.size) return layoutGanttPass(data, options, prepared, keyed, autoHeight, flags);
+    if (pitch.size && canGrow) return layoutGanttPass(data, options, prepared, keyed, autoHeight, flags);
     // With no row to grow this pass is the draw.
     if (grow !== undefined) return grown();
   }
@@ -453,7 +452,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   if (nextKey.size > keyed.size) return layoutGanttPass(data, options, prepared, nextKey, autoHeight, flags);
   // A flag the solver could not seat gives its height back. A squeezed probe
   // canvas seats fewer flags than the natural height, so it trims nothing.
-  if (flags.pitch && !flags.trimmed && (!heightOpen || domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5))) {
+  if (canGrow && flags.pitch && !flags.trimmed && (!heightOpen || domain.rows.every((row, i) => band.rowHs[i]! >= (flags.pitch!.get(row.id) ?? 0) - 0.5))) {
     const used = new Map<string, number>();
     for (const place of geometry.rows) {
       if (!flags.pitch.has(place.row.id)) continue;
@@ -487,9 +486,8 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
   pushAll(warnings, ganttColumnWarnings(env, domain.rows, band.stacked, body.authoredWidths));
   // Content sizing needs the same card-height rule as fill sizing. Compare
   // with the registered wider form, including its key and composed notes.
-  const openHeight = autoHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
   let cardHeight: number | undefined;
-  if (openHeight && size.width < 480 && panelTypeClass(options) === undefined
+  if (heightOpen && size.width < 480 && panelTypeClass(options) === undefined
     && !(options as { [ACCEPTANCE_PROBE]?: boolean })[ACCEPTANCE_PROBE]) {
     const host = (options as { [FORCE_COMPACT]?: boolean })[FORCE_COMPACT] ? fullCardOptions.get(data) ?? options : options;
     const internal = host as GanttOptions & InternalFootnoteOptions;
@@ -513,6 +511,7 @@ function layoutGanttPass(data: GanttData, options: GanttOptions, prepared: Gantt
     });
   }
   const assembled = assembleGanttGeometry({ env, domain, frame, band, body, geometry, annotated, solved, occupied, warnings, keyRowHeight, cardHeight, flagRows: flags.rows });
+  rowHeights.set(assembled, rowsAt);
   // A start height below the natural height is drawn again, so its list is not needed. Flag rows can settle below their natural height.
   if (unseated.length && !(heightOpen && !flags.rows.size && assembled.sizing!.naturalHeight > size.height + 0.5)) unlistedNames.set(assembled, () => layoutGanttPass(data, options, prepared, new Set([...keyed, ...unseated]), autoHeight, { ...flags, lane: true }));
   return assembled;
@@ -636,10 +635,9 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // they settle at, so every probe and the final size take the same choice.
   const settle = (geo: Geometry<GanttMarks, GanttDerived>, flags: FlagPass): Geometry<GanttMarks, GanttDerived> => {
     for (let round = 0; round < 3 && !geo.refused && geo.sizing && geo.sizing.naturalHeight > geo.size.height + 0.5; round++) {
-      const { height } = geo.size;
+      // Rows that have their height take it again: another round draws the same.
+      if (rowHeights.get(geo)!(geo.sizing.naturalHeight) === geo.size.height) break;
       geo = layoutGanttPass(data, { ...options, size: { width: geo.size.width, height: geo.sizing.naturalHeight } }, prepared, new Set(), true, flags);
-      // The rows took their height again: another round draws the same.
-      if (geo.size.height === height) break;
     }
     return geo;
   };

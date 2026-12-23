@@ -5,7 +5,7 @@ import { disclosureNote } from '../../notes';
 import { chartTheme } from '../chartEnv';
 import { structureCount } from '../../structureCounts';
 import { authoredNotes, beforeUnprintedLabelNote, frameTextOptions, type FrameResult, legendRequired, noteLine, solveFrame, SIDE_KEY_PLOT_SHARE, unitPrinted } from '../../frame';
-import { staticFrame } from '../../footer';
+import { copyFrame, staticFrame } from '../../footer';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import { HOST_CLAIMS } from '../../claims/ids';
 import { requestMemo, withPlanInputs } from '../../layoutPlan';
@@ -15,7 +15,7 @@ import { boxGap, rectContains, rectHitsConvexPolygon, rectsOverlap, round2, type
 // The geo modules by name, not the '../../geo' barrel: the barrel re-exports
 // './packs', whose import registers every pack, and a choropleth must not
 // register the pack it draws.
-import { decodeGeoPack, fitGeoPack, geoPolygonExtrema, projectedRegionKey } from '../../geo/decode';
+import { decodeGeoPack, fitGeoPack, geoPolygonExtrema, projectionOf } from '../../geo/decode';
 import { fitGeoLonLat } from '../../geo/project';
 import { geoRegionIdIndex, nearestRegionId, resolveGeoRegionId, type GeoRegionIdIndex } from '../../geo/resolveRegionId';
 import type { FittedGeoBoundary, FittedGeoRegion, GeoPack, GeoPoint } from '../../geo/types';
@@ -278,8 +278,8 @@ export function layoutChoropleth(data: ChoroplethData, options: ChoroplethOption
   });
 }
 
-// A secondary listed pass can stop when its key alone excludes every height its caller allows.
-const listedKeyTooTall = Symbol('listed-key-too-tall');
+// A secondary listed pass can stop when its key alone excludes every height its caller allows, or the map's width beside it.
+const listedKeyMisses = Symbol('listed-key-misses');
 const roomyMiss = Symbol('roomy-miss');
 interface FirstListedMove {
   inputs: object;
@@ -303,26 +303,8 @@ function selectMapWidth(data: ChoroplethData, options: ChoroplethOptions): Geome
     message: 'the value head needs more height than this chart has, so it does not print', suggest: 'Give the chart more height, or remove the label.' }] };
 }
 
-function layoutMapPass(
-  data: ChoroplethData,
-  options: ChoroplethOptions,
-  /** Regions an earlier pass could not label on the map, or only on a long leader; they join the lookup table. */
-  listed?: ReadonlySet<string>,
-  pass = 0,
-  /** The listed passes this frame has laid out, by pass and listed set. */
-  passes = new Map<string, Geometry<ChoroplethMarks, ChoroplethDerived>>(),
-  omittedOverlays: ReadonlySet<string> = new Set(),
-  noteTrial?: MapNoteTrial,
-  checkListedKey?: { taller?: number },
-  rootFrameProbe?: FrameFitProbe,
-  /** The map stands in for a value table that found no place: it keeps the plain list, and the table is its other form. */
-  forTable = false,
-  /** The least width of the drawn map: a narrower map, or one whose list does not fit, stops with `roomyMiss`. */
-  minMapW?: number,
-): Geometry<ChoroplethMarks, ChoroplethDerived> {
-  // A taller listed alternative, a changed table or a map grown by its rows
-  // can change the winning drawing. The one-frame shortcut excludes these.
-  if (noteTrial && noteTrial.options !== options) noteTrial.oneFrame = false;
+/** What every pass of one frame reads and none changes: the data, the scale, the label policy and the solved frame with its claims. */
+function mapInputs(data: ChoroplethData, options: ChoroplethOptions, omittedOverlays: ReadonlySet<string>) {
   // What the schema refuses, refused here for the React entry.
   const warnings: LintWarning[] = geoOptionRefusals(options, 'choropleth');
 
@@ -339,7 +321,7 @@ function layoutMapPass(
       owner: { categoryId: id }, field: ['data', 'regions', index, 'id'],
     };
   });
-  if (leftOut.length) options = { ...options, notes: { ...options.notes, show: [...new Set([...(options.notes?.show ?? ['note']), 'disclosure' as const])] } };
+  if (leftOut.length && !options.notes?.show?.includes('disclosure')) options = { ...options, notes: { ...options.notes, show: [...new Set([...(options.notes?.show ?? ['note']), 'disclosure' as const])] } };
   const explicitLabelIds = resolveLabelRegionIds(
     options.labelRegions ?? [],
     idIndex,
@@ -401,7 +383,6 @@ function layoutMapPass(
     && ((options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? (typeof options.size === 'object' && options.size.height !== undefined));
   const compactPadding = compactCard && !data.overlays?.length ? 2 : undefined;
   const tableGap = compactPadding !== undefined ? 2 : compactCard ? 8 : TABLE_GAP;
-  let minMapHeight = compactPadding !== undefined ? 68 : compactCard ? 80 : MIN_MAP_AREA_H;
   const margin = canvasMargin(theme, size.width);
   if (size.width < 480) {
     for (const side of ['top', 'right', 'bottom', 'left'] as const) margin[side] = Math.min(compactCard ? 8 : 12, margin[side]);
@@ -446,7 +427,7 @@ function layoutMapPass(
   const overlayLegend = geoOverlayLegend(overlays, options.overlayTones, options.overlayMeasure, data.overlays ?? [], options);
   pushAll(warnings, overlayLegend.warnings);
   const legendOptions = legendRequired(options.legend, warnings, 'choropleth', theme);
-  let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+  const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const userSource = options.source ? chartString(options, 'userSourceClause', { v1: options.source }) : '';
   const frameResult = solveFrame(
     {
@@ -471,6 +452,40 @@ function layoutMapPass(
     },
     occupied,
   );
+  return { options, warnings, idIndex, pack, valuesById, statesById, ranks: valueRanks(valuesById), explicitLabelIds, labelPolicy, visibleMarkerIds, theme, size, pinnedHeight,
+    compactCard, compactPadding, tableGap, measure, numericValues, fmt, scale, visibleStates, landPaint, overlays, legendOptions, frameResult, occupied };
+}
+
+function layoutMapPass(
+  data: ChoroplethData,
+  options: ChoroplethOptions,
+  /** Regions an earlier pass could not label on the map, or only on a long leader; they join the lookup table. */
+  listed?: ReadonlySet<string>,
+  pass = 0,
+  /** The listed passes this frame has laid out, by pass and listed set. */
+  passes = new Map<string, Geometry<ChoroplethMarks, ChoroplethDerived>>(),
+  omittedOverlays: ReadonlySet<string> = new Set(),
+  noteTrial?: MapNoteTrial,
+  checkListedKey?: { taller?: number },
+  rootFrameProbe?: FrameFitProbe,
+  /** The map stands in for a value table that found no place: it keeps the plain list, and the table is its other form. */
+  forTable = false,
+  /** The least width of the drawn map: a narrower map, or one whose list does not fit, stops with `roomyMiss`. */
+  minMapW?: number,
+): Geometry<ChoroplethMarks, ChoroplethDerived> {
+  // A taller listed alternative, a changed table or a map grown by its rows
+  // can change the winning drawing. The one-frame shortcut excludes these.
+  if (noteTrial && noteTrial.options !== options) noteTrial.oneFrame = false;
+  const inputs = requestMemo(options, `choropleth:inputs:${JSON.stringify([...omittedOverlays])}`, () => mapInputs(data, options, omittedOverlays));
+  options = inputs.options;
+  const { idIndex, pack, valuesById, statesById, ranks, explicitLabelIds, labelPolicy, visibleMarkerIds, theme, size, pinnedHeight, compactCard, compactPadding,
+    tableGap, measure, numericValues, fmt, scale, visibleStates, landPaint, overlays, legendOptions } = inputs;
+  // The registry and a grid write into the frame of the drawing they take.
+  const frameResult = { ...inputs.frameResult, frame: copyFrame(inputs.frameResult.frame) };
+  const warnings = [...inputs.warnings];
+  let minMapHeight = compactPadding !== undefined ? 68 : compactCard ? 80 : MIN_MAP_AREA_H;
+  let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+  inputs.occupied.copyTo!(occupied);
 
   if (noteTrial?.oneFrame && !pass) {
     const frame = mapFrameBody(frameResult);
@@ -496,7 +511,6 @@ function layoutMapPass(
   const tableIds = pack.regions
     .filter((region) => valuesById.has(region.id) && (region.polygons.length > 0 || visibleMarkerIds.has(region.id)))
     .map((region) => region.id);
-  const ranks = valueRanks(valuesById);
   // The top quarter by value, at most five, in the emphasis weight.
   const topIds = new Set([...ranks].filter(([, rank]) => tableIds.length >= 4 && rank < Math.min(5, Math.ceil(tableIds.length / 4))).map(([id]) => id));
   // Hidden rows leave the table only: the map, the ranks and the top group still read every region.
@@ -662,9 +676,13 @@ function layoutMapPass(
     ...(checkListedKey && !table && options.size !== undefined && !data.overlays?.length
       && (measure === defaultMeasurer || hasCompleteTableWidths(measure)) ? {
       checkHeight(minPlotH: number, mapPlot: Rect) {
+        // Longer lists only narrow the map, but for the smaller column gap past VALUE_TABLE_MAX_ROWS.
+        const listed = keyInput.smallIds.size;
+        if (pinnedHeight && (position === 'right' || position === 'left')
+          && mapPlot.w + (listed > VALUE_TABLE_MAX_ROWS ? 0 : listed * MAP_GAP / 2) < widthFloor) throw listedKeyMisses;
         const maxHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false ? Math.max(size.height, 1400) : size.height;
         const keyFloor = size.height - frameResult.plot.h + minPlotH;
-        if (keyFloor > maxHeight + 1) throw listedKeyTooTall;
+        if (keyFloor > maxHeight + 1) throw listedKeyMisses;
         // This list alone rules out the short drawing. If the key floor also
         // covers the map's largest minimum, the remaining height is exact.
         if (keyFloor > size.height + 1 && !pinnedHeight && pack.id === 'world' && labelPolicy.mode === 'all'
@@ -830,7 +848,7 @@ function layoutMapPass(
   const prepare = (rect: Rect, last = false, fills?: ReadonlyMap<string, Paint>) => {
     // The map without a gutter is the widest one, and each later rect is shorter.
     checkWidth?.(choroplethMapFrame(rect, 0, pack.id, padding));
-    return prepareMapLayout(pack, rect, laneSpan, occupied, valuesById, mapLabels,
+    return prepareMapLayout(pack, rect, laneSpan, occupied, valuesById, ranks, mapLabels,
       visibleMarkerIds, theme, measure, mapCtx, valueTexts, padding, withTable, fills, last ? checkWidth : undefined);
   };
   const reserved = mapArea.y - plot.y;
@@ -900,7 +918,7 @@ function layoutMapPass(
         if (winner.size.height === size.height && winner.sizing!.naturalHeight <= size.height
           && winner.labels.every(label => !label.hidden)) return winner;
       } catch (error) {
-        if (error !== listedKeyTooTall && error !== trial) throw error;
+        if (error !== listedKeyMisses && error !== trial) throw error;
       }
     }
   }
@@ -1241,7 +1259,7 @@ function layoutMapPass(
       try {
         next = layoutMapPass(data, options, ids, pass + 1, passes, omittedOverlays, noteTrial, trial);
       } catch (error) {
-        if (error === listedKeyTooTall) {
+        if (error === listedKeyMisses) {
           rejectedKey = key;
           continue;
         }
@@ -1321,7 +1339,7 @@ function layoutMapPass(
   return drawn;
 }
 
-function prepareMapLayout(pack: GeoPack, plot: Rect, laneSpan: { y: number; h: number }, occupied: OccupiedIndex, valuesById: Map<string, number | null>, labelPolicy: RegionLabelPolicy, visibleMarkerIds: Set<string>, theme: Theme,
+function prepareMapLayout(pack: GeoPack, plot: Rect, laneSpan: { y: number; h: number }, occupied: OccupiedIndex, valuesById: Map<string, number | null>, ranks: ReadonlyMap<string, number>, labelPolicy: RegionLabelPolicy, visibleMarkerIds: Set<string>, theme: Theme,
   measure: typeof defaultMeasurer, solveCtx: SolveCtx, valueTexts: ReadonlyMap<string, string>, padding?: number,
   withTable?: TableLabels, fills?: ReadonlyMap<string, Paint>,
   /** Stops the search at the first map frame that is too narrow: a gutter only grows. */
@@ -1357,6 +1375,7 @@ function prepareMapLayout(pack: GeoPack, plot: Rect, laneSpan: { y: number; h: n
         { ...plot, ...laneSpan },
         occupied.snapshot(),
         valuesById,
+        ranks,
         labelPolicy.eligibleIds,
         labelPolicy.leaderIds,
         labelPolicy.inlineMarkerIds,
@@ -2011,6 +2030,7 @@ function resolveRegionLabelLayout(
   lanePlot: Rect,
   frameClaims: OccupiedRect[],
   valuesById: Map<string, number | null>,
+  ranks: ReadonlyMap<string, number>,
   labelIds: Set<string>,
   leaderEligibleIds: Set<string>,
   inlineMarkerIds: Set<string>,
@@ -2061,7 +2081,6 @@ function resolveRegionLabelLayout(
     }
     return result;
   };
-  const ranks = valueRanks(valuesById);
   for (let iteration = 0; iteration <= pack.regions.length; iteration++) {
     const mapFrame = choroplethMapFrame(plot, gutter, pack.id);
     const mapFit = fitMap(mapFrame);
@@ -2698,7 +2717,7 @@ const regionHatches = new WeakMap<GeoPoint[][][], HatchSegment[]>();
 const regionAreas = new WeakMap<object, number>();
 
 function polygonsPath(polygons: GeoPoint[][][]): string {
-  const key = projectedRegionKey(polygons);
+  const key = projectionOf(polygons).key;
   let d = regionPaths.get(key);
   if (d === undefined) regionPaths.set(key, d = polygonsPathOf(polygons));
   return d;
@@ -2901,7 +2920,7 @@ function claimPolygonFill(
   occupied: OccupiedIndex,
   regionId: string,
 ): void {
-  const key = projectedRegionKey(polygons);
+  const key = projectionOf(polygons).key;
   let strips = regionStrips.get(key);
   if (!strips) regionStrips.set(key, strips = polygonFillStrips(polygons));
   const owner = { categoryId: regionId };
@@ -3200,7 +3219,7 @@ function valueRanks(valuesById: ReadonlyMap<string, number | null>): Map<string,
 }
 
 function polygonsArea(polygons: GeoPoint[][][]): number {
-  const key = projectedRegionKey(polygons);
+  const key = projectionOf(polygons).key;
   const known = regionAreas.get(key);
   if (known !== undefined) return known;
   const area = polygons.reduce((total, polygon) => total + polygon.reduce((sum, ring, index) => {

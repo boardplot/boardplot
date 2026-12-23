@@ -707,7 +707,7 @@ function solveLabelPass(requests: LabelRequest[], occupied: OccupiedIndex, ctx: 
     const last = placed.at(-1);
     if (last && !last.hidden && !drawn.has(last.id)) drawn.set(last.id, last);
     const pin = pinOf(queued);
-    const missed = again.get(queued.id);
+    const missed = again.size > 0 ? again.get(queued.id) : undefined;
     const seatedLate = (label: PlacedLabel): void => {
       delete label.owed;
       (label as LateSeated)[LATE_SEAT] = missed![0];

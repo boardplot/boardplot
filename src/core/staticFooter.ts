@@ -8,7 +8,7 @@ import { fittedNote, frameTextSpan } from './frame';
 import { emphasisWeight, panelTypeClass, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
-import { CARD_CLASS_WIDTH, LAYOUT_CALL, heightOmitted } from './sizing';
+import { CARD_CLASS_WIDTH, FIXED_SIZE_PROBE, LAYOUT_CALL, heightOmitted } from './sizing';
 import { TEXT_ASCENT } from './text';
 import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from './types/scene';
 import { round2 } from './geometry';
@@ -72,9 +72,9 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
     if (map) {
       staticFrame.pinned = true;
       // The map gives the footer its room, in a call of its own. Where that would refuse the map or
-      // cost it a name or a value, the canvas grows with a warning.
+      // cost it a name or a value, the canvas grows with a warning, so a refusal needs no repair advice.
       if (!geometry.refused && withStaticFooter(geometry).size.height > geometry.size.height + 0.01) {
-        const held = layout(data, { ...options, [LAYOUT_CALL]: undefined } as unknown as O);
+        const held = layout(data, { ...options, [LAYOUT_CALL]: undefined, [FIXED_SIZE_PROBE]: true } as unknown as O);
         if (printsAll(held, geometry)) geometry = held;
       }
     } else if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor') {
