@@ -182,6 +182,15 @@ function changeShows(text: string, slot: 'cmp0.delta' | 'cmp0.percent', override
 
 /** Internal option: px of one more value row over (above) or under (below) the columns, set by the second pass. */
 const LIFT_ROW = Symbol('liftRow');
+/** Internal option: crowded n.m. marks print "n.m." alone (a fixed height without room for the change under it). */
+const NM_BARE = Symbol('nmBare');
+/** Internal option: 1 puts every category name in one row under the plot (the second pass), 2 puts the row one value line lower, 0 keeps the names beside the zero line. */
+const NAME_ROW = Symbol('nameRow');
+/** Internal option: a difference runs as the growth bracket over the columns, set by the second pass. */
+const DIFF_OVER_COLUMNS = Symbol('diffOverColumns');
+
+/** By category, the seat outside a column that is too short for its actual, and how far the Δ then moves out (integrated). */
+type OutsideTotals = Map<Id, { seat: SlotCandidate; shift: number }>;
 
 function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnings: LintWarning[], shareTexts: boolean) {
   // ---- normalize ----
@@ -345,6 +354,10 @@ function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnin
         options.missingMark === 'dash' ? 'the category is drawn as an en dash' : 'the category is not drawn');
     }
     const ref = refSeries.vals[ci]!.v;
+    if (ref === null && ac !== null) {
+      warnMissingValue(warnings, `reference series '${refSeries.id}' at '${c.id}'`, { categoryId: c.id },
+        options.missingMark === 'dash' ? 'the variance is drawn as an en dash' : 'the variance is not drawn');
+    }
     acArr[ci] = ac;
     refArr[ci] = ref;
     dAbsArr[ci] = ac === null || ref === null ? null : cleanDiff(ac, ref);
@@ -469,6 +482,8 @@ export function layoutVariance(
     measuredSeries, percentDifferences, integratedPercent, deltaSpec, pctChangeSpec, pctSigned, absoluteFormat, printed, absolute
   } = values;
   const integratedExtreme: Id[] = [];
+  const zeroRequests: LabelRequest[] = [];
+  const outsideTotals: OutsideTotals = new Map();
   const refScenario = refSeries.scenario;
   // A scenario word in the key or a note is the code alone
   // (AC, PY, PL, FC). A reference series without a scenario keeps its label.
@@ -675,6 +690,7 @@ export function layoutVariance(
   // A running value's to-date words stand under it: the headroom holds the second line too.
   const wordsH = toDateIds.size > 0 && toDate ? measure(toDate, toDateFont(theme)).height : 0;
   // A larger variance that found no seat over its neighbours gets one more value row (second pass).
+  const nameRow = (options as { [NAME_ROW]?: number })[NAME_ROW] ?? 0;
   const liftRow = (options as { [LIFT_ROW]?: { above: number; below: number } })[LIFT_ROW];
   const topPad = 8 + valueAxisTitleBand(axisTitle, theme, measure) + labelH + wordsH + 4 + bracketPad + (liftRow?.above ?? 0);
   // an integrated chart with nothing under zero prints no
@@ -804,7 +820,7 @@ export function layoutVariance(
   // no row under the plot. The row is reserved only where the names do not
   // fit between the zero line and the plot edge on the side they take.
   const besideZeroFits = (): boolean => {
-    if (mode === 'integrated' || catPlan.rotation !== 0) return false;
+    if (mode === 'integrated' || catPlan.rotation !== 0 || nameRow > 0) return false;
     const h0 = frameResult.plot.h - topPad - bottomPad;
     const span = dHi - dLo;
     if (!(h0 > 0) || !(span > 0)) return false;
@@ -816,7 +832,10 @@ export function layoutVariance(
     const losses = deltas.some((d) => d !== null && d < 0);
     return (!gains || below >= need) && (!losses || above >= need);
   };
-  const catBandH = showCatTickRow && !besideZeroFits() ? catPlan.rowHeight + 8 : 0;
+  const pin = pinGeometry(theme, size.width);
+  // The value under a pin hangs from its head, and a crowded value stands one line lower. A row of names under the plot clears both.
+  const rowDrop = nameRow === 0 ? 0 : (mode === 'relative' ? pin.r : 0) + (nameRow - 1) * (labelH + 4);
+  const catBandH = showCatTickRow && !besideZeroFits() ? catPlan.rowHeight + 8 + rowDrop : 0;
   // In relative mode the pins, their values and the month names
   // share the plot floor, so the label rows count as plot, not as chrome.
   const floorTakesLabels = mode === 'relative';
@@ -891,7 +910,6 @@ export function layoutVariance(
   // ---- marks + label requests ----
   const marks: VarianceMarks = { bars: [], pins: [] };
   const pinInk = new Map<string, Paint>();
-  const pin = pinGeometry(theme, size.width);
   const labelRequests: LabelRequest[] = axisTitle
     ? [valueAxisTitleRequest(axisTitle, { x: frameResult.plot.x, y: frameResult.plot.y + 4 }, 'start', 'axis:y:title')]
     : [];
@@ -948,6 +966,58 @@ export function layoutVariance(
   }).map((c) => c.id));
   const unfinished = (c: Category): boolean => c.partial === true || forecastIds.has(c.id);
 
+  const fixedHeight = ((options as TargetSizeOptions)[TARGET_SIZE] ?? resolveTargetSize(options.target ?? DEFAULT_TARGET, options.size)).fixed.height;
+  // One more row must not raise the size floor of a fixed height past the canvas: a chart that draws keeps drawing.
+  const fits = ({ frame, sizing }: Geometry<VarianceMarks, VarianceDerived>) => (frame.plotMinHeight ?? 0) <= size.height
+    && (sizing === undefined || (sizing.minWidth <= size.width && sizing.minHeight <= size.height));
+
+  // The n.m. marks of a relative chart, planned together: each prints the absolute change, centred on its category inside the plot.
+  // Marks that would touch, or one wider than the plot, break after "n.m."; one that still meets a mark or a pin's value stands higher.
+  const nmMarks = new Map<number, { changeText?: string; lines: string[]; rect: Rect }>();
+  const planNm = (broken: boolean, bare = false): boolean => {
+    let clear = true;
+    const taken: Rect[] = !broken ? [] : cats.flatMap((_, ci) => {
+      const d = dPctArr[ci];
+      if (d == null || d < 0) return [];
+      const { width, height } = measure(pctSigned(d, ci), strongFont);
+      return [{ x: band.center(ci) - width / 2, y: y(d) - pin.r - 4 - height, w: width, h: height }];
+    });
+    const gap = broken ? 4 : SERIES_VALUE_GAP;
+    nmMarks.clear();
+    cats.forEach((c, ci) => {
+      if (mode !== 'relative' || dPctArr[ci] !== null || !nmCats.has(c.id)) return;
+      // The absolute change names its unit, so in a percent chart "+9" never reads as +9%.
+      const change = absolute(dAbsArr[ci]!, ci, true);
+      // A percent unit names the relative change, not the source measure: the change then prints bare.
+      const sourceUnit = options.unit === '%' || options.unit === 'pp' ? undefined : options.unit;
+      const changeText = absoluteFormat(ci) ? change : withUnit(change, sourceUnit, false, options.locale?.language);
+      const lines = bare ? ['n.m.'] : broken ? ['n.m.', `(${changeText})`] : [`n.m. (${changeText})`];
+      const w = Math.max(...lines.map((line) => measure(line, labelFont).width));
+      const h = labelH * lines.length;
+      const x = Math.max(plot.x, Math.min(band.center(ci) - w / 2, plot.x + plot.w - w));
+      const rect: Rect = { x, y: y0 - 6 - h, w, h };
+      const met = () => taken.find((other) => x < other.x + other.w + gap && other.x < x + w + gap && rect.y < other.y + other.h + 2 && other.y < rect.y + h + 2);
+      for (let other = met(); other; other = met()) rect.y = other.y - h - 2;
+      if (rect.y < y0 - 6 - h || w > plot.w) clear = false;
+      taken.push(rect);
+      nmMarks.set(ci, { ...(bare ? {} : { changeText }), lines, rect });
+    });
+    return clear;
+  };
+  const crowded = !planNm(false) && (planNm(true, NM_BARE in options), true);
+  // Marks that stand higher than the headroom get more of it, and a grid tier keeps its caption over them. On a fixed height that room comes off the pins: where it
+  // costs the value of a pin or pushes the plot out of the chart, the marks print "n.m." alone, and the reading keeps their changes.
+  const nmLift = plot.y - topPad + (crowded && isVarianceTier(options) ? labelH + theme.space.labelPad : 0) - Math.min(plot.y, ...[...nmMarks.values()].map(({ rect }) => rect.y));
+  if (nmLift > 0 && !(LIFT_ROW in options)) {
+    const again = (internal: object) => layoutVariance(data, { ...options, ...internal } as VarianceOptions);
+    const lifted = again({ [LIFT_ROW]: { above: nmLift, below: 0 } });
+    if (!fixedHeight) return lifted;
+    const other = again(NM_BARE in options ? { [LIFT_ROW]: { above: 0, below: 0 } } : { [NM_BARE]: true });
+    const lost = ({ labels }: typeof lifted) => labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length;
+    const end = (chart: typeof lifted) => chart.plot.y + chart.plot.h + bottomPad;
+    return fits(lifted) && lost(lifted) <= lost(other) && end(lifted) <= Math.max(size.height, end(other)) ? lifted : other;
+  }
+
   cats.forEach((c, ci) => {
     const bx = band.position(ci);
     const bw = band.bandwidth;
@@ -969,34 +1039,21 @@ export function layoutVariance(
         // 'n.m.' at the baseline says WHY the pin is absent (missing data
         // stays blank; only not-meaningful gets the glyph)
         if (nmCats.has(c.id)) {
-          const font = { family: theme.type.family, ...theme.type.label };
-          // The absolute change names its unit, so in a percent chart "+9" never reads as +9%.
-          const change = absolute(dAbsArr[ci]!, ci, true);
-          // A percent unit names the relative change, not the source measure: the change then prints bare.
-          const sourceUnit = options.unit === '%' || options.unit === 'pp' ? undefined : options.unit;
-          const changeText = absoluteFormat(ci) ? change : withUnit(change, sourceUnit, false, options.locale?.language);
-          const text = `n.m. (${changeText})`;
-          // Centred on its category, kept inside the plot. A text wider than the plot breaks after "n.m.".
-          const whole = measure(text, font);
-          const split = whole.width > plot.w ? text.indexOf(' ') : -1;
-          const lines = split > 0 ? [text.slice(0, split), text.slice(split + 1)] : [text];
-          const size = { width: Math.max(...lines.map((line) => measure(line, font).width)), height: whole.height * lines.length };
-          const nx = Math.max(plot.x + size.width / 2, Math.min(cx, plot.x + plot.w - size.width / 2));
-          const rect: Rect = { x: nx - size.width / 2, y: y0 - size.height - 6, w: size.width, h: size.height };
+          const { changeText, lines, rect } = nmMarks.get(ci)!;
           nodes.push({
             t: 'text',
             id: `nm:${c.id}`,
-            x: nx,
+            x: rect.x + rect.w / 2,
             y: rect.y,
             lines,
             align: 'middle',
-            font,
+            font: labelFont,
             ink: { token: 'inkMuted' },
             owner,
             typeRole: 'label',
             part: 'nmMarker',
             // The marker prints the absolute change in place of the relative one.
-            display: { state: 'n.m.', shows: { 'cmp0.delta': changeText } },
+            display: { state: 'n.m.', ...(changeText === undefined ? {} : { shows: { 'cmp0.delta': changeText } }) },
           });
           occupied.claim(rect, 'label', owner);
         } else {
@@ -1277,13 +1334,17 @@ export function layoutVariance(
           ...(pattern ? { insidePattern: pattern, insideFill: effectiveFill(paintColor(theme, insidePaint), pattern, theme) } : {}),
         });
       }
-      // A column too short to hold it: level with the actual's edge, left of
-      // the column, where no Δ prints.
-      candidates.push({
-        slot: 'leftOfAcEdge',
-        rect: { x: bx - 4 - tsize.width, y: acEdgeY - tsize.height / 2, w: tsize.width, h: tsize.height },
-        penalty: 1 + fallback,
-      });
+      // A column too short to hold it: over the cap, next to the column, with the Δ one row further out. A hollow
+      // cap tall enough holds the value at the actual's edge. Below zero the Δ keeps its seat and the value takes
+      // the free side over the baseline: under the Δ stands the name row.
+      if (candidates.length === 0 && tsize.width <= bw) {
+        const inHollow = capRect !== null && capIsShortfall(ci) && capRect.h >= tsize.height + 8 && tsize.width + 8 <= bw;
+        const top = inHollow && !above ? acEdgeY + tsize.height + 8 : inHollow ? acEdgeY : Math.min(barRect.y, capRect?.y ?? barRect.y);
+        outsideTotals.set(c.id, {
+          seat: { slot: 'aboveCap', rect: { x: cx - tsize.width / 2, y: top - tsize.height - 4, w: tsize.width, h: tsize.height }, penalty: 0 },
+          shift: inHollow || !above ? 0 : -(tsize.height + 4),
+        });
+      }
       labelRequests.push(positionBarLabel({
         id: `total:${c.id}`,
         kind: 'total',
@@ -1309,13 +1370,15 @@ export function layoutVariance(
     // Notation rule: the Δ reads outside its cap, in the
     // direction of the value (above a column over zero), signed, in the text
     // ink; the colour stays on the cap. One position, tall cap or thin.
-    if (capRect && d !== null && kindShown('point')) {
+    // An actual exactly on its reference has no cap: its 0 reads over the actual's edge, after every other label has its seat.
+    if (d !== null && kindShown('point')) {
       const text = absolute(d, ci, true);
       const words = toDateIds.has(c.id) ? toDateLabel(text, labelFont, toDate, theme, measure) : undefined;
       const tsize = words?.size ?? measure(text, labelFont);
       const above = ac >= 0;
-      const outerY = above ? capRect.y : capRect.y + capRect.h;
-      labelRequests.push({
+      const outerRect = capRect ?? barRect;
+      const outerY = above ? outerRect.y : outerRect.y + outerRect.h;
+      (capRect ? labelRequests : zeroRequests).push({
         id: `point:${c.id}`,
         claimIds: [`var:abs:${c.id}`],
         claimText: absolute(d, ci, true),
@@ -1399,7 +1462,7 @@ export function layoutVariance(
     const catX = catPlan.x;
     // The date/numeric tick row is ONE row inside the reserved band —
     // below the outside-label headroom, never at per-bar depths.
-    const tickRowY = plot.y + plot.h + bottomPad + 6;
+    const tickRowY = plot.y + plot.h + bottomPad + 6 + rowDrop;
     // Prose names read in one row too, under the lowest variance and
     // the label hanging under it (bottomPad reserves that label), and never
     // hop above the baseline beside a positive variance's label.
@@ -1446,7 +1509,7 @@ export function layoutVariance(
               },
             ]
           : [
-              ...(mode === 'integrated' ? [] : [{ slot: 'besideZero', rect: { x: nameX, y: besideY, w: info.w, h: info.h }, penalty: 0 }]),
+              ...(mode === 'integrated' || nameRow > 0 ? [] : [{ slot: 'besideZero', rect: { x: nameX, y: besideY, w: info.w, h: info.h }, penalty: 0 }]),
               {
                 slot: 'below',
                 rect: { x: nameX, y: catY, w: info.w, h: info.h },
@@ -1468,15 +1531,29 @@ export function layoutVariance(
     labelPad: 2,
   });
   const solved: SolveResult & { stranded?: LabelRequest[] } = mode === 'integrated'
-    ? solveVarianceLabels(labelRequests, occupied, solveCtx, liftSeats)
+    ? solveWithOutsideTotals(labelRequests, outsideTotals, occupied, solveCtx, liftSeats)
     : solveLabels(labelRequests, occupied, solveCtx);
+  // A name wider than its column can meet a neighbour's column or value beside the zero line. Then all names take one row under the plot.
+  // An automatic height that would seat the names at its aspect comes first: the chart grows to it.
+  const lostNames = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.kind === 'category' && label.hidden !== undefined && label.hidden !== 'redundant').length;
+  if (mode !== 'integrated' && !(NAME_ROW in options) && lostNames(solved.placed) > 0) {
+    const grown = { width: size.width, height: Math.round((size.width * 9) / 16) };
+    const row = (at: number) => layoutVariance(data, { ...options, [NAME_ROW]: at } as VarianceOptions);
+    let inRow = row(1);
+    if (lostNames(inRow.labels) > 0) inRow = row(2);
+    const seated = new Set(inRow.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+    // A full chart that lost a name is refused. A compact one or a grid panel draws, so the row must not cost it a value or a fixed height.
+    const refused = options.mode !== 'compact' && panelTypeClass(options) === undefined;
+    const keeps = refused || (!fixedHeight && solved.placed.every((label) => label.hidden !== undefined || seated.has(label.id)));
+    if (keeps && lostNames(inRow.labels) < lostNames(solved.placed)
+      && (fixedHeight ? fits(inRow) : grown.height <= size.height || lostNames(layoutVariance(data, { ...options, [NAME_ROW]: 0, size: grown } as VarianceOptions).labels) > 0)) return inRow;
+  }
   // The plot holds one value row over the tallest column. When a larger
   // variance still finds no seat while a smaller one keeps its value (the seat
   // over its neighbours runs into the key or the subtitle), a fixed-height
   // canvas lays out again with one more value row on that side. It is kept only when it seats more of these values and the
   // canvas still meets the chart's size floor.
   // An automatic height grows the canvas for a hidden value instead (sizing.ts), and keeps the names it grew for.
-  const fixedHeight = ((options as TargetSizeOptions)[TARGET_SIZE] ?? resolveTargetSize(options.target ?? DEFAULT_TARGET, options.size)).fixed.height;
   const stranded = solved.stranded ?? [];
   if (fixedHeight && stranded.length > 0 && !(LIFT_ROW in options)) {
     const row = labelH + 4;
@@ -1485,10 +1562,7 @@ export function layoutVariance(
     const lifted = layoutVariance(data, { ...options, [LIFT_ROW]: { above: above ? row : 0, below: below ? row : 0 } } as VarianceOptions);
     const ids = new Set(stranded.map(request => request.id));
     const nowSeated = lifted.labels.filter(label => ids.has(label.id) && label.hidden === undefined).length;
-    // The row must not raise the chart's size floor past the canvas: a chart that draws keeps drawing.
-    const fits = (lifted.frame.plotMinHeight ?? 0) <= size.height
-      && (lifted.sizing === undefined || (lifted.sizing.minWidth <= size.width && lifted.sizing.minHeight <= size.height));
-    if (nowSeated > 0 && fits) return lifted;
+    if (nowSeated > 0 && fits(lifted)) return lifted;
   }
   // A running period keeps a cue: a to-date value without a seat brings the hatch key back.
   // Words wider than twice the drawn band (a small bandFraction) would float over their mark: the key names the period.
@@ -1508,8 +1582,9 @@ export function layoutVariance(
     const ci = catIndex.get(norm.categoryId);
     if (ci === undefined) return null;
     const c = cats[ci]!;
-    const value = deltaOf(ci);
-    const top = anchorTopY[ci] ?? null;
+    // An integrated column shows the actual, so an annotation reads the actual at its edge; the cap is the change to the reference.
+    const value = mode === 'integrated' ? acArr[ci]! : deltaOf(ci);
+    const top = mode === 'integrated' && value !== null ? y(value) : anchorTopY[ci] ?? null;
     if (value === null || top === null) return null;
     return {
       x: band.center(ci),
@@ -1546,6 +1621,7 @@ export function layoutVariance(
     valueLinePercentLevels,
     valueLineUnit: percentDifferences ? PERCENTAGE_POINTS : integratedPercent ? '%' : undefined,
     solveCtx,
+    spanBracket: (annotation) => DIFF_OVER_COLUMNS in options && annotation.kind === 'diff',
     yScale: y,
     meanValue,
     partialCategories: partialIds(cats),
@@ -1565,7 +1641,21 @@ export function layoutVariance(
       : hiddenValueLineReserve(labels, text => measure(text, strongFont).width, size.width, labelEdgeAir(theme, options, size.width, 4));
     if (reserve > 0) return layoutVariance(data, { ...options, [VALUE_LINE_RESERVE]: reserve } as VarianceOptions);
   }
+  // A difference whose arrow has no room for its number between the columns runs as the bracket over them.
+  const unseated = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.kind === 'annotation' && label.hidden !== undefined).length;
+  if (mode === 'integrated' && !(DIFF_OVER_COLUMNS in options) && unseated(annResult.labels) > 0) {
+    const over = layoutVariance(data, { ...options, [DIFF_OVER_COLUMNS]: true } as VarianceOptions);
+    if (unseated(over.labels) < unseated(annResult.labels)) return over;
+  }
   pushAll(warnings, annResult.warnings);
+  if (zeroRequests.length > 0) {
+    // A 0 without a seat is only a warning, and none raises the floor below: a zero never changes the size, which can cost another value.
+    const outside = new Set(solved.placed.flatMap((label) => outsideTotal(label) ? label.owner.categoryId! : []));
+    const zeros = solveLabels(zeroRequests.map((request) => beyondTotal(request, outsideTotals, outside)), occupied, solveCtx);
+    pushAll(solved.placed, zeros.placed.filter((label) => label.hidden === undefined));
+    pushAll(solved.decisions, zeros.decisions);
+    pushAll(warnings, zeros.warnings);
+  }
 
   // ---- emit ----
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
@@ -1592,7 +1682,9 @@ export function layoutVariance(
 
 
   // The narrowest plot in which the printed values still read (waterfall/bandFloor.ts).
-  const sizing = bandFloorSizing('variance', size, plot, allLabels, [...marks.bars, ...marks.pins].map((mark) => ({
+  const zeroIds = new Set(zeroRequests.map((request) => request.id));
+  const floorLabels = allLabels.filter((label) => !zeroIds.has(label.id) && !outsideTotal(label));
+  const sizing = bandFloorSizing('variance', size, plot, floorLabels, [...marks.bars, ...marks.pins].map((mark) => ({
     bar: mark.rect, labelIds: [`total:${mark.categoryId}`, `point:${mark.categoryId}`],
   })), options);
   // The to-date words never raise the floor: below it the hatch key names the period.
@@ -1601,12 +1693,12 @@ export function layoutVariance(
   }
   // The changes no label prints: the mode's change of a category without a value label (a gap,
   // a value turned off), and the other change, except the absolute change an n.m. marker prints.
-  const valued = new Set(labelRequests.flatMap((request) => request.id.startsWith('point:') ? [request.id.slice('point:'.length)] : []));
+  const valued = new Set([...labelRequests, ...zeroRequests].flatMap((request) => request.id.startsWith('point:') ? [request.id.slice('point:'.length)] : []));
   const shownChange = mode === 'relative' ? 'pct' : 'abs';
   const otherChange = mode === 'relative' ? 'abs' : 'pct';
-  const unprinted = cats.flatMap((c) => [
+  const unprinted = cats.flatMap((c, ci) => [
     ...(valued.has(c.id) ? [] : [`var:${shownChange}:${c.id}`]),
-    ...(mode === 'relative' && nmCats.has(c.id) ? [] : [`var:${otherChange}:${c.id}`]),
+    ...(nmMarks.get(ci)?.changeText !== undefined ? [] : [`var:${otherChange}:${c.id}`]),
   ]);
   return withUnprintedClaims({
     type: 'variance',
@@ -1715,4 +1807,52 @@ function solveVarianceLabels(requests: LabelRequest[], occupied: OccupiedIndex, 
     decisions: solved.decisions.map(decision => seated.has(decision.labelId) ? decided.get(decision.labelId) ?? decision : decision),
     warnings: solved.warnings.filter(warning => warning.code !== 'label-hidden' || !seated.has(String(warning.detail?.labelId))),
   };
+}
+
+/** Whether the label is an actual printed outside its short column. */
+const outsideTotal = (label: PlacedLabel): boolean => label.kind === 'total' && label.hidden === undefined && label.slot === 'aboveCap';
+
+/** The label's seats in a chart whose `offered` categories print the actual outside: its own seat, or a Δ's seats past it. */
+function beyondTotal(request: LabelRequest, outside: OutsideTotals, offered: ReadonlySet<Id>): LabelRequest {
+  const id = request.owner.categoryId;
+  const at = id !== undefined && offered.has(id) ? outside.get(id) : undefined;
+  if (!at || (request.kind !== 'total' && request.kind !== 'point')) return request;
+  return { ...request, candidates: request.kind === 'total' ? [at.seat]
+    : request.candidates.map((seat) => ({ ...seat, rect: { ...seat.rect, y: seat.rect.y + at.shift } })) };
+}
+
+/**
+ * Solve the labels, then offer an actual that its column is too short to hold the seat outside the column.
+ * The seat is kept only where every label of the first solve still prints: a column that costs one gives
+ * its seat up. Such a value raises no size floor (the caller leaves it out), so it never changes the size.
+ */
+function solveWithOutsideTotals(requests: LabelRequest[], outside: OutsideTotals, occupied: OccupiedIndex, ctx: SolveCtx, lift: (request: LabelRequest) => SlotCandidate[]): ReturnType<typeof solveVarianceLabels> {
+  if (outside.size === 0) return solveVarianceLabels(requests, occupied, ctx, lift);
+  const before = occupied.snapshot();
+  const copyClaims = (claims: typeof before, to: OccupiedIndex) => { for (const c of claims) to.claim(c.rect, c.kind, c.owner, c.part, c.polygon); };
+  const solve = (offered: ReadonlySet<Id>) => {
+    const index = createOccupiedIndex(ctx.plot);
+    index.tickColumns = occupied.tickColumns;
+    copyClaims(before, index);
+    return { index, ...solveVarianceLabels(requests.map((request) => beyondTotal(request, outside, offered)), index, ctx, lift) };
+  };
+  const first = solve(new Set());
+  const printed = first.placed.filter((label) => label.hidden === undefined);
+  const offered = new Set(first.placed.flatMap((label) => label.kind === 'total' && label.hidden === 'collision' && outside.has(label.owner.categoryId!) ? label.owner.categoryId! : []));
+  let kept = first;
+  while (offered.size > 0) {
+    const next = solve(offered);
+    const seated = new Set(next.placed.filter((label) => label.hidden === undefined).map((label) => label.id));
+    const lost = printed.filter((label) => !seated.has(label.id));
+    // A total whose seat outside is blocked leaves its Δ in its own seat.
+    const blocked = [...offered].filter((id) => !seated.has(`total:${id}`));
+    if (lost.length === 0 && blocked.length === 0) {
+      kept = next;
+      break;
+    }
+    const given = [...blocked, ...lost.map((label) => label.owner.categoryId!)].filter((id) => offered.delete(id));
+    if (given.length === 0) offered.clear();
+  }
+  copyClaims(kept.index.snapshot().slice(before.length), occupied);
+  return kept;
 }

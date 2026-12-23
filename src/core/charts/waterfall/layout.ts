@@ -93,7 +93,7 @@ import type {
   ShownTexts,
 } from '../../types/scene';
 import { stackSegmentCandidates } from '../../label/slots';
-import { breakParts, digitSeat, digitSeatEdge, segmentTooShort } from '../band/labels';
+import { breakParts, digitSeat, digitSeatEdge, segmentTooShort, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { fitText, lineBox } from '../../label/fitText';
 import { fitColumn, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
@@ -101,7 +101,7 @@ import { composedTextRole } from '../../textRole';
 import { scenarioLegendKeys } from '../../label/legendFidelity';
 import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
-import { bandSizing, sameContent, MIN_COMPACT_PLOT, NARROW_FORM, NATURAL_BAND_STEP, SIZE_TOLERANCE } from '../../sizing';
+import { bandSizing, sameContent, MIN_COMPACT_PLOT, NARROW_FORM, NATURAL_BAND_STEP, PLOT_FLOOR_RECT, SIZE_TOLERANCE } from '../../sizing';
 import { typeClassCap } from '../../target';
 import { floorValueLabel, printedValueLabel, valueLabelPlotFloor } from './bandFloor';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -257,6 +257,35 @@ function besideSegmentSeats(rect: Rect, tsize: { width: number; height: number }
   return right.flatMap((seat, i) => [seat, { ...left[i]!, penalty: seat.penalty + 0.5 }]);
 }
 
+/**
+ * The seats of a value that is wider than its own column of a mixed total: beside the column, in the middle of
+ * the height that the next column leaves free, then out from there, then under and over the column. Each touches
+ * its segment, so none needs a leader.
+ */
+function besideColumnSeats(rect: Rect, tsize: { width: number; height: number }, others: readonly Rect[]): SlotCandidate[] {
+  const seat = (x: number, y: number, penalty: number): SlotCandidate => ({ slot: 'besideColumn', penalty, rect: { x, y, w: tsize.width, h: tsize.height } });
+  const beside = (['right', 'left'] as const).flatMap((side) => {
+    const x = side === 'right' ? rect.x + rect.w + SLIVER_SEAT_GAP : rect.x - SLIVER_SEAT_GAP - tsize.width;
+    const near = others.filter((other) => other.x < x + tsize.width && x < other.x + other.w);
+    const top = Math.min(rect.y + rect.h, ...near.map((other) => other.y));
+    const bottom = Math.max(rect.y, ...near.map((other) => other.y + other.h));
+    const [from, to] = near.length === 0 ? [rect.y, rect.y + rect.h]
+      : top - rect.y > rect.y + rect.h - bottom ? [rect.y, top] : [bottom, rect.y + rect.h];
+    const seats: SlotCandidate[] = [];
+    for (let off = 0; off <= Math.max(tsize.height, to - from - tsize.height) / 2; off += tsize.height / 4) {
+      for (const sign of off === 0 ? [1] : [1, -1]) {
+        seats.push(seat(x, (from + to - tsize.height) / 2 + sign * off, 1 + off / 1000));
+      }
+    }
+    return seats;
+  });
+  const ends = [rect.y + rect.h + SLIVER_SEAT_GAP, rect.y - tsize.height - SLIVER_SEAT_GAP];
+  return [...beside, ...[rect.x + rect.w / 2 - tsize.width / 2, rect.x, rect.x + rect.w - tsize.width].flatMap((x) => ends.map((y) => seat(x, y, 2)))];
+}
+
+/** Internal option: no room for a value beside the closing total. */
+const NO_CLOSING_ROOM = Symbol('noClosingRoom');
+
 /** Air between a sliver and its value outside the column. */
 const SLIVER_SEAT_GAP = 4;
 /** An off-level value's distance from the column: past the leader gutter, so the hairline shows. */
@@ -338,8 +367,12 @@ function automaticWaterfall(
   const finding = (warning: { code: string; severity: string; owner?: unknown }) => `${warning.code}|${warning.severity}|${JSON.stringify(warning.owner ?? null)}`;
   const known = new Set(vertical.warnings.map(finding));
   const hidden = new Set(vertical.labels.filter((label) => label.hidden !== undefined).map((label) => label.id));
+  // Upright, a stacked total can refuse the break, and the parts of the short steps then take the seats of the step values.
+  // The step values come first.
+  const stepsFirst = options.valueAxis?.break
+    && horizontal.labels.some((label) => label.id.startsWith('sum:') && label.hidden === undefined && hidden.has(label.id));
   const added = horizontal.warnings.some((warning) => warning.severity !== 'info' && !known.has(finding(warning)))
-    || horizontal.labels.some((label) => label.hidden !== undefined && !hidden.has(label.id));
+    || horizontal.labels.some((label) => label.hidden !== undefined && !hidden.has(label.id) && !(stepsFirst && label.id.startsWith('segment:')));
   if (added || horizontal.refused) return staysVertical;
   // Fits: the width is never repaired, the height only when the caller pinned it. A bridge that the size
   // refuses as a horizontal one would turn a drawn chart into a refusal.
@@ -376,6 +409,27 @@ function layoutVerticalWaterfall(
   data: WaterfallData,
   options: WaterfallOptions,
 ): Geometry<WaterfallMarks, WaterfallDerived> {
+  let geometry = layoutVerticalSeats(data, options, false);
+  // The room beside a closing mixed total narrows the steps. Where that costs step values, the chart keeps its width.
+  const stepValues = (chart: typeof geometry) => chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined).length;
+  if (data.items[data.items.length - 1]?.segments?.length && geometry.labels.some((label) => label.id.startsWith('sum:') && label.hidden === 'density')) {
+    const wide = layoutVerticalSeats(data, { ...options, [NO_CLOSING_ROOM]: true } as WaterfallOptions, false);
+    if (stepValues(wide) > stepValues(geometry)) geometry = wide;
+  }
+  // A net change on two lines needs a line more over the closing bar. Where that costs a label, it keeps to one line.
+  if (geometry.labels.some((label) => label.id.startsWith('net:')) && geometry.labels.some((label) => label.hidden !== undefined && label.hidden !== 'redundant')) {
+    const oneLine = layoutVerticalSeats(data, options, true);
+    const printed = new Set(geometry.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+    if (oneLine.labels.some((label) => label.hidden === undefined && !printed.has(label.id))) return oneLine;
+  }
+  return geometry;
+}
+
+function layoutVerticalSeats(
+  data: WaterfallData,
+  options: WaterfallOptions,
+  oneLineNet: boolean,
+): Geometry<WaterfallMarks, WaterfallDerived> {
   // The annotate pass reports how much vertical headroom was missing to give
   // every CAGR drop leg its minimum length (without it the end leg turns into
   // a stub on closing-heavy bridges). One deterministic
@@ -403,7 +457,7 @@ function layoutVerticalWaterfall(
   // The bars and their running levels do not depend on the annotation band.
   // A custom measurer can change its inputs between calls.
   const prepared = isCachedTextMeasurer(options.measure ?? defaultMeasurer) ? prepare() : undefined;
-  const lay = (band: number, enforceBreakOrder: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut);
+  const lay = (band: number, enforceBreakOrder: boolean, raiseSteps?: boolean) => (prepared ?? prepare())(band, enforceBreakOrder, cut, { raiseSteps, oneLineNet });
   let pass = lay(pad, !options.annotations?.length);
   const hiddenCount = (geometry: Pick<BridgePass, 'labels'>) => geometry.labels.filter((label) => label.hidden !== undefined && label.hidden !== 'redundant').length;
   // Two wide bracket labels can meet on the shared row, and the top row seats only one of them. Where
@@ -411,7 +465,7 @@ function layoutVerticalWaterfall(
   if (options.bracketRow !== 'span' && options.annotations?.some((a) => a.kind === 'bracket')
     && pass.labels.some((label) => label.id.startsWith('annotation:') && label.hidden !== undefined && label.hidden !== 'redundant')) {
     const own = prepareWaterfall(data, { ...options, bracketRow: 'span' })(pad, !options.annotations.length);
-    if (hiddenCount(own) < hiddenCount(pass)) return layoutVerticalWaterfall(data, { ...options, bracketRow: 'span' });
+    if (hiddenCount(own) < hiddenCount(pass)) return layoutVerticalSeats(data, { ...options, bracketRow: 'span' }, oneLineNet);
   }
   // The brackets' row can stand lower than the top row the bracket room holds. The empty part goes
   // back to the plot in one round: the taller plot lifts the bars, so a cut of the whole gap is
@@ -480,8 +534,24 @@ function layoutVerticalWaterfall(
   // The growth bracket takes the band over the bridge. Where that hides a label, and the arrow at
   // the bars hides fewer, the total change keeps its arrow (placement 'label').
   if (hiddenCount(pass) > 0 && options.annotations?.some((a) => totalChangeBracket(a, data))) {
-    const arrow = layoutVerticalWaterfall(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) });
-    if (hiddenCount(arrow) < hiddenCount(pass)) return arrow;
+    const arrow = layoutVerticalSeats(data, { ...options, annotations: options.annotations.map((a) => (a.kind === 'diff' || a.kind === 'delta') && totalChangeBracket(a, data) ? { ...a, placement: 'label' as const } : a) }, oneLineNet);
+    if (hiddenCount(arrow) < hiddenCount(pass) && (unseated(pass) || !unseated(arrow as Pick<BridgePass, 'labels'>))) return arrow;
+  }
+  // One step value without a seat takes the row of step values with it. Two things give it one, and each is kept only
+  // where it prints more labels and loses none:
+  // - A broken axis keeps little headroom over the top bar: the bars stand lower by the few pixels the value lacks.
+  // - A value too close to its neighbour's stands just clear of it, further out from its own bar (clearNeighbourValues).
+  if (pass.labels.some((label) => label.id.startsWith('sum:') && (label.hidden === 'collision' || label.hidden === 'density'))) {
+    const printed = pass.labels.filter((label) => label.hidden === undefined);
+    for (const room of [...(options.valueAxis?.break ? [2, 4, 6, 8, 10, 12, 14, 16] : []), 0]) {
+      const next = lay(pad + room, true, room === 0);
+      const seated = new Set(next.labels.filter((label) => label.hidden === undefined).map((label) => label.id));
+      if (seated.size <= printed.length || next.minPlotW > Math.max(next.plotW, pass.minPlotW) || printed.some((label) => !seated.has(label.id))) continue;
+      const geometry = withBridgeGap(next.finish());
+      // The size floor reads the plot without this room: it never makes the chart taller or refuses it.
+      const { plot } = geometry;
+      return { ...geometry, [PLOT_FLOOR_RECT]: { ...plot, y: plot.y - room, h: plot.h + room } } as typeof geometry;
+    }
   }
   return withBridgeGap(pass.finish());
 }
@@ -669,6 +739,7 @@ function layoutHorizontalWaterfall(
     : { family: theme.type.family, ...theme.type.label,
       // A highlighted step's value is bold at the label size, as the totals are (the vertical bridge's strongFont).
       ...(label.kind === 'total' || (label.id.startsWith('sum:') && highlights.has(label.owner.categoryId ?? '')) ? { weight: emphasisWeight(theme) } : { size: Math.min(theme.type.label.size, secondaryType(theme).size) }) };
+  const slivers = new Set<string>();
   const labelRequests: LabelRequest[] = source.labels.map((label) => {
     const name = label.kind === 'category' ? names.get(label.id)! : undefined;
     const textSize = measure(label.text, fontForLabel(label));
@@ -724,8 +795,13 @@ function layoutHorizontalWaterfall(
     const segmentInside: Partial<SlotCandidate> = segmentNode?.t === 'rect' && segmentNode.fill && segmentNode.pattern !== 'hollow'
       ? { insideFill: effectiveFill(paintColor(theme, segmentNode.fill), segmentNode.pattern, theme), insidePaint: segmentNode.fill, insidePattern: segmentNode.pattern }
       : { needsBacking: true };
-    const cut = segment && scene.find((node) => node.id === `mark:${label.owner.categoryId}:${segment.id}:break:cut`);
+    const cut = segment && scene.find((node) => node.t === 'line' && node.part === 'barBreak' && node.owner.categoryId === categoryId && node.y1 < rowCenter && rowCenter < node.y2);
     const parts = cut?.t === 'line' ? breakParts('horizontal', segment!.rect, { width: transformed.w, height: transformed.h }, (cut.x1 + cut.x2) / 2, [segment!.rect], false) ?? [] : [];
+    if (segment && stackedRow && siblings.length > 0 && label.hidden !== 'redundant'
+      && segmentTooShort(options.labelDensity ?? 'smart', box!.w, transformed.w, options.labelPlacements?.[label.id], 8)) slivers.add(label.id);
+    const mixedTotal = segment !== undefined && !stackedRow && /total$/.test(data.items.find((item) => item.id === categoryId)?.type ?? '');
+    const upper = mixedTotal && siblings.every((other) => other.rect.y >= box!.y - 0.5);
+    const columnDigits = mixedTotal && transformed.h > box!.h ? digitSeat(box!, label.text, textSize, measure.capHeight?.(fontForLabel(label)), fontForLabel(label).size, 2) : undefined;
     const candidates: SlotCandidate[] =
       label.kind === 'category'
         ? [{ slot: 'left', rect: categoryRect, penalty: 0 }]
@@ -734,8 +810,13 @@ function layoutHorizontalWaterfall(
             { slot: 'outsideRight', rect: outsideRight, penalty: 0, ...(seriesId === undefined ? {} : { pad: 0 }) },
             ...parts.map((part, index) => ({ slot: `insidePart${index}`, rect: { ...insideCenter, x: part.x + part.w / 2 - transformed.w / 2 }, penalty: index / 2, ...segmentInside })),
             // A value sits inside only with 4 px per side; wider, it would cross the bar's edge.
-            ...(!box || transformed.w + 8 <= box.w ? [{ slot: 'insideCenter' as const, rect: insideCenter, penalty: 1, ...(segment ? segmentInside : { needsBacking: true }) }] : []),
+            ...(!box || transformed.w + 8 <= box.w ? [{ slot: 'insideCenter' as const, rect: insideCenter, penalty: 1, ...(segment ? segmentInside : { needsBacking: true }), ...(stackedRow || transformed.h > box!.h ? {} : { pad: 0 }) }] : []),
             { slot: 'outsideLeft', rect: outsideLeft, penalty: 2 },
+            // A row under its text's height holds the digits; else the value stands beside its sub-row, turned away from the sibling's.
+            ...(columnDigits ? [{ slot: 'insideDigits' as const, rect: columnDigits, penalty: 1.5, pad: 0, ...segmentInside }] : []),
+            ...(mixedTotal ? [outsideLeft, outsideRight].map((seat, k) => ({ slot: k === 0 ? 'outsideLeft' as const : 'outsideRight' as const, penalty: 2 + k, pad: 0,
+              rect: { ...seat, y: upper ? box!.y + box!.h - transformed.h : box!.y } })) : []),
+            ...(upper ? [{ slot: 'above' as const, rect: { ...insideCenter, y: box!.y - transformed.h - 2 }, penalty: 4, pad: 0 }] : []),
           ].filter((candidate) => !segment || candidate.slot.startsWith('inside')
             || (!stackedRow && !siblings.some((other) => rectsOverlap(candidate.rect, other.rect))));
     const authoredPin = options.labelPlacements?.[label.id];
@@ -746,12 +827,14 @@ function layoutHorizontalWaterfall(
       text: name ? label.title ?? label.text : label.text,
       ...(label.shows ? { shows: label.shows } : {}),
       lines: name ? name.lines : label.lines,
+      // The names stand flush right at the axis, so the lines of a wrapped name do too.
+      ...(label.kind === 'category' && (name ? name.lines : label.lines).length > 1 ? { align: 'end' as const } : {}),
       ...(name?.title !== undefined ? { title: name.title } : !name && label.title !== undefined ? { title: label.title } : {}),
       font: fontForLabel(label),
       priority: label.priority,
       ...(authoredPin ? { pinnedSlot: mapSlot(authoredPin) } : {}),
       candidates,
-      ...(label.hidden === 'redundant' && label.kind !== 'category' ? { redundant: true } : {}),
+      ...((label.hidden === 'redundant' || slivers.has(label.id)) && label.kind !== 'category' ? { redundant: true } : {}),
       ...(label.swatch ? { swatch: label.swatch } : {}),
       ...(label.claimIds ? { claimIds: label.claimIds } : {}),
     };
@@ -804,6 +887,10 @@ function layoutHorizontalWaterfall(
     ...(bandsCapped ? [{ code: 'generated-column-width-capped', severity: 'warn' as const, field: ['options', 'columnOverrides'],
       message: `the authored bands leave the bars under ${HORIZONTAL_BAR_FLOOR} px of the ${Math.round(plot.w)} px plot, so they were reduced`, suggest: 'Use smaller widths, or give the chart more width.' }] : []),
   ];
+  const segmentNames = new Map(data.items.flatMap((item) => (item.segments ?? []).map((seg) => [seg.id, seg.label ?? seg.id] as const)));
+  const sliverWarning: LintWarning[] = [];
+  warnSliverLabels(sliverWarning, labels.filter((label) => slivers.has(label.id)).map((label) => `${segmentNames.get(label.owner.segmentId!)} in ${data.items.find((item) => item.id === label.owner.categoryId)?.label}`),
+    'widen the chart, or shorten the values with a coarser format');
   const annotationWarning: LintWarning[] =
     authoredAnnotations.length === 0
       ? []
@@ -868,6 +955,7 @@ function layoutHorizontalWaterfall(
     warnings: [
       ...source.warnings.filter((warning) => warning.code !== 'label-hidden'),
       ...solved.warnings,
+      ...sliverWarning,
       ...annotationWarning,
       ...bandWarnings,
     ],
@@ -931,6 +1019,30 @@ function automaticBreak(
   return invalidLinearBreakReason([0, runHi], axisBreak, drawn) ? undefined : axisBreak;
 }
 
+/**
+ * Gives a step value that stands beside a neighbour's value on nearly the same height a first seat just clear of
+ * it, further out from its own bar. The value nearest its bars settles first, so a staircase of values keeps its order.
+ */
+function clearNeighbourValues(requests: LabelRequest[]): void {
+  for (const slot of ['outsideTop', 'outsideBottom']) {
+    const out = slot === 'outsideTop' ? -1 : 1;
+    const settled: Rect[] = [];
+    const values = requests.filter((request) => /^(sum|total):/.test(request.id) && request.candidates[0]?.slot === slot)
+      .sort((a, b) => out * (a.candidates[0]!.rect.y - b.candidates[0]!.rect.y));
+    for (const request of values) {
+      const natural = request.candidates[0]!;
+      let { rect } = natural;
+      for (const other of settled) {
+        if (rect.x < other.x + other.w + SERIES_VALUE_GAP && other.x < rect.x + rect.w + SERIES_VALUE_GAP && rect.y < other.y + other.h + 2 && other.y < rect.y + rect.h + 2) {
+          rect = { ...rect, y: out < 0 ? other.y - rect.h - 2 : other.y + other.h + 2 };
+        }
+      }
+      if (rect !== natural.rect && request.id.startsWith('sum:')) request.candidates = [{ ...natural, rect }, ...request.candidates];
+      settled.push(request.id.startsWith('sum:') ? rect : natural.rect);
+    }
+  }
+}
+
 type BracketSteps = { i: number; j: number; sum: number; steps: { id: Id; value: number }[] };
 type BracketSpan = BracketSteps | BracketSpanError;
 
@@ -953,12 +1065,18 @@ interface BridgePass {
   warnings: LintWarning[];
   finish(): Geometry<WaterfallMarks, WaterfallDerived>;
   annotationLegDeficit: number;
+  /** The plot width, and the narrowest one in which the printed values still read. */
+  plotW: number;
+  minPlotW: number;
   unsafeBreak?: boolean;
   bracketSlack?: number;
   repairBreak?: () => BridgePass;
 }
 
-type WaterfallBandDraw = (extraAnnPad: number, enforceBreakOrder?: boolean, bracketCut?: number) => BridgePass;
+/** The seats one pass gives: step values clear of their neighbours, and the net change on one line first even where that is too wide. */
+interface BridgeSeats { raiseSteps?: boolean; oneLineNet?: boolean }
+
+type WaterfallBandDraw = (extraAnnPad: number, enforceBreakOrder?: boolean, bracketCut?: number, seats?: BridgeSeats) => BridgePass;
 
 function prepareWaterfall(data: WaterfallData, options: WaterfallOptions, categoryRow = true): WaterfallBandDraw {
   const build = () => prepareWaterfallData(data, options, categoryRow);
@@ -1443,12 +1561,13 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const segmentsFor = (it: NormItem): NormItem['segments'] => derivedTotalSegments.get(it.id) ??
     (it.type === 'delta' ? it.segments : [{ ...it.segments[0]!, value: totals[it.id]! }]);
   type SegmentSpan = { seg: NormItem['segments'][number]; sStart: number; sEnd: number };
-  const stepSegments = new Map<NormItem, { drawSegments: NormItem['segments']; segSpans: SegmentSpan[]; mixed: boolean }>();
+  const stepSegments = new Map<NormItem, { drawSegments: NormItem['segments']; segSpans: SegmentSpan[]; mixed: boolean; columns: number[] }>();
   for (const it of allItems) {
     let cursor = levels[it.id]!.start;
     let min = cursor;
     let max = cursor;
-    const drawSegments = segmentsFor(it);
+    const turned = (seg: NormItem['segments'][number]) => Number(it.type !== 'delta' && seg.value !== 0 && seg.value < 0 !== totals[it.id]! < 0);
+    const drawSegments = [...segmentsFor(it)].sort((a, b) => turned(a) - turned(b));
     const segSpans = drawSegments.map(seg => {
       const sStart = cursor;
       markPatterns.add(scenarioPattern(seg.scenario ?? it.scenario));
@@ -1457,8 +1576,11 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       max = Math.max(max, cursor);
       return { seg, sStart, sEnd: cursor };
     });
-    const mixed = it.type === 'delta' && drawSegments.some(seg => seg.value > 0) && drawSegments.some(seg => seg.value < 0);
-    stepSegments.set(it, { drawSegments, segSpans, mixed });
+    const mixed = drawSegments.some(seg => seg.value > 0) && drawSegments.some(seg => seg.value < 0);
+    // A mixed step draws each segment in its own column. A mixed total stands its larger side up as one stack
+    // and takes the other side off it in a second column, down to the level it states.
+    const columns = drawSegments.map((seg, k) => !mixed ? 0 : it.type === 'delta' ? k : turned(seg));
+    stepSegments.set(it, { drawSegments, segSpans, mixed, columns });
     traversalExtrema[it.id] = { min, max };
     const level = levels[it.id]!;
     if (min < Math.min(level.start, level.end) || max > Math.max(level.start, level.end)) {
@@ -1466,6 +1588,18 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       level.max = max;
     }
   }
+
+  // Inside a stacked total one segment takes the whole cut: no segment may start or end in the omitted span, and
+  // the cut one must stay longer than every smaller segment of its total and of the steps. A horizontal bridge keeps
+  // the break, because its rows have no seat for the values of parts that are short on a whole axis: it cuts the total.
+  const stackedTotals = allItems.filter(it => it.type !== 'delta' && derivedTotalSegments.has(it.id)).map(it => stepSegments.get(it)!.segSpans);
+  const breaksStack = (cut: LinearBreak): boolean => {
+    const size = ({ seg }: SegmentSpan) => Math.abs(seg.value);
+    const stepSpans = allItems.filter(it => it.type === 'delta').flatMap(it => stepSegments.get(it)!.segSpans);
+    return categoryRow && stackedTotals.some(parts => parts.some(part => (part.sEnd > cut.from && part.sEnd < cut.to)
+      || (crossesLinearBreak(part.sStart, part.sEnd, cut) && [...parts, ...stepSpans].some(other => other !== part
+        && size(other) <= size(part) && size(other) >= size(part) - (cut.to - cut.from)))));
+  };
 
   const preparedWarnings = warnings.slice();
   // Preserve the author's request when a safety repair rebuilds without a break.
@@ -1505,10 +1639,10 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   for (const note of checkValueNotes) disclosureNote(note);
   const frames = growthBand && isCachedTextMeasurer(measure)
     ? new Map<string | undefined, { result: FrameResult; claims: OccupiedClaim[] }>() : undefined;
-  return (pad, enforceBreakOrder = true, cut = 0) => drawBridge(options, pad, cut, undefined, enforceBreakOrder);
+  return (pad, enforceBreakOrder = true, cut = 0, seats = {}) => drawBridge(options, pad, cut, undefined, enforceBreakOrder, seats);
 
   // Break repairs reuse the normalized items, running levels, segments and paints.
-  function drawBridge(options: WaterfallOptions, extraAnnPad: number, bracketCut: number, automaticOverride?: LinearBreak, enforceBreakOrder = true): BridgePass {
+  function drawBridge(options: WaterfallOptions, extraAnnPad: number, bracketCut: number, automaticOverride?: LinearBreak, enforceBreakOrder = true, seats: BridgeSeats = {}): BridgePass {
   const warnings = preparedWarnings.slice();
   // ---- scales & frame ----
   let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
@@ -1712,7 +1846,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const totalMin = minOf(allItems.filter((it) => it.type !== 'delta').map((it) => totals[it.id]!));
     const deltaLevelMin = minOf(deltaItems.map((it) => traversalExtrema[it.id]!.min));
     const ratio = totalMin / deltaMax;
-    if (Number.isFinite(ratio) && totalMin > 0 && deltaMax > 0 && deltaLevelMin > 0 && ratio > 10) {
+    const advised = stackedTotals.length > 0 ? automaticBreak(allItems, levels, totals, lineExtent) : undefined;
+    if (Number.isFinite(ratio) && totalMin > 0 && deltaMax > 0 && deltaLevelMin > 0 && ratio > 10 && !(advised && breaksStack(advised))) {
       warnings.push({
         code: 'waterfall-base-dominates',
         severity: 'info',
@@ -1741,6 +1876,9 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const y = activeBreak
     ? brokenLinearScale([dLo, dHi], [plot.y + plot.h, plot.y], activeBreak)
     : linearScale([dLo, dHi], [plot.y + plot.h, plot.y]);
+  // The author asked for a break to read the small steps. A bridge whose stacked totals take none keeps the
+  // values of their parts beside them.
+  const breakDropped = categoryRow && !recommendBreak && breakOption === false && stackedTotals.length > 0;
   let unsafeBreak = false;
   if (activeBreak) {
     const steps: BreakBar[] = allItems.filter(it => it.type === 'delta').flatMap(it => {
@@ -1763,7 +1901,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       const value = Math.abs(totals[it.id]!);
       return { value, start: traversal.min, end: traversal.max };
     });
-    unsafeBreak = breakReversesOrder(y, totalBars, steps);
+    unsafeBreak = breakReversesOrder(y, totalBars, steps) || breaksStack(activeBreak);
     if (enforceBreakOrder && unsafeBreak) {
       if (autoBreak) {
         const maxStepInk = maxOf(steps.map(step => Math.abs(step.end - step.start)));
@@ -1773,12 +1911,12 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const moved = { from: autoBreak.from, to: floorTwoDigits(totalMin + autoBreak.from - maxStepInk - margin) };
         const drawn = [...allItems.flatMap(it => [traversalExtrema[it.id]!.min, traversalExtrema[it.id]!.max]),
           ...(() => { const line = valueLineExtent(options.annotations); return line ? [line.lo, line.hi] : []; })()];
-        if (!invalidLinearBreakReason([dLo, dHi], moved, drawn)) {
-          return drawBridge(options, extraAnnPad, bracketCut, moved);
+        if (!automaticOverride && !invalidLinearBreakReason([dLo, dHi], moved, drawn)) {
+          return drawBridge(options, extraAnnPad, bracketCut, moved, true, seats);
         }
       }
       // Rebuild the whole frame so the rejected break leaves no disclosure.
-      const result = drawBridge({ ...options, valueAxis: { ...options.valueAxis, break: false } }, extraAnnPad, bracketCut);
+      const result = drawBridge({ ...options, valueAxis: { ...options.valueAxis, break: false } }, extraAnnPad, bracketCut, undefined, true, seats);
       if (requestedBreak) result.warnings.push(axisBreakHeightOrderWarning());
       return result;
     }
@@ -1801,6 +1939,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   // The texts of values without a label request of their own owner (WaterfallMarks.shown).
   const undrawnShown: ShownMark[] = [];
   const wouldBeTexts = new Map<Id, string>();
+  const sliverNames: string[] = [];
 
   // baseline (thin solid, always)
   const baselineId = 'axis:baseline';
@@ -1829,8 +1968,21 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const boldValueIds = new Set<string>();
   // Values with an authored label string: no value row thins them as density.
   const authoredValueIds = new Set<string>();
+  /**
+   * The span of a step on the band. The two columns of a mixed total each hold a value: they widen for it, up to most
+   * of the total's own step, so the values read inside. A turned bridge needs the height of a line there.
+   */
+  function barAt(i: number): { x: number; w: number } {
+    const parts = stepSegments.get(items[i]!);
+    const own = { x: band.position(i), w: band.bandwidth };
+    if (!parts?.mixed || items[i]!.type === 'delta' || cases.length > 0 || options.bandFraction !== undefined || valuesOff) return own;
+    const room = categoryRow ? Math.max(...parts.drawSegments.map((seg) => measure(fmt(seg.value), segmentFont).width)) + 8
+      : (lineBox(labelFont) + 2) * plot.w / plot.h;
+    const w = Math.max(own.w, Math.min(0.92 * band.step, 2 * room + 2));
+    return { x: band.center(i) - w / 2, w };
+  }
   const caseW = cases.length > 0 ? (band.bandwidth - CASE_GAP * (cases.length - 1)) / cases.length : 0;
-  if (cases.length === 0) items.forEach((it, i) => drawStep(it, i, band.position(i), band.bandwidth));
+  if (cases.length === 0) items.forEach((it, i) => drawStep(it, i, barAt(i).x, barAt(i).w));
   else items.forEach((_, i) => cases.forEach((__, k) => drawStep(caseItems[k]![i]!, i, band.position(i) + k * (caseW + CASE_GAP), caseW, k)));
   // A case's value centres on its bar. Two centred values on one height nearer than the series
   // value gap read as one number, and a value wider than its bar that hangs over its neighbour's
@@ -1860,7 +2012,9 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     // Composition-complete final totals retain the segment identities; all
     // other totals stay single because their breakdown is not derivable.
     const stackedTotal = derivedTotalSegments.get(it.id);
-    const { drawSegments, segSpans, mixed } = stepSegments.get(it)!;
+    const { drawSegments, segSpans, mixed, columns } = stepSegments.get(it)!;
+    // A mixed step's sub-bar holds one segment, a column of a mixed total a stack of them.
+    const stacks = !mixed || isTotal;
     const segmentedMark = it.authoredSegments || stackedTotal !== undefined;
     const traversal = traversalExtrema[it.id]!;
     const yTop = y(traversal.max);
@@ -1868,13 +2022,13 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const barRect: Rect = { x: bx, y: yTop, w: bw, h: Math.max(yBot - yTop, 0.5) };
 
     const segRects: WaterfallMarks['bars'][number]['segments'] = [];
-    // A step whose segments change sign draws them in sequence, side by side
+    // A bar whose segments change sign draws them in sequence, side by side
     // across the band, each from where the one before it ended. Stacked in one
     // column, the up block would overpaint the down block, and the part still
     // showing would print a number no input has.
     // The 2 px gap shrinks on a narrow band so every segment keeps at least
     // 1 px (or an equal share of the band when even that does not fit).
-    const n = segSpans.length;
+    const n = columns[columns.length - 1]! + 1;
     const gap = mixed && n > 1 ? Math.min(2, Math.max(0, (bw - n) / (n - 1))) : 0;
     const subW = mixed ? (bw - gap * (n - 1)) / n : bw;
     // Draw larger pixel extents first so every traversal stays visible when
@@ -1882,10 +2036,13 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const drawOrder = segSpans
       .map((s, k) => ({ ...s, k, extent: Math.abs(y(s.sStart) - y(s.sEnd)) }))
       .sort((a, b) => b.extent - a.extent || a.k - b.k);
+    const segRect = (k: number): Rect => {
+      const { sStart, sEnd } = segSpans[k]!;
+      return { x: bx + columns[k]! * (subW + gap), y: y(Math.max(sStart, sEnd)), w: subW, h: Math.max(Math.abs(y(sStart) - y(sEnd)), 0.5) };
+    };
     drawOrder.forEach(({ seg, sStart, sEnd, k }) => {
-      const sy = y(Math.max(sStart, sEnd));
-      const sh = Math.max(Math.abs(y(sStart) - y(sEnd)), 0.5);
-      const rect: Rect = { x: mixed ? bx + k * (subW + gap) : bx, y: sy, w: subW, h: sh };
+      const rect = segRect(k);
+      const sh = rect.h;
       const nodeId = `mark:${cat.id}:${seg.id}`;
       const paint = paintOf(seg);
       const pattern = scenarioPattern(seg.scenario ?? it.scenario);
@@ -1908,15 +2065,15 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const bottomPx = y(Math.min(sStart, sEnd));
         let glyph;
         if (pattern === 'outline') {
-          const lower: Rect = { x: bx, y: breakMeta.position + 2, w: bw, h: Math.max(bottomPx - breakMeta.position - 2, 0.5) };
-          const upper: Rect = { x: bx, y: topPx, w: bw, h: Math.max(breakMeta.position - 2 - topPx, 0.5) };
+          const lower: Rect = { x: rect.x, y: breakMeta.position + 2, w: subW, h: Math.max(bottomPx - breakMeta.position - 2, 0.5) };
+          const upper: Rect = { x: rect.x, y: topPx, w: subW, h: Math.max(breakMeta.position - 2 - topPx, 0.5) };
           nodes.push(
             { t: 'rect', id: nodeId, rect: lower, fill: paint, pattern, owner: segOwner, part: 'segment', display: segDisplay },
             { t: 'rect', id: `${nodeId}:beyondBreak`, rect: upper, fill: paint, pattern, owner: segOwner, part: 'segmentBeyondBreak' },
           );
-          glyph = straightBreakGlyph(theme, { x: bx + bw / 2, y: breakMeta.position }, `${nodeId}:break`, segOwner, { token: 'axis' }, 'barBreak');
+          glyph = straightBreakGlyph(theme, { x: rect.x + subW / 2, y: breakMeta.position }, `${nodeId}:break`, segOwner, { token: 'axis' }, 'barBreak');
         } else {
-          const whole: Rect = { x: bx, y: topPx, w: bw, h: bottomPx - topPx };
+          const whole: Rect = { x: rect.x, y: topPx, w: subW, h: bottomPx - topPx };
           nodes.push({ t: 'rect', id: nodeId, rect: whole, fill: paint, pattern, owner: segOwner, part: 'segment', display: segDisplay });
           glyph = barBreakCut(whole, 'y', breakMeta.position, `${nodeId}:break`, segOwner);
         }
@@ -1953,7 +2110,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         const nextCase = caseIndex !== undefined && caseIndex < cases.length - 1;
         const nextItem = nextCase ? caseItems[caseIndex + 1]![i] : i < items.length - 1 ? (caseIndex !== undefined ? caseItems[0]![i + 1] : items[i + 1]) : undefined;
         const nextSpan = nextItem && traversalExtrema[nextItem.id];
-        const nextRect = nextSpan && { x: nextCase ? bx + bw + CASE_GAP : band.position(i + 1), y: y(nextSpan.max), w: bw, h: y(nextSpan.min) - y(nextSpan.max) };
+        const nextRect = nextSpan && { x: nextCase ? bx + bw + CASE_GAP : cases.length > 0 ? band.position(i + 1) : barAt(i + 1).x, y: y(nextSpan.max), w: bw, h: y(nextSpan.min) - y(nextSpan.max) };
         const stacked = stackSegmentCandidates(rect, tsize, fits, effectiveFill(paintColor(theme, paint), pattern, theme), { tightLast: true, insidePaint: paint, insidePattern: pattern,
           parts: breakParts('vertical', rect, tsize, activeBreak ? y.break?.position : undefined, [rect], seg.value < 0) })
           .filter((candidate) => !candidate.slot.startsWith('outside')
@@ -1962,7 +2119,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         // is taller than its segment still reads inside when its digits do: the segment holds the
         // digits' cap height with 1 px air above and below, and the text with 2 px each side. The line box's
         // leading then reaches past the segment edge, which carries no ink.
-        const glyphFits = categoryRow && !mixed && !fits && !stacked.some((candidate) => candidate.slot.startsWith('inside'))
+        const glyphFits = categoryRow && stacks && !fits && !stacked.some((candidate) => candidate.slot.startsWith('inside'))
           && segmentFont.size * DIGIT_CAP + 2 <= sh && tsize.width + 4 <= subW
           // The seat centres the digits, so a comma's tail needs its height again on the other side.
           && digitSeat(rect, text, tsize, segmentFont.size * DIGIT_CAP, segmentFont.size,
@@ -1980,7 +2137,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         // when the digits themselves do not fit. Font size and scale stay intact.
         // Where every line box fits, the seat is the last inside one: a value whose
         // line box touches the baseline or a neighbour still prints its digits.
-        const digits = categoryRow && !activeBreak && !mixed
+        const digits = categoryRow && !activeBreak && stacks
           ? digitSeat(rect, text, tsize, measure.capHeight?.(segmentFont), segmentFont.size, Math.max(2, digitSeatEdge(theme, pattern))) : undefined;
         const inkFits = digits !== undefined;
         const wholeAxisInkFits = inkFits && drawOrder.at(-1)!.extent < tsize.height + 2;
@@ -1990,11 +2147,13 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         }] : [];
         // The sliver gate drops a value only when no inside seat above holds it: a segment
         // shorter than the line box plus the stack room still holds its digits.
-        const sliver = !(fits || glyphFits || inkFits)
+        // A segment of a turned bridge has its length only after the turn, which gates it.
+        const sliver = (categoryRow || mixed) && !(fits || glyphFits || inkFits || breakDropped || (mixed && isTotal))
           && segmentTooShort(options.labelDensity ?? 'smart', sh, tsize.height, options.labelPlacements?.[`segment:${it.id}:${seg.id}`], STACK_ROOM);
         // An unbroken bridge keeps its small segment values on the chart. A leader
         // ties an outside value to the segment even when a total stands beside it.
         const wholeAxisSliver = categoryRow && !activeBreak && !mixed && !fits;
+        if (sliver && seg.valueLabel !== false && drawSegments.length > 1) sliverNames.push(`${segmentCatalog.get(seg.id)?.label ?? seg.id} in ${it.label}`);
         // Values off: no request at all, so no hidden label owes a place in the note.
         if (!valuesOff) labelRequests.push({
           id: `segment:${it.id}:${seg.id}`,
@@ -2017,15 +2176,25 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
           ...(wholeAxisSliver ? { leaderClear: 'includingPins' as const } : {}),
           candidates: typeof seg.valueLabel !== 'string'
             ? [...[...inkSeat, ...glyphSeat, ...stacked].filter(candidate => candidate.insideFill !== undefined),
+              ...(mixed && isTotal && !fits ? besideColumnSeats(rect, tsize, segSpans.flatMap((_, other) => columns[other] === columns[k] ? [] : [segRect(other)])) : []),
               ...(wholeAxisSliver ? besideSegmentSeats(rect, tsize) : [])]
-            : mixed && !fits ? [...mixedSliverSeats(rect, tsize, k, n), ...stacked]
+            : mixed && !fits ? [...mixedSliverSeats(rect, tsize, columns[k]!, n), ...stacked]
               : [...inkSeat, ...glyphSeat, ...stacked, ...(wholeAxisSliver ? mixedSliverSeats(rect, tsize, k, n, ['left', 'right'], true) : [])],
         });
       }
     });
+    // A total whose segments meet inside the omitted span has no segment that spans the cut: its whole column is cut.
+    if (activeBreak && y.break && stackedTotal) for (let c = 0; c < n; c++) {
+      const parts = segSpans.filter((_, k) => columns[k] === c);
+      const [lo, hi] = [Math.min(...parts.flatMap((part) => [part.sStart, part.sEnd])), Math.max(...parts.flatMap((part) => [part.sStart, part.sEnd]))];
+      if (!crossesLinearBreak(lo, hi, activeBreak) || parts.some((part) => crossesLinearBreak(part.sStart, part.sEnd, activeBreak))) continue;
+      const glyph = barBreakCut({ x: bx + c * (subW + gap), y: y(hi), w: subW, h: y(lo) - y(hi) }, 'y', y.break.position, `mark:${cat.id}:${c}:break`, stepOwner);
+      nodes.push(...glyph.nodes);
+      occupied.claim(glyph.rect, 'axis', stepOwner, 'barBreak');
+    }
     // marks index keeps input order regardless of draw order
     if (segRects.length > 1) {
-      const inputIndex = new Map(drawSegments.map((s, k) => [s.id, k]));
+      const inputIndex = new Map(segmentsFor(it).map((s, k) => [s.id, k]));
       segRects.sort((a, b) => (inputIndex.get(a.id) ?? 0) - (inputIndex.get(b.id) ?? 0));
     }
     // A mixed step claims its sub-bars one by one above; the gap between them is air.
@@ -2052,7 +2221,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         // coordinates, once per orientation — see its doc comment.
         x1: bx + bw,
         y1: cy,
-        x2: band.position(nextIndex),
+        x2: barAt(nextIndex).x,
         y2: cy,
         stroke: connectorStroke,
         width: strokeToken(theme, 'rule'),
@@ -2066,7 +2235,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       // level had the connector striking through its digits. The empty owner
       // blocks the connector's own category too; its labels belong on the
       // bar, not on the bridge line.
-      occupied.claim(connectorClaim(bx + bw, band.position(nextIndex), cy), 'mark', {}, 'connector');
+      occupied.claim(connectorClaim(bx + bw, barAt(nextIndex).x, cy), 'mark', {}, 'connector');
       marks.connectors.push({ from: it.id, to: next.id, nodeId });
     }
 
@@ -2077,7 +2246,10 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const valueMeta = { ...(drawSegments.length === 1 ? drawSegments[0] : {}), ...it.valueMeta };
     const own = valueMeta?.format ? { fmt: levelFormatterFromExample(valueMeta.format, options.locale?.language), fmtSigned: signedFormatterFromExample(valueMeta.format, options.locale?.language) } : { fmt, fmtSigned };
     const valueBase = isTotal ? own.fmt(itemValue) : own.fmtSigned(itemValue);
-    const itemBase = mixed ? `net ${valueBase}` : valueBase;
+    const net = mixed && !isTotal;
+    const builtInNet = localeStrings(options.locale?.language).net;
+    const netWord = options.strings?.net ?? builtInNet;
+    const itemBase = net ? `${netWord === builtInNet ? netWord.toLowerCase() : netWord} ${valueBase}` : valueBase;
     const text = typeof valueMeta?.valueLabel === 'string' ? valueMeta.valueLabel.replace(/\$\{value\}/g, itemBase) : itemBase;
     const valueShows = shownValue(valueBase, valueMeta?.valueLabel);
     if (valuesOff || !valueShows) undrawnShown.push({ owner: stepOwner, shows: { value: valueBase } });
@@ -2115,7 +2287,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       ...(drawSegments.length === 1 && typeof drawSegments[0]!.valueLabel !== 'string' && typeof valueMeta?.valueLabel !== 'string'
         ? { printedIn: `segment:${it.id}:${drawSegments[0]!.id}` } : {}),
       owner: stepOwner,
-      ...(mixed ? { role: composedTextRole(text) } : {}),
+      ...(net ? { role: composedTextRole(text) } : {}),
       text,
       ...(valueShows ? { shows: valueShows } : {}),
       lines: [text],
@@ -2153,9 +2325,9 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
           insidePattern,
           insideFill: effectiveFill(paintColor(theme, insidePaint), insidePattern, theme),
         }] : []),
-        // A step that ends on the baseline with no room inside has its outside seat among the category names:
-        // its value stands at its other end, the bridge seat an explicit labelPosition gives it.
-        ...(!isTotal && baselineClear > 0 ? [{
+        // A step that ends on the baseline with no room inside has its outside seat among the category names, and one that
+        // ends close to a zero line inside the plot has its seat on that line: its value stands at its other end, the bridge seat an explicit labelPosition gives it.
+        ...(!isTotal && (baselineClear > 0 || (y0 < plot.y + plot.h - 1 && outsideY - 3 < y0 && outsideY + tsize.height + 3 > y0)) ? [{
           slot: negative ? 'outsideTop' as const : 'outsideBottom' as const,
           rect: { x: centredX, y: negative ? yTop - tsize.height - 4 : yBot + 4, w: tsize.width, h: tsize.height },
           penalty: 3,
@@ -2188,6 +2360,15 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       const netAtBar = valuesOff;
       const netY = netAtBar ? (negative ? outsideY : yTop - netSize.height - 4) : negative ? outsideY + tsize.height + 2 : outsideY - netSize.height - 2;
       boldValueIds.add(netId);
+      const oneLine = { slot: outsideSlot, rect: { x: Math.min(bx + bw / 2 - netSize.width / 2, seats.oneLineNet ? Infinity : plot.x + plot.w - netSize.width), y: netY, w: netSize.width, h: netSize.height } };
+      // Too wide for its own column: the change and its percent stand on two lines over the bar.
+      const twoLines = closingNet.lines.length === 2 ? [(() => {
+        const w = Math.max(...closingNet.lines.map((line) => measure(line, strongFont).width));
+        const h = netSize.height * 2;
+        return { slot: outsideSlot, rect: { x: bx + bw / 2 - w / 2, y: netAtBar ? (negative ? outsideY : yTop - h - 4) : negative ? outsideY + tsize.height + 2 : outsideY - h - 2, w, h }, lines: closingNet.lines };
+      })()] : [];
+      // One line ends at the plot's edge at the latest. It comes first where it stays beside the column of the bar before it.
+      const oneLineClear = oneLine.rect.x >= bx - (band.step - bw) + 2;
       const netRequest: LabelRequest = {
         id: netId,
         kind: 'total',
@@ -2200,16 +2381,11 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
         // A step's own value outranks the difference of the totals, which a note can carry.
         priority: PRIORITY.interior,
         candidates: [
-          { slot: outsideSlot, rect: { x: bx + bw / 2 - netSize.width / 2, y: netY, w: netSize.width, h: netSize.height }, penalty: 0 },
-          // Wider than the room beside the last bar: it hangs inward from the bar's outer edge.
-          { slot: outsideSlot, rect: { x: bx + bw - netSize.width, y: netY, w: netSize.width, h: netSize.height }, penalty: 1 },
-          // Still too wide: the change and its percent stand on two lines over the bar.
-          ...(closingNet.lines.length === 2 ? [(() => {
-            const w = Math.max(...closingNet.lines.map((line) => measure(line, strongFont).width));
-            const h = netSize.height * 2;
-            return { slot: outsideSlot, rect: { x: bx + bw / 2 - w / 2, y: netAtBar ? (negative ? outsideY : yTop - h - 4) : negative ? outsideY + tsize.height + 2 : outsideY - h - 2, w, h }, penalty: 2, lines: closingNet.lines };
-          })()] : []),
-        ],
+          ...(oneLineClear || seats.oneLineNet ? [oneLine] : [...twoLines, oneLine]),
+          // It hangs inward from the bar's outer edge.
+          { slot: outsideSlot, rect: { x: bx + bw - netSize.width, y: netY, w: netSize.width, h: netSize.height } },
+          ...(oneLineClear || seats.oneLineNet ? twoLines : []),
+        ].map((candidate, penalty) => ({ ...candidate, penalty })),
       };
       if (hasLabelPosition(options) && !segmentedMark && !valuesOff && !options.labelPlacements?.[netId]) {
         // The net shares the total's anchor; a leader to the bar would cross the total's value.
@@ -2294,8 +2470,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     const cy = y(level);
     const nodeId = `connector:${c.from}:${c.to}`;
     if (nodes.some((n) => n.id === nodeId)) continue; // already drawn as default
-    const x1 = band.position(fromIdx) + band.bandwidth;
-    const x2 = band.position(toIdx);
+    const x1 = barAt(fromIdx).x + barAt(fromIdx).w;
+    const x2 = barAt(toIdx).x;
     nodes.push({
       t: 'line',
       id: nodeId,
@@ -2323,6 +2499,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
     plot,
     labelPad: 2,
   });
+  if (seats.raiseSteps) clearNeighbourValues(labelRequests);
   const rowValues = labelRequests.filter(request => /^(sum|total):/.test(request.id) && !authoredValueIds.has(request.id));
   const valueRows = [...new Set(rowValues.map(request => `${request.kind}:${request.owner.seriesId ?? ''}`))].map(role => ({
       ids: rowValues.filter(request => `${request.kind}:${request.owner.seriesId ?? ''}` === role).map(request => request.id),
@@ -2486,6 +2663,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   // Band selection reads label visibility, seats and warnings. Only the chosen
   // pass needs its scene, accessibility text and occupied rectangles.
   const finish = (): Geometry<WaterfallMarks, WaterfallDerived> => {
+    // Reported here, so that no pass is chosen for its count of warnings.
+    if (!valuesOff) warnSliverLabels(warnings, sliverNames, categoryRow && !activeBreak ? undefined : 'widen or heighten the chart, or shorten the values with a coarser format');
     // On a mixed-sign segment stack the up and down segments share a top edge
     // and the later one paints over the earlier: the `−33` label's ink was
     // decided against sky (8.45:1) and lands on navy (2.40:1 standard, below AA
@@ -2553,8 +2732,8 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
   const onRow = bracketRowFree !== undefined && options.bracketRow !== 'span' && annResult.labels
     .filter((label) => bracketLabels.has(label.id) && label.hidden === undefined)
     .every((label) => label.rect.y + label.rect.h + 3 >= bracketRow! - 0.5);
-  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
-    ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut) } : {}) };
+  return { labels: allLabels, warnings, finish, annotationLegDeficit: annResult.legDeficit, plotW: plot.w, minPlotW, unsafeBreak, ...(onRow ? { bracketSlack: Math.min(bracketRowFree! - bracketTopRow, bracketRoom) } : {}),
+    ...(unsafeBreak && !enforceBreakOrder ? { repairBreak: () => drawBridge(options, extraAnnPad, bracketCut, undefined, true, seats) } : {}) };
   }
 
   };
@@ -2580,8 +2759,17 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       const step = w / (items.length + 0.1);
       return Math.min(0.74, Math.max(base, segmentValueWidth / step));
     };
+    // An end total whose two columns are too narrow for their values keeps the room of one value beside its outer column.
+    const pairRoom = (it: NormItem): number => {
+      const { mixed, drawSegments } = stepSegments.get(it) ?? {};
+      if (NO_CLOSING_ROOM in options || !mixed || !drawSegments || it.type === 'delta' || !categoryRow || options.labels === false || cases.length > 0 || options.bandFraction !== undefined) return 0;
+      const font = { family: theme.type.family, ...theme.type.label, size: Math.min(theme.type.label.size, secondaryType(theme).size) };
+      return Math.max(...drawSegments.map((seg) => measure(fmt(seg.value), font).width));
+    };
+    const closeRoom = pairRoom(items[items.length - 1]!);
+    const beside = (room: number, w: number) => 2 * room + 10 > 0.92 * w / (items.length + 0.1) ? room + 6 : 0;
     const bandFor = (x0: number, w: number) =>
-      bandScale(items.length, [x0, x0 + w], {
+      bandScale(items.length, [x0, x0 + w - beside(closeRoom, w)], {
         paddingInner: 1 - fractionFor(w),
         paddingOuter: (1 - fractionFor(w)) / 2 + 0.05,
       });

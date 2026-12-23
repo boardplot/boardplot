@@ -12,6 +12,8 @@ import { renderGolden } from './golden/render';
 import { saysToDate } from '../src/core/partialPeriod';
 import { render } from '../src/cli/render';
 import { measure } from '../src/index';
+import { boxGap } from '../src/core/geometry';
+import { defaultMeasurer } from '../src/core/text';
 
 const texts = (type: string, data: unknown, options: Record<string, unknown>): string[] => {
   const svg = renderGolden(getChart(type)! as never, { id: 'probe', data, options } as Fixture, 'authored').output;
@@ -183,6 +185,24 @@ describe('value integrity on the chart', () => {
     expect(texts('variance', data, { variant: 'relative', variance: { of: 'ac', vs: 'py' }, unit: '€k' })).toContain('n.m. (+€7k)');
     // The relative chart's own unit '%' names the change, not the measure: the absolute change prints bare.
     expect(texts('variance', data, { variant: 'relative', variance: { of: 'ac', vs: 'py' }, unit: '%' })).toContain('n.m. (+7)');
+  });
+
+  // Four quarters without a positive base printed "n.m. (+$12k)" over each other at 480 px.
+  it('keeps neighbouring n.m. marks apart and prints every absolute change', () => {
+    const data = {
+      categories: Array.from({ length: 8 }, (_, i) => ({ id: `q${i}`, label: `Q${i % 4 + 1} ${24 + Math.floor(i / 4)}` })),
+      series: [{ id: 'ac', values: [12, 18, 24, 31, 40, 47, 55, 61] }, { id: 'py', role: 'reference', scenario: 'PY', values: [0, 0, 0, 0, 12, 18, 24, 31] }],
+    };
+    for (const width of [340, 480, 640]) {
+      const geometry = getChart('variance')!.layout(data, { variant: 'relative', variance: { vs: 'py' }, unit: '$k', size: { width } } as any) as any;
+      const marks = geometry.scene.filter((node: any) => node.part === 'nmMarker').map((node: any) => {
+        const size = node.lines.map((line: string) => defaultMeasurer(line, node.font));
+        const w = Math.max(...size.map((line: any) => line.width));
+        return { text: node.lines.join(' '), x: node.x - w / 2, y: node.y, w, h: size.reduce((sum: number, line: any) => sum + line.height, 0) };
+      });
+      expect(marks.map((mark: any) => mark.text)).toEqual(['n.m. (+$12k)', 'n.m. (+$18k)', 'n.m. (+$24k)', 'n.m. (+$31k)']);
+      marks.forEach((a: any, i: number) => marks.slice(i + 1).forEach((b: any) => expect(boxGap(a, b), `${width}: ${a.text} ${b.text}`).toBeGreaterThan(0)));
+    }
   });
 
   // A crowded metric stack used to hide its tallest column when the week fell between the retained values.
@@ -363,6 +383,23 @@ it('labels the largest integrated variance when smaller ones keep their labels',
   expect(points.find((label: any) => label.owner.categoryId === 'm21').hidden).toBeUndefined();
 });
 
+// Two years of monthly variances with a spike each December were refused at 720 px: 'Jan 24' beside the zero line met the December column.
+it('names the months of a two-year variance chart in one row under the plot', () => {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const year = [-3, -4, -3, 4, 3, 2, 1, 2, -2, -1, -5, 31];
+  const deltas = [...year, ...year];
+  const data = { categories: deltas.map((_, i) => ({ id: `m${i}`, label: `${months[i % 12]} ${23 + Math.floor(i / 12)}` })),
+    series: [{ id: 'ac', values: deltas.map((d) => 100 + d) }, { id: 'py', role: 'reference', scenario: 'PY', values: deltas.map(() => 100) }] };
+  for (const variant of ['absolute', 'relative']) for (const width of [560, 720, 960]) {
+    const geometry = getChart('variance')!.layout(data, { variant, variance: { vs: 'py' }, title: 'Revenue', size: { width } } as any) as any;
+    expect(geometry.refused, `${variant} ${width}`).toBeUndefined();
+    const names = geometry.labels.filter((label: any) => label.kind === 'category' && label.hidden !== 'redundant');
+    expect(names.every((label: any) => label.hidden === undefined), `${variant} ${width}`).toBe(true);
+    expect(names.some((label: any) => label.text === 'Jan 24'), `${variant} ${width}`).toBe(true);
+    if (width < 960) expect(new Set(names.map((label: any) => label.rect.y)).size, `${variant} ${width}`).toBe(1);
+  }
+});
+
 // At a narrow height the lifted seats of the two larger variances ran into the key, so +22.6 and -17.2 lost
 // their values while +8.1 kept its own.
 it('gives a larger integrated variance a value row over the key instead of dropping it', () => {
@@ -492,6 +529,19 @@ it('a sum of cancelling amounts is exactly 0 on a table, a bridge, a stack and a
   for (const type of ['bar', 'column']) expect(texts(type, topN, { unit: 'EUR m', topN: { n: 2, rest: true } }).filter((text) => noise.test(text))).toEqual([]);
 });
 
+// Two-line n.m. marks took the height of a grid tier, and the percentages of every other period went.
+it('keeps the percentages of a grid tier beside its n.m. marks', () => {
+  const data = { categories: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8'].map((id) => ({ id, label: id })), series: [{ id: 'ac', label: 'Actual', values: [122, 104, 38, 51, 73, 112, 52, 77] },
+    { id: 'py', label: 'Prior year', scenario: 'PY', role: 'reference', values: [0, 0, 0, 48, 60, 115, 45, 78] }] };
+  const geometry = getChart('grid')!.layout({ panels: [{ id: 'rev', type: 'column', data, options: { unit: '$m' } },
+    { id: 'growth', type: 'variance', data, options: { variant: 'relative', variance: { vs: 'py' }, unit: '$m' } }] },
+  { sharedAxis: 'category', legend: 'top', title: 'Revenue against prior year', size: { width: 480 } } as never) as any;
+  const shown = geometry.labels.filter((label: any) => label.hidden === undefined).map((label: any) => label.text);
+  expect(shown).toEqual(expect.arrayContaining(['+6.3%', '+21.7%', '+15.6%']));
+  const marks = geometry.scene.filter((node: any) => /nm:Q\d$/.test(node.id));
+  expect(marks.map((node: any) => node.lines)).toEqual([['n.m.'], ['n.m.'], ['n.m.']]);
+});
+
 // A column's growth against PY was n.m. where the PY reference prints as 0 (0.4 under '1'), though the reference is above zero.
 it('gives an integrated column growth figure wherever the received reference is above zero', () => {
   const growth = (py: number) => {
@@ -507,4 +557,17 @@ it('gives an integrated column growth figure wherever the received reference is 
   // A reference of zero or below has no growth figure.
   expect(growth(0)).toEqual(['n.m.', true]);
   expect(growth(-0.4)).toEqual(['n.m.', true]);
+});
+
+// One large month made the other columns too short for their value, and an integrated chart dropped every one of those actuals.
+it('prints the actual of a short integrated column outside it, under its variance', () => {
+  const geometry = getChart('variance')!.layout({
+    categories: ['jan', 'feb', 'mar', 'apr'].map((id) => ({ id, label: id })),
+    series: [{ id: 'ac', label: 'Actual', values: [52, 48, 961, -60] }, { id: 'pl', label: 'Plan', role: 'reference', values: [50, 52, 58, -55] }],
+  }, { variant: 'integrated', variance: { vs: 'pl' }, title: 'T', size: { width: 480, height: 300 } } as never) as any;
+  const at = (id: string) => geometry.labels.find((label: any) => label.id === id && label.hidden === undefined);
+  expect(['jan', 'feb', 'mar', 'apr'].map((id) => at(`total:${id}`)?.text)).toEqual(['52', '48', '961', '−60']);
+  for (const id of ['jan', 'feb']) expect(at(`point:${id}`).rect.y + at(`point:${id}`).rect.h).toBeLessThanOrEqual(at(`total:${id}`).rect.y);
+  // Below zero the variance hangs under the column, so the actual stands over the baseline.
+  expect(at('point:apr').rect.y).toBeGreaterThan(at('total:apr').rect.y + at('total:apr').rect.h);
 });

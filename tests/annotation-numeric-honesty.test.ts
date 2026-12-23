@@ -1522,3 +1522,14 @@ it('reads the years of a slope growth rate from the rail labels and keeps no row
   const long: [string, number, number][] = [['Average revenue per user after discounts and refunds', 42, 55], ['South', 38, 31]];
   expect(text(slope('2020', '2025', long, { size: { width: 320 }, annotations: [{ kind: 'cagr', from: 'x', to: 'y' }] }))).toEqual(['+5.5% p.a.']);
 });
+
+// On an integrated variance chart an arrow over actuals of 52 and 64 printed −300%, the change of their gaps to plan.
+it('reads the actual in an annotation on an integrated variance chart', () => {
+  const data = { categories: ['Jan', 'Feb', 'Mar'].map((label) => ({ id: label, label })),
+    series: [{ id: 'ac', label: 'Actual', values: [52, 55, 64] }, { id: 'pl', label: 'Plan', role: 'reference', scenario: 'PL', values: [50, 55, 68] }] };
+  const texts = (variant: string) => requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'variance', data,
+    options: { variant, variance: { vs: 'pl' }, size: { width: 720 }, annotations: [{ kind: 'diff', from: 'Jan', to: 'Mar' }, { kind: 'abs', at: 'Feb' }] } } as never) as never))
+    .labels.filter((label) => label.kind === 'annotation' && label.hidden === undefined).map((label) => label.text);
+  expect(texts('integrated').sort()).toEqual(['+23%', '55']);
+  expect(texts('absolute')).toContain('−300%');
+});

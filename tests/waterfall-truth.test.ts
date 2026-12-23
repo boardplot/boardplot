@@ -849,3 +849,151 @@ it('paints a segment id in its first authored fill on every bar, in the key and 
   expect(north).toEqual(['swatch', 'q1', 'q2', 'q3', 'year'].map((owner) => [owner, { css: '#1F6F8B' }]));
   expect(drawn.warnings.filter((warning) => warning.code === 'segment-identity-mismatch')).toHaveLength(1);
 });
+
+type BridgeItem = { id: string; label?: string; type?: string; value?: number; segments?: { id: string; label?: string; value: number }[] };
+/** The labels a bridge prints, by id. */
+const printed = (items: BridgeItem[], options: object) => {
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items }, options } as never));
+  if (chart.refused) throw new Error('bridge refused');
+  return new Map(chart.labels.filter((label) => label.hidden === undefined).map((label) => [label.id, label]));
+};
+const parts = (values: number[]) => values.map((value, i) => ({ id: `p${i}`, label: ['Product', 'Services', 'Licences', 'Projects'][i]!, value }));
+const byPart = (open: number[], steps: number[][], close: number[]): BridgeItem[] => [{ id: 's', label: 'Opening', type: 'total', segments: parts(open) },
+  ...steps.map((step, i) => ({ id: `d${i}`, label: `Step ${i}`, segments: parts(step) })), { id: 't', label: 'Closing', type: 'total', segments: parts(close) }];
+
+// The two columns of a total of revenue less cost were narrower than their values, and the values went with them.
+it('prints the parts of a total with a negative part, upright and in rows', () => {
+  const items = byPart([5200, -2600], [[137, -34], [416, -208], [241]], [5994, -2842]);
+  for (const options of [{ size: { width: 340 } }, { size: { width: 480 } }, { variant: 'horizontal', size: { width: 720 } }]) {
+    const labels = printed(items, options);
+    expect(['s', 't'].flatMap((id) => ['p0', 'p1'].map((part) => labels.get(`segment:${id}:${part}`)?.text))).toEqual(['5,200', '−2,600', '5,994', '−2,842']);
+  }
+});
+
+// After an opening loss the steps stand at the zero line, which took the seat of their values.
+it('prints the step values after an opening loss', () => {
+  const labels = printed(byPart([157, -168], [[18, 12], [12, 4], [9, 7], [-6, -12]], [190, -157]), { title: 'Result', target: 'slide', size: { width: 420 } });
+  expect([0, 1, 2, 3].map((i) => labels.get(`sum:d${i}`)?.text)).toEqual(['+30', '+16', '+16', '−18']);
+});
+
+// A total of Revenue 140 and Cost -95 stood 140 high under the number 45, with both values on the paint of the last part.
+it('draws a total with a negative part down to the level its connector meets', () => {
+  for (const variant of ['vertical', 'horizontal']) {
+    const { data, options } = resolveChartRequest({
+      type: 'waterfall', options: { variant },
+      data: { items: [
+        { id: 'retail', segments: [{ id: 'revenue', value: 80 }, { id: 'cost', value: -50 }] },
+        { id: 'online', segments: [{ id: 'cost', value: -45 }, { id: 'revenue', value: 60 }] },
+        { id: 'group', type: 'total' },
+      ] },
+    } as never);
+    const chart = requireGeometry(getChartDefinition('waterfall')!.layout(data as never, options as never)) as Geometry<{
+      bars: { id: string; segments: { id: string; rect: { x: number; y: number; w: number; h: number } }[] }[];
+    }>;
+    const [revenue, cost] = ['revenue', 'cost'].map((id) => chart.marks.bars.find((bar) => bar.id === 'group')!.segments.find((segment) => segment.id === id)!.rect);
+    const connector = chart.scene.find((node) => node.id === 'connector:online:group');
+    if (connector?.t !== 'line') throw new Error('connector missing');
+    if (variant === 'vertical') {
+      expect(cost!.x).toBeGreaterThan(revenue!.x + revenue!.w);
+      expect(cost!.y + cost!.h).toBeCloseTo(connector.y1);
+    } else {
+      expect(cost!.y).toBeGreaterThan(revenue!.y + revenue!.h);
+      expect(cost!.x).toBeCloseTo(connector.x1);
+    }
+    expect(chart.labels.find((label) => label.id === 'total:group')?.text).toBe('45');
+  }
+});
+
+// A value under its row read as the next step's, and the values of short parts were lost.
+it('prints a value of a broken horizontal bridge inside its own part', () => {
+  const items = byPart([250, 135, 40], [[11, 14, 5], [15, 12, 17], [-4, -17, -16], [15, 17, 11]], [287, 161, 57]);
+  const labels = [...printed(items, { variant: 'horizontal', valueAxis: { break: 'auto' }, size: { width: 720 } }).values()].filter((label) => label.id.startsWith('segment:'));
+  expect(labels.length).toBeGreaterThanOrEqual(14);
+  expect(labels.filter((label) => !label.slot?.startsWith('inside'))).toEqual([]);
+});
+
+// The parts of the steps took the seats of the step values: a narrow stacked bridge with a break printed no step value.
+it('prints every step value of a narrow stacked bridge with a break', () => {
+  const steps = [[197, 1179, 515, 604], [72, 228, 622, 515], [679, -431, 325, 348], [-1, 67, 652, 480], [628, 1058, 757, 1200], [251, 531, 1269, 514]];
+  const labels = printed(byPart([4081, 8955, 5699, 8679], steps, [5907, 11587, 9839, 12340]), { title: 'Bridge by line', target: 'slide', valueAxis: { break: 'auto' }, size: { width: 420 } });
+  expect(steps.filter((_, i) => !labels.has(`sum:d${i}`))).toEqual([]);
+});
+
+// A break from 66 to 1,200 over a total of 820, 410 and 95 drew 95 taller than 820, with no cut on any bar.
+it('keeps the order of the segments of a stacked total under a requested break', () => {
+  const segments = (...values: number[]) => values.map((value, i) => ({ id: `s${i}`, value }));
+  const items = [{ id: 'open', type: 'total', segments: segments(820, 410, 95) }, { id: 'volume', segments: segments(64, 38, 4) },
+    { id: 'churn', segments: segments(-41, -12, -9) }, { id: 'close', type: 'total', segments: segments(843, 436, 90) }];
+  const draw = (options: object) => {
+    const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items }, options } as never));
+    if (chart.refused) throw new Error('bridge refused');
+    const heights = (chart.marks as { bars: { id: string; segments: { rect: { w: number; h: number } }[] }[] }).bars.find((bar) => bar.id === 'open')!
+      .segments.map(({ rect }) => 'variant' in options ? rect.w : rect.h);
+    return { heights, cuts: chart.scene.filter((node) => node.part === 'barBreak').length, codes: chart.warnings.map((warning) => warning.code) };
+  };
+  for (const options of [{ valueAxis: { break: 'auto' } }, { valueAxis: { break: { from: 100, to: 1200 } } }]) {
+    const { heights: [large, middle, small] } = draw(options);
+    expect(large!).toBeGreaterThan(middle!);
+    expect(middle!).toBeGreaterThan(small!);
+  }
+  expect(draw({ valueAxis: { break: { from: 100, to: 1200 } } }).codes).toContain('axis-break-height-order');
+  // The engine does not advise a break that these totals cannot take, and a break inside one segment still cuts each total.
+  expect(draw({}).codes).not.toContain('waterfall-base-dominates');
+  expect(draw({ valueAxis: { break: { from: 300, to: 600 } } }).cuts).toBe(2);
+  // Rows have no seat for the values of parts that are short on a whole axis: a horizontal bridge takes the break and cuts both totals.
+  const rows = draw({ variant: 'horizontal', valueAxis: { break: 'auto' } });
+  expect(rows.cuts).toBe(2);
+  // The value of the cut part stands beside the cut.
+  const labels = printed(byPart([1818, 768, 277], [[12, 113, 130], [84, 109, 37], [-138, -77, -108], [102, 51, 101]], [1878, 964, 437]), { variant: 'horizontal', title: 'Bridge by line', valueAxis: { break: 'auto' }, size: { width: 420 } });
+  expect(['s', 't'].map((id) => labels.get(`segment:${id}:p0`)?.text)).toEqual(['1,818', '1,878']);
+});
+
+// A German bridge printed "net −8" on a step whose segments change sign.
+it('takes the word before a net step value from the string table', () => {
+  const data = { items: [{ id: 'open', type: 'total', value: 60 }, { id: 'step', segments: [{ id: 'plus', value: 25 }, { id: 'minus', value: -33 }] }, { id: 'close', type: 'total' }] };
+  const stepValue = (options: object) => {
+    const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data, options } as never));
+    return chart.refused ? undefined : chart.labels.find((label) => label.id === 'sum:step')?.text;
+  };
+  expect(stepValue({})).toBe('net −8');
+  expect(stepValue({ locale: 'de' })).toBe('netto −8');
+  expect(stepValue({ strings: { net: 'Saldo' } })).toBe('Saldo −8');
+});
+
+// The parts −15 and +40 of a step were left off the picture and no warning named them.
+it('names the segment values that are too short to print', () => {
+  const { segments, options } = { segments: [{ id: 'eu', label: 'Europe', value: -15 }, { id: 'us', label: 'US', value: 40 }], options: { size: { width: 720, height: 404 } } };
+  const draw = (items: object[]) => layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items }, options } as never)).warnings
+    .filter((warning) => warning.code === 'sliver-labels-hidden').map((warning) => warning.message);
+  const messages = draw([{ id: 'open', type: 'total', value: 900 }, { id: 'step', label: 'Price', segments }, { id: 'close', type: 'total' }]);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toContain('Europe in Price');
+});
+
+// A break made to read the steps left no room over the highest one on a short card, and all six step values went with it.
+it('prints every step value over a broken axis on a short card', () => {
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items: [
+    { id: 's', label: 'Opening', type: 'total', value: 12000 }, { id: 'a', label: 'Pricing', value: 180 }, { id: 'b', label: 'Volume', value: 240 },
+    { id: 'c', label: 'Mix', value: -90 }, { id: 'd', label: 'Churn', value: -150 }, { id: 'e', label: 'New', value: 260 }, { id: 'f', label: 'Other', value: 110 },
+    { id: 't', label: 'Closing', type: 'total' },
+  ] }, options: { title: 'Run-rate bridge', valueAxis: { break: { from: 2000, to: 11000 } }, size: { width: 720, height: 240 } } } as never));
+  expect(chart.refused ? [] : chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined)).toHaveLength(6);
+});
+
+// A narrow growth bridge printed every second step value, so its largest steps had no number.
+it('prints every step value of a narrow bridge, further out where neighbours meet', () => {
+  const steps = [150, 167, 87, 48, 38, 69, 116, 93];
+  const chart = layoutResolvedRequest(resolveChartRequest({ type: 'waterfall', data: { items: [
+    { id: 's', label: 'Opening', type: 'total', value: 1200 }, ...steps.map((value, i) => ({ id: `d${i}`, label: `Step ${i}`, value })), { id: 't', label: 'Closing', type: 'total' },
+  ] }, options: { title: 'Run-rate bridge', unit: '$k', size: { width: 375, height: 240 } } } as never));
+  const values = chart.refused ? [] : chart.labels.filter((label) => label.id.startsWith('sum:') && label.hidden === undefined);
+  expect(values.map((label) => label.text)).toEqual(steps.map((value) => `+${value}`));
+});
+
+// The bracket with the total change, which the author asked for, gave way to the step values of a narrow bridge.
+it('keeps a requested total change on a narrow bridge', () => {
+  const names = ['Volume', 'Price', 'Mix', 'Churn', 'New customers', 'Currency', 'Raw material cost inflation', 'One-off legal settlement'];
+  const labels = printed([{ id: 's', label: 'FY24', type: 'total', value: 1200 }, ...[-101, -188, 1128, -876, 789, 39, 210, -460].map((value, i) => ({ id: `d${i}`, label: names[i]!, value })),
+    { id: 't', label: 'FY25', type: 'total' }], { title: 'Run-rate bridge', unit: '$m', valueAxis: { break: 'auto' }, target: 'slide', annotations: [{ kind: 'diff', from: 's', to: 't' }], size: { width: 480 } });
+  expect([...labels.keys()].filter((id) => id.startsWith('annotation:'))).toHaveLength(1);
+});

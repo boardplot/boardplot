@@ -207,6 +207,15 @@ describe('data gaps', () => {
     expect(plain.map((w) => [w.severity, w.owner])).toEqual([['info', { categoryId: 'y' }], ['info', { categoryId: 'z' }]]);
     const dash = missing(lay('variance', data, { variance: { vs: 'plan' }, missingMark: 'dash' }));
     expect(dash[0]!.message).toBe("series 'a' at 'y': missing value — the category is drawn as an en dash");
+    // A blank plan drops only the variance, which looks like an actual exactly on plan.
+    const noPlan = { categories: data.categories, series: [{ id: 'a', values: [5, 6, 7] }, { id: 'plan', role: 'reference', values: [4, null, 7] }] };
+    for (const mode of ['absolute', 'relative', 'integrated']) {
+      expect(missing(lay('variance', noPlan, { variance: { vs: 'plan', mode } })).map((w) => [w.message, w.owner])).toEqual([
+        ["reference series 'plan' at 'y': missing value — the variance is not drawn", { categoryId: 'y' }],
+      ]);
+    }
+    // The integrated column on plan prints its 0; the column without a plan prints none.
+    expect(lay('variance', noPlan, { variance: { vs: 'plan', mode: 'integrated' } }).labels.filter((l) => l.kind === 'point' && !l.hidden).map((l) => [l.id, l.text])).toEqual([['point:x', '+1'], ['point:z', '0']]);
   });
 
   // A reference must keep isolated values visible and leave missing periods open unless the author requests a disclosed bridge.

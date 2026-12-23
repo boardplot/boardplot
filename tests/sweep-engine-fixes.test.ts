@@ -1028,7 +1028,7 @@ describe('chart layout edge cases', () => {
       data: type === 'waterfall'
         ? { items: [{ id: 'a', label: '2023', type: 'total', segments: parts(800, 100) }, { id: 'b', label: 'Growth', segments: parts(20, 20) }, { id: 'c', label: '2024', type: 'total', segments: parts(820, 120) }] }
         : { categories: ['a', 'c'], series: [{ id: 'base', label: 'Base', values: [800, 820] }, { id: 'new', label: 'New', values: [20, 40] }] },
-      options: { title: 'Revenue', valueAxis: { break: { from: 50, to: 760 } }, size: { width: 720 }, ...(name === 'waterfall' ? {} : { variant }) } } as never)) as any;
+      options: { title: 'Revenue', valueAxis: { break: { from: 50, to: type === 'waterfall' ? 680 : 760 } }, size: { width: 720 }, ...(name === 'waterfall' ? {} : { variant }) } } as never)) as any;
     const cut = geometry.scene.find((node: any) => node.part === 'barBreak');
     const side = (label: any) => name === 'column' || name === 'waterfall' ? (cut.y1 + cut.y2) / 2 - label.rect.y : label.rect.x - (cut.x1 + cut.x2) / 2;
     for (const text of ['800', '820']) expect(side(geometry.labels.find((label: any) => label.text === text && !label.hidden))).toBeGreaterThan(0);
