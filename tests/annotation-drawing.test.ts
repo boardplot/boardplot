@@ -639,3 +639,19 @@ it('a callout on an inner segment of a 100% bar stands past the bar, on its row'
   expect(note.hidden).toBeUndefined();
   expect(note.leader!.curved).toBe(false);
 });
+
+// A free spot with a clear leader won at any distance: the leader then curved across the whole plot.
+it('a callout keeps to its mark where a line straight down to it only pauses at a number', () => {
+  const values = [40, 57, 74, 91, 48, 65, 82, 99, 56, 73, 90, 47, 64, 81, 98, 55];
+  const geometry = drawn('combo', { categories: values.map((_, i) => ({ id: `c${i}`, label: `Paid social campaign ${i}` })), series: [
+    { id: 'spend', label: 'Spend', values }, { id: 'roas', label: 'ROAS', kind: 'line', axis: 'secondary', values: [1.5, 2.2, 2.9, 1.6, 2.3, 3, 1.7, 2.4, 3.1, 1.8, 2.5, 3.2, 1.9, 2.6, 3.3, 2] },
+  ] }, { title: 'Spend and ROAS by campaign', size: { width: 360 }, source: 'Invented example', annotations: [{ kind: 'callout', id: 'note', at: 'c0', text: 'First note' }] });
+  expect(geometry.labels.find((label) => label.id === 'annotation:note')!.leader!.curved).toBe(false);
+});
+it('a callout on the last point of an area stands beside its number', () => {
+  const geometry = drawn('line', { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], series: [{ id: 'r', label: 'Reservations', values: [48, 51, 47, 53, 56, 63, 68, 66, 57, 54, 52, 58] }] },
+    { variant: 'area', title: 'Reservations left the plan corridor only during the summer promotion', subtitle: 'Reservations in k', valueLabels: 'extremes', valueAxis: { show: true }, size: { width: 360 },
+      annotations: [{ kind: 'callout', id: 'note', at: 'Dec', text: 'First note here' }] });
+  const note = geometry.labels.find((label) => label.id === 'annotation:note')!;
+  expect(geometry.plot.x + geometry.plot.w - note.rect.x - note.rect.w).toBeLessThan(40);
+});
