@@ -8,7 +8,7 @@ import { FOOTNOTE_REFS, LEGEND_HEIGHT, stringsIn, UNIT_LINE, unitMissing, unitPr
 import { furnitureBudget } from './aspect';
 import { resolveSubtitle } from './normalize/shared';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
-import { CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, heightOmitted, hostlessHeight, prepareFitLayout, requestFloor, type CardHeightMemo, type FitLayout } from './sizing';
+import { CARD_CLASS_WIDTH, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, hostlessHeight, prepareFitLayout, requestFloor, type FitLayout, CARD_HEIGHT_MEMO, heightOmitted, type CardHeightMemo } from './sizing';
 import { panelTypeClass, resolveTheme } from './theme';
 import type { ChartData } from './types/data';
 import type { ColumnOptions, LabelKind } from './types/options';

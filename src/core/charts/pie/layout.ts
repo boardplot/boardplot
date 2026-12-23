@@ -80,9 +80,9 @@ import { labelAngle, placeColumns, placeRing, norm, polar, RING_GAP, type RingIt
 import { composedTextRole } from '../../textRole';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
+import { refuseData } from '../refuseData';
 import { inLegendOrder } from '../../legendOrder';
 import { ruleFormatter } from '../../ruleFormatter';
-import { refuseData } from '../refuseData';
 
 export interface PieMarks {
   slices: {

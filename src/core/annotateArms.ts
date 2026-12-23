@@ -9,7 +9,6 @@ import { rectsOverlap, type Point, type Rect } from './geometry';
 import { PRIORITY, seatsOf, SERIES_VALUE_GAP, type LabelRequest } from './label/solver';
 import { arrowLook, type ArrowLook } from './annotationArrow';
 import { anchorValueBox } from './annotateCallout';
-import { tightForm } from './annotateParts';
 import { computedTextRole } from './textRole';
 import type { OccupiedIndex } from './label/occupied';
 import type { Id, OwnerRef } from './types/cell';
@@ -19,6 +18,7 @@ import type { TextMeasurer, FontSpec } from './text';
 import type { AnchorResolution, AnnotatePassInput } from './annotate';
 import { maxOf, minOf, pushAll } from './arrays';
 import { fmtPathNumber as fmt } from './curve';
+import { tightForm } from './annotateParts';
 
 const ARM_CLEARANCE = 10;
 const ARM_STEP = 8;

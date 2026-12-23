@@ -48,8 +48,8 @@ export interface AnnotateEngine {
   drawCagrArm: typeof import('./annotateArms').drawCagrArm;
   drawHorizontalLevelDiff: typeof import('./annotateArms').drawHorizontalLevelDiff;
   corridorEdgeRects: typeof import('./annotateTargets').corridorEdgeRects;
-  bracketLostArrows: typeof import('./annotateParts').bracketLostArrows;
-  inTightForm: typeof import('./annotateParts').inTightForm;
+  bracketLostArrows: typeof import('./annotateTightForm').bracketLostArrows;
+  inTightForm: typeof import('./annotateTightForm').inTightForm;
   losesLabel: typeof import('./annotateParts').losesLabel;
   /** Callout and note labels that print their anchor's value (`${value}`), for the hidden-label note. */
   valueAnnotationLabels: (labels: readonly import('./types/scene').PlacedLabel[], annotations: unknown) => [import('./types/scene').PlacedLabel, object][];

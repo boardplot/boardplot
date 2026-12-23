@@ -111,7 +111,7 @@ import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
-import { categoryGapsOf, categoryInsetOf, columnShareOf, insetRange, VARIANCE_BAND_SHARE } from '../../grid/categoryInset';
+import { categoryInsetOf, insetRange, categoryGapsOf, columnShareOf, VARIANCE_BAND_SHARE } from '../../grid/categoryInset';
 import { labelOn } from '../labelOn';
 import { semanticPalettePaint } from '../../palettePaint';
 

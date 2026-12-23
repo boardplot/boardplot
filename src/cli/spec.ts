@@ -18,8 +18,8 @@ import {
 } from '../core/doc/document';
 import { gridPanelOptionTargets, validateChartInput } from '../core/doc/chartValidation';
 import { resolveSharedScale } from '../core/grid/sharedScale';
-import { drawsStackRamp, resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
 import { ownedDocumentCopy } from '../core/doc/ownedDocumentCopy';
+import { drawsStackRamp, resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
 import { sceneThemeBindings } from '../core/repaintGeometry';
 import type { GridMarks } from '../core/grid/layoutGrid';
 import { MUTED_TABLE_INKS, validateTheme, type ThemeUsage } from '../core/themeRules';

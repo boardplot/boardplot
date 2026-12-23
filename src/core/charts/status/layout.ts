@@ -41,8 +41,8 @@ import { textScaleOf } from '../../typeFloors';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { headInk, plainInk } from '../table/headFace';
 import { TEXT_ALIGN } from '../textAlign';
-import { semanticPalettePaint } from '../../palettePaint';
 import { refuseData } from '../refuseData';
+import { semanticPalettePaint } from '../../palettePaint';
 
 export interface StatusRow {
   id: Id;

@@ -11,11 +11,11 @@
  */
 
 import { formatDate } from './dateFormat';
-import { dayText } from './dateNames';
 import { localeStrings } from './strings';
 import { parseISODate } from './isoDate';
 import { NormalizeError } from './normalize/shared';
 import { resolveTimes, timeTicks, zoneClock, type TimeStep, type ZoneClock } from './timeAxis';
+import { dayText } from './dayText';
 
 export type ZoomAggregate = 'sum' | 'mean' | 'last' | 'min' | 'max';
 export type ZoomGrainUnit = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';

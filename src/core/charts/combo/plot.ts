@@ -76,9 +76,9 @@ import { TICK_LABEL_RESERVE } from '../column/model';
 import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
-import { inLegendOrder } from '../../legendOrder';
 import { fixedHeightCanvas } from '../../rowCanvas';
 import { triesSeat } from '../band/seatTrial';
+import { inLegendOrder } from '../../legendOrder';
 
 /** Clear air between the plot's right edge and the right-hand tick column. */
 const RIGHT_TICK_GAP = 8;

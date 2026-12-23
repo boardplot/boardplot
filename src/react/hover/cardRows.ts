@@ -7,14 +7,15 @@
  */
 
 import { chartString } from '../../core/strings/hover';
-import { dateNames, dayText } from '../../core/dateNames';
 import { calendarPoint, dayUnit } from '../../core/calendarPoint';
+import { dateNames } from '../../core/dateNames';
 import { runningPeriodIds, saysToDate } from '../../core/partialPeriod';
 import { scenarioFillPattern } from '../../core/scenarioPairs';
 import type { ResolvedChartRequest } from '../../core/request';
 import type { InteractionRecord } from '../../core/a11y/types';
 import type { StringsSpec } from '../../core/types/options';
 import type { Category } from '../../core/types/data';
+import { dayText } from '../../core/dayText';
 
 interface SourceCategory { id: string; label?: string; date?: string; partial?: boolean; role?: string; group?: string }
 interface SourceSeries { id?: unknown; label?: unknown; role?: unknown; scenario?: unknown; values?: unknown }

@@ -29,8 +29,8 @@ import type { MekkoDomain, MekkoEnv, NormSer } from './model';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { isPercentUnit } from '../../frame';
 import { emptyIdRecord } from '../../idRecords';
-import { mekkoAmount, mekkoStackingMode, poolMekkoCell } from '../mekkoRest';
 import { refuseData } from '../refuseData';
+import { mekkoAmount, mekkoStackingMode, poolMekkoCell } from '../mekkoRest';
 
 /** Resolve the options once: theme, palette, size, measurer and the number formats. */
 export function resolveMekkoEnv(options: MekkoOptions, warnings: LintWarning[], data?: ChartData): MekkoEnv {

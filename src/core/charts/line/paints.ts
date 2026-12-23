@@ -14,9 +14,9 @@ import { formatWithSpec, isExactExample, seriesRasterFormatter } from '../../for
 import { NormalizeError } from '../../normalize/shared';
 import { DEFAULT_OTHERS_SHADE } from '../../othersShade';
 import { othersShadeUnavailableWarnings } from '../../paintWarnings';
-import { colorRolePaints, dashToken, highlightRoles, markRoleToken, mixedPaint, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, recedingSeriesId, secondaryFont, seriesPaint as themeSeriesPaint, stackApartPaint, stepsAccent, strokeToken } from '../../theme';
 import { bumpStoryPaints } from '../../paints/story';
 import { contextPaintAtShare } from '../../paints/line';
+import { colorRolePaints, dashToken, highlightRoles, markRoleToken, mixedPaint, mutedMarkPaint, neutralRampPaint, orderedRampPaint, paintColor, rampSlots, recedingRampIds, recedingSeriesId, secondaryFont, seriesPaint as themeSeriesPaint, stackApartPaint, stepsAccent, strokeToken } from '../../theme';
 import type { Id, Scenario } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
 import type { LabelContent, LabelKind } from '../../types/options';

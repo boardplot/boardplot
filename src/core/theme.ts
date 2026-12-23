@@ -14,7 +14,7 @@ import type { Margin } from './geometry';
 import { markVisibilityFloor } from './markVisibility';
 import { READER_LABEL_MIN_PX, tableHeadFloorPx } from './typeFloors';
 import { NormalizeError } from './normalize/shared';
-import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, type TargetTypeClass, TYPE_ROLES, targetTypeSizesPx, typeClassCap, withTypeClassCap } from './target';
+import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, type TargetTypeClass, targetTypeSizesPx, TYPE_ROLES, typeClassCap, withTypeClassCap } from './target';
 export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';

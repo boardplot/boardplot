@@ -47,9 +47,9 @@ import { percentCellsOnly, percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
-import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
-import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, CAGR_PAD, CATEGORY_NOTES, PARTIAL_NAMES, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
+import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
+import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer, CAGR_PAD, CATEGORY_NOTES, PARTIAL_NAMES } from './model';
 import { seriesPattern, signWord, type ColumnLegendPaints } from './paints';
 import { signPaint } from '../band/sign';
 import { keyLook } from '../band/keyLook';
@@ -65,7 +65,7 @@ import { compactValueLabelFont } from '../band/labels';
 import { groupedOffsets } from '../band/groups';
 import { stackTotalText } from './labels';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryGapsOf, categoryInsetOf, COLUMN_TOP_PAD, columnNameBand, insetRange } from '../../grid/categoryInset';
+import { categoryInsetOf, insetRange, categoryGapsOf, COLUMN_TOP_PAD, columnNameBand } from '../../grid/categoryInset';
 import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */

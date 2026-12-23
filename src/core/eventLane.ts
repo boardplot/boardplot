@@ -22,7 +22,6 @@ import { chartString } from './strings/eventLane';
  */
 
 import type { InteractionEvent } from './a11y/types';
-import { dayText } from './dateNames';
 import { eventReading } from './eventReading';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
@@ -45,6 +44,7 @@ import type { Id, OwnerRef } from './types/cell';
 import type { Geometry, LayoutResult, LintWarning, Paint, PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import type { Theme } from './types/theme';
 import { maxOf, minOf, pushAll } from './arrays';
+import { dayText } from './dayText';
 
 type EventAnnotation = Extract<Annotation, { kind: 'event' }>;
 

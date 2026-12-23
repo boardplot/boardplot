@@ -48,9 +48,9 @@ import type { WaffleDerived, WaffleMarks, WaffleOptions, WafflePanelDerived } fr
 import { disclosureNote, engineNote } from '../../notes';
 import { localeStrings } from '../../strings';
 import { maxOf, minOf, pushAll } from '../../arrays';
+import { refuseData } from '../refuseData';
 import { arrowShaftEnd } from '../../annotationArrow';
 import { surfaceFloorPaint } from '../../paints/surface';
-import { refuseData } from '../refuseData';
 
 /** The smallest cell side a panel still reads at, in px, and the largest one an unpinned chart draws. */
 const MIN_PITCH = 8;

@@ -14,12 +14,13 @@
 
 import { measureCagr, runAnnotatePass } from './annotate';
 import { drawCagrArm, drawHorizontalLevelDiff } from './annotateArms';
-import { bracketLostArrows, inTightForm, losesLabel } from './annotateParts';
+import { losesLabel } from './annotateParts';
 import { corridorEdgeRects } from './annotateTargets';
 import { publishDeferred } from './deferred';
 import { emitEventLane, fullestLane, settleEventLane } from './eventLane';
 import { defaultAnnotationId } from './types/annotations';
 import type { PlacedLabel } from './types/scene';
+import { bracketLostArrows, inTightForm } from './annotateTightForm';
 
 /**
  * the drawn labels of authored callouts and notes whose text
