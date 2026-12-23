@@ -115,6 +115,8 @@ export interface SparklineMarks {
   plot: Rect;
   /** One entry per observed value, in source order. */
   points: SparklinePoint[];
+  /** One entry per missing value, drawn or not: its record answers the hover and the data table. */
+  gaps: SparklinePoint[];
   /** The last observed point, where the ring sits. */
   last?: SparklinePoint;
   /** Under an authored format, the text each value's label would print (ShownMark): a point has no node of its own. */
@@ -466,6 +468,7 @@ export function layoutSparkline(
   const marks: SparklineMarks = {
     plot: plot.plot,
     points,
+    gaps: plot.gaps.map(({ index, x, y }) => ({ id: sparklinePointId(index), index, x, y, ...(labels?.[index] ? { label: labels[index]! } : {}) })),
     ...(lastIndex === undefined ? {} : { last: points[points.length - 1]! }),
     ...(authored ? { shown: points.map((point) => ({ owner: owner(point.index), shows: { value: formatValue(values[point.index]!) } })) } : {}),
   };

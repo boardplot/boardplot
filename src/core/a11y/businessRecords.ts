@@ -6,7 +6,7 @@ import type { WaterfallMarks, WaterfallDerived } from '../charts/waterfall/layou
 import type { KpiMarks, KpiDerived } from '../charts/kpi/layout';
 import type { BulletMarks, BulletDerived } from '../charts/bullet/layout';
 import { SPARKLINE_RING_RADIUS, kpiSparkSeries, lastObservedIndex } from '../charts/sparkline/layout';
-import { sparklinePointId, type SparklineMarks, type SparklineDerived } from '../charts/sparkline/chart';
+import { type SparklineMarks, type SparklineDerived } from '../charts/sparkline/chart';
 import type { FunnelMarks, FunnelDerived } from '../charts/funnel/layout';
 import type { PieMarks, PieDerived } from '../charts/pie/layout';
 import type { MekkoMarks, MekkoDerived } from '../charts/mekko/layout';
@@ -226,14 +226,8 @@ function sparkline(ctx: RecordContext): InteractionRecord[] {
   const data = ctx.request.data as SparklineData;
   const geo = geometry<SparklineMarks, SparklineDerived>(ctx);
   const cells = data.values.map((cell, index) => normalizeCell(cell, `values[${index}]`));
-  // A missing value is a gap ring on the line, and it answers
-  // the hover too, with its name and no value.
-  const gaps = geo.scene.flatMap((node) => (node.t === 'circle' && node.part === 'sparkGap' ? [node] : [])).map((node) => {
-    const index = Number(node.id.slice(node.id.lastIndexOf(':') + 1));
-    const label = data.labels?.[index];
-    return { id: sparklinePointId(index), index, x: node.cx, y: node.cy, ...(label === undefined ? {} : { label }) };
-  });
-  return [...geo.marks.points, ...gaps].sort((a, b) => a.index - b.index).map((point) => {
+  // A missing value answers the hover too, with its name and no value.
+  return [...geo.marks.points, ...geo.marks.gaps].sort((a, b) => a.index - b.index).map((point) => {
     const value = cellRecordValue(cells[point.index]!, ctx.request.options.unit, ctx.request.options.format);
     // The identity is the position and the label rides beside it:
     // a series that repeats a label has one record per point, and the card

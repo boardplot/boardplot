@@ -118,6 +118,20 @@ export function arrowHeadPath(tip: Point, angleRad: number, size = 6): string {
   return `M${fmt(tip.x)} ${fmt(tip.y)}L${fmt(p1.x)} ${fmt(p1.y)}L${fmt(p2.x)} ${fmt(p2.y)}Z`;
 }
 
+/** The up or down triangle beside a change is as tall as a lowercase letter of its text, so its direction reads. */
+export function caretBox(fontSize: number): { w: number; h: number } {
+  const h = fontSize * 0.52;
+  // The width of an arrow head of this height. A sine would do, but its last digit depends on the processor.
+  return { w: h * 1.0190508989888576, h };
+}
+
+/** That triangle from its left edge, centred on `cy`. */
+export function caretPath(left: number, cy: number, dir: 'up' | 'down', fontSize: number): string {
+  const { w, h } = caretBox(fontSize);
+  const x = left + w / 2, side = dir === 'up' ? w / 2 : -w / 2, half = dir === 'up' ? h / 2 : -h / 2;
+  return `M${fmt(x)} ${fmt(cy - half)}L${fmt(x + side)} ${fmt(cy + half)}L${fmt(x - side)} ${fmt(cy + half)}Z`;
+}
+
 /** An ellipse as a closed path; the scene has no ellipse node. */
 export function ovalPath(centre: Point, rx: number, ry: number): string {
   const arc = (x: number) => `A${fmt(rx)} ${fmt(ry)} 0 1 0 ${fmt(x)} ${fmt(centre.y)}`;

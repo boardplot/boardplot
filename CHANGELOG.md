@@ -24,9 +24,20 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - DimSwitch: a static table that is too narrow for every period warns `dimswitch-periods-omitted`. The warning names the periods it leaves out and the width that shows all of them. A narrow table leaves out the first periods, so list them from the oldest to the newest.
 - Table and DimSwitch: `table-column-clipped` reports a column head only when one of its words is wider than the column. Before, it also reported a head that printed in full on several lines. On a DimSwitch, the message says "its default width" where you set no width.
 
+### KPI card
+
+- KPI: a card prints no "lower is better" beside the comparison of a measure with `direction: 'lowerIsBetter'`. The colour and the triangle of the change carry the judgment. To bring back the old text, set `options: { strings: { lowerBetterHint: ' · lower is better' } }`, or `' · niedriger ist besser'` on a German chart.
+- KPI: the fill of an area trend (`spark.kind: 'area'`) has no outline. Only the data line on top is stroked. Before, the sides and the base of the fill had a stroke too. There is no option to bring back the outline.
+- KPI: the first and last period names stand under the trend. Under columns, each name is centred on its column. Under a line, the names stand at its two ends. Two names that would meet stay at the two edges of the card. Before, the last name stood at the card edge, under the end value. There is no option to bring back the old position.
+- KPI, column and line: the up or down triangle beside a change and in a ratio badge is as tall as a lowercase letter of its text. Before, it was 3 to 6 px tall, and in a ratio badge it read as a dot. There is no option to bring back the small triangle.
+
 ### Grid
 
 - Grid: a live React grid has one notes button under the grid. It lists the notes that the panels do not print, under the title of each panel. `onNotes` and `renderNotes` receive these notes too, with the panel title in `panel`. Before, the panels printed text such as "+4 notes" that nothing could open. A fixed height without room for the button, or `footnotes: false`, keeps that text in the panels. To bring back the old look, set `notes: { pointer: false }` on the grid, which also turns off the button for the grid's own notes.
+
+### Sparkline
+
+- Sparkline, KPI card and table: a line or area trend leaves the periods before its first value and after its last value empty. Before, each of them had a hollow ring at the foot, level with the lowest value. A missing value between two values keeps its dotted bridge and ring. A column trend keeps its rings on the zero line.
 
 ### Accessibility
 

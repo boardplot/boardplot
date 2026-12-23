@@ -4,8 +4,8 @@
 <text data-id="frame:title:0" data-part="title" data-bp-role="title" x="12" y="29.60" text-anchor="start" font-size="20" font-weight="600" fill="#0B1B3A"><tspan x="12" dy="0">Landing remains below</tspan><tspan x="12" dy="0"> </tspan><tspan x="12" dy="25">prior year and plan</tspan></text>
 <text data-id="frame:subtitle:1" data-part="subtitle" data-bp-role="subtitle" x="12" y="78.32" text-anchor="start" font-size="14" font-weight="400" fill="#0B1B3A"><tspan>FY26 landing forecast</tspan></text>
 <text data-id="frame:source:2" data-part="source" data-bp-role="source" x="12" y="258.38" text-anchor="start" font-size="11" font-weight="400" fill="#5B6B86"><tspan x="12" dy="0">Source: Illustrative commercial forecast, Jul close</tspan></text>
-<path data-id="mark:compare:0:caret" data-part="caret" d="M15.00 158.16L12 152.28L17.99 152.28Z" fill="#C8323F" stroke-linejoin="round"/>
-<path data-id="mark:compare:1:caret" data-part="caret" d="M15.00 184.16L12 178.28L17.99 178.28Z" fill="#C8323F" stroke-linejoin="round"/>
+<path data-id="mark:compare:0:caret" data-part="caret" d="M15.97 159.12L12 151.32L19.95 151.32Z" fill="#C8323F" stroke-linejoin="round"/>
+<path data-id="mark:compare:1:caret" data-part="caret" d="M15.97 185.12L12 177.32L19.95 177.32Z" fill="#C8323F" stroke-linejoin="round"/>
 <rect data-id="mark:attainment:track" data-part="kpiAttainmentTrack" x="12" y="225.60" width="356" height="10" fill="#eff0f5"/>
 <rect data-id="mark:attainment:bar" data-part="kpiAttainmentBar" x="12" y="225.60" width="316.84" height="10" fill="#C8323F"/>
 <line data-id="mark:attainment:tick" data-part="kpiAttainmentTick" x1="368" y1="220.60" x2="368" y2="240.60" stroke="#0B1B3A" stroke-width="2"/>
@@ -13,8 +13,8 @@
 <text data-id="label:point:attainment" data-part="point" data-bp-role="value" x="12" y="213.60" text-anchor="start" font-size="15" font-weight="600" fill="#C8323F" style="font-variant-numeric: tabular-nums"><tspan x="12" dy="0">89%</tspan></text>
 <text data-id="label:point:attainmentLabel" data-part="point" data-bp-role="caption" x="47" y="213.60" text-anchor="start" font-size="15" font-weight="400" fill="#5B6B86"><tspan x="47" dy="0">of Plan</tspan></text>
 <text data-id="label:point:attainmentScale" data-part="point" data-bp-role="value" x="336.50" y="213.60" text-anchor="start" font-size="12" font-weight="400" fill="#5B6B86" style="font-variant-numeric: tabular-nums"><tspan x="336.50" dy="0">100%</tspan></text>
-<text data-id="label:point:compare:0" data-part="point" data-bp-role="value" x="23.99" y="160.60" text-anchor="start" font-size="15" font-weight="400" fill="#C8323F" style="font-variant-numeric: tabular-nums"><tspan font-weight="600">−9.0%</tspan><tspan> (−$1.1M)</tspan></text>
-<text data-id="label:point:compare:1" data-part="point" data-bp-role="value" x="23.99" y="186.60" text-anchor="start" font-size="15" font-weight="400" fill="#C8323F" style="font-variant-numeric: tabular-nums"><tspan font-weight="600">−11.0%</tspan><tspan> (−$1.3M)</tspan></text>
-<text data-id="label:point:compareLabel:0" data-part="point" data-bp-role="caption" x="156.49" y="160.60" text-anchor="start" font-size="15" font-weight="400" fill="#5B6B86"><tspan x="156.49" dy="0">YoY</tspan></text>
-<text data-id="label:point:compareLabel:1" data-part="point" data-bp-role="caption" x="156.49" y="186.60" text-anchor="start" font-size="15" font-weight="400" fill="#5B6B86"><tspan x="156.49" dy="0">vs Plan</tspan></text>
+<text data-id="label:point:compare:0" data-part="point" data-bp-role="value" x="25.95" y="160.60" text-anchor="start" font-size="15" font-weight="400" fill="#C8323F" style="font-variant-numeric: tabular-nums"><tspan font-weight="600">−9.0%</tspan><tspan> (−$1.1M)</tspan></text>
+<text data-id="label:point:compare:1" data-part="point" data-bp-role="value" x="25.95" y="186.60" text-anchor="start" font-size="15" font-weight="400" fill="#C8323F" style="font-variant-numeric: tabular-nums"><tspan font-weight="600">−11.0%</tspan><tspan> (−$1.3M)</tspan></text>
+<text data-id="label:point:compareLabel:0" data-part="point" data-bp-role="caption" x="158.45" y="160.60" text-anchor="start" font-size="15" font-weight="400" fill="#5B6B86"><tspan x="158.45" dy="0">YoY</tspan></text>
+<text data-id="label:point:compareLabel:1" data-part="point" data-bp-role="caption" x="158.45" y="186.60" text-anchor="start" font-size="15" font-weight="400" fill="#5B6B86"><tspan x="158.45" dy="0">vs Plan</tspan></text>
 </svg>

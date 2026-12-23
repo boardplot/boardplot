@@ -56,6 +56,8 @@ export function sparkStyle(theme: Theme, style: SparklineStyle): SparklineStyle 
 const LABEL_GAP = 4;
 const COLUMN_INNER = 0.28;
 const COLUMN_OUTER = 0.08;
+const sparkBands = (n: number, plot: Rect) =>
+  bandScale(n, [plot.x, plot.x + plot.w], { paddingInner: COLUMN_INNER, paddingOuter: COLUMN_OUTER });
 
 export function lastObservedIndex(values: readonly (number | null)[]): number | undefined {
   for (let index = values.length - 1; index >= 0; index--) {
@@ -139,10 +141,12 @@ interface SparklinePlot {
   label?: { x: number; y: number; w: number; h: number; text: string; font: FontSpec; title?: string };
   /**
    * Where each null sits. A line gap between two observed points carries
-   * the bridge's ends and its ring sits on the bridge; a column gap and a
-   * line gap at either end sit on the zero line or the plot's foot.
+   * the bridge's ends and its ring sits on the bridge; a column gap sits on
+   * the zero line. A line gap before the first or after the last observed
+   * point is `open`: it keeps its slot and draws nothing, because a ring at
+   * the plot's foot reads as a value at the series minimum.
    */
-  gaps: { index: number; x: number; y: number; bridge?: [{ x: number; y: number }, { x: number; y: number }] }[];
+  gaps: { index: number; x: number; y: number; bridge?: [{ x: number; y: number }, { x: number; y: number }]; open?: true }[];
 }
 
 export function plotSparkline(input: {
@@ -216,7 +220,7 @@ export function plotSparkline(input: {
 
   const columns: SparklinePlot['columns'] = [];
   if (input.shape === 'column' && n > 0) {
-    const bands = bandScale(n, [plot.x, plot.x + plot.w], { paddingInner: COLUMN_INNER, paddingOuter: COLUMN_OUTER });
+    const bands = sparkBands(n, plot);
     const zeroY = yAt(0);
     values.forEach((value, index) => {
       if (value === null) return;
@@ -240,14 +244,14 @@ export function plotSparkline(input: {
   if (observed.length > 0) {
     const foot = input.shape !== 'line' ? yAt(Math.max(domain.min, Math.min(0, domain.max))) : plot.y + plot.h;
     const bands = input.shape === 'column' && n > 0
-      ? bandScale(n, [plot.x, plot.x + plot.w], { paddingInner: COLUMN_INNER, paddingOuter: COLUMN_OUTER }) : undefined;
+      ? sparkBands(n, plot) : undefined;
     values.forEach((value, index) => {
       if (value !== null) return;
       const x = bands ? bands.position(index) + bands.bandwidth / 2 : xAt(index);
       const before = observed.filter((i) => i < index).at(-1);
       const after = observed.find((i) => i > index);
       if (bands || before === undefined || after === undefined) {
-        gaps.push({ index, x, y: foot });
+        gaps.push({ index, x, y: foot, ...(bands ? {} : { open: true as const }) });
         return;
       }
       const a = { x: xAt(before), y: yAt(values[before]!) };
@@ -263,12 +267,14 @@ export function plotSparkline(input: {
  * As the line chart marks a gap, a line spark bridges a null
  * with a dashed segment and rings the missing point on it, so the gap is
  * seen and the bridge is not read as measured; a column spark rings its
- * empty slot on the zero line. Each ring names itself as "no value".
+ * empty slot on the zero line. Each ring names itself as "no value". The
+ * periods outside the observed range of a line stay empty.
  */
 export function sparkGapNodes(theme: Theme, plot: SparklinePlot, paint: Paint, nodeId: (suffix: string) => Id, owner: (index: number) => OwnerRef, part: string, language: string | undefined): SceneNode[] {
   const nodes: SceneNode[] = [];
   const bridged = new Set<number>();
   for (const gap of plot.gaps) {
+    if (gap.open) continue;
     if (gap.bridge && !bridged.has(gap.bridge[0].x)) {
       bridged.add(gap.bridge[0].x);
       nodes.push({ t: 'path', id: nodeId(`gapBridge:${gap.index}`), d: linePath(gap.bridge), stroke: paint, width: strokeToken(theme, 'data'), dash: dashToken(theme, 'dotted'), lineCap: 'round' as const, owner: owner(gap.index), part: `${part}Bridge` });
@@ -314,7 +320,8 @@ export function emitSparklineMarks(input: {
   // point keeps the highlight. A theme whose highlight is a point accent (a
   // latest-point ring) would otherwise fill the whole spark in it. A theme
   // that sets `surface.sparkWash: false` draws no wash at all: the
-  // spark is its line and last point, as a line spark is.
+  // spark is its line and last point, as a line spark is. The wash has no
+  // stroke: its sides and base are no data.
   if (shape === 'area' && theme.surface?.sparkWash !== false) {
     // The wash fills to the zero line, which the zero-floor domain keeps
     // inside the plot: a series below zero fills up to it, as columns do.
@@ -331,8 +338,6 @@ export function emitSparklineMarks(input: {
         id: nodeId(partPrefix === 'kpi' ? 'spark:fill' : 'sparkFill'),
         d: areaD,
         fill: semanticPalettePaint(theme, palette, 'focus', 0.88),
-        stroke: semanticPalettePaint(theme, palette, 'focus'),
-        width: strokeToken(theme, 'mark'),
         owner,
         part: partPrefix === 'kpi' ? 'spark' : 'tableSparkFill',
       });
@@ -452,24 +457,6 @@ export function emitKpiSpark(
   const last = card.periods?.at(-1);
   const periodH = first || last ? font.size * 1.3 : 0;
   const lineBox = periodH ? { ...rect, h: Math.max(0, rect.h - kpiSparkPeriodRowHeight(theme)) } : rect;
-  const periodY = rect.y + rect.h - periodH;
-  for (const [id, text, align] of [['spark:period:first', first, 'start'], ['spark:period:last', last, 'end']] as const) {
-    if (!text || (id === 'spark:period:last' && values.length < 2)) continue;
-    const width = measure(text, font).width;
-    requests.push({
-      id,
-      kind: 'point',
-      pad: 0,
-      role: 'category',
-      typeRole: 'axis',
-      owner: { seriesId: 'spark', segmentId: id === 'spark:period:first' ? 'sparkFirst' : 'sparkLast' },
-      text,
-      lines: [text],
-      font,
-      priority: PRIORITY.endpoint,
-      candidates: [{ slot: 'end', rect: { x: align === 'start' ? rect.x : rect.x + rect.w - width, y: periodY, w: width, h: periodH }, penalty: 0 }],
-    });
-  }
   // A theme that draws no wash draws an area spark as a line, and a line
   // keeps its min-max range. A theme with `surface.sparkAreaBase: 'min'`
   // keeps that range under the wash too.
@@ -484,6 +471,35 @@ export function emitKpiSpark(
     lastText,
     font,
     measure,
+  });
+  const periodY = rect.y + rect.h - periodH;
+  const names = [
+    { id: 'spark:period:first', segmentId: 'sparkFirst', text: first, index: 0 },
+    { id: 'spark:period:last', segmentId: 'sparkLast', text: values.length < 2 ? undefined : last, index: values.length - 1 },
+  ].flatMap(({ text, ...name }) => (text ? [{ ...name, text, width: measure(text, font).width }] : []));
+  // The names stand under the marks, not under the end value beside them: centred on
+  // the first and the last column, or at the two ends of a line, inside the card.
+  const bands = kind === 'column' ? sparkBands(values.length, plot.plot) : undefined;
+  const right = rect.x + rect.w - (plot.label ? plot.label.w + LABEL_GAP : 0);
+  const underMarks = names.map(({ index, width }) => Math.max(rect.x, Math.min(rect.x + rect.w - width,
+    bands ? bands.position(index) + (bands.bandwidth - width) / 2 : index === 0 ? rect.x : right - width)));
+  // Two names that would meet there keep the two edges of the card.
+  const meet = names.length === 2 && underMarks[0]! + names[0]!.width + font.size > underMarks[1]!;
+  names.forEach(({ id, segmentId, text, index, width }, i) => {
+    const x = !meet ? underMarks[i]! : index === 0 ? rect.x : rect.x + rect.w - width;
+    requests.push({
+      id,
+      kind: 'point',
+      pad: 0,
+      role: 'category',
+      typeRole: 'axis',
+      owner: { seriesId: 'spark', segmentId },
+      text,
+      lines: [text],
+      font,
+      priority: PRIORITY.endpoint,
+      candidates: [{ slot: 'end', rect: { x, y: periodY, w: width, h: periodH }, penalty: 0 }],
+    });
   });
   const owner = { seriesId: 'spark' };
   const markNodes = emitSparklineMarks({

@@ -17,7 +17,7 @@ export const kpiDataSchema = z.strictObject({
     .strictObject({
       vs: z.number().finite().describe("Reference value subtracted from the main metric."),
       scenario: scenarioField('Code of the comparison baseline; a baseline with its own name, such as a month, goes in compare[].label instead.'),
-      direction: comparisonDirectionSchema.optional().describe("Whether an increase from the reference is favorable. neutral prints ordinary ink without a judgment; omission keeps higherIsBetter."),
+      direction: comparisonDirectionSchema.optional().describe("Whether an increase from the reference is favorable. neutral prints ordinary ink without a judgment; omission keeps higherIsBetter. The tone carries the judgment; `strings.lowerBetterHint` prints a hint after the first lowerIsBetter change, such as ' · lower is better'."),
       mode: z.enum(['absolute', 'relative', 'both']).optional().describe("Display absolute change, relative change, or both. Defaults to relative; under a percent format it defaults to absolute, which prints in pp. A zero or negative vs shows the absolute change with a ref-nonpositive warning, and a value on the other side of zero from vs shows it with a sign-change warning."),
     })
     .optional().describe("Single scenario comparison; cannot be combined with compare."),

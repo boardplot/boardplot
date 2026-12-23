@@ -6,7 +6,7 @@ import { formatterFromExample, parseFormatExample, specUnitKind } from './format
 import type { Rect } from './geometry';
 import type { OccupiedIndex } from './label/occupied';
 import { PRIORITY, type LabelRequest } from './label/solver';
-import { arrowHeadPath } from './svgPath';
+import { caretBox, caretPath } from './svgPath';
 import { composedTextRole } from './textRole';
 import type { FontSpec, TextMeasurer } from './text';
 import { resolveSurface } from './theme';
@@ -352,6 +352,11 @@ export function prepareRatioTier(
   };
 }
 
+/** Text-to-edge air of a badge, left and right. */
+const BADGE_PAD = 6;
+/** The direction triangle before the text, with the air between them. */
+const statusSlot = (font: FontSpec) => caretBox(font.size).w + 4;
+
 export function addRatioTierRequests(
   prepared: PreparedRatioTier,
   requests: LabelRequest[],
@@ -411,9 +416,9 @@ export function addRatioTierRequests(
     const textSize = input.measure(badge.text, prepared.badgeFont);
     const center = input.categoryCenter(badge.categoryId);
     const hasStatusCue = badge.value !== null && spec.direction !== undefined;
-    const statusPad = hasStatusCue ? 10 : 0;
+    const statusPad = hasStatusCue ? statusSlot(prepared.badgeFont) : 0;
     const width =
-      badge.value === null ? textSize.width : Math.max(28, textSize.width + 12 + statusPad);
+      badge.value === null ? textSize.width : Math.max(28, textSize.width + 2 * BADGE_PAD + statusPad);
     const y =
       badge.value === null
         ? badgeY + (prepared.badgeHeight - textSize.height) / 2
@@ -535,11 +540,11 @@ export function finalizeRatioTier(
     let statusPad = 0;
     if (state.prepared.spec.direction) {
       statusNodeId = `mark:ratioTier:${state.prepared.spec.id}:${badge.categoryId}:status`;
-      statusPad = 10;
+      statusPad = statusSlot(state.prepared.badgeFont);
       const statusRect: Rect = {
-        x: rect.x + 4,
+        x: rect.x + BADGE_PAD,
         y: rect.y + 4,
-        w: 6,
+        w: caretBox(state.prepared.badgeFont.size).w,
         h: Math.max(6, rect.h - 8),
       };
       if (badge.value === 100) {
@@ -554,16 +559,10 @@ export function finalizeRatioTier(
           part: 'ratioTierStatus',
         });
       } else {
-        const up = badge.value > 100;
-        const cy = statusRect.y + statusRect.h / 2;
-        const tip = {
-          x: statusRect.x + statusRect.w / 2,
-          y: up ? cy - 2.5 : cy + 2.5,
-        };
         nodes.push({
           t: 'path',
           id: statusNodeId,
-          d: arrowHeadPath(tip, up ? -Math.PI / 2 : Math.PI / 2, 3.2),
+          d: caretPath(statusRect.x, statusRect.y + statusRect.h / 2, badge.value > 100 ? 'up' : 'down', state.prepared.badgeFont.size),
           fill: placed.ink,
           owner: badge.owner,
           part: 'ratioTierStatus',
@@ -574,7 +573,7 @@ export function finalizeRatioTier(
 
     const textSize = measure(badge.text, state.prepared.badgeFont);
     placed.rect = {
-      x: rect.x + 6 + statusPad,
+      x: rect.x + BADGE_PAD + statusPad,
       y: rect.y + (rect.h - textSize.height) / 2,
       w: textSize.width,
       h: textSize.height,

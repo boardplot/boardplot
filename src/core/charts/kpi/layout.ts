@@ -1,5 +1,4 @@
 import { a11yDescription } from '../../a11yDescription';
-import { chartString } from '../../strings/kpi';
 import { chipPaints } from '../table/chips';
 import { eyebrowFont, figureRole } from '../cardRoles';
 import { structureCount } from '../../structureCounts';
@@ -24,7 +23,7 @@ import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelCtx, PRIORITY, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
 import { NormalizeError, normalizeScenario, resolveSize, resolveSubtitle } from '../../normalize/shared';
-import { arrowHeadPath } from '../../svgPath';
+import { caretBox, caretPath } from '../../svgPath';
 import { chartSizing, resolveSizing } from '../../sizing';
 import { rowDrivenHeight } from '../../rowCanvas';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
@@ -271,6 +270,8 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     ...(mode === 'absolute' ? {} : { [`cmp${index}.percent`]: fmtPct(pct!, true) }),
     ...(mode === 'relative' ? {} : { [`cmp${index}.delta`]: fmtSigned(deltaAbs) }),
   });
+  /** Tone and caret carry the judgment; a hint beside the figure prints only as the author's own words. */
+  const lowerHint = options.strings?.lowerBetterHint ?? '';
   let deltaText: string | undefined;
   /** The signed figure before " vs …": the delta breaks there when it wraps. */
   let deltaBody: string | undefined;
@@ -332,7 +333,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
       state: refused ?? 'value',
       displayed: deltaText,
     }];
-    if (direction === 'lowerIsBetter') deltaText += chartString(options, 'lowerBetterHint');
+    if (direction === 'lowerIsBetter') deltaText += lowerHint;
   }
 
   if (data.compare) {
@@ -370,7 +371,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
         : mode === 'both'
           ? `${fmtPct(deltaPct!, true)} (${fmtSigned(deltaAbs)})`
           : fmtSigned(deltaAbs);
-      // The first comparison of a lower-is-better measure says so.
+      // The first comparison of a lower-is-better measure carries the authored hint.
       const firstLower = direction === 'lowerIsBetter'
         && data.compare!.findIndex((entry) => entry.direction === 'lowerIsBetter') === index;
       const displayed = `${body} ${label}`;
@@ -389,7 +390,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
       };
       comparisonVisuals.push({
         id: `compare-${index}`,
-        text: `${displayed}${firstLower ? chartString(options, 'lowerBetterHint') : ''}`,
+        text: `${displayed}${firstLower ? lowerHint : ''}`,
         body,
         label,
         caretDir: !carets || deltaAbs === 0 ? undefined : deltaAbs > 0 ? 'up' : 'down',
@@ -555,22 +556,16 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   // The caret scales with the delta font; a fixed slot that grows the delta
   // sizes it again (fillSlot below).
   const naturalDeltaSize = deltaFont.size;
-  const caretOf = (font: FontSpec) => {
-    const size = font.size * 0.35;
-    const w = 2 * size * Math.sin(0.15 * Math.PI); // triangle base width
-    const gap = CARET_GAP * Math.max(1, font.size / naturalDeltaSize);
-    return { size, w, h: size * Math.cos(0.15 * Math.PI) /* tip-to-base height */, pad: caretDir !== undefined ? w + gap : 0 };
-  };
-  let { size: caretSize, w: caretW, h: caretH, pad: caretPad } = caretOf(deltaFont);
+  const caretPadOf = (font: FontSpec) =>
+    caretDir === undefined ? 0 : caretBox(font.size).w + CARET_GAP * Math.max(1, font.size / naturalDeltaSize);
+  let caretPad = caretPadOf(deltaFont);
   const showDelta = deltaText !== undefined && kindOn('point');
-  const compareCaretSize = compareFont.size * 0.35;
-  const compareCaretW = 2 * compareCaretSize * Math.sin(0.15 * Math.PI);
-  const compareCaretH = compareCaretSize * Math.cos(0.15 * Math.PI);
+  const compareCaretPad = caretBox(compareFont.size).w + CARET_GAP;
   // Chips keep their whole text. A row that does not fit stacks, and a
   // chip wider than the card wraps inside a taller chip. Text comparisons and
   // a text attainment follow the same plan without the fill.
   const comparisonItems = showComparisonChips ? comparisonVisuals.map((visual) => ({
-    text: visual.text, caretPad: visual.caretDir ? compareCaretW + CARET_GAP : 0,
+    text: visual.text, caretPad: visual.caretDir ? compareCaretPad : 0,
   })) : [];
   const packed = planChips([...comparisonItems, ...(showAttainmentChip ? [{ text: derived.attainment!.displayed, caretPad: 0 }] : [])], compareFont, plot.w, measure, compareAnatomy);
   const packAttainment = showComparisonChips && showAttainmentChip && packed.naturalWidth <= plot.w;
@@ -732,7 +727,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     const naturalNote = noteFont;
     const slotDelta = (figureSize: number) => Math.round(figureSize * SLOT_DELTA_SHARE * 2) / 2;
     const deltaLinesAt = (font: FontSpec) => {
-      const width = Math.max(4, plot.w - caretOf(font).pad);
+      const width = Math.max(4, plot.w - caretPadOf(font));
       const wrapped = wrapDelta(font, width);
       return wrapped.length === 2 ? wrapped : measure(deltaText!, font).width <= width ? deltaOneLine : undefined;
     };
@@ -761,7 +756,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     if (slot.fits && slot.figureSize > baseSize) {
       baseSize = slot.figureSize;
       deltaFont = slot.delta;
-      ({ size: caretSize, w: caretW, h: caretH, pad: caretPad } = caretOf(deltaFont));
+      caretPad = caretPadOf(deltaFont);
       deltaLines = slot.lines;
       noteFont = slot.note;
       ({ lines: noteLines, h: noteBlockH } = slot.noted);
@@ -952,14 +947,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     const capCy = deltaPlaced.lines.length === 1 && deltaPlaced.capHeight !== undefined
       ? pill.y + pill.h / 2
       : pill.y + measure(deltaText, deltaFont).ascent * 0.5;
-    const tip = {
-      x: pill.x + caretW / 2,
-      y: caretDir === 'up' ? capCy - caretH / 2 : capCy + caretH / 2,
-    };
     nodes.push({
       t: 'path',
       id: 'mark:delta:caret',
-      d: arrowHeadPath(tip, caretDir === 'up' ? -Math.PI / 2 : Math.PI / 2, caretSize),
+      d: caretPath(pill.x, capCy, caretDir, deltaFont.size),
       fill: deltaPlaced.ink,
       owner: { categoryId: 'kpi', segmentId: 'delta' },
       part: 'caret',
@@ -995,18 +986,10 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
         : placed.lines.length === 1 && placed.capHeight !== undefined
           ? pill.y + pill.h / 2
           : pill.y + measure(placed.lines[0] ?? '', compareFont).ascent * 0.5;
-      const tip = {
-        x: pill.x + compareAnatomy.padX + compareCaretW / 2,
-        y: fitted.visual.caretDir === 'up' ? capCy - compareCaretH / 2 : capCy + compareCaretH / 2,
-      };
       nodes.push({
         t: 'path',
         id: `mark:compare:${index}:caret`,
-        d: arrowHeadPath(
-          tip,
-          fitted.visual.caretDir === 'up' ? -Math.PI / 2 : Math.PI / 2,
-          compareCaretSize,
-        ),
+        d: caretPath(pill.x + compareAnatomy.padX, capCy, fitted.visual.caretDir, compareFont.size),
         fill: placed.ink,
         owner,
         part: 'caret',
