@@ -1154,6 +1154,18 @@ describe('default card rows', () => {
   });
 });
 
+// A box and a connection of a diagram can share an id, such as "1". The data table then left out the connection.
+it('lists a diagram connection that has the id of a box in the data table', () => {
+  const { data, options } = structuredClone(getFixtures('diagram').find(fixture => fixture.id === 'long-names')!) as { data: { nodes: { id: string }[]; edges: { id: string }[] }; options: object };
+  const rows = () => {
+    const { request, geometry } = build({ type: 'diagram', data, options });
+    return accessibleDataTable(interactionRecords({ request, geometry, scope: request.scope, claims: [] })).rows.map(row => row.header);
+  };
+  const before = rows();
+  data.edges[0]!.id = data.nodes[0]!.id;
+  expect(rows().sort()).toEqual(before.sort());
+});
+
 // The data table headed its columns and rows with ids such as 'likert:n:neg' while the data named them, and gave two columns one head.
 it.each([
   ['bartable', 'cascade-two-periods'], ['cohort', 'retention-pure-exhibit'], ['creative', 'creative-placeholder'], ['diagram', 'operating-cycle'],

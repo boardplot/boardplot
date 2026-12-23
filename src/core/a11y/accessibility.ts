@@ -108,7 +108,10 @@ function columnUnit(column: Column): string | undefined {
 }
 
 function rowKey(record: InteractionRecord): string {
-  return JSON.stringify([record.target.panel, rowIdentity(record) ?? record.id]);
+  const { panel, owner } = record.target;
+  // A box and a link of one diagram can share an id, and each has a row.
+  const link = owner.segmentId !== undefined && owner.categoryId === undefined && owner.pointId === undefined && owner.rowId === undefined;
+  return JSON.stringify([panel, rowIdentity(record) ?? record.id, ...(link ? ['link'] : [])]);
 }
 
 /** Category rows in draw order, nested under a panel header when panels exist. */
