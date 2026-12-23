@@ -468,7 +468,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Price-volume-mix: the hover card names the opening and closing totals with the period names on the axis. Before, it read "prior" or "current".
 - Scatter: the hover card names its numbers by the axis titles and the size key label, such as "Spend: 1,200" and "Stores: 80". It prints the y value once.
 - The hover card names the ends of a forecast range "Low", "High" and "Midpoint", in the chart's language. `options.strings` can replace each word.
-- Table: the sparkline card of a column group draws only the columns in the unit of the hovered column. Before, a percent change in a group of months was drawn as one more month.
+- Table: the sparkline card of a column group draws only the columns in the unit of the hovered column. A column that prints a plus sign, such as "+600", is no point of the line, and its own cells open no sparkline card. A group in which every column prints a plus sign keeps its line. Before, a change in a group of months was drawn as one more month. To keep such a column on the line, give it a number format without the plus sign.
 - Table: the sparkline card names the column with its unit and its sub label, such as "Sep ($M) · to 13 Sep". Before, it read only "Sep" beside a number without a unit.
 - Table: the hover card and the data records of a sparkline cell read its first and last value, such as "$40k → $60k". A row without values stays missing. Before, the cell read "Unavailable (no observation)".
 - Table: the hover card and the data records read an `n.m.` cell as "Not meaningful" and an `n/a` cell as "Not applicable". Before, they read "nm" and "na".

@@ -1250,14 +1250,15 @@ describe('TableChart presentation mode', () => {
     expect(value.y + value.lines.length * value.font.size).toBeLessThanOrEqual(card.rect.h);
   });
 
-  // A percent change in the months' group was drawn as one more month, so the line fell to zero at its end.
+  // A change in the months' group, in percent or in the months' unit, was drawn as one more month, so the line fell to zero at its end.
   it('draws the sparkline card of a column group from the columns in the unit of the hovered one', async () => {
     const { tableSparklineCard } = await import('../src/react/hover/sparklineCard');
     const { table } = resolveTable({
       columns: [{ id: 'label', kind: 'rowLabel', label: 'Channel' }, { id: 'm1', kind: 'value', label: 'Jan', format: '$950k' },
         ...['m2', 'm3'].map((id) => ({ id, kind: 'value' as const, label: id, format: '$1.2m' })),
-        { id: 'change', kind: 'computed', label: 'Change', calc: { op: 'percentDelta', a: 'm3', b: 'm2' } }],
-      columnGroups: [{ id: 'months', label: 'months', columns: ['m1', 'm2', 'm3', 'change'] }],
+        { id: 'change', kind: 'computed', label: 'Change', calc: { op: 'percentDelta', a: 'm3', b: 'm2' } },
+        { id: 'gain', kind: 'computed', label: 'Gain', calc: { op: 'delta', a: 'm3', b: 'm2' }, format: '+$1.2m' }],
+      columnGroups: [{ id: 'months', label: 'months', columns: ['m1', 'm2', 'm3', 'change', 'gain'] }],
       rows: [{ id: 'row', label: 'Search', cells: { m1: 950000, m2: 1100000, m3: 1200000 } }],
     });
     const card = (colId: string) => tableSparklineCard({
@@ -1268,6 +1269,26 @@ describe('TableChart presentation mode', () => {
     expect(card('m3')!.geometry.a11y.desc).toContain('3 months');
     expect(card('m3')!.geometry.a11y.desc).toContain('Jan to m3');
     expect(card('change')).toBeUndefined();
+    expect(card('gain')).toBeUndefined();
+  });
+
+  // A percent change without a format prints "+15%" and was drawn as one more month of a share. Months that all print a plus sign keep their line.
+  it('reads the plus sign a column prints by default and keeps the line of a group of changes', async () => {
+    const { tableSparklineCard } = await import('../src/react/hover/sparklineCard');
+    const desc = (format: string, change: object[]) => {
+      const { table } = resolveTable({
+        columns: [{ id: 'label', kind: 'rowLabel', label: 'KPI' }, ...['m1', 'm2', 'm3'].map((id) => ({ id, kind: 'value' as const, label: id, format })), ...change],
+        columnGroups: [{ id: 'months', label: 'months', columns: ['m1', 'm2', 'm3', ...change.map(() => 'change')] }],
+        rows: [{ id: 'row', label: 'Row', cells: { m1: 12, m2: 13, m3: 15 } }],
+      } as Parameters<typeof resolveTable>[0]);
+      return tableSparklineCard({
+        record: { target: { owner: { rowId: 'row', colId: 'm2' } } } as Parameters<typeof tableSparklineCard>[0]['record'],
+        table, columns: table.columns, theme: themeForWidth(resolveTargetTheme(undefined, 'dashboard'), 960),
+        canvas: { x: 0, y: 0, w: 320, h: 200 }, measure: defaultMeasurer,
+      })?.geometry.a11y.desc;
+    };
+    expect(desc('0%', [{ id: 'change', kind: 'computed', label: 'Change', calc: { op: 'percentDelta', a: 'm3', b: 'm2' } }])).toContain('m1 to m3');
+    expect(desc('+0', [])).toContain('m1 to m3');
   });
 
   // The head reads "Sep ($M)" and "to 13 Sep", and the card of the cell read "Sep 4.9": no unit, and a running month read as a full one.

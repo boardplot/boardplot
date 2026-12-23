@@ -2133,6 +2133,7 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
     unitLabel: uniformUnit === null && isFigureColumn(c) ? (headerUnitFor(c.id) ?? undefined) : undefined,
     ...(uniformUnit === null && isFigureColumn(c) && headerUnitFor(c.id) !== null && headerScaledFor(c.id) ? { unitScaled: true as const } : {}),
     ...(lettersInCells.has(c.id) ? { magnitudeInCells: true as const } : {}),
+    ...(specs.get(c.id)?.signed && !specs.get(c.id)!.glyphs ? { plusSign: true as const } : {}),
     encoding: c.kind === 'encoding' ? c.encoding : undefined,
     cellEncoding: resolveCellEncoding(encodingFor(options.encodings, c.id), specs.get(c.id)?.suffix.includes('%') === true),
     // The preset's own two column decisions: a benchmark's first
