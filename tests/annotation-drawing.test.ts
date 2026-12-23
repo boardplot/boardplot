@@ -663,3 +663,11 @@ it('a callout on a staircase chart with parts below zero stands under the axis',
   const geometry = drawn('column', sample.data, { ...sample.options, annotations: [{ kind: 'callout', id: 'note', at: typeof first === 'object' ? first.id : first, text: 'First note' }] });
   expect(geometry.labels.find((label) => label.id === 'annotation:note')!.rect.y).toBeGreaterThan(Math.max(...geometry.marks.bars[0]!.segments!.map(({ rect }) => rect.y + rect.h)));
 });
+
+// The head of a difference that ends inside another bar was drawn in ink on the ink of that bar.
+it('the arrow head of a difference over another bar takes the paint of its line', () => {
+  const geometry = drawn('bar', { categories: ['2021', '2022', '2023', '2024'], series: [{ id: 'a', values: [100, 101, 30, 105] }] },
+    { size: { width: 480, height: 300 }, annotations: [{ kind: 'diff', from: '2021', to: '2023' }] });
+  const head = geometry.scene.find((node) => node.part === 'arrowHead') as { fill: { theme?: { kind: string } } };
+  expect(head.fill.theme?.kind).toBe('line-on-fill');
+});
