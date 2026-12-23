@@ -62,7 +62,7 @@ import type {
   ShownTexts,
 } from './types/scene';
 import type { Theme } from './types/theme';
-import { BRACKET_TICK, indicator100LabelRect, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms } from './annotateParts';
+import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms, tightForm } from './annotateParts';
 import { SHARES_OF_ONE_WHOLE_FIX } from './stackAdds';
 import { maxOf, pushAll } from './arrays';
 
@@ -103,6 +103,10 @@ export interface AnchorResolution {
   pointValueText?: string;
   /** Format of the single series this anchor reads. */
   format?: string;
+  /** The value is a percent level: a difference of two such anchors is in percentage points. */
+  percentLevel?: boolean;
+  /** A column total that lines may run over (combo): a difference draws its legs down to the column, not to the line. */
+  underLines?: boolean;
   /** The value as the anchored mark's own value label prints it (unit, scale, precision); an `abs` without a format prints it. */
   markValueText?: string;
   /**
@@ -237,7 +241,7 @@ export interface AnnotatePassInput {
    */
   cagrLabelOnArm?: boolean;
   /**
-   * Column and waterfall: a diff or delta between two totals that are not neighbours draws as the
+   * Column, combo and waterfall: a diff or delta between two totals that are not neighbours draws as the
    * growth bracket over the marks between, with the difference on its run.
    */
   spanBracket?: (annotation: Annotation) => boolean;
@@ -352,8 +356,12 @@ export interface AnnotatePassInput {
    * reported via legDeficit.
    */
   annotationBandReserved?: boolean;
+  /** The tick column of a second value axis: a computed number keeps out of it where it can, a value of the chart may stand in it. */
+  secondTickColumn?: Rect;
   /** Optional chart-specific maximum for automatic callout/note leaders, in text widths. */
   calloutLeaderWidths?: number;
+  /** Rows only: brackets, differences and callouts inside another span take their room first. A bar sets it where the list order lost one. */
+  innerFirst?: true;
   /**
    * Bar rows: the row pitch, in px. A callout or note whose one-line seats
    * are blocked first wraps beside its bar (up to three lines). A seat's
@@ -652,7 +660,8 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     toleranceNeed: 0,
   };
   const bandSpans: { id: Id; rect: Rect }[] = [];
-  input.annotations.forEach((ann, n) => {
+  const order = armOrder(input);
+  const place = (ann: Annotation, n: number) => {
     const id = defaultAnnotationId(ann, n);
     anchorErrors.length = 0;
     const warningStart = warnings.length;
@@ -672,7 +681,11 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     const referencePercent = ann.kind === 'valueLine'
       ? (secondaryLine ? input.secondaryPercentLevels : input.valueLinePercentLevels) ?? percent : percent;
     const referenceUnit = ann.kind === 'valueLine' ? input.valueLineUnit : undefined;
-    const baseRun = referenceUnit
+    // On a chart that mixes units, two percent anchors differ in percentage points whatever the chart's unit.
+    const points = ann.kind === 'diff' ? [ann.from, ann.to].every((ref) => input.resolve(ref)?.percentLevel)
+      : ann.kind === 'delta' && [ann.at, ann.vs].every((ref) => typeof ref === 'number' || input.resolve(ref)?.percentLevel);
+    const baseRun = points ? { ...run, fmtSigned: plain(PERCENTAGE_POINTS, true), printsZero: plainZero(PERCENTAGE_POINTS) }
+      : referenceUnit
       ? { ...run, fmt: referenceFormat
         ? (v: number) => formatWithSpec(v, { ...exampleSpec(referenceFormat, locale), prefix: '', suffix: referenceUnit })
         : plain(referenceUnit, false) }
@@ -711,6 +724,7 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
       id,
       nid: (part: string) => `ann:${id}:${part}:${run.seq++}`,
       priority: ann.priority ?? (ann.kind === 'diff' ? PRIORITY.grandTotal : undefined),
+      ...(points && !own && input.percentLevels !== true && tightForm(input.annotations) ? { spareUnit: PERCENTAGE_POINTS } : {}),
       addLegDeficit: (pixels) => {
         run.legDeficit = Math.max(run.legDeficit, pixels);
       },
@@ -725,8 +739,55 @@ export function runAnnotatePass(input: AnnotatePassInput): AnnotatePassResult {
     if (anchorErrors.length) for (const warning of warnings.slice(warningStart)) {
       if (warning.code === 'bad-anchor') warning.message += `: ${[...new Set(anchorErrors)].join('; ')}`;
     }
+  };
+  // A chart that seats its values together with its value lines: a difference over the columns waits for them, so its legs end over the values.
+  const overValues = (n: number) => !tightForm(input.annotations) && input.labelRequests !== undefined && input.spanBracket?.(input.annotations[n]!) === true;
+  for (const n of order) if (!overValues(n)) place(input.annotations[n]!, n);
+  // The other labels keep off the two columns that such a difference runs down to.
+  const legs = order.filter(overValues).flatMap((n) => spanEnds(input, input.annotations[n]!));
+  const seated = order.some(overValues) ? solveRequests(input, run, labelRequests.splice(0), input.labelRequests, legs) : undefined;
+  if (seated) for (const n of order) if (overValues(n)) place(input.annotations[n]!, n);
+  if (order.some((n, i) => n !== i)) {
+    // The records and the findings keep the list order.
+    const listed = new Map(input.annotations.map((ann, n) => [defaultAnnotationId(ann, n), n]));
+    const at = (id: Id | undefined) => listed.get(id ?? '') ?? 0;
+    placed.sort((p, q) => at(p.id) - at(q.id));
+    warnings.sort((p, q) => at(p.owner?.annotationId) - at(q.owner?.annotationId));
+  }
+  const last = solveRequests(input, run, labelRequests, seated ? undefined : input.labelRequests);
+  return finishAnnotatePass(input, run, nodes, placed, seated ? {
+    solved: { placed: [...seated.solved.placed, ...last.solved.placed], decisions: [...seated.solved.decisions, ...last.solved.decisions], warnings: [...seated.solved.warnings, ...last.solved.warnings] },
+    bandNeed: seated.bandNeed,
+  } : last, warnings);
+}
+
+/**
+ * The order in which the annotations take their room: the list order, but a bracket inside the span of
+ * another comes before it, so the longer one lies over the shorter. Brackets that follow each other
+ * keep the list order. Beside the rows of a bar chart (`innerFirst`) a difference and a callout take part too.
+ */
+function armOrder(input: AnnotatePassInput): number[] {
+  const order = input.annotations.map((_, n) => n);
+  if (input.comparisonLayout || tightForm(input.annotations)) return order;
+  const rows = input.valueAxis === 'horizontal';
+  if (rows && !input.innerFirst) return order;
+  const spans = new Map<number, [number, number]>();
+  input.annotations.forEach((ann, n) => {
+    if (ann.kind !== 'cagr' && !input.spanBracket?.(ann) && !(rows && (ann.kind === 'diff' || ann.kind === 'callout'))) return;
+    const [from, to] = ann.kind === 'cagr' ? [ann.from ?? input.defaultSpan?.from, ann.to ?? input.defaultSpan?.to]
+      : ann.kind === 'delta' ? [ann.vs, ann.at] : ann.kind === 'diff' ? [ann.from, ann.to] : ann.kind === 'callout' ? [ann.at, ann.at] : [];
+    const [a, b] = [from, to].map((ref) => ref === undefined || typeof ref === 'number' ? null : input.resolve(ref));
+    if (a && b) spans.set(n, rows ? [Math.min(a.y, b.y), Math.max(a.y, b.y)] : [Math.min(a.x, b.x), Math.max(a.x, b.x)]);
   });
-  return finishAnnotatePass(input, run, nodes, placed, labelRequests, warnings);
+  const sorted = new Set<number>();
+  const take = (n: number): void => {
+    const [lo, hi] = spans.get(n)!;
+    for (const [m, [from, to]] of spans) if (!sorted.has(m) && from >= lo && to <= hi && to - from < hi - lo) take(m);
+    sorted.add(n);
+  };
+  for (const n of spans.keys()) take(n);
+  const slots = sorted.values();
+  return order.map((n) => (spans.has(n) ? slots.next().value! : n));
 }
 
 /** A mean scoped with `seriesId` is anchored to that series and prints in its format. */
@@ -814,6 +875,17 @@ function valueless(s: AnnotationScope, kind: string, anchors: readonly (AnchorRe
   if (reason === undefined) return false;
   warn(s, 'bad-anchor', `${kind} '${s.id}': ${reason}, so it prints no value there`, valuelessFix(reason));
   return true;
+}
+
+/** A printed percent change off a negative base is measured against its magnitude, and says so. */
+function warnNegativeBase(s: AnnotationScope, kind: 'diff' | 'delta', base: number): void {
+  if (base >= 0) return;
+  warn(
+    s,
+    'diff-negative-base',
+    `${kind} '${s.id}': percent change off a negative base (${base}) is measured against its magnitude, so the sign follows the direction of the change`,
+    `use mode:'absolute' if the reader needs the raw difference instead of a ratio to a negative reference`,
+  );
 }
 
 /**
@@ -1085,19 +1157,13 @@ function placeDiff(s: AnnotationScope, ann: Extract<Annotation, { kind: 'diff' }
       ],
       raw: pct,
     };
-    if (base.value < 0) {
-      warn(
-        s,
-        'diff-negative-base',
-        `diff '${id}': percent change off a negative base (${base.value}) is measured against its magnitude, so the sign follows the direction of the change`,
-        `use mode:'absolute' if the reader needs the raw difference instead of a ratio to a negative reference`,
-      );
-    }
+    warnNegativeBase(s, 'diff', base.value);
   } else {
     // 'both' adds the percent change from `from`, in the percent format, beside the value difference.
     if (mode === 'both' && a.value === 0) return warn(s, 'ref-zero', `diff '${id}': mode 'both' needs a nonzero 'from'`);
     const pct = mode === 'both' ? percentChange(b.value, a.value) : 0;
     pctText = mode === 'both' ? percentChangeText(s, 'diff', pct) : '';
+    if (mode === 'both') warnNegativeBase(s, 'diff', a.value);
     computed = s.run.fmtSigned(cleanDiff(b.value, a.value)) + (mode === 'both' ? ` (${pctText})` : '');
     derivation = {
       basis: 'derived',
@@ -1219,6 +1285,7 @@ function placeDelta(s: AnnotationScope, ann: Extract<Annotation, { kind: 'delta'
   const d = cleanDiff(atValue, vsValue);
   const mode = ann.mode ?? 'absolute';
   if (mode !== 'absolute' && vsValue === 0) return warn(s, 'ref-zero', `delta '${id}': mode '${mode}' needs a nonzero vs`);
+  if (mode !== 'absolute') warnNegativeBase(s, 'delta', vsValue);
   // The percent change reads from vs, over its magnitude, as diff's relative mode does.
   const pct = percentChange(atValue, vsValue);
   // An authored format shapes the one number printed; beside a value ('both') the percent keeps the percent format.
@@ -2074,7 +2141,12 @@ function calloutLabel(
     const from = rowRight;
     const to = Math.min(left - gap * 2, ...rowLabels.filter((claim) => claim.rect.x + claim.rect.w <= left + 1).map((claim) => claim.rect.x - gap));
     const wrapBeside = (slot: string, room: number, penalty: number) => {
-      if (room >= w || room < lineH * 4) return [];
+      if (room >= w) {
+        // The one-line seat beside the bar lies under the row's own label: the text starts past that label, on its row.
+        const rect = { x: slot === 'rightWrap' ? from : to - w, y: sideY - h / 2, w, h };
+        return all.some((seat) => Math.abs(seat.rect.x - rect.x) < 1 && seat.rect.y === rect.y) ? [] : [{ slot, rect, penalty }];
+      }
+      if (room < lineH * 4) return [];
       const pieces = lines.map((line) => wrapText(line, font, room, 3, input.measure));
       const wrapped = pieces.flatMap((piece) => piece.lines);
       if (pieces.some((piece) => piece.truncated) || wrapped.length < 2 || wrapped.length > 3) return [];
@@ -2328,8 +2400,42 @@ function planCalloutGlyph(
   };
 }
 
+/** The x of the two columns a difference compares. */
+function spanEnds(input: AnnotatePassInput, ann: Annotation): number[] {
+  const ends = ann.kind === 'diff' ? [ann.from, ann.to] : ann.kind === 'delta' ? [ann.at, ann.vs] : [];
+  return ends.flatMap((ref) => (typeof ref === 'number' ? [] : input.resolve(ref)?.x ?? []));
+}
+
+/** Solve the labels of the annotations placed so far, together with the chart's own labels where it hands them over. */
+function solveRequests(input: AnnotatePassInput, run: AnnotateRun, labelRequests: LabelRequest[], chart: readonly LabelRequest[] = [], legs: readonly number[] = []): ReturnType<typeof settleEraBands> {
+  // Authored annotations outrank optional labels: the density gate passes
+  // them, unless the author set a priority, which the gate honours.
+  const ranked = new Set(input.annotations.flatMap((annotation, index) => annotation.priority === undefined ? [] : [defaultAnnotationId(annotation, index)]));
+  for (const request of labelRequests) if (!ranked.has(request.owner.annotationId ?? '')) request.keepWhenDense ??= true;
+  // A bare number in the tick column of a value axis reads as a tick: such a seat comes last, unless
+  // the chart's values are solved here too, as the seat inside the plot would cost one of them.
+  // Beside its own arrow the number may reach in up to its middle.
+  const tickColumns = [...input.occupied.tickColumns ?? [], ...input.secondTickColumn ? [input.secondTickColumn] : []];
+  const readsAsTick = ({ rect, leaderFrom }: SlotCandidate) => tickColumns.some((column) =>
+    rectsOverlap(column, leaderFrom ? rect : { x: rect.x + rect.w / 2, y: rect.y, w: 0, h: rect.h }));
+  if (chart.length === 0 && !tightForm(input.annotations)) for (const request of labelRequests) {
+    if (request.role !== 'value' || !request.candidates.some(readsAsTick)) continue;
+    request.candidates = request.candidates.map((seat) => (readsAsTick(seat) ? { ...seat, penalty: seat.penalty + 100 } : seat))
+      .sort((p, q) => p.penalty - q.penalty);
+  }
+  // A pin keeps its seat.
+  if (legs.length > 0) for (const request of labelRequests) if (!input.solveCtx.pins[request.id]) {
+    request.candidates = request.candidates.filter(({ rect }) => !legs.some((x) => x > rect.x - LEG_ROOM && x < rect.x + rect.w + LEG_ROOM));
+  }
+  const requests = [...labelRequests, ...chart];
+  // Emit the font used to measure each annotation, including axis-sized band labels.
+  // Only a pass that receives the chart's target emits the measured font; most chart types pass none.
+  if (input.target) for (const request of requests) request.fontStep ??= request.font;
+  return settleEraBands(input, run, requests);
+}
+
 /**
- * Solve the pass's labels, then what depends on where they landed: the
+ * What depends on where the pass's labels landed: the
  * comparison links, the callout glyph chips, the orphaned indicator100 ticks
  * and the authored receipts.
  */
@@ -2338,18 +2444,9 @@ function finishAnnotatePass(
   run: AnnotateRun,
   nodes: SceneNode[],
   placed: PlacedAnnotation[],
-  labelRequests: LabelRequest[],
+  { solved, bandNeed }: ReturnType<typeof settleEraBands>,
   warnings: LintWarning[],
 ): AnnotatePassResult {
-  // Authored annotations outrank optional labels: the density gate passes
-  // them, unless the author set a priority, which the gate honours.
-  const ranked = new Set(input.annotations.flatMap((annotation, index) => annotation.priority === undefined ? [] : [defaultAnnotationId(annotation, index)]));
-  for (const request of labelRequests) if (!ranked.has(request.owner.annotationId ?? '')) request.keepWhenDense ??= true;
-  const requests = [...labelRequests, ...(input.labelRequests ?? [])];
-  // Emit the font used to measure each annotation, including axis-sized band labels.
-  // Only a pass that receives the chart's target emits the measured font; most chart types pass none.
-  if (input.target) for (const request of requests) request.fontStep ??= request.font;
-  const { solved, bandNeed } = settleEraBands(input, run, requests);
   suppressRepeatedPointValues(input, solved);
   if (input.comparisonLayout) pushAll(nodes, input.comparisonLayout.emit(solved.placed));
   input.gapBracket?.engine.finish(run.gapBrackets, solved.placed);

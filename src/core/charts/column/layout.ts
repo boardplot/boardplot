@@ -28,7 +28,7 @@ import { stackBreakReversesOrder } from '../band/breakOrder';
  */
 
 import { maxOf } from '../../arrays';
-import { BAND_PAD, hiddenValueLineReserve, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, bracketsOverColumns, hiddenValueLineReserve, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { PARTIAL_KEY, partialIds, toDateFits, toDateRoom } from '../../partialPeriod';
@@ -64,7 +64,7 @@ import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks'
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
 import { PY_TICK_LEAD, TICK_LABEL_RESERVE, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal } from './model';
 import { columnPaints } from './paints';
-import { bracketsOverColumns, CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
+import { CAGR_PAD, CATEGORY_NOTES, columnPassAnnotations, columnPassText, columnPlotArea, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
 import type { AnomalyColumnOptions, AnomalyDerived } from './types';
 import type { EmittedLane } from '../../eventLane';
@@ -330,7 +330,8 @@ function annotateColumn(
       ...noTotal(totalsAdd(domain), domain.stacks[ci]!.hasValue && !domain.incompleteCats.has(c.id)),
       date: c.date,
       label: c.label ?? c.id,
-      owner: { categoryId: c.id },
+      // One series: its category names its column, so both ways to write the anchor draw alike.
+      owner: { categoryId: c.id, ...(dataSeries.length === 1 ? { seriesId: dataSeries[0]!.id } : {}) },
     };
   };
   // liftArm clamps arms to plot.y + labelHeight; extend the rect it sees

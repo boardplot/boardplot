@@ -45,7 +45,7 @@ import { NO_STACK_MEAN, noTotal } from '../../stackAdds';
 import { emitForecastDividers, placeForecastHeaders } from '../line/forecast';
 import { haloOverRules, raiseOverRules } from '../band/labels';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
-import { BAND_PAD, hiddenValueLineReserve, keepsLabels, TOLERANCE_NEED, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, bracketsOverColumns, HEAD_ROOM, hiddenValueLineReserve, keepsLabels, LEG_ROOM, lostBracketRoom, TOLERANCE_NEED, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { emptyAnnotatePass, emitEventLane, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -160,7 +160,7 @@ function annotateCombo(
     if (norm.seriesId) {
       const owner = { categoryId: c.id, seriesId: norm.seriesId };
       const named = [...columns, ...domain.lines, ...domain.refs].find((s) => s.id === norm.seriesId);
-      const series = { format: named?.format, ...(named && columns.length + domain.lines.length > 1 ? { series: { id: named.id, label: named.label } } : {}) };
+      const series = { format: named?.format, percentLevel: named !== undefined && percentLevels([named]), ...(named && columns.length + domain.lines.length > 1 ? { series: { id: named.id, label: named.label } } : {}) };
       // The value as the series' own point or segment label prints it: its unit, scale and precision.
       const markValueText = (s: NonNullable<typeof named>, v: number): string => domain.valueFmtOf(s, s.vals[ci])(v);
       const reference = domain.refs.find((s) => s.id === norm.seriesId);
@@ -180,12 +180,14 @@ function annotateCombo(
       if (!e) return null;
       const edge = norm.edge ?? 'end';
       const yy = edge === 'start' ? y(e.v0) : edge === 'end' ? y(e.v1) : y(Math.max(e.v0, e.v1));
-      return { x: band.center(ci), y: yy, value: e.v, ...(named ? { markValueText: markValueText(named, e.v) } : {}), date: c.date, label: c.label, owner, ...series };
+      return { x: band.center(ci), y: yy, value: e.v, ...(named ? { markValueText: markValueText(named, e.v) } : {}), date: c.date, label: c.label,
+        // One column series: its value prints as the category's total, so both ways to write the anchor draw alike.
+        owner: columns.length === 1 ? { categoryId: c.id } : owner, ...series };
     }
     // category level: column stack total
     if (columns.length === 0) return null;
     const topPlotted = domain.posTop[ci]! > 0 ? domain.posTop[ci]! : domain.negBot[ci]!;
-    return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
+    return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, percentLevel: percentLevels(columns), underLines: true, ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
   };
   // extend the rect liftArm sees upward into the reserved headroom
   const lift = area.topPad - area.axisTitles.height - 8;
@@ -198,6 +200,8 @@ function annotateCombo(
     target: domain.options.target,
     // The growth bracket seats its label on its run.
     cagrLabelOnArm: true,
+    // A difference over columns in between runs over them, as on column.
+    spanBracket: (annotation) => bracketsOverColumns(annotation, { cats, dataSeries: columns }),
     // Events belong to the event lane.
     annotations: withoutEvents(domain.options.annotations ?? []),
     resolve: resolveAnchor,
@@ -224,6 +228,7 @@ function annotateCombo(
     ...(domain.columnsAdd ? {} : { meanMissing: NO_STACK_MEAN }),
     meanSpan: domain.meanSpan,
     partialCategories: partialIds(cats),
+    ...(area.rightAxisReserve > 0 ? { secondTickColumn: { x: area.rightTickX, y: plot.y, w: area.rightAxisReserve, h: plot.h } } : {}),
     // Category bands for the band annotation, as on column.
     ...categoryTargetFields(cats.map((c) => c.id), plot, (i) => band.center(i), 'x'),
     // A ruler ends at its total, and an authored maximum ends the axis.
@@ -316,6 +321,7 @@ function assembleComboGeometry(input: {
     plot,
     ...(annotated.bandNeed > 0 ? { [BAND_PAD]: annotated.bandNeed } : {}),
     ...(annotated.toleranceNeed > 0 ? { [TOLERANCE_NEED]: annotated.toleranceNeed } : {}),
+    ...lostBracketRoom(annotated),
     scene: withSegmentSeams(nodes, env.theme),
     labels: lane ? [...allLabels, ...lane.labels] : allLabels,
     axes,
@@ -385,10 +391,12 @@ export function layoutCombo(
     const toleranceNeed = (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
     if (toleranceNeed) {
       const prior = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
-      const roomy = layoutComboPass(data, { ...current, [BAND_PAD]: prior + Math.ceil(toleranceNeed) } as ComboOptions, gutterOverride);
-      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) });
+      const padded = { ...current, [BAND_PAD]: prior + Math.ceil(toleranceNeed) } as ComboOptions, roomy = layoutComboPass(data, padded, gutterOverride);
+      if (!(TOLERANCE_NEED in roomy) && keepsLabels(result.labels, roomy.labels)) { result = Object.assign(roomy, { [PLOT_FLOOR_RECT]: plotForFloor(result) }); current = padded; }
       else delete (result as { [TOLERANCE_NEED]?: number })[TOLERANCE_NEED];
     }
+    const seated = (current as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+    result = withBracketRoom(result, (pad) => layoutComboPass(data, { ...current, [BAND_PAD]: seated + pad } as ComboOptions, gutterOverride));
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;
   });
@@ -640,6 +648,18 @@ function layoutComboFramePass(
   emitForecastDividers(env.theme, area.forecast, centre, divided, geometry.nodes, 'band');
   if (anomalyMarks) seatFlaggedValues(requests, domain.anomaly!.seriesId, anomalyMarks, geometry.segments.map((segment) => segment.rect));
   const solveCtx = trialContext ?? comboLabelContext(options, env, domain, area, geometry);
+  // The arrow of a difference ends over the total of its column: a line value keeps out of that place.
+  const heads = (domain.options.annotations ?? []).flatMap((ann) => {
+    const end = (ann.kind === 'diff' || ann.kind === 'delta') && bracketsOverColumns(ann, { cats: domain.cats, dataSeries: domain.columns }) ? ann.kind === 'diff' ? ann.to : ann.at : undefined;
+    return typeof end === 'string' ? end : end !== undefined && 'categoryId' in end ? end.categoryId : [];
+  });
+  if (heads.length > 0) for (const request of requests) {
+    if (request.kind !== 'point' || solveCtx.pins[request.id] || !heads.includes(request.owner.categoryId!)) continue;
+    const ci = domain.cats.findIndex(({ id }) => id === request.owner.categoryId);
+    const room = area.gtH + HEAD_ROOM;
+    const head = { x: area.band.center(ci) - LEG_ROOM, y: area.y(domain.posTop[ci]!) - room, w: LEG_ROOM * 2, h: room };
+    request.candidates = request.candidates.filter(({ rect }) => !rectsOverlap(rect, head));
+  }
   // Reference lines and endpoints take their seats before column values.
   const joint = (domain.options.annotations ?? []).some(annotation => annotation.kind === 'valueLine');
   const annotatedFirst = joint ? annotateCombo(env, domain, area, geometry, occupied, solveCtx, requests) : undefined;

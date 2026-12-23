@@ -141,7 +141,9 @@ function barRow(
   // row extent for marks + category anchor
   const ends = rowEnds[ci]!;
   marks.rows.push({ id: cat.id, rect: { x: x(ends.neg), y: rowY, w: Math.max(x(ends.pos) - x(ends.neg), 0.5), h: bw }, bars: rowBars });
-  out.anchorByCat?.set(cat.id, barAnchor(cat, x(ends.pos > 0 ? ends.pos : ends.neg), rowCenter, domain.totals[ci]!, { categoryId: cat.id }));
+  out.anchorByCat?.set(cat.id, barAnchor(cat, x(ends.pos > 0 ? ends.pos : ends.neg), rowCenter, domain.totals[ci]!,
+    // One series: its category names its bar, so both ways to write the anchor draw alike.
+    { categoryId: cat.id, ...(domain.dataSeries.length === 1 ? { seriesId: domain.dataSeries[0]!.id } : {}) }));
   return places;
 }
 

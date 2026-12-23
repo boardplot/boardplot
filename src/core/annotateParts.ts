@@ -14,6 +14,12 @@ import { defaultAnnotationId, type Annotation } from './types/annotations';
 import type { Id } from './types/cell';
 import type { PlacedAnnotation, PlacedLabel, SceneNode } from './types/scene';
 import { maxOf } from './arrays';
+import type { AnnotatePassResult } from './annotate';
+
+/** Room each side of a bracket's leg: half its arrowhead and 2 px of air. */
+export const LEG_ROOM = 6;
+/** Room a bracket's arrowhead takes over the value it points at: the gaps on both sides of that value, and the head. */
+export const HEAD_ROOM = 16;
 
 /** Bracket ticks hang this far down from the bracket's run. */
 export const BRACKET_TICK = 5;
@@ -77,6 +83,99 @@ export function keepsLabels(before: readonly PlacedLabel[], after: readonly Plac
   const key = (label: PlacedLabel) => `${label.id}\n${label.text}`;
   const drawn = new Set(after.filter((label) => label.hidden === undefined).map(key));
   return before.every((label) => label.hidden !== undefined || drawn.has(key(label)));
+}
+
+/** Internal geometry key: px of top headroom a growth bracket lacks whose label found no seat. */
+const BRACKET_ROOM = Symbol('bracketRoom');
+
+/** The room a pass reports for a bracket it lost, as fields for its geometry. */
+export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>): object {
+  return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) ? { [BRACKET_ROOM]: legDeficit } : {};
+}
+
+/** Whether a label that the first layout draws is not drawn in the second. */
+export function losesLabel(before: { labels: PlacedLabel[] }, after: { labels: PlacedLabel[] }): boolean {
+  const drawn = new Set(after.labels.filter(({ hidden }) => !hidden).map(({ id }) => id));
+  return before.labels.some(({ id, hidden }) => !hidden && !drawn.has(id));
+}
+
+/** Lays a chart out again with more room over the plot until a lost growth bracket draws; keeps the first layout when no room seats it or another label pays for it. */
+export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G, layout: (pad: number) => G): G {
+  const room = (g: G) => (g as { [BRACKET_ROOM]?: number })[BRACKET_ROOM] ?? 0;
+  let next = geometry;
+  let paid = false;
+  // One round makes some 8 px, a third bracket on one span needs seven.
+  for (let round = 0, pad = 0; round < 8 && room(next) > 0 && !paid; round++) {
+    pad += Math.ceil(room(next)) + 2;
+    next = layout(pad);
+    paid = losesLabel(geometry, next);
+  }
+  const kept = room(next) > 0 || paid ? geometry : next;
+  delete (kept as { [BRACKET_ROOM]?: number })[BRACKET_ROOM];
+  return kept;
+}
+
+/** Internal mark on a `diff` whose number found no seat beside its arrow (bracketLostArrows). Authored JSON cannot set it. */
+const NO_ARROW_SEAT = Symbol('noArrowSeat');
+
+/**
+ * A `diff` or `delta` between the totals of two columns that are not neighbours: a total difference. It draws as the growth bracket over the columns, as a `cagr` does, with the
+ * difference for its label. A `diff` between any two columns does so where its arrow has no room. `placement: 'label'` keeps the arrow between the columns.
+ */
+export function bracketsOverColumns(annotation: Annotation, domain: { cats: readonly { id: Id }[]; dataSeries: readonly { id: Id }[]; variant?: string }): boolean {
+  if ((annotation.kind !== 'diff' && annotation.kind !== 'delta') || annotation.placement === 'label') return false;
+  const seatless = NO_ARROW_SEAT in annotation;
+  const [from, to] = annotation.kind === 'diff' ? [annotation.from, annotation.to] : [annotation.vs, annotation.at];
+  // A column's total: the category itself, or the one series a single-series chart stacks. Over a stack, the bracket
+  // of one segment would read as the change of the total; a grouped column stands on its own.
+  const index = (ref: unknown) => {
+    const { categoryId, seriesId } = typeof ref === 'string' ? { categoryId: ref } as { categoryId: Id; seriesId?: Id }
+      : ref !== null && typeof ref === 'object' && 'categoryId' in ref ? ref as { categoryId: Id; seriesId?: Id } : {};
+    const own = seriesId === undefined || (domain.dataSeries.length === 1 || seatless && domain.variant === 'grouped') && domain.dataSeries.some(({ id }) => id === seriesId);
+    return own && categoryId !== undefined ? domain.cats.findIndex((cat) => cat.id === categoryId) : -1;
+  };
+  const [i, j] = [index(from), index(to)];
+  return i >= 0 && j >= 0 && Math.abs(i - j) > (seatless ? 0 : 1);
+}
+
+/** The annotations, each `diff` that a layout lost marked to draw as the bracket over its columns; undefined where none is lost. */
+export function bracketLostArrows(annotations: readonly Annotation[] | undefined, labels: readonly PlacedLabel[]): Annotation[] | undefined {
+  // Events draw in a lane of their own, so the pass numbers the others without them.
+  const drawn = annotations?.filter(({ kind }) => kind !== 'event');
+  let marked = false;
+  const next = annotations?.map((ann) => {
+    if (ann.kind !== 'diff' || ann.placement === 'label' || NO_ARROW_SEAT in ann || TIGHT_FORM in ann) return ann;
+    if (labels.find(({ id }) => id === `annotation:${defaultAnnotationId(ann, drawn!.indexOf(ann))}`)?.hidden !== 'collision') return ann;
+    marked = true;
+    return { ...ann, [NO_ARROW_SEAT]: true } as Annotation;
+  });
+  return marked ? next : undefined;
+}
+
+/** Internal mark on the annotations of the layout that draws brackets and arrows in their tightest form (inTightForm). Authored JSON cannot set it. */
+const TIGHT_FORM = Symbol('tightForm');
+
+/** Whether these annotations draw in their tightest form. */
+export function tightForm(annotations: readonly Annotation[]): boolean {
+  return annotations.some((annotation) => TIGHT_FORM in annotation);
+}
+
+/**
+ * The annotations of a column or combo chart, marked to take the least room: a growth rate in its run however short that is, brackets in
+ * list order, and on a combo a difference as the arrow between its columns. Undefined where that form cannot print more than this layout:
+ * every label has its seat and no difference on a combo took room over the plot, or the only comparison is a growth rate with room in its run.
+ * A rate over its run leaves other room beside the columns, which can cost category names.
+ */
+export function inTightForm(annotations: readonly Annotation[] | undefined, { labels, annotations: placed }: { labels: readonly PlacedLabel[]; annotations: readonly PlacedAnnotation[] }, type: string): Annotation[] | undefined {
+  const isDifference = ({ kind }: { kind: string }) => kind === 'diff' || kind === 'delta';
+  const comparisons = annotations?.filter((ann) => ann.kind === 'cagr' || isDifference(ann)) ?? [];
+  if (comparisons.length === 0 || annotations!.some((ann) => TIGHT_FORM in ann || NO_ARROW_SEAT in ann)) return undefined;
+  const onCombo = type === 'combo' && comparisons.some(isDifference);
+  const overRun = labels.some(({ slots }) => slots[0] === 'aboveArm');
+  if (comparisons.length === 1 && comparisons[0]!.kind === 'cagr' && !overRun) return undefined;
+  const brackets = new Set(onCombo ? placed.flatMap((ann) => (isDifference(ann) ? ann.labelId ?? [] : [])) : []);
+  if (!labels.some(({ id, kind, hidden, slots }) => hidden === 'collision' || overRun && kind === 'category' && hidden || brackets.has(id) && slots.includes('aboveArm'))) return undefined;
+  return annotations!.map((ann) => ({ ...ann, [TIGHT_FORM]: true, ...(onCombo && isDifference(ann) ? { placement: 'label' } : {}) }) as unknown as Annotation);
 }
 
 /**

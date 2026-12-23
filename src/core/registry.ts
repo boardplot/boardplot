@@ -44,6 +44,7 @@ import { withCalendarLabels } from './calendarData';
 import { LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
+import { bracketLostArrows, inTightForm, losesLabel } from './annotateParts';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { gridParts } from './requestParts';
@@ -800,6 +801,17 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
         const plain = layoutWithFooter(data, { ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O);
         const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
         if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
+      }
+      // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.
+      if (!geo.refused && (def.type === 'column' || def.type === 'combo')) {
+        const bracketed = bracketLostArrows((options as BaseOptions).annotations, geo.labels);
+        const over = bracketed && layoutWithFooter(data, { ...authored, annotations: bracketed } as O);
+        const best = over && !over.refused && losesLabel(over, geo) && !losesLabel(geo, over) ? over : geo;
+        // The tightest form of the comparisons draws instead where it prints a label that this one loses.
+        const tight = inTightForm((options as BaseOptions).annotations, best, def.type);
+        const tighter = tight && layoutWithFooter(data, { ...authored, annotations: tight } as O);
+        if (tighter && !tighter.refused && losesLabel(tighter, best)) return tighter;
+        if (best !== geo) return best;
       }
       if (!geo.refused) {
         const cuts = cutLabels(geo);

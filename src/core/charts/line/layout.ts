@@ -23,7 +23,7 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  * indexes of their own, which this function commits in claim order.
  */
 
-import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
 import { canvasMargin } from '../../theme';
 import type { InternalFootnoteOptions } from '../../frame';
@@ -917,6 +917,10 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
     options = { ...options, [BAND_PAD]: prevBandPad + bandNeed } as LineOptions;
     geometry = layoutLinePass(data, options);
   }
+  const seated = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
+  const [before, unpadded] = [geometry, options];
+  geometry = withBracketRoom(geometry, (pad) => layoutLinePass(data, options = { ...unpadded, [BAND_PAD]: seated + pad } as LineOptions));
+  if (geometry === before) options = unpadded;
   // a rank value with no free seat at a point its name stands at
   // reads in that name, "Name · 19%"; the wider name is laid out again.
   // A value the note line already names stays there.
@@ -1256,6 +1260,7 @@ function layoutLinePass(
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });
+  Object.assign(geometry, lostBracketRoom(annResult));
   // The tie key seat over a bump plot sits in the header gap.
   // When the word for the ring has no seat, the plot gives it half a line more
   // headroom (layoutLine adds the pad at most twice), instead of hiding it.

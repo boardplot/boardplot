@@ -8,6 +8,7 @@ import { a11yDescription } from '../../a11yDescription';
  */
 
 import { staticFrame } from '../../footer';
+import { SIDE_KEY_PLOT_SHARE } from '../../frame';
 import { hasLabelPosition, refuseLabelPosition } from '../band/labelPosition';
 import { pickedValues, withValueLabelDefaults } from '../band/valueSelection';
 import { chartString } from '../../strings/bar';
@@ -18,7 +19,7 @@ import type { PaintWarningRule } from '../../types/scene';
 import { PARTIAL_KEY, partialIds, toDateRoom } from '../../partialPeriod';
 import { noTotal } from '../../stackAdds';
 import type { AnchorResolution, AnnotatePassInput, AnnotatePassResult } from '../../annotate';
-import { BAND_PAD, pruneOrphanAnnotationArms } from '../../annotateParts';
+import { BAND_PAD, losesLabel, pruneOrphanAnnotationArms } from '../../annotateParts';
 import { emptyAnnotatePass, percentLevels, runAnnotatePass } from '../../annotatePass';
 import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -377,6 +378,7 @@ function annotateBar(
     columnSize: (seriesId) => domain.variant !== 'grouped' && domain.dataSeries.length > 1 ? undefined : scene.marks.rows.flatMap((row) => row.bars).find((bar) => !seriesId || bar.seriesId === seriesId)?.rect.h,
     valueAxis: 'horizontal',
     calloutRowPitch: band.step,
+    ...((domain.options as { [SEAT_ROOM]?: true })[SEAT_ROOM] ? { innerFirst: true as const } : {}),
     partialCategories: partialIds(cats),
     ...(!annotationPass && cagrInset(domain) ? { barInset: { gapWord: chartString(domain.options, 'gapLead') } } : {}),
   };
@@ -522,6 +524,10 @@ function assembleBarGeometry(
  * into indexes of their own, which this function replays in claim order.
  */
 const BAND_TRIES = Symbol('bandTries');
+/** Marks the one layout that gives a seatless comparison or note its room beside the bars. */
+const SEAT_ROOM = Symbol('seatRoom');
+/** Air around a label beside the bars: the gap to its arm, and the clearance to the next text. */
+const SEAT_GAP = 16;
 
 function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>(
   data: ChartData,
@@ -592,7 +598,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
     : emptyAnnotatePass();
   // A CAGR arm too near its bars to give its arrow end the minimum shaft
   // (MIN_LEG) gets the room it lacked, over at most three more layouts.
-  const room = (options as { [RIGHT_ROOM]?: number; [CAGR_TRIES]?: number; [BAND_PAD]?: number; [BAND_TRIES]?: number });
+  const room = (options as { [RIGHT_ROOM]?: number; [CAGR_TRIES]?: number; [BAND_PAD]?: number; [BAND_TRIES]?: number; [SEAT_ROOM]?: true });
   if (annotated.legDeficit > 0.5 && !annotationPass && (room[CAGR_TRIES] ?? 0) < 3
     && (room[RIGHT_ROOM] === undefined || room[CAGR_TRIES] !== undefined)) {
     return layoutStandardBar(data, {
@@ -610,7 +616,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
     const wider = layoutStandardBar(data, { ...options, [RIGHT_ROOM]: (room[RIGHT_ROOM] ?? CAGR_INSET_ROOM) + 24, [CAGR_TRIES]: 3 } as BarOptions, features, annotationPass, finish);
     if (!wider.refused && wider.labels.some((label) => cagrs.some((placed) => placed.labelId === label.id) && !label.hidden)) return wider;
   }
-  if (!annotationPass && room[RIGHT_ROOM] !== 0 && cagrHidden) {
+  if (!annotationPass && room[RIGHT_ROOM] !== 0 && !room[SEAT_ROOM] && cagrHidden) {
     return layoutStandardBar(data, { ...options, [RIGHT_ROOM]: 0, [CAGR_TRIES]: 3 } as BarOptions, features, annotationPass, finish);
   }
   if (annotated.bandNeed > 0 && (room[BAND_TRIES] ?? 0) < 2) {
@@ -623,7 +629,19 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   pushAll(warnings, annotated.warnings);
   const result = finish(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated);
   rows?.save(result);
-  return result;
+  // A bracket, a difference, a callout or a note without a seat beside the bars gets the width it lacks, once, as long as the names
+  // and bars keep the share a plot keeps beside its key. The room stays only where it draws one more label and costs none.
+  const seated = annotationPass || room[SEAT_ROOM] ? [] : annotated.placed.filter(({ kind }) => kind === 'cagr' || kind === 'diff' || kind === 'callout' || kind === 'note');
+  const seatless = annotated.labels.filter((label) => label.hidden === 'collision' && seated.some(({ labelId }) => labelId === label.id));
+  if (seatless.length === 0) return result;
+  const reserved = area.frame.plot.x + area.frame.plot.w - (area.plot.x + area.plot.w);
+  const isArm = ({ id }: PlacedLabel) => cagrs.some(({ labelId }) => labelId === id);
+  const arms = seatless.filter(isArm).reduce((sum, { rect }) => sum + rect.w + SEAT_GAP, 0);
+  const beside = Math.max(0, ...seatless.filter((label) => !isArm(label)).map(({ rect }) => rect.w + SEAT_GAP));
+  const wanted = Math.max(reserved, arms > 0 ? CAGR_ROOM : 0) + arms + beside;
+  const seatRoom = Math.max(reserved, Math.floor(Math.min(wanted, area.frame.plot.w - SIDE_KEY_PLOT_SHARE * size.width)));
+  const roomier = layoutStandardBar(data, { ...options, [RIGHT_ROOM]: seatRoom, [CAGR_TRIES]: 3, [SEAT_ROOM]: true } as BarOptions, features, annotationPass, finish);
+  return !roomier.refused && losesLabel(roomier, result) && !losesLabel(result, roomier) ? roomier : result;
 }
 
 /** Natural rows retain the two category lines even when the current frame thins them. */

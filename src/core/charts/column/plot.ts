@@ -9,7 +9,7 @@ import { DEFAULT_TARGET, typeClassCap } from '../../target';
  * value scale.
  */
 
-import { BAND_PAD, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, bracketsOverColumns, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { axisTitleAllowed, measureValueAxisWidth, planCategoryTitle, planValueAxisTitle, valueAxisTitleBand, valueAxisTitleText, valueAxisUnit } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
@@ -48,7 +48,6 @@ import type { Annotation } from '../../types/annotations';
 import { percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
-import type { Id } from '../../types/cell';
 import type { LintWarning, Paint } from '../../types/scene';
 import { edgeNameFont, edgeNamesReplaceKey, KEY_EDGE_SERIES, partialNamedOnValues, pyTickKeyed, rightEdgeSeriesLabels, RIGHT_EDGE_GAP, shareTextOf } from './domain';
 import { ANOMALY_FLAG_GAP, ANOMALY_FLAG_H, TICK_LABEL_RESERVE, PY_TICK_LEAD, type ColumnArea, type ColumnDomain, type NormSer } from './model';
@@ -831,23 +830,6 @@ const STACKED100_COLUMN_MAX = 110;
 const CAGR_ON_ARM_MIN = 16;
 
 /** The plot rect: reserve category band, grand-total headroom, cagr arm room; then the value scale. */
-/**
- * A `diff` or `delta` between the totals of two columns that are not neighbours: a total difference. It draws as the growth bracket over the columns, as a `cagr` does, with the
- * difference for its label. `placement: 'label'` keeps the arrow between the columns.
- */
-export function bracketsOverColumns(annotation: Annotation, domain: Pick<ColumnDomain, 'cats' | 'dataSeries'>): boolean {
-  if ((annotation.kind !== 'diff' && annotation.kind !== 'delta') || annotation.placement === 'label') return false;
-  const [from, to] = annotation.kind === 'diff' ? [annotation.from, annotation.to] : [annotation.vs, annotation.at];
-  // A column's total: the category itself, or the one series a single-series chart stacks.
-  const index = (ref: unknown) => {
-    const id = typeof ref === 'string' ? ref
-      : ref !== null && typeof ref === 'object' && 'categoryId' in ref && ((ref as { seriesId?: Id }).seriesId === undefined || (domain.dataSeries.length === 1 && (ref as { seriesId?: Id }).seriesId === domain.dataSeries[0]!.id)) ? (ref as { categoryId: Id }).categoryId : undefined;
-    return id === undefined ? -1 : domain.cats.findIndex((cat) => cat.id === id);
-  };
-  const [i, j] = [index(from), index(to)];
-  return i >= 0 && j >= 0 && Math.abs(i - j) > 1;
-}
-
 export function columnPlotArea(
   domain: ColumnDomain,
   frame: FrameResult,
