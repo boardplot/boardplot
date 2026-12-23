@@ -1161,7 +1161,9 @@ function layoutColumnPass(
   const staircaseMemo = domain.options === options && isCachedTextMeasurer(domain.measure) ? staircaseInputs : undefined;
   const whole = domain.wholeAxis ?? [domain.dLo, domain.dHi] as [number, number];
   // No tick reads the round low end of a hidden axis, and it left an empty strip under the category names.
-  const bare = !domain.va.show && !domain.activeBreak && whole[0] < 0 && domain.va.min === undefined && !domain.anomaly;
+  // Staircase names fill the room over the columns, so there a callout or note keeps that strip.
+  const bare = !domain.va.show && !domain.activeBreak && whole[0] < 0 && domain.va.min === undefined && !domain.anomaly
+    && !(options.categoryLabels === 'staircase' && domain.annList.some((a) => a.kind === 'callout' || a.kind === 'note'));
   if ((bare || domain.activeBreak && !domain.stepTicks) && triesSeat(options)) {
     domain.wholeAxis = whole;
     [domain.dLo, domain.dHi] = domain.activeBreak

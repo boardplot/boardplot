@@ -1125,8 +1125,8 @@ function linesOverFills(scene: SceneNode[], own: (node: SceneNode) => boolean): 
   scene.forEach((node, index) => {
     if (crossableFill(node)) fills.push({ node, index });
     out.push(node);
-    // The head of a drawn arrow that ends inside a bar takes the paint of its shaft there.
-    if (node.t === 'path' && node.part === 'drawing' && node.fill !== undefined && own(node)) {
+    // The head of an arrow that ends inside a bar takes the paint of its shaft there.
+    if (node.t === 'path' && (node.part === 'drawing' || node.part === 'arrowHead') && node.fill !== undefined && own(node)) {
       const points = polygonRings(node.d).flat();
       const under = fills.filter(({ node: fill }) => fill.t === 'rect' && points.every(([x, y]) =>
         x >= fill.rect.x && x <= fill.rect.x + fill.rect.w && y >= fill.rect.y && y <= fill.rect.y + fill.rect.h)).at(-1)?.node.fill;

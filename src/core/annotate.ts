@@ -29,7 +29,7 @@ import type { OccupiedIndex } from './label/occupied';
 import { leaderFor, leaderHeightOf, leaderTerminus, PRIORITY, seatsOf, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx } from './label/solver';
 import { leaderPath } from './svgPath';
 import { arrowLook } from './annotationArrow';
-import { anchorValueBox, arrowSeats, calloutArrowLook, calloutArrowReach, finishCalloutHeads, leaderCrossesLabel, leadersOffAnchorValues, valueEdgeToward, type CalloutHeadPlan } from './annotateCallout';
+import { anchorValueBox, arrowSeats, calloutArrowLook, calloutArrowReach, finishCalloutHeads, leaderCrossesLabel, leadersOffAnchorValues, printsAnchor, valueEdgeToward, type CalloutHeadPlan } from './annotateCallout';
 import { composedTextRole, computedTextRole } from './textRole';
 import { drawCagrArm, drawDiffArm, drawSpanBracket, trimAnnotationGuides, type ArmDrawPass } from './annotateArms';
 import { boxCorners, boxWraps, cutDrawingsAroundText, drawDrawing, drawingFailure, resolveDrawingPoint, textSeatPastValue, textSeats, type DrawingCuts } from './annotateDrawing';
@@ -2057,7 +2057,8 @@ function calloutLabel(
   // The seat right of a negative bar starts past the bar's zero end: at the anchor, its left end, the text would lie on the bar.
   const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap && !pastSegment(true)
     ? maxOf([right, ...rowClaims.filter((claim) => claim.kind === 'mark').map((claim) => claim.rect.x + claim.rect.w)]) : right;
-  const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => claim.kind === 'label' && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
+  // On a stacked bar the text at the end of the row starts past the last segment, also where no total stands there.
+  const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => (claim.kind === 'label' || claim.part === 'segment') && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
   const besideZero = (rect: Rect) => zeroEnd > right ? { leaderFrom: { x: zeroEnd, y: Math.min(Math.max(rect.y + rect.h / 2, top), bottom) } } : {};
   let all: SlotCandidate[] = [
     mk(
@@ -2169,11 +2170,12 @@ function calloutLabel(
     leaderVertical: true,
   });
   // Whether the leader a seat draws runs through a label of another mark; undefined for a seat that draws none.
-  // Columns route a straight leader around the labels after the solve (clearStraightLeaders).
+  // Columns route a straight leader around the labels after the solve (clearStraightLeaders), and elsewhere one
+  // straight down to its mark only pauses at the numbers over it: near the mark it reads better than a curve from far off.
   const crosses = (candidate: SlotCandidate): boolean | undefined => {
     const chip = glyph?.placements.get(candidate.slot);
     const leader = chip ? calloutGlyphLeader(chip.chipCenter, chip.anchor, glyph!.radius) : leaderFor(candidate);
-    return leader && !(input.calloutColumnStack && !leader.curved) && leaderCrossesLabel(leader.d, input.occupied, at.owner);
+    return leader && !(input.calloutColumnStack ? !leader.curved : /^M(\S+) \S+L\1 /.test(leader.d)) && leaderCrossesLabel(leader.d, input.occupied, at.owner);
   };
   const free = findFreeSpot(input.occupied, input.plot, at, freeSize.w, freeSize.h, (spot) => !isNote || crosses(freeSeat(spot)) === false);
   if (free) all.push(freeSeat(free));
@@ -2738,13 +2740,14 @@ function calloutGlyphNodes(
  * Deterministic nearest-free-rect scan: spiral over a coarse grid from the
  * anchor outward, return the first spot where a w×h rect fits fully inside
  * the plot without hitting any claim, with a line label's air to every
- * label where the plot has such a spot, and a leader that is `clear` before all.
+ * label where the plot has such a spot. A spot whose leader is `clear` comes first,
+ * up to one text width farther out than the nearest: beyond that the leader is worse than what it crosses.
  * Null when the plot is truly packed.
  */
 function findFreeSpot(
   occupied: OccupiedIndex,
   plot: Rect,
-  at: { x: number; y: number },
+  at: { x: number; y: number; owner: OwnerRef },
   w: number,
   h: number,
   clear: (spot: Point) => boolean,
@@ -2759,18 +2762,20 @@ function findFreeSpot(
     }
   }
   candidates.sort((a, b) => a.d2 - b.d2 || a.x - b.x || a.y - b.y);
-  // Closer to another label than a line label keeps, the two read as one ("Record month 190"):
+  // Closer to a label of another mark than a line label keeps, the two read as one ("Record month 190"):
   // a spot with that air comes first, and a crowded plot still takes the nearest free one.
   let nearest: { x: number; y: number } | null = null;
   let roomy: { x: number; y: number } | null = null;
+  let reach = Infinity;
   for (const c of candidates.slice(0, 400)) {
+    if (Math.sqrt(c.d2) > reach) break;
     const rect = { x: c.x, y: c.y, w, h };
     if (occupied.hits(rect, 3)) continue;
     const spot = { x: c.x, y: c.y };
     nearest ??= spot;
-    if (occupied.hitsWhich(rect, LINE_LABEL_AIR).some((claim) => claim.kind === 'label')) continue;
+    if (occupied.hitsWhich(rect, LINE_LABEL_AIR).some((claim) => claim.kind === 'label' && !printsAnchor(claim, at.owner))) continue;
     if (clear(spot)) return spot;
-    roomy ??= spot;
+    if (roomy === null) { roomy = spot; reach = Math.sqrt(c.d2) + w; }
   }
   return roomy ?? nearest;
 }

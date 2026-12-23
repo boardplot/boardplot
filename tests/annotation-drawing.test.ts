@@ -613,3 +613,61 @@ it('a box between bullet rows with their own scales draws', () => {
   const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'bullet', data: { rows }, options: { annotations: [{ kind: 'box', id: 'B', from: 'a', to: 'b' }] } } as never)) as never as ReturnType<typeof layoutColumn>;
   expect(geometry.scene.filter((node) => node.part === 'drawing').length).toBeGreaterThanOrEqual(4);
 });
+
+const drawn = (type: string, data: unknown, options: unknown) => getChartDefinition(type)!.layout(data as never, options as never) as ReturnType<typeof layoutColumn>;
+const pathYs = (geometry: ReturnType<typeof layoutColumn>, id: RegExp) => geometry.scene.flatMap((node) =>
+  node.t === 'path' && id.test(node.id) ? [...node.d.matchAll(/[ML]\S+ (-?[\d.]+)/g)].map((match) => Number(match[1])) : []);
+
+// The bracket took the axis titles for the top of its column and ran through the chart title.
+it.each(['cagr', 'diff'] as const)('a %s bracket on a combo with axis titles stays under them', (kind) => {
+  const geometry = drawn('combo', { categories: ['2019', '2020', '2021', '2022', '2023', '2024'], series: [
+    { id: 'r', label: 'Revenue', values: [323, 342, 358, 381, 402, 429] },
+    { id: 'u', label: 'Units', kind: 'line', axis: 'secondary', values: [21, 25, 27, 33, 42, 48] },
+  ] }, { title: 'Units more than double', subtitle: 'Revenue and units sold', axisTitles: { primary: 'Revenue, $m', secondary: 'Units sold, k' },
+    size: { width: 640, height: 400 }, annotations: [{ kind, from: '2019', to: '2024' }] });
+  const titles = geometry.scene.filter((node) => node.t === 'text' && node.part === 'axisTitle') as { y: number }[];
+  expect(titles).toHaveLength(2);
+  expect(Math.min(...pathYs(geometry, /:arm:/))).toBeGreaterThan(Math.max(...titles.map(({ y }) => y)) + 8);
+});
+
+// The text started inside the last segment, so it moved off the row and its curved leader struck through two values.
+it('a callout on an inner segment of a 100% bar stands past the bar, on its row', () => {
+  const geometry = drawn('bar', { categories: ['EMEA', 'Americas', 'APAC'], series: [
+    { id: 'a', label: 'Assistants', values: [44, 38, 26] }, { id: 'b', label: 'Platform', values: [33, 30, 24] }, { id: 'c', label: 'Suite', values: [23, 32, 50] },
+  ] }, { variant: 'stacked100', size: { width: 360, height: 300 }, annotations: [{ kind: 'callout', id: 'note', at: { categoryId: 'Americas', seriesId: 'a' }, text: 'Mid note' }] });
+  const note = geometry.labels.find((label) => label.id === 'annotation:note')!;
+  expect(note.hidden).toBeUndefined();
+  expect(note.leader!.curved).toBe(false);
+});
+
+// A free spot with a clear leader won at any distance: the leader then curved across the whole plot.
+it('a callout keeps to its mark where a line straight down to it only pauses at a number', () => {
+  const values = [40, 57, 74, 91, 48, 65, 82, 99, 56, 73, 90, 47, 64, 81, 98, 55];
+  const geometry = drawn('combo', { categories: values.map((_, i) => ({ id: `c${i}`, label: `Paid social campaign ${i}` })), series: [
+    { id: 'spend', label: 'Spend', values }, { id: 'roas', label: 'ROAS', kind: 'line', axis: 'secondary', values: [1.5, 2.2, 2.9, 1.6, 2.3, 3, 1.7, 2.4, 3.1, 1.8, 2.5, 3.2, 1.9, 2.6, 3.3, 2] },
+  ] }, { title: 'Spend and ROAS by campaign', size: { width: 360 }, source: 'Invented example', annotations: [{ kind: 'callout', id: 'note', at: 'c0', text: 'First note' }] });
+  expect(geometry.labels.find((label) => label.id === 'annotation:note')!.leader!.curved).toBe(false);
+});
+it('a callout on the last point of an area stands beside its number', () => {
+  const geometry = drawn('line', { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], series: [{ id: 'r', label: 'Reservations', values: [48, 51, 47, 53, 56, 63, 68, 66, 57, 54, 52, 58] }] },
+    { variant: 'area', title: 'Reservations left the plan corridor only during the summer promotion', subtitle: 'Reservations in k', valueLabels: 'extremes', valueAxis: { show: true }, size: { width: 360 },
+      annotations: [{ kind: 'callout', id: 'note', at: 'Dec', text: 'First note here' }] });
+  const note = geometry.labels.find((label) => label.id === 'annotation:note')!;
+  expect(geometry.plot.x + geometry.plot.w - note.rect.x - note.rect.w).toBeLessThan(40);
+});
+
+// The strip under the axis was cut away as empty. With names over every column it is the only room for a note.
+it('a callout on a staircase chart with parts below zero stands under the axis', () => {
+  const sample = getFixtures('column').find(({ id }) => id === 'staircase-labels-stacked-auto-height')!;
+  const first = sample.data.categories[0]!;
+  const geometry = drawn('column', sample.data, { ...sample.options, annotations: [{ kind: 'callout', id: 'note', at: typeof first === 'object' ? first.id : first, text: 'First note' }] });
+  expect(geometry.labels.find((label) => label.id === 'annotation:note')!.rect.y).toBeGreaterThan(Math.max(...geometry.marks.bars[0]!.segments!.map(({ rect }) => rect.y + rect.h)));
+});
+
+// The head of a difference that ends inside another bar was drawn in ink on the ink of that bar.
+it('the arrow head of a difference over another bar takes the paint of its line', () => {
+  const geometry = drawn('bar', { categories: ['2021', '2022', '2023', '2024'], series: [{ id: 'a', values: [100, 101, 30, 105] }] },
+    { size: { width: 480, height: 300 }, annotations: [{ kind: 'diff', from: '2021', to: '2023' }] });
+  const head = geometry.scene.find((node) => node.part === 'arrowHead') as { fill: { theme?: { kind: string } } };
+  expect(head.fill.theme?.kind).toBe('line-on-fill');
+});

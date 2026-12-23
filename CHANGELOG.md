@@ -68,6 +68,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Combo and Pareto: a line value that does not fit right over its point stands close over it where there is room. Before, it jumped a whole text row up.
 - Combo and Pareto: a line value no longer stands under the axis among the category names. Before, a low first share on a Pareto could take the place of the first category name.
 - Combo and Pareto: a growth bracket for the columns ends at the columns where the chart has room. Before, its arrow could stop above the line over them and read as the growth of the line. The arrowhead of a growth bracket or a far difference ends above the value of its column and does not cover it.
+- Combo and Pareto: with axis titles, a growth bracket stays under them. Before, it could run up through the title of the chart.
 - Combo: a stack total stays over its stack where a line runs close above it. The top segment then prints its own value where it fits. Before, the total stood inside the top segment and read as its value.
 - Combo: a `diff` or `delta` between two columns that are not neighbours runs as the bracket over the columns, as on a column chart. Before, it was often not drawn. `placement: "label"` keeps the arrow between the columns.
 - Combo: a computed change stays out of the tick labels of the value axes where it can.
@@ -408,6 +409,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Value line: the label of an average line stays off the edge of a phone card where the plot has a free place for it.
 - Column, line and combo: a `text` annotation on a category stands past the value printed there. It stands above the value, below it under a negative column, and beside it on a row. Before, the text went to the notes.
 - An `arrow` annotation that meets a printed value ends before the value and keeps its head.
+- Bar: the arrow of a difference between two bars that ends inside a third bar shows its head. Before, the head had the colour of the bar.
 - The leader of a callout or note runs through no other label where a clear place is free.
 - The icon of a callout stands at the end of the text that faces its mark, so the leader does not run back behind the text.
 - A note beside its value draws no short dash between the two. Before, the dash could read as a minus sign.

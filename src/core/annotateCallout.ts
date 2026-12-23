@@ -142,7 +142,7 @@ const LEADER_LABEL_CLEARANCE = 3;
  * owner key must match, absent ones included: a column total's anchor (a
  * category alone) never takes a segment's value as its own.
  */
-function printsAnchor(claim: OccupiedClaim, anchor: OwnerRef): boolean {
+export function printsAnchor(claim: OccupiedClaim, anchor: OwnerRef): boolean {
   if (claim.kind !== 'label' || claim.owner.annotationId !== undefined) return false;
   const keys = ['seriesId', 'categoryId', 'segmentId', 'pointId', 'valueLineId', 'rowId', 'colId'] as const;
   return keys.some((key) => anchor[key] !== undefined) && keys.every((key) => claim.owner[key] === anchor[key]);

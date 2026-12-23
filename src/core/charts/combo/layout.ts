@@ -217,6 +217,8 @@ function annotateCombo(
     defaultSpan: cats.length >= 2 && columns.length > 0 ? { from: cats[0]!.id, to: cats[cats.length - 1]!.id } : undefined,
     occupied,
     plot: annPlot,
+    // The axis titles stand over the plot: a leg does not end over them.
+    laneCeiling: annPlot.y,
     bandCeiling: area.frame.plot.y,
     ceilingRects,
     valueLineRows: area.valueLineRows,
