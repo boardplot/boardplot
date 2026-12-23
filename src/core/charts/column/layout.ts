@@ -24,14 +24,14 @@ import { stackBreakReversesOrder } from '../band/breakOrder';
  */
 
 import { maxOf, pushAll } from '../../arrays';
-import { BAND_PAD, bracketsOverColumns, hiddenValueLineReserve, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { PARTIAL_KEY, partialIds, toDateFits, toDateRoom } from '../../partialPeriod';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { noTotal } from '../../stackAdds';
-import { emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
-import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
+import { emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, bracketsOverColumns, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
+import { categoryTargetFields } from '../../annotateFields';
 import { rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geometry';
 import { leaderPath, linePath } from '../../svgPath';
 import { fmtPathNumber as fmt } from '../../curve';

@@ -14,6 +14,7 @@
 
 import { measureCagr, runAnnotatePass } from './annotate';
 import { drawCagrArm, drawHorizontalLevelDiff } from './annotateArms';
+import { bracketsOverColumns, hiddenValueLineReserve, spliceAnnotationNodes } from './annotateHost';
 import { losesLabel } from './annotateParts';
 import { corridorEdgeRects } from './annotateTargets';
 import { publishDeferred } from './deferred';
@@ -34,7 +35,7 @@ function valueAnnotationLabels(labels: readonly PlacedLabel[], annotations: unkn
 }
 
 export function linkAnnotateEngine(): void {
-  publishDeferred('annotate', { runAnnotatePass, measureCagr, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects, bracketLostArrows, inTightForm, losesLabel });
+  publishDeferred('annotate', { runAnnotatePass, measureCagr, settleEventLane, emitEventLane, fullestLane, drawCagrArm, drawHorizontalLevelDiff, valueAnnotationLabels, corridorEdgeRects, bracketLostArrows, inTightForm, losesLabel, spliceAnnotationNodes, bracketsOverColumns, hiddenValueLineReserve });
 }
 
 linkAnnotateEngine();

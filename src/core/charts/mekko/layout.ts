@@ -40,8 +40,7 @@ import { structureCount } from '../../structureCounts';
  */
 
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
-import { runAnnotatePass } from '../../annotatePass';
-import { spliceAnnotationNodes } from '../../annotateFields';
+import { runAnnotatePass, spliceAnnotationNodes } from '../../annotatePass';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import type { RoundingAdjustment } from '../../shareRounding';

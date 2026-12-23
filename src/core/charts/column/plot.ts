@@ -8,7 +8,7 @@ import { DEFAULT_TARGET, typeClassCap } from '../../target';
  * value scale.
  */
 
-import { BAND_PAD, bracketsOverColumns, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { axisTitleAllowed, measureValueAxisWidth, planCategoryTitle, planValueAxisTitle, valueAxisTitleBand, valueAxisTitleText, valueAxisUnit } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
@@ -43,7 +43,7 @@ import { bandScale, brokenLinearScale, linearScale, seatRoom } from '../../scale
 import { defaultMeasurer, type FontSpec } from '../../text';
 import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
 import type { Annotation } from '../../types/annotations';
-import { percentCellsOnly, percentLevels } from '../../annotatePass';
+import { percentCellsOnly, percentLevels, bracketsOverColumns } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';

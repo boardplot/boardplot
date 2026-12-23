@@ -9,13 +9,10 @@
  * never back.
  */
 
-import { rectContains, type Rect } from './geometry';
+import type { Rect } from './geometry';
 import type { Annotation } from './types/annotations';
 import type { Id } from './types/cell';
-import type { PlacedLabel, SceneNode } from './types/scene';
 import type { TargetScaleInput } from './annotateTargets';
-import { pushAll } from './arrays';
-import { contrastInkPaint } from './theme';
 import { defaultSetSpec, formatterFromExample, formatWithSpec, RULE_SET } from './formatSpec';
 
 export type CategoryBand = { x: number; w: number } | { y: number; h: number };
@@ -51,46 +48,6 @@ export function categoryTargetFields(
     resolveCategoryBand: categoryBandFromCenters(ids, plot, centerOf, axis),
     bandPlot: plot,
   };
-}
-
-/** Washes a chart lays behind its marks: a target band draws over them, or an opaque wash would hide it. */
-const WASHES = new Set(['highlightBand', 'rowTint', 'quadrantTint', 'strategyZoneCell']);
-
-/**
- * Puts the band and attainment fills of the annotation pass behind the chart's marks, gridlines and
- * lines, and the other annotation nodes on top. A fill that would cover a wash whole, as an era shade
- * over a highlighted category does, goes behind the washes. The part of a column or bar past its target
- * is painted on it, right after it: a fill as wide as the column would hide behind it. On a stack
- * every fill stays behind the segments. A value of `labels` that stands on the painted part takes the ink that reads on it.
- */
-export function spliceAnnotationNodes(nodes: SceneNode[], annotationNodes: SceneNode[], labels: readonly PlacedLabel[] = []): void {
-  const isFill = (node: SceneNode) => node.part === 'band' || node.part === 'attainment';
-  const fills = annotationNodes.filter(isFill);
-  const rest = nodes.splice(0);
-  const washes = fills.length === 0 ? [] : rest.flatMap((node, i) => node.t === 'rect' && WASHES.has(node.part ?? '') ? [{ i, rect: node.rect }] : []);
-  const covers = (node: SceneNode) => node.t === 'rect' && washes.some((wash) => rectContains(node.rect, wash.rect, -1));
-  const at = washes.length > 0 ? washes[washes.length - 1]!.i + 1 : 0;
-  const marks = rest.filter((node) => node.part === 'bar' || node.part === 'segment');
-  const stacked = new Set(marks.map((node) => node.part === 'segment' ? node.owner?.seriesId : undefined)).size > 1;
-  const over = new Map<SceneNode, SceneNode>();
-  for (const fill of stacked ? [] : fills) {
-    if (fill.part !== 'attainment' || fill.t !== 'rect') continue;
-    const mark = marks.find((node) => node.t === 'rect' && rectContains(node.rect, fill.rect, -0.5));
-    if (!mark) continue;
-    over.set(mark, fill);
-    for (const label of labels) if (!label.hidden && rectContains(fill.rect, label.rect)) label.ink = contrastInkPaint(fill.fill);
-  }
-  const painted = new Set(over.values());
-  const behind = fills.filter((node) => !painted.has(node));
-  pushAll(nodes, behind.filter(covers));
-  pushAll(nodes, rest.slice(0, at));
-  pushAll(nodes, behind.filter((node) => !covers(node)));
-  for (const node of rest.slice(at)) {
-    nodes.push(node);
-    const fill = over.get(node);
-    if (fill) nodes.push(fill);
-  }
-  pushAll(nodes, annotationNodes.filter((node) => !isFill(node)));
 }
 
 export function isCategoryAlongY(band: CategoryBand): band is { y: number; h: number } {

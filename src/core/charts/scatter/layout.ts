@@ -27,8 +27,7 @@ import { structureCount } from '../../structureCounts';
  */
 
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
-import { emptyAnnotatePass, runAnnotatePass } from '../../annotatePass';
-import { spliceAnnotationNodes } from '../../annotateFields';
+import { emptyAnnotatePass, runAnnotatePass, spliceAnnotationNodes } from '../../annotatePass';
 import { type FrameResult, type LegendItemInput } from '../../frame';
 import { staticFrame, storyFrameFit } from '../../footer';
 import { currentSmallValues, formatScopeKey, withSmallValues } from '../../formatPrecision';

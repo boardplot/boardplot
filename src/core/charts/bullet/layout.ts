@@ -25,8 +25,8 @@ import { bandFor } from '../../bandSelect';
 
 import type { AnchorResolution } from '../../annotate';
 import { BAND_PAD } from '../../annotateParts';
-import { runAnnotatePass } from '../../annotatePass';
-import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
+import { runAnnotatePass, spliceAnnotationNodes } from '../../annotatePass';
+import { categoryTargetFields } from '../../annotateFields';
 import { applyValueAxisTitleInk, layoutValueAxis, planValueAxisTitle, tickFormatter, valueAxisTitleRequest } from '../../axis';
 import { contrastRatio } from '../../color';
 import { defaultSetSpec, engineNumberSpec, exampleSpec, formatWithSpec, parseFormatExample, roundedNumber, type NumberFormatSpec } from '../../formatSpec';

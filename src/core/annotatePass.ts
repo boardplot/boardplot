@@ -17,7 +17,7 @@
  * Nothing about the layouts changes: they call the same function with the
  * same input and read the same result. The small helpers beside the pass
  * (`indicator100LabelRect`, `pruneOrphanAnnotationArms`,
- * `categoryTargetFields`, `spliceAnnotationNodes`, `valueLineHasTargetExtras`)
+ * `categoryTargetFields`, `valueLineHasTargetExtras`)
  * stay where they were: each is a few hundred bytes and the bundler drops the
  * rest of their module.
  */
@@ -27,6 +27,8 @@ import type { AnnotatePassInput, AnnotatePassResult } from './annotate';
 import type { EmittedLane, LaneSettleInput, SettledLane } from './eventLane';
 import type { FrameResult } from './frame';
 import type { OccupiedIndex } from './label/occupied';
+import type { PlacedLabel, SceneNode } from './types/scene';
+import { pushAll } from './arrays';
 import { parseFormatExample, specUnitKind } from './formatSpec';
 
 registerDeferredLoader('annotate', () => import('./annotateEngine').then((module) => module.linkAnnotateEngine()));
@@ -126,4 +128,20 @@ export function corridorEdgeRects(...args: Parameters<AnnotateEngine['corridorEd
 /** Draws a settled lane; a lane exists only once the engine is here. */
 export function emitEventLane(...args: Parameters<AnnotateEngine['emitEventLane']>): EmittedLane {
   return requireDeferred('annotate').emitEventLane(...args);
+}
+
+/** Adds the drawn annotations to the scene. The engine puts the fills of a band behind the marks. */
+export function spliceAnnotationNodes(nodes: SceneNode[], annotationNodes: SceneNode[], labels?: readonly PlacedLabel[]): void {
+  if (annotationNodes.some(({ part }) => part === 'band' || part === 'attainment')) requireDeferred('annotate').spliceAnnotationNodes(nodes, annotationNodes, labels);
+  else pushAll(nodes, annotationNodes);
+}
+
+/** Whether a difference draws as the growth bracket over the columns. */
+export function bracketsOverColumns(...args: Parameters<AnnotateEngine['bracketsOverColumns']>): boolean {
+  return (args[0].kind === 'diff' || args[0].kind === 'delta') && requireDeferred('annotate').bracketsOverColumns(...args);
+}
+
+/** The right margin that value line labels without a seat need. 0 when every such label has one. */
+export function hiddenValueLineReserve(...args: Parameters<AnnotateEngine['hiddenValueLineReserve']>): number {
+  return args[0].some(({ kind, hidden }) => kind === 'valueLine' && hidden) ? requireDeferred('annotate').hiddenValueLineReserve(...args) : 0;
 }

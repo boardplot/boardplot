@@ -61,7 +61,8 @@ import type {
   ShownTexts,
 } from './types/scene';
 import type { Theme } from './types/theme';
-import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, lineLabelGutterLines, namedLineText, pruneOrphanAnnotationArms, tightForm } from './annotateParts';
+import { lineLabelGutterLines } from './annotateHost';
+import { BRACKET_TICK, indicator100LabelRect, LEG_ROOM, namedLineText, pruneOrphanAnnotationArms, tightForm } from './annotateParts';
 import { SHARES_OF_ONE_WHOLE_FIX } from './stackAdds';
 import { maxOf, pushAll } from './arrays';
 
