@@ -978,7 +978,7 @@ function segmentsCrossInterior(a: Point, b: Point, c: Point, d: Point): boolean 
 function edgePoint(node: DiagramNode, rect: Rect, toward: Point): Point {
   if (node.shape.kind !== 'circle') return pointOnRectToward(rect, toward);
   const centre = rectCenter(rect);
-  const scale = rect.w / 2 / Math.max(1e-9, Math.hypot(toward.x - centre.x, toward.y - centre.y));
+  const scale = Math.min(rect.w, rect.h) / 2 / Math.max(1e-9, Math.hypot(toward.x - centre.x, toward.y - centre.y));
   return qPoint({ x: centre.x + (toward.x - centre.x) * scale, y: centre.y + (toward.y - centre.y) * scale });
 }
 
