@@ -744,12 +744,8 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
       continue;
     }
     const redundant = queued.redundant && !pinOverDensity && !peakNeighbours && !missed;
-    const runClear = (from: Point, to: number): boolean =>
-      !occupied.some({ x: from.x - 0.5, y: Math.min(from.y, to) + 0.5, w: 1, h: Math.max(0, Math.abs(to - from.y) - 1) }, 0,
-        o => o.kind === 'mark' && !isOwnMark(o.owner, queued.owner, queued.kind, o.part));
-    const late = missed && queued.late?.seats.filter(({ leaderFrom: from, rect }) => runClear(from!, rect.y + rect.h)
-      // Two pixels of air to the numbers beside the leader.
-      && !occupied.some({ x: from!.x - 2.5, y: rect.y + rect.h, w: 5, h: from!.y - rect.y - rect.h }, 0, o => o.kind === 'label'));
+    const runClear = (from: Point, to: number): boolean => leaderRunClear(occupied, queued, from, to);
+    const late = missed && queued.late?.seats.filter((seat) => lateSeatClear(occupied, queued, seat));
     const req = redundant || queued.candidates.length === 0 ? queued : withLiftLeaders(late ? { ...queued, leaderClear: true, candidates: [...queued.candidates, ...late] } : queued, ownedPoint(queued), runClear);
     const first = req.candidates[0];
     const slots = first && queued.candidates.length === 1 ? [first.slot] : queued.candidates.map(c => c.slot);
@@ -1428,6 +1424,15 @@ export function leaderPieces(d: string, steps = 8): [Point, Point][] {
   return Array.from({ length: steps }, (_, i) => [at(i / steps), at((i + 1) / steps)] as [Point, Point]);
 }
 
+/** A leader moved with its label. */
+export function translateLeaderPath(path: string, dx: number, dy: number): string {
+  let coordinateIndex = 0;
+  return path.replace(
+    /-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/gi,
+    (raw) => String(Number(raw) + (coordinateIndex++ % 2 === 0 ? dx : dy)),
+  );
+}
+
 /** The box a leader piece runs through, at least a pixel thick. */
 function pieceBox(a: Point, b: Point): Rect {
   const x = Math.min(a.x, b.x) - 0.5;
@@ -1526,6 +1531,17 @@ function withLiftLeaders(req: LabelRequest, ownedPoint: boolean, runClear: (from
   });
   return changed ? { ...req, candidates, ...(req.leaderClear ? {} : { leaderClear: true }) } : req;
 }
+
+/** Whether no other owner's mark stands in the run of a vertical leader. */
+const leaderRunClear = (occupied: OccupiedIndex, req: LabelRequest, from: Point, to: number): boolean =>
+  !occupied.some({ x: from.x - 0.5, y: Math.min(from.y, to) + 0.5, w: 1, h: Math.max(0, Math.abs(to - from.y) - 1) }, 0,
+    o => o.kind === 'mark' && !isOwnMark(o.owner, req.owner, req.kind, o.part));
+
+/** Whether the leader of a seat over its mark crosses no other mark and keeps two pixels of air to the numbers beside it, and on request to the arrows and brackets of annotations. */
+export const lateSeatClear = (occupied: OccupiedIndex, req: LabelRequest, { leaderFrom: from, rect }: SlotCandidate, offAnnotations = false): boolean =>
+  leaderRunClear(occupied, req, from!, rect.y + rect.h)
+  && !occupied.some({ x: from!.x - 2.5, y: rect.y + rect.h, w: 5, h: from!.y - rect.y - rect.h }, 0,
+    o => o.kind === 'label' || (offAnnotations && o.kind === 'annotation' && !isValueLine(o)));
 
 const isConnector = (claim: OccupiedClaim): boolean => claim.kind === 'mark' && claim.part === 'connector';
 /** A claim of a value line: the annotation rule of an average, a target or a benchmark. */

@@ -405,6 +405,9 @@ function drawLiftedCagrArm(
     const legStartY = buriedA ? reach(a, ARM_START_GAP) : fromY - ARM_START_GAP;
     const tipY = buriedB ? reach(b, endGap) : toY - endGap;
     const legEndY = tipY - look.shaftEnd;
+    // Ends shorter than the chart asks for lift the run into the air over it; where a header or the canvas edge takes that air, it stays.
+    const raised = Math.min(legStartY, tipY) - (input.cagrEnds ?? 0);
+    if (raised < armY && labelAt(raised).y >= 0 && !input.occupied.hits(runAt(raised), 2) && !input.occupied.hits(labelAt(raised), 2)) armY = raised;
     const up = legRuns(input.occupied, a.x, armY, legStartY, a).reverse()
       .map(([top, bottom]) => `M${a.x} ${bottom}L${a.x} ${top}`).join('');
     const down = legRuns(input.occupied, b.x, armY, legEndY, b)

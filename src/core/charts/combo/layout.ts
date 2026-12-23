@@ -51,6 +51,7 @@ import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { boxGap, rectsOverlap, type Rect } from '../../geometry';
 import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
+import { leadShiftedTotals } from '../band/crowdedRow';
 import { layoutSeats, losesLabel } from '../band/seatTrial';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
@@ -805,6 +806,7 @@ function layoutComboFramePass(
       })
     : undefined;
   if (lane) pushAll(warnings, lane.warnings);
+  if (domain.columns.length > 1) leadShiftedTotals(solved, requests, occupied, solveCtx, domain.cats, area.band);
   const assembled = assembleComboGeometry({ env, domain, area, paints, geometry, solved, annotated, occupied, warnings, lane });
   assembled.scene = raiseOverRules(assembled.scene, crossed);
   return assembled;

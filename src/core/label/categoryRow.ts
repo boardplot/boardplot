@@ -155,7 +155,8 @@ export interface CategoryRowInput {
    * `crossesBetween: false`), so their labels anchor inward: the first
    * starts at its point and the last ends at it. Otherwise every
    * label centres on its category, clamped inside the outer edges of the
-   * first and last band.
+   * first and last band. A line's date axis then centres its two end
+   * names where the margin has room (centreEndNames).
    */
   edgeAnchored?: boolean;
   /**

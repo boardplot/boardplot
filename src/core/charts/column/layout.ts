@@ -62,6 +62,7 @@ import { CAGR_PAD, CATEGORY_NOTES, type ColumnArea, type ColumnDomain, type Colu
 import { columnPaints } from './paints';
 import { columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
+import { leadShiftedTotals } from '../band/crowdedRow';
 import { layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
 import { disclosuresShown } from '../../notes';
 import { brokenAxisEnds, drawnExtent } from '../../scale';
@@ -1391,6 +1392,7 @@ function layoutColumnPass(
   const inPanel = panelTypeClass(options) !== undefined;
   const digitWarnings = seatDigits(digits, solved, occupied, solveCtx, warnings, (id) => !inPanel && !pointedAt.has(id),
     [...scene.nodes, ...annotated.nodes, ...(lane?.nodes ?? [])]);
+  if (domain.dataSeries.length > 1) leadShiftedTotals(solved, requests, occupied, solveCtx, domain.cats, area.band);
   const placed: PlacedLabel[] = [...solved.placed, ...annotated.labels];
   // Totals keep their outline also where every leader is cut away below.
   if (placed.some((label) => !label.hidden && label.leader)) {

@@ -44,6 +44,7 @@ import {
   solveLabels,
   type LabelRequest,
   type SolveCtx,
+  translateLeaderPath,
 } from '../../label/solver';
 import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveCanvasOptions, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { mergeLocale } from '../../normalize/optionShapes';
@@ -2929,14 +2930,6 @@ function prefixPanelOwner(owner: OwnerRef, prefix: string): OwnerRef {
 
 function translateRect(rect: Rect, dx: number, dy: number): Rect {
   return { ...rect, x: rect.x + dx, y: rect.y + dy };
-}
-
-function translateLeaderPath(path: string, dx: number, dy: number): string {
-  let coordinateIndex = 0;
-  return path.replace(
-    /-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/gi,
-    (raw) => String(Number(raw) + (coordinateIndex++ % 2 === 0 ? dx : dy)),
-  );
 }
 
 function authoredOccupiedBounds(geometry: Geometry): Rect {

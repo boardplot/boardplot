@@ -26,8 +26,9 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
 import { maxOf, minOf } from '../../arrays';
 import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
-import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass } from '../../theme';
-import type { InternalFootnoteOptions } from '../../frame';
+import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, textSides } from '../../theme';
+import { calendarMonths } from '../../calendarLabels';
+import { type InternalFootnoteOptions, unitMissing } from '../../frame';
 import { applyValueAxisTitleInk } from '../../axis';
 import { PARTIAL_KEY, partialIds, saysToDate, toDateFits } from '../../partialPeriod';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
@@ -57,7 +58,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { bumpNamesMuted, CROSSED_IN_TURN, END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, type EndpointLabelStrategy, INLINE_FALLBACK, KEY_FIRST, lineToDateIds, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelsFollowShape, referenceNameRequests, seatsInTurn, usesEndLabelKey, usesInlineFallback } from './labels';
+import { bumpNamesMuted, centreEndNames, CROSSED_IN_TURN, END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, endUnitSuffix, type EndpointLabelStrategy, INLINE_FALLBACK, KEY_FIRST, lineToDateIds, OWN_END_AIR, PLOT_END_AIR, POINT_LABEL_CENTERED_ROOM, pointLabelsFollowShape, referenceNameRequests, seatsInTurn, UNIT_FIRST, usesEndLabelKey, usesInlineFallback } from './labels';
 import { lineLabelModes } from './labelModes';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
@@ -356,6 +357,7 @@ function annotateLine(
   if (!annotations.length && !labelRequests?.length && isCachedTextMeasurer(env.measure)) return emptyAnnotatePass();
   const { options, cats, dataSeries, drawnSeries, refSeries, pv, rowOf, isStacked, cumTop, rebased, absOf, compositionInvalidAt } = domain;
   const { plot, y, xOf, categoryOrder: catIndex } = area;
+  const unitFirst = (options as { [UNIT_FIRST]?: ReadonlyMap<Id, boolean> })[UNIT_FIRST];
   const anchorSeries = [...drawnSeries, ...refSeries.filter((s) => scene.nodes.some((node) => node.part === 'referenceLine' && node.owner.seriesId === s.id))];
   const anchorError = (ref: AnchorRef): string => {
     const norm = typeof ref === 'string' ? { categoryId: ref } : ref;
@@ -405,12 +407,15 @@ function annotateLine(
     // stays absolute. absOf === pvOf outside stacked100-area, and rebase100 is ignored under
     // stacked100-area, so under rebase100 the plotted index is the value.
     const value = rebased ? v : (absOf(s, ci) ?? v);
+    // An annotation of the value alone still repeats a first value that prints its unit.
+    const pointId = `point:${s.id}:${c.id}`;
+    const withUnit = unitFirst?.has(pointId) ? (printedLabels ?? labelRequests)?.find((label) => label.id === pointId) : undefined;
     const markerRadius = scene.marks.series.find(entry => entry.seriesId === s.id)?.points.find(point => point.categoryId === c.id)?.markerRadius;
     return {
       x: xOf(ci),
       y: py,
       value,
-      pointValueText: (rebased ? domain.fmt : domain.valueSpec.forSeries(s, s.vals[ci]?.format))(value),
+      pointValueText: withUnit?.text ?? (rebased ? domain.fmt : domain.valueSpec.forSeries(s, s.vals[ci]?.format))(value),
       format: rebased ? undefined : s.format,
       date: c.date, label: c.label ?? c.id,
       owner: { categoryId: c.id, seriesId: s.id },
@@ -887,17 +892,77 @@ export function layoutLine(
  * and the values past the thinned row take the seats that the texts leave.
  */
 function drawTexts(data: LineChartData, options: import('../../types/options').LineOptions, gridKey?: { geometry?: Geometry<LineMarks, LineDerived> }): Geometry<LineMarks, LineDerived> {
-  let now = drawNamed(data, options, gridKey);
+  let [now, at] = [drawNamed(data, options, gridKey), options];
   const plain = data.series.length > 1 && options.annotations?.some((a) => a.kind === 'valueLine' && a.label === undefined && typeof a.value !== 'number') ? [{ [PLAIN_MEAN]: true }] : [];
   const last = VALUES_LAST in now ? [{ [VALUES_LAST]: true }] : [];
   const texts = (of: typeof now) => new Set([...wholeLabels(of, true)].filter((id) => !/^(point|category):/.test(id)));
   for (const change of [...plain, ...last, ...(plain.length ? last.map((values) => ({ ...plain[0], ...values })) : [])]) {
     if (!now.labels.some((label) => label.hidden === 'collision' && (label.kind === 'series' || label.owner.annotationId !== undefined))) break;
-    const next = drawNamed(data, { ...options, ...change } as typeof options);
+    const nextOptions = { ...options, ...change } as typeof options;
+    const next = drawNamed(data, nextOptions);
     const [printed, prints] = [texts(now), texts(next)];
-    if (prints.size > printed.size && [...printed].every((id) => prints.has(id))) now = next;
+    if (prints.size > printed.size && [...printed].every((id) => prints.has(id))) [now, at] = [next, nextOptions];
   }
-  return now;
+  return withoutAxisValues(withFirstUnits(data, at, now));
+}
+
+/** Internal: an area's first values by label id, and whether the value axis prints the same number at the same height (firstValues). */
+const FIRST_VALUES = Symbol('firstValues');
+const firstValuesOf = (geometry: LineGeometry) => (geometry as { [FIRST_VALUES]?: ReadonlyMap<Id, boolean> })[FIRST_VALUES] ?? new Map<Id, boolean>();
+
+/** An area's first values. A value the author asks for (valueLabels, labels.point, its own label, a pin, a move or an annotation that prints in it) is never the axis's. */
+function firstValues({ options, drawnSeries, cats, pv, rowOf, lastIdxOf }: LineDomain, { axes, labels }: LineGeometry): Map<Id, boolean> {
+  const ticks = axes.flatMap((axis) => axis.axis === 'y' ? axis.ticks.filter((tick) => tick.labelId).map((tick) => Number(tick.at)) : []);
+  const asked = options.valueLabels !== undefined || Boolean(options.labels && options.labels.point);
+  return new Map(drawnSeries.flatMap((s) => {
+    const row = pv[rowOf.get(s)!]!;
+    const ci = row.findIndex((value) => value !== null);
+    if (ci < 0 || ci === lastIdxOf.get(s.id)) return [];
+    const [id, value] = [`point:${s.id}:${cats[ci]!.id}`, row[ci]!];
+    return [[id, !asked && s.vals[ci]!.labelOverride === undefined && !options.labelPlacements?.[id] && !options.labelOffsets?.[id]
+      && !labels.some((label) => label.printedIn === id) && ticks.some((tick) => Math.abs(tick - value) <= 1e-12 * Math.abs(value))] as const];
+  }));
+}
+
+/** Each first value of an area prints the unit as its last value does, where that costs no other label its seat or its words and the chart no unit line. */
+function withFirstUnits(data: LineChartData, options: import('../../types/options').LineOptions, now: LineGeometry): LineGeometry {
+  const firsts = firstValuesOf(now);
+  const bare = now.labels.flatMap((label) => !label.hidden && firsts.get(label.id) === false ? [label.id] : []);
+  if (bare.length === 0 || !endUnitSuffix(options as LineOptions, false) || panelTypeClass(options) === undefined && unitMissing(options as Record<string, unknown>, now)) return now;
+  const withUnit = (units: ReadonlyMap<Id, boolean>): LineGeometry | undefined => {
+    const next = drawNamed(data, { ...options, [UNIT_FIRST]: units } as typeof options);
+    const [prints, texts] = [wholeLabels(next, true), new Map(next.labels.map((label) => [label.id, label.text]))];
+    return [...wholeLabels(now, true)].every((id) => prints.has(id)) && now.labels.every((label) => label.hidden || units.has(label.id) || texts.get(label.id) === label.text) ? next : undefined;
+  };
+  const all = withUnit(new Map(bare.map((id) => [id, false])));
+  if (all) return all;
+  // One value without room for its unit takes it from no other: each tries its seats at the point, then those a step off it.
+  let [drawn, units] = [now, new Map<Id, boolean>()];
+  for (const id of bare) for (const steps of bare.length > 1 ? [false, true] : [true]) {
+    const tried = new Map(units).set(id, steps);
+    const next = units.has(id) ? undefined : withUnit(tried);
+    if (next) [drawn, units] = [next, tried];
+  }
+  return drawn;
+}
+
+/** Takes an area's first value off the chart where the value axis prints the same number at the same height; every other text keeps its seat. */
+function withoutAxisValues(geometry: LineGeometry): LineGeometry {
+  const firsts = firstValuesOf(geometry);
+  const taken = geometry.labels.filter((label) => label.hidden !== 'redundant' && firsts.get(label.id));
+  if (taken.length === 0) return geometry;
+  for (const label of taken) {
+    label.hidden = 'redundant';
+    delete label.leader;
+    delete label.nodeId;
+    const decision = geometry.debug?.decisions.find((entry) => entry.labelId === label.id);
+    if (decision) { decision.chose = 'hidden'; decision.reason = 'printed on the value axis'; }
+  }
+  const ids = new Set(taken.map((label) => label.id));
+  geometry.warnings = geometry.warnings.filter((warning) => warning.code !== 'label-hidden' || !ids.has(String(warning.detail?.labelId)));
+  const nodes = new Set(taken.flatMap(({ id }) => ['label', 'leader', 'plate', 'label-backing'].map((part) => `${part}:${id}`)));
+  geometry.scene = geometry.scene.filter((node) => !nodes.has(node.id));
+  return geometry;
 }
 
 type LineGeometry = Geometry<LineMarks, LineDerived>;
@@ -1447,10 +1512,15 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     solved.placed = solved.placed.map((label) => seated.get(label.id) ?? label);
     solved.decisions = [...solved.decisions.filter((decision) => !seated.has(decision.labelId)), ...filled.decisions.filter((decision) => seated.has(decision.labelId))];
   }
+  if (!domain.x && area.catPlan.rotation === 0 && calendarMonths(domain.cats.map((c) => c.date ?? String(c.id)))) {
+    const sides = textSides(theme, options, size.width);
+    centreEndNames({ placed: solved.placed, plan: area.catPlan, cats: domain.cats, xOf: area.xOf, sides: { left: sides.left, right: size.width - sides.right }, occupied, pad: solveCtx.labelPad! - 1e-6 });
+  }
   const geometry = assembleLineGeometry({
     env, domain, area, text, reserves, scene, plan, solved, annResult, ratioTierResult, occupied, warnings, lane, paints,
   });
   // Read by layoutLine only; a symbol key stays out of the published geometry.
+  if (domain.variant === 'area') Object.assign(geometry, { [FIRST_VALUES]: firstValues(domain, geometry) });
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });

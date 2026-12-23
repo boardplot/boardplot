@@ -7,11 +7,12 @@ import { DEFAULT_TARGET } from '../../target';
 import { unitPrinted } from '../../frame';
 import type { Point, Rect } from '../../geometry';
 import { drawnStroke } from '../../curve';
-import { polylineYAt, rectContains, rectsOverlap, segmentHitsRect, sideAwayFrom } from '../../geometry';
+import { polylineYAt, rectContains, rectsOverlap, sameRect, segmentHitsRect, sideAwayFrom } from '../../geometry';
 import { preparePolyline, type PolylineQueries } from '../../polyline';
 import { categoryLineAlign, rotatedClaimRect, yearRowRequests, type CategoryRowPlan } from '../../label/categoryRow';
 import { SWATCH_RESERVE } from '../../label/emit';
-import { leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
+import type { OccupiedIndex } from '../../label/occupied';
+import { leaderPieces, PRIORITY, translateLeaderPath, type LabelRequest, type SlotCandidate } from '../../label/solver';
 import { resolveSubtitle } from '../../normalize/shared';
 import { type FontSpec, type TextMeasurer } from '../../text';
 import type { Id } from '../../types/cell';
@@ -60,6 +61,8 @@ export const END_LABEL_WIDE = Symbol('lineEndLabelWide');
 export const KEY_FIRST = Symbol('lineKeyFirst');
 /** Internal retry: centred endpoint room gives a hidden point value the plot width it needs. */
 export const POINT_LABEL_CENTERED_ROOM = Symbol('pointLabelCenteredRoom');
+/** Internal: the first values of an area that print the unit as the last value does, and whether each may stand up to a line off its point for it (layout.ts). */
+export const UNIT_FIRST = Symbol('lineUnitFirst');
 /** The inline names stand in for end names that did not fit (layout.ts). */
 export const INLINE_FALLBACK = Symbol('lineInlineFallback');
 /** An inline name takes the nearest seat over or under its line, crossed or not (layout.ts). */
@@ -180,10 +183,12 @@ export function endUnitSuffix(options: LineOptions, unitless: boolean): string {
 /**
  * The unit the printed values carry. A rank ladder prints its measure beside
  * rank ticks, so every value carries the unit there, whatever the subtitle
- * says; elsewhere the last value carries it when nothing else prints it.
+ * says; elsewhere the last value carries it when nothing else prints it, and
+ * so does an area's first value where it has room (UNIT_FIRST).
  */
-export function valueUnit(options: LineOptions, isBump: boolean, rebased: boolean): { endUnitSuffix: string; unitOnEvery: boolean } {
-  return isBump ? { endUnitSuffix: options.unit ?? '', unitOnEvery: true } : { endUnitSuffix: endUnitSuffix(options, rebased), unitOnEvery: false };
+export function valueUnit(options: LineOptions, isBump: boolean, rebased: boolean): { endUnitSuffix: string; unitOnEvery: boolean; unitFirst?: ReadonlyMap<Id, boolean> } {
+  return isBump ? { endUnitSuffix: options.unit ?? '', unitOnEvery: true }
+    : { endUnitSuffix: endUnitSuffix(options, rebased), unitOnEvery: false, unitFirst: (options as { [UNIT_FIRST]?: ReadonlyMap<Id, boolean> })[UNIT_FIRST] };
 }
 
 /**
@@ -926,7 +931,8 @@ function pointLabelSeeds(input: PointLabelInput): PointLabelSeed[] {
 
 /**
  * A point value's composer and arguments, as its label composes them: the
- * last drawn value takes the end composer and the unit nothing else prints;
+ * last drawn value takes the end composer and the unit nothing else prints
+ * (an area's first value takes that unit too);
  * a rebased index has no source. The arguments after the content.
  */
 function pointValueArgs(input: PointLabelInput, ci: number, last: number | undefined): {
@@ -941,8 +947,8 @@ function pointValueArgs(input: PointLabelInput, ci: number, last: number | undef
   const source = input.rebased ? undefined : cell.format ? { ...series, format: cell.format } : series;
   const pct = input.variant === 'stacked100-area' && !input.sharesWithheld.has(category.id) ? value : null;
   const abs = input.rebased ? value : input.absOf(series, ci);
-  // The last value carries the unit nothing else on the page prints.
-  const unitSuffix = input.unitOnEvery || ci === last ? input.endUnitSuffix : '';
+  // The last value carries the unit nothing else on the page prints, and an area's first value too.
+  const unitSuffix = input.unitOnEvery || ci === last || input.unitFirst?.has(`point:${series.id}:${category.id}`) ? input.endUnitSuffix : '';
   const end = ci === last;
   return {
     composeText: end ? input.composeEndText : input.composeText,
@@ -1219,6 +1225,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
     // A seat beside the point centres 4px + half the value off it: nearer the
     // neighbour's point where the step is narrower than the value plus 8px.
     const beside = computed && input.step > w + 8;
+    const unitSteps = input.unitFirst?.get(`point:${input.series.id}:${category.id}`);
     // A value thinned out or too big for its band is lost, not printed
     // elsewhere: the note line names it. An authored `label: false` is no loss.
     const lost = candidate.suppressed ? {} : { suppressedAs: 'density' as const };
@@ -1312,6 +1319,8 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       // point, level with it, where no end name stands there, then over it
       // past the plot top. The canvas and the frame bound them, not the plot.
       const last = candidate.ci === lastDrawn;
+      // Off the fill of the lead area (fillTo).
+      const offFill = (y: number) => input.fillTo === undefined || (y + labelH / 2 - candidate.py) * (input.fillTo - candidate.py) <= 0;
       const lateFirst = candidate.ci === firstDrawn && firstDrawn > 0 && !input.bump;
       const rescue = [
         // The first focus value has the same level seat as the last value,
@@ -1348,11 +1357,12 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
           penalty: 4.5 + Math.abs(step) / 10, leaderFrom: { x: px, y: candidate.py },
         })) : []),
         // The line's own slope can cross the near seats: the value rises or sinks in small steps, up to one line.
-        // The last seats end at the plot edge, clear of the point before.
-        ...(last && input.loneInPanel ? [candidate.x, input.plot.x + input.plot.w - w / 2].flatMap((x, edge) => [0.5, 0.7, 0.85, 1.05].map((share) => Math.round(share * labelH)).flatMap((gap) => [
+        // The last seats end at the plot edge, clear of the point before. An area's first value may take the
+        // steps for its unit: off the lead fill, then on it.
+        ...(last && input.loneInPanel ? [candidate.x, input.plot.x + input.plot.w - w / 2] : unitSteps ? [px + w / 2] : []).flatMap((x, edge) => [0.5, 0.7, 0.85, 1.05].map((share) => Math.round(share * labelH)).flatMap((gap) => [
           { slot: 'aboveRaised', rect: containedRect(input.plot, x, candidate.py - labelH - gap, w, labelH), penalty: 4.1 + edge * 0.2 + gap / 100 },
           { slot: 'belowRaised', rect: containedRect(input.plot, x, candidate.py + gap, w, labelH), penalty: 4.11 + edge * 0.2 + gap / 100 },
-        ])).filter((seat): seat is typeof seat & { rect: Rect } => seat.rect !== null) : []),
+        ])).filter((seat): seat is typeof seat & { rect: Rect } => seat.rect !== null).map((seat) => offFill(seat.rect.y) ? seat : { ...seat, penalty: seat.penalty + 1 }),
         ...(last && candidate.py - labelH - 5 < input.plot.y ? [{ slot: 'aboveOut', rect: { x: candidate.x - w / 2, y: candidate.py - labelH - 5, w: w, h: labelH }, penalty: order.indexOf('above') }] : []),
       ];
       // A last value before the last category may also start at its point,
@@ -1405,7 +1415,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
         // On a rank ladder a value never sits under its point; with
         // the series gap kept, a value with no seat over its point goes to the note.
         .filter((seat) => !((named || input.bump) && seat.slot.startsWith('below')))
-        .filter((seat) => input.fillTo === undefined || (seat.y + labelH / 2 - candidate.py) * (input.fillTo - candidate.py) <= 0)
+        .filter((seat) => offFill(seat.y))
         .map((seat) => {
           const moved = clearMarker(seat.slot, { x: seat.x, y: seat.y, w, h: labelH });
           return { slot: seat.slot, rect: containedRect(bounds, moved.x, moved.y, w, labelH), penalty: seat.penalty ?? (seat.slot.endsWith('Right') ? 1.5 : order.indexOf(seat.slot)) };
@@ -1436,7 +1446,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
     }
     // A clamped or continued edge can occupy the near seats. Keep the farther seats and leaders.
     const farSeats = continuedEnd || clipped || (input.loneInPanel && candidate.ci === lastDrawn);
-    if (computed && !farSeats) slots = slots.filter(slot => !slot.leaderFrom && !/Shifted|Raised|Step/.test(slot.slot));
+    if (computed && !farSeats) slots = slots.filter(slot => !slot.leaderFrom && (unitSteps && slot.penalty > 4 || !/Shifted|Raised|Step/.test(slot.slot)));
     const preferred = continuedEnd ? undefined : input.shapeSide?.get(candidate.ci);
     if (preferred) {
       const held = slots.filter(slot => slot.slot === preferred);
@@ -1687,6 +1697,44 @@ export function placeCategoryLabels(input: {
   });
   pushAll(input.labelRequests, yearRowRequests(input.plan, bottom + 6));
   return true;
+}
+
+/**
+ * On a date axis the first and last name, each with the words under it ("to date") as one block, centre on their points
+ * once every text has its seat: where the block stays inside the frame's text edges and meets no claim. A name that the
+ * row moved outward made room for its neighbour, and stays.
+ */
+export function centreEndNames(input: {
+  placed: readonly PlacedLabel[];
+  plan: CategoryRowPlan;
+  cats: readonly Category[];
+  xOf: (categoryIndex: number) => number;
+  sides: { left: number; right: number };
+  occupied: OccupiedIndex;
+  pad: number;
+}): void {
+  const { plan: { keep, infos, x, underRow }, occupied } = input;
+  for (const [ci, inward] of [[keep.indexOf(true), 1], [keep.lastIndexOf(true), -1]] as const) {
+    if (ci < 0) continue;
+    const point = input.xOf(ci), off = x(ci) + infos[ci]!.w / 2 - point;
+    if (off * inward <= 0.01) continue;
+    const words = underRow?.items.find((item) => item.index === ci);
+    const block = ([[`category:${input.cats[ci]!.id}`, off], [`category-under:${ci}`, words ? words.x + words.w / 2 - point : 0]] as const).flatMap(([id, by]) => {
+      const label = input.placed.find((entry) => entry.id === id && !entry.hidden);
+      return label ? [{ label, by, rect: { ...label.rect, x: label.rect.x - by } }] : [];
+    });
+    const claims = block.flatMap(({ label }) => occupied.hitsWhich(label.rect, 0, (claim) => claim.kind !== 'label' || !sameRect(claim.rect, label.rect)));
+    const restore = claims.map((claim) => occupied.release!(claim));
+    if (block.some(({ rect }) => rect.x < input.sides.left || rect.x + rect.w > input.sides.right || occupied.hits(rect, input.pad))) {
+      for (const back of restore) back();
+      continue;
+    }
+    for (const { label, by, rect } of block) {
+      label.rect = rect;
+      if (label.leader) label.leader.d = translateLeaderPath(label.leader.d, -by, 0);
+      occupied.claim(rect, 'label', label.owner);
+    }
+  }
 }
 
 /** The visible points options.anomaly flagged on a line, for pointLabelSelection. */

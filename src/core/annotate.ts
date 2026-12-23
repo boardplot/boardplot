@@ -239,6 +239,8 @@ export interface AnnotatePassInput extends Omit<TargetScaleInput, 'resolve' | 's
    * Column and combo set it; others keep the label over the run.
    */
   cagrLabelOnArm?: boolean;
+  /** The length of a growth bracket's shorter end, in px, where the room over the bracket allows it: a slope's ends stop over its column heads. */
+  cagrEnds?: number;
   /**
    * Column, combo and waterfall: a diff or delta between two totals that are not neighbours draws as the
    * growth bracket over the marks between, with the difference on its run.

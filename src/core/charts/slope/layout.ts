@@ -151,6 +151,8 @@ const END_MIN_PITCH = 13;
 const LINE_CLAIM_SEGMENTS = 8;
 /** Label-to-arm gap, solver/stroke daylight, and one lift step for a CAGR bracket. */
 const CAGR_ENVELOPE_CLEARANCE = 26;
+/** The ends of a growth bracket: the arrow head and a shaft over it. */
+const CAGR_ENDS = 18;
 
 /** Internal: a comparison does not name the line it reads, where the longer label finds no seat. */
 const PLAIN_COMPARISON = Symbol('plainComparison');
@@ -514,14 +516,14 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     const catH = measure('0', catFont).height;
     // The row over the heads is for a growth bracket that draws; one without a period or a rate only warns.
     const resolve = anchorResolver(() => ({ x: 0, y: 0 }));
-    const hasCagr = (options.annotations ?? []).some((a) => a.kind === 'cagr' && cagrDraws({ resolve, defaultSpan, locale: options.locale?.language, strings: options.strings }, a));
-    const cagrEnvelope = hasCagr
+    const brackets = (options.annotations ?? []).filter((a) => a.kind === 'cagr' && cagrDraws({ resolve, defaultSpan, locale: options.locale?.language, strings: options.strings }, a)).length;
+    const cagrEnvelope = brackets > 0
       ? measure('0', { ...labelFont, weight: emphasisWeight(theme) }).height + CAGR_ENVELOPE_CLEARANCE
       : 0;
     const topPad = cagrEnvelope + catH + 10;
     const plotY = frameResult.plot.y + topPad;
     const plotH = plotHeightAfter(frameResult, size.height, frameResult.plot.h - topPad);
-    return { catH, plotY, plotH };
+    return { catH, plotY, plotH, brackets };
   };
   if (heightOnly) return plotVerticals().plotH;
 
@@ -632,7 +634,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const compactRightReqs = tight ? plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right', true, rightCap)) : [];
 
   // ---- plot rect: annotation/category headroom on top, label margins at sides ----
-  const { catH, plotY, plotH } = plotVerticals();
+  const { catH, plotY, plotH, brackets } = plotVerticals();
   // An unpinned wide slope stands its rails about 350 px tall at 960 and
   // 280 px at 720, so the rails can stand MAX_GAP_RATIO times that apart. The canvas grows to it as to a
   // plot floor; a pinned height and a card keep the plot their canvas gives.
@@ -996,6 +998,8 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     format: options.format,
     locale: options.locale?.language,
     levelSpec: formats.spec,
+    // The row over the heads holds one bracket: over several, the next one takes the air.
+    ...(brackets === 1 ? { cagrEnds: CAGR_ENDS } : {}),
     strings: options.strings,
     valueLinePercentLevels: options.unit === '%' || percentLevels(plottedSeries.map(series => ({ vals: [series.a, series.b] }))),
     solveCtx,

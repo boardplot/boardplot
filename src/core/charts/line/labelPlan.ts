@@ -24,7 +24,7 @@ import { forecastBoundaryX, shadesFills } from './shared';
 import { chartString } from '../../strings';
 import { disclosuresShown } from '../../notes';
 import { saysToDate } from '../../partialPeriod';
-import { effectiveFill, emphasisWeight, labelEdgeAir, panelTypeClass } from '../../theme';
+import { effectiveFill, emphasisWeight, labelEdgeAir, panelTypeClass, textSides } from '../../theme';
 import type { LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
 import { pushAll } from '../../arrays';
 
@@ -193,7 +193,7 @@ export function planLineLabels(
   if (offPageEnd) bounded.fallback = true;
   const catLabelsShown = !scene ? false : area.xTicks && area.xOfValue
     ? placeXTickLabels({ show: area.showCategoryTickRow, plan: area.xTicks, xOf: area.xOfValue, row: area.frame.plot,
-      bottom: plot.y + plot.h + area.categoryTickGap, plotRight: plot.x + plot.w, plotLeft: plot.x, labelRequests, ...xPartial })
+      bottom: plot.y + plot.h + area.categoryTickGap, plotRight: plot.x + plot.w, plotLeft: plot.x, inset: textSides(theme, domain.options, size.width).left, claims: scene.claims, labelRequests, ...xPartial })
     : placeCategoryLabels({ show: area.showCategoryTickRow, plan: area.catPlan, cats, xOf,
       plot: { ...plot, h: plot.h + area.categoryTickGap - 6 }, labelRequests });
   if (scene) placeCategoryTitle(area.catPlan, plot.x + plot.w, plot.y + plot.h + area.categoryTickGap, labelRequests);

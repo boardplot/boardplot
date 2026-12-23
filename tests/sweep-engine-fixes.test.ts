@@ -305,6 +305,20 @@ describe('chart layout edge cases', () => {
     expect(Math.abs(dataPlot('area') / dataPlot('line') - 1)).toBeLessThanOrEqual(0.02);
   });
 
+  // A slope's bracket ended 8 px under its run, as long as the arrow head, so the head stuck to the corner without a shaft.
+  it('the ends of a slope growth bracket are 18 px long, and stay as they were where the canvas edge takes the room', () => {
+    const ends = (options: Record<string, unknown>) => {
+      const geometry = layoutFixture('slope', 'single-series-cagr', options);
+      const label = geometry.labels.find((l: { id: string }) => l.id === 'annotation:cagr-1');
+      const arm = geometry.scene.find((n: { id: string }) => n.id === 'ann:cagr-1:arm:0');
+      const head = geometry.scene.find((n: { id: string }) => n.id === 'ann:cagr-1:arrowHead:1');
+      const [start, run] = [...arm.d.matchAll(/[ML]\S+ ([\d.]+)/g)].map((point) => Number(point[1]));
+      return { start: Math.round(start! - run!), arrow: Math.round(Number(/^M\S+ ([\d.]+)/.exec(head.d)![1]) - run!), onCanvas: label.rect.y >= 0 };
+    };
+    expect(ends({})).toEqual({ start: 18, arrow: 18, onCanvas: true });
+    expect(ends({ title: undefined, subtitle: undefined, unit: undefined, margin: { top: 0 } })).toEqual({ start: 8, arrow: 8, onCanvas: true });
+  });
+
   // A callout seat was measured in the regular face while variance, slope and waterfall drew it bold,
   // so the text ran past its seat and covered the neighbouring label (a minus sign lost under it).
   it('a callout seat holds the text as it is drawn', () => {
@@ -620,6 +634,35 @@ describe('chart layout edge cases', () => {
     expect(printed(draw({ labelPlacements: { 'grandTotal:d3': 'aboveStack' } }))).toEqual(expect.arrayContaining([...plain, 'd3']));
     const wrong = draw({ labelPlacements: { 'grandTotal:d3': 'nowhere' } });
     expect(wrong.warnings).toContainEqual(expect.objectContaining({ code: 'unknown-slot' }));
+  });
+
+  // The plot edge pushed the first and last total of a narrow stack between two columns, so a reader could not tell which column each belongs to.
+  it.each(['column', 'combo'])('leads a total that the plot edge moves off its column back to it (%s)', (type) => {
+    const own = [9120, 4380, 8720, 3910, 6650, 9840, 3630, 6990, 3570, 6210, 3880, 4020, 6340, 8960, 4210, 6950];
+    const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: own.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values: own }, { id: 'b', label: 'b', values: own.map(() => 4020) },
+    ] }, options: { size: { width: 340 }, ...(type === 'column' ? { variant: 'stacked' } : {}) } } as never)) as any;
+    for (const id of ['d1', 'd16']) {
+      const total = layout.labels.find((l: any) => l.id === `grandTotal:${id}`);
+      const column = layout.scene.find((n: any) => n.t === 'rect' && n.owner?.categoryId === id && n.owner.seriesId === 'b').rect;
+      const center = column.x + column.w / 2;
+      expect(total.hidden).toBeUndefined();
+      expect(Math.abs(total.rect.x + total.rect.w / 2 - center)).toBeGreaterThan(column.w / 2);
+      expect(total.leader?.d.match(/-?[\d.]+/g).map(Number)).toEqual([expect.closeTo(center, 1), expect.closeTo(column.y, 1), expect.closeTo(center, 1), expect.any(Number)]);
+    }
+  });
+
+  // The line to the last column ran up through the arrow of a difference that ends on that column, and the total stood above the arrow.
+  it.each(['column', 'combo'])('keeps a shifted total under the arrow that ends on its column (%s)', (type) => {
+    const own = [9120, 4380, 8720, 3910, 6650, 9840, 3630, 6990, 3570, 6210, 3880, 4020, 6340, 8960, 4210, 6950];
+    const layout = layoutResolvedRequest(resolveChartRequest({ type, data: { categories: own.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values: own }, { id: 'b', label: 'b', values: own.map(() => 4020) },
+    ] }, annotations: [{ kind: 'diff', from: 'd1', to: 'd16' }], options: { size: { width: 390, height: 300 }, ...(type === 'column' ? { variant: 'stacked' } : {}) } } as never)) as any;
+    const total = layout.labels.find((l: any) => l.id === 'grandTotal:d16');
+    const head = layout.debug.occupied.find((o: any) => o.part === 'arrowHead').rect;
+    expect(total.hidden).toBeUndefined();
+    expect(total.leader).toBeUndefined();
+    expect(total.rect.y).toBeGreaterThanOrEqual(head.y + head.h);
   });
 
   // A last week with one known part has the same number for the part and the total: the chart did not draw at all.

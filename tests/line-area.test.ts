@@ -604,7 +604,7 @@ it('draws no leader for two end names in their own colours a few pixels off thei
 
 // The first value of an area below zero printed in the fill's own ink on the fill, and the last value printed nowhere.
 it('prints the end values of an area below zero in an ink that reads on its fill', () => {
-  for (const [values, id] of [[[-20, -12, 3, 9, 20], 'y1'], [[20, 9, 3, -12, -20], 'y5'], [[-5, -9, -12, -9, -5], 'y5']] as const) {
+  for (const [values, id] of [[[-17, -12, 3, 9, 20], 'y1'], [[20, 9, 3, -12, -20], 'y5'], [[-5, -9, -12, -9, -5], 'y5']] as const) {
     const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
       data: { categories: ['y1', 'y2', 'y3', 'y4', 'y5'], series: [{ id: 'net', values: [...values] }] },
       options: { variant: 'area', unit: '$m', size: { width: 720 } } } as never))) as Geometry;
@@ -617,6 +617,27 @@ it('prints the end values of an area below zero in an ink that reads on its fill
     expect(label.rect.x, `${values}`).toBeGreaterThan(geometry.plot.x);
     expect(label.rect.x + label.rect.w, `${values}`).toBeLessThan(geometry.plot.x + geometry.plot.w);
   }
+});
+
+// The first value repeated the axis number beside it, and any first value printed without the unit of the last one.
+it('leaves an area\'s first value to the axis number at its height, and prints any other with its unit', () => {
+  const drawn = (series: number[][], options: object) => (requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'line',
+    data: { categories: series[0]!.map((_, i) => `y${i + 1}`), series: series.map((values, i) => ({ id: i ? 'gross' : 'net', values })) },
+    options: { variant: 'area', unit: '$m', size: { width: 720 }, ...options } } as never))) as Geometry).labels
+    .filter(label => label.kind === 'point').map(label => label.hidden ?? label.text);
+  const values = (first: number, options: object = {}) => drawn([[first, -12, 3, 9, 20]], options);
+  expect(values(-20)).toEqual(['redundant', '$20m']);
+  expect(values(-17)).toEqual(['−$17m', '$20m']);
+  expect(values(-20, { valueLabels: 'ends' })).toEqual(['−$20m', '$20m']);
+  expect(values(-20, { labelPlacements: { 'point:net:y1': 'above' } })[0]).not.toBe('redundant');
+  // An annotation asks for the value.
+  expect(values(-20, { annotations: [{ kind: 'abs', at: { seriesId: 'net', categoryId: 'y1' } }] })).toEqual(['−$20m', '$20m']);
+  // The edge climbs into the seats 5 and 9 px over the first point: the text with the unit rises a step more.
+  expect(drawn([[55, 60, 64, 64, 69, 69, 68, 67, 66, 69, 72, 77], [29, 33, 37, 37, 38, 44, 46, 49, 51, 58, 60, 67]], { size: { width: 1200 } }))
+    .toEqual(['$29m', '$67m', '$55m', '$77m']);
+  // Each first value decides for itself: one without room keeps the plain number, the other prints its unit.
+  expect(drawn([[137, 153, 176, 172, 171, 205, 233, 254, 262, 267, 290, 314], [91, 124, 151, 171, 192, 219, 229, 264, 299, 309, 316, 328]], { unit: 'CHF m', size: { width: 480 } }))
+    .toEqual(['91 CHF m', '328 CHF m', '137', 'collision']);
 });
 
 // The ring marked the end of the forecast, so a forecast read as the latest value.
