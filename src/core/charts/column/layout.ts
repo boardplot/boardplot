@@ -853,12 +853,16 @@ function layoutColumnSettled(
   options = settleBandHeadroom(options);
   // A tolerance band that ends over the plot gets the headroom it lacks, kept only where it costs no label.
   // The size checks read the plot without that headroom, so the band changes no chart size.
+  let toleranceRoom = 0;
   if (pass.toleranceNeed > 0) {
     const before = pass;
     const chrome = minimumChrome;
-    run({ ...options, [BAND_PAD]: ((options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0) + Math.ceil(pass.toleranceNeed) } as AnomalyColumnOptions);
+    const padded = run({ ...options, [BAND_PAD]: ((options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0) + Math.ceil(pass.toleranceNeed) } as AnomalyColumnOptions);
     if (pass.toleranceNeed > 0 || !keepsLabels(before.geometry.labels, pass.geometry.labels)) pass = before;
-    else Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: plotForFloor(before.geometry) });
+    else {
+      options = padded;
+      toleranceRoom = before.geometry.plot.h - pass.geometry.plot.h;
+    }
     minimumChrome = chrome;
   }
   const losesText = (before: ColumnPass) => losesLabel(before.geometry.labels, pass.geometry.labels);
@@ -910,6 +914,11 @@ function layoutColumnSettled(
     const before = pass;
     run({ ...options, [PARTIAL_NAMES]: true } as AnomalyColumnOptions);
     if (losesText(before) || !keylessAreaFits(options, pass.geometry, pass.geometry.plot, pass.geometry.size.height, true)) pass = before;
+  }
+  // After the last draw: each later pass keeps the band's room and draws its own plot.
+  if (toleranceRoom > 0) {
+    const plot = plotForFloor(pass.geometry);
+    Object.assign(pass.geometry, { [PLOT_FLOOR_RECT]: { ...plot, y: plot.y - toleranceRoom, h: plot.h + toleranceRoom } });
   }
   recordFreedChrome(pass.geometry.frame, 'seat-room', -seatRoom);
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.

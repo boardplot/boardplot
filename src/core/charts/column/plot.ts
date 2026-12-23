@@ -68,7 +68,7 @@ import { groupedOffsets } from '../band/groups';
 import { NARROW_SHARE_WIDTH, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare } from '../../sizing';
 import { stackTotalText } from './labels';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, COLUMN_TOP_PAD, columnNameBand, insetRange } from '../../grid/categoryInset';
 import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */
@@ -1049,7 +1049,7 @@ export function columnPlotArea(
   function atPad(frame: FrameResult, pad: number): ColumnArea {
     const rawBandPad = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
     const whole = domain.wholeAxis ?? [dLo, dHi];
-    const baseTopPad = 8 + axisTitleBand + headerRows + ruleH + pad;
+    const baseTopPad = COLUMN_TOP_PAD + axisTitleBand + headerRows + ruleH + pad;
     const plotH0NoBand = frame.plot.h - catBandH - ratioTierHeight - baseTopPad;
     const hangingReserveNoBand = hangingLabelReserve(plotH0NoBand, [dLo, dHi], hangingEnd, hangingRoom);
     const minRawH = Math.max(10, options.mode === 'compact' ? 80 : 0);
@@ -1071,6 +1071,11 @@ export function columnPlotArea(
       w: frame.plot.w,
       h: plotHeightAfter(frame, size.height, plotH0 - hangingReserve),
     };
+    // Names that fit upright take one row at every height. Turned names, stack totals, hanging values and group rows take a
+    // share that changes with the height, and a low plot drops the title of its category axis.
+    const upright = tickReserve === 0 || ['fit', 'wrap', 'font-down'].includes(catPlan().step);
+    if (!stair && upright && !options.categoryAxis?.title && !domain.gtContent && rawBandPad === 0 && topPad === COLUMN_TOP_PAD && ratioTierHeight === 0
+      && (hangingEnd === 0 || hangingRoom === 0) && !cats.some(cat => cat.group !== undefined)) columnNameBand.set(plot, catBandH);
     // event keys and rotated categories cannot consume the mark area.
     const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
     frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - (plotH0NoBand - hangingLabelReserve(plotH0NoBand, whole, hangingEnd, hangingRoom)));

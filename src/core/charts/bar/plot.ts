@@ -247,11 +247,11 @@ function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: 
   if (variant === 'grouped' && labelOn(options, 'point')) {
     // Measured as drawn (pointFont, bar/labels.ts): the label face, in the emphasis weight when several series share a row or the value is highlighted.
     const boldFont: FontSpec = { ...labelFont, weight: strongFont.weight };
-    cats.forEach((_, ci) => {
+    cats.forEach((cat, ci) => {
       dataSeries.forEach((s) => {
         const cell = s.cells[ci]!;
         if (cell.v === null) return;
-        const text = textFor(domain, cell.v, cell, undefined, s);
+        const text = textFor(domain, cell.v, cell, undefined, s, cat);
         if (!text) return;
         const w = measure(text, dataSeries.length > 1 || domain.highlights.has(cats[ci]!.id) || domain.highlights.has(s.id) ? boldFont : labelFont).width;
         if (cell.v >= 0) maxPosW = Math.max(maxPosW, w);
@@ -273,7 +273,7 @@ function outsideLabelWidths(domain: BarDomain, labelFont: FontSpec, strongFont: 
       const cell = s.cells[ci]!;
       const share = cell.v === null ? null : domain.shares[ci]?.[si];
       if (share == null || share <= 0 || share >= 8) return w;
-      const text = textFor(domain, cell.v!, cell, share, s, cats[ci]!.id);
+      const text = textFor(domain, cell.v!, cell, share, s, cats[ci]!);
       return text ? w + measure(text, labelFont).width + SHARE_ROW_SWATCH + 6 : w;
     }, 0));
     maxPosW = Math.max(maxPosW, maxOf(rowW));
@@ -474,7 +474,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     !(domain.localAnns.length > 0 && labelOn(options, 'segment') && cats.some((cat, ci) => dataSeries.some((s, si) => {
       const cell = s.cells[ci]!;
       const share = domain.shares[ci]?.[si] ?? 0;
-      const text = share > 0 ? textFor(domain, cell.v!, cell, share, s, cat.id) : null;
+      const text = share > 0 ? textFor(domain, cell.v!, cell, share, s, cat) : null;
       return text && segmentTooShort('smart', plot.w * share / 100, measure(text, labelFont).width, undefined);
     }))) &&
     // An authored label on a zero part prints in the share row past the bar's end.
@@ -588,9 +588,9 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     const exact = linearScale([0, hi], [plot.x, plot.x + plot.w]);
     const thick = groupSlots[0]?.size ?? band.bandwidth;
     const valueFont: FontSpec = { ...(compact ? compactLabelFont : labelFont), weight: emphasisWeight(theme) };
-    const inside = !labelOn(options, 'point') || dataSeries.every((s) => s.cells.every((cell) => {
+    const inside = !labelOn(options, 'point') || dataSeries.every((s) => s.cells.every((cell, ci) => {
       if (cell.v === null) return true;
-      const text = textFor(domain, cell.v, cell, undefined, s);
+      const text = textFor(domain, cell.v, cell, undefined, s, cats[ci]);
       if (!text) return true;
       const measured = measure(text, valueFont);
       const size = compact ? compactValueTextSize('horizontal', measured, valueFont.size) : measured;

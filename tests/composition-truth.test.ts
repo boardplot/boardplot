@@ -739,6 +739,27 @@ it('records the printed share of a one-series 100% stack', () => {
   for (const type of ['column', 'line']) expect(shares(type, { valueAxis: { percent: true } }), type).toEqual([100, 100]);
 });
 
+// A bar took labels.point and labels.segment only as on or off: it printed its default number for every listed part and gave no warning.
+it('prints the listed parts of a bar value on one line, as column does on its lines', () => {
+  const printed = (type: string, variant: string, parts: string[], extra: Record<string, unknown> = {}, values: (number | null)[] = [110, 120]) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type, data: { categories: [{ id: 'n', label: 'North' }], series: [{ id: 'a', label: 'Core', values: [values[0]] }, { id: 'b', label: 'New', values: [values[1]] }] },
+      options: { variant, labels: { [variant === 'grouped' ? 'point' : 'segment']: parts }, size: { width: 720, height: 360 }, ...extra } } as never)));
+    return [geometry.labels.filter((label) => /^(point|segment):/.test(label.id) && !label.hidden).map((label) => label.lines.join(' ')).sort(),
+      geometry.warnings.map((warning) => warning.code).filter((code) => /label-part|mixed-signs/.test(code))];
+  };
+  for (const [variant, parts, texts] of [
+    ['grouped', ['series', 'absolute'], ['Core 110', 'New 120']],
+    ['stacked', ['absolute', 'percent'], ['110 48%', '120 52%']],
+    ['stacked', ['percent'], ['48%', '52%']],
+    ['stacked100', ['category', 'absolute'], ['North 110', 'North 120']],
+  ] as const) for (const type of ['bar', 'column']) expect(printed(type, variant, [...parts]), `${type} ${variant} ${parts}`).toEqual([texts, []]);
+  expect(printed('bar', 'grouped', ['absolute', 'percent'])).toEqual([['110', '120'], ['label-part-unavailable']]);
+  expect(printed('bar', 'stacked', ['absolute', 'percent'], {}, [110, -20])).toEqual([['110', '\u221220'], ['segment-share-mixed-signs']]);
+  // Where the parts do not fit, the number still prints.
+  expect(printed('bar', 'stacked', ['absolute', 'percent'], {}, [600, 30])[0]).toEqual(['30', '600 95%']);
+  expect(printed('bar', 'stacked100', ['absolute', 'percent'], {}, [600, 40])[0]).toEqual(['6%', '600 94%']);
+});
+
 // Long slice names took the width of a phone card and left a circle of 20 px beside cut names.
 it('keeps a readable circle beside long slice names on a phone card', () => {
   const g = requireGeometry(getChart('pie')!.layout({

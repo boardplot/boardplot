@@ -298,6 +298,22 @@ it('names the series a computed mean reads on a line chart with several series',
   expect(draw('Average revenue per user after discounts and refunds', {}, 320)).toBe('Average 14');
 });
 
+const printedTexts = (series: Record<string, number[]>, options: object, annotations: object[] = []) => {
+  const values = Object.values(series);
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'line', annotations,
+    data: { categories: values[0]!.map((_, i) => String(2010 + i)), series: Object.entries(series).map(([id, row]) => ({ id, label: id, values: row })) },
+    options: { title: 'Example', ...options } } as never));
+  if (geometry.refused) throw new Error('refused');
+  return geometry.labels.filter((l) => !l.hidden && l.kind !== 'category' && l.kind !== 'tick').map((l) => l.lines.join(' '));
+};
+
+// The first pass set aside room for the longer average label, and the short label then found no seat: the dashed line had no text.
+it('prints the average of a chart that prints every value', () => {
+  const texts = printedTexts({ North: [50, 53, 52, 50, 55, 51, 46, 53, 49, 51, 58, 60], South: [72, 79, 63, 82, 66, 82, 79, 68, 72, 79, 78, 69] },
+    { variant: 'area', valueLabels: 'all', size: { width: 720 } }, [{ kind: 'valueLine', value: 'mean' }]);
+  expect(texts).toContain('Average 52.3');
+});
+
 // A name printed over the bend of its own line: the letters crossed the line and hid its highest point.
 it('keeps an inline name off its own points where a seat beside the line is free', () => {
   const series = [['North and services', [26, 41, 36, 47, 44, 56, null]], ['West and services', [38, 52, 41, 44, 51, 39, 47]], ['South', [36, 40, 34, 33, 30, 31, 27]], ['Central region', [68, 57, 69, 83, 82, 72, 81]]] as const;
@@ -361,6 +377,28 @@ it.each([320, 480, 560, 640, 720])('names the last goal of a falling path at %i 
   expect(goals.map((l) => (l.hidden ? 'hidden' : l.lines.join(' ')))).toEqual(['2028 goal 72', '2030 goal 48']);
 });
 
+// The added values of a full row took the only seat of an authored callout.
+it('keeps a callout on a chart that prints every value, and fills the seats that are left', () => {
+  const texts = printedTexts({ North: [45, 49, 45, 48, 58, 48, 60, 58, 56, 50, 58, 63], South: [75, 69, 75, 66, 68, 68, 59, 68, 64, 59, 65, 57], Online: [90, 88, 90, 99, 96, 89, 91, 105, 98, 101, 100, 107] },
+    { valueLabels: 'all', target: 'dashboard', title: 'Example title states the message', size: { width: 480 } }, [{ kind: 'callout', at: { categoryId: '2017', seriesId: 'North' }, text: 'New price list starts' }]);
+  expect(texts).toContain('New price list starts');
+  expect(texts).toEqual(expect.arrayContaining(['105', '99', '101', '49', '50']));
+});
+
+// The bracket had room over the plot, but one of the added values stood in it, and the chart then drew no growth rate.
+it('keeps a growth bracket on a crowded line that prints every value', () => {
+  const values = [13, 14.7, 13.4, 14.6, 14.1, 13.4, 15.1, 14, 15.8, 14.9, 15.4, 15.9, 15.4, 16.4, 16.9, 16.3, 17.6, 16.7, 18.4, 18.1, 18.5, 17.4, 18.4, 18, 20.5, 18.3, 19.5, 18.8, 20.2, 21.1];
+  for (const width of [340, 420]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({
+      type: 'line',
+      data: { categories: values.map((_, i) => { const date = new Date(Date.UTC(2026, 0, 5 + 7 * i)).toISOString().slice(0, 10); return { id: `w${i}`, label: date, date }; }), series: [{ id: 'orders', label: 'Orders', values }] },
+      options: { title: 'Orders rise', target: 'dashboard', valueLabels: 'all', size: { width }, annotations: [{ kind: 'cagr', from: { categoryId: 'w0', seriesId: 'orders' }, to: { categoryId: 'w29', seriesId: 'orders' } }] },
+    } as never));
+    if (geometry.refused) throw new Error('refused');
+    expect(geometry.labels.filter((l) => l.kind === 'annotation').map((l) => l.hidden), `${width}`).toEqual([undefined]);
+  }
+});
+
 const endNames = (values: number[][], options: object = {}) => {
   const years = ['1990', '2000', '2005', '2010', '2015', '2020', '2022', '2024'];
   const geometry = layoutResolvedRequest(resolveChartRequest({
@@ -392,4 +430,11 @@ it('stacks the names of two lines that end on one value in the order the lines a
   expect(names).toEqual(['Urban 24', 'Rural 24']);
   const y = (id: string) => geometry.labels.find((l) => l.id === `series:${id}`)!.rect.y;
   expect(y('b')).toBeLessThan(y('a'));
+});
+
+// On a rank chart the tie key stands at that end too: the second name found no seat, and nothing named its line.
+it('names both lines of a rank chart that tie on the last rank', () => {
+  const texts = printedTexts({ North: [65, 84, 32, 74, 65, 24, 26, 15, 25, 37], South: [60, 44, 18, 85, 26, 62, 35, 62, 82, 37], East: [88, 55, 19, 80, 41, 25, 88, 60, 53, 82] },
+    { variant: 'bump', size: { width: 340 } });
+  expect(texts).toEqual(expect.arrayContaining(['North', 'South', 'East']));
 });

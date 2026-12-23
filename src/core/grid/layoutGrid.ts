@@ -2,9 +2,9 @@ import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
 import { VALUE_FIT, valueFitOf } from './valueFit';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, type PanelAnchoring } from './panelAlignment';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, dropHeadRoomFloors, expectedColumnShare, fitVarianceBars, floorIsPlotFloor, type PanelAnchoring } from './panelAlignment';
 import { END_LABEL_KEY, endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
-import { categoryAnchorOptions, panelAnchoring } from './categoryInset';
+import { categoryAnchorOptions, COLUMN_TOP_PAD, columnNameBand, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
 /**
  * Grid — facets AND variance tiers, one primitive.
@@ -23,7 +23,7 @@ import { createOccupiedIndex } from '../label/occupied';
 import { PRIORITY, solveLabels, type LabelRequest } from '../label/solver';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
 import { mergeLocale } from '../normalize/optionShapes';
-import { plotForFloor } from '../sizing';
+import { HEIGHT_PROBE, plotForFloor } from '../sizing';
 import { captionSizedPanelLayouts, getChart } from '../registry';
 import { panelNoteData } from '../panelNoteData';
 import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, recordedPanelOptions, smallestKpiValueSize } from './childLayout';
@@ -32,7 +32,8 @@ import { stringsIn } from '../frame';
 import { authoredStrings } from '../strings';
 import { defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../text';
 import { lineBoxes } from '../textClip';
-import { panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
+import { optionKey, PLAN_ONLY, UNPAINTED } from '../layoutPlan';
+import { layoutStepKey, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
 import type { GridData, GridPanel } from '../types/data';
 import type { ThemeRef } from '../types/theme';
 import type { GridOptions, LegendOptions, LocaleSpec } from '../types/options';
@@ -187,6 +188,12 @@ export function facetHeadedGaps(facetGap: number, width: number): { row: number;
 
 /** Internal option key: the row and column gaps the grid chart sets for headed facets. */
 export const FACET_GAPS = Symbol('facetGaps');
+
+/** The height of a column panel's category row (columnNameBand) and its height floor. */
+interface PanelChrome { band?: number; floor?: number }
+/** Internal option key: the panel chrome of headed facets that the layouts of one request have measured, by panel and width. */
+export const PANEL_CHROMES = Symbol('panelChromes');
+export type PanelChromes = Map<string, PanelChrome>;
 
 /** Internal option key: the panel ids of each shared y scale group the grid chart resolved; a clamped or log panel left its group. */
 export const SCALE_GROUP_MEMBERS = Symbol('scaleGroupMembers');
@@ -366,6 +373,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         : {}),
       measure,
       typeClass: panelTypeClass(options) ?? typeWidthClass(resolveSize(options.size).width),
+      ...(PLAN_ONLY in options || UNPAINTED in options ? { [UNPAINTED]: true } : {}),
     };
     if (keyTrial && keyTrial !== 'check') {
       // Keep the caption margin from the equivalent draw. Build the options in their usual order.
@@ -493,20 +501,25 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   const reusePanels = isCachedTextMeasurer(measure);
   // Facet rows on one scale: a row with a taller heading or name band takes that height from the canvas, not from
   // its plots, so every row keeps one plot height and no row ends in a blank band.
-  const fitRows = (children: GridChild[]): GridChild[] => {
-    const ids = Object.values((options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS] ?? {});
-    if (rows < 2 || ids.length !== 1 || ids[0]!.length !== n) return children;
-    const chrome = Array.from({ length: rows }, (_, row) => {
-      const plots = children.slice(row * columns, (row + 1) * columns).map((child) => ({ plot: plotForFloor(child.geo), h: child.geo.size.height }));
-      return maxOf(plots.map(({ plot }) => plot.y)) + maxOf(plots.map(({ plot, h }) => h - plot.y - plot.h));
-    });
+  const scaleGroups = Object.values((options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS] ?? {});
+  const rowsOnOneScale = rows >= 2 && scaleGroups.length === 1 && scaleGroups[0]!.length === n;
+  const inRow = <T>(values: T[], row: number) => values.slice(row * columns, (row + 1) * columns);
+  /** What each row takes above and below its plots. */
+  const rowChromes = (panels: { plot: { y: number; h: number }; h: number }[]) => Array.from({ length: rows }, (_, row) =>
+    maxOf(inRow(panels, row).map(({ plot }) => plot.y)) + maxOf(inRow(panels, row).map(({ plot, h }) => h - plot.y - plot.h)));
+  /** Give every row its chrome and one plot height. False when the slots have it already, or have no room for it. */
+  const seatRows = (chrome: number[]): boolean => {
     const plot = (area.h - rowGap * (rows - 1) - chrome.reduce((sum, height) => sum + height, 0)) / rows;
-    if (plot < MIN_PLOT_H || chrome.every((height, row) => Math.abs(plot + height - slots[row * columns]!.h) <= 0.25)) return children;
+    if (plot < MIN_PLOT_H || chrome.every((height, row) => Math.abs(plot + height - slots[row * columns]!.h) <= 0.25)) return false;
     let y = area.y;
     chrome.forEach((height, row) => {
-      for (const slot of slots.slice(row * columns, (row + 1) * columns)) Object.assign(slot, { y, h: plot + height });
+      for (const slot of inRow(slots, row)) Object.assign(slot, { y, h: plot + height });
       y += plot + height + rowGap;
     });
+    return true;
+  };
+  const fitRows = (children: GridChild[]): GridChild[] => {
+    if (!rowsOnOneScale || !seatRows(rowChromes(children.map(({ geo }) => ({ plot: plotForFloor(geo), h: geo.size.height }))))) return children;
     const fitted = children.map((child, i) => {
       const anchored = { ...panelAnchoring(child.def.type, data.panels[i]!.options), endKey: endsInKey(child.geo) };
       return { ...layoutPanel(data.panels[i]!, i, slots[i]!, undefined, anchored), anchored };
@@ -514,9 +527,65 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     // A lower row can move an end value into a key row, which needs its height too. A key row stays, so this ends.
     return fitted.some(({ geo, anchored }) => !anchored.endKey && endsInKey(geo)) ? fitRows(fitted) : fitted;
   };
+  // The heading and the category row of a column panel take the same room at every height, so one layout of a request
+  // gives it. The next heights then draw each panel once, where fitRows and levelTops would seat it.
+  const topMargin = (i: number) => (data.panels[i]!.options as { margin?: { top?: number } } | undefined)?.margin?.top ?? 0;
+  const chromes = (options as { [PANEL_CHROMES]?: PanelChromes })[PANEL_CHROMES];
+  const panelChrome = chromes && rowsOnOneScale && reusePanels && data.panels.every((panel) => panel.type === 'column')
+    ? data.panels.map((panel, i) => {
+      const { margin, ...rest } = (panel.options ?? {}) as { margin?: object };
+      const key = `${i}:${slots[i]!.w}:${layoutStepKey()}:${optionKey({ ...rest, ...margin, top: 0 })}`;
+      if (!chromes.has(key)) chromes.set(key, {});
+      return chromes.get(key)!;
+    }) : undefined;
+  /** The plot of a column panel in a slot of this height, with `room` under its heading, as the column layout computes it. */
+  const plotIn = (i: number, height: number, room = 0) => {
+    const top = topMargin(i) + room;
+    return { y: top + COLUMN_TOP_PAD, h: height - top - panelChrome![i]!.band! - COLUMN_TOP_PAD };
+  };
+  const drawSeated = (): GridChild[] | undefined => {
+    if (!panelChrome || panelChrome.some(({ band }) => band === undefined)) return undefined;
+    const even = slots.map((slot) => ({ ...slot }));
+    const plots = even.map(({ h }, i) => plotIn(i, h));
+    if (plots.some(({ h }) => h <= MIN_PLOT_H) || !seatRows(rowChromes(plots.map((plot, i) => ({ plot, h: even[i]!.h }))))) return undefined;
+    const tops = plots.map((_, i) => maxOf(inRow(plots, Math.floor(i / columns)).map(({ y }) => y)));
+    const rooms = plots.map(({ y }, i) => (tops[i]! - y > 0.01 ? tops[i]! - y : 0));
+    const heights = rooms.map((room, i) => plotIn(i, slots[i]!.h, room).h);
+    const seated = maxOf(heights) - minOf(heights) > 0.01 ? undefined : data.panels.map((panel, i) => {
+      const anchored: PanelAnchoring = { ...panelAnchoring(panel.type, panel.options), endKey: false, ...(rooms[i]! > 0 ? { headRoom: rooms[i]! } : {}) };
+      return { ...layoutPanel(panel, i, slots[i]!, undefined, anchored), anchored };
+    });
+    // A floor of whole px can round either way once its room is taken off.
+    const wholeFloor = (floor: number) => Math.abs(floor - Math.round(floor)) < 1e-6;
+    // The drawn plots confirm the room. Otherwise the panels are laid out step by step.
+    if (!seated?.every(({ geo }, i) => plotForFloor(geo).y === plotIn(i, 0, rooms[i]!).y && plotForFloor(geo).h === heights[i]!
+      && floorIsPlotFloor(geo) && geo.frame.plotMinHeight! - rooms[i]! >= panelChrome[i]!.floor! - 0.01
+      && (rooms[i] === 0 || !wholeFloor(geo.frame.plotMinHeight! - rooms[i]!)))) {
+      even.forEach((slot, i) => Object.assign(slots[i]!, slot));
+      return undefined;
+    }
+    seated.forEach(({ geo }, i) => { if (rooms[i]! > 0) dropHeadRoomFloors(geo, rooms[i]!); });
+    if (rooms.some((room) => room > 0)) {
+      slotDemandHeight.add(frameResult.frame);
+      lostPlot = Math.max(lostPlot, maxOf(plots.map((_, i) => plotIn(i, slots[i]!.h).h)) - minOf(heights));
+    }
+    return seated;
+  };
   const drawChildren = (): GridChild[] => {
     if (share === 'category' && n > 1) {
-      let pass1 = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!, baseMargins[i], undefined, 'check'));
+      // Variance bars take the width of the columns drawn before them, so fitVarianceBars has nothing to draw again.
+      const inPanelOrder = (draw: (p: GridPanel, i: number, anchored?: PanelAnchoring) => GridChild) => {
+        let share: number | undefined;
+        return data.panels.map((p, i) => {
+          const { variant = 'absolute', bandFraction } = (p.options ?? {}) as { variant?: string; bandFraction?: number };
+          const anchored = share !== undefined && p.type === 'variance' && variant === 'absolute' && bandFraction === undefined
+            ? { ...panelAnchoring(p.type, p.options), columnShare: share } : undefined;
+          const child = draw(p, i, anchored);
+          if (p.type === 'column') share ??= expectedColumnShare(child.geo);
+          return anchored && !child.anchored ? { ...child, anchored } : child;
+        });
+      };
+      let pass1 = inPanelOrder((p, i, anchored) => layoutPanel(p, i, slots[i]!, baseMargins[i], anchored, 'check'));
       if (!uniformLineEndpointLegend && !keepEndNames && landsOnEndpointLegend(pass1)) {
         uniformLineEndpointLegend = true;
         pass1 = pass1.map((child, i) => reusePanels && child.def.type !== 'line'
@@ -525,7 +594,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       sharedX = maxOf(pass1.map((c) => c.geo.plot.x));
       const sharedR = minOf(pass1.map((c) => c.geo.plot.x + c.geo.plot.w));
       sharedW = sharedR - sharedX;
-      const aligned = data.panels.map((p, i) => {
+      const aligned = inPanelOrder((p, i, anchored) => {
         const c1 = pass1[i]!;
         // Pass-2 compensation must start from the margin the child ACTUALLY
         // applied, not the one we requested: charts that widen their margin for
@@ -542,20 +611,30 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         const left = effLeft + (sharedX! - c1.geo.plot.x);
         const right = effRight + (c1.geo.plot.x + c1.geo.plot.w - sharedR);
         if (reusePanels && left === baseMargins[i]!.left && right === baseMargins[i]!.right) return c1;
-        return layoutPanel(p, i, slots[i]!, { left, right });
+        return layoutPanel(p, i, slots[i]!, { left, right }, anchored);
       });
       const panels = alignedPanels(aligned);
       alignCategoryPanels(panels, theme);
       fitVarianceBars(panels);
       return alignSharedValues(aligned);
     }
+    const seated = drawSeated();
+    if (seated) return seated;
     let children = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!));
+    panelChrome?.forEach((chrome, i) => {
+      const { geo } = children[i]!;
+      const block = geo.frame.plotRect;
+      if (floorIsPlotFloor(geo) && block && block.y + block.h >= geo.size.height - 0.01) Object.assign(chrome, { band: columnNameBand.get(geo.plot), floor: geo.frame.plotMinHeight });
+    });
     if (!uniformLineEndpointLegend && !keepEndNames && landsOnEndpointLegend(children)) {
       uniformLineEndpointLegend = true;
       children = children.map((child, i) => reusePanels && child.def.type !== 'line'
         ? child : layoutPanel(data.panels[i]!, i, slots[i]!));
     }
-    return alignSharedValues(fitRows(children));
+    const fitted = fitRows(children);
+    // The height search draws plots squashed to their last pixels again at a taller canvas: nothing to align here.
+    return panelChrome && (options as { [HEIGHT_PROBE]?: true })[HEIGHT_PROBE] && fitted.every(({ geo }) => plotForFloor(geo).h <= MIN_PLOT_H)
+      ? fitted : alignSharedValues(fitted);
   };
 
   // The plot height the slots hold over the least one that gives every variance tier its share, read before packing.

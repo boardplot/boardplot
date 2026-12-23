@@ -190,6 +190,16 @@ export function warnShareParts(warnings: LintWarning[], mixedSigns: readonly str
   }
 }
 
+/** labels.point asks for a share, and grouped marks have no whole to take it of. */
+export function warnGroupedShare(warnings: LintWarning[], mark: 'column' | 'bar'): void {
+  warnings.push({
+    code: 'label-part-unavailable',
+    severity: 'warn',
+    message: `grouped ${mark}s are not parts of a whole, so the value labels print no percent part`,
+    suggest: `use variant 'stacked' or 'stacked100' to print each ${mark}'s share, or drop 'percent' from labels.point`,
+  });
+}
+
 /**
  * On bar and column: with no value axis drawn, a value label is the only
  * way to read its bar, so 'minimal' density (the tight compact band's) never

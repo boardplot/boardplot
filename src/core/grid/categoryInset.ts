@@ -23,11 +23,20 @@ const CATEGORY_GAPS = Symbol('categoryGaps');
 export const categoryGapsOf = (options: object | undefined): readonly number[] | undefined =>
   (options as { [CATEGORY_GAPS]?: readonly number[] } | undefined)?.[CATEGORY_GAPS];
 
+/** The share of a band an absolute variance bar fills when nothing narrows it. */
+export const VARIANCE_BAND_SHARE = 0.7;
+
 /** The share of a band the columns fill, which a grid passes to the variance panels on the same categories. */
 const COLUMN_SHARE = Symbol('columnShare');
 
 export const columnShareOf = (options: object | undefined): number | undefined =>
   (options as { [COLUMN_SHARE]?: number } | undefined)?.[COLUMN_SHARE];
+
+/** The space over the plot of a column panel, inside its frame, for its top value labels. */
+export const COLUMN_TOP_PAD = 8;
+
+/** The height of the category row of a column, by its plot: only where that row and COLUMN_TOP_PAD are all it takes from the frame, at every height. */
+export const columnNameBand = new WeakMap<object, number>();
 
 /** The options a panel's relayout reads the settled inset, gaps and column share from. */
 export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[]; columnShare?: number } | undefined): object => ({

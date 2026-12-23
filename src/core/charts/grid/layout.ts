@@ -3,7 +3,7 @@ import { chartString as gridString } from '../../strings/layoutGrid';
 import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
 import { END_LABEL_KEY } from '../../grid/lineKeyTrial';
 import { VALUE_FIT, valueFitOf } from '../../grid/valueFit';
-import { categoryAnchorOptions, panelAnchoring } from '../../grid/categoryInset';
+import { categoryAnchorOptions, columnNameBand, panelAnchoring } from '../../grid/categoryInset';
 import { chartString } from '../../strings/grid';
 import { authoredStrings } from '../../strings';
 import { isRecord } from '../../lint/shared';
@@ -12,7 +12,7 @@ import { layoutMetricStack, type MetricStackDerived } from './metricStackLayout'
 import { structureCount } from '../../structureCounts';
 import { boundsOf, type Rect } from '../../geometry';
 import { fmtPathNumber as fmtN } from '../../curve';
-import { optionKey, requestMemo } from '../../layoutPlan';
+import { measuredPanel, optionKey, requestMemo } from '../../layoutPlan';
 import { frameTextOptions, normalizeLegendOption, slotDemandHeight, solveFrame, type FrameInput, type LegendItemInput } from '../../frame';
 import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from '../../grid/gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
@@ -20,6 +20,8 @@ import { inferLinearYDomain, scalePanelSemantics } from '../../grid/panelScale';
 import {
   layoutGrid as composeGrid,
   FACET_GAPS,
+  PANEL_CHROMES,
+  type PanelChromes,
   SCALE_GROUP_MEMBERS,
   facetHeadedGaps,
   measuredCaption,
@@ -54,7 +56,7 @@ import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../../typeFloors';
 import { HEAD_ROOM, LEFT_OUT_OF_NOTE, panelNoteTexts, stringsIn } from '../../frame';
 import { allQuiet, AUTO_PANEL_HEIGHT, chartNotes, copyNote, footerParts, type ChartNote } from '../../notes';
 import { copyFrame, footerPlans, LIVE_NOTE_SHOW, PANEL_NOTES, staticFrame } from '../../footer';
-import { autoPlotPx, CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, CARD_MIN_WIDTH, chartSizing, DIGIT_SEAT, heightOmitted, type DigitSeated, LAYOUT_CALL, NARROW_FORM, NARROW_SHARE_WIDTH, stackedColumnPlotPx } from '../../sizing';
+import { autoPlotPx, CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, CARD_MIN_WIDTH, chartSizing, DIGIT_SEAT, HEIGHT_PROBE, heightOmitted, type DigitSeated, LAYOUT_CALL, NARROW_FORM, NARROW_SHARE_WIDTH, stackedColumnPlotPx } from '../../sizing';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
   canvasMargin,
@@ -416,7 +418,9 @@ function withNoteRoom(
     .some((annotation) => ['callout', 'note'].includes((annotation as { kind?: string }).kind ?? '')));
   if (!open || !authored || !sizing || geometry.refused) return geometry;
   const hidden = (layout: LayoutResult<GridMarks, GridDerived>) => layout.refused ? [] : layout.labels.filter((label) => label.hidden === 'collision' && label.id.includes('/annotation:'));
-  const at = (height: number) => relayout({ ...options, size: { ...resolveSize(options.size), width: geometry.size.width, height } });
+  // The hidden texts are read from the drawing, so it needs its lowered plots (HEIGHT_PROBE).
+  const { [HEIGHT_PROBE]: _probe, ...drawn } = options as GridLayoutOptions & { [HEIGHT_PROBE]?: true };
+  const at = (height: number) => relayout({ ...drawn, size: { ...resolveSize(options.size), width: geometry.size.width, height } });
   const notes = hidden(geometry);
   const content = (naturalHeight: number) => ({ ...geometry, sizing: { ...sizing, fit: 'content' as const, naturalHeight } });
   // A canvas the room raised that seats every note is the natural height, when the grid's own height hides one.
@@ -480,7 +484,7 @@ function reflowed(
   const fixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
   const height = fixed ? resolveSize(options.size).height : undefined;
   const choose = () => {
-    const open = (count: number) => strideLosses(relayout({ ...options, columns: count, size: { width } }));
+    const open = (count: number) => strideLosses(relayout({ ...options, [HEIGHT_PROBE]: true, columns: count, size: { width } } as GridLayoutOptions));
     if (open(columns) === 0) return columns;
     for (let fewer = columns - 1; fewer >= 2; fewer--) {
       if (open(fewer) === 0 && (height === undefined || seats(relayout({ ...options, columns: fewer }), height))) return fewer;
@@ -505,7 +509,7 @@ function reflowed(
  * the margin step and the registered themes. The size, the measurer (the cache holder) and the call state are left out.
  */
 function layoutCacheKey(options: GridLayoutOptions): string {
-  const { size: _size, measure: _measure, [CARD_HEIGHT_MEMO]: _card, [LAYOUT_CALL]: _call, ...rest } = options as GridLayoutOptions & Record<symbol, unknown>;
+  const { size: _size, measure: _measure, [CARD_HEIGHT_MEMO]: _card, [LAYOUT_CALL]: _call, [HEIGHT_PROBE]: _probe, ...rest } = options as GridLayoutOptions & Record<symbol, unknown>;
   return `${layoutStepKey()}:${themeRegistrations()}:${optionKey(rest)}`;
 }
 
@@ -935,10 +939,10 @@ function layoutLegacyGrid(
   data: GridInput,
   headPull?: number,
   flush = false,
+  groupResult = resolveSharedYDomains(normalized.panels, options, normalized.repeatFacet === true, data),
 ): LayoutResult<GridMarks, GridDerived> {
   const theme = themeForWidth(resolveTheme(options.theme), gridTypeClass(options));
   const measure = options.measure ?? defaultMeasurer;
-  const groupResult = resolveSharedYDomains(normalized.panels, options, normalized.repeatFacet === true, data);
   const form = legacyGridForm(groupResult.panels, options);
   const compactTiers = form === 'tiers';
   const canvasWidth = resolveSize(options.size).width;
@@ -1001,7 +1005,8 @@ function layoutLegacyGrid(
     .filter(([group]) => groupResult.domains[group])
     .map(([group, ids]) => [group, ids.filter(id => group !== DEFAULT_Y_GROUP || (options.sharedAxis ?? 'category') !== 'category'
       || panelValueAxis(preparedPanels.find(panel => panel.id === id)!) === 'x')]));
-  const composeOptions = { ...options, [SCALE_GROUP_MEMBERS]: members, ...(headedGaps ? { [FACET_GAPS]: headedGaps } : {}) };
+  const composeOptions = { ...options, [SCALE_GROUP_MEMBERS]: members, ...(headedGaps ? { [FACET_GAPS]: headedGaps,
+    [PANEL_CHROMES]: requestMemo<PanelChromes>(data, 'grid-panel-chromes', () => new Map()) } : {}) };
   let geometry = composeGrid(
     { panels: preparedPanels } as never,
     composeOptions as never,
@@ -1009,7 +1014,7 @@ function layoutLegacyGrid(
   if (geometry.refused) return geometry;
   // Bars side by side give up the panels' side margins before they cut a row name, where no other label pays for it.
   if (!flush && columns > 1 && form === 'panels' && cutBarNames(geometry) > 0) {
-    const wider = layoutLegacyGrid(normalized, options, data, headPull, true);
+    const wider = layoutLegacyGrid(normalized, options, data, headPull, true, groupResult);
     const hidden = new Set(geometry.labels.flatMap((label) => label.hidden ? [label.id] : []));
     if (!wider.refused && cutBarNames(wider) < cutBarNames(geometry) && wider.labels.every((label) => !label.hidden || hidden.has(label.id))) return wider;
   }
@@ -1110,23 +1115,31 @@ function layoutLegacyGrid(
   const sizing = rowChange.length > 0 && Math.abs(change) > 0.5 && geometry.sizing
     ? { ...geometry.sizing, naturalHeight: Math.max(geometry.sizing.minHeight, Math.ceil(geometry.size.height + change)) }
     : geometry.sizing;
+  // Rows that need no change settled at this height, whatever floor the sizing names.
+  const plain = rowChange.length > 0 && Math.abs(change) <= 0.5 ? geometry.size.height : sizing?.naturalHeight ?? 0;
   // A canvas under its minimum height is refused, so its squashed plots need no second layout.
   if (headClash > 0.01 && !(sizing && geometry.size.height < sizing.minHeight)) {
-    const lowered = layoutLegacyGrid(normalized, options, data, pulled - headClash, flush);
+    // The height search draws the grid again at the taller height it names, so it needs no lowered plots here. Where the
+    // room around each plot is the same at every height, the lowered plots raise the floor of each row by their own move only.
+    const probe = geometry.size.height + 1 < plain;
+    const naturalHeight = probe ? plain : plain + Math.ceil(rowCount * headClash);
+    if (columns > 1 && sizing && (options as { [HEIGHT_PROBE]?: true })[HEIGHT_PROBE] && naturalHeight > geometry.size.height
+      && (probe || charts.length === preparedPanels.length && charts.every(({ plot }) => columnNameBand.has(plot)) && naturalHeight >= sizing.minHeight + rowCount * Math.ceil(headClash))) {
+      slotDemandHeight.add(geometry.frame);
+      return { ...geometry, sizing: { ...sizing, naturalHeight } };
+    }
+    const lowered = layoutLegacyGrid(normalized, options, data, pulled - headClash, flush, groupResult);
     // A pinned height too short for the lowered plots keeps them where they were.
     if (!lowered.refused) {
       if (!sizing || !lowered.sizing) return lowered;
       // An automatic height grows by the room each row took. A canvas under the natural height is a probe, whose
       // squashed plots stack their labels higher: it names the plain height, and the next layout measures there.
-      // Rows that need no change settled at this height, whatever floor the sizing names.
-      const plain = rowChange.length > 0 && Math.abs(change) <= 0.5 ? geometry.size.height : sizing.naturalHeight;
-      const probe = geometry.size.height + 1 < plain;
       // Lower plots can also push an end value into a key row: the height then holds that row too.
-      const naturalHeight = probe ? plain : Math.max(plain + Math.ceil(rowCount * headClash), lowered.sizing.minHeight);
-      if (naturalHeight > geometry.size.height) slotDemandHeight.add(lowered.frame);
+      const settled = probe ? plain : Math.max(naturalHeight, lowered.sizing.minHeight);
+      if (settled > geometry.size.height) slotDemandHeight.add(lowered.frame);
       // A canvas that holds the plain minimum is drawn, so the lowered plots do not ask for more than it has.
       const minHeight = Math.min((probe ? sizing : lowered.sizing).minHeight, geometry.size.height);
-      return { ...lowered, sizing: { ...(probe ? sizing : lowered.sizing), naturalHeight, minHeight } };
+      return { ...lowered, sizing: { ...(probe ? sizing : lowered.sizing), naturalHeight: settled, minHeight } };
     }
   }
   return {
@@ -3015,6 +3028,7 @@ function probePanelGeometry(
     valueAxis,
     measure: options.measure,
     typeClass: gridTypeClass(options),
+    ...measuredPanel(definition.type),
   }, definition.layout as (data: unknown, options: unknown) => LayoutResult, panel.id);
 }
 

@@ -19,7 +19,7 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, ShownTexts } from '../../types/scene';
-import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnShareParts, warnSliverLabels } from '../band/labels';
+import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
@@ -227,14 +227,7 @@ function pointRequests(
   const { options, measure, highlights, cats, dataSeries, anomaly, rangeOf } = domain;
   const { labelFont, band, y } = area;
   const content = contentOf(options, 'point', ['absolute']);
-  if (content?.includes('percent')) {
-    warnings.push({
-      code: 'label-part-unavailable',
-      severity: 'warn',
-      message: "grouped columns are not parts of a whole, so the value labels print no percent part",
-      suggest: "use variant 'stacked' or 'stacked100' to print each column's share, or drop 'percent' from labels.point",
-    });
-  }
+  if (content?.includes('percent')) warnGroupedShare(warnings, 'column');
   const pendingPoints: { place: BarPlace; text: string; shows?: ShownTexts; priority: number; protect: boolean; hl: boolean }[] = [];
   // valueLabels picks each series' values (band/valueSelection.ts). A value it
   // does not pick gets no request, so the note does not name it. An authored cell label and a

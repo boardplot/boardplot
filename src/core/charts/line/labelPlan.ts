@@ -122,7 +122,7 @@ export function planLineLabels(
     // Under a grey highlight the names print in their
     // line's ink with the value beside them; a near-zero group keeps its shared label.
     joinEvery: domain.variant === 'line' && env.anyHighlight && domain.options.highlightMode !== 'fade' && !reserves.endpoint.nearZeroTail,
-    rankLadder: isBump, tiesLed: KEY_FIRST in domain.options,
+    rankLadder: isBump, tiesLed: isBump || KEY_FIRST in domain.options,
     ...(bounded ? { bounded } : {}),
   });
   const lastCarried = new Set([...merged, ...reserves.keyValues.keys()]);

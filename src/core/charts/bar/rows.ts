@@ -45,11 +45,11 @@ import type { ChartData } from '../../types/data';
 import type { BarOptions } from '../../types/options';
 import type { Geometry, LintWarning, PlacedAnnotation, PlacedLabel, ShownMark } from '../../types/scene';
 import { layoutBarLocalAnnotations } from './annotations';
-import { displayFor, prepareBar, toDateOnValues } from './domain';
+import { displayFor, listedParts, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
 import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL, TICK_VALUE_ONLY } from './model';
+import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, NUMBER_ALONE, numberAlone, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL, TICK_VALUE_ONLY } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -255,7 +255,15 @@ function layoutBarVariant(
 ): Geometry<BarMarks, BarDerived> {
   refuseSignColor(data, options);
   if (options.variant === 'tornado' || options.variant === 'football-field') return (features.intervals ?? refuseRowIntervals)(data, options, options.variant);
-  const geometry = layoutStandardBar(data, options, features, annotationPass, assembleBarGeometry, annotationPass?.footnoteRows);
+  const draw = (next: BarOptions) => layoutStandardBar(data, next, features, annotationPass, assembleBarGeometry, annotationPass?.footnoteRows);
+  let geometry = draw(options);
+  // The parts a value label lists beside its number print only where they cost the chart no label.
+  // First the hidden labels drop them, then all.
+  const dropped = listedParts({ options, variant: options.variant ?? 'grouped' }) ? geometry.labels.filter(({ hidden }) => hidden).map(({ id }) => id) : [];
+  if (dropped.length) for (const alone of [new Set(dropped), 'all']) {
+    const next = draw({ ...options, [NUMBER_ALONE]: alone } as BarOptions);
+    if (losesLabel(next, geometry)) geometry = next;
+  }
   if (options.currentValue !== undefined) {
     geometry.warnings.push({
       code: 'current-value-ignored',
@@ -638,7 +646,7 @@ function layoutStandardBar<R extends { labels: PlacedLabel[]; refused?: false }>
   }
   // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
   const [reference, second] = domain.refSeries;
-  if (reference && !second && !(TICK_VALUE_ONLY in options) && !(options.labels && Array.isArray(options.labels.tick))
+  if (reference && !second && !(TICK_VALUE_ONLY in options) && (numberAlone(options) === 'all' || !listedParts(domain)) && !(options.labels && Array.isArray(options.labels.tick))
     && area.frame.legend?.items.some(({ id }) => id === reference.id) && result.labels.some(({ kind, hidden }) => kind === 'tick' && hidden)) {
     const short = layoutStandardBar(data, { ...options, [TICK_VALUE_ONLY]: true } as BarOptions, features, annotationPass, finish);
     if (losesLabel(short, result) && !losesLabel(result, short)) return short;

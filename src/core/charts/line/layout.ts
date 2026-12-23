@@ -42,6 +42,7 @@ import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import type { TickBandDerived } from '../../label/tickRow';
 import { labelCtx, leaderPieces, PRIORITY, seatLeader, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
+import { LATE_SEAT } from '../../label/lateSeat';
 import { finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry } from '../../ratioTier';
 import { defaultAnnotationId, type AnchorRef } from '../../types/annotations';
 import { noTotal } from '../../stackAdds';
@@ -875,12 +876,31 @@ export function layoutLine(
   authoredOptions: import('../../types/options').LineOptions = {},
 ): Geometry<LineMarks, LineDerived> {
   const check = (authoredOptions as LineOptions & { [GRID_LINE_KEY_TRIAL]?: GridLineKeyTrial })[GRID_LINE_KEY_TRIAL];
-  if (!check) return drawNamed(data, authoredOptions);
+  if (!check) return drawTexts(data, authoredOptions);
   const key: { geometry?: Geometry<LineMarks, LineDerived> } = {};
-  const geometry = drawNamed(data, authoredOptions, key);
+  const geometry = drawTexts(data, authoredOptions, key);
   check.calls++;
   if (key.geometry !== geometry) check.same = false;
   return geometry;
+}
+
+/**
+ * A computed mean names its series, and `valueLabels: 'all'` prints more than its thinned row, only where that
+ * costs no annotation and no series its text. Where one finds no seat, the mean prints without the name,
+ * and the values past the thinned row take the seats that the texts leave.
+ */
+function drawTexts(data: LineChartData, options: import('../../types/options').LineOptions, gridKey?: { geometry?: Geometry<LineMarks, LineDerived> }): Geometry<LineMarks, LineDerived> {
+  let now = drawNamed(data, options, gridKey);
+  const plain = data.series.length > 1 && options.annotations?.some((a) => a.kind === 'valueLine' && a.label === undefined && typeof a.value !== 'number') ? [{ [PLAIN_MEAN]: true }] : [];
+  const last = VALUES_LAST in now ? [{ [VALUES_LAST]: true }] : [];
+  const texts = (of: typeof now) => new Set([...wholeLabels(of, true)].filter((id) => !/^(point|category):/.test(id)));
+  for (const change of [...plain, ...last, ...(plain.length ? last.map((values) => ({ ...plain[0], ...values })) : [])]) {
+    if (!now.labels.some((label) => label.hidden === 'collision' && (label.kind === 'series' || label.owner.annotationId !== undefined))) break;
+    const next = drawNamed(data, { ...options, ...change } as typeof options);
+    const [printed, prints] = [texts(now), texts(next)];
+    if (prints.size > printed.size && [...printed].every((id) => prints.has(id))) now = next;
+  }
+  return now;
 }
 
 /** Where the end names replace the key, the plot takes the key's row and an automatic height stays as it was with the key. */
@@ -1097,6 +1117,9 @@ function withoutInlineFallback(options: LineOptions): LineOptions {
 /** Internal: a computed mean does not name the series it reads. */
 const PLAIN_MEAN = Symbol('plainMean');
 
+/** Internal: the values past the thinned row of 'all' take their seats after every other text. On a drawing: they took them first. */
+const VALUES_LAST = Symbol('valuesLast');
+
 /** Internal: solve the diff labels before the chart labels. */
 const DIFF_FIRST = Symbol('diffFirst');
 
@@ -1246,7 +1269,7 @@ function layoutLinePass(
       alternate: true,
       // A rank chart folds a value that finds no seat into the name instead (below).
       keepEnds: !env.isBump,
-    })), rowsFill: !env.isBump } : {}),
+    })), rowsFill: !env.isBump && !(VALUES_LAST in options) } : {}),
     // A value reads as its own point's (label/ownership.ts); stacked values sit in their bands.
     ...(domain.isStacked || (!reserves.annList.length && !plan.labelRequests.some(request => request.kind === 'point')) ? {} : {
       pointOwnership: {
@@ -1371,6 +1394,13 @@ function layoutLinePass(
       pushAll(solved.decisions, names.decisions.filter(decision => decision.chose !== 'hidden'));
     }
   }
+  if (VALUES_LAST in options) {
+    const left = plan.labelRequests.filter((request) => solved.placed.some((label) => label.id === request.id && label.kind === 'point' && label.hidden === 'density'));
+    const filled = solveLabels(left, occupied, { ...solveCtx, valueRows: undefined });
+    const seated = new Map(filled.placed.flatMap((label) => label.hidden ? [] : [[label.id, Object.assign(label, { [LATE_SEAT]: 'density' })] as const]));
+    solved.placed = solved.placed.map((label) => seated.get(label.id) ?? label);
+    solved.decisions = [...solved.decisions.filter((decision) => !seated.has(decision.labelId)), ...filled.decisions.filter((decision) => seated.has(decision.labelId))];
+  }
   const geometry = assembleLineGeometry({
     env, domain, area, text, reserves, scene, plan, solved, annResult, ratioTierResult, occupied, warnings, lane, areaFill: paints.areaFill, seriesPaint: paints.keyPaint, pointPaint: paints.point,
   });
@@ -1379,6 +1409,7 @@ function layoutLinePass(
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });
   Object.assign(geometry, lostBracketRoom(annResult, options.annotations));
+  if (solveCtx.rowsFill) Object.assign(geometry, { [VALUES_LAST]: true });
   // The tie key seat over a bump plot sits in the header gap.
   // When the word for the ring has no seat, the plot gives it half a line more
   // headroom (layoutLine adds the pad at most twice), instead of hiding it.

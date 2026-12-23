@@ -162,6 +162,10 @@ export function tableTextMeasure(raw: TextMeasurer): TextMeasurer {
 }
 
 export const PLAN_ONLY = Symbol('tablePlanOnly');
+/** A panel of a grid that is laid out for its height alone: the passes that only change its paint are left out. */
+export const UNPAINTED = Symbol('unpaintedPanel');
+/** The mark for a panel that is only measured: its drawing is not finished. A table would hold back its whole layout. */
+export const measuredPanel = (type: string): object => type === 'table' || type === 'dimswitch' ? {} : { [PLAN_ONLY]: true };
 /** The public request cache owns the completed layout and copies it before returning it. */
 export const RETAIN_TABLE_RESULT = Symbol('retainTableResult');
 const PLAN = Symbol('tableLayoutPlan');

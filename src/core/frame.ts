@@ -1296,7 +1296,7 @@ const PERCENT_UNIT = /^(?:%|percent|per\s*cent|pct|percentage)(?!\p{L})/iu;
 export const isPercentUnit = (unit: string): boolean => PERCENT_UNIT.test(unit.trim());
 
 /**
- * Whether a column prints an absolute figure on its segments: `labels.segment`
+ * Whether a column or a bar prints an absolute figure on its segments: `labels.segment`
  * names 'absolute', or `shareLabels` adds the value to segments that are not
  * switched off. A 100% column prints the share alone by default.
  */
@@ -1311,7 +1311,7 @@ export function columnSegmentsPrintAbsolute(options: object | undefined): boolea
  * Whether the chart's values all print as shares: a computed-share variant
  * (stacked100, stacked100-area) or a treemap with `cellValue: 'share'`. An
  * absolute figure printed beside them (an authored grand total, absolute
- * column segment values, a treemap total, or the group totals in a treemap key) keeps `options.unit`
+ * column or bar segment values, a treemap total, or the group totals in a treemap key) keeps `options.unit`
  * meaningful, so such a chart does not count. The treemap key shows when the
  * layout's `derived.groups` lists more than one group. A mekko is left out:
  * its `options.unit` already names the shares.
@@ -1321,7 +1321,7 @@ export function printsOnlyShares(type: string | undefined, options: object | und
   const groupKey = ((derived as { groups?: readonly unknown[] } | undefined)?.groups?.length ?? 0) > 1 && o.legend !== 'none';
   switch (type) {
     case 'column': return (o.variant === 'stacked100' || o.valueAxis?.percent === true) && o.grandTotalLabels !== true && !columnSegmentsPrintAbsolute(options);
-    case 'bar': return o.variant === 'stacked100' && o.grandTotalLabels !== true;
+    case 'bar': return o.variant === 'stacked100' && o.grandTotalLabels !== true && !columnSegmentsPrintAbsolute(options);
     case 'line': return o.variant === 'stacked100-area' || o.valueAxis?.percent === true;
     case 'treemap': return o.cellValue === 'share' && !o.total && !groupKey;
     default: return false;
