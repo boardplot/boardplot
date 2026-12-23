@@ -486,6 +486,22 @@ it('keeps a stack total over its stack where a line runs close above it', () => 
   }
 });
 
+// A total raised under a line stood on the plan tick over its stack and read as the plan.
+it.each(['tick', 'line', 'marker'] as const)('keeps a stack total off a plan %s over its stack', (referenceStyle) => {
+  const values = (value: number) => [value, value, value];
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['Jan', 'Feb', 'Mar'].map((id) => ({ id, label: id })), series: [
+      { id: 'new', label: 'New', values: values(60) }, { id: 'old', label: 'Old', values: values(40) },
+      { id: 'orders', label: 'Orders', kind: 'line', values: values(110) },
+      { id: 'plan', label: 'Plan', role: 'reference', values: values(103) },
+    ] },
+    options: { size: { width: 720, height: 400 }, referenceStyle },
+  } as never))) as Geometry<{ columns: { categoryId: string; rect: Rect }[]; referenceTicks: { categoryId: string; rect: Rect }[] }>;
+  const plan = geometry.marks.referenceTicks.find((mark) => mark.categoryId === 'Feb')!.rect;
+  expect(geometry.labels.find((label) => label.id === 'grandTotal:Feb')!.rect.y).toBeGreaterThan(plan.y + plan.h);
+});
+
 // The names under a margin line that dips below zero took the place of its lowest value, the one the reader looks for.
 it('prints the lowest value of a line below zero over the category names', () => {
   const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({

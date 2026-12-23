@@ -768,10 +768,12 @@ export function raiseStackTotals(solved: SolveResult, requests: LabelRequest[], 
     const cap = ctx.measure!.capHeight?.(font) ?? font.size * 0.72;
     // The figures stand in the middle of their line box.
     const air = (label.rect.h - cap) / 2;
+    // On or over a reference mark, the total would read as the reference value.
+    const under = maxOf(geometry.marks.referenceTicks.flatMap(({ categoryId, rect }) => categoryId === label.owner.categoryId && rect.y < top ? [rect.y + rect.h] : []));
     for (let gap = air + 3; gap >= TIGHT_TOTAL_GAP; gap -= 0.5) {
       const rect = { ...label.rect, y: top - gap - cap - air };
       const figures = { ...rect, y: top - gap - cap, h: cap };
-      if (strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
+      if (figures.y < under + TIGHT_TOTAL_GAP || strokes.some((stroke) => stroke.hits(figures, TIGHT_TOTAL_GAP))
         || points.some((point) => markerGap(figures, point, MARKER_R) < TIGHT_TOTAL_GAP)
         || occupied.some(figures, 2, (claim) => claim.kind !== 'mark' && !(claim.kind === 'label' && sameOwner(claim.owner, label.owner)))) continue;
       moveLabel(occupied, label, rect);
