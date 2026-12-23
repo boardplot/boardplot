@@ -273,6 +273,18 @@ it('paints an attainment fill as wide as its column or bar, over it past the tar
   }
 });
 
+// Two targets on one column: only the last fill was painted over it, and the part between the two targets stayed behind the column.
+it('paints the part of a column past each of two targets', () => {
+  const data = { categories: ['Q1', 'Q2'], series: [{ id: 's', label: 'Orders', values: [80, 125] }] };
+  for (const type of ['column', 'combo', 'bar']) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type, data, annotations: [100, 110].map((value) => ({ id: `goal-${value}`, kind: 'valueLine', value, attainment: true })) } as never));
+    if (geometry.refused) throw new Error('refused');
+    const parts = geometry.scene.filter((node) => node.owner.categoryId === 'Q2').map((node) => node.part);
+    const mark = parts.findIndex((part) => part === 'bar' || part === 'segment');
+    expect(parts.slice(mark + 1).filter((part) => part === 'attainment'), type).toHaveLength(2);
+  }
+});
+
 // The name of a narrow band took the row over it, and the two bounds the row was for did not print.
 it('prints both bounds and the name of a band on narrow bar charts', () => {
   for (const id of ['plan-corridor', 'tolerance-band']) for (const width of [340, 480]) {
