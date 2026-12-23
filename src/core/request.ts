@@ -8,7 +8,7 @@ import { loadedDeferred } from './deferred';
 import { carry, INTERACTIVE_LAYOUT } from './footer';
 import { askedNotesOffWarning, shownNoteKinds, withAuthorNotesOnly } from './notes';
 import { getChart, type DiscardRepair } from './registry';
-import { ACCEPTANCE_PROBE, CARD_MIN_WIDTH, chartSizing, compactFallbackApplies, declaredSizing, fitsSize, FIXED_SIZE_PROBE, FULL_LAYOUT_PROBE, NARROW_FORM, NARROW_FORM_TYPES, SIZE_TOLERANCE, LAYOUT_CALL, type LayoutCall, plotFloorHeight, plotRepairHeight, resolveSizing, sizeGate, sizeRefusal, VERIFY_ADVICE, verifiedSizeRepair, TABLE_WIDTH_TEST, WIDTH_PROBE } from './sizing';
+import { ACCEPTANCE_PROBE, CARD_MIN_WIDTH, chartSizing, compactFallbackApplies, declaredSizing, fitsSize, FIXED_SIZE_PROBE, FULL_LAYOUT_PROBE, NARROW_FORM, ONE_FORM, NARROW_FORM_TYPES, SIZE_TOLERANCE, LAYOUT_CALL, type LayoutCall, plotFloorHeight, plotRepairHeight, resolveSizing, sizeGate, sizeRefusal, VERIFY_ADVICE, verifiedSizeRepair, TABLE_WIDTH_TEST, WIDTH_PROBE } from './sizing';
 import { EMPTY_DATA, hasNoDataRows } from './emptyData';
 import { NormalizeError, canonicalLanguage } from './normalize/shared';
 import { localeMarksWarnings } from './localeMarks';
@@ -635,6 +635,8 @@ interface WidthProbe {
   upper?: number;
   /** Drawn with the text stepped down (`steppedType`). */
   stepped?: boolean;
+  /** Laid out in the first form that draws, which need not be the chart's own: only `draws` holds. */
+  drawsOnly?: boolean;
 }
 
 /**
@@ -662,17 +664,18 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   };
   // A width kept for later calls (`known`) is laid out as render lays it out alone, in a call of its own. A call keeps
   // memos for the request it was opened for, so a kept width must not depend on which call laid it out first.
-  const alone = (asked: ResolvedChartRequest): LayoutResult => {
+  const alone = (asked: ResolvedChartRequest, options: RequestOptions): LayoutResult => {
     const run = preparedLayout(asked, verify);
-    try { return run(probeOptions(asked.options) as RequestOptions); } finally { run.finish(); }
+    try { return run(options); } finally { run.finish(); }
   };
   // `shared` holds the widths of earlier calls; the asked width is this call's own layout and stays in it.
-  const cached = (probe: (width: number) => WidthProbe, shared?: Map<number, WidthProbe>) => {
+  const cached = (probe: (width: number) => WidthProbe, shared?: Map<number, WidthProbe>, drawsOnly?: true) => {
     const local = new Map<number, WidthProbe>();
     return (width: number) => {
       const store = shared && width !== request.size.width ? shared : local;
-      if (!store.has(width)) {
-        const found = probe(width);
+      const kept = store.get(width);
+      if (!kept || (kept.drawsOnly && !drawsOnly)) {
+        const found = { ...probe(width), drawsOnly };
         if (store === shared && shared.size >= STORED_WIDTHS) shared.delete(shared.keys().next().value!);
         // An earlier width's result is only read for its size and mode: keep no scene alive across calls.
         store.set(width, store === shared && found.result
@@ -705,8 +708,9 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
     const asked = width === request.size.width ? request
       : { ...request, size: { ...request.size, width }, options: { ...request.options, size: sizeAt(width) } as RequestOptions };
     const base = probeOptions(asked.options);
-    const options = acceptance ? { ...base, [WIDTH_PROBE]: TABLE_WIDTH_TEST } : base;
-    const first = asked === request ? layoutAt(request.options as RequestOptions) : known && !tableRuns ? alone(asked)
+    // Whether a width draws: a table reads it from its quick trial, any other chart from the first of its forms that draws.
+    const options = (acceptance ? { ...base, ...(table ? { [WIDTH_PROBE]: TABLE_WIDTH_TEST } : { [ONE_FORM]: true }) } : base) as RequestOptions;
+    const first = asked === request ? layoutAt(request.options as RequestOptions) : known && !tableRuns ? alone(asked, options)
       : layoutAt(options);
     if (!isRefused(first)) return read(first, true);
     // Each smaller text class has its own registry memo. A plain table can use its
@@ -724,8 +728,8 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
     return { ...read(drawn, true), ...(need !== undefined && need > width ? { upper: need } : {}), stepped: drawn.warnings.some(({ code }) => code === 'type-stepped') };
   };
   const any = cached(refusedAt(atWidth), known);
-  const test = cached(refusedAt(width => atWidth(width, true)));
-  const accepts = (width: number) => !tableRuns || steps || inMarginStepBand(width) || panelTypeClass(own) !== undefined
+  const test = cached(refusedAt(width => atWidth(width, true)), table ? undefined : known, true);
+  const accepts = (width: number) => (table ? !tableRuns || steps || inMarginStepBand(width) || panelTypeClass(own) !== undefined : width === request.size.width)
     ? any(width).draws : known?.get(width)?.draws ?? test(width).draws;
   // Drawn compact: the full chart's need is the width a refusing full layout names.
   const full = cached(refusedAt((width) => {
@@ -795,11 +799,10 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
       const mid = Math.floor((lo + hi) / 2);
       // Past 2^53 the next whole number is no longer a number: the middle stops moving, so the search has its answer.
       if (mid <= lo || mid >= hi) break;
-      const next = at(mid);
-      if (next.draws) [hi, probe] = [mid, next];
+      if (accepts(mid)) hi = mid;
       else lo = mid;
     }
-    return { width: hi, probe: probe.result };
+    return { width: hi, probe: at(hi).result };
   };
   for (let pass = 0; pass < 8; pass++) {
     if (hi - 1 <= low) return { width: hi, probe: probe.result };
@@ -1109,7 +1112,7 @@ function preparedLayout(request: ResolvedChartRequest, verifyAdvice = false, fit
       return (options as { [MARGIN_BELOW]?: true })[MARGIN_BELOW] ? withMarginStepBelow(plain) : plain();
     }
     const current: Record<PropertyKey, unknown> = fresh ? { ...options } : { ...options, [LAYOUT_CALL]: run };
-    for (const key of ['size', 'mode', 'belowMinimum', FULL_LAYOUT_PROBE, WIDTH_PROBE, FIXED_SIZE_PROBE, PLAN_ONLY, ACCEPTANCE_PROBE] as const) {
+    for (const key of ['size', 'mode', 'belowMinimum', FULL_LAYOUT_PROBE, ONE_FORM, WIDTH_PROBE, FIXED_SIZE_PROBE, PLAN_ONLY, ACCEPTANCE_PROBE] as const) {
       if (Object.hasOwn(frame, key)) current[key] = (frame as RequestOptions & Record<PropertyKey, unknown>)[key];
       else delete current[key];
     }
@@ -1422,11 +1425,11 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
   } else if (sizing.compactFloor && def !== undefined) {
     // At an open height the compact floor is the width from which the request draws at all: the width a
     // size refusal names, or else the search down from the minimum width, where the full chart draws.
-    const from = !openWidth ? undefined : advised ?? drawsFrom(probers.any, Math.min(sizing.compactFloor.width, sizing.minWidth), 0, fullFrom);
+    const from = !openWidth ? undefined : advised ?? drawsFrom(probers.any, Math.min(sizing.compactFloor.width, sizing.minWidth), 0, fullFrom, false, undefined, probers.accepts);
     const width = from?.width ?? sizing.compactFloor.width;
     // Fixed-size probes: a refusal names its own estimate without the repair search, which made
     // this check cost several full measures on a slow chart. A probe that draws, draws as the host's call does.
-    const at = (size: Size | { width: number }) => layoutAt({ ...request.options, size, [FIXED_SIZE_PROBE]: true });
+    const at = (size: Size | { width: number }) => layoutAt({ ...request.options, size, [FIXED_SIZE_PROBE]: true, [ONE_FORM]: true } as RequestOptions);
     let height: number | undefined = sizing.compactFloor.height;
     let drawn = false;
     for (let pass = 0; height !== undefined && pass < 8; pass++) {

@@ -399,7 +399,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       : resolveTargetSize(sizeTarget, options?.size);
     const frame = options;
     const current: Record<PropertyKey, unknown> = { ...prepared };
-    for (const key of ['size', 'mode', 'belowMinimum', FORCE_COMPACT, WIDTH_PROBE, FIXED_SIZE_PROBE, PLAN_ONLY] as const) {
+    for (const key of ['size', 'mode', 'belowMinimum', ONE_FORM, FORCE_COMPACT, WIDTH_PROBE, FIXED_SIZE_PROBE, PLAN_ONLY] as const) {
       if (frame && Object.hasOwn(frame, key)) current[key] = (frame as O & Record<PropertyKey, unknown>)[key];
       else delete current[key];
     }
@@ -789,7 +789,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     run.card = memo;
     run.probe = at => run({ ...at, [FULL_LAYOUT_PROBE]: true } as unknown as O);
     run.finish = () => { probes.clear(); layoutOnce.finish(); if (!borrowed) { memo.active = false; memo.heights.clear(); memo.references = undefined; } };
-    const variable = new Set<PropertyKey>(['size', 'mode', 'belowMinimum', LAYOUT_CALL, FULL_LAYOUT_PROBE, FORCE_COMPACT, WIDTH_PROBE, ACCEPTANCE_PROBE, PLAN_ONLY]);
+    const variable = new Set<PropertyKey>(['size', 'mode', 'belowMinimum', LAYOUT_CALL, FULL_LAYOUT_PROBE, ONE_FORM, FORCE_COMPACT, WIDTH_PROBE, ACCEPTANCE_PROBE, PLAN_ONLY]);
     if (def.type === 'table' || def.type === 'dimswitch') variable.add(FIXED_SIZE_PROBE);
     run.accepts = (d, at) => d === data && [...new Set([...Reflect.ownKeys(options ?? {}), ...Reflect.ownKeys(at ?? {})])]
       .every(key => variable.has(key) || (options as Record<PropertyKey, unknown> | undefined)?.[key] === (at as Record<PropertyKey, unknown> | undefined)?.[key]);
@@ -901,7 +901,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       if (laneForm() === undefined && !geo.refused && !isRefused(geo) && geo.scene.some((node) => node.part === 'eventKey')) {
         // The prepared call holds the results of the plain lane.
         const { [LAYOUT_CALL]: _call, ...own } = { ...authored, ...card } as unknown as O & { [LAYOUT_CALL]?: unknown };
-        geo = loadedDeferred('annotate')!.fullestLane(geo, () => drawForm(own as unknown as O));
+        // A refused form is dropped, so no search for the size to name.
+        geo = loadedDeferred('annotate')!.fullestLane(geo, () => drawForm({ ...own, [FIXED_SIZE_PROBE]: true } as unknown as O));
       }
       delete card[CARD_HEIGHT_MEMO].first;
       const options = withDefaultTarget(authored);
