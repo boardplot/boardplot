@@ -67,7 +67,9 @@ interface TableSparklineCard {
  * The value columns the hovered one belongs with: its column group, or, for
  * a column in no group, the visible columns in no group that print through
  * the same format. A series of one unit is the only series worth a line, so
- * a percent change beside the months is no further month. A group's members
+ * a percent change beside the months is no further month. Nor is a change in
+ * their own unit: a column that prints a plus sign ("+600") stays out, unless
+ * every column of the unit prints one. A group's members
  * are the ones on screen; under `hoverSeries: 'all'` they are every member in
  * `columns[]` order, those a column toggle hides included, read from the
  * resolved table rather than from the screen.
@@ -78,7 +80,9 @@ function seriesColumns(table: ResolvedTable, columns: readonly ResolvedColumn[],
   if (group !== undefined) {
     const members = new Set(group.columnIds);
     const pool = group.hoverSeries === 'all' ? table.columns : columns;
-    return pool.filter((candidate) => members.has(candidate.id) && numeric(candidate) && columnUnit(candidate) === columnUnit(column));
+    const series = pool.filter((candidate) => members.has(candidate.id) && numeric(candidate) && columnUnit(candidate) === columnUnit(column));
+    const levels = series.filter((candidate) => !candidate.plusSign);
+    return levels.length ? levels : series;
   }
   // A column outside every group of a grouped table (a "FY YTD" block beside
   // the months) runs with the other ungrouped columns alone: the months and

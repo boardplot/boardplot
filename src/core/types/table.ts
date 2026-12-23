@@ -317,7 +317,8 @@ interface TableColumnGroup {
    * `columns[]` order, those a column toggle hides included, so a block can
    * show the history it does not draw ("FY22 YTD" to "FY27 YTD" behind one
    * visible "FY27 YTD"). A hidden member still draws, measures and counts
-   * nowhere else.
+   * nowhere else. Either way the line takes only members in the unit of the
+   * hovered column, and no change ("+600") beside them.
    */
   hoverSeries?: 'shown' | 'all';
 }
@@ -738,6 +739,8 @@ export interface ResolvedColumn {
   unitScaled?: true;
   /** Each cell prints its own magnitude ("950.0k", "1.1M"), so no unit names one. */
   magnitudeInCells?: true;
+  /** The column's number format prints a plus sign ("+600"), so its figures are changes. */
+  plusSign?: true;
 }
 
 export interface ResolvedRow {
