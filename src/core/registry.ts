@@ -30,7 +30,7 @@ import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
 import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
-import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, OWN_EDGE_AIR, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
+import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, OWN_EDGE_AIR, panelTypeClass, SAME_EDGE_AIR, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
 import { DEFAULT_TARGET, laneForm, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm } from './target';
 import type { Category } from './types/data';
@@ -289,8 +289,8 @@ export function chartRegistryRevision(): number {
 /** Chart types that keep the side margin below a plot with nothing under it (noRowUnderPlot). */
 const BARE_BOTTOM_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'histogram', 'line', 'mekko', 'pareto', 'variance']);
 
-/** Chart types whose labels right of the plot take their room from it (labelEdgeAir). */
-const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'line', 'scatter', 'variance']);
+/** Chart types whose labels right of the plot take their room from it (labelEdgeAir). A combo compares both margins in its own layout. */
+const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'line', 'scatter', 'variance']);
 
 /** Whether a chart hides a label that a little more room could seat. A category row chooses its own names. */
 const lacksRoom = (geo: Geometry<object, object>): boolean => geo.labels.some(label => label.hidden === 'collision' && label.kind !== 'category');
@@ -399,7 +399,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       : resolveTargetSize(sizeTarget, options?.size);
     const frame = options;
     const current: Record<PropertyKey, unknown> = { ...prepared };
-    for (const key of ['size', 'mode', 'belowMinimum', FORCE_COMPACT, WIDTH_PROBE, FIXED_SIZE_PROBE, PLAN_ONLY] as const) {
+    for (const key of ['size', 'mode', 'belowMinimum', ONE_FORM, FORCE_COMPACT, WIDTH_PROBE, FIXED_SIZE_PROBE, PLAN_ONLY] as const) {
       if (frame && Object.hasOwn(frame, key)) current[key] = (frame as O & Record<PropertyKey, unknown>)[key];
       else delete current[key];
     }
@@ -789,7 +789,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     run.card = memo;
     run.probe = at => run({ ...at, [FULL_LAYOUT_PROBE]: true } as unknown as O);
     run.finish = () => { probes.clear(); layoutOnce.finish(); if (!borrowed) { memo.active = false; memo.heights.clear(); memo.references = undefined; } };
-    const variable = new Set<PropertyKey>(['size', 'mode', 'belowMinimum', LAYOUT_CALL, FULL_LAYOUT_PROBE, FORCE_COMPACT, WIDTH_PROBE, ACCEPTANCE_PROBE, PLAN_ONLY]);
+    const variable = new Set<PropertyKey>(['size', 'mode', 'belowMinimum', LAYOUT_CALL, FULL_LAYOUT_PROBE, ONE_FORM, FORCE_COMPACT, WIDTH_PROBE, ACCEPTANCE_PROBE, PLAN_ONLY]);
     if (def.type === 'table' || def.type === 'dimswitch') variable.add(FIXED_SIZE_PROBE);
     run.accepts = (d, at) => d === data && [...new Set([...Reflect.ownKeys(options ?? {}), ...Reflect.ownKeys(at ?? {})])]
       .every(key => variable.has(key) || (options as Record<PropertyKey, unknown> | undefined)?.[key] === (at as Record<PropertyKey, unknown> | undefined)?.[key]);
@@ -855,7 +855,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       const hidesFewer = (next: Geometry<M, DV>) => hiddenLabels(next) < hiddenLabels(geo);
       // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its
       // labels for that, they keep their own air to the edge.
-      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && labelsBesidePlot(geo, authored, def.type)) {
+      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && !(SAME_EDGE_AIR in geo) && labelsBesidePlot(geo, authored, def.type)) {
         const { labels } = geo;
         // A category row chooses its own names.
         take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => missesLabel(next.labels, labels, ({ hidden, kind }) => hidden === undefined && kind !== 'category'), true);
@@ -876,8 +876,10 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           if (bracketed) take({ ...plain, annotations: bracketed } as O, next => losesLabel(next, first) && !losesLabel(first, next));
         }
         // The tightest form of the comparisons draws instead where it prints a label that this one loses and as many comparisons, or where only that form fits the size.
-        // On a line that never asked for it, that form is the first drawing again.
-        const same = comparisonHost === 'line' && geo === drawn && (prepared ? card : authored as typeof card | undefined)?.[CARD_HEIGHT_MEMO].tight === tightAsked.times;
+        // Where no layout of this call asked for it, that form is the present one again. On a combo it draws a difference in another place,
+        // and with an open height it finds its own height, where a form after the first one keeps the height of the first.
+        const same = (geo === drawn || !heightOmitted(plain?.size, plain?.target)) && (comparisonHost === 'line' || !geo.refused && !(comparisonHost === 'combo' && annotations.some(({ kind }) => kind === 'diff' || kind === 'delta')))
+          && (prepared ? card : authored as typeof card | undefined)?.[CARD_HEIGHT_MEMO].tight === tightAsked.times;
         const best = geo, tight = same ? undefined : inTightForm(annotations, best, comparisonHost);
         const comparisons = ({ labels }: Geometry<M, DV>) => labels.filter(({ kind, hidden }) => kind === 'annotation' && !hidden).length;
         if (tight) take({ ...plain, annotations: tight } as O, next => best.refused || losesLabel(next, best) && comparisons(next) >= comparisons(best));
@@ -901,7 +903,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       if (laneForm() === undefined && !geo.refused && !isRefused(geo) && geo.scene.some((node) => node.part === 'eventKey')) {
         // The prepared call holds the results of the plain lane.
         const { [LAYOUT_CALL]: _call, ...own } = { ...authored, ...card } as unknown as O & { [LAYOUT_CALL]?: unknown };
-        geo = loadedDeferred('annotate')!.fullestLane(geo, () => drawForm(own as unknown as O));
+        // A refused form is dropped, so no search for the size to name.
+        geo = loadedDeferred('annotate')!.fullestLane(geo, () => drawForm({ ...own, [FIXED_SIZE_PROBE]: true } as unknown as O));
       }
       delete card[CARD_HEIGHT_MEMO].first;
       const options = withDefaultTarget(authored);

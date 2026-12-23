@@ -51,9 +51,12 @@ export function ownReferenceFirst(
 ): SlotCandidate[] {
   const row = marks.filter((mark) => mark.seriesId === owner.seriesId);
   const own = row.find((mark) => mark.categoryId === owner.categoryId);
-  const last = (seat: SlotCandidate) => misread(seat)
-    || (own !== undefined && row.some((mark) => mark !== own && boxGap(seat.rect, mark.rect) + 1 < boxGap(seat.rect, own.rect)));
-  return [...seats.filter((seat) => !last(seat)), ...seats.filter(last).map((seat) => ({ ...seat, lastResort: true as const }))];
+  const nearerOther = (seat: SlotCandidate) => {
+    const gap = own ? boxGap(seat.rect, own.rect) : 0;
+    return gap > 1 && row.some((mark) => mark !== own && boxGap(seat.rect, mark.rect) + 1 < gap);
+  };
+  const last = new Set(seats.filter((seat) => misread(seat) || nearerOther(seat)));
+  return [...seats.filter((seat) => !last.has(seat)), ...[...last].map((seat) => ({ ...seat, lastResort: true as const }))];
 }
 
 interface ReferenceTickGeometry {

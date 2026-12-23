@@ -53,6 +53,7 @@ import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { leadShiftedTotals } from '../band/crowdedRow';
 import { layoutSeats, losesLabel } from '../band/seatTrial';
+import { missesLabel } from '../../label/lost';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
@@ -66,7 +67,7 @@ import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, S
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
-import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
+import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
 import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
@@ -421,10 +422,15 @@ const hidesLabels = (geometry: ComboGeometry): boolean => geometry.labels.some((
 /** Whether `geometry` prints every label that `other` prints. */
 const printsAll = (geometry: ComboGeometry, other: ComboGeometry): boolean => !losesLabel(other.labels.filter(seated), geometry.labels.filter(seated));
 
+/** Internal, on a drawing with reference values: whether naming each in its nearest free seat, on the same marks, prints a label that is lost here. */
+const NAMED_WINS = Symbol('namedWins');
+
 /** The reference values beside their own marks, unless a label is lost that prints with every value named in the nearest free seat. */
 function seatReferences(draw: (seats?: ReferenceSeats) => ComboGeometry): ComboGeometry {
-  const own = draw();
-  if (!hidesLabels(own)) return own;
+  const own: ComboGeometry & { [NAMED_WINS]?: () => boolean } = draw(), namedWins = own[NAMED_WINS];
+  // It holds the whole pass, so the finished drawing does not keep it.
+  delete own[NAMED_WINS];
+  if (!hidesLabels(own) || namedWins?.() === false) return own;
   const named = draw('named');
   if (printsAll(own, named)) return own;
   const yielding = draw('yield');
@@ -511,7 +517,7 @@ function failedEndpointGutters(labels: PlacedLabel[], ends: Set<Id>, area: Combo
   return { ids, resize: room.first > 0 || room.last > 0 };
 }
 
-const EVENT_TOTAL_NEEDS_AXIS = Symbol('eventTotalNeedsAxis');
+const TOTAL_NEEDS_AXIS = Symbol('totalNeedsAxis');
 
 /** An inside-end reserve changes the plot and marks, but keeps the prepared data and scales. */
 function layoutComboFramePass(
@@ -531,11 +537,12 @@ function layoutComboFramePass(
   const canRetainGutterFrame = domain.options === options && !domain.withLineBandClearance;
   const { size } = env;
   const hasEvents = domain.options.annotations?.some(annotation => annotation.kind === 'event');
-  const eventAxis = !domain.showPrimaryAxis && options.valueAxis?.show === undefined
-    && hasEvents && domain.options.annotations!.every(a => a.kind === 'event') && !domain.anomaly
-    && hasCompleteTextWidths(env.measure) && !(HOST_CLAIMS in options) && !(COLLECT_IDENTITIES in options)
-    && options.categoryLabels !== 'staircase' && !domain.secondaryActive && !domain.ticksFromLabels
-    && domain.columns.length === 1 && domain.columnsAdd && !toDateOnTotals(env, domain).size;
+  // Totals stand in for the value axis only while every one of them prints; one without a seat brings the axis back.
+  const standsIn = (label: PlacedLabel) => !domain.showPrimaryAxis && domain.options.valueAxis?.show === undefined
+    && (label.kind === 'grandTotal' || (domain.ticksFromLabels === true && label.kind === 'point'));
+  const mayYield = (options as { [REFERENCE_SEATS]?: ReferenceSeats })[REFERENCE_SEATS] === 'yield' && !(REFERENCE_YIELDS in options);
+  // Where no other retry stands between the solve and that axis, the solve stops at the first such total.
+  const stopsForAxis = options.categoryLabels !== 'staircase' && !mayYield && !toDateOnTotals(env, domain).size;
   // A clean frame stays independent of the plot's measured height floor.
   // Event lanes still settle from scratch because the band changes their key.
   const solve = (key: Parameters<typeof solveComboFrame>[4], out: LintWarning[]) => {
@@ -639,7 +646,8 @@ function layoutComboFramePass(
   }
   const geometry = layoutComboMarks(env, domain, area, paints);
   const anomalyMarks = domain.anomaly ? comboAnomalyMarks(env, domain, domain.anomaly, area, geometry) : undefined;
-  const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+  const canvas = { x: 0, y: 0, w: size.width, h: size.height };
+  const occupied = createOccupiedIndex(canvas);
   commitClaims(occupied, settled.framed.claims);
   commitClaims(occupied, geometry.claims);
   const insideBefore = (options as { [INSIDE_ENDPOINT_IDS]?: Set<Id> })[INSIDE_ENDPOINT_IDS];
@@ -704,6 +712,8 @@ function layoutComboFramePass(
     const head = { x: area.band.center(ci) - LEG_ROOM, y: area.y(domain.posTop[ci]!) - room, w: LEG_ROOM * 2, h: room };
     request.candidates = request.candidates.filter(({ rect }) => !rectsOverlap(rect, head));
   }
+  const unseated = domain.refs.length > 0 && !(REFERENCE_SEATS in options) ? createOccupiedIndex(canvas) : undefined;
+  if (unseated) commitClaims(unseated, occupied);
   // Reference lines and endpoints take their seats before column values.
   const joint = (domain.options.annotations ?? []).some(annotation => annotation.kind === 'valueLine');
   const annotatedFirst = joint ? annotateCombo(env, domain, area, geometry, occupied, solveCtx, requests) : undefined;
@@ -712,11 +722,11 @@ function layoutComboFramePass(
   try {
     solved = annotatedFirst
       ? { placed: annotatedFirst.labels.filter(label => chartIds.has(label.id)), decisions: annotatedFirst.decisions.filter(decision => chartIds.has(decision.labelId)), warnings: [] }
-      : solveLabels(requests, occupied, solveCtx, eventAxis ? label => {
-        if (label.kind === 'grandTotal' && label.hidden !== 'redundant') throw EVENT_TOTAL_NEEDS_AXIS;
+      : solveLabels(requests, occupied, solveCtx, stopsForAxis ? label => {
+        if (standsIn(label) && label.hidden !== 'redundant') throw TOTAL_NEEDS_AXIS;
       } : undefined);
   } catch (error) {
-    if (error !== EVENT_TOTAL_NEEDS_AXIS) throw error;
+    if (error !== TOTAL_NEEDS_AXIS) throw error;
     return redo({ [TOTALS_AXIS]: true });
   }
   if (annotatedFirst) {
@@ -734,17 +744,14 @@ function layoutComboFramePass(
     return redo({ [PARTIAL_KEY]: true });
   }
   // A reference value that took the only seat of another label gives it back, once.
-  if ((options as { [REFERENCE_SEATS]?: ReferenceSeats })[REFERENCE_SEATS] === 'yield' && !(REFERENCE_YIELDS in options)) {
+  if (mayYield) {
     const ticks = solved.placed.filter((label) => label.kind === 'tick' && label.hidden === undefined);
     const lost = new Set(solved.placed.filter((label) => label.kind !== 'tick' && label.hidden !== undefined && label.hidden !== 'redundant').map((label) => label.id));
     const wanted = requests.filter((request) => lost.has(request.id)).flatMap((request) => request.candidates);
     const yields = new Set(ticks.filter((tick) => wanted.some((seat) => boxGap(seat.rect, tick.rect) < 2)).map((tick) => tick.id));
     if (yields.size > 0) return redo({ [REFERENCE_YIELDS]: yields });
   }
-  // Totals stand in for the value axis only while every one of them prints; one without a seat brings the axis back.
-  if (!domain.showPrimaryAxis && domain.options.valueAxis?.show === undefined
-    && solved.placed.some((l) => (l.kind === 'grandTotal' || (domain.ticksFromLabels === true && l.kind === 'point'))
-      && l.hidden !== undefined && l.hidden !== 'redundant')) {
+  if (solved.placed.some((l) => standsIn(l) && l.hidden !== undefined && l.hidden !== 'redundant')) {
     return redo({ [TOTALS_AXIS]: true });
   }
   const retry = tryInside ? failedEndpointGutters(solved.placed, ends ?? comboEndpointIds(area, domain), area, domain, env) : undefined;
@@ -787,9 +794,10 @@ function layoutComboFramePass(
   if (!(TICK_LABEL_RESERVE in options) && !keepsRightMargin(options)) {
     const reserve = lastTickOverflow(solved.placed, domain.cats.at(-1)?.id, size.width - labelEdgeAir(env.theme, options, size.width, 2));
     if (reserve > 0) {
-      const reserved = redo({ [TICK_LABEL_RESERVE]: reserve });
-      const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length;
-      if (hidden(reserved.labels) <= hidden(solved.placed) + hidden(annotated.labels)) return reserved;
+      const reserved = again({ [TICK_LABEL_RESERVE]: reserve });
+      const hidden = (labels: readonly PlacedLabel[]) => labels.filter((label) => label.hidden !== undefined).length, here = [...solved.placed, ...annotated.labels];
+      // A category row chooses its own names.
+      if (hidden(reserved.labels) <= hidden(here) && !missesLabel(here, reserved.labels, (label) => label.hidden === undefined && label.kind !== 'category')) return reserved;
     }
   }
   pushAll(warnings, annotated.warnings);
@@ -811,5 +819,16 @@ function layoutComboFramePass(
   if (domain.columns.length > 1) leadShiftedTotals(solved, requests, occupied, solveCtx, domain.cats, area.band);
   const assembled = assembleComboGeometry({ env, domain, area, paints, geometry, solved, annotated, occupied, warnings, lane });
   assembled.scene = raiseOverRules(assembled.scene, crossed);
+  if (unseated) (assembled as { [NAMED_WINS]?: () => boolean })[NAMED_WINS] = () => {
+    // The label of a value line can take a seat in a wider margin, which another pass gives it.
+    if (assembled.labels.some(({ kind, hidden }) => kind === 'valueLine' && hidden)) return true;
+    const ticks: LabelRequest[] = [], at = requests.findIndex(({ kind }) => kind === 'tick');
+    referenceLabels(env, { ...domain, options: { ...domain.options, [REFERENCE_SEATS]: 'named' } as ComboOptions }, area, geometry, paints, ticks);
+    const named = requests.filter(({ kind }) => kind !== 'tick');
+    named.splice(at < 0 ? named.length : at, 0, ...ticks);
+    const placed = joint ? annotateCombo(env, domain, area, geometry, unseated, solveCtx, named).labels
+      : [...solveLabels(named, unseated, solveCtx).placed, ...annotateCombo(env, domain, area, geometry, unseated, solveCtx).labels];
+    return losesLabel(placed.filter(seated), assembled.labels.filter(seated));
+  };
   return assembled;
 }

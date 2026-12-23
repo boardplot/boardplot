@@ -26,7 +26,7 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
 import { maxOf, minOf } from '../../arrays';
 import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
-import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, textSides } from '../../theme';
+import { canvasMargin, keepsRightMargin, labelEdgeAir, marginAir, panelTypeClass, SAME_EDGE_AIR, textSides } from '../../theme';
 import { calendarMonths } from '../../calendarLabels';
 import { type InternalFootnoteOptions, unitMissing } from '../../frame';
 import { applyValueAxisTitleInk } from '../../axis';
@@ -36,6 +36,7 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
+import { requestMemo } from '../../layoutPlan';
 import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotFloorOf, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -456,7 +457,7 @@ function annotateLine(
     : [];
   return runAnnotatePass({
     target: domain.options.target,
-    labelEnd: env.size.width - labelEdgeAir(env.theme, domain.options, env.size.width, 0),
+    ...(annotations.some(({ kind }) => kind === 'valueLine') ? { labelEnd: env.size.width - labelEdgeAir(env.theme, domain.options, env.size.width, 0) } : {}),
     // Events belong to the event lane.
     annotations,
     resolve: resolveAnchor,
@@ -879,7 +880,11 @@ export function layoutLine(
   authoredOptions: import('../../types/options').LineOptions = {},
 ): LineGeometry {
   const check = (authoredOptions as LineOptions & { [GRID_LINE_KEY_TRIAL]?: GridLineKeyTrial })[GRID_LINE_KEY_TRIAL];
-  if (!check) return drawTexts(data, authoredOptions);
+  if (!check) {
+    const { times } = marginAir;
+    const geometry = drawTexts(data, authoredOptions);
+    return marginAir.times === times ? Object.assign(geometry, { [SAME_EDGE_AIR]: true }) : geometry;
+  }
   const key: { geometry?: LineGeometry } = {};
   const geometry = drawTexts(data, authoredOptions, key);
   check.calls++;
@@ -975,7 +980,11 @@ interface LineDraw {
   /** In some pass the seats that a name's own line crosses would move a label in their turn: only then is the drawing with them another one. */
   turned?: boolean;
   prepared?: { domain: LineDomain; warnings: LintWarning[] };
+  /** The first pass found more values than fit, so the drawing started again with its value axis. */
+  scaled?: boolean;
 }
+
+const withValueAxis = (options: LineOptions): LineOptions => ({ ...options, valueAxis: { ...options.valueAxis, show: true } });
 
 /** Where the end names replace the key, the plot takes the key's row and an automatic height stays as it was with the key. */
 function heldHeight(now: LineGeometry, next: typeof now): typeof now {
@@ -1008,7 +1017,9 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   };
   // The continuous-axis domain resolves numeric x anchors before the annotation pass reads category ids.
   let options = withLocaleStrings(authoredOptions as LineOptions);
+  draw.scaled = false;
   let geometry = layoutWith(options, gridKey);
+  if (draw.scaled) options = withValueAxis(options);
   const env = resolveLineEnv(options, []);
   const redraw = (change: object) => { geometry = layoutWith(options = { ...options, ...change } as LineOptions); };
   // A computed mean names its series only where that costs no annotation its seat; otherwise it prints as short as it can.
@@ -1039,7 +1050,12 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
     const right = canvasMargin(theme, size.width).right;
     let past = -Infinity;
     for (const label of geometry.labels) if (label.kind === 'point' && !label.hidden) past = Math.max(past, label.rect.x + label.rect.w - size.width + right);
-    if (past > 1) relaid({ [END_VALUE_ROOM]: Math.ceil(past) }, (next) => lost(next) <= lost(geometry));
+    const { times } = marginAir;
+    if (past > 1) relaid({ [END_VALUE_ROOM]: Math.ceil(past) }, (next) => {
+      const keep = lost(next) <= lost(geometry);
+      marginAir.times = keep ? times + 1 : times;
+      return keep;
+    });
   }
   // A gap bracket stands right of the labels at the line ends: a pass that
   // found its column short of them is laid out once more with that much margin.
@@ -1059,7 +1075,7 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   // Measured in the bold label font the valueLine text is drawn in.
   shortenMeans();
   const labelFont = { family: env.theme.type.family, ...env.theme.type.label, weight: emphasisWeight(env.theme) };
-  const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width, labelEdgeAir(env.theme, options, env.size.width, 4));
+  const valueLineReserve = !geometry.labels.some((label) => label.kind === 'valueLine') ? 0 : hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width, labelEdgeAir(env.theme, options, env.size.width, 4));
   if (valueLineReserve > 0) redraw({ [VALUE_LINE_RESERVE]: valueLineReserve });
   let seated = (options as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
   for (let step = 0; step < 2; step++) {
@@ -1104,7 +1120,7 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   const ticks = geometry.axes.find((axis) => axis.axis === 'y')?.ticks.filter((tick) => tick.labelId).length ?? 0;
   // A value the note line names is taken off the chart after this pass (markNotedLabels): it counts as hidden.
   const hidden = geometry.labels.some((label) => label.kind === 'point' && label.hidden && label.owner.seriesId !== undefined);
-  if (options.valueAxis?.show === undefined && ticks < 3 && hidden) redraw({ valueAxis: { ...options.valueAxis, show: true } });
+  if (options.valueAxis?.show === undefined && ticks < 3 && hidden) redraw(withValueAxis(options));
   // A card that only lends its height shows no labels.
   if (ONE_FORM in options) return geometry;
   return withLabelRoom(options, geometry, layoutWith, (now, asked) => draw.movedBy.get(now)!.some((moves) => moves(asked)));
@@ -1209,9 +1225,11 @@ const NAME_LOST = Symbol('nameLost');
 interface LostEnds { lost: Id[]; movedBy: LineArea['movedBy'] }
 
 function layoutLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTrial): LineGeometry {
-  const drawn = drawLinePass(draw, options, gridKey);
-  return 'lost' in drawn ? seatLostEnds(draw, options, drawn) : drawn;
+  return seatedPass(draw, options, drawLinePass(draw, options, gridKey));
 }
+
+const seatedPass = (draw: LineDraw, options: LineOptions, drawn: LineGeometry | LostEnds): LineGeometry =>
+  'lost' in drawn ? seatLostEnds(draw, options, drawn) : drawn;
 
 /** The names stay at the line ends where room inside the plot seats every lost value. Else the key names all lines, with their last values. */
 function seatLostEnds(draw: LineDraw, options: LineOptions, at: LostEnds): LineGeometry {
@@ -1287,7 +1305,13 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   let reserves = lineReserves(env, domain, paints, text, warnings);
   if (reserves.endpoint.endpointLegendFallback && inlineFallbackApplies(options, domain, env)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   const { size, theme, measure } = env;
-  let occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height }, 'short-label-pass');
+  // More values than single digits fit on the canvas: some stay hidden, and a chart that hides a value draws its value axis (drawLine). So this pass draws it at once.
+  if (options.valueAxis?.show === undefined && domain.labelModes.values === 'all' && !env.isBump && !domain.anomaly && !options.labelPlacements
+    && domain.drawnSeries.reduce((sum, series) => sum + series.vals.filter(({ v }) => v !== null).length, 0) * measure('0', text.labelFont).width * text.labelH > size.width * size.height) {
+    Object.assign(draw, { scaled: true, prepared: undefined });
+    return layoutLinePass(draw, withValueAxis(options));
+  }
+  const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height }, 'short-label-pass');
   // The event lane sizes itself and the key with the frame and plot passes.
   const settle = (held: LineReserves, sink: LintWarning[]) => settleEventLane({
     annotations: held.annList, categories: domain.cats, events: options.events, language: options.locale?.language,
@@ -1354,7 +1378,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   }
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   commitClaims(occupied, scene.claims, true);
-  let plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings);
+  const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings);
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
   if (plan.endpointWiden) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
   if (plan.endpointFallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
@@ -1400,6 +1424,43 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
       },
     }),
   });
+  return seatLinePass(draw, options, { legend, env, domain, paints, text, reserves, framed, area, lane: settled.lane, scene, plan, hosts, solveCtx, warnings }, occupied, gridKey);
+}
+
+/** What a pass has when its labels take their seats. */
+interface LinePassHead {
+  legend: string | undefined;
+  env: LineEnv;
+  domain: LineDomain;
+  paints: LinePaints;
+  text: LineText;
+  reserves: LineReserves;
+  framed: ReturnType<typeof solveLineFrame>;
+  area: LineArea;
+  lane: ReturnType<typeof settleEventLane>['lane'];
+  scene: LineMarkGeometry;
+  plan: LineLabelPlan;
+  hosts: ReadonlyMap<Id, Id>;
+  solveCtx: SolveCtx;
+  warnings: LintWarning[];
+}
+
+/** The rest of a pass, from its label seats on. */
+function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, claimed?: OccupiedIndex, gridKey?: GridKeyTrial): LineGeometry | LostEnds {
+  const { legend, env, domain, paints, text, reserves, framed, area, hosts, solveCtx } = head;
+  const { size, theme, measure } = env;
+  // A pass adds to both, and the pass with the diff label first starts without them.
+  const warnings = [...head.warnings];
+  const scene = { ...head.scene, nodes: [...head.scene.nodes] };
+  let { plan } = head;
+  // A second solve starts from the frame and the marks again.
+  const freshIndex = (): OccupiedIndex => {
+    const index = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
+    commitClaims(index, framed.claims, true);
+    commitClaims(index, scene.claims, true);
+    return index;
+  };
+  let occupied = claimed ?? freshIndex();
   // a diff label outranks end and point labels. They take their seats
   // first, as without a diff, so arms keep clear of them; only a pass that
   // leaves a diff label without a seat runs again with the diff label first.
@@ -1431,13 +1492,6 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     }
   };
   const seated = seat((onHidden) => solve(plan.labelRequests, onHidden));
-  // A second solve starts from the frame and the marks again.
-  const freshIndex = (): OccupiedIndex => {
-    const index = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-    commitClaims(index, framed.claims, true);
-    commitClaims(index, scene.claims, true);
-    return index;
-  };
   if (!draw.turned && options.seriesLabels === 'inline') {
     const requests = seatsInTurn(plan.labelRequests, seated?.placed);
     const turned = requests && !joint ? seat((onHidden) => solveLabels(requests, freshIndex(), solveCtx, onHidden)) : seated;
@@ -1499,11 +1553,14 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const ratioTierResult = settleLineLabels(env, area, scene, plan, solved, occupied, warnings);
   annResult ??= annotateLine(env, domain, area, reserves, scene, occupied, solveCtx, undefined, solved.placed);
   const diffHidden = annResult.placed.some((ann) => ann.kind === 'diff' && annResult!.labels.some((label) => label.id === ann.labelId && label.hidden === 'collision'));
-  if (!joint && diffHidden) return layoutLinePass(draw, { ...options, [DIFF_FIRST]: true } as LineOptions);
+  if (!joint && diffHidden) {
+    const diffFirst = { ...options, [DIFF_FIRST]: true } as LineOptions;
+    return seatedPass(draw, diffFirst, seatLinePass(draw, diffFirst, head));
+  }
   pushAll(warnings, annResult.warnings);
-  const lane = settled.lane
+  const lane = head.lane
     ? emitEventLane(theme, {
-        ...settled.lane,
+        ...head.lane,
         axis: laneAxis(area, area.forecastPlot),
         mode: domain.isArea ? 'stop' : 'through', baseline: area.plot.y + area.plot.h, occupied, solveCtx,
       })
@@ -1534,7 +1591,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     solved.placed = solved.placed.map((label) => seated.get(label.id) ?? label);
     solved.decisions = [...solved.decisions.filter((decision) => !seated.has(decision.labelId)), ...filled.decisions.filter((decision) => seated.has(decision.labelId))];
   }
-  if (!domain.x && area.catPlan.rotation === 0 && calendarMonths(domain.cats.map((c) => c.date ?? String(c.id)))) {
+  if (!domain.x && area.catPlan.rotation === 0 && requestMemo(domain.cats, 'line-dated', () => calendarMonths(domain.cats.map((c) => c.date ?? String(c.id))) !== undefined)) {
     const sides = textSides(theme, options, size.width);
     centreEndNames({ placed: solved.placed, plan: area.catPlan, cats: domain.cats, xOf: area.xOf, sides: { left: sides.left, right: size.width - sides.right }, occupied, pad: solveCtx.labelPad! - 1e-6 });
   }

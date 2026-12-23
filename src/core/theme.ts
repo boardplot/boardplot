@@ -1740,9 +1740,17 @@ const keepsMargin = (options: { margin?: Partial<Margin> }, side: 'left' | 'righ
   options.margin?.[side] !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options;
 export const keepsRightMargin = (options: { margin?: Partial<Margin> }): boolean => keepsMargin(options, 'right');
 
+/** How often the frame margin gave a label more air to the edge than its own. */
+export const marginAir = { times: 0 };
+/** Internal, on a line drawing: the frame margin gave no label more air, so its labels with their own air (OWN_EDGE_AIR) are the same drawing. */
+export const SAME_EDGE_AIR = Symbol('sameEdgeAir');
+
 /** The air between a label beside the plot and the canvas edge: the frame margin, so the label ends where the title and the source do, else its `own`. */
 export function labelEdgeAir(theme: Theme, options: { margin?: Partial<Margin> }, width: number, own: number, side: 'left' | 'right' = 'right'): number {
-  return keepsMargin(options, side) ? own : Math.max(own, canvasMargin(theme, width)[side]);
+  const margin = keepsMargin(options, side) ? own : canvasMargin(theme, width)[side];
+  if (margin <= own) return own;
+  marginAir.times++;
+  return margin;
 }
 
 /**

@@ -20,7 +20,8 @@ export function netTotalCandidates(
   let clear = own;
   for (let hit: Rect | undefined; (hit = beside.find((rect) => rect.x < left + w + 2 && rect.x + rect.w > left - 2 && rect.y < clear + h + 2 && rect.y + rect.h > clear - 2));) clear = hit.y - h - 4;
   // Dense columns leave no room beside the tick: the net then stands over its column, as a total does, at most four lines up.
-  if (!triesSeat(options)) return [...sides, seat('aboveNet', left, own, 3)];
-  const above = [...(clear < own && own - clear <= 4 * h + 8 ? [seat('aboveNetRaised', left, clear, 3)] : []), seat('aboveNet', left, own, 4)];
+  const raised = clear < own && own - clear <= 4 * h + 8;
+  if (!(over || raised) || !triesSeat(options)) return [...sides, seat('aboveNet', left, own, 3)];
+  const above = [...(raised ? [seat('aboveNetRaised', left, clear, 3)] : []), seat('aboveNet', left, own, 4)];
   return over ? [...above, ...sides.map((side) => ({ ...side, penalty: side.penalty + 5 }))] : [...sides, ...above];
 }

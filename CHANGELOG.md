@@ -525,7 +525,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Package size and speed
 
 - Smaller first loads in React. The first chart through `BoardplotChart` is 1% (grid) to 11% (waffle) smaller, 6.5% on average, and `boardplot/react/spec` validates a spec with 56 kB gzip instead of 74 kB. Every other entry is smaller too.
-- `measure` takes about 11% less time over all sample charts, and a chart that is refused at a small set size about 24% less. Diagrams draw in half the time. A circle of 12 steps draws in about 60 ms instead of 1.2 s and measures in about 60 ms instead of 9 s. A line chart with thousands of daily values takes longer, because it now prints its last values.
+- `measure` takes about 11% less time over all sample charts, and a chart that is refused at a small set size about 24% less. Diagrams draw in half the time. A circle of 12 steps draws in about 60 ms instead of 1.2 s and measures in about 60 ms instead of 9 s. Some dense charts take longer, because they now print more: a line with thousands of daily values prints its last values, and a combo or a Pareto prints a difference over many columns.
 
 ### Python
 

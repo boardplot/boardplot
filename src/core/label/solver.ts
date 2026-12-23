@@ -231,6 +231,8 @@ export interface LabelRequest {
   pad?: number;
   /** Automatic placement limit in pixels. Collision-free authored pins retain precedence. */
   maxLeaderLength?: number;
+  /** The seats that the tightest form of a comparison tries, in its order, where this form tries others or another order. */
+  tightSeats?: readonly SlotId[];
   /** A computed value must keep its mark without a leader or an ambiguous fallback. */
   noLeader?: true;
   /** Candidates were checked against the exact own stroke; its coarse boxes need no extra air. */
@@ -1006,6 +1008,8 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
     };
     // Only the pin checks can revisit a seat. The cascade visits each index once.
     const blocks: Block[] = [];
+    // The seats that only other labels block: such a seat crosses no line instead, and a pin could take it.
+    const contested: boolean[] = [];
     const blockAt = (index: number, padding: number): Block => padding === 0
       ? blocks[index] ??= blockOf(req.candidates[index]!, 0) : blockOf(req.candidates[index]!, padding);
     // An authored move: the seat as chosen, shifted. Its text keeps the ink of a fill only while it lies wholly on its
@@ -1077,7 +1081,7 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
      * slot named here is a slot a pin can actually take.
      */
     const pinnableSlots = (): SlotId[] =>
-      req.candidates.flatMap((c, i) => (i >= slots.length || blockAt(i, 0) === 'hard' ? [] : [c.slot]));
+      req.candidates.flatMap((c, i) => (i >= slots.length || !contested[i] && blockAt(i, 0) === 'hard' ? [] : [c.slot]));
 
     // Pinned placement: a first-class placement REQUEST, not a licence to
     // overlap. It is solved first (so it wins contested space against free
@@ -1235,7 +1239,9 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
       if (req.noLeader && cand.leaderFrom) continue;
       // A last-resort seat (a line end past the plot's edge) waits behind the fallback seat.
       if (cand.penalty >= LAST_RESORT_PENALTY && ambiguous.length > 0) continue;
-      if (!leaderExceedsLimit(req, cand) && blockAt(i, cand.pad ?? req.pad ?? pad) === 'free') {
+      const block = leaderExceedsLimit(req, cand) ? 'hard' : blockAt(i, cand.pad ?? req.pad ?? pad);
+      if (block === 'label' && cand.pad === undefined) contested[i] = true;
+      if (block === 'free') {
         if (crossesLabel(leaderFor(cand))) {
           crossing ??= cand;
           continue;
@@ -1286,9 +1292,10 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
     // any label crosses a scatter trend line or zero line: the halo is
     // what a label on the page gets where it crosses a line.
     {
-      const across = req.candidates.findIndex((cand) =>
-        !cand.keepOffLines && (!req.noLeader || (!cand.leaderFrom && (!req.anchor || !nearerOtherMark(req, cand, occupied, ctx.pointOwnership !== undefined)))) && withinMarkBand(cand) && !cand.insideFill && !leaderExceedsLimit(req, cand) && (!ctx.canvas || rectContains(ctx.canvas, cand.rect, 0)) && !onLeader(cand.rect, req.pad ?? pad) && !crowdsSeriesValue(cand) && !inTickColumn(cand.rect) &&
-        !occupied.some(cand.rect, req.pad ?? pad, (o) => !(o.part === 'trendLine' || o.part === 'zeroLine' || (req.protect === true && o.part === 'referenceLine') || (o.kind === 'mark' && isOwnMark(o.owner, req.owner, req.kind, o.part)))) && !crossesLabel(leaderFor(cand)));
+      const across = req.candidates.findIndex((cand, i) =>
+        !contested[i] && !cand.keepOffLines && !(req.noLeader && cand.leaderFrom) && withinMarkBand(cand) && !cand.insideFill && !leaderExceedsLimit(req, cand) && (!ctx.canvas || rectContains(ctx.canvas, cand.rect, 0)) && !onLeader(cand.rect, req.pad ?? pad) && !crowdsSeriesValue(cand) && !inTickColumn(cand.rect) &&
+        !occupied.some(cand.rect, req.pad ?? pad, (o) => !(o.part === 'trendLine' || o.part === 'zeroLine' || (req.protect === true && o.part === 'referenceLine') || (o.kind === 'mark' && isOwnMark(o.owner, req.owner, req.kind, o.part)))) && !crossesLabel(leaderFor(cand))
+        && !(req.noLeader && req.anchor && nearerOtherMark(req, cand, occupied, ctx.pointOwnership !== undefined)));
       if (across >= 0) {
         if (yieldsToPeak(req.candidates[across]!)) continue;
         const cand = settled(req.candidates[across]!, req.pad ?? pad);
