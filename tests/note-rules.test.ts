@@ -74,6 +74,16 @@ describe('note rules', () => {
     expect(textOf('East')).toBe('Apr: Carrier strike');
   });
 
+  // On a low heatmap the row name beside a note was never measured, and a long one left the canvas.
+  it('shortens a long row name beside the notes of a low heatmap', () => {
+    const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May'];
+    const series = ['A very long geographic region name that cannot fit beside the notes', 'North', 'South'].map((label, ri) => ({ id: `r${ri}`, label, values: categories.map((_, ci) => 11 + ri * 3 + ci) }));
+    const geo = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'heatmap', data: { categories, series }, options: { size: { width: 640, height: 240 } },
+      annotations: [{ kind: 'callout', at: { categoryId: 'Apr', seriesId: 'r0' }, text: 'Two lines\nof text' }] } as never)));
+    expect(geo.scene.flatMap(node => node.t === 'text' && node.id === 'noteRow:r0' ? node.lines : [])).toEqual(['A very long geographic region…']);
+    expect(geo.warnings.map(warning => warning.code)).not.toContain('text-clipped');
+  });
+
   // The line of a callout beside a heatmap ran through the values between its cell and the edge and outlined every value in those columns.
   it('ends the line of a side callout at the edge of the heatmap and names the column', () => {
     const categories = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
