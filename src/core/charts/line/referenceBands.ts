@@ -94,6 +94,7 @@ export function planReferenceBandColumn(
   canvasWidth: number,
   font: FontSpec,
   measure: TextMeasurer,
+  air = EDGE_AIR,
 ): ReferenceBandColumn | undefined {
   if (!bands?.length) return undefined;
   const textFont = font;
@@ -117,7 +118,7 @@ export function planReferenceBandColumn(
   const gutter = LANE_START + LANE_STEP * (bands.length - 1) + RUN_IN;
   const width = maxOf(entries.map((entry) => entry.width));
   const lineH = font.size * (font.lineHeight ?? 1.2);
-  return { entries, gutter, reserve: gutter + width + EDGE_AIR, nameFont, textFont, lineH,
+  return { entries, gutter, reserve: gutter + width + air, nameFont, textFont, lineH,
     minHeight: entries.reduce((sum, entry) => sum + entry.lines.length * lineH, 0) + Math.max(0, entries.length - 1) * ENTRY_GAP };
 }
 

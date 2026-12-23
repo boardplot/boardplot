@@ -111,8 +111,6 @@ const BAND_HERO_STEPS = [2.6, 2.4, 2.2];
 const BAND_LARGE_HERO_PLOT = 800;
 /** A card wider than this (plot width) may draw the band. */
 const BAND_MIN_PLOT = 576;
-/** The band keeps this much more air at its right end than the frame margin. */
-const BAND_RIGHT_INSET = 16;
 /** Air under a row of columns (band, split) before the footer. */
 const COLUMNS_BOTTOM_AIR = 11;
 
@@ -167,7 +165,7 @@ export function planSteering(input: SteeringInput): SteeringPlan | undefined {
     for (const step of plot.w >= BAND_LARGE_HERO_PLOT ? BAND_HERO_STEPS : BAND_HERO_STEPS.slice(-1)) {
       const size = Math.max(input.heroBase, Math.round(input.titleSize * step));
       const heroW = input.valueText === undefined ? 0 : heroWidth(size) + 2 * COLUMN_GAP;
-      const rest = plot.w - BAND_RIGHT_INSET - heroW - (input.comparisons.length > 0 ? compareW + (attainment ? 2 * COLUMN_GAP : 0) : 0);
+      const rest = plot.w - heroW - (input.comparisons.length > 0 ? compareW + (attainment ? 2 * COLUMN_GAP : 0) : 0);
       if (attainment ? rest >= Math.max(MIN_BAR_COLUMN, plot.w / 3) : rest >= 0) {
         form = 'band';
         heroSize = size;
@@ -208,9 +206,8 @@ export function planSteering(input: SteeringInput): SteeringPlan | undefined {
   /** Baseline of the first comparison row. */
   let firstBaseline: number;
   let left = plot.x;
-  let right = plot.x + plot.w;
+  const right = plot.x + plot.w;
   if (form === 'band') {
-    right -= BAND_RIGHT_INSET;
     firstBaseline = y + Math.round(rowH + rowCap);
     const barBottom = firstBaseline + Math.round(rowSize * 0.8) + BAR_H;
     const textBottom = input.comparisons.length > 0 ? firstBaseline + compareH : barBottom;

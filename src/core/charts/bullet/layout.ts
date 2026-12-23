@@ -45,7 +45,7 @@ import {
 import { MAGNITUDE_CEILING, NormalizeError, resolveHighlight, resolveSize, resolveSubtitle } from '../../normalize/shared';
 import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, niceDomain, type BandScale, type LinearScale } from '../../scale';
 import { readerFloorPx, textScaleOf } from '../../typeFloors';
-import { cardSize } from '../sparkline/card';
+import { cardFrameTheme, cardSize } from '../sparkline/card';
 import { frameTextOptions, normalizeLegendOption, solveFrame, type FrameInput, type LegendItemInput, plotHeightAfter, authoredFootnoteCount, authoredNotes } from '../../frame';
 import { defaultMeasurer, type FontSpec } from '../../text';
 import {
@@ -55,10 +55,10 @@ import {
   resolveSemanticPaletteTheme,
   resolveTheme,
   emphasisWeight,
-  panelTypeClass,
   secondaryType,
   strokeToken,
-  themeForWidth,
+  cardMargin,
+  labelEdgeAir,
 } from '../../theme';
 import type { Theme, TypeRoleName } from '../../types/theme';
 import type { AnchorRef, Annotation } from '../../types/annotations';
@@ -74,7 +74,7 @@ import {
 } from '../../types/cell';
 import { warnMissingValue } from '../../dataGaps';
 import type { BulletData, BulletRow } from '../../types/data';
-import type { BulletOptions, LabelKind, LegendOptions, RenderTarget } from '../../types/options';
+import type { BulletOptions, LabelKind, LegendOptions } from '../../types/options';
 import type {
   Geometry,
   LintWarning,
@@ -169,24 +169,6 @@ const BAR_FRACTION = 1 / 3;
 const NAME_WEIGHT = 600;
 const BANDS_UNEXPLAINED =
   'qualitative bands carry meaning the reader cannot decode — label the bands or explain them in a footnote';
-
-/**
- * The bullet card skips the width classes for its own marks, but its title
- * and subtitle follow the size ladder of every other chart: 17/13 px under
- * 720 px on report. kpi and sparkline keep 20/14 at every width.
- */
-function cardFrameTheme(theme: Theme, options: { target?: RenderTarget }, width: number): Theme {
-  const stepped = themeForWidth(theme, panelTypeClass(options) ?? width).type;
-  if (stepped.title.size === theme.type.title.size && stepped.subtitle.size === theme.type.subtitle.size) return theme;
-  return {
-    ...theme,
-    type: {
-      ...theme.type,
-      title: { ...theme.type.title, size: stepped.title.size },
-      subtitle: { ...theme.type.subtitle, size: stepped.subtitle.size },
-    },
-  };
-}
 
 /** Where a band starts: its `from`, else the previous band's `to`, or 0. */
 function bandStart(row: NormRow, index: number): number {
@@ -707,19 +689,19 @@ export function layoutBullet(
 
   // ---- frame (title/subtitle/source/legend measured FIRST) ----
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  // Bullet is a CARD (aspect class 'card'), and cards are exempt from the
-  // width classes that key the canvasMargin token: the compact card margins
-  // stay authored.
+  // The sides are those of every chart at this width; the card keeps its own air above and below.
   // A bare compact mark sits in someone else's cell and draws edge to edge, as a bare sparkline does,
   // with 1 px each side for the half strokes of the baseline and a target tick at the end of the scale.
   const framed = (options.title !== undefined && options.title !== false) || options.subtitle !== undefined
     || options.source !== undefined || authoredNotes(options).length > 0;
   const margin = compact && !framed
     ? { top: 0, right: 1, bottom: 0, left: 1, ...options.margin }
-    : { top: 16, right: 20, bottom: 12, left: 20, ...options.margin };
+    : { ...cardMargin(theme, options.target, size.width), top: 16, bottom: 12, ...options.margin };
+  // The choice between cards, rows and columns counts on 20 px sides, whatever the sides of this width are.
+  const formSlack = compact && !framed ? 0 : margin.left + margin.right - (options.margin?.left ?? 20) - (options.margin?.right ?? 20);
   if (targetScale) {
     return layoutBulletOnTargetScale(data, options, {
-      rows, theme, size, measure, margin, occupied, warnings, highlights, labelOn, rowFmt, deltaText, deltaBody, deltaTone, deltaVsTarget, columnShows,
+      rows, theme, size, measure, margin, formSlack, occupied, warnings, highlights, labelOn, rowFmt, deltaText, deltaBody, deltaTone, deltaVsTarget, columnShows,
     });
   }
   // ---- band names on the rows (bandKey 'row') ----
@@ -834,7 +816,7 @@ export function layoutBullet(
   const overrides = options.columnOverrides;
   const shown = (id: string): boolean => options.columnVisibility?.[id] !== false;
   const pointOn = labelOn('point') && shown('actual');
-  const plotKeeps = Math.max(80, 0.45 * size.width);
+  const plotKeeps = Math.max(80, 0.45 * size.width) - formSlack;
   const nameRoom = (options as { [NAME_ROOM]?: number })[NAME_ROOM];
   const nameTrack = compact || overrides?.label?.width === undefined || !labelOn('category') ? undefined
     : authoredTrackWidth('label', overrides.label.width, 24, nameRoom ?? plot0.w - CAT_BAND_GAP - plotKeeps, warnings);
@@ -877,7 +859,7 @@ export function layoutBullet(
   // A card keeps its stacked rows under an authored name width that leaves no room, so the width never refuses.
   const cardNames = !compact && annotations.length === 0 && (nameTrack === undefined || card)
     && (catLines.some(label => label.title !== undefined)
-      || plot0.w - catBandW - CAT_BAND_GAP - capsuleColW - CAPSULE_GAP < size.width * 0.55)
+      || plot0.w + formSlack - catBandW - CAT_BAND_GAP - capsuleColW - CAPSULE_GAP < size.width * 0.55)
     ? cardBand(catFont)
     : undefined;
   const cardHeaderH = Math.max(measure('0', labelFont).height, maxOf((cardNames?.labels ?? catLines).map(label => label.h)));
@@ -1019,7 +1001,7 @@ export function layoutBullet(
     const less = nameTrack - (plotKeeps - colPlan.colPlotW);
     if (less >= Math.max(24, widestWord(rows, catFont, measure))) return layoutBullet(data, { ...options, [NAME_ROOM]: less } as BulletOptions);
   }
-  if (colPlan && colPlan.colPlotW >= Math.max(80, 0.45 * size.width) && (!fixedHeight || colPlan.colAvailH / rows.length >= colBlockMax + 4)) {
+  if (colPlan && colPlan.colPlotW >= plotKeeps && (!fixedHeight || colPlan.colAvailH / rows.length >= colBlockMax + 4)) {
     cols = true;
     targetAir = 0;
     topAir = colPlan.colTopAir;
@@ -1205,9 +1187,9 @@ export function layoutBullet(
     return layoutBullet(data, { ...options, [HEADS_OFF_KEY]: true } as BulletOptions);
   }
   const uniformZeroX = zeroX.every((value) => value === zeroX[0]);
-  // Each name fits its own band with 2 px to spare on each side, or the key names the bands.
+  // Each name fits its own band with 1.5 px to spare on each side, or the key names the bands.
   if (rowMode && !rows.every((row, ri) => row.bands.every((bandSpec, bi) =>
-    measure(bandSpec.label!, noteFont).width + 4 <= scaleAt(ri)(bandSpec.to) - scaleAt(ri)(bandStart(row, bi))))) {
+    measure(bandSpec.label!, noteFont).width + 3 <= scaleAt(ri)(bandSpec.to) - scaleAt(ri)(bandStart(row, bi))))) {
     return layoutBullet(data, { ...options, [ROW_KEY_OFF]: true } as BulletOptions);
   }
 
@@ -1232,7 +1214,7 @@ export function layoutBullet(
         format: (v) => formatWithSpec(v, chartSpec ? engineNumberSpec(chartSpec) : axisRuleSpec!),
         theme,
         measure,
-        canvasWidth: size.width,
+        canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0),
       },
       occupied,
     );
@@ -1891,6 +1873,7 @@ function layoutBulletOnTargetScale(
     size: { width: number; height: number };
     measure: TextMeasurer;
     margin: Margin;
+    formSlack: number;
     occupied: OccupiedIndex;
     warnings: LintWarning[];
     highlights: Set<Id>;
@@ -1948,6 +1931,7 @@ function layoutBulletOnTargetScale(
   }
   return layoutTargetScale({
     rows, options, theme, size, measure, frame, occupied, warnings,
+    formSlack: ctx.formSlack,
     highlights: ctx.highlights,
     labelOn: ctx.labelOn,
     valueText,

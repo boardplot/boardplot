@@ -408,9 +408,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   let size = resolveSize(options.size);
   const automatic = heightOmitted(options.size);
   const fixedHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !automatic;
-  // A metric stack keeps at most 24 px side margins at every width; an authored margin still wins.
-  const base = canvasMargin(theme, size.width);
-  const margin = { ...base, left: Math.min(24, base.left), right: Math.min(24, base.right), ...options.margin };
+  const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   const frameAt = () => {
     const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
     const frame = solveFrame({ size, margin, ...frameTextOptions(options), footnotes: [...notes, ...listed], numberedFootnotes: notes, unreferencedNotes: [], numberedDisclosures: engineNumbers,

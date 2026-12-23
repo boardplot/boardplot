@@ -28,7 +28,7 @@ import {
   type FrameInput,
   type FrameResult,
   type LegendItemInput,
-  authoredFootnoteCount, authoredNotes, caveatNoteLine, shareUnitOptions } from '../../frame';
+  authoredFootnoteCount, authoredNotes, caveatNoteLine, noRowUnderPlot, shareUnitOptions } from '../../frame';
 import { copyFrame, staticFrame } from '../../footer';
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
@@ -43,7 +43,7 @@ import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialLege
 import { prepareRatioTier, ratioTierCanRender, ratioTierMetrics } from '../../ratioTier';
 import { bandScale, brokenLinearScale, linearScale, seatRoom } from '../../scale';
 import { defaultMeasurer, type FontSpec } from '../../text';
-import { canvasMargin, panelTypeClass, emphasisWeight, strokeToken, dashToken } from '../../theme';
+import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
 import type { Annotation } from '../../types/annotations';
 import { percentLevels } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
@@ -307,10 +307,10 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
   // The width is reserved HERE, before the frame is solved, so the label fits
   // by construction instead of being drawn wherever it lands.
   const anomalyRuleLabelWidth = anomaly?.usable
-    ? anomalyRuleReserve(anomalyRuleLines(theme, anomaly, corridorShown, { statFmt, corridorFmt: domain.corridorFmt }, { token: 'warn' }, options.strings), { family: theme.type.family, ...theme.type.label }, measure)
+    ? anomalyRuleReserve(anomalyRuleLines(theme, anomaly, corridorShown, { statFmt, corridorFmt: domain.corridorFmt }, { token: 'warn' }, options.strings), { family: theme.type.family, ...theme.type.label }, measure, labelEdgeAir(theme, options, size.width, 4))
     : 0;
   const decorationRight = Math.max(
-    netLineOn ? measure(netLineName(domain.dataSeries, netLineSeries, domain.stacks, options.strings), decorationFont).width + 12 : 0,
+    netLineOn ? measure(netLineName(domain.dataSeries, netLineSeries, domain.stacks, options.strings), decorationFont).width + 4 + labelEdgeAir(theme, options, size.width, 8) : 0,
     anomalyRuleLabelWidth,
   );
   // The token margin is the base; the stacked100 indicator gutter and
@@ -320,12 +320,14 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
   // Right-edge series names take their own room from the band (columnBand), so a
   // stacked100 chart that prints them keeps the token margin, not its 56 px gutter too.
   const edgeNamesRight = options.seriesLabels?.at !== 'left-edge' && rightEdgeSeriesLabels(domain).length > 0;
+  const marks = domain.annList.filter((a) => a.kind === 'indicator100');
+  const markRight = marks.some((a) => a.side === 'right')
+    ? 14 + measure('100%', { family: theme.type.family, ...theme.type.axis }).width + labelEdgeAir(theme, options, size.width, 0) : 0;
   // A 100% mark on the left alone leaves the right side its plain margin (indicatorLeftReserve).
-  const indicatorRight = variant === 'stacked100' && !edgeNamesRight
-    && !(domain.annList.some((a) => a.kind === 'indicator100') && domain.annList.every((a) => a.kind !== 'indicator100' || a.side !== 'right'));
+  const plainRight = edgeNamesRight || (marks.length > 0 && markRight === 0);
   const margin = {
     ...tokenMargin,
-    right: Math.max(indicatorRight ? 56 : tokenMargin.right, decorationRight),
+    right: Math.max(variant === 'stacked100' && !plainRight ? 56 : tokenMargin.right, markRight, decorationRight),
     bottom: ratioTierCanRender(options.ratioTier, domain.cats, domain.seriesNorm) ? 3 : tokenMargin.bottom,
     ...options.margin,
   };
@@ -340,8 +342,9 @@ function columnFrameFurniture(domain: ColumnDomain, paints: ColumnLegendPaints, 
     if (options.margin?.right === undefined) margin.right = Math.max(decorationRight, Math.min(margin.right, gutter));
   }
   // a hidden valueLine label's margin wins over an authored one, which would hide it again.
-  margin.right = Math.max(margin.right, (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0,
-    (options as { [TICK_LABEL_RESERVE]?: number })[TICK_LABEL_RESERVE] ?? 0);
+  const tickRoom = (options as { [TICK_LABEL_RESERVE]?: number })[TICK_LABEL_RESERVE] ?? 0;
+  margin.right = Math.max(margin.right, (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0);
+  margin.right = keepsRightMargin(options) ? Math.max(margin.right, tickRoom) : margin.right + tickRoom;
   const legend = columnLegend(domain, paints, warnings) ?? bandKeyRow(domain, paints, eventKey);
   return { margin, legend, narrowGutters };
 }
@@ -371,8 +374,10 @@ export function solveColumnFrame(
   // The title, key and footer do not move when the staircase changes its vertical pad.
   // Each attempt gets new occupied rectangles and a frame on which to record its height.
   const reuse = memo && !eventKey && !domain.annList.length && !domain.cats.some(c => c.partial);
+  // A staircase that gives up takes a row of names under the plot again, so its frame is solved anew.
+  const bareBottom = noRowUnderPlot(options, domain.dLo >= 0 && domain.cats.length > 1 && staircaseOn(options.categoryLabels, options));
   const saved = reuse && memo.frame;
-  if (saved) {
+  if (saved && saved.bareBottom === bareBottom) {
     pushAll(warnings, saved.warnings);
     for (const claim of saved.claims) claims.claim(claim.rect, claim.kind, claim.owner);
     return { frame: { ...saved.frame, frame: copyFrame(saved.frame.frame) }, claims };
@@ -407,6 +412,7 @@ export function solveColumnFrame(
     {
       size,
       margin,
+      textSides: textSides(theme, options, size.width),
       ...frameTextOptions(shareUnitOptions('column', options)),
       footnotes: [
         ...partialFootnotes(domain.cats, options.strings, domain.running, legend?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamedOnValues(domain)), ...authoredNotes(options),
@@ -414,6 +420,7 @@ export function solveColumnFrame(
       ],
       legend,
       ...(eventKey ? { eventKey } : {}),
+      bareBottom,
       theme,
       measure,
     },
@@ -421,9 +428,9 @@ export function solveColumnFrame(
     measured?.rows,
   );
   if (reuse) {
-    memo.plotHeightAt = measured?.rows.plotHeightAt;
+    memo.plotHeightAt = bareBottom && options.categoryLabels === 'staircase' ? undefined : measured?.rows.plotHeightAt;
     memo.narrowGutters = narrowGutters;
-    memo.frame = { frame, claims: claims.snapshot(), warnings: warnings.slice(before) };
+    memo.frame = { bareBottom, frame, claims: claims.snapshot(), warnings: warnings.slice(before) };
     return { frame: { ...frame, frame: copyFrame(frame.frame) }, claims };
   }
   return { frame, claims };
@@ -683,7 +690,7 @@ export interface ColumnStaircaseMemo {
   stairFailsAt?: (frameHeight: number, reason: string) => boolean;
   plotAtPad?: { plot: Rect; at: (frame: FrameResult, pad: number) => ColumnArea };
   furniture?: ReturnType<typeof columnFrameFurniture> & { warnings: LintWarning[] };
-  frame?: { frame: FrameResult; claims: OccupiedClaim[]; warnings: LintWarning[] };
+  frame?: { bareBottom: boolean; frame: FrameResult; claims: OccupiedClaim[]; warnings: LintWarning[] };
   width?: { x: number; w: number; axis: number; keyed: boolean; plan: ReturnType<typeof columnBandWidth> };
 }
 

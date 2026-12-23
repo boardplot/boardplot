@@ -2,7 +2,7 @@ import { chartString } from '../../strings/scatter';
 import type { SlotCandidate } from '../../label/solver';
 import type { Theme } from '../../types/theme';
 import { printFace } from '../../numberSets';
-import { emphasisWeight, secondaryFont, strokeToken } from '../../theme';
+import { emphasisWeight, labelEdgeAir, secondaryFont, strokeToken } from '../../theme';
 /**
  * Scatter phase 2: scales in, scene nodes out. Zone backgrounds, both
  * value axes, quadrant shading, zero rules, the point marks and the quadrant
@@ -206,7 +206,7 @@ function scatterAxes(env: ScatterEnv, domain: ScatterDomain, area: ScatterPlotAr
   // A bubble axis asks for a finer grid: ticks 10 apart left a 28-wide axis with three labels.
   const grid = env.options.zones !== undefined && 'grid' in env.options.zones;
   const xAxis = bandless(layoutValueAxis(
-    { scale: x, plot, orient: 'x', gridlines: va.gridlines ?? false, ...ticksOf(x, 'x'), ...(domain.bubbleMode && !grid ? { tickCount: BUBBLE_X_TICKS } : {}), theme, measure, canvasWidth: env.size.width },
+    { scale: x, plot, orient: 'x', gridlines: va.gridlines ?? false, ...ticksOf(x, 'x'), ...(domain.bubbleMode && !grid ? { tickCount: BUBBLE_X_TICKS } : {}), theme, measure, canvasWidth: env.size.width, labelEnd: env.size.width - labelEdgeAir(theme, env.options, env.size.width, 0) },
     banded.x ? scratch : claims,
   ), 'x');
   nodes.push(...xAxis.nodes);

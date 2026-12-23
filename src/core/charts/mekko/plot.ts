@@ -9,7 +9,7 @@ import { chartString } from '../../strings/mekko';
 import { axisTitleAllowed, measureValueAxisWidth, planValueAxisTitle, tickFormatter, valueAxisTitleBand } from '../../axis';
 import { formatAutomaticPercent } from '../../format';
 import { defaultFormatSpec, exampleSpec, parseFormatExample, specUnitKind } from '../../formatSpec';
-import { frameTextOptions, normalizeLegendOption, plotHeightAfter, solveFrame, fixedPlotChrome, plotChromeFloor, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
+import { authoredFootnoteCount, fixedPlotChrome, type FrameInput, type FrameResult, frameTextOptions, type LegendItemInput, normalizeLegendOption, noRowUnderPlot, plotChromeFloor, plotHeightAfter, solveFrame } from '../../frame';
 import { heightOmitted, PLOT_FLOOR_PX, plotFloorShare } from '../../sizing';
 import { categoryRowTop, hangingLabelReserve, planCategoryRow } from '../../label/categoryRow';
 import { fitText, lineBox } from '../../label/fitText';
@@ -160,7 +160,7 @@ export function solveMekkoFrame(
   };
   const legend = mekkoLegend(env, domain, paints);
   const claims = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  const frame = solveFrame({ size, margin, ...frameTextOptions(options), legend, theme, measure: env.measure }, claims);
+  const frame = solveFrame({ size, margin, ...frameTextOptions(options), legend, bareBottom: noRowUnderPlot(options), theme, measure: env.measure }, claims);
   return { frame, claims };
 }
 

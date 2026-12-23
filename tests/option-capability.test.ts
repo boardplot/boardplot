@@ -743,7 +743,6 @@ describe('published option behaviour census', () => {
     ["box", "colorblindSafe", "Not sure: the negative diff tone (annotateArms.ts:726) is not swapped."],
     ["gantt", "smallValues", "Gantt prints dates only; its format is never (gantt/layout.ts:66)."],
     ["likert", "smallValues", "Shares use the explicit share format (likert/layout.ts:549), and a share that rounds to zero is dropped (likert/layout.ts:716)."],
-    ["pareto", "unitShown", "The unit is always the axis name (pareto/layout.ts:473, 558), so no unit line is added."],
     ["sparkline", "unitShown", "The unit feeds the format only (sparkline/layout.ts:774); no unit line is drawn."],
     ["cohort", "hatchStrength", "Not sure: the not-reached hatch (cohort/layout.ts:446) draws the same at 0 and 100."],
     ["creative", "notes", "The card draws its own method lines (creative/layout.ts:603) and refuses footnotes."],

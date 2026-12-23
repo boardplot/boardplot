@@ -286,11 +286,12 @@ export function axisGrid(min: number, max: number): { domain: [number, number]; 
  * The room over the plot top that a label seat `seat` px above `value` needs
  * beyond what the domain leaves between the value and the top; 0 when that
  * holds it. `plotH` is the plot's height without the room: the room comes out
- * of the plot, so the value rises with it, hence the division.
+ * of the plot, so the value rises with it, hence the division. A plot lower than the
+ * seat (a first trial height) asks for the seat at most, or a tiny value asks for thousands of px.
  */
 export function seatRoom(value: number, domain: readonly [number, number], seat: number, plotH: number): number {
   const free = (domain[1] - value) / (domain[1] - domain[0]);
-  return free >= 0 && free < 1 ? Math.max(0, (seat - free * Math.max(0, plotH)) / (1 - free)) : 0;
+  return free >= 0 && free < 1 ? Math.min(seat, Math.max(0, (seat - free * Math.max(0, plotH)) / (1 - free))) : 0;
 }
 
 export function linearScale(domain: [number, number], range: [number, number]): LinearScale {

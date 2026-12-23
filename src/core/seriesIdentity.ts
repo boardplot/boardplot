@@ -64,7 +64,7 @@ export interface SeriesIdentity {
   lineCap?: 'butt' | 'round' | 'square';
   /** Stroke weight of a 'line', 'tick' or 'whisker' key, or of a marker's ring, as the mark draws it; 1.5 by default. */
   width?: number;
-  /** A 'marker' or 'box' key's radius (half its side) when it draws the mark at the mark's own size; half the key box by default. */
+  /** The radius of a key that draws a point marker (dot, triangle, diamond or square) in the marker's own proportions. */
   radius?: number;
   /**
    * Optional 1px outline on a `box` key, or the ring of a `marker` key (a

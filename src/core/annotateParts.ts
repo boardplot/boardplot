@@ -230,10 +230,10 @@ export function lineLabelGutterLines(text: string, drawnWidth: (text: string) =>
  * The right margin a right-side valueLine label needs at its line end, where
  * the first pass found no free seat on its line inside the plot: its gutter
  * width (lineLabelGutterLines) in the font it is drawn with, the 4 px gap and
- * 4 px of air. 0 when every such label was placed, so a chart whose label had
+ * `air` px to the canvas edge (labelEdgeAir). 0 when every such label was placed, so a chart whose label had
  * a seat keeps its geometry.
  */
-export function hiddenValueLineReserve(labels: readonly PlacedLabel[], drawnWidth: (text: string) => number, canvasWidth = Infinity): number {
+export function hiddenValueLineReserve(labels: readonly PlacedLabel[], drawnWidth: (text: string) => number, canvasWidth = Infinity, air = 4): number {
   const right = labels.filter((label) => label.kind === 'valueLine' && label.slots.includes('insideEnd'));
   const hidden = right.filter((label) => label.hidden === 'collision');
   // Two or more right labels can share the gutter (one placed inside may
@@ -242,8 +242,10 @@ export function hiddenValueLineReserve(labels: readonly PlacedLabel[], drawnWidt
   const width = (text: string) => right.length > 1 ? drawnWidth(text) : Math.max(...lineLabelGutterLines(text, drawnWidth).map(drawnWidth));
   // A label that needs more than 60% of the canvas would leave no plot: it gets no seat and goes to the note.
   return Math.max(0, maxOf(hidden
-    .map((label) => Math.ceil(width(label.text)) + 8)
-    .filter((reserve) => reserve <= canvasWidth * 0.6)));
+    .map((label) => ({ whole: Math.ceil(label.rect.w), least: Math.ceil(width(label.text)) }))
+    .filter(({ least }) => least + 8 <= canvasWidth * 0.6)
+    // A label at most 4 px wider on one line stays on one line.
+    .map(({ whole, least }) => (whole <= least + 4 ? whole : least) + 4 + air)));
 }
 
 /**

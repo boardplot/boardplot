@@ -217,6 +217,7 @@ export function hasFormatOrUnit(chart: LintChart): boolean {
   const data = asRecord(chart.data);
   const options = chartOptions(chart);
   if (nonEmptyString(options.format) || nonEmptyString(options.unit)) return true;
+  if (Object.values(asRecord(options.axisFormat)).some(nonEmptyString)) return true;
   if (Object.values(asRecord(options.axisTitles)).some(titleNamesUnit) || titleNamesUnit(asRecord(options.sizeLegend).label)) return true;
 
   for (const series of seriesOf(chart)) {

@@ -27,7 +27,7 @@ import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import { hiddenKey } from '../../hiddenSeries';
 import { breakWhileHidden, drawnWithoutBreak } from '../../columnBarChecks';
 import { defaultMeasurer, type FontSpec } from '../../text';
-import { canvasMargin, panelTypeClass, emphasisWeight, resolveTheme, strokeToken, dashToken, themeForWidth } from '../../theme';
+import { canvasMargin, labelEdgeAir, panelTypeClass, emphasisWeight, resolveTheme, strokeToken, dashToken, themeForWidth } from '../../theme';
 import type { BarOptions, LegendOptions } from '../../types/options';
 import type { LintWarning } from '../../types/scene';
 import { groupedOffsets } from '../band/groups';
@@ -526,7 +526,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
     ? brokenLinearScale([dLo, dHi], [plot.x, plot.x + plot.w], activeBreak)
     : linearScale([dLo, dHi], [plot.x, plot.x + plot.w]);
   const titleEnd = axisTitle && options.valueAxis?.show && !titleRow
-    ? tickRowTitleEnd(axisTitle, { scale: stepTicks ? breakAxisScale(x, stepTicks) : x, ...(activeBreak ? {} : { ticks: stepTicks }), plot, orient: 'x', gridlines: false, ...domain.axisFmt, theme, measure, canvasWidth: size.width }, plot0.x)
+    ? tickRowTitleEnd(axisTitle, { scale: stepTicks ? breakAxisScale(x, stepTicks) : x, ...(activeBreak ? {} : { ticks: stepTicks }), plot, orient: 'x', gridlines: false, ...domain.axisFmt, theme, measure, canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0) }, plot0.x)
     : undefined;
   if (axisTitle && options.valueAxis?.show && !titleRow && titleEnd === undefined) return undefined;
   // Value labels on bars thinner than a label line step down one

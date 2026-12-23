@@ -23,9 +23,10 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  * indexes of their own, which this function commits in claim order.
  */
 
+import { maxOf } from '../../arrays';
 import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
-import { canvasMargin } from '../../theme';
+import { canvasMargin, keepsRightMargin, labelEdgeAir } from '../../theme';
 import type { InternalFootnoteOptions } from '../../frame';
 import { applyValueAxisTitleInk } from '../../axis';
 import { PARTIAL_KEY, partialIds, saysToDate, toDateFits } from '../../partialPeriod';
@@ -56,7 +57,7 @@ import { planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
-import { END_LABEL_KEY, END_LABEL_WIDE, INLINE_FALLBACK, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
+import { END_LABEL_KEY, END_LABEL_WIDE, END_VALUE_ROOM, OWN_END_AIR, INLINE_FALLBACK, POINT_LABEL_CENTERED_ROOM, PLOT_END_AIR, bumpNamesMuted, lineToDateIds, pointLabelsFollowShape, referenceNameRequests, usesEndLabelKey, usesInlineFallback, type EndpointLabelStrategy } from './labels';
 import { lineValueStats } from './means';
 import { laneScale } from './continuous';
 import type { LineAnomaly, LineArea, LineDomain, LineEnv, LineMarkGeometry, LinePaints, LineReserves, LineText } from './model';
@@ -447,6 +448,7 @@ function annotateLine(
     : [];
   return runAnnotatePass({
     target: domain.options.target,
+    labelEnd: env.size.width - labelEdgeAir(env.theme, domain.options, env.size.width, 0),
     // Events belong to the event lane.
     annotations,
     resolve: resolveAnchor,
@@ -884,6 +886,24 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // The continuous-axis domain resolves numeric x anchors before the annotation pass reads category ids.
   let options = withLocaleStrings(authoredOptions as LineOptions);
   let geometry = layoutLinePass(data, options, gridKey);
+  // Labels right of the plot end at the frame margin and narrow it. Where a point value or a callout has no seat beside its point then,
+  // the end names, the anomaly values and the last value keep their own air to the canvas edge.
+  if (!keepsRightMargin(options)) {
+    // A label without a seat counts first, then one that moved off its point on a leader.
+    const lost = (of: typeof geometry) => of.labels.reduce((sum, label) => label.kind !== 'point' && label.kind !== 'annotation' ? sum
+      : sum + (label.hidden === 'collision' ? 100 : label.hidden === undefined && label.leader ? 1 : 0), 0);
+    const relaid = (change: object, keep: (next: typeof geometry) => boolean) => {
+      const nextOptions = { ...options, ...change } as LineOptions;
+      const next = layoutLinePass(data, nextOptions);
+      if (keep(next)) [options, geometry] = [nextOptions, next];
+    };
+    if (lost(geometry) > 0 && (options.anomaly !== undefined || geometry.labels.some((label) => label.kind === 'series' && label.hidden === undefined))) {
+      relaid({ [OWN_END_AIR]: true }, (next) => lost(next) < lost(geometry));
+    }
+    const { theme, size } = resolveLineEnv(options, []);
+    const past = Math.ceil(maxOf(geometry.labels.flatMap((label) => label.kind === 'point' && label.hidden === undefined ? [label.rect.x + label.rect.w - size.width + canvasMargin(theme, size.width).right] : [])));
+    if (past > 1) relaid({ [END_VALUE_ROOM]: past }, (next) => lost(next) <= lost(geometry));
+  }
   // A gap bracket stands right of the labels at the line ends: a pass that
   // found its column short of them is laid out once more with that much margin.
   const widenForBracket = () => {
@@ -905,7 +925,7 @@ function drawLine(data: LineChartData, authoredOptions: import('../../types/opti
   // Measured in the bold label font the valueLine text is drawn in.
   const env = resolveLineEnv(options, []);
   const labelFont = { family: env.theme.type.family, ...env.theme.type.label, weight: emphasisWeight(env.theme) };
-  const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width);
+  const valueLineReserve = hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width, labelEdgeAir(env.theme, options, env.size.width, 4));
   if (valueLineReserve > 0) {
     options = { ...options, [VALUE_LINE_RESERVE]: valueLineReserve } as LineOptions;
     geometry = layoutLinePass(data, options);

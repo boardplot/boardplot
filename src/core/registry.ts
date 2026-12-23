@@ -23,14 +23,14 @@ import type { ChartSizing } from './types/sizing';
 import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from './normalize/shared';
 import { checkItemBudget } from './itemBudget';
-import { footnoteSwitch, owedHiddenLabels, withDensitySelection } from './frame';
+import { footnoteSwitch, NO_BARE_ROOM, noRowUnderPlot, owedHiddenLabels, withDensitySelection } from './frame';
 import { prepareLegendLayout } from './legendPolicy';
 import { loadedDeferred } from './deferred';
 import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
 import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
-import { classStepWidth, colorblindRoles, DEFAULT_PRESET, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
+import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, OWN_EDGE_AIR, panelTypeClass, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
 import { DEFAULT_TARGET, laneForm, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm } from './target';
 import type { Category } from './types/data';
@@ -282,6 +282,24 @@ export function onChartRegistered(redraw: () => void): () => void {
 export function chartRegistryRevision(): number {
   return registryRevision;
 }
+
+/** Chart types that keep the side margin below a plot with nothing under it (noRowUnderPlot). */
+const BARE_BOTTOM_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'histogram', 'line', 'mekko', 'pareto', 'variance']);
+
+/** Chart types whose labels right of the plot take their room from it (labelEdgeAir). */
+const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'line', 'scatter', 'variance']);
+
+/** Whether a chart that hides a label draws one right of its plot. The anomaly rules' numbers there are no labels of the solver. */
+const labelsBesidePlot = (geo: Geometry<object, object>, options: object): boolean =>
+  geo.labels.some(label => label.hidden !== undefined && label.kind !== 'category')
+    && ((options as { anomaly?: unknown }).anomaly !== undefined
+      || geo.labels.some(label => label.hidden === undefined && label.kind !== 'category' && label.rect.x + label.rect.w > geo.plot.x + geo.plot.w + 1));
+
+/** Whether `of` leaves out a label that `than` prints. A category row chooses its own names. */
+const dropsLabel = (than: LayoutResult<object, object>, of: Geometry<object, object>): boolean => {
+  const printed = new Set(of.labels.filter(label => label.hidden === undefined).map(label => label.id));
+  return !than.refused && than.labels.some(label => label.hidden === undefined && label.kind !== 'category' && !printed.has(label.id));
+};
 
 /** Types whose layout paints every good/bad pair from theme.color.colorblind under colorblindSafe. */
 const COLORBLIND_IN_LAYOUT: ReadonlySet<string> = new Set(['bar', 'dimswitch', 'heatmap', 'kpi', 'status', 'table', 'variance']);
@@ -795,11 +813,23 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
             return comboDisclosures && isRefused(plain) ? first : plain;
           });
         }) : draw(options);
+      const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
+      // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its
+      // labels for that, they keep their own air to the edge.
+      if (options && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(options) && labelsBesidePlot(geo, options)) {
+        const own = layoutWithFooter(data, { ...authored, [OWN_EDGE_AIR]: true } as unknown as O);
+        if (dropsLabel(own, geo)) return own;
+      }
+      if (options && BARE_BOTTOM_TYPES.has(def.type) && !geo.refused && hiddenLabels(geo) > 0
+        && noRowUnderPlot(options, (options as { categoryLabels?: unknown }).categoryLabels === 'staircase')) {
+        // The side margin below a bare plot gives way when it would hide a label.
+        const plain = layoutWithFooter(data, { ...authored, [NO_BARE_ROOM]: true } as unknown as O);
+        if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return plain;
+      }
       if (options?.categoryAxis?.title) {
         // The title gives way when it would refuse the chart or hide a label, itself included.
         const { title: _title, ...axis } = options.categoryAxis;
         const plain = layoutWithFooter(data, { ...authored, categoryAxis: Object.keys(axis).length ? axis : undefined } as O);
-        const hiddenLabels = (g: typeof geo) => (g as { labels?: { id: string; hidden?: unknown }[] }).labels?.filter(label => label.hidden !== undefined).length ?? Infinity;
         if (!isRefused(plain) && hiddenLabels(plain) < hiddenLabels(geo)) return { ...plain, warnings: [...plain.warnings, categoryTitleDropped()] };
       }
       // A difference whose arrow has no room for its number runs as the bracket over its columns, unless that costs a label.

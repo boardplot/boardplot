@@ -9,7 +9,6 @@ import { furnitureBudget } from './aspect';
 import { resolveSubtitle } from './normalize/shared';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { CARD_CLASS_WIDTH, FORCE_COMPACT, contentSized, declaredSizing, fitsSize, hostlessHeight, prepareFitLayout, requestFloor, type FitLayout } from './sizing';
-import { EARLIER_PARTIAL_LEGEND_ID } from './partialWords';
 import { panelTypeClass, resolveTheme } from './theme';
 import type { ChartData } from './types/data';
 import type { ColumnOptions, LabelKind } from './types/options';
@@ -113,19 +112,19 @@ function subtitleCoversSeries(geometry: Geometry<object, object>, data: unknown,
 
 /** Rendered names replace optional keys; numeric or hidden labels cannot. */
 export function legendIsCovered(baseline: Geometry<object, object>, candidate: Pick<Geometry, 'scene' | 'legend'>, data: unknown, options?: ChartOptions): boolean {
-  const baselineItems = baseline.legend?.items ?? [];
-  const onlyPartialKey = baselineItems.length === 1 && baselineItems[0]!.id === EARLIER_PARTIAL_LEGEND_ID;
-  if (baselineItems.length && !onlyPartialKey && baseline.type !== 'scatter') return false;
+  // Keys the drawing has without the automatic key (washes, sizes, trends) stay; only the added keys need direct names.
+  const kept = new Set(baseline.legend?.items.map(item => item.id));
   const body = baseline.scene.filter((node) => node.part !== 'legendLabel' && node.part !== 'swatch');
   if (body.some((node) => REFERENCE_PARTS.has(node.part))) return false;
   const marks = body.filter((node) => node.t !== 'text' && node.part !== 'labelSwatch');
   const contexts = labelContexts(baseline.type, data, options).sort((a, b) => b.prefix.length - a.prefix.length);
   const scatterGroups = baseline.type === 'scatter' ? scatterGroupIdentities(data, baseline) : [];
   const candidateItems = candidate.legend?.items ?? [];
-  const seriesKeyCount = onlyPartialKey ? candidateItems.filter(item => item.id !== EARLIER_PARTIAL_LEGEND_ID).length : candidateItems.length;
+  const seriesKeyCount = candidateItems.filter(item => !kept.has(item.id)).length;
+  // The same keys either way (a map scale, a bullet key): the automatic key keeps its row above the plot.
+  if (seriesKeyCount === 0 && baseline.type !== 'scatter') return false;
   return candidateItems.every((item) => {
-    // Existing size or trend keys remain; only the added group keys need direct names.
-    if (baseline.legend?.items.some(existing => existing.id === item.id)) return true;
+    if (kept.has(item.id)) return true;
     const keyLabel = candidate.scene.find((node) => node.id === item.labelId);
     if (keyLabel?.t !== 'text') return false;
     const name = normalizedName(keyLabel.lines.join(' '));

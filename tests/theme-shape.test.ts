@@ -78,6 +78,18 @@ describe('theme shape', () => {
     }
   });
 
+  // A brand theme with a larger key lost it below 480 px, where the key took the note size, and a width step for it did nothing.
+  it.each([
+    ['report', { secondary: { size: 16, weight: 700 } }], ['dashboard', { secondary: { size: 16, weight: 700 } }], ['slide', { secondary: { size: 16, weight: 700 } }],
+    ['report', { secondary: { weight: 700 }, scale: { S: { secondary: 16 } } }],
+  ] as const)('holds an authored key size and weight on a narrow %s card: %j', (target, type) => {
+    const geometry = requireGeometry(getChartDefinition('column')!.layout({
+      categories: [{ id: 'a' }, { id: 'b' }], series: [{ id: 's', values: [10, 20] }, { id: 'r', values: [5, 8] }],
+    }, { size: { width: 375, height: 300 }, target, legend: 'top', theme: { overrides: { type } } }));
+    const key = geometry.scene.flatMap(node => node.t === 'text' && node.part === 'legendLabel' ? [[node.font.size, node.font.weight]] : []);
+    expect(key).toEqual([[16, 700], [16, 700]]);
+  });
+
   // Bold period labels on a line chart come only from a one-field secondary override; the chart must draw them, not be refused.
   it('draws bold period labels from a partial secondary override and refuses a wrong value at its path', () => {
     const period = drawnQuarters('bridge', { secondary: { weight: 700 } }, 740).svg.match(/<text data-id="label:category:Q1"[^>]*>/)![0];

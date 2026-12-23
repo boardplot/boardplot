@@ -4,6 +4,7 @@
  */
 import { expect, it } from 'vitest';
 import '../src/core/charts';
+import { getFixtures } from '../src/fixtures';
 import { layoutResolvedRequest, resolveChartRequest } from '../src/core/request';
 import { requireGeometry } from '../src/core/sizing';
 import { render } from '../src/cli/render';
@@ -266,4 +267,11 @@ it('gives up the fuller lane where it costs a value, a ring or the chart', () =>
     annotations: [...events([[0, 'a'], [11, 'b'], [3, 'b'], [15, 'c'], [4, 'c'], [14, 'a']]).map((event, i) => ({ ...event, label: ['New store in the north', 'New store in the north', 'Supplier strike in the northern plants', 'Tax change', 'Outage of the web shop', 'Loyalty program opens to all members'][i], ...(i % 3 ? {} : { detail: 'about 4 days' }), ...(i ? {} : { placement: 'key' }) })), { kind: 'band', from: 'c1', to: 'c3', label: 'Test phase' }],
     options: { title: 'Revenue grew', subtitle: 'All regions, 2025', target: 'slide', events: { groups }, size: { width: 700, height: 394 } },
   }))).toBe(6);
+});
+
+// The wider frame inset at 720 px cost the event key a column, and the added row took the 60.4 off its line.
+it('keeps the event key in its columns at 720 px, so the plot keeps its values', () => {
+  const { data, annotations, options } = getFixtures('combo').find((fixture) => fixture.id === 'weekly-events-lane')!;
+  const { svg } = render({ spec: { type: 'combo', data, annotations, options: { ...options, size: { width: 720, height: 405 } } }, return: ['svg'] } as never).body as { svg: string };
+  expect(svg).toContain('>60.4<');
 });

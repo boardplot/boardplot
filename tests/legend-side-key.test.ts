@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import '../src/core/charts';
 import { render } from '../src/cli/render';
+import { getFixtures } from '../src/fixtures';
 
 // A key named at 'right' or 'left' was refused on every type. It must draw beside the plot when the
 // width holds it, and stay in the row above the plot, with a warning, when the width does not.
@@ -43,4 +44,33 @@ it('keeps an authored left key on the left of a line chart whose end names do no
   const left = at('left');
   expect(left.codes).toContain('line-end-label-key');
   expect(left.x).toBeLessThan(at('right').x);
+});
+
+// On a narrow card the caption of a size key ended one key row and its circles started the next one.
+it('starts a new key row at the caption of a size key, not after it', () => {
+  const fixture = getFixtures('scatter').find((entry) => entry.id === 'portfolio-nine-box')!;
+  const { body } = render({ spec: { type: 'scatter', data: fixture.data, options: { ...(fixture.options as object), size: { width: 340 } } }, return: ['svg'] }) as unknown as { body: { svg: string } };
+  const row = (part: string, text: string) => Number(new RegExp(`data-part="${part}"[^>]* y="([\\d.]+)"[^>]*><tspan[^>]*>${text}<`).exec(body.svg)?.[1]);
+  expect(row('legendHeading', 'Revenue')).toBe(row('legendLabel', '90'));
+  expect(row('legendHeading', 'Revenue')).toBeGreaterThan(row('legendLabel', 'Selective bets'));
+});
+
+// One key the labels do not cover (a gap wash) made the automatic key repeat every series name printed at the line ends.
+it("lists only the washes under legend 'auto' when the line ends name the series", () => {
+  const { body } = render({ spec: {
+    type: 'line',
+    data: { categories: ['Q1', 'Q2', 'Q3'], series: [{ id: 'cost', label: 'Cost', values: [22, 28, 24] }, { id: 'budget', label: 'Budget', values: [25, 25, 27] }] },
+    options: { title: 'Cost passes budget', legend: 'auto', seriesLabels: 'end', gapFill: { between: ['cost', 'budget'] }, size: { width: 720 } },
+  }, return: ['svg'] }) as unknown as { body: { svg: string } };
+  const texts = (part: string) => [...body.svg.matchAll(new RegExp(`data-part="${part}"[^>]*><tspan[^>]*>([^<]*)<`, 'g'))].map((match) => match[1]);
+  expect(texts('series').sort()).toEqual(['Budget', 'Cost']);
+  expect(texts('legendLabel')).toEqual(['Cost above Budget', 'Cost below Budget']);
+});
+
+// A long caption took the first circle of a size key with it and left the second circle on the next row.
+it('keeps the circles of a size key together where its caption is too long for one row', () => {
+  const fixture = getFixtures('scatter').find((entry) => entry.id === 'story-use-case-matrix')!;
+  const { body } = render({ spec: { type: 'scatter', data: fixture.data, options: { ...(fixture.options as object), size: { width: 320 } } }, return: ['svg'] }) as unknown as { body: { svg: string } };
+  const rows = [...body.svg.matchAll(/data-part="legendLabel"[^>]* y="([\d.]+)"/g)].map((match) => match[1]);
+  expect(rows.at(-1)).toBe(rows.at(-2));
 });

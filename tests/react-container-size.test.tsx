@@ -1325,7 +1325,9 @@ it('keeps a cohort mounted when its printed box is below its floor', () => {
 // host in Chromium). The frame now reserves the rows React draws, in the one layout each size gets.
 it('reserves the rows of the HTML footer in the one layout a container size gets', () => {
   const fixture = getFixtures('line').find((entry) => entry.id === 'cycle-bands')!;
-  const { size: _size, ...options } = fixture.options as Record<string, unknown>;
+  const { size: _size, ...authored } = fixture.options as Record<string, unknown>;
+  // The source runs on to a second line across the whole card.
+  const options = { ...authored, source: 'Synthetic data for an invented component industry, one value a month' };
   const drawn: Geometry[] = [];
   act(() => root.render(<LineChart data={fixture.data as never} {...options} size="container" fit="fill" onGeometry={geometry => { drawn.push(geometry); }} />));
   resize(390, 520);

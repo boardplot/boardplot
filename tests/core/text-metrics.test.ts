@@ -30,10 +30,10 @@ describe('table-based text measurement against Chrome', () => {
         if (decoded.borrowed?.has(cp)) expect(decoded.advance(cp)).toBe(face.weight > 500 ? 977 : 926);
       }
     }
-    // Bump start names begin at the frame inset, which moves the plot and tie labels. The tie word sits
+    // Bump start names begin at the frame inset and end names end there, which moves the plot and tie labels. The tie word sits
     // above and right of its ring without the symbol, and a keyed tie takes the key seat above the plot.
     for (const [id, label, x] of [
-      ['brand-share-bump', 'q5:5', '358'], ['bump-torture-focus', 'm1:2', '20.11'],
+      ['brand-share-bump', 'q5:5', '350.80'], ['bump-torture-focus', 'm1:2', '19.61'],
     ]) {
       const entry = goldenCases().find(entry => entry.key === `line/${id}.authored`)!;
       const svg = renderGolden(entry.definition, entry.fixture, entry.variant).output;

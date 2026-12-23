@@ -14,7 +14,7 @@ import type { Margin } from './geometry';
 import { markVisibilityFloor } from './markVisibility';
 import { READER_LABEL_MIN_PX, tableHeadFloorPx } from './typeFloors';
 import { NormalizeError } from './normalize/shared';
-import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, targetTypeSizesPx, typeClassCap, type TargetTypeClass, TYPE_ROLES } from './target';
+import { laneForm, narrowModeKey, scaleTextAtFloor, targetFloorsPx, type TargetTypeClass, TYPE_ROLES, targetTypeSizesPx, typeClassCap, withTypeClassCap } from './target';
 export { typeClassCap, withTypeClassCap } from './target';
 import type { RenderTarget } from './types/options';
 import { AUTHORED_TYPE_SIZE, hasAuthoredTypeSize, type FontSpec } from './text';
@@ -255,6 +255,9 @@ export function themeForWidth(theme: Theme, widthOrClass: number | TargetTypeCla
     const sized = step !== undefined && step !== base.size ? { ...base, size: step } : base;
     // Every role carries its family so the measurer picks the right table; a role's own family (theme.type.title.family) wins.
     roles[role] = sized.family ? sized : { ...sized, family: theme.type.family };
+    // A step size an override sets counts as authored in its own class only.
+    const steps = (base as { [AUTHORED_TYPE_SIZE]?: true | string })[AUTHORED_TYPE_SIZE];
+    if (typeof steps === 'string') roles[role] = { ...roles[role], [AUTHORED_TYPE_SIZE]: steps.includes(cls) } as FontSpec;
   }
   return {
     ...theme,
@@ -685,7 +688,7 @@ const libraryPatches = new WeakSet<object>();
 
 /** Marks `patch` as built by the library when everything it carries over from `authored` is already checked. */
 export function libraryPatch<T extends object>(patch: T, authored: object): T {
-  if (Object.keys(authored).length === 0 || ownThemes.has(authored)) libraryPatches.add(patch);
+  if (Object.keys(authored).length === 0 || ownThemes.has(authored) || libraryPatches.has(authored)) libraryPatches.add(patch);
   return patch;
 }
 
@@ -1021,8 +1024,11 @@ function authoredSizesHold(base: Theme, overrides: DeepPartial<Theme>): DeepPart
   if (typeof type !== 'object' || type === null) return overrides;
   const steps: Record<string, Record<string, unknown>> = {};
   const roles: Record<string, object> = {};
+  const patchScale = type.scale as Record<string, Record<string, unknown> | undefined> | undefined;
   for (const role of TYPE_ROLES) {
+    const steps = (['S', 'L'] as const).filter((column) => typeof patchScale?.[column]?.[role] === 'number').join('');
     if (typeof type[role]?.size === 'number') roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: true };
+    else if (steps && base.type[role]) roles[role] = { ...type[role], [AUTHORED_TYPE_SIZE]: steps };
   }
   for (const column of ['S', 'L'] as const) {
     for (const role of TYPE_ROLES) {
@@ -1204,7 +1210,7 @@ function mergeDeep<T>(base: T, patch: DeepPartial<T> | undefined, sharePreset = 
   // The same immutable preset branch already contains every token of the patch.
   if (sharePreset && patch === base && deepFrozen.has(patch)) return base;
   const out: Record<string | symbol, unknown> = { ...(base as Record<string, unknown>) };
-  if (AUTHORED_TYPE_SIZE in patch) out[AUTHORED_TYPE_SIZE] = true;
+  if (AUTHORED_TYPE_SIZE in patch) out[AUTHORED_TYPE_SIZE] = out[AUTHORED_TYPE_SIZE] === true || patch[AUTHORED_TYPE_SIZE];
   for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
     // A theme patch names TOKENS. `__proto__`/`constructor` name machinery,
     // and assigning them here would mutate a prototype instead of the theme.
@@ -1684,11 +1690,46 @@ export function spaceTokens(theme: Theme, width: number): SpaceTokens {
   };
 }
 
-/**
- * The canvas margin at a given width. KPI and bullet use this margin on narrow dashboards.
- */
+/** The canvas margin at a given width. */
 export function canvasMargin(theme: Theme, width: number): Margin {
   return spaceTokens(theme, width).margin;
+}
+
+/** Internal: where the frame's texts start in the tight band (compact.ts), beside a plot that keeps its tighter gutter. */
+export const TEXT_LEFT = Symbol('textLeft');
+
+/** The sides of the title, the key, the notes and the source: the canvas margin, whatever gutters the plot takes. */
+export function textSides(theme: Theme, options: { margin?: Partial<Margin> }, width: number): Margin {
+  const margin = canvasMargin(theme, width);
+  const left = (options as { [TEXT_LEFT]?: number })[TEXT_LEFT] ?? margin.left;
+  // The right side gives the difference, so the texts wrap as before.
+  return { ...margin, left, right: Math.max(0, margin.right + margin.left - left), ...options.margin };
+}
+
+/** Internal option: the labels right of the plot keep their own air to the edge, because the frame margin would cost the chart a label. Authored JSON cannot set it. */
+export const OWN_EDGE_AIR = Symbol('ownEdgeAir');
+
+/** An authored right margin and a grid panel, whose grid aligns the plots, keep the plot and the label's own air to the edge. */
+export const keepsRightMargin = (options: { margin?: Partial<Margin> }): boolean =>
+  options.margin?.right !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options;
+
+/**
+ * The air between a label beside the plot and the canvas edge: the frame margin, so the label ends where the title
+ * and the source do. An authored margin and a grid panel keep the label's `own` air.
+ */
+export function labelEdgeAir(theme: Theme, options: { margin?: Partial<Margin> }, width: number, own: number, side: 'left' | 'right' = 'right'): number {
+  return options.margin?.[side] !== undefined || panelTypeClass(options) !== undefined || OWN_EDGE_AIR in options ? own : Math.max(own, canvasMargin(theme, width)[side]);
+}
+
+/**
+ * The canvas margin of a card type (bullet, creative, sparkline, table), which keeps its own text sizes on a
+ * dashboard card under 400 px: its sides are those of the other cards there.
+ */
+export function cardMargin(theme: Theme, target: RenderTarget | undefined, width: number): Margin {
+  const margin = canvasMargin(theme, width);
+  if (target !== 'dashboard' || width >= 400) return margin;
+  const { left, right } = withTypeClassCap('XS', () => canvasMargin(theme, width));
+  return { ...margin, left, right };
 }
 
 /** Resolve a series' fill color from the ramp with overflow policy. */

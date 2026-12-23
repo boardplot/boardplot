@@ -31,7 +31,7 @@ import { defaultMeasurer, ellipsize, TEXT_ASCENT, WIDTH_SAFETY, type FontSpec, t
 import { composedTextRole } from '../../textRole';
 import { groundTextWarnings } from '../../paintWarnings';
 import {
-  canvasMargin,
+  cardMargin,
   layoutStepKey,
   colorblindRoles,
   markRolePaint,
@@ -1062,7 +1062,7 @@ function prepareTableCandidate(
   let cellPadX = initialCellPadX;
   const hangOf = (col: ResolvedColumn): number => widthPlan.widthMiss ? 0 : widthPlan.hangs.get(col.id) ?? 0;
   const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + hangOf(col);
-  const margin = { ...canvasMargin(theme, size.width), ...options.margin };
+  const margin = { ...cardMargin(theme, options.target, size.width), ...options.margin };
   let framePlan = frameAt(size, margin, cellPadX, engineNotes);
   let frame = framePlan.frame;
   let plot = frame.plot;

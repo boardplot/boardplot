@@ -17,7 +17,7 @@ import { resolveFace, type Face } from './fontMetrics';
 /** The top of a line box sits this fraction of the font size above its baseline. */
 export const TEXT_ASCENT = 0.88;
 
-/** An authored role size survives the frame's default key and footer sizes. */
+/** An authored role size survives the frame's default key and footer sizes: `true`, or the width classes ('S', 'L') whose step an override sets. */
 export const AUTHORED_TYPE_SIZE = Symbol('authoredTypeSize');
 export function hasAuthoredTypeSize(font: FontSpec): boolean {
   return (font as FontSpec & { [AUTHORED_TYPE_SIZE]?: true })[AUTHORED_TYPE_SIZE] === true;

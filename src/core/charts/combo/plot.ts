@@ -15,7 +15,7 @@ import { measureValueAxisWidth, planCategoryTitle } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import type { Rect } from '../../geometry';
-import { authoredNotes, caveatNoteLine, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount } from '../../frame';
+import { authoredNotes, caveatNoteLine, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { PLOT_FLOOR_PX, plotFloorRows, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
 import { layoutStepKey } from '../../theme';
@@ -50,6 +50,7 @@ import {
   recedingSeriesId,
   seriesTextPaint,
   secondaryFont,
+  textSides,
 } from '../../theme';
 import type { Id } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
@@ -65,6 +66,7 @@ import { comboBandFraction, primaryLineMean, secondaryPrimaryRange } from './dom
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
+import { TICK_LABEL_RESERVE } from '../column/model';
 import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
@@ -479,7 +481,8 @@ function comboFrameMargins(env: ComboEnv, domain: ComboDomain) {
         : [],
     )),
   );
-  margin.left += leftLineLabelW > 0 ? Math.max(0, leftLineLabelW + 4 - leftAxisReserve) : 0;
+  // Beside a drawn axis the label sits inside the plot, over its line (annotate.ts), and needs no room here.
+  if (!domain.showPrimaryAxis && leftLineLabelW > 0) margin.left += leftLineLabelW + 4;
   return { margin, leftAxisReserve };
 }
 
@@ -526,6 +529,7 @@ export function prepareComboFrame(env: ComboEnv, domain: ComboDomain, paints: Co
   const input: FrameInput = {
     size,
     margin,
+    textSides: textSides(theme, options, size.width),
     ...frameTextOptions(frameOptions),
     // The subtitle names the unit only when every plotted series is in it ("in $m" beside a series in k).
     ...(options.unit && domain.data.some((s) => s.unit !== undefined && !sameUnit(s.unit, options.unit!))
@@ -549,6 +553,7 @@ export function prepareComboFrame(env: ComboEnv, domain: ComboDomain, paints: Co
       ...(contentOf(domain, 'segment', ['absolute'])?.includes('percent') ? domain.shareNotes : []),
     ],
     legend,
+    bareBottom: noRowUnderPlot(options, domain.dLo >= 0 && domain.cats.length > 1 && staircaseOn(options.categoryLabels, options)),
     theme,
     measure,
   };
@@ -733,7 +738,9 @@ export function comboPlotArea(
   if (domain.secondaryActive) for (const side of ['primary', 'secondary'] as const) {
     const group = domain.data.filter(s => s.axis === side);
     const units = new Set(group.map(s => s.unit).filter(Boolean));
-    const unit = side === 'primary' ? options.unit ?? (units.size === 1 ? [...units][0] : undefined) : units.size === 1 ? [...units][0] : undefined;
+    const shared = units.size === 1 ? [...units][0] : undefined;
+    // Under unitShown the host prints options.unit, so the primary title leaves it out.
+    const unit = side === 'primary' && options.unit ? (options.unitShown ? undefined : options.unit) : shared;
     if (unit && !textCarriesUnit(titles[side] ?? '', unit)) titles[side] = titles[side] ? `${titles[side]}, ${unit}` : unit;
   }
   const axisTitles = planComboAxisTitles({
@@ -849,7 +856,8 @@ export function comboPlotArea(
     topPad += h + 8;
   }
   const lineLabelReserve = (options as { [VALUE_LINE_RESERVE]?: number })[VALUE_LINE_RESERVE] ?? 0;
-  const rightReserve = rightAxisReserve + Math.max(gutters.last + growthReserve + anomalyReserve, lineLabelReserve);
+  const rightReserve = rightAxisReserve + Math.max(gutters.last + growthReserve + anomalyReserve, lineLabelReserve)
+    + ((options as { [TICK_LABEL_RESERVE]?: number })[TICK_LABEL_RESERVE] ?? 0);
   let plotX0 = frame.plot.x + (showPrimaryAxis ? leftAxisReserve : 0) + gutters.first;
   const plotWidth = Math.max(10, axisW - rightReserve - gutters.first);
   let plotW0 = plotWidth;

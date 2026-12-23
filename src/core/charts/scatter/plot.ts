@@ -22,7 +22,7 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { linearScale } from '../../scale';
 import { logScale, logSpecFormat, logTickTiers } from './logAxis';
 import { wrapText, type FontSpec, type TextMeasurer } from '../../text';
-import { canvasMargin, colorRolePaints, mutedMarkPaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint } from '../../theme';
+import { canvasMargin, colorRolePaints, labelEdgeAir, mutedMarkPaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, textSides } from '../../theme';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import type { Id } from '../../types/cell';
 import type { LegendOptions } from '../../types/options';
@@ -189,7 +189,7 @@ export function scatterPaints(
 /**
  * Width a value-line label needs right of the plot, where the annotation pass
  * prints it: its text as annotate.ts writes it, in the label font, plus the
- * 4px gap to the plot and 4px of air. Without it a label wider than the
+ * 4px gap to the plot and its air to the canvas edge. Without it a label wider than the
  * canvas margin was hidden while its line was drawn.
  */
 function valueLineLabelRight(env: ScatterEnv, domain: ScatterDomain): number {
@@ -204,7 +204,7 @@ function valueLineLabelRight(env: ScatterEnv, domain: ScatterDomain): number {
     const ann = domain.annotations[line.index]!;
     if (ann.kind !== 'valueLine' || ann.label === false || (ann.side ?? 'right') !== 'right') continue;
     const text = ann.label ?? (line.isMean ? `Ø ${meanFmt(line.value)}` : fmt(line.value));
-    if (text) width = Math.max(width, env.measure(text, font).width + 8);
+    if (text) width = Math.max(width, env.measure(text, font).width + 4 + labelEdgeAir(env.theme, env.options, env.size.width, 4));
   }
   return width;
 }
@@ -231,13 +231,12 @@ const groupMarker = (domain: ScatterDomain, gid: Id): NormPt['marker'] => {
   return members.find((p) => p.marker !== 'none')?.marker ?? 'none';
 };
 
-/** A key in a marker's own shape: dot at its own size, triangle, diamond, or square (hollow as drawn). */
+/** A key in a marker's own shape and proportions: dot, triangle, diamond, or square (hollow as drawn), of about equal weight. */
 function markerKeyShape(marker: NormPt['marker'], hollow: boolean): Partial<LegendItemInput> {
   // A dot keys at its own size; a bubble group keys its colour on the box-sized circle.
   if (marker === 'circle') return { key: 'marker', radius: KEY_DOT_R };
-  if (marker === 'triangle') return { key: 'triangle' };
-  if (marker === 'diamond') return { key: 'diamond' };
-  return hollow ? { hollow: true } : {};
+  if (marker === 'triangle' || marker === 'diamond') return { key: marker, radius: KEY_DOT_R };
+  return { radius: KEY_DOT_R, ...(hollow ? { hollow: true } : {}) };
 }
 
 /**
@@ -312,6 +311,7 @@ export function solveScatterFrame(
     {
       size,
       margin,
+      textSides: textSides(theme, options, size.width),
       ...frameTextOptions(options),
       footnotes: [
         ...domain.derivedNotes,

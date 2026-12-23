@@ -688,9 +688,9 @@ export function drawAnomalyRules(theme: Theme, input: {
   }
 }
 
-/** The margin the rule numbers take right of the plot: the widest and 8 px of air. */
-export function anomalyRuleReserve(rules: AnomalyRuleLine[], font: FontSpec, measure: TextMeasurer): number {
-  return rules.length === 0 ? 0 : Math.max(...rules.map((rule) => measure(rule.label, font).width)) + 8;
+/** The margin the rule numbers take right of the plot: a 4 px gap, the widest and `air` px to the canvas edge (labelEdgeAir). */
+export function anomalyRuleReserve(rules: AnomalyRuleLine[], font: FontSpec, measure: TextMeasurer, air = 4): number {
+  return rules.length === 0 ? 0 : Math.max(...rules.map((rule) => measure(rule.label, font).width)) + 4 + air;
 }
 
 /**

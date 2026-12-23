@@ -162,6 +162,10 @@ export interface FrameInput extends IdentityCollectionOptions, CompactSourceOpti
    * clears the reserve.
    */
   plotInset?: { left?: number };
+  /** The sides of the title, subtitle, key, notes and source, where the plot's gutters in `margin` differ from them. */
+  textSides?: Pick<Margin, 'left' | 'right'>;
+  /** The chart draws nothing under its plot (noRowUnderPlot): without a footer or key there, the side margin stands below it. */
+  bareBottom?: boolean;
   /** Inset of the footer lines from both content edges: a table passes its cell air, so its notes line up with the cell text. */
   footerInset?: number;
   /**
@@ -515,6 +519,17 @@ const ITEM_GAP = 14;
  * resolved per width class through `spaceTokens()`. BLOCK_GAP=8 is the
  * legend token's value only.
  */
+/** Internal option: a layout whose labels need the room of the side margin below a bare plot. Authored JSON cannot set it. */
+export const NO_BARE_ROOM = Symbol('noBareRoom');
+/** Whether a vertical chart draws no category row, axis title or ratio row under its plot. An authored bottom margin stands, and a grid panel takes its grid's spacing. */
+export function noRowUnderPlot(options: object, namesAbove = false): boolean {
+  const { labels, categoryAxis, ratioTier, margin } = options as { labels?: false | { category?: unknown }; categoryAxis?: { title?: string }; ratioTier?: unknown; margin?: Partial<Margin> };
+  return (namesAbove || (typeof labels === 'object' && labels.category === false)) && !categoryAxis?.title && !ratioTier
+    && margin?.bottom === undefined && !(NO_BARE_ROOM in options) && panelTypeClass(options) === undefined;
+}
+/** The plot height that gives nothing to the side margin below a bare plot, so no small size loses its plot floor. */
+const BARE_PLOT_MIN = 160;
+
 /** The smallest plot band the frame hands a chart. */
 export const MIN_PLOT_H = 10;
 
@@ -689,7 +704,7 @@ function legendKeyNode(
     return {
       t: 'path',
       id,
-      d: diamondPath(x + SWATCH / 2, cy),
+      d: diamondPath(x + SWATCH / 2, cy, item.radius && item.radius * 1.3),
       fill: item.paint, ...(item.separation ? { separation: item.separation } : {}),
       ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
@@ -697,12 +712,12 @@ function legendKeyNode(
     };
   }
   if (item.key === 'triangle') {
-    // The anomaly flag as the chart draws it (8 x 6 px), a quarter larger.
+    // The anomaly flag as the chart draws it (8 x 6 px), a quarter larger; a scatter group in its marker's proportions.
     const cx = x + SWATCH / 2;
     return {
       t: 'path',
       id,
-      d: trianglePath(cx, cy, item.down ? -3.75 : 3.75),
+      d: item.radius ? markerTrianglePath(cx, cy, item.radius) : trianglePath(cx, cy, item.down ? -3.75 : 3.75),
       fill: item.paint,
       ...(item.stroke ? { stroke: item.stroke, width: item.width ?? strokeToken(theme, 'mark') } : {}),
       owner: { seriesId: item.id },
@@ -722,7 +737,7 @@ function legendKeyNode(
       part: 'swatch',
     };
   }
-  const side = item.radius ? 2 * item.radius : SWATCH;
+  const side = item.radius ? item.radius * 1.8 : SWATCH;
   return {
     t: 'rect',
     id,
@@ -761,9 +776,15 @@ function bracketPath(x: number, cy: number): string {
 }
 
 /** The legend's diamond, 10 px across both ways, centred on (cx, cy). */
-function diamondPath(cx: number, cy: number): string {
+function diamondPath(cx: number, cy: number, half = 5): string {
   const r = (v: number) => Math.round(v * 100) / 100;
-  return `M ${r(cx)} ${r(cy - 5)} L ${r(cx + 5)} ${r(cy)} L ${r(cx)} ${r(cy + 5)} L ${r(cx - 5)} ${r(cy)} Z`;
+  return `M ${r(cx)} ${r(cy - half)} L ${r(cx + half)} ${r(cy)} L ${r(cx)} ${r(cy + half)} L ${r(cx - half)} ${r(cy)} Z`;
+}
+
+/** The triangle of a point marker with this radius, as pointMarkerOutline draws it. */
+function markerTrianglePath(cx: number, cy: number, radius: number): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return `M ${r(cx)} ${r(cy - radius * 1.2)} L ${r(cx + radius * 1.15)} ${r(cy + radius)} L ${r(cx - radius * 1.15)} ${r(cy + radius)} Z`;
 }
 
 /** The legend's flag triangle, 10 px wide and 7.5 px tall, centred on (cx, cy); a negative `half` points it down. */
@@ -779,18 +800,10 @@ function shiftLegendKeyY(node: SceneNode, dy: number): void {
     node.y2 += dy;
   } else if (node.t === 'circle') node.cy += dy;
   else if (node.t === 'text') node.y += dy;
-  // The path swatches: the triangle is redrawn round its centre; the
-  // diamond and the bracket move every point down by dy.
+  // A path swatch moves every point down by dy.
   else if (node.t === 'path') {
-    const numbers = node.d.match(/-?[\d.]+/g)!.map(Number);
-    if (numbers.length === 6) {
-      const half = numbers[1]! > numbers[5]! ? 3.75 : -3.75;
-      node.d = trianglePath((numbers[0]! + numbers[2]!) / 2, numbers[1]! - half + dy, half);
-    }
-    else {
-      let k = 0;
-      node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(Math.round((Number(n) + dy) * 100) / 100) : n));
-    }
+    let k = 0;
+    node.d = node.d.replace(/-?[\d.]+/g, (n) => (k++ % 2 === 1 ? String(Math.round((Number(n) + dy) * 100) / 100) : n));
   }
 }
 
@@ -802,12 +815,28 @@ function shiftLegendKeyY(node: SceneNode, dy: number): void {
  * and number separators are squeezed out of both, so "$120m" carries "$m"
  * and "Revenue, EUR m" carries "EUR m". A subtitle that drops the unit on
  * purpose (a ratio beside a "per" measure) and a host that prints it
- * (unitShown) count as shown.
+ * (unitShown) count as shown. Without options.unit, a unit that every data
+ * series declares is judged the same way.
  */
 export function unitNotShownLints(
   options: Record<string, unknown> | undefined,
   geo: { type?: string; scene: readonly SceneNode[]; warnings: readonly LintWarning[] },
+  data?: unknown,
 ): LintWarning[] {
+  if (options?.unit === undefined) {
+    const series = (data as { series?: { unit?: unknown; role?: string }[] } | undefined)?.series;
+    const units = new Set(Array.isArray(series) ? series.filter((entry) => entry?.role !== 'reference').map((entry) => entry?.unit) : []);
+    const [unit] = units;
+    if (units.size !== 1 || typeof unit !== 'string' || !unitMissing({ ...options, unit }, geo)) return [];
+    return [{
+      code: 'unit-not-shown',
+      severity: 'warn',
+      message: `data.series[].unit '${unit}' is printed nowhere on the chart: a series unit sets the scale and the digits, and only options.unit prints`,
+      suggest: `set options.unit to '${unit}', or unitShown: true when the host prints the unit beside the chart`,
+      field: ['data', 'series', 0, 'unit'],
+      fix: [{ op: 'replace', path: '/options/unit', value: unit }],
+    }];
+  }
   if (!unitMissing(options, geo)) return [];
   const unit = (options!.unit as string).trim();
   return [{
@@ -816,6 +845,34 @@ export function unitNotShownLints(
     message: `options.unit '${unit}' is printed nowhere on the chart: no subtitle measure, axis title or value label carries it`,
     suggest: `name the measure in the subtitle (subtitle: { measure: 'Revenue' } prints "Revenue in ${unit}"), or title the value axis with the unit; set unitShown: true when the host prints the unit beside the chart`,
     field: ['options', 'unit'],
+  }];
+}
+
+/**
+ * `option-ignored` for an authored value-axis title on a chart that draws no
+ * value axis: the title often carries the unit, and it was dropped without a word.
+ * A title whose text prints anyway, or that `labels` turns off, does not warn.
+ */
+export function axisTitleLints(
+  type: string,
+  options: Record<string, unknown> | undefined,
+  geo: { scene: readonly SceneNode[]; warnings: readonly LintWarning[] },
+): LintWarning[] {
+  const title = (options?.axisTitles as { primary?: unknown } | undefined)?.primary;
+  const labels = options?.labels as BaseOptions['labels'];
+  if (typeof title !== 'string' || !title.trim() || labels === false || labels?.axisTitle === false) return [];
+  if (geo.warnings.some((w) => w.severity === 'error' || (w.code === 'option-ignored' && w.field?.[1] === 'axisTitles'))) return [];
+  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+  if (geo.scene.some((node) => node.t === 'text' && flat(node.title ?? node.lines.join(' ')).includes(flat(plainText(title))))) return [];
+  // A bump line has no value axis to show, and a bullet draws one only on a shared scale.
+  const shows = (options!.valueAxis as { show?: boolean } | undefined)?.show !== true && type !== 'line' && type !== 'bullet';
+  return [{
+    code: 'option-ignored',
+    severity: 'warn',
+    message: `options.axisTitles.primary '${title}' is not drawn: the chart draws no value axis for it to stand on`,
+    suggest: `${shows ? 'set options.valueAxis.show to true to draw the axis with its title, or ' : ''}name the measure and its unit in the subtitle`,
+    field: ['options', 'axisTitles', 'primary'],
+    ...(shows ? { fix: [{ op: 'replace' as const, path: '/options/valueAxis/show', value: true }] } : {}),
   }];
 }
 
@@ -1184,6 +1241,10 @@ function holdsToken(hay: string | undefined, needle: string): boolean {
 }
 
 
+/** A frame text as the reader reads it: its wrapped lines joined. */
+const frameLines = (scene: readonly SceneNode[], part: 'title' | 'subtitle'): string =>
+  scene.flatMap((node) => (node.t === 'text' && node.id.startsWith(`frame:${part}`) ? node.lines : [])).join(' ');
+
 /** The drawing prints no `options.unit` although the author declared one (the test `unit-not-shown` and the unit line share). */
 export function unitMissing(
   options: Record<string, unknown> | undefined,
@@ -1191,10 +1252,12 @@ export function unitMissing(
 ): boolean {
   return unitUnprinted(options, {
     type: geo.type, derived: geo.derived, refused: geo.warnings.some((w) => w.severity === 'error'),
+    title: frameLines(geo.scene, 'title'),
     *texts() {
       // A wrapped subtitle splits "in % of revenue" over two lines: read it joined.
-      yield geo.scene.flatMap((node) => (node.t === 'text' && node.id.startsWith('frame:subtitle') ? node.lines : [])).join(' ');
-      for (const node of geo.scene) if (node.t === 'text') yield node.lines.join(' ');
+      yield frameLines(geo.scene, 'subtitle');
+      // An annotation prints its own figure ("+11% p.a.", "Target 24%"), never the unit of the values.
+      for (const node of geo.scene) if (node.t === 'text' && node.owner.annotationId === undefined && !node.id.startsWith('frame:title')) yield node.lines.join(' ');
     },
   });
 }
@@ -1205,7 +1268,7 @@ export function unitMissing(
  */
 export function unitUnprinted(
   options: Record<string, unknown> | undefined,
-  drawn: { type?: string; refused?: boolean; derived?: unknown; texts: () => Iterable<string> },
+  drawn: { type?: string; refused?: boolean; derived?: unknown; title?: string; texts: () => Iterable<string> },
 ): boolean {
   const unit = typeof options?.unit === 'string' ? options.unit.trim() : '';
   if (!unit || options?.unitShown === true || drawn.refused) return false;
@@ -1218,6 +1281,8 @@ export function unitUnprinted(
   const subtitle = resolveSubtitle(options?.subtitle as BaseOptions['subtitle']);
   if (subtitle && subtitleUnitClause(unit, subtitle.measure) === '') return false;
   if (!squeezeUnit(unit)) return false;
+  // A title may name a word unit ("orders"). A sign or a short unit there ("up 5%", "$2 per order") belongs to a figure of its own.
+  if (drawn.title && /(?:\p{L}[^\p{L}]*){3}/u.test(unit) && squeezeUnit(drawn.title).includes(squeezeUnit(unit))) return false;
   const carriesUnit = drawn.type === 'cohort' ? textCarriesCohortUnit : textCarriesUnit;
   for (const text of drawn.texts()) if (carriesUnit(text, unit)) return false;
   return true;
@@ -1290,7 +1355,7 @@ export function shareUnitLints(
   if (!unit || PERCENT_UNIT.test(unit) || !printsOnlyShares(geo.type, options, geo.derived)) return [];
   if (geo.warnings.some((w) => w.severity === 'error')) return [];
   const measure = resolveSubtitle(options?.subtitle as BaseOptions['subtitle'])?.measure ?? '';
-  const subtitleText = geo.scene.flatMap((node) => (node.t === 'text' && node.id.startsWith('frame:subtitle') ? node.lines : [])).join(' ');
+  const subtitleText = frameLines(geo.scene, 'subtitle');
   if (!measure || !textCarriesUnit(subtitleText, unit)) return [];
   const escaped = unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const clause = new RegExp(`(?:\\bin|,|\\()\\s*${escaped}\\s*\\)?\\s*$`, 'iu');
@@ -1623,7 +1688,8 @@ export interface FrameBand {
 
 /**
  * Where each key item starts a new row (index 0 never does). Rows fill
- * greedily. When that leaves a single item alone on the last row, the same
+ * greedily, and a heading stays on one row with all its keys where a row
+ * holds them. When that leaves a single item alone on the last row, the same
  * number of rows is balanced instead: every row
  * keeps two items or more, no row ends on a heading (a size key's title stays
  * with its rings), and the widest row is as narrow as it can be. Nothing
@@ -1631,9 +1697,12 @@ export interface FrameBand {
  */
 export function keyRowStarts(widths: readonly number[], headings: readonly boolean[], rowW: number, gap = ITEM_GAP): boolean[] {
   const starts = widths.map(() => false);
+  const span = (from: number, to: number) => widths.slice(from, to).reduce((sum, w) => sum + w, 0) + gap * (to - from - 1);
   let x = 0;
   widths.forEach((w, i) => {
-    if (i > 0 && x + w > rowW && x > 0) {
+    const next = headings[i] ? headings.indexOf(true, i + 1) : 0;
+    const group = headings[i] ? span(i, next < 0 ? widths.length : next) : w;
+    if (i > 0 && x + (group <= rowW ? group : w) > rowW && x > 0) {
       starts[i] = true;
       x = 0;
     }
@@ -1642,7 +1711,6 @@ export function keyRowStarts(widths: readonly number[], headings: readonly boole
   const rows = starts.filter(Boolean).length + 1;
   const lastStart = starts.lastIndexOf(true);
   if (rows < 2 || lastStart !== widths.length - 1 || widths.length < 2 * rows || widths.length > 16) return starts;
-  const span = (from: number, to: number) => widths.slice(from, to).reduce((sum, w) => sum + w, 0) + gap * (to - from - 1);
   let best: { widest: number; cuts: number[] } | undefined;
   const walk = (from: number, left: number, cuts: number[], widest: number) => {
     if (best && widest >= best.widest) return;
@@ -1695,6 +1763,14 @@ function textForFrame(input: FrameInput, footW: number, footFont: FontSpec): Fra
   });
 }
 
+/** Where the frame's texts start and end: its title block and key (x, right), and its footer lines (footX, footW). */
+export function frameTextSpan({ size, margin, textSides = margin, footerInset = 0 }: Pick<FrameInput, 'size' | 'margin' | 'textSides' | 'footerInset'>) {
+  const { left: x, right } = textSides;
+  const inset = Math.max(0, Math.min(footerInset, (size.width - margin.left - margin.right - 1) / 2));
+  const footX = Math.max(x, margin.left + inset);
+  return { x, right, footX, footW: size.width - footX - (inset > 0 ? Math.max(right, margin.right + inset) : right) };
+}
+
 export function solveFrame(input: FrameInput, occupied: FrameClaims, measurements?: FrameWidthMeasurements): FrameResult {
   if (input.cardGaps && typeClassCap() === 'XS') input = { ...input, cardGaps: false };
   const destination = occupied;
@@ -1717,13 +1793,13 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   const nodes: SceneNode[] = [];
   const frame: FrameGeometry = {};
   const warnings: LintWarning[] = [];
-  const contentX = margin.left;
-  const contentW = size.width - margin.left - margin.right;
+  const { x: contentX, right: contentRight, footX, footW } = frameTextSpan(input);
+  const contentW = size.width - contentX - contentRight;
   // The header (title, subtitle) spans the canvas to the token side margin.
   // A chart widens margin.right for its own labels (end names, value-line
   // labels, a gap bracket); that room belongs to the plot, and wrapping the
   // header in it gives line.bump at 320 px a 3-line title where 2 fit.
-  const headerW = size.width - margin.left - Math.min(margin.right, Math.max(0, tokens.margin.right));
+  const headerW = size.width - contentX - Math.min(contentRight, Math.max(0, tokens.margin.right));
   let topY = margin.top;
   let bottomY = size.height - margin.bottom;
   let seq = 0;
@@ -1740,8 +1816,6 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   // The frame's texts: title, subtitle with its unit clause, notes and source.
   const footFont = measurements?.footFont ?? withFamily(footerType(theme.type.footnote, input.target, input.textScale));
   if (measurements) measurements.footFont = footFont;
-  const footInset = Math.max(0, Math.min(input.footerInset ?? 0, (contentW - 1) / 2));
-  const footW = contentW - 2 * footInset;
   // Engine notes carry live metadata. A source-only footer has a fixed text and wrap budget at this width.
   const sourceOnly = measurements !== undefined && !input.footnotes?.length && !input.credit;
   let source = sourceOnly ? measurements.source : undefined;
@@ -1850,7 +1924,6 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
   // text reads the size from this role only.
   let liveFooterH = 0;
   const footLineH = footFont.size * (footFont.lineHeight ?? 1.3);
-  const footX = contentX + footInset;
   const fullStatic = staticFrame.pinned;
   // The request's note registry learns the kinds the frame gave its fitted list notes.
   for (const { text: note, meta } of text.marked) keepEngineNoteMeta(note, meta);
@@ -1990,12 +2063,16 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     // The key is reference text, never larger than the
     // target's narrow-card axis size (13 px on report, times textScale). The
     // footnote-role key (compact, automatic legends) keeps its size.
-    const footKey = input.legendFont === 'footnote' || (input.legendFont === 'compact' && theme.type.footnote.size <= secondaryType(theme).size);
+    const secondary = secondaryType(theme);
+    // An authored secondary size holds at every width; the compact and the narrow-card defaults give way.
+    const authoredKey = theme.type.secondary !== undefined && hasAuthoredTypeSize(secondary);
+    const footKey = input.legendFont === 'footnote' || (input.legendFont === 'compact' && !authoredKey && theme.type.footnote.size <= secondary.size);
     const keyCap = footKey ? Infinity
       : scaleTextAtFloor(targetTypeSizesPx(input.target ?? DEFAULT_TARGET, typeClassCap() === 'XS' ? 'XS' : 'S').axis, input.textScale ?? 1, targetFloorsPx(input.target ?? DEFAULT_TARGET).secondary);
     // Type steps: the key text takes the secondary step, 12 px from 720 px and 11 px below.
-    const keyRole = footKey ? theme.type.footnote : typeClassCap() === 'XS' ? theme.type.axis : secondaryType(theme);
-    const font = withFamily(!hasAuthoredTypeSize(keyRole) && keyRole.size > keyCap ? { ...keyRole, size: keyCap } : keyRole);
+    const keyRole = footKey ? theme.type.footnote : typeClassCap() === 'XS' && !authoredKey ? theme.type.axis : secondary;
+    const font = withFamily({ ...keyRole, ...(!hasAuthoredTypeSize(keyRole) && keyRole.size > keyCap ? { size: keyCap } : {}),
+      ...(input.legendFont !== 'footnote' && theme.type.secondary ? { weight: theme.type.secondary.weight } : {}) });
     const lineH = Math.max(SWATCH, font.size * (font.lineHeight ?? 1.2));
     const typeRole = footKey ? 'footnote' : 'secondary';
     const sideWanted = options.position === 'right' || options.position === 'left';
@@ -2240,6 +2317,9 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     }
   }
 
+  // The 10 px bottom margin is the air under a footer line. A plot with nothing under it keeps the side margin.
+  const bareRoom = (bottom: number, height: number) => !input.bareBottom || bottom !== height - margin.bottom ? 0
+    : Math.max(0, Math.min(tokens.margin.left - margin.bottom, bottom - topY - BARE_PLOT_MIN));
   if (measurements) {
     measurements.plotHeightAt = undefined;
     const fixedKey = !legendInput?.items.length || legendGeom === measurements.topKey?.legend;
@@ -2255,7 +2335,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
           bottom -= sourceHeight;
           bottom -= footGap;
         }
-        return Math.max(MIN_PLOT_H, bottom - topY);
+        return Math.max(MIN_PLOT_H, bottom - bareRoom(bottom, height) - topY);
       };
     }
   }
@@ -2264,7 +2344,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
     x: plotLeft + plotInsetLeft,
     y: topY,
     w: Math.max(10, plotRight - plotLeft - plotInsetLeft),
-    h: Math.max(MIN_PLOT_H, bottomY - topY),
+    h: Math.max(MIN_PLOT_H, bottomY - bareRoom(bottomY, size.height) - topY),
   };
   // Repeat only bottom-position arithmetic: adding a delta can change React's float bytes.
   const height = bottomY - topY >= MIN_PLOT_H && rightLegendBottom === 0 && !input.eventKey ? input.autoHeight?.(plot) : undefined;
@@ -2292,7 +2372,7 @@ export function solveFrame(input: FrameInput, occupied: FrameClaims, measurement
       legendGeom.rect.y = bottomY - legendGeom.rect.h;
       bottomY -= legendBand;
     }
-    plot.h = Math.max(MIN_PLOT_H, bottomY - topY);
+    plot.h = Math.max(MIN_PLOT_H, bottomY - bareRoom(bottomY, size.height) - topY);
   }
   if (pendingClaims) for (const claim of pendingClaims) {
     if (dy !== 0 && claim.kind === 'frame' && moved.has(claim.rect.y)) claim.rect.y = moved.get(claim.rect.y)!;

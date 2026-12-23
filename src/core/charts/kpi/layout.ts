@@ -34,6 +34,7 @@ import {
   panelTypeClass,
   resolveTheme,
   emphasisWeight,
+  cardMargin,
 } from '../../theme';
 import { cellMeta, type Id } from '../../types/cell';
 import type { KpiData } from '../../types/data';
@@ -161,6 +162,8 @@ const CHIP_PAD_Y = 3.5;
 interface RowAnatomy { padX: number; gap: number; h?: number }
 const CHIP_ANATOMY: RowAnatomy = { padX: CHIP_PAD_X, gap: CHIP_GAP, h: CHIP_H };
 const TEXT_ANATOMY: RowAnatomy = { padX: 0, gap: 2 * CHIP_PAD_X + CHIP_GAP };
+/** Internal: a card on a fixed height under its content takes 12 px sides and a closer row of comparisons. */
+const SHORT_CARD = Symbol('shortCard');
 /**
  * Clear space between the big value and the row under it. The value's line
  * box ends where the delta or chip row begins; without the gap, a face with a
@@ -440,13 +443,13 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
     };
   }
 
-  // ---- frame (compact 12px default margins; if options.title is set the
+  // ---- frame (if options.title is set the
   // card label moves into the subtitle position) ----
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
-  // Kpi is a CARD (aspect class 'card'), exempt from the width classes that
-  // key the canvasMargin token: a 260px tile under 28px side margins would
-  // spend 21% of its width on air.
-  const margin = { top: 12, right: 12, bottom: 12, left: 12, ...options.margin };
+  // A grid sets its panels apart: the card keeps 12 px sides there, and its text the room.
+  const short = SHORT_CARD in options;
+  const sides = short || KPI_HOST_TEXT in options ? { left: 12, right: 12 } : cardMargin(theme, options.target, size.width);
+  const margin = { ...sides, top: 12, bottom: 12, ...options.margin };
   const subtitle = options.title
     ? (resolveSubtitle(options.subtitle) ?? (data.label ? { measure: data.label } : undefined))
     : resolveSubtitle(options.subtitle);
@@ -524,7 +527,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   // compare, never both).
   const textComparisons = options.comparisons === 'text';
   const compareFont = textComparisons ? deltaFont : chipFont;
-  const compareAnatomy = textComparisons ? TEXT_ANATOMY : { ...CHIP_ANATOMY, h: chipH };
+  const compareAnatomy = textComparisons ? { ...TEXT_ANATOMY, gap: short ? CHIP_PAD_X + CHIP_GAP : TEXT_ANATOMY.gap } : { ...CHIP_ANATOMY, gap: short ? CHIP_GAP - 2 : CHIP_GAP, h: chipH };
   // The KPI figure role; absent, the value keeps type.family at 700.
   const figure = figureRole(theme);
   const surface = resolveSurface(theme);
@@ -714,6 +717,7 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   // A card its host did not size takes the height of its content.
   const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH: 0, rowsH: naturalHeight });
   if (grow !== undefined) return layoutKpi(data, { ...options, size: { width: size.width, height: grow } });
+  if (!short && size.height < minHeight - 0.5 && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height !== false) return layoutKpi(data, { ...options, [SHORT_CARD]: true } as KpiOptions);
   // A standalone card in a slot of fixed height (a given height or a size
   // preset) fills the slot: the figure grows to a quarter of the canvas
   // height and the delta to 30% of the figure, never under their

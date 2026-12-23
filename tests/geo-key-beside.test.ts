@@ -240,3 +240,28 @@ it('a region label that moves to the near shore takes no seat from a marker text
   } as never)));
   expect(map.labels.filter((label) => label.id.startsWith('overlay:') && !label.hidden).map((label) => label.text)).toEqual(['Port terminal', 'Plant']);
 });
+
+// A map set to a slide height came out taller than its slot, because its credit line stood under that height.
+it('a map keeps its set height, and one too short for its footer still draws and says how far it grew', async () => {
+  await import('../src/core/staticFooter');
+  const fixture = getFixtures('choropleth').find((item) => item.id === 'eu-inflation')!;
+  const at = (width: number, height: number) => requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'choropleth', data: fixture.data, options: { ...fixture.options, target: 'slide', size: { width, height } },
+  } as never)));
+  const slide = at(960, 540);
+  expect(slide.size.height).toBe(540);
+  expect(slide.warnings.map((warning) => warning.code)).not.toContain('static-footer-grew');
+  const short = at(480, 420);
+  expect(short.size.height).toBeGreaterThan(420);
+  expect(short.warnings.map((warning) => warning.code)).toContain('static-footer-grew');
+});
+// A map that gave its footer the room inside a set height lost region names and its value table without a warning.
+it('a map grows past its set height where that height would cost a name or the value table', () => {
+  const visible = (id: string, options: object) => {
+    const fixture = getFixtures('choropleth').find((item) => item.id === id)!;
+    return requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'choropleth', data: fixture.data, options: { ...fixture.options, ...options } } as never)))
+      .labels.filter((label) => !label.hidden);
+  };
+  expect(visible('lookup-no-emphasis', { target: 'slide', size: { width: 960, height: 540 } }).some((label) => label.slot === 'valueTable')).toBe(true);
+  expect(visible('world-footprint-every-tone', { size: { width: 600, height: 320 } }).some((label) => label.slot === 'valueTable')).toBe(true);
+});

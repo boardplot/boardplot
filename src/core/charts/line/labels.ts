@@ -709,7 +709,7 @@ export function placeEndpointLabels(input: {
   /** A rank ladder: names stand on their rank rows (nameSpreadSize). */
   rankLadder?: boolean;
   /** Keep the name within three label line heights of its endpoint. */
-  bounded?: { lineHeight: number; fallback: boolean; wide: boolean; widen: boolean };
+  bounded?: { lineHeight: number; fallback: boolean; wide: boolean; widen: boolean; edgeAir: number };
   /**
    * On a plain line every name at the last
    * category takes its last value on one line ("Cloud ARR 189"), not only a
@@ -786,8 +786,9 @@ export function placeEndpointLabels(input: {
       edgeItems = edgeIndices.map(index => items[index]!);
       spread = spread1DResult(edgeItems, range, 2);
     }
-    const tooWide = edgeIndices.some(index => input.columnX + input.endLabels[index]!.w + input.endSwatchReserve > input.size.width - 8);
-    if (fits() && tooWide && !input.bounded.wide && input.valuesAtEnd?.merged.size) {
+    const past = (air: number) => edgeIndices.some(index => input.columnX + input.endLabels[index]!.w + input.endSwatchReserve > input.size.width - air);
+    const tooWide = past(END_NAME_AIR);
+    if (fits() && past(input.bounded.edgeAir) && !input.bounded.wide && input.valuesAtEnd?.merged.size) {
       input.bounded.widen = true;
       return leaders;
     }
@@ -1532,6 +1533,13 @@ export function defaultValueContent(variant: LineVariant, seriesValueContent: La
 
 /** Air between the plot edge and a value centred on the end point, or the latest-point ring. */
 export const PLOT_END_AIR = 4;
+
+/** Internal: the end names keep this air to the canvas edge, where the room to the frame margin would cost a point value. */
+export const END_NAME_AIR = 8;
+export const OWN_END_AIR = Symbol('ownEndAir');
+
+/** Internal: the room a value beside its line's last point needs to end at the frame margin; the line is laid out again with it. */
+export const END_VALUE_ROOM = Symbol('endValueRoom');
 
 /** Shape preferences apply only where one plain data line has one unambiguous set of values. */
 export function pointLabelsFollowShape(env: LineEnv, domain: LineDomain): boolean {

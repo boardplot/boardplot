@@ -451,7 +451,7 @@ describe('mechanical lints', () => {
     ).toBe(false);
   });
 
-  it('unlabeled-units counts a unit named by a size-key label or an axis title', () => {
+  it('unlabeled-units counts a unit named by a size-key label, an axis title or an axis format', () => {
     const points = [{ id: 'a', x: 3, y: 12, size: 4000 }, { id: 'b', x: 7, y: 8, size: 1500 }];
     const bubbles = (options: Record<string, unknown>) =>
       hasCode('unlabeled-units', { charts: [chart({ type: 'scatter', data: { points }, options: { title: 'Alpha leads on size', ...options } })] });
@@ -459,8 +459,43 @@ describe('mechanical lints', () => {
     expect(bubbles({ sizeLegend: { label: 'Revenue' } })).toBe(true);
     expect(bubbles({ sizeLegend: { label: 'Revenue, €m' } })).toBe(false);
     expect(bubbles({ axisTitles: { y: 'Margin, %' } })).toBe(false);
+    expect(bubbles({ axisFormat: { x: '0.0%' } })).toBe(false);
     const data = { categories: [{ id: 'fy26' }], series: [{ id: 'sales', values: [1000] }] };
     expect(hasCode('unlabeled-units', { charts: [chart({ data, options: { title: 'Sales expand', axisTitles: { primary: 'Sales, units' } } })] })).toBe(false);
+  });
+
+  // A % in a growth rate, an average line or the title hid the unit line, so the bars read 20, 22, 25, 27 with no unit.
+  it.each([
+    [{ annotations: [{ kind: 'cagr', from: '2020', to: '2023' }] }], [{ averageMarker: true }], [{ title: 'Churn is up 5% on last year' }],
+  ])('annotation text and a sign in the title do not stand for the unit of the values: %j', (extra) => {
+    const { svg } = render({ spec: {
+      type: 'column', data: { categories: ['2020', '2021', '2022', '2023'], series: [{ id: 'share', label: 'Share', values: [20, 22, 25, 27] }] },
+      options: { title: 'Share is rising', unit: '%', ...extra },
+    }, return: ['svg'] }).body as { svg: string };
+    expect(svg).toMatch(/<tspan font-weight="600">Share<\/tspan><tspan>.in %<\/tspan>/);
+  });
+
+  // A unit set only on the series, or an axis title on a hidden axis, vanished from the drawing without a warning.
+  describe('a unit that prints nowhere warns with a patch that prints it', () => {
+    const drawn = (type: string, series: object, options: object) => render({ spec: {
+      type, data: { categories: ['Q1', 'Q2'], series: [{ id: 'a', label: 'Sales', values: [105, 98.7], ...series }] }, options: { title: 'Sales held up', ...options },
+    }, return: ['svg'] }).body as { svg: string; warnings: { code: string; fix?: { value: unknown }[] }[] };
+    it.each(['column', 'bar', 'line', 'dot'])('a unit set only on the series: %s', (type) => {
+      const unit = drawn(type, { unit: '$m' }, {});
+      expect(unit.warnings.find((warning) => warning.code === 'unit-not-shown')?.fix?.[0]?.value, type).toBe('$m');
+      expect(drawn(type, { unit: '$m' }, { unit: '$m' }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
+      expect(drawn(type, { unit: '$m' }, { unitShown: true }).warnings.map((warning) => warning.code), type).not.toContain('unit-not-shown');
+    });
+
+    it.each(['column', 'bar'])('a value-axis title on a hidden axis: %s', (type) => {
+      const titled = { axisTitles: { primary: 'Revenue, €m' } };
+      const hidden = drawn(type, {}, titled);
+      expect(hidden.svg, type).not.toContain('Revenue, €m');
+      expect(hidden.warnings.find((warning) => warning.code === 'option-ignored')?.fix?.[0]?.value, type).toEqual({ show: true });
+      const shown = drawn(type, {}, { ...titled, valueAxis: { show: true } });
+      expect(shown.svg, type).toContain('Revenue, €m');
+      expect(shown.warnings.map((warning) => warning.code), type).not.toContain('option-ignored');
+    });
   });
 
   it('a unit no text carries prints as the unit line, so unit-not-shown has nothing left to report', () => {

@@ -394,7 +394,7 @@ it('keeps the first and last actual area values at their own points on narrow ca
       expect(label.hidden).toBeFalsy();
       expect(label.text).toBe(text);
       expect(label.leader).toBeUndefined();
-      expect(label.slot).toMatch(/^above(?:Edge(?:High)?|Left)?$/);
+      expect(label.slot).toMatch(/^(?:above(?:Edge(?:High)?|Left)?|below)$/);
     }
   }
 });
@@ -721,6 +721,31 @@ it('judges a narrow diagram card by its card and group text at its content heigh
   // Authored positions that collide only at the narrow width keep the 480 px floor too.
   const placed = { nodes: [{ ...node('a', 'Alpha'), position: { x: 0.42, y: 0.5 } }, { ...node('b', 'Beta'), position: { x: 0.58, y: 0.5 } }], edges: [edge('a', 'b')] };
   expect(getChart('diagram')!.layout(placed as never, { variant: 'hierarchy', target: 'report', size: { width: 320, height: 600 } } as never).refused).toBe(true);
+});
+
+// A 340 px diagram took the height of the 400 px card, whose larger type needs more, and ended in an empty band.
+it('a narrow diagram card is as tall as its own content', () => {
+  const cycle = getFixtures('diagram').find((f) => f.id === 'operating-cycle')!;
+  const height = (width: number) => getChart('diagram')!.layout(cycle.data as never, { ...cycle.options, target: 'dashboard', size: { width } } as never).size.height;
+  expect(height(340)).toBeLessThan(height(400));
+});
+
+// A chart without category names and source set its zero line 10 px above the canvas edge, beside 28 px side margins.
+it('a plot with nothing under it keeps the side margin below, unless a label needs the room', () => {
+  const data = { categories: ['A', 'B', 'C'], series: [{ id: 's', label: 'Returns', values: [42, 26, 12] }] };
+  const draw = (type: string, given: unknown, options: object) => layoutResolvedRequest(resolveChartRequest({ type, data: given, options } as never));
+  const below = (result: ReturnType<typeof draw>) => result.refused ? undefined : result.size.height - result.plot.y - result.plot.h;
+  const size = { width: 960, height: 540 };
+  for (const type of ['column', 'line', 'combo']) {
+    const bare = { size, target: 'slide', labels: { category: false } };
+    expect(below(draw(type, data, bare)), type).toBeCloseTo(28, 1);
+    expect(below(draw(type, data, { ...bare, margin: { bottom: 10 } })), type).toBeCloseTo(10, 1);
+  }
+  const survey = getFixtures('column').find((f) => f.id === 'stacked100-survey-total-column')!;
+  const { source: _source, ...options } = survey.options as { source?: string };
+  const tight = { ...options, target: 'dashboard', size: { width: 640, height: 360 }, labels: { category: false } };
+  const hidden = (result: ReturnType<typeof draw>) => result.refused ? undefined : result.labels.filter((label) => label.hidden).length;
+  expect(hidden(draw('column', survey.data, tight))).toBe(hidden(draw('column', survey.data, { ...tight, margin: { bottom: 10 } })));
 });
 
 // Prevents a badge from refusing a diagram and being named as the cause: a house header too short for its

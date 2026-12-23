@@ -1,6 +1,6 @@
 /** One width pass for SVG, React, measurement and composed tables. */
 import { resolveCanvasOptions, resolveSize } from '../../normalize/shared';
-import { canvasMargin } from '../../theme';
+import { canvasMargin, cardMargin } from '../../theme';
 import { CARD_GUTTER } from './fitPolicy';
 import { chartSizing, fitsSize, resolveSizing } from '../../sizing';
 import { hasCompleteTableWidths } from '../../fontMetrics/injected';
@@ -728,7 +728,7 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     const margin = resolveCanvasOptions(options).margin;
     let frameWidth = Math.ceil(totalW + (view.scrollBox?.inset ?? 0));
     if (view.scrollBox === undefined) for (let pass = 0; pass < 4; pass++) {
-      const sides = { ...canvasMargin(theme, frameWidth), ...margin };
+      const sides = { ...cardMargin(theme, options.target, frameWidth), ...margin };
       const next = Math.ceil(totalW + sides.left + sides.right);
       if (next === frameWidth) break;
       frameWidth = next;

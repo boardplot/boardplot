@@ -20,7 +20,7 @@ import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, 
 import { authoredNotes, frameTextOptions, normalizeLegendOption, noteLine, solveFrame, type LegendItemInput, plotHeightAfter, authoredFootnoteCount } from '../../frame';
 import { HARD_MINIMUM } from '../../sizing';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
-import { canvasMargin, markRolePaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, typeWidthClass, emphasisWeight, strokeToken, dashToken } from '../../theme';
+import { canvasMargin, labelEdgeAir, markRolePaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, typeWidthClass, emphasisWeight, strokeToken, dashToken } from '../../theme';
 import { cellMeta, cellValue, type CellMeta, type Id, type OwnerRef } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { BarOptions, LabelKind, LegendOptions } from '../../types/options';
@@ -604,7 +604,7 @@ function layoutRows(
     };
     const x = linearScale([dLo, dHi], [plot.x, plot.x + plot.w]);
     const titleEnd = axisTitle && !titleRow
-      ? tickRowTitleEnd(axisTitle, { scale: x, ticks: stepped.ticks, plot, orient: 'x', gridlines: false, format: fmt, formatSpec: valueSpec.spec, theme, measure, canvasWidth: size.width }, plot0.x)
+      ? tickRowTitleEnd(axisTitle, { scale: x, ticks: stepped.ticks, plot, orient: 'x', gridlines: false, format: fmt, formatSpec: valueSpec.spec, theme, measure, canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0) }, plot0.x)
       : undefined;
     const minWidth = size.width - plot0.w + nameW + leftReserve + rightReserve + 10;
     return { availH, minWidth, catCap, catLines, catBandW, categoryX, groups, band, fixedRowsH, valueBody, plot, x, titleEnd, titleRow, categoryTitle };
@@ -652,7 +652,7 @@ function layoutRows(
         formatSpec: valueSpec.spec,
         theme,
         measure,
-        canvasWidth: size.width,
+        canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0),
       },
       occupied,
     );

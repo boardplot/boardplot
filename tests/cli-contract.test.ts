@@ -1232,3 +1232,16 @@ it('warns when charts of one scale group draw one value at two lengths', () => {
   expect(codes('Americas including the Caribbean and all overseas territories')).toEqual(['/charts/1/options/scaleGroup/y']);
   expect(codes('Asia')).toEqual([]);
 });
+
+// Measure named 280 x 270 beside a label-collision refusal, and the chart is refused at that size too.
+it('measure names no minimum size for a chart that no tried size draws', () => {
+  const weeks = Array.from({ length: 52 }, (_, i) => i);
+  const spec = { type: 'variance', data: { categories: weeks.map((i) => ({ id: `w${i}`, label: `W${String(i + 1).padStart(2, '0')}` })),
+    series: [{ id: 'ac', label: 'Actual', values: weeks.map((i) => 100 + (i * 7) % 19 - 9) },
+      { id: 'py', label: 'Prior year', role: 'reference', scenario: 'PY', values: weeks.map((i) => 100 + (i * 5) % 23 - 11) }] },
+    options: { variant: 'absolute', variance: { of: 'ac', vs: 'py' }, size: { width: 720 } } };
+  const body = measure({ spec } as never).body as Record<string, unknown>;
+  expect(body.refused).toMatchObject({ code: 'label-collision' });
+  expect(body).toHaveProperty('naturalWidth');
+  for (const key of ['minWidth', 'minHeight', 'minHeightAtWidth', 'comfortableWidth', 'comfortableHeight']) expect(body, key).not.toHaveProperty(key);
+});

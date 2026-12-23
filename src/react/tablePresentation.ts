@@ -145,9 +145,8 @@ export function tableFrame(
   const authoredSubtitle = resolveSubtitle(options.subtitle);
   // The unit line: a declared unit that no head, cell, note or subtitle prints stands where the subtitle goes, as in the SVG.
   const unitLine = authoredSubtitle === undefined && panelTypeClass(options) === undefined && unitUnprinted(options as Record<string, unknown>, {
-    type: 'table', derived: { table },
+    type: 'table', derived: { table }, title,
     *texts() {
-      if (title) yield title;
       for (const column of columns) yield columnHeadText(column, theme);
       for (const row of rows) { yield row.label; for (const column of columns) { const cell = row.cells[column.id]; if (cell) yield cell.displayed; } }
       yield* authored;

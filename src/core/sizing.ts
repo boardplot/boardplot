@@ -1,7 +1,7 @@
 import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMemo, withPlanInputs } from './layoutPlan';
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
-import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
+import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, OWN_EDGE_AIR, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
 import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { localeStrings, singleStops } from './strings';
@@ -9,7 +9,7 @@ import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout 
 import type { ChartSizing, ResolvedSizing } from './types/sizing';
 import type { BaseOptions, RenderTarget } from './types/options';
 import { compactOptions, MOVED_SUBTITLE, omittedCompactNotes } from './compact';
-import { COMPACT_SOURCE_LINES, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
+import { COMPACT_SOURCE_LINES, NO_BARE_ROOM, beforeUnprintedLabelNote, frameTextOptions, freedChromeOf, plotChromeFloor, settledAutoHeight, slotDemandHeight, subtitleLine } from './frame';
 import { withSourceLineCheck } from './frameText';
 import { currentSmallValues, formatScopeKey } from './formatPrecision';
 import { aspectClassFor, furnitureBudget, furnitureScoped, ladderHeights, LADDER_TOLERANCE } from './aspect';
@@ -60,8 +60,8 @@ const CARD_STEPS = [400, CARD_CLASS_WIDTH];
  * so a narrower card of them may be shorter. Tilemap tiles are the plot width over the columns.
  */
 export const WIDTH_SCALED_TYPES: ReadonlySet<string> = new Set(['pie', 'waffle', 'choropleth', 'sparkline', 'tilemap']);
-/** Content types whose height can fall at a narrower card (smaller row pitch, cell or node size): they take the next wider card's height. */
-const CARD_FLOOR_CONTENT_TYPES: ReadonlySet<string> = new Set(['butterfly', 'diagram', 'funnel', 'grid', 'heatmap', 'kpi', 'status']);
+/** Content types whose height can fall at a narrower card (smaller row pitch or cell size): they take the next wider card's height. */
+const CARD_FLOOR_CONTENT_TYPES: ReadonlySet<string> = new Set(['butterfly', 'funnel', 'grid', 'heatmap', 'kpi', 'status']);
 // Every row and band type takes the card floor. A status layout measures its own width floor (row
 // band, one px per column and the end headers), so it has no compact floor, and its repair, like a
 // bullet's, keeps the height measured at the repaired width.
@@ -409,6 +409,13 @@ export function hiddenForSpace<M extends object, D extends object>(result: Layou
   if (result.refused) return Infinity;
   return result.labels.filter((label) => notedForSize(label) || label.noteCounted
     || ((label.hidden === 'collision' || label.hidden === 'density') && label.kind !== 'tick')).length;
+}
+
+/** Whether a drawn chart owes segment values and prints none of them. */
+function noSegmentValue<M extends object, D extends object>(result: LayoutResult<M, D>): boolean {
+  if (result.refused) return false;
+  const values = result.labels.filter((label) => label.kind === 'segment' && (label.owed || !label.hidden));
+  return values.length > 0 && values.every((label) => label.hidden);
 }
 
 /**
@@ -1523,6 +1530,7 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   if (memo?.heights.has(key)) return memo.heights.get(key);
   const layout = getChart(definition.type)?.layout ?? ((d: D, o: O) => fitLayout(definition, d, o));
   if (memo) (raw as Record<symbol, unknown>)[CARD_HEIGHT_MEMO] = memo;
+  for (const kept of [NO_BARE_ROOM, OWN_EDGE_AIR]) if (kept in own) (raw as Record<symbol, unknown>)[kept] = true;
   let height: number | undefined;
   try {
     // The 480 px reference lays out in its own class, not in the class a flipped card is forced into.
@@ -1692,7 +1700,8 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       // next wider card step. Types whose marks scale with the width keep their own height.
       // Only the types whose content can get shorter at a narrower card pay for the wider probe
       // (rows of other content types wrap taller); the scorecard checks every type.
-      if (nested || width >= CARD_CLASS_WIDTH || settled.refused || !CARD_FLOOR_CONTENT_TYPES.has(definition.type)) return settled;
+      // A diagram needs it only where its own height leaves a name without room.
+      if (nested || width >= CARD_CLASS_WIDTH || settled.refused || !(definition.type === 'diagram' ? settled.warnings.some(({ severity }) => severity === 'error') : CARD_FLOOR_CONTENT_TYPES.has(definition.type))) return settled;
       const wider = cardClassHeight(definition, data, options, width);
       if (wider === undefined || settled.size.height + SIZE_TOLERANCE >= wider) return settled;
       const tall = at(width, wider);
@@ -1928,6 +1937,14 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
         const own = search(plotPx, ownStart);
         if (!own.refused) return own;
       }
+      // The 400 px card may be tall only to seat its segment values. A narrower stack that hides
+      // them all starts at the 480 px card's height, and takes it when that hides nothing more.
+      const cardStart = definition.type === 'column' && width < CARD_STEPS[0]! && noSegmentValue(first)
+        ? Math.max(ownStart, cardClassHeight(definition, data, options, CARD_STEPS[0]!, true) ?? height) : height;
+      if (cardStart < height) {
+        const own = search(plotPx, cardStart);
+        if (hiddenForSpace(own) <= hiddenForSpace(first)) return own;
+      }
       const plainPx = declared.aspect === '16:9' ? autoPlotPx(target, width) + typePlotPx(definition.type, options) : plotPx;
       if (plainPx === plotPx || hiddenForSpace(first) === 0) return first;
       const plain = search(plainPx, height);
@@ -2146,7 +2163,7 @@ function fitSizeMemo<D, O extends ChartOptions, M extends object, DV extends obj
     memoKeyData = undefined;
   }
   // A capped type class (withTypeClassCap) lays out the same options in smaller type, a margin step (withMarginStepBelow) with other margins.
-  const key = `${measuringColumn ? 'measure:column|' : ''}${memoId(definition)}|${memoId(data)}|${compactFallback}|${definition.type === 'gantt' && card ? memoId(card) : ''}|${layoutStepKey()}|${optionsKey}`;
+  const key = `${measuringColumn ? 'measure:column|' : ''}${memoId(definition)}|${memoId(data)}|${compactFallback}|${definition.type === 'gantt' && card ? memoId(card) : ''}|${staticFrame.pinned}|${layoutStepKey()}|${optionsKey}`;
   // Until a layout reads the share, it runs the same for every share; so either none of the
   // layouts under this key read it (result) or all do (byShare). The long key is hashed once.
   const entry = memo.get(key) ?? {};

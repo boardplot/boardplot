@@ -223,6 +223,8 @@ export interface AnnotatePassInput {
   gridCallouts?: { rows: ReadonlyMap<Id, Rect>; widths?: ReadonlyMap<Id, number>; bounds: Rect; grid: Rect; sideLimit: number };
   /** Wide combo value-line labels use a row above the plot. */
   valueLineRows?: ReadonlyMap<Id, Rect>;
+  /** Where a value-line label right of the plot must end (labelEdgeAir): one that would pass it on one line takes two. */
+  labelEnd?: number;
   /** False when the chart's `labels.valueLine: false` takes the value-line labels off; the lines stay. */
   valueLineLabels?: boolean;
   /**
@@ -1550,6 +1552,7 @@ function rightLineSeats(
   const lines = lineLabelGutterLines(text, (t) => input.measure(t, font).width);
   const wrappedW = Math.max(...lines.map((line) => input.measure(line, font).width));
   const wrappedH = size.height * lines.length;
+  const oneLine = lines.length === 1 || rightSeat + size.width <= (input.labelEnd ?? Infinity) + 0.5;
   return [
     // One penalty for every seat on the line: the order below is the
     // preference, and a seat that crowds another owner's label
@@ -1559,9 +1562,7 @@ function rightLineSeats(
     seat('insideStart', start, above, 0),
     seat('insideStartLow', start, below, 0),
     ...along.flatMap((x, i) => [seat(`insideAlong${i + 1}`, x, above, 0), seat(`insideAlong${i + 1}Low`, x, below, 0)]),
-    seat('lineEnd', rightSeat, y - size.height / 2, 100),
-    seat('lineEndShifted', rightSeat, above, 101),
-    seat('lineEndLow', rightSeat, below, 102),
+    ...(oneLine ? [seat('lineEnd', rightSeat, y - size.height / 2, 100), seat('lineEndShifted', rightSeat, above, 101), seat('lineEndLow', rightSeat, below, 102)] : []),
     ...(lines.length > 1
       ? [{ slot: 'lineEndWrapped', rect: { x: rightSeat, y: y - wrappedH / 2, w: wrappedW, h: wrappedH }, penalty: 103, lines }]
       : []),

@@ -4,17 +4,18 @@ import { footnoteMark } from './footnoteMark';
 import { INTERACTIVE_LAYOUT, footerPlans, footerType, staticFrame, wrapFootnote } from './footer';
 import { publishDeferred } from './deferred';
 import { allQuiet, isQuiet, chartNotes, copyNote, engineNoteMeta, keepNoteMeta, notesPanelLabel, printsNote, shownNoteKinds, sourceLine, unprintedNotes, type ChartNote } from './notes';
-import { fittedNote } from './frame';
+import { fittedNote, frameTextSpan } from './frame';
 import { emphasisWeight, panelTypeClass, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
-import { CARD_CLASS_WIDTH, heightOmitted } from './sizing';
+import { CARD_CLASS_WIDTH, LAYOUT_CALL, heightOmitted } from './sizing';
 import { TEXT_ASCENT } from './text';
 import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from './types/scene';
 import { round2 } from './geometry';
 import { maxOf } from './arrays';
 
-let active: { live: boolean; cards: Geometry<object, object>[] } | undefined;
+type Card = { own: Geometry<object, object>; drawn: Geometry<object, object> };
+let active: { live: boolean; cards: Card[] } | undefined;
 /** Reserve static text in pinned frames; automatic frames can extend below their plot. */
 export function layoutWithStaticFooter<D, O extends object, M extends object, DV extends object>(
   layout: (data: D, options?: O) => LayoutResult<M, DV>, data: D, options?: O, type?: string,
@@ -47,24 +48,38 @@ function notedValuesWarning(geo: Geometry<object, object>): LintWarning | undefi
     detail: { values } };
 }
 
+/** Whether `other` prints every label of `geometry`: a smaller map leaves names and table rows out without a hidden label. */
+const printsAll = (other: LayoutResult<object, object>, geometry: Geometry<object, object>) => {
+  const printed = (of: Geometry<object, object>) => of.labels.flatMap(label => label.hidden ? [] : label.id);
+  return !other.refused && printed(geometry).every(id => printed(other).includes(id));
+};
+
 function staticFooterLayout<D, O extends object, M extends object, DV extends object>(
   layout: (data: D, options?: O) => LayoutResult<M, DV>, data: D, options?: O, type?: string,
 ): LayoutResult<M, DV> {
   const parent = active;
   const current = active = { live: !!(parent?.live || (options as { [INTERACTIVE_LAYOUT]?: boolean } | undefined)?.[INTERACTIVE_LAYOUT]),
-    cards: [] as Geometry<object, object>[] };
+    cards: [] as Card[] };
   const previousPinned = staticFrame.pinned;
   const previousCountable = staticFrame.countable;
   const previousLive = staticFrame.live;
   staticFrame.countable = false;
   staticFrame.live = current.live;
   staticFrame.pinned = !current.live && !panelTypeClass(options) && (!parent || previousPinned)
-    // Tables reserve the footer too. Fitting a choropleth's map credit needs a separate map layout change.
-    && type !== 'choropleth'
     && !heightOmitted((options as { size?: unknown } | undefined)?.size);
   try {
-    const geometry = layout(data, options);
-    if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor') {
+    const map = staticFrame.pinned && type === 'choropleth';
+    if (map) staticFrame.pinned = false;
+    let geometry = layout(data, options);
+    if (map) {
+      staticFrame.pinned = true;
+      // The map gives the footer its room, in a call of its own. Where that would refuse the map or
+      // cost it a name or a value, the canvas grows with a warning.
+      if (!geometry.refused && withStaticFooter(geometry).size.height > geometry.size.height + 0.01) {
+        const held = layout(data, { ...options, [LAYOUT_CALL]: undefined } as unknown as O);
+        if (printsAll(held, geometry)) geometry = held;
+      }
+    } else if (staticFrame.pinned && geometry.refused && geometry.warnings[0]?.code === 'size-below-floor') {
       // Keep an existing exact fit when its footer can use space below the marks.
       staticFrame.pinned = false;
       const prior = layout(data, options);
@@ -86,8 +101,9 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
     }
     if (panelTypeClass(options)) return geometry;
     const automatic = heightOmitted((options as { size?: unknown } | undefined)?.size);
-    const minimumHeight = automatic ? Math.max(0, maxOf(current.cards.filter(card => card.type === geometry.type
-      && card.size.width > geometry.size.width).map(card => card.size.height))) : 0;
+    // A narrow stack that prints no segment value is lower than the 400 px card on purpose.
+    const minimumHeight = automatic ? Math.max(0, maxOf(current.cards.filter(({ own }) => own.type === geometry.type
+      && own.size.width > geometry.size.width && (own.type !== 'column' || own.size.height <= geometry.size.height + 0.01)).map(({ drawn }) => drawn.size.height))) : 0;
     const expanded = withStaticFooter(geometry, minimumHeight);
     // A pinned canvas height is a promise to the host. The footer that the
     // static output adds may still need more room; say so instead of drawing
@@ -97,7 +113,7 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
         message: `the notes and source need ${round2(expanded.size.height)} px; the canvas grew past the set height of ${geometry.size.height} px`,
         suggest: `set the height to ${Math.ceil(expanded.size.height)} px, or shorten the notes` });
     }
-    if (parent && automatic && geometry.size.width <= CARD_CLASS_WIDTH) parent.cards.push(expanded);
+    if (parent && automatic && geometry.size.width <= CARD_CLASS_WIDTH) parent.cards.push({ own: geometry, drawn: expanded });
     return parent ? geometry : expanded;
   } finally {
     active = parent;
@@ -114,6 +130,7 @@ function footerPlan(frame: FrameGeometry) {
   if (!input) return;
   const tokens = input.narrowClass ? withTypeClassCap('XS', () => spaceTokens(input.theme, input.size.width)) : spaceTokens(input.theme, input.size.width);
   const boldWeight = emphasisWeight(input.theme);
+  const span = frameTextSpan(input);
   const measure = (input.source && hasBold(input.source)) || frame.noteList?.some(note => hasBold(note.text) || !!note.short && hasBold(note.short)) || input.numberedFootnotes?.some(hasBold)
     ? boldMeasurer(input.measure, boldWeight) : input.measure;
   return { input, tokens: input.cardGaps ? { ...tokens, gapAxisFootnote: 8, gapFootnoteSource: 0 } : tokens,
@@ -123,8 +140,7 @@ function footerPlan(frame: FrameGeometry) {
       .map((note, i) => ({ note, id: frame.footnoteNodeIds?.[i] })),
     font: { family: input.theme.type.family, ...footerType(input.theme.type.footnote, input.target, input.textScale) },
     // A table's footer keeps its cell air in (footerInset), as the frame draws it.
-    measure, boldWeight, x: input.margin.left + (input.footerInset ?? 0),
-    width: input.size.width - input.margin.left - input.margin.right - 2 * (input.footerInset ?? 0), bottom: input.margin.bottom };
+    measure, boldWeight, x: span.footX, width: span.footW, bottom: input.margin.bottom };
 }
 type StaticFooterPlan = NonNullable<ReturnType<typeof footerPlan>>;
 const footerIds = (frame: FrameGeometry) => [frame.sourceNodeId, frame.creditNodeId, ...(frame.footnoteNodeIds ?? [])];

@@ -50,7 +50,7 @@ import { axisBreakInvalid } from '../../axisBreakInvalid';
 import { breakStyleRefusal } from '../band/breakOrder';
 import { authoredNotes, frameTextOptions, solveFrame, plotHeightAfter, authoredFootnoteCount, fixedPlotChrome } from '../../frame';
 import { defaultMeasurer, type FontSpec } from '../../text';
-import { strokeToken, canvasMargin, focusColor, paintColor, resolveSemanticPaletteTheme } from '../../theme';
+import { strokeToken, canvasMargin, labelEdgeAir, focusColor, paintColor, resolveSemanticPaletteTheme } from '../../theme';
 import type { LabelKind } from '../../types/options';
 import type { Geometry, LintWarning, SceneNode, ShownTexts } from '../../types/scene';
 import { pickInk } from '../../color';
@@ -611,7 +611,11 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
   // The scale range is inset by the point radius so a dot sitting exactly on
   // the domain edge is still painted inside the plot rect.
   // A parked value keeps its strip inside the plot rect, right of the value scale.
-  const scaleEnd = plot.x + plot.w - parkRoom;
+  // A whisker end prints right of its cap: a cap near the plot's end gives that value its room.
+  const across = (log ? logScale : linearScale)(domain, [0, plot.w]);
+  const capRoom = options.boxValues === 'all' && labelOn('point') ? Math.max(0, maxOf(rows.flatMap((row) => row.state === 'box' && row.whiskerHigh !== row.q3
+    ? [across(row.whiskerHigh!) + 4 + measure(statText(row, 'whiskerHigh'), labelFont).width - plot.w] : []))) : 0;
+  const scaleEnd = plot.x + plot.w - parkRoom - capRoom;
   const range: [number, number] = [plot.x + POINT_R, scaleEnd - (parked === undefined ? POINT_R : 0)];
   const activeBreak = boxAxisBreak(va.break, domain, drawnValues, rows, axisShown, log, warnings);
   const x = activeBreak ? brokenLinearScale(domain, range, activeBreak) : (log ? logScale : linearScale)(domain, range);
@@ -637,7 +641,7 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
   const nodes: SceneNode[] = [...frameResult.nodes];
   const axes: Geometry['axes'] = [];
   if (axisShown) {
-    const axisLayout = { scale: x, plot, orient: 'x' as const, gridlines: options.valueAxis?.gridlines ?? false, theme, measure, canvasWidth: size.width };
+    const axisLayout = { scale: x, plot, orient: 'x' as const, gridlines: options.valueAxis?.gridlines ?? false, theme, measure, canvasWidth: size.width, labelEnd: size.width - labelEdgeAir(theme, options, size.width, 0) };
     const axis = layoutValueAxis(
       {
         ...axisLayout,
