@@ -84,8 +84,9 @@ export function prepareFractionAnnotations(annotations: Annotation[] | undefined
  * A numeric value line stays in percent units on a fraction chart, so a target written as a
  * fraction draws at 0.05% beside bars of 4%. Warns where the line as a fraction sits nearer the
  * values than as written: 100 × |value| / largest < largest / |value|, so largest > 10 × |value|.
+ * The `reference` of a sparkline has the same unit and the same slip.
  */
-export function fractionLineWarnings(data: unknown, annotations: readonly Annotation[] | undefined, fixBase: string): LintWarning[] {
+export function fractionLineWarnings(data: unknown, options: { annotations?: readonly Annotation[]; reference?: unknown }, fixBase: string): LintWarning[] {
   const input = data as { valueKind?: string; values?: unknown[]; series?: { valueKind?: string; values?: unknown[] }[] } | null;
   const series = Array.isArray(input?.series) ? input.series : Array.isArray(input?.values) ? [input] : [];
   if (series.length === 0 || !series.every(item => (item.valueKind ?? input?.valueKind) === 'fraction')) return [];
@@ -95,16 +96,21 @@ export function fractionLineWarnings(data: unknown, annotations: readonly Annota
     return typeof value === 'number' && Number.isFinite(value) ? [Math.abs(value)] : [];
   }));
   const largest = percentValue(Math.max(0, maxOf(cells)), 'value');
-  return (annotations ?? []).flatMap((ann, index) => {
-    if (ann.kind !== 'valueLine' || ann.valueKind !== undefined || typeof ann.value !== 'number') return [];
-    const size = Math.abs(ann.value);
-    if (size === 0 || size > 1 || largest <= 10 * size) return [];
+  const suspect = (value: unknown): value is number => typeof value === 'number' && value !== 0 && Math.abs(value) <= 1 && largest > 10 * Math.abs(value);
+  const { reference } = options;
+  const lines: LintWarning[] = suspect(reference) ? [{ code: 'percent-scale-suspect', severity: 'warn',
+    message: `reference: ${reference} draws at ${reference}% beside values up to ${largest}%, because reference stays in percent units on fraction data`,
+    suggest: `Set reference to ${percentValue(reference, 'reference')} to draw it at ${percentValue(reference, 'reference')}%, or keep it if ${reference}% is meant.`,
+    fix: [{ op: 'replace', path: '/options/reference', value: percentValue(reference, 'reference') }],
+  }] : [];
+  return lines.concat((options.annotations ?? []).flatMap((ann, index) => {
+    if (ann.kind !== 'valueLine' || ann.valueKind !== undefined || !suspect(ann.value)) return [];
     return [{ code: 'percent-scale-suspect', severity: 'warn' as const, ...(ann.id === undefined ? {} : { owner: { annotationId: ann.id } }),
       message: `valueLine ${ann.id === undefined ? index + 1 : `'${ann.id}'`}: ${ann.value} draws at ${ann.value}% beside values up to ${largest}%, because a numeric valueLine stays in percent units on fraction data`,
       suggest: `Set valueKind: "fraction" on the valueLine to draw it at ${percentValue(ann.value, 'value')}%, or keep it if ${ann.value}% is meant.`,
       fix: [{ op: 'add' as const, path: `${fixBase}/${index}/valueKind`, value: 'fraction' }],
     }];
-  });
+  }));
 }
 
 /** A percent claim on fraction-sized values needs a scale declaration, never an inferred conversion. */

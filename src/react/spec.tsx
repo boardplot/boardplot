@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useSyncExternalStore, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import type { InteractionRecord } from '../core/a11y/types';
 import type { ZoomOption } from './useZoom';
 import { chartLoaders } from './chartLoaders';
@@ -16,7 +16,7 @@ import { resolveSize } from '../core/normalize/shared';
 import type { ThemeRef } from '../core/types/theme';
 import type { TableData } from '../core/types/table';
 import { createChartComponent, type ChartProps } from './createChartComponent';
-import { EmptyPlaceholder, LoadingPlaceholder, type EmptyProps, type RefusalProps } from './SizePlaceholder';
+import { ChunkFailureContext, EmptyPlaceholder, LoadingPlaceholder, type EmptyProps, type RefusalProps } from './SizePlaceholder';
 import type { PreparedChart } from './prepared';
 import type { PreparedTable } from './preparedTable';
 import type { ParsedChartSpec } from './specValidation';
@@ -380,6 +380,8 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
   // replace it. Layout effects run before every passive effect of the commit, SpecChart's included.
   useIsomorphicLayoutEffect(() => { channel.listener = props.onSpecError; });
   const listening = props.onSpecError !== undefined;
+  // A chunk the drawn chart fetches itself, such as the annotation engine, fails inside the chart.
+  const [missing, setMissing] = useState<string>();
   // Rows fill the spec's data before validation, so the spec is judged as `boardplot_render` judges it with rows.
   const mapped = useRowsInput<unknown>(authored as { type?: unknown; data?: unknown } | undefined, { rows, columns, onRowsReading });
   const withRows = rows !== undefined || columns !== undefined;
@@ -421,14 +423,14 @@ function SpecStates(props: BoardplotChartProps): ReactElement {
   if (!parsed || !settings) return waiting;
   if (empty) return <EmptyPlaceholder {...frame} onEmpty={props.onEmpty} />;
   if (dataTable.waiting || (firstFrame && !engine.ready && engine.failure === undefined)) return waiting;
-  return <DataTableContext.Provider value={dataTable.module}><SpecChart {...props} parsed={parsed.value!} channel={channel} listening={listening} rewriteWarnings={mapped.rewriteWarnings} drawn={firstFrame !== undefined} /></DataTableContext.Provider>;
+  return <ChunkFailureContext.Provider value={setMissing}><DataTableContext.Provider value={dataTable.module}><SpecChart {...props} parsed={parsed.value!} channel={channel} listening={listening} missing={missing} rewriteWarnings={mapped.rewriteWarnings} drawn={firstFrame !== undefined} /></DataTableContext.Provider></ChunkFailureContext.Provider>;
 }
 
-function SpecChart({ parsed, channel, listening, spec: _spec, theme, size, target, onWarnings, onSpecError: _onSpecError, prepared, rows: _rows, columns: _columns, onRowsReading: _onRowsReading, rewriteWarnings, onRowSelect, isRowSelectable, cellSelection, onCellSelectionChange, drawn, onHoverChange, ...host }: BoardplotChartProps & { parsed: ParsedChartSpec; channel: SpecErrorChannel; listening: boolean; rewriteWarnings?: (warnings: LintWarning[]) => LintWarning[]; drawn: boolean }): ReactElement {
+function SpecChart({ parsed, channel, listening, missing, spec: _spec, theme, size, target, onWarnings, onSpecError: _onSpecError, prepared, rows: _rows, columns: _columns, onRowsReading: _onRowsReading, rewriteWarnings, onRowSelect, isRowSelectable, cellSelection, onCellSelectionChange, drawn, onHoverChange, ...host }: BoardplotChartProps & { parsed: ParsedChartSpec; channel: SpecErrorChannel; listening: boolean; missing: string | undefined; rewriteWarnings?: (warnings: LintWarning[]) => LintWarning[]; drawn: boolean }): ReactElement {
   const { type, data, options = {} } = parsed.request;
   const { ready, failure } = useChartEngine(type);
   const engineFailure = useMemo(() => (failure === undefined ? undefined : chunkFailure(`'${type}' chart engine`, failure)), [type, failure]);
-  useSpecErrorReport(channel, engineFailure ?? (ready ? NO_ERRORS : undefined), listening);
+  useSpecErrorReport(channel, engineFailure ?? (missing !== undefined ? chunkFailure(`'${type}' chart`, missing) : ready ? NO_ERRORS : undefined), listening);
   // Chart-level annotations win over options.annotations, as in resolveChartRequest. The chart takes either list as
   // its annotations prop, so each entry records here the list the author wrote it in, for refusal pointers.
   const rootAnnotations = parsed.request.annotations;

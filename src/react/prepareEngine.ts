@@ -1,3 +1,4 @@
+import { asSizeRefusal } from '../core/schema/refusals';
 import { linkStoryLayer } from '../core/storyLayer';
 import { linkAnnotateEngine } from '../core/annotateEngine';
 import { linkThemeShapeRules } from '../core/themeShapeRules';
@@ -65,7 +66,7 @@ async function prepareChart(input: PrepareChartRequest, context: BoardplotThemeO
   // A patched theme travels with the snapshot; a preset is the same object in every bundle.
   const theme = typeof resolved.options.theme === 'object' && resolved.options.theme.overrides !== undefined ? { theme: resolved.theme } : {};
   if (resolved.type === 'table') return JSON.parse(canonicalJson({ ...prepareTableRender(resolved as ResolvedChartRequest<TableData, TableOptions>), fit: activeFit, ...theme })) as PreparedTable;
-  const laidOut = layoutContainerRequest(resolved, activeFit);
+  const laidOut = asSizeRefusal(layoutContainerRequest(resolved, activeFit));
   // The findings name the rows field, and the snapshot carries the mapped data, so hydration draws without the rows chunk.
   const geometry = adapted ? { ...laidOut, warnings: rowsModule.rewriteWarningFields(laidOut.warnings, adapted.pathMap) } as typeof laidOut : laidOut;
   const mapped = adapted && { rows: { key: rowsKey({ type: resolved.type, data: input.data }, rows, columns), data: adapted.spec.data,

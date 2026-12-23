@@ -3,7 +3,7 @@ import type { BaseOptions, LegendOptions, RenderTarget } from '../core/types/opt
 import type { Theme, ThemeRef } from '../core/types/theme';
 import type { BoardplotChartProps } from './spec';
 import { useBoardplotTheme } from './themeContext';
-import { chartSizing, contentSized, hostlessHeight, rowSizing } from '../core/sizing';
+import { autoPlotPx, chartSizing, contentSized, hostlessHeight, plotFloorShare, rowSizing, typePlotPx } from '../core/sizing';
 import { textScaleOf, textSizeOf } from '../core/typeFloors';
 import { canvasMargin, dashboardCardTheme, resolveTargetTheme, themeForWidth } from '../core/theme';
 import { themeForDensity } from '../core/themeDensity';
@@ -32,7 +32,9 @@ export function useSpecFrame(spec: unknown, host: Pick<BoardplotChartProps, 'siz
       size.height = hostlessHeight(policy, size.width, size.height, true);
       const data = record(chart.data);
       const rows = [data.categories, data.rows, data.tasks, data.items, data.steps].find(Array.isArray);
-      if (rows?.length && contentSized(type, { size: input }, policy.fit)) {
+      const byRows = contentSized(type, { size: input }, policy.fit);
+      // A 16:9 chart reserves its plot; the title, the key and the axis row grow the height around it.
+      if (rows?.length && (byRows || policy.fit === 'fill' && policy.aspect === '16:9')) {
         // A chart that sets textScale or textSize takes neither from the provider.
         const chartText = { ...(raw.textScale !== undefined || raw.textSize !== undefined ? raw : settings), target };
         const textScale = textScaleOf(chartText);
@@ -56,23 +58,31 @@ export function useSpecFrame(spec: unknown, host: Pick<BoardplotChartProps, 'siz
             items: series.map(s => ({ id: s.id, label: s.label ?? s.id, paint: { token: 'ink' as const } })),
           } } : {}),
         }, createOccupiedIndex({ x: 0, y: 0, w: frameSize.width, h: frameSize.height })));
-        let pitch = 28 * textScale;
-        if (type === 'bar') {
-          if ((raw.variant ?? 'grouped') === 'grouped' && raw.labels !== false && record(raw.labels).point !== false) {
-            const n = series.filter(s => s.role !== 'reference').length;
-            const barsH = n * defaultMeasurer('0', tokens.type.label).height + Math.max(0, n - 1) * 4;
-            pitch = Math.max(pitch, Math.ceil(barsH / (typeof raw.bandFraction === 'number' ? raw.bandFraction : 0.7)));
-          }
-          pitch = tokens.space.barRow?.pitch ?? pitch;
-          if (within(barRow.pitch, 4, 120) && within(barRow.thickness, 2, 96)) pitch = barRow.pitch as number;
-        }
+        const chromeH = size.height - frame.plot.h + (frame.deficit ?? 0);
         // shortcut: derived notes and chart-specific annotations need prepared geometry for an exact first frame.
-        size.height = rowSizing(type, size, { chromeH: size.height - frame.plot.h + (frame.deficit ?? 0) + 8, minimumRowsH: 0, naturalRowsH: rows.length * pitch }).naturalHeight;
+        if (byRows) {
+          let pitch = 28 * textScale;
+          if (type === 'bar') {
+            if ((raw.variant ?? 'grouped') === 'grouped' && raw.labels !== false && record(raw.labels).point !== false) {
+              const n = series.filter(s => s.role !== 'reference').length;
+              const barsH = n * defaultMeasurer('0', tokens.type.label).height + Math.max(0, n - 1) * 4;
+              pitch = Math.max(pitch, Math.ceil(barsH / (typeof raw.bandFraction === 'number' ? raw.bandFraction : 0.7)));
+            }
+            pitch = tokens.space.barRow?.pitch ?? pitch;
+            if (within(barRow.pitch, 4, 120) && within(barRow.thickness, 2, 96)) pitch = barRow.pitch as number;
+          }
+          size.height = rowSizing(type, size, { chromeH: chromeH + 8, minimumRowsH: 0, naturalRowsH: rows.length * pitch }).naturalHeight;
+        } else {
+          // One row of category names under the plot and one of value labels above it.
+          const around = chromeH + defaultMeasurer('0', tokens.type.axis).height + 20;
+          size.height = Math.ceil(Math.max(size.height, around / (1 - plotFloorShare(size.width)),
+            around + autoPlotPx(target as RenderTarget, size.width) + typePlotPx(type, raw, size.width)));
+        }
       }
     }
   }
-  // A provider target that does not exist is the card's finding; the card takes the default.
-  catch { size = resolveTargetSize(Object.hasOwn(TARGET_TYPE_TABLES, settings.target!) ? settings.target! : DEFAULT_TARGET).sizePx; }
+  // A provider target that does not exist is the card's finding; the card takes the default. Broken data keeps the start size.
+  catch { size ??= resolveTargetSize(Object.hasOwn(TARGET_TYPE_TABLES, settings.target!) ? settings.target! : DEFAULT_TARGET).sizePx; }
   const rootLanguage = typeof root.locale === 'string' ? root.locale : record(root.locale).language;
   const language = typeof raw.locale === 'string' ? raw.locale : record(raw.locale).language ?? rootLanguage;
   const options = {

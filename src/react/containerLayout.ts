@@ -13,9 +13,10 @@ export function containerFit(type: string, fit?: ContainerFit): ContainerFit {
   return fit ?? (getChart(type)?.sizing ?? chartSizing(type)).fit;
 }
 
-/** The height a filling chart of this type takes at a width when its host gives it none. */
+/** The height a filling chart of this type needs at a width: its aspect height, and never less than the floor of a card. */
 export function containerHostlessHeight(type: string, width: number, fallbackHeight: number): number {
-  return hostlessHeight(getChart(type)?.sizing ?? chartSizing(type), width, fallbackHeight);
+  const policy = getChart(type)?.sizing ?? chartSizing(type);
+  return Math.max(hostlessHeight(policy, width, fallbackHeight), hostlessHeight(policy, width, fallbackHeight, true));
 }
 
 /** The same request with the height left to the chart, as `measure --width` and the CLI lay out a width alone. */

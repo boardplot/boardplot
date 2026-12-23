@@ -271,7 +271,8 @@ describe('react export', () => {
     ] }, options: { target: 'dashboard' as const, columns: 2, sharedAxis: 'none', title: 'Two panels',
       ...(outerNote ? { footnotes: ['Outer note.'] } : {}) }, size: { width: 1200, height: 720 } };
     const resolved = resolveChartRequest(grid);
-    const live = requireGeometry(layoutContainerRequest(resolved));
+    // Without the live grid's notes button the panels stand where the image draws them.
+    const live = requireGeometry(layoutContainerRequest(resolveChartRequest({ ...grid, options: { ...grid.options, notes: { pointer: false } } })));
     const geometry = requireGeometry(layoutResolvedRequest(resolved));
     expect(geometry.plot).toEqual(live.plot);
     expect(geometry.size.height).toBeGreaterThan(720);

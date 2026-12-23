@@ -274,6 +274,16 @@ describe('React adapter boundary', () => {
   });
 
   // A host that stores a new object from an inline callback re-rendered the chart without end, because each new callback fired its effect again.
+  // A card whose height the layout chose stayed at that height and cut its headline to "This…". A pinned height still cuts it.
+  it.each([[{ width: 119 }, 'This chart needs more room.'], [{ width: 119, height: 180 }, 'This…']])('fits the refusal headline at size %o', async (size, headline) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(119);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(19);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.textContent!.length; });
+    await act(async () => { root.render(<ColumnChart data={DATA} size={size} />); });
+    await vi.waitFor(() => expect(container.querySelector('[aria-hidden][title]')?.textContent).toBe(headline));
+    vi.restoreAllMocks();
+  });
+
   it('calls an inline onGeometry, onNotes and onRefused once, even when each stores a new object', async () => {
     const calls = { geometry: 0, notes: 0, refused: 0 };
     let renders = 0;

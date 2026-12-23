@@ -143,6 +143,8 @@ export function frameText(input: FrameTextInput): FrameText {
   const budget = fullStatic ? Infinity : input.notes?.maxLines ?? defaultNoteLines(input.target, input.width);
   const shown = new Set<string>(input.notes?.show ?? ['note']);
   const pointerOn = !fullStatic && !input.footnotesOff && input.notes?.pointer !== false;
+  // A grid's button lists what this panel hides: the line budget stays, the pointer text goes.
+  const gathered = input.notes !== undefined && 'gathered' in input.notes;
   // The kinds the composers gave, by text; a list note the frame fits takes its fitted kind here.
   const metas = new Map<string, EngineNoteMeta | undefined>();
   for (const note of input.footnotes) metas.set(note.text, note.meta);
@@ -264,7 +266,7 @@ export function frameText(input: FrameTextInput): FrameText {
   let k = candidates.length;
   for (; k > 0; k--) if (usedAt(k) <= budget) break;
   const visible = new Set([...candidates.slice(0, k), ...kept]);
-  const sourceBlock = sourcePara(k);
+  const sourceBlock = gathered ? (sourceOff ? undefined : sourceText) : sourcePara(k);
   // `notes.pointer: false` on a live surface: the author notes the footer does not print
   // appear nowhere (React's 'info' footer prints none), so the author hears how many.
   // Static output prints every enabled note and stays silent. Only notes of a kind notes.show
@@ -307,8 +309,8 @@ export function frameText(input: FrameTextInput): FrameText {
   return {
     ...(input.title ? { title: input.title } : {}),
     ...(input.subtitle ? { subtitle: subtitleText(input.subtitle, input.unit) } : {}),
-    placement, footMeasure, entries, printed, sourceText, sourceOff, sourceBlock, pointer: pointerAt(k), sourceLines,
-    creditInFrame, pointerOn, noteList, unprinted, warnings, countable, marked,
+    placement, footMeasure, entries, printed, sourceText, sourceOff, sourceBlock, pointer: gathered ? undefined : pointerAt(k), sourceLines,
+    creditInFrame, pointerOn: pointerOn && !gathered, noteList, unprinted, warnings, countable, marked,
   };
 }
 

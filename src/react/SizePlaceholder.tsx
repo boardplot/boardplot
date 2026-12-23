@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useRef, useEffect, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useRef, useEffect, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { chartString } from '../core/strings/ui';
 import { resolveSize } from '../core/normalize/shared';
 import { mergeLocale, normalizeOptionShapes } from '../core/normalize/optionShapes';
@@ -76,13 +76,24 @@ export function LayoutRefusal(props: PlaceholderFrame & { refusals: readonly Ref
   return <ReaderBox {...props} kind="spec-error" findings={props.refusals} />;
 }
 
+/** Takes the message of a chunk the drawn chart waits for that did not load, and undefined once the chart no longer shows it: `BoardplotChart` tells `onSpecError`. */
+export const ChunkFailureContext = createContext<((message?: string) => void) | undefined>(undefined);
+function ChunkFailure({ failure, ...frame }: PlaceholderFrame & { theme?: ThemeRef | Theme; failure: string }): ReactElement {
+  const tell = useContext(ChunkFailureContext);
+  useEffect(() => {
+    tell?.(failure);
+    return () => tell?.();
+  }, [tell, failure]);
+  return <ReaderBox {...frame} kind="spec-error" findings={[{ code: 'chunk-load-failed', message: failure }]} />;
+}
+
 /** Busy state does not report a refusal. A failed chunk uses the reader failure state. With a `kind` it is the reader card's first frame. */
 export function LoadingPlaceholder({ failure, failed, kind, findings, children, result, renderRefused, ...frame }: PlaceholderFrame & RefusalProps & { theme?: ThemeRef | Theme; failure?: string; failed?: boolean; kind?: ReaderProps['kind']; findings?: readonly DocumentFinding[]; children?: ReactNode; result?: RefusedLayout }): ReactElement {
   const settings = useContext(BoardplotThemeContext);
   const options = normalizeOptionShapes('', { options: frame.options }).chart.options as Pick<BaseOptions, 'title' | 'source' | 'size' | 'locale' | 'target'> | undefined;
   const locale = mergeLocale(settings?.locale, options?.locale);
   const wording = { locale, strings: settings?.strings };
-  if (failure !== undefined) return <ReaderBox {...frame} kind="spec-error" findings={[{ code: 'chunk-load-failed', message: failure }]} />;
+  if (failure !== undefined) return <ChunkFailure {...frame} failure={failure} />;
   const target = options?.target ?? settings?.target;
   const size = frame.size ?? resolveSize(options?.size, target);
   const reader = kind && !failed ? readerText({ kind, result, renderRefused, children }, locale?.language, settings?.strings) : undefined;

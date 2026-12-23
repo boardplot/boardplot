@@ -15,6 +15,8 @@ export default function CohortWindow({ initial, geometry, request, draw, scrolle
   draw: (matrix: Geometry) => ReactElement;
   scroller: (element: HTMLDivElement | null) => void;
   background?: 'theme' | 'transparent';
+  /** The chart without the window: what shows when this module does not load. */
+  plain: ReactElement;
 }) {
   const { theme, locale, fontMetrics } = request;
   const { ink, inkMuted, grid, background: paper } = theme.color;

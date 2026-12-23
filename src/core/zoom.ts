@@ -4,7 +4,7 @@
  * the range and the gesture, the layout stays in core.
  *
  * A line zooms when its x is a continuous axis (data.x with options.xAxis) or
- * when every category carries an ISO date. Without an aggregation the zoom
+ * when every category carries an ISO date, as `date` or as its id. Without an aggregation the zoom
  * changes only the range. With one (`aggregate`), a range too wide for one
  * point per 6 px draws coarser buckets: zone-aligned [start, end) periods of
  * the source readings, never averages of averages, an empty bucket missing.
@@ -78,6 +78,10 @@ export interface ZoomSpec {
 
 interface XAxisLike { type: 'time' | 'number'; zone?: string; min?: string | number; max?: string | number }
 
+/** The categories with their dates: the authored `date`, else the id, which the category axis reads as a date too. */
+const datedCategories = (spec: ZoomSpec): { id: string; date: string }[] =>
+  (spec.data.categories as (string | { id: string; date?: string })[] ?? []).map((c) => (typeof c === 'string' ? { id: c, date: c } : { id: c.id, date: c.date ?? c.id }));
+
 /** The zoom axis of a line spec, or undefined when its x is neither continuous nor dated. */
 export function zoomAxis(spec: ZoomSpec): ZoomAxis | undefined {
   if (spec.type !== 'line' || spec.options?.variant === 'bump') return undefined;
@@ -91,8 +95,8 @@ export function zoomAxis(spec: ZoomSpec): ZoomAxis | undefined {
       if (kind === 'time') clock = zoneClock(xAxis.zone);
       xs = kind === 'time' ? resolveTimes(spec.data.x, clock, (i) => `data.x[${i}]`) : spec.data.x.map(Number);
     } else {
-      const dates = spec.data.categories?.map((c) => (c.date ? parseISODate(c.date) : null));
-      if (!dates?.length || dates.some((d) => d === null)) return undefined;
+      const dates = datedCategories(spec).map((c) => parseISODate(c.date));
+      if (!dates.length || dates.some((d) => d === null)) return undefined;
       kind = 'date';
       xs = dates.map((d) => d!.getTime());
     }
@@ -117,7 +121,7 @@ export function zoomAxis(spec: ZoomSpec): ZoomAxis | undefined {
   // A chart that opens on part of its readings zooms from that view; a date axis names it by category ids.
   const view = (spec.options?.viewDomain as { x?: [string | number, string | number] } | undefined)?.x;
   if (Array.isArray(view) && view.length === 2) {
-    const dateOf = new Map((spec.data.categories ?? []).map((c) => [c.id, c.date]));
+    const dateOf = new Map(datedCategories(spec).map((c) => [c.id, c.date]));
     try {
       axis.start = readZoomRange(axis, [view[0], view[1]].map((v) => (kind === 'date' ? dateOf.get(String(v)) ?? v : v)) as [string | number, string | number]);
     } catch { /* an unreadable view: the layout refuses it */ }
@@ -181,8 +185,8 @@ export function zoomBy(axis: ZoomAxis, range: [number, number], factor: number, 
   return factor < 1 && out[1] - out[0] >= span ? range : out;
 }
 
-/** Pan by half the visible range, left (-1) or right (1). */
-export function panBy(axis: ZoomAxis, range: [number, number], direction: -1 | 1): [number, number] {
+/** Pan by half the visible range, left (-1) or right (1), or by a share of that step. */
+export function panBy(axis: ZoomAxis, range: [number, number], direction: number): [number, number] {
   const shift = ((range[1] - range[0]) / 2) * direction;
   return inExtent(axis, [range[0] + shift, range[1] + shift]);
 }
@@ -383,7 +387,7 @@ export function zoomSpec(spec: ZoomSpec, axis: ZoomAxis, range: [number, number]
   }
   const continuous = axis.kind === 'time' && spec.data.x !== undefined;
   // The buckets replace the categories, so an event at a category stands on that category's date.
-  const dateOf = new Map((spec.data.categories ?? []).flatMap((c) => (c.date ? [[c.id, c.date] as const] : [])));
+  const dateOf = new Map(datedCategories(spec).map((c) => [c.id, c.date]));
   const onDate = (a: Record<string, unknown>) => {
     const id = typeof a.at === 'object' ? (a.at as { categoryId?: string } | null)?.categoryId : a.at as string | undefined;
     const date = id === undefined ? undefined : dateOf.get(id);
@@ -417,8 +421,7 @@ export function zoomSpec(spec: ZoomSpec, axis: ZoomAxis, range: [number, number]
 function viewOf(spec: ZoomSpec, axis: ZoomAxis, [lo, hi]: [number, number]): [string, string] | [number, number] {
   if (axis.kind === 'number') return [lo, hi];
   if (axis.kind === 'time') return [new Date(lo).toISOString(), new Date(hi).toISOString()];
-  const cats = spec.data.categories!;
-  const inside = cats.filter((c) => { const t = parseISODate(c.date!)!.getTime(); return t >= lo && t <= hi; });
+  const inside = datedCategories(spec).filter((c) => { const t = parseISODate(c.date)!.getTime(); return t >= lo && t <= hi; });
   return [inside[0]!.id, inside[inside.length - 1]!.id];
 }
 

@@ -21,7 +21,7 @@ export interface ContainerSizeOptions {
 interface ContainerSizeInput extends ContainerSizeOptions {
   target?: RenderTarget;
   needsHeight?: boolean;
-  /** The height a filling chart takes at a width when its host gives it none. */
+  /** The height a filling chart needs at a width; a row that charts make is not a host's height (`readHosts`). */
   hostlessHeight?: (width: number, fallbackHeight: number) => number;
 }
 
@@ -58,11 +58,72 @@ function contentWidth(wrapper: HTMLElement): number {
   return wrapper.getBoundingClientRect().width - sides.reduce((sum, side) => sum + (parseFloat(style[side]) || 0), 0);
 }
 
+/** A mounted container chart: its probe, the height it needs at a width, its last reading, and the height `readHosts` found for it. */
+interface Box { probe: HTMLElement | null; needs?: (width: number) => number; width: number; raw: number; given: number }
+const boxes = new Map<HTMLElement, Box>();
+const asking = new Set<HTMLElement>();
+
+/**
+ * The height the host itself gives each asking chart, 0 for none. A stretched grid or flex item has a definite height,
+ * so the probe reads the height of its row, also where only charts make that row. A chart then took the height of the
+ * busy box beside it, and a heading over a chart made both grow without end. So the charts of the row stand in with the
+ * height they need, then with 2 px more: a row that grows with them, inside its grid or flex box, has no height of its own.
+ * A chart never stands in smaller than its row holds it, so the page keeps its height and its scroll position.
+ * One pass serves all charts that ask in a frame.
+ */
+function readHosts(): void {
+  const rows = new Map<HTMLElement, Element>();
+  for (const wrapper of asking) {
+    const box = boxes.get(wrapper)!;
+    let row: Element | undefined;
+    let ratio = false;
+    for (let at = wrapper.parentElement; at && !ratio; at = at.parentElement) {
+      const { display, aspectRatio } = getComputedStyle(at);
+      ratio = Boolean(aspectRatio) && aspectRatio !== 'auto';
+      if (!row && /flex|grid|table/.test(display)) row = at;
+    }
+    if (row && !ratio) rows.set(wrapper, row);
+    else box.given = box.raw;
+  }
+  asking.clear();
+  const around = [...new Set(rows.values())];
+  const heights = new Map<HTMLElement, number>();
+  for (const [wrapper, { probe, given, needs, width }] of boxes) {
+    if (!around.some(row => row.contains(wrapper))) continue;
+    // A chart that fills its host's height counts with the height it needs, any other with the height it shows.
+    const content = wrapper.lastElementChild as HTMLElement | null;
+    const drawn = !content || content === probe || given > 0 && needs ? 0 : content.offsetHeight;
+    heights.set(wrapper, Math.max(drawn, needs?.(width) ?? 0));
+  }
+  const stand = (more: number) => {
+    for (const [wrapper, height] of heights) {
+      wrapper.style.contain = 'size';
+      wrapper.style.containIntrinsicSize = `${boxes.get(wrapper)!.width}px ${height + more}px`;
+    }
+    return new Map([...rows.keys()].map(wrapper => [wrapper, boxes.get(wrapper)!.probe!.offsetHeight]));
+  };
+  const needed = stand(0);
+  const grown = stand(2);
+  for (const [wrapper, row] of rows) {
+    const box = boxes.get(wrapper)!;
+    const own = needed.get(wrapper)!;
+    if (grown.get(wrapper)! > own) {
+      const { top, width } = wrapper.getBoundingClientRect();
+      const { paddingBottom, borderBottomWidth } = getComputedStyle(row);
+      const end = row.getBoundingClientRect().bottom - parseFloat(paddingBottom) - parseFloat(borderBottomWidth);
+      // At the page's scale. Past the end the box is fixed and the chart runs out of it.
+      box.given = top + (heights.get(wrapper)! + 2) * width / box.width <= end + 1 ? 0 : box.raw;
+    } else box.given = Math.abs(own - box.raw) > 1 ? own : box.raw;
+  }
+  for (const { style } of heights.keys()) style.contain = style.containIntrinsicSize = '';
+}
+
 /** The wrapper of a filling chart takes the host's height when the host has one. */
 const FILL_STYLE: CSSProperties = { height: '100%' };
 /**
  * An empty float at `height: 100%` is as tall as the host makes the wrapper,
  * and 0 when the host's height is auto; it has no width, so it moves nothing.
+ * In a stretched grid or flex item it reads the height of the row (`readHosts`).
  */
 export const PROBE_STYLE: CSSProperties = { float: 'left', width: 0, height: '100%' };
 
@@ -88,10 +149,14 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
   const provider = useContext(BoardplotThemeContext);
   const resolvedTarget = target ?? provider?.target ?? DEFAULT_TARGET;
   const fallback = resolveSize(container ? fallbackSize : size, resolvedTarget);
+  const fallbackHeight = useRef(fallback.height);
+  fallbackHeight.current = fallback.height;
   const probed = container && fit === 'fill' && needsHeight;
   // The content element changes when a refusal swaps for the chart; the
   // observer follows it after every commit (the effect without a list below).
   const follow = useRef<() => void>(undefined);
+  const needs = useRef(hostlessHeight);
+  needs.current = hostlessHeight;
 
   useEffect(() => {
     if (!container || !wrapper || typeof ResizeObserver === 'undefined') return;
@@ -102,6 +167,16 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
     let host = 0;
     let seen = '';
     const probe = probed ? wrapper.querySelector<HTMLElement>(':scope > [data-bp-probe]') : null;
+    const box: Box = { probe, needs: probe && needs.current ? at => needs.current!(at, fallbackHeight.current) : undefined, width: 0, raw: 0, given: 0 };
+    boxes.set(wrapper, box);
+    /** The host's own height for the height the probe reads: a new reading, or a new width, asks `readHosts`. A table keeps the reading. */
+    const ask = (at: number, raw: number) => {
+      if (box.width === at && box.raw === raw) return;
+      box.width = at;
+      box.raw = raw;
+      if (raw > 0 && box.needs) asking.add(wrapper);
+      else box.given = raw;
+    };
     const settle = (previous: Measurement | undefined, next: Omit<Measurement, 'wrapper' | 'fit'>) =>
       previous?.wrapper === wrapper && previous.fit === fit && previous.width === next.width &&
         previous.host === next.host && previous.extras === next.extras && previous.printed === next.printed ? previous : { wrapper, fit, ...next };
@@ -117,6 +192,7 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
       // Only the content moving (the table toggled) or a new host box asks again.
       if (!moved && seen === `${width} ${host}`) return;
       seen = `${width} ${host}`;
+      ask(width, Number.isFinite(host) && host > 0 ? host : 0);
       if (frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
@@ -125,7 +201,8 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
         // depend on the layout and a new layout cannot move it.
         // Read here, not in the state update: React may run an update again in a later render, after a commit has
         // changed the page, and a read there lays out the page once per chart.
-        const next = { width, host: Number.isFinite(host) && host > 0 ? host : 0 };
+        if (asking.size) readHosts();
+        const next = { width, host: box.given };
         const extras = extrasOf(content);
         setMeasurement(previous => settle(previous, { ...next, extras: extras ?? previous?.extras ?? 0 }));
       });
@@ -150,7 +227,9 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
       if (!(width > 0)) return () => setPrinting(true);
       // The observer follows the content of a filling chart only; print reads a content-fit chart's too.
       const drawn = wrapper.lastElementChild === probe ? null : wrapper.lastElementChild;
-      const next = { width, host: probe ? probe.getBoundingClientRect().height : 0, extras: extrasOf(content) ?? shown.current?.extras ?? 0,
+      ask(width, probe ? probe.getBoundingClientRect().height : 0);
+      if (asking.size) readHosts();
+      const next = { width, host: box.given, extras: extrasOf(content) ?? shown.current?.extras ?? 0,
         // A chart that never drew (a hidden tab the print shows) keeps the height of its placeholder.
         printed: chartHeight(drawn) ?? (drawn?.getBoundingClientRect().height || undefined) };
       if (screen === null) screen = shown.current;
@@ -171,6 +250,8 @@ export function useContainerSize({ size, fit = 'fill', fallbackSize, target, nee
     follow.current();
     return () => {
       active = false;
+      boxes.delete(wrapper);
+      asking.delete(wrapper);
       unwatch();
       setPrinting(false);
       follow.current = undefined;

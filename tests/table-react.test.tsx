@@ -2200,12 +2200,28 @@ it('does not compose options.unit with a unit hoisted from row formats', () => {
 });
 
 // A prepared snapshot dropped the raw values of arrow and sparkline cells, so the reader lost the arrows, their key and the trend lines.
-it('draws arrows, their key and sparklines from a prepared snapshot', async () => {
+// It also dropped the child count of a folded row, and printed a unit under heads that state their own.
+it('draws a prepared snapshot as the live table', async () => {
   const { prepareChart } = await import('../src/react/prepare');
-  for (const id of ['fatigue-cell-encodings', 'sparkline-line-column']) {
-    const { data, options } = getFixtures('table').find((f) => f.id === id)!;
+  const units: { data: TableData; options: TableOptions } = { options: { title: 'Sales', unit: 'USD m' }, data: {
+    columns: [{ id: 'l', kind: 'rowLabel', label: 'Region' }, { id: 'u', kind: 'value', label: 'US', format: '$1,234' }, { id: 'e', kind: 'value', label: 'Europe', format: '€1,234' }],
+    rows: [{ id: 'n', label: 'North', cells: { u: 1200, e: 900 } }] } };
+  const cases = ['fatigue-cell-encodings', 'sparkline-line-column', 'management-report'].map((id) => getFixtures('table').find((f) => f.id === id)!);
+  for (const { data, options } of [...cases, units]) {
     const props = { data: data as TableData, ...(options as TableOptions), size: { width: 900 } };
     const prepared = await prepareChart({ type: 'table', data, options, size: { width: 900 } });
+    expect(renderToString(<TableChart {...props} prepared={prepared} />)).toBe(renderToString(<TableChart {...props} />));
+  }
+});
+
+// A prepared table with sticky labels or a fold setting threw "does not match the resolved request" and emptied the page.
+it('draws a prepared table with sticky labels or a fold setting', async () => {
+  const { prepareChart } = await import('../src/react/prepare');
+  const data: TableData = { columns: [{ id: 'l', kind: 'rowLabel', label: 'Region' }, { id: 'v', kind: 'value', label: 'Orders' }],
+    rows: [{ id: 'n', label: 'North', children: [{ id: 'a', label: 'Harbour', cells: { v: 10 } }] }] };
+  for (const setting of [{ stickyLabels: true }, { stickyLabels: { columns: 1 } }, { foldOn: 'row' }] as TableOptions[]) {
+    const props = { data, ...setting, size: { width: 600 } };
+    const prepared = await prepareChart({ type: 'table', data, options: setting, size: { width: 600 } });
     expect(renderToString(<TableChart {...props} prepared={prepared} />)).toBe(renderToString(<TableChart {...props} />));
   }
 });

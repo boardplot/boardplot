@@ -55,6 +55,8 @@ export interface ChartNote {
   links?: CreditLink[];
   /** The number the note prints with, "1)", where the chart numbers it; absent for an unnumbered note. */
   ref?: number;
+  /** The title of the grid panel the note belongs to; absent for a note of the chart itself. */
+  panel?: string;
   /** True when the SVG frame prints this entry; false when it is only in the list. */
   inFrame: boolean;
 }
@@ -120,7 +122,7 @@ export function footerParts(notes: readonly ChartNote[], placement: NotePlacemen
   const credit = notes.find((note) => note.kind === 'credit' && note.inFrame);
   const shown = notes.filter((note) => note.inFrame && note.kind !== 'source' && note.kind !== 'credit' && (!info || note.kind === 'disclosure'));
   const panel = !pointer ? [] : notes.filter((note) => note.kind !== 'source'
-    && (info ? !(note === credit || shown.includes(note)) : !note.inFrame && printsNote(note, show)));
+    && (info ? !(note === credit || shown.includes(note)) : !note.inFrame && (note.panel !== undefined || printsNote(note, show))));
   return { info, source, credit, shown, panel };
 }
 
@@ -301,7 +303,8 @@ export function engineNoteMeta(note: string | object): EngineNoteMeta | undefine
  */
 export function chartNotes(geometry: { frame?: { noteList?: ChartNote[] }; a11y?: { compactNotes?: string[] } }): ChartNote[] {
   const list = geometry.frame?.noteList ?? [];
-  const compact = (geometry.a11y?.compactNotes ?? []).map((text): ChartNote => ({ n: 0, kind: 'note', text, inFrame: false }));
+  // A grid lists the compact notes of its panels with the panel's name.
+  const compact = (geometry.a11y?.compactNotes ?? []).filter((text) => !list.some((note) => note.panel !== undefined && note.text === text)).map((text): ChartNote => ({ n: 0, kind: 'note', text, inFrame: false }));
   const at = list.findIndex((entry) => entry.kind !== 'note');
   const cut = at < 0 ? list.length : at;
   return [...list.slice(0, cut), ...compact, ...list.slice(cut)].map((entry, i) => copyNote(entry, { n: i + 1 }));

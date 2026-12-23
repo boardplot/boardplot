@@ -53,6 +53,16 @@ it('shows the weekly sums of a prepared zoom in the first HTML and the busy box 
   expect(reading(<BoardplotChart spec={spec} size="container" zoom={zoom} prepared={container} />)).toBeUndefined();
 });
 
+// The page below a line or column chart moved 25 to 83 px down when the chart replaced the server's placeholder.
+it.each([['line', 600], ['column', 900]])('reserves the height a %s chart of %i px draws at', async (type, width) => {
+  await loadChartTypes([type], { schemas: true, cores: true });
+  const spec = { type, data: { categories: ['A', 'B', 'C'], series: [{ id: 's', label: 'Cost', values: [1, 3, 2] }] }, options: { title: 'Cost rose', size: { width } } };
+  const reserved = width / Number(/aspect-ratio:([\d.]+)/.exec(renderToString(<BoardplotChart spec={spec} />))![1]);
+  const drawn = getChart(type)!.layout(spec.data, spec.options);
+  expect(drawn.refused).toBeUndefined();
+  expect(Math.abs(reserved - (drawn as Geometry).size.height)).toBeLessThanOrEqual(4);
+});
+
 it('attaches a prepared SVG after hydration and switches provider paint without layout', async () => {
   const prepared = await prepareChart((await parseChartSpec(spec, 'regions')).request, { theme: 'standard' });
   const layout = vi.spyOn(getChart('column')!, 'layout');

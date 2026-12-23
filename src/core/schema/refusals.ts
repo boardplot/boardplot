@@ -9,7 +9,7 @@
  * and the zod-free capability tables (capability.ts) only. The unknown-key
  * check comes in from the generated entry.
  */
-import type { LayoutResult, LintWarning } from '../types/scene';
+import type { LayoutResult, LintWarning, RefusedLayout } from '../types/scene';
 import { legendDrawsNothing, schemaRefusedKeys } from './capability';
 import type { OptionKeyCheck } from './unknownKeys';
 import { retireChartSettings } from '../retired';
@@ -48,6 +48,18 @@ export function isSizeDependentRefusal(finding: Pick<LintWarning, 'code'>): bool
  */
 export function isRefused(layout: LayoutResult<object, object>): boolean {
   return layout.refused === true || chartRefusals(layout.warnings).length > 0;
+}
+
+/**
+ * A finished layout that only its size refuses, as the size refusal it is: a diagram finds that its labels do not fit
+ * after it has laid them out, and measures the size they need. Any other layout comes back as it is.
+ */
+export function asSizeRefusal<L extends Pick<RefusedLayout, 'type' | 'size'> & { refused?: boolean; title?: string; sizing?: RefusedLayout['sizing']; warnings?: LintWarning[] }>(layout: L): L | RefusedLayout {
+  const { type, title = '', size, sizing, warnings = [] } = layout;
+  const refusals = chartRefusals(warnings);
+  if (layout.refused || !sizing || !refusals.length || !refusals.every(isSizeDependentRefusal)
+    || (sizing.minWidth <= size.width && sizing.minHeight <= size.height)) return layout;
+  return { refused: true, type, title, size, sizing, warnings: [...refusals, ...warnings.filter((warning) => warning.severity !== 'error')] };
 }
 
 /** A refusal as a diagnostic: the fields the CLI envelope and the React error card print. */

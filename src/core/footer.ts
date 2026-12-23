@@ -30,6 +30,11 @@ export const COMPACT_OMITTED_NOTES = Symbol('compactOmittedNotes');
  */
 export const LIVE_NOTE_SHOW = Symbol('liveNoteShow');
 /**
+ * The notes a live grid's panels do not print. The grid's own footer lists them behind its
+ * one notes button, and the panels print no "+N notes" text, which nothing could open.
+ */
+export const PANEL_NOTES = Symbol('panelNotes');
+/**
  * The rows a React footer draws beyond the footer text the frame stacks (the
  * notes button row): a React layout reserves them, and sizing lets them take
  * the plot under its floor with a warning rather than refuse a size the chart

@@ -31,7 +31,7 @@ export const sparklineOptionsSchema = baseOptionsSchema
     stroke: z.number().positive().max(8).optional()
       .describe('Stroke width of the line in px. Default uses the theme stroke.data token (2 px).').meta({ default: 2 }),
     reference: boundedNumber.optional()
-      .describe("A 1 px dashed line at this value in the muted ink. The scale always includes it. On a framed sparkline with valueLabel 'last' its value prints in the column of the last value, muted."),
+      .describe("A 1 px dashed line at this value in the muted ink, in the unit of the drawn values: percent units with `valueKind: 'fraction'` (2.5 for 2.5%). The scale always includes it. On a framed sparkline with valueLabel 'last' its value prints in the column of the last value, muted."),
     ringTone: z.enum(['good', 'warn', 'bad']).optional()
       .describe("Paints the end ring in this tone instead of the highlight. Refused with ring 'none'."),
   })
