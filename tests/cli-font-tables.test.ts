@@ -169,6 +169,18 @@ describe('host font tables on the CLI and the MCP server', () => {
   });
 
   // This test prevents an invisible soft hyphen from making a label wider than the chart.
+  // A new folder in -o, or a folder as the file, answered internal-error with the raw system message.
+  it('fonts build creates the folder of -o and names the cause when it cannot write', () => {
+    const dir = workDir();
+    const fonts = join(process.cwd(), 'tests', 'fixtures', 'fonts');
+    const file = join(dir, 'new', 'sub', 'tables.json');
+    expect(run(['fonts', 'build', fonts, '-o', file])).toMatchObject({ code: 0, body: { outputs: [file] } });
+    for (const [out, cause] of [[dir, 'it is a folder, not a file'], [join(file, 'x.json'), 'it is a file, not a folder']] as const) {
+      expect(run(['fonts', 'build', fonts, '-o', out])).toMatchObject({ code: 1, body: { errors: [{ code: 'out-unwritable', message: expect.stringContaining(cause) }] } });
+    }
+    expect(run(['fonts', 'build', fonts, '-o', dir, '--check']).body.errors[0].code).toBe('out-unwritable');
+  });
+
   it('measures default-ignorable code points at zero width and never writes a negative advance', () => {
     const dir = workDir();
     const tables = parseFontMetricTables(JSON.parse(readFileSync(hostTables(dir), 'utf8')));

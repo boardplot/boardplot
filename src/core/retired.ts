@@ -67,6 +67,8 @@ const RETIRED_SETTINGS: readonly SharedRetiredSetting[] = [
   { at: 'data.series.[].role', types: ['butterfly', 'heatmap'] },
   { at: 'data.series.[].fill', types: ['pie', 'heatmap'] },
   // Options with no reader on these types.
+  // The grid row stands first: it takes the list before the general row reads it.
+  { at: ['options.annotations', 'annotations'], types: ['grid'], use: 'A grid draws no annotation of its own. Set annotations on data.panels[] or data.template; each one draws inside its panel.' },
   { at: ['options.annotations', 'annotations'], types: ANNOTATIONS_RETIRED, use: 'This chart type draws no annotation of any kind.' },
   { at: 'options.strings.legendCount', use: 'No chart printed this wording.' },
   // Options whose only effect on these types was a warning that they do nothing.
@@ -256,7 +258,7 @@ export function ignoreChartSettings<C extends { options?: unknown; data?: unknow
   // Remove an ignored label mode before the chart's SVG ids are computed too.
   if (type === 'bar' || type === 'column') {
     const options = readAt(next, ['options']) as Record<string, unknown>;
-    const variant = type === 'column' && isRecord(options.valueAxis) && options.valueAxis.percent ? 'stacked100' : options.variant;
+    const variant = columnVariant(type, options);
     if (options.valueLabels !== undefined && options.valueLabels !== 'all' && typeof variant === 'string' && variant !== 'grouped') {
       next = setAt(next, ['options', 'valueLabels'], undefined);
       warnings.push(valueLabelsIgnoredWarning(type, variant));
@@ -434,7 +436,50 @@ export function retireChartSettings<C extends { options?: unknown; data?: unknow
       suggest: "Remove options.axisTitles or set options.variant to 'vertical' to show an axis title.",
     });
   }
+  if (reportRetained) {
+    if (isRecord(options)) warnings.push(...unreadLabelKind(type, options));
+    warnings.push(...unreadCellFill(type, next, isRecord(options) ? options.variant : undefined));
+  }
   return { chart: ignored.chart, warnings: [...warnings, ...ignored.warnings] };
+}
+
+/** A column or bar chart names its values labels.point when grouped and labels.segment when stacked; the other word alone changes nothing there. */
+function unreadLabelKind(type: string, options: Record<string, unknown>): LintWarning[] {
+  const { labels } = options;
+  if ((type !== 'column' && type !== 'bar') || !isRecord(labels)) return [];
+  const variant = columnVariant(type, options) ?? 'grouped';
+  const [unread, read] = variant === 'grouped' ? ['segment', 'point'] : variant === 'stacked' || variant === 'stacked100' ? ['point', 'segment'] : [];
+  if (!unread || labels[unread] === undefined || labels[read!] !== undefined) return [];
+  const at = ['options', 'labels'];
+  return [{
+    code: 'option-ignored', severity: 'warn', field: [...at, unread],
+    message: `options.labels.${unread} has no effect on ${type} variant '${variant}'; its values are labels.${read}.`,
+    suggest: `Set options.labels.${read} instead.`,
+    fix: [{ op: 'remove', path: toJsonPointer([...at, unread]) }, { op: 'add', path: toJsonPointer([...at, read!]), value: labels[unread] }],
+  }];
+}
+
+/** One warning for the fill of single values on the marks that take one colour per series. */
+function unreadCellFill(type: string, chart: unknown, variant: unknown): LintWarning[] {
+  const series = ['line', 'slope', 'funnel', 'waffle', 'combo'].includes(type) || (type === 'bar' && variant === 'tornado') ? readAt(chart, ['data', 'series']) : undefined;
+  if (!Array.isArray(series)) return [];
+  for (const [index, item] of series.entries()) {
+    if (!isRecord(item) || !Array.isArray(item.values) || (type === 'combo' && (item.kind ?? 'column') === 'column')) continue;
+    const at = item.values.findIndex(cell => isRecord(cell) && (cell.fill ?? (isRecord(cell.value) && cell.value.fill)));
+    if (at < 0) continue;
+    const field = ['data', 'series', index, 'values', at, ...(isRecord(item.values[at].value) ? ['value'] : []), 'fill'];
+    return [{
+      code: 'option-ignored', severity: 'warn', field,
+      message: `${field.join('.')} has no effect: a ${type === 'combo' ? 'combo line' : type === 'bar' ? 'tornado' : type} does not colour a single value.`,
+      suggest: `Remove the fill${type === 'slope' && variant === 'diverging' ? '' : ', or set data.series[].fill to colour the whole series'}.`,
+    }];
+  }
+  return [];
+}
+
+/** The variant a column or bar spec asks for; a column with valueAxis.percent stacks to 100%. */
+function columnVariant(type: string, options: Record<string, unknown>): unknown {
+  return type === 'column' && isRecord(options.valueAxis) && options.valueAxis.percent ? 'stacked100' : options.variant;
 }
 
 /**

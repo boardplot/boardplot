@@ -95,7 +95,7 @@ Rules:
 - Python does not aggregate, sort or sample. It sends only the mapped columns to the engine.
 - A table takes its cells from the source columns that `template=` names in `data.columns`: each `value`, `text`, `status` or `date` column reads the source column of its id. `label` fills the row label, and `id` names the row. Without `data.columns` the engine refuses the table.
 - Numbers in `category`, `series`, `category_label`, `series_label`, `label`, `group`, `source`, `target`, `source_stage`, `target_stage` and `id` columns become text: the year 2024 becomes the id `"2024"`.
-- A datetime column whose values are all midnight, without a time zone, arrives as dates (`2024-01-01`). Monthly or daily data then works with `date=` and prints as dates. Other datetimes arrive in ISO 8601 with their offset and full precision.
+- A datetime column whose values are all midnight, without a time zone, arrives as dates (`2024-01-01`). Monthly or daily data then works with `date=` and prints as dates. Other datetimes arrive in ISO 8601 with their offset and full precision. A pandas `Period` column, such as the result of `dt.to_period("M")`, arrives as its own text: `2025-01`, `2025Q1` or `2025`.
 - Chart types without a rows mapping (bullet, cohort, creative, diagram, dimswitch, gantt, grid, kpi, likert, pareto, pvm, pyramid, sparkline, status and treemap) take a spec: `bp.Chart.from_spec(spec)`. A spec can be a dict, a JSON string or a `pathlib.Path` to a JSON file.
 
 Other arguments: `options=` (the Boardplot spec options), `title=` (short for `options["title"]`), `annotations=`, `theme=`, `name=`, `pack=` (choropleth and tilemap) and `template=` (a partial spec whose labels, colours and formats the rows keep).

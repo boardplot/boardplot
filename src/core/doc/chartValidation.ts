@@ -560,6 +560,7 @@ function concreteSuggestion(
     || typed.code === 'invalid_union' && typed.path.at(-1) === 'theme') {
     return "A full theme object goes in the spec-root 'theme' field. 'options.theme' takes a preset name, or { preset, overrides }.";
   }
+  if (typed.code === 'invalid_type' && typed.expected === 'nonoptional') return 'Add this required field.';
   if (typed.code === 'invalid_type' && typeof typed.expected === 'string') {
     return `Send ${article(typed.expected)} ${typed.expected} here.`;
   }
@@ -578,6 +579,22 @@ function concreteSuggestion(
 function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';
 }
+
+/** What draws each form that `describe` names as an id (pie.doughnut) on the types without a `variant` option; a form not listed needs no setting. */
+const FORM_SETTINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  pie: { doughnut: 'set options.doughnut to 0.55', donut: 'set options.doughnut to 0.55' },
+  scatter: {
+    bubbles: 'give each point a size',
+    quadrants: 'set options.quadrants with your cut points x and y, such as { x: 10, y: 20 }',
+    matrix: 'set options.zones with the zones of the matrix',
+  },
+  combo: { 'dual-axis': "set axis: 'secondary' on a line series" },
+  grid: {
+    tiers: "set options.sharedAxis to 'category'",
+    facets: 'use panels of one chart type (or data.repeat with data.template) and set options.columns to 2 or more',
+    'metric-stack': 'set options.stack to {} and send data.measures with two to five panels that read them',
+  },
+};
 
 /**
  * Every authored option key the parse did not keep, at any depth, is refused
@@ -637,6 +654,18 @@ function sweepStrippedOptionKeys(
         message: `${where}: '${key}' is data, not a chart option — set it on ${dataPlace}`,
         displayPath: `${pathBase}.${key}`,
         suggest: `Remove '${key}' from options and set it on ${dataPlace}.`,
+      }, field));
+      continue;
+    }
+    // These types take no variant: the advice names the setting that draws the form.
+    if (parent.length === 0 && key === 'variant' && Object.hasOwn(FORM_SETTINGS, type)) {
+      const form = String(authored.variant).toLowerCase();
+      const setting = Object.hasOwn(FORM_SETTINGS[type]!, form) ? FORM_SETTINGS[type]![form] : undefined;
+      envelope.errors.push(completeChartDiagnostic(source.doc, source.chart, {
+        code: 'unknown-option',
+        message: `${where}: unknown option 'variant'; ${type} takes its form from its data and other options`,
+        displayPath: `${pathBase}.${key}`,
+        suggest: `Remove 'variant'${setting ? `. For '${form}', ${setting}` : ''}.`,
       }, field));
       continue;
     }
@@ -820,6 +849,11 @@ function unknownKeyText(
   const path = issue.path as (string | number)[];
   const key = String(path.at(-1));
   if (optionsSchema && path.length === 1 && expectedObjectKeys(optionsSchema, []).includes(key)) {
+    // The move is advice only when the option takes the value: a list under kpi data.comparisons is no options.comparisons.
+    if (!valueFitsKey(optionsSchema, [], key, valueAtPath(authored, path))) return {
+      message: `'${key}' is no data key, and options.${key} does not take this value; data takes ${expectedObjectKeys(schema, []).join(', ')}`,
+      suggest: (dataType && dataKeyAlternative(dataType, path)) ?? `Remove '${key}' from data, or set options.${key} to a value that it takes.`,
+    };
     return {
       message: `'${key}' is a chart option, not data — move it to options.${key}`,
       suggest: `Move '${key}' to options.${key}.`,
@@ -835,7 +869,7 @@ function unknownKeyText(
     const rule = selected
       ? `This union branch takes ${Object.keys(selected.properties!).join(', ')}; '${key}' belongs to another branch.`
       : `Choose either ${branches.map(branch => `{${Object.keys(branch.properties!).join(', ')}}`).join(' or ')}; do not combine branch fields.`;
-    return { message: rule, suggest: rule };
+    return { message: rule, suggest: (dataType && dataKeyAlternative(dataType, path)) ?? rule };
   }
   // A union branch chosen by its tag ({ kind: 'computed' }) takes only its own keys.
   // options.strings takes every key of the built-in word tables: the near miss reads them all, and the message does not list them.
@@ -1040,6 +1074,7 @@ function schemaIssueMessage(
   const child = isRecord(panel) && typeof panel.type === 'string' ? getChartSchemas(panel.type) : undefined;
   if (child) return schemaIssueMessage(issue, panel.data, path.slice(3), child.dataSchema);
   const typed = issue as z.core.$ZodIssue & { expected?: unknown; values?: unknown[] };
+  if (typed.code === 'invalid_type' && typed.expected === 'nonoptional') return 'this field is required';
   // A schema that words its own refusal of a value keeps that wording.
   if (typed.code === 'invalid_value' && Array.isArray(typed.values) && typed.values.length > 0 && typed.message.startsWith('Invalid option')) {
     const field = [...path].reverse().find((segment): segment is string => typeof segment === 'string') ?? 'the value';
@@ -1049,9 +1084,10 @@ function schemaIssueMessage(
   // described like one object, branch by branch.
   const types = expectedTypes(issue);
   if (typed.code === 'invalid_union' && isRecord(valueAtPath(data, path))) {
-    const primitives = [...new Set(schemaNodeAtPath(schema, path).flatMap(schemaBranches)
-      .flatMap(node => typeof node.type === 'string' && node.type !== 'object' ? [node.type] : []))];
-    return `expected ${[...primitives, objectShape(schema, data, path)].join(' | ')}; got ${receivedValue(valueAtPath(data, path))}`;
+    // JSON schema writes number | null as one node with a list of types.
+    const kinds = [...new Set(schemaNodeAtPath(schema, path).flatMap(schemaBranches).flatMap(node => node.type ?? []))];
+    const shapes = [...kinds.filter(kind => kind !== 'object'), ...(kinds.includes('object') || kinds.length === 0 ? [objectShape(schema, data, path)] : [])];
+    return `expected ${shapes.join(' | ')}; got ${receivedValue(valueAtPath(data, path))}`;
   }
   if ((typed.code === 'invalid_type' && typed.expected === 'object') || (typed.code === 'invalid_union' && types.length === 1 && types[0] === 'object')) {
     return `expected ${objectShape(schema, data, path)}; got ${receivedValue(valueAtPath(data, path))}`;

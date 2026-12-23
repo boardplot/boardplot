@@ -31,8 +31,9 @@ import * as z from 'zod';
  * has no issue at that tag and failed on a present named field, so its issues
  * are dropped. Identical issues (same path and message), as branches that
  * share fields report them, are listed once. When tags failed and exactly one
- * branch fails only on missing fields, that branch matched the keys sent and
- * its missing fields are reported.
+ * branch fails only on missing fields and extra keys, that branch matched the
+ * keys sent and its issues are reported. Without a tag the same holds for the
+ * one branch whose required fields are all there.
  */
 export function flattenIssues(issues: readonly z.core.$ZodIssue[]): z.core.$ZodIssue[] {
   const seen = new Set<string>();
@@ -62,13 +63,20 @@ function flattenUnions(issues: readonly z.core.$ZodIssue[]): z.core.$ZodIssue[] 
     const tags = new Set(branches.flat().filter(tagIssue).map((inner) => inner.path[0]));
     const untagged = branches.filter((branch) => !branch.some((inner) => tags.has(inner.path[0]!))
       && branch.some((inner) => inner.path.length > 0 && !missingIssue(inner)));
-    // When a tag failed in some branches, the one branch that fails only on missing fields is the one the
-    // author keys point at ({ op: 'share' } without its `of`): its missing fields are the finding.
+    // When a tag failed in some branches, the one branch that fails only on missing fields and extra keys is the one
+    // the author keys point at ({ op: 'share' } without its `of`, a gantt row with spans for items): its issues are the finding.
     const keyed = untagged.length === 0 && tags.size > 0
-      ? branches.filter((branch) => branch.length > 0 && branch.every((inner) => inner.path.length > 0 && missingIssue(inner)))
+      ? branches.filter((branch) => branch.some(missingIssue) && branch.every((inner) => inner.path.length > 0 ? missingIssue(inner)
+        : inner.code === 'unrecognized_keys' && !inner.keys.some((key) => tags.has(key))))
       : [];
-    if (keyed.length === 1) {
-      for (const inner of keyed[0]!) out.push({ ...inner, path: [...issue.path, ...inner.path] } as z.core.$ZodIssue);
+    // Without a tag, the one branch whose required fields are all present is the author's when every other
+    // branch misses one: a grid with panels and no measures is no metric stack.
+    const lacks = (branch: readonly z.core.$ZodIssue[]) => branch.some((inner) => inner.path.length === 1 && missingIssue(inner));
+    const complete = tags.size === 0 ? branches.filter((branch) => !lacks(branch)) : [];
+    const matched = keyed.length === 1 ? keyed[0]
+      : complete.length === 1 && branches.length > 1 && complete[0]!.some((inner) => inner.path.length > 0) ? complete[0] : undefined;
+    if (matched) {
+      for (const inner of flattenUnions(matched)) out.push({ ...inner, path: [...issue.path, ...inner.path] } as z.core.$ZodIssue);
       continue;
     }
     const nested = flattenUnions((untagged.length > 0 ? untagged : branches).flat());

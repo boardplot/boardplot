@@ -327,18 +327,23 @@ function writeOutputs(out: string, drawings: readonly Drawing[], format: 'svg' |
     });
     return written;
   } catch (error) {
-    // The out path is the caller's input: a file in the way or a folder without
-    // write permission is theirs to fix, not an engine failure.
-    const cause = OUT_CAUSES[(error as NodeJS.ErrnoException).code ?? ''];
-    if (!cause) throw error;
-    throw new InputError('out-unwritable', `cannot write to ${directory}: ${cause}`, {
-      path: '/outDir', suggest: 'Pass --out with a folder you can write to, or a new path.',
-    });
+    throw outUnwritable(error, directory, { path: '/outDir', suggest: 'Pass --out with a folder you can write to, or a new path.' });
   }
+}
+
+/**
+ * The refusal for a file-system error at an out path, or the error itself when it is another one.
+ * The out path is the caller's input: a file in the way or a folder without
+ * write permission is theirs to fix, not an engine failure.
+ */
+export function outUnwritable(error: unknown, place: string, details: { path?: string; suggest: string }): unknown {
+  const cause = OUT_CAUSES[(error as NodeJS.ErrnoException).code ?? ''];
+  return cause ? new InputError('out-unwritable', `cannot write to ${place}: ${cause}`, details) : error;
 }
 
 const OUT_CAUSES: Record<string, string> = {
   EEXIST: 'it is a file, not a folder',
+  EISDIR: 'it is a folder, not a file',
   ENOTDIR: 'part of the path is a file, not a folder',
   EACCES: 'permission denied',
   EPERM: 'permission denied',

@@ -17,7 +17,7 @@ import { callTool } from '../src/mcp/server';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Warning = { code: string; fix?: JsonPatchOperation[] };
+type Warning = { suggest?: string; code: string; fix?: JsonPatchOperation[] };
 const draw = (spec: object) => {
   const { exit, body } = render({ spec, return: ['svg'] }) as { exit: number; body: { svg: string; warnings?: Warning[] } };
   expect(exit).toBe(0);
@@ -154,6 +154,31 @@ describe('a warning-only option leaves an old spec drawing', () => {
     expect(warning!.fix).toBeUndefined();
   });
 
+  // labels.point: false on a stack (labels.segment on a group) kept every number and said nothing.
+  it('names the word that turns the values of a column or bar off, and the fix turns them off', () => {
+    const data = { categories: ['a', 'b'], series: [{ id: 's', values: [31, 42] }, { id: 't', values: [23, 34] }] };
+    for (const type of ['column', 'bar']) for (const [variant, wrong, right] of [['stacked', 'point', 'segment'], ['grouped', 'segment', 'point']] as const) {
+      const spec = { type, data, options: { variant, labels: { [wrong]: false } } };
+      const warning = draw(spec).warnings.find((candidate) => candidate.code === 'option-ignored')!;
+      expect(warning.fix).toEqual([{ op: 'remove', path: `/options/labels/${wrong}` }, { op: 'add', path: `/options/labels/${right}`, value: false }]);
+      const fixed = draw({ ...spec, options: { variant, labels: { [right]: false } } });
+      expect(fixed.warnings.some((candidate) => candidate.code === 'option-ignored')).toBe(false);
+      expect([draw(spec).svg.includes('>31<'), fixed.svg.includes('>31<')]).toEqual([true, false]);
+    }
+  });
+
+  // A colour on one value of a line drew the plain line and said nothing, so the author looked for the mistake in the colour.
+  it('warns about the fill of a single value where the mark takes one colour per series', () => {
+    const fill = { number: 31, fill: '#cc0000' };
+    const found = (type: string, values: unknown[], kind?: string) => draw({ type, data: { categories: ['a', 'b'], series: [{ id: 's', values: [20, 30], ...(kind && { kind: 'column' }) }, { id: 't', values, ...(kind && { kind }) }] } })
+      .warnings.filter((warning) => warning.code === 'option-ignored').map((warning) => (warning as { path?: string }).path);
+    expect(found('line', [23, fill])).toEqual(['/data/series/1/values/1/fill']);
+    expect(found('slope', [{ categoryId: 'a', value: 23 }, { categoryId: 'b', value: fill }])).toEqual(['/data/series/1/values/1/value/fill']);
+    expect(found('combo', [23, fill], 'line')).toEqual(['/data/series/1/values/1/fill']);
+    expect(found('combo', [23, fill], 'column')).toEqual([]);
+    expect(found('column', [23, fill])).toEqual([]);
+  });
+
   // A caller that sends `annotations: []` to a type that draws none got "annotations is retired and ignored" and a patch for a list that holds nothing.
   it('an empty annotations list on a type that draws none warns nothing, at the root and in the options', () => {
     const table = fixture('table', 'steering-monthly');
@@ -168,5 +193,9 @@ describe('a warning-only option leaves an old spec drawing', () => {
       expect(measured.warnings.some((warning) => warning.code === 'option-deprecated')).toBe(false);
     }
     expect(draw({ ...table, annotations: [{ kind: 'valueLine', value: 1 }] }).warnings.some((warning) => warning.code === 'option-deprecated')).toBe(true);
+    // A grid's panels do draw annotations, and the warning hid that place.
+    const grid = getFixtures('grid').find((item) => (item.data as { panels?: unknown }).panels)!;
+    expect(draw({ type: 'grid', data: grid.data, options: grid.options, annotations: [{ kind: 'valueLine', value: 1 }] }).warnings
+      .find((warning) => warning.code === 'option-deprecated')!.suggest).toContain('data.panels[]');
   });
 });

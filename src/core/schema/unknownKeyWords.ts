@@ -93,7 +93,8 @@ export function closestOptionKey(key: string, known: readonly string[]): { key: 
  * `tile` would name `a11y`, which holds `a11y.title`, and not `title`.
  */
 export function nearestOptionTerm(input: string, terms: Iterable<readonly [string, readonly string[]]>): string | undefined {
-  if (axisTitleLetter(input)) return undefined;
+  // A type without `variant` takes no near word for it either: grid read it as `stack`.
+  if (axisTitleLetter(input) || input === 'variant') return undefined;
   const list = [...terms];
   const rank = (distanceOf: (key: string, words: readonly string[]) => number): string | undefined => {
     let best: { key: string; distance: number } | undefined;
@@ -148,6 +149,8 @@ const MOVED_KEYS: ReadonlyMap<string, string> = new Map([['labels.growth', 'dual
  */
 const DATA_KEY_ALTERNATIVES: ReadonlyMap<string, string> = new Map([
   ['grid categories.footnote', "Remove 'footnote'; put the note in options.footnotes, or mark a running period with partial: true and word it in data.states.partial.footnote."],
+  ['grid categories', "Put 'categories' in the data of each panel, or in template.data beside repeat; only a metric stack with data.measures takes it here."],
+  ['kpi comparisons', "Rename 'comparisons' to 'compare'; each entry takes vs, the number to compare with, and label."],
 ]);
 
 /** The suggest that names where this type takes an unknown data key, if the list names one. */
@@ -175,7 +178,7 @@ export function unknownOptionMessage(dotted: string, nearest: { key: string; nea
 
 export function unknownKeySuggest(key: string, nearest: { key: string; near: boolean } | undefined, moved?: string): string {
   if (key === 'averageMarker' && moved === 'annotations') return "Remove 'averageMarker'; add { kind: 'valueLine', value: 'mean' } to annotations instead.";
-  if (moved) return `Remove '${key}' here and set options.${moved} instead.`;
+  if (moved) return `Remove '${key}' here and set options.${moved} instead.${moved === 'size.height' ? ' options.size needs a width too, such as { width: 720, height: 420 }.' : ''}`;
   if (nearest?.near) return `Rename '${key}' to '${nearest.key}'.`;
   return nearest ? `Remove '${key}'; this key is not supported here.` : `Remove '${key}'; this object takes no keys.`;
 }

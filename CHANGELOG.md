@@ -2,6 +2,28 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+### CLI and MCP
+
+- `boardplot fonts build -o` creates a missing output folder. A path that it cannot write to is refused with `out-unwritable` and the cause, as in `render`.
+
+### Warnings
+
+- Pie, scatter, combo and grid still refuse `options.variant`, and the advice now names the setting that draws the form, such as `options.doughnut` for a doughnut. Before, it only said to remove `variant`, or it pointed a grid to `stack`.
+- The advice for `options.height` says that `options.size` needs a width too.
+- The advice moves a key from `data` to `options` only when that option takes its value. A list in `data.comparisons` of a KPI now points to `data.compare`. Before, the advice named `options.comparisons`, which refused the list.
+- The fix for a key beside `type` and `data` moves every key that the chart's options accept, such as `footnotes` or `variant`, into `options`. Before, it removed every such key except `title`, `subtitle`, `unit`, `source` and `locale`.
+- A refused Gantt row or grid panel names its own missing fields. Before, a task row without `items` was told to become a `cadence` row, and a grid of six panels was told to keep five, like a metric stack.
+- Grid: the warning for annotations on the grid itself says to set them on `data.panels[]` or `data.template`.
+- An object sent to a number field is refused with a message that names the types the field takes, such as `expected number | null`. Before, the message said that the field expected an object.
+- Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
+- Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
+
+### Python
+
+- A pandas `Period` column, such as the result of `dt.to_period("M")`, arrives as its own text: `2025-01`, `2025Q1` or `2025`. Before, the package refused the column.
+
 ## 0.70.2
 
 ### Column

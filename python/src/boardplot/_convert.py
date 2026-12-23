@@ -94,6 +94,8 @@ def _scalar(value: Any, row: int, column: str) -> Any:
     if isinstance(value, (datetime, date, time)):
         # ISO 8601; a pandas Timestamp's isoformat() already holds its nanoseconds.
         return value.isoformat()
+    if type(value).__name__ == "Period" and type(value).__module__.startswith("pandas"):
+        return str(value)  # 2025-01, 2025Q1
     if isinstance(value, timedelta):
         raise InputError(
             f"{_where(row, column)}: a duration has no chart value",
