@@ -188,8 +188,10 @@ export function planXTicks(input: {
     });
   }
   const contextStep = row.step;
+  // A format that prints the year names it on every tick; an authored tick label may not.
+  const yearNamed = /y/.test(timeFormat?.pattern?.replace(/'[^']*'/g, '') ?? '') && !axis.ticks?.some((tick) => typeof tick === 'object' && tick.label !== undefined);
   const context = model.clock && contextStep
-    ? timeContextRow(lo, hi, contextStep, model.clock, row.values.filter((_, i) => keep[i]), model.language).map((item) => ({ ...item, w: width(item.text) }))
+    ? timeContextRow(lo, hi, contextStep, model.clock, row.values.filter((_, i) => keep[i]), model.language, yearNamed).map((item) => ({ ...item, w: width(item.text) }))
     : [];
   const title = axis.title ? { text: axis.title, w: width(axis.title) } : undefined;
   const rowHeight = (row.values.length ? lineH : 0) + (context.length ? ROW_GAP + lineH : 0) + (input.partialRow ? ROW_GAP + lineH : 0) + (title ? ROW_GAP + lineH : 0);

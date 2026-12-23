@@ -760,8 +760,9 @@ function columnBand(
       ...ticked?.plan,
       ...(typeClassCap() === 'XS' && !ticked && calendarLike(row.labels)
         ? { pinned: cats.map((_, i) => i === cats.length - 1 || row.pinned?.[i] === true) } : {}),
+      // Interval names follow the calendar also where the author's labels leave the row without calendar info.
       // An authored interval counts back from the latest period, as on a line.
-      ...(ticked !== undefined && ticked === authored ? { ordered: true, strideFromEnd: true } : {}),
+      ...(ticked ? { ordered: true, strideFromEnd: ticked === authored } : {}),
       ...(rotate === false ? { rotate } : {}),
     };
     return input;

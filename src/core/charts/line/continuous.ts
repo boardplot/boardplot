@@ -9,8 +9,9 @@
 import { seriesRasterFormatter } from '../../formatSpec';
 import { NormalizeError } from '../../normalize/shared';
 import type { LaneScale } from '../../eventLane';
-import { formatTimePattern, instantName, resolveTimes, timePrecision, type TimePrecision, zoneClock, type ZoneClock } from '../../timeAxis';
+import { formatTimePattern, instantName, resolveTimes, timePrecision, zoneClock, type TimePrecision, type ZoneClock } from '../../timeAxis';
 import { timeAnnotationAnchors } from '../../timeAnchors';
+import { dayText } from '../../dateNames';
 import { annotationRef } from '../../types/annotations';
 import type { Cell } from '../../types/cell';
 import type { Category, LineCategoryData, LineChartData, LineXValue } from '../../types/data';
@@ -303,7 +304,11 @@ export function laneScale(x: { model: LineXModel; lo: number; hi: number }): Lan
       if (day) return model.read(new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + 1)).toISOString().slice(0, 10), path);
       return model.read(text, path);
     },
-    short: (v) => (clock ? formatTimePattern(v, clock, formatTimePattern(v, clock, 'HH:mm') === '00:00' ? 'd MMM' : 'd MMM, HH:mm', model.language) : model.name(v)),
+    short: (v) => {
+      if (!clock) return model.name(v);
+      const day = dayText(new Date(v + clock.offsetAt(v)), model.language, false), time = formatTimePattern(v, clock, 'HH:mm');
+      return time === '00:00' ? day : `${day}, ${time}`;
+    },
     full: (v) => model.name(v),
   };
 }

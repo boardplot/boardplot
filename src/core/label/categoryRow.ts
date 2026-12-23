@@ -37,7 +37,7 @@ import { defaultMeasurer, layoutText, measureText, twoLineWidth, type FontSpec, 
 import { hasCompleteTableWidths } from '../fontMetrics/injected';
 import { categoryCutLint } from './categoryWarnings';
 import type { CategoryTitle } from '../axis';
-import { cutWithTitle, fitText, type FittedText } from './fitText';
+import { cutWithTitle, distinctCut, fitText, type FittedText } from './fitText';
 import { footnoteMark } from '../footnoteMark';
 import type { LintWarning } from '../types/scene';
 import { PRIORITY, type LabelRequest } from './solver';
@@ -197,6 +197,8 @@ export interface CategoryRowInput {
    * one line only, and stands inside its own column. Absent, rows turn 45°.
    */
   rotate90?: boolean;
+  /** Longest vertical name that leaves the plot its floor height (px). Names stack to stay within it where none is cut. */
+  verticalRoom?: number;
   /**
    * Names that are not an ordered row (a numbered sequence, periods, numeric ranges) keep one name per column:
    * where 45° has no room the row turns -90°, else it cuts with an ellipsis, and it never thins
@@ -348,7 +350,7 @@ const MIN_PLOT_WIDTH = 10;
  * lines-behind-text pass then cuts the baseline at every name (a line
  * never touches text, so the name moves, not the baseline).
  */
-export const ROTATED_NAME_AIR = 5;
+const ROTATED_NAME_AIR = 5;
 
 /** English ordinal of a stride for warnings: 2nd, 3rd, 11th, 21st. */
 const nth = (k: number) => `${k}${k % 100 >= 11 && k % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][k % 10] ?? 'th')}`;
@@ -465,13 +467,13 @@ function strideAfterFontLadder<T>(
   const n = labels.length;
   // Only the two kept entries: fits() skips every hole, and a row of 100,000 dates no longer allocates one per check.
   const pair = twoKept;
-  const yieldToPins = (keep: boolean[]) => {
+  const yieldToPins = (keep: boolean[], pins = pinned) => {
     for (let i = 0; i < n; i++) {
-      if (!pinned[i] || !keep[i]) continue;
+      if (!pins[i] || !keep[i]) continue;
       for (const dir of [-1, 1]) {
         for (let j = i + dir; j >= 0 && j < n; j += dir) {
           if (!keep[j]) continue;
-          if (pinned[j] || fits(infos, pair(Math.min(i, j), Math.max(i, j)))) break;
+          if (pins[j] || fits(infos, pair(Math.min(i, j), Math.max(i, j)))) break;
           keep[j] = false;
         }
       }
@@ -504,7 +506,7 @@ function strideAfterFontLadder<T>(
   // as their origin and never add an off-step label. Elsewhere the last label
   // shows where it fits beside the nearest drawn name and never pushes it out,
   // which would break the step (thin only where names collide).
-  const attempt = (k: number, restartAtYears: boolean): T | undefined => {
+  const attempt = (k: number, restartAtYears: boolean, stay?: readonly boolean[]): T | undefined => {
     const from = (i: number) => fromEnd ? ordinal(n - 1) : (restartAtYears && restart[i]! >= 0 ? ordinal(restart[i]!) : 0);
     const onStride = (i: number) => (ordinal(i) - from(i)) % k === 0;
     const keep = labels.map((_, i) => (!fromEnd && pinned[i]!) || (onStride(i) && (requested?.[i] ?? true)));
@@ -518,28 +520,37 @@ function strideAfterFontLadder<T>(
       }
     }
     if (!fromEnd) yieldToPins(keep);
+    if (stay) yieldToPins(keep, stay);
     const shown = keep.filter(Boolean).length;
+    if (stay && shown < ticks - 2) return undefined;
     if (fromEnd && typeClassCap() === 'XS' && requested === undefined && shown < 2) return undefined;
     // A thinned date row keeps a calm rhythm: the first round stride that fits
     // with at most DATE_ROW_LABELS names, every tenth year rather than every fifth.
-    if (dateStride && requested !== undefined && shown > DATE_ROW_LABELS && candidates.some((next) => next > k)) return undefined;
+    if (k > 1 && dateStride && requested !== undefined && shown > DATE_ROW_LABELS && candidates.some((next) => next > k)) return undefined;
     if (!fits(infos, keep) || (restartAtYears && !steady(keep, k))) return undefined;
     return plan(baseFont, infos, keep, 'stride', {
-      stride: k / each,
+      stride: Math.max(1, k / each),
       warnings: [
         {
           code: 'category-stride',
           severity: 'info',
-          message: `category labels: showing every ${nth(k / each)} of ${ticks} (${shown} drawn) — the row does not fit all at ${baseFont.size}px`,
+          message: k === 1 ? `category labels: showing ${shown} of ${ticks} — a name beside a year or the last one gives way, as both do not fit at ${baseFont.size}px`
+            : `category labels: showing every ${nth(k / each)} of ${ticks} (${shown} drawn) — the row does not fit all at ${baseFont.size}px`,
           suggest: 'widen the canvas or aggregate the periods to show every label',
         },
       ],
     });
   };
+  // One period beside the always-shown last label ("Nov" beside "8 Nov") gives way before the whole row thins.
+  const nearlyAll = calendar && !fromEnd && minStride <= each;
+  const nearly = nearlyAll ? attempt(1, false) : undefined;
+  if (nearly) return nearly;
   for (const restartAtYears of !fromEnd && yearPins.some(Boolean) ? [true, false] : [false]) {
     for (const k of candidates) {
       const found = attempt(k, restartAtYears);
       if (!found) continue;
+      // Where every second period fits, the others print beside them too, when all but the one beside the year ("Feb" beside "Jan 2026") and the one beside the last date do.
+      if (nearlyAll && k === 2 * each) return attempt(1, false, labels.map((_, i) => pinned[i]! || ordinal(i) % k === 0)) ?? found;
       // A step that divides the row, so both ends sit on it, wins when it is
       // at most twice the smallest step that fits and still draws a middle name.
       if (!fromEnd && !dateStride && (requested === undefined || pinned[n - 1]) && !restartAtYears && (n - 1) % k !== 0) {
@@ -1100,6 +1111,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   const maxRotatedWidth = input.maxRotatedWidth ?? rotatedWidthCap(input.plotHeight, n * step, baseFont);
   const widthAt = (i: number): number => input.widths?.[i] ?? step;
   const suffixAt = (i: number): string => input.suffixes?.[i] ?? '';
+  /** The lines of a cut name; where its visible start also starts another name, the cut moves to the middle and the end that differs stays. */
+  const cutApart = (i: number, lines: string[], font: FontSpec, width: number): string[] => {
+    const last = distinctCut(labels[i]!, lines, labels, font, width, measure);
+    return last === undefined ? lines : [...lines.slice(0, -1), last];
+  };
   /** The mark goes on the last line after the fit, so no cut can eat it. */
   const withSuffix = (info: CategoryLabelInfo, i: number, font: FontSpec): CategoryLabelInfo => {
     const suffix = suffixAt(i);
@@ -1164,11 +1180,10 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   // and number rows guards against.
   const rowStart = n > 0 ? centers[0]! - widthAt(0) / 2 : 0;
   const rowEnd = n > 0 ? centers[n - 1]! + widthAt(n - 1) / 2 : 0;
-  let stridingOrdered = false;
   /** Left edges of names moved apart inside the row (gap repair); undefined when names centre. */
   let spreadX: number[] | undefined;
   const anchor = (i: number, w: number): number => spreadX?.[i] !== undefined ? spreadX[i]!
-    : input.edgeAnchored === true || stridingOrdered
+    : input.edgeAnchored === true
     ? tickLabelX(centers[i]!, w, i, n, true)
     : centeredNameX(centers[i]!, w, rowStart, rowEnd);
   const xOf = (infos: CategoryLabelInfo[]) => (i: number): number => anchor(i, infos[i]!.w);
@@ -1480,12 +1495,10 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   }
   if (orderedProse) {
     // Thin interior names after the font ladder; pinned periods keep their seats.
-    stridingOrdered = true;
     const font = fonts.at(-1)!;
     const thinned = strideAfterFontLadder(labels, measureAll(font, 1, true), font, calendarRule && input.keep === undefined ? undefined : all, pinned, calendarRule ? input.dateStride : undefined, fits, plan, [], input.strideFromEnd && !calendarRule, referenceStride());
     // A row that names only its first period of several turns 45° instead.
     if ((input.strideFromEnd || thinned.keep.filter(Boolean).length > 1) && fits(thinned.infos, thinned.keep) && thinned.infos.every((info, i) => !thinned.keep[i] || info.w <= rowEnd - rowStart)) return thinned;
-    stridingOrdered = false;
   }
   // The 6 px gap decides thinning. Whole one-line names that keep
   // 4 px stay flat rather than turn 45° ("W31" on a card).
@@ -1501,15 +1514,15 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   if (allowRotate && (input.rotate90 || everyName && !room45)) {
     // Vertical names stand side by side: the pitch holds one line and 2 px.
     const upright = rotateFonts.filter((font) => step >= font.size * (font.lineHeight ?? 1.2) + 2);
-    const cap = Math.max(VERTICAL_MIN_WIDTH, Math.floor((input.plotHeight ?? 0) * VERTICAL_HEIGHT_SHARE));
+    const most = Math.max(VERTICAL_MIN_WIDTH, Math.floor((input.plotHeight ?? 0) * VERTICAL_HEIGHT_SHARE));
     // A requested vertical row (pareto) stacks a long name's lines side by
     // side across its column, as many as the pitch holds up to three, before
     // it cuts the name: the column's width is room the cut would leave empty.
     const stackFor = (f: FontSpec) => input.rotate90 ? Math.max(1, Math.min(VERTICAL_MAX_LINES, Math.floor((step - 2) / (f.size * (f.lineHeight ?? 1.2))))) : 1;
     // Worked out once per font: the font search and the chosen font read the same lines.
     const verticalMemo = new Map<FontSpec, CategoryLabelInfo[]>();
-    const verticalAll = (f: FontSpec): CategoryLabelInfo[] => verticalMemo.get(f) ?? verticalMemo.set(f, verticalLines(f)).get(f)!;
-    const verticalLines = (f: FontSpec): CategoryLabelInfo[] => measureAll(f, 1).map((info, i) => {
+    const verticalAll = (f: FontSpec): CategoryLabelInfo[] => verticalMemo.get(f) ?? verticalMemo.set(f, verticalLines(f, most)).get(f)!;
+    const verticalLines = (f: FontSpec, cap: number): CategoryLabelInfo[] => measureAll(f, 1).map((info, i) => {
       if (info.w <= cap || stackFor(f) < 2) return info;
       const reserve = suffixAt(i) ? measure(suffixAt(i), f).width : 0;
       const room = Math.max(cap - reserve, 1);
@@ -1520,20 +1533,24 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
       }
       return info;
     });
-    const font = upright.find((f) => verticalAll(f).every((info) => info.w <= cap)) ?? upright[0];
+    const font = upright.find((f) => verticalAll(f).every((info) => info.w <= most)) ?? upright[0];
     if (font) {
+      const room = Math.floor(input.verticalRoom ?? most);
+      const short = room < most && room >= VERTICAL_MIN_WIDTH ? verticalLines(font, room) : undefined;
+      const [cap, names] = short?.every((info) => info.w <= room) ? [room, short] : [most, verticalAll(font)];
       const cutNames: string[] = [];
       const stack = stackFor(font);
-      const infos = verticalAll(font).map((info, i) => {
+      const infos = names.map((info, i) => {
         if (info.w <= cap) return info;
         cutNames.push(labels[i]!);
         if (stack > 1) {
           // The cut keeps every line the column holds; the last one ends in the ellipsis.
           const fitted = fitText(labels[i]!, font, cap, stack, measure);
-          return { ...info, lines: fitted.lines, w: Math.min(cap, fitted.w), h: fitted.h, truncated: true, ...(fitted.title !== undefined ? { title: fitted.title } : {}) };
+          const lines = cutApart(i, fitted.lines, font, cap);
+          return { ...info, lines, w: lines === fitted.lines ? Math.min(cap, fitted.w) : cap, h: fitted.h, truncated: true, ...(fitted.title !== undefined ? { title: fitted.title } : {}) };
         }
         const cut = cutWithTitle(info.lines[0]!, font, cap, measure);
-        return { ...info, lines: [cut.text], w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
+        return { ...info, lines: cutApart(i, [cut.text], font, cap), w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
       });
       return plan(font, infos, all, 'rotate', {
         rotation: 90,
@@ -1578,10 +1595,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
           const suffix = suffixAt(i) + mark;
           const reserve = suffix ? measure(suffix, font).width : 0;
           const bare = suffixAt(i) && info.lines[0]!.endsWith(suffixAt(i)) ? info.lines[0]!.slice(0, -suffixAt(i).length) : info.lines[0]!;
-          const cut = cutWithTitle(bare, font, Math.max(cap - reserve, 1), measure);
+          const room = Math.max(cap - reserve, 1);
+          const cut = cutWithTitle(bare, font, room, measure);
           cutNames.push(labels[i]!);
           if (mark) cutNotes.push(disclosureNote(`${mark.trim()} ${labels[i]!}.`));
-          return { ...info, lines: [`${cut.text}${suffix}`], w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
+          return { ...info, lines: [`${cutApart(i, [cut.text], font, room)[0]!}${suffix}`], w: cap, truncated: true, ...(cut.title !== undefined ? { title: cut.title } : {}) };
         });
         return plan(font, infos, all, 'rotate', {
           rotation: 45,
@@ -1631,7 +1649,12 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     return namesByFit(labels, single, baseFont, requested, pinned, input.priority, fits, plan, ownsItsRoom);
   }
   const cut = labels.filter((_, i) => last.infos[i]!.lines.some((line) => line.includes('…')));
-  return plan(last.font, last.infos, all, 'ellipsis', {
+  const infos = last.infos.map((info, i) => {
+    if (!info.truncated || suffixAt(i)) return info;
+    const lines = cutApart(i, info.lines, last.font, Math.max(widthAt(i) - padding, 1));
+    return { ...info, lines, w: Math.max(1, ...lines.map((line) => measure(line, last.font).width)) };
+  });
+  return plan(last.font, infos, all, 'ellipsis', {
     warnings: [
       {
         code: 'category-labels-truncated',
@@ -1663,20 +1686,14 @@ function rotatedWidthCap(plotHeight: number | undefined, rowWidth: number, font:
  * but their axis-aligned boxes overlap heavily, so claiming the full box
  * would make every rotated row collide with itself. The band the chart
  * reserves from `rowHeight` is what keeps other labels out of the strip.
- *
- * `rowTop` is the top of the category row (the axis line or the lowest bar
- * above it). The square, and the name drawn from it, never starts less than
- * 3 px under it: at a large axis step a closer square reaches into the axis
- * claim, and every rotated name is hidden (pvm on cards).
  */
-export function rotatedClaimRect(
-  anchorX: number,
-  anchorY: number,
-  lineHeight: number,
-  rowTop?: number,
-): { x: number; y: number; w: number; h: number } {
-  const y = Math.max(anchorY - (lineHeight * SIN45) / 2, rowTop === undefined ? -Infinity : rowTop + 3);
-  return { x: anchorX - lineHeight, y, w: lineHeight, h: lineHeight };
+export function rotatedClaimRect(anchorX: number, anchorY: number, lineHeight: number): { x: number; y: number; w: number; h: number } {
+  return { x: anchorX - lineHeight, y: anchorY - (lineHeight * SIN45) / 2, w: lineHeight, h: lineHeight };
+}
+
+/** That square for the 45° name of a column: `rowTop` is the top of the category row (the axis line or the lowest bar above it). */
+export function rotatedNameRect(centerX: number, rowTop: number, lineHeight: number): { x: number; y: number; w: number; h: number } {
+  return rotatedClaimRect(centerX, rowTop + Math.max(8, (lineHeight * SIN45) / 2 + ROTATED_NAME_AIR), lineHeight);
 }
 
 /**
@@ -1702,8 +1719,8 @@ export function rotatedLeftOverhang(plan: CategoryRowPlan, centers: readonly num
 /**
  * The room a rotated first name takes from the left of a banded plot. The plot
  * yields it only where the row planned in the narrower plot still turns its
- * names (45° or -90°), so they draw. Elsewhere the room would stand for a name
- * the narrower row does not draw: the plot keeps its width and the row plans
+ * names (45° or -90°), or names more categories upright than the full width
+ * does without a turn. Elsewhere the plot keeps its width and the row plans
  * upright.
  */
 export function yieldToRotatedName<B extends { center(index: number): number }>(
@@ -1715,9 +1732,11 @@ export function yieldToRotatedName<B extends { center(index: number): number }>(
   if (overhang <= 0) return { plan, band, x0, width };
   const narrowed = bandAt(x0 + overhang, width - overhang);
   const narrowPlan = planAt(narrowed);
-  return narrowPlan.rotation !== 0
-    ? { plan: narrowPlan, band: narrowed, x0: x0 + overhang, width: width - overhang }
-    : { plan: planAt(band, false), band, x0, width };
+  const upright = narrowPlan.rotation === 0 ? planAt(band, false) : undefined;
+  const drawn = (p: CategoryRowPlan) => p.keep.filter(Boolean).length;
+  return upright && drawn(upright) >= drawn(narrowPlan)
+    ? { plan: upright, band, x0, width }
+    : { plan: narrowPlan, band: narrowed, x0: x0 + overhang, width: width - overhang };
 }
 
 /**

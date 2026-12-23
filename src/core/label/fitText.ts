@@ -189,7 +189,8 @@ export function distinctCut(
   const tail = text.slice(tailStart);
   const budget = width - measure(tail, font).width;
   if (budget < measure('…', font).width) return undefined;
-  const head = ellipsize(text.slice(lastStart, tailStart).trimEnd(), font, budget, measure).text;
+  // The rest of the name overflows its line, so this cut always ends before the tail.
+  const head = ellipsize(text.slice(lastStart), font, budget, measure).text;
   return head.endsWith('…') ? `${head}${tail}` : undefined;
 }
 

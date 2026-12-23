@@ -5,8 +5,8 @@
  * does not depend on the host's locale data beyond the zone rules.
  */
 
-import { dateNames } from './dateNames';
-import { numberMinus, wordLanguage } from './numberMarks';
+import { dateNames, dayText } from './dateNames';
+import { numberMinus } from './numberMarks';
 import { NormalizeError } from './normalize/shared';
 import { parseTimeText } from './isoTime';
 
@@ -185,24 +185,9 @@ export function inRepeatedHour(ms: number, clock: ZoneClock): boolean {
   return wallInstants(ms + clock.offsetAt(ms), clock).length > 1;
 }
 
-type DayStyle = 'de' | 'us' | 'en';
-function dayStyle(language?: string): DayStyle {
-  const tag = (wordLanguage(language) ?? 'en').toLowerCase().replace(/_/g, '-');
-  return tag === 'de' || tag.startsWith('de-') ? 'de' : tag === 'en-us' ? 'us' : 'en';
-}
-
-
-/** '24 Oct', '24. Okt.', 'Oct 24'. */
-function dayMonth(wall: Date, language?: string): string {
-  const month = dateNames(language).monthsShort[wall.getUTCMonth()]!;
-  const day = wall.getUTCDate();
-  const style = dayStyle(language);
-  return style === 'de' ? `${day}. ${month}` : style === 'us' ? `${month} ${day}` : `${day} ${month}`;
-}
-
 /** 'Sat 24 Oct', 'Sa 24. Okt.', 'Sat Oct 24'. */
-function weekdayDayMonth(wall: Date, language?: string): string {
-  return `${dateNames(language).daysShort[wall.getUTCDay()]!} ${dayMonth(wall, language)}`;
+function weekdayDayMonth(wall: Date, language?: string, year = false): string {
+  return `${dateNames(language).daysShort[wall.getUTCDay()]!} ${dayText(wall, language, year)}`;
 }
 
 /** What the readings resolve to: the clock is shown when any reading has a time of day, seconds when any has them. */
@@ -229,8 +214,7 @@ function clockText(wall: Date, seconds: boolean): string {
  */
 export function instantName(ms: number, clock: ZoneClock, precision: TimePrecision, language?: string): string {
   const wall = wallOf(ms, clock);
-  const style = dayStyle(language);
-  const day = `${weekdayDayMonth(wall, language)}${style === 'us' ? ',' : ''} ${wall.getUTCFullYear()}`;
+  const day = weekdayDayMonth(wall, language, true);
   if (!precision.clock) return day;
   const time = clockText(wall, precision.seconds);
   return `${day}, ${time}${inRepeatedHour(ms, clock) ? ` ${offsetText(clock.offsetAt(ms), language)}` : ''}`;
@@ -357,7 +341,7 @@ export function timeTickText(ms: number, step: TimeStep, clock: ZoneClock, langu
     case 'minute':
     case 'hour': return `${clockText(wall, false)}${inRepeatedHour(ms, clock) ? ` ${offsetText(clock.offsetAt(ms), language)}` : ''}`;
     case 'day':
-    case 'week': return dayMonth(wall, language);
+    case 'week': return dayText(wall, language, false);
     case 'month': return step.n % 3 === 0 && wall.getUTCMonth() % 3 === 0 ? `Q${wall.getUTCMonth() / 3 + 1}` : dateNames(language).monthsShort[wall.getUTCMonth()]!;
     default: return String(wall.getUTCFullYear());
   }
@@ -366,9 +350,10 @@ export function timeTickText(ms: number, step: TimeStep, clock: ZoneClock, langu
 /**
  * The second row under the ticks: under clock times one day per label
  * ('Sat 24 Oct'), starting at its midnight or the axis start; under days,
- * weeks and months one year per label. None under years.
+ * weeks and months one year per label. None under years, or where the tick
+ * labels already name the year (`yearNamed`).
  */
-export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: ZoneClock, ticks: readonly number[], language?: string): { at: number; text: string }[] {
+export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: ZoneClock, ticks: readonly number[], language?: string, yearNamed = false): { at: number; text: string }[] {
   if (step.unit === 'year') return [];
   const subDay = UNIT_MS[step.unit] !== undefined;
   const out: { at: number; text: string }[] = [];
@@ -378,6 +363,7 @@ export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: Zo
     for (const day of days) out.push({ at: day, text: weekdayDayMonth(wallOf(day, clock), language) });
     return out;
   }
+  if (yearNamed) return out;
   let year: number | undefined;
   for (const tick of ticks) {
     const y = wallOf(tick, clock).getUTCFullYear();

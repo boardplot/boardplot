@@ -12,11 +12,21 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Bar: a callout on a negative bar stands past the zero line in its own row. Before, it was squeezed beside the bar or dropped.
 
+### Combo and Pareto
+
+- Pareto: at a fixed height, vertical names stack on two or three lines where that keeps the plot at its minimum height and cuts no name. Before, names on one line could take half of the chart.
+
 ### Line and area
 
+- Line: a time axis whose `xAxis.format` prints the year draws no year row under it. An axis with a tick label of your own keeps the row. There is no option to bring back the row beside a year format.
 - Line: the arrows of a `band` with `style: "bracket"` stand above the plot at slide type sizes. Before, they could run through lines and points.
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
+
+### Waterfall and bridges
+
+- Waterfall, price-volume and variance: step names at 45° stand as far under the baseline as on a column chart. Before, the baseline broke into a dash at each name.
+- Waterfall: a narrow chart keeps every step name that fits upright. Before, at some widths it printed every second name and left the closing total without one.
 
 ### Mekko
 
@@ -226,6 +236,16 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Labels
 
 - Dot, bar, box, bullet and Likert: in a right-aligned name column, every line of a wrapped row name is flush right. Dot charts align names right by default, and the other charts do so with `rowLabels.align: 'right'`. Before, both edges of a wrapped name were ragged. For names on one left edge, set `rowLabels: { align: 'left' }`. There is no option to bring back the ragged lines.
+
+### Axes
+
+- Gantt, event, zoom and table: dates follow the order of the chart language. German prints "7. Dez. 2026" and American English "Dec 7, 2026". Other languages keep "7 Dec 2026". A format of your own stays exact. A table date column without a `format` follows the same order, and `format: 'd MMM yyyy'` brings back its old order. A German Gantt chart names its weeks "KW 7" where the cells hold it. There is no option to bring back the old German order or "W7" in the Gantt chart.
+- A date pattern with a week and a year prints the year of that ISO week. The week that starts on 29 December 2025 prints W01 2026. A pattern that also prints a day, a month or a quarter keeps the calendar year.
+- Column and combo: a long row of days with labels of their own names each month once, at its first day. Before, a month could appear twice, at days that start no month.
+- A day name stays above the "to date" row or the year row at every chart height.
+- On a row of dates, only the name that touches the year or the last date gives way, and the other months keep their names. Before, one such collision could make the whole row show every second month. Longer spans and narrower charts keep their steps.
+- A thinned category row keeps its first and last name at their own bars and points, and it often shows more names. Before, on a narrow weekly or monthly chart, both end names could stand under the neighbouring bar.
+- Cut category names that start alike keep the word that tells them apart, such as "Paid social…North" and "Paid social…South".
 
 ### Callouts and comments
 

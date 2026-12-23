@@ -5,7 +5,7 @@
  *   M, MM, MMM, MMMM, MMMMM   month (1, 01, Jan, January, J)
  *   Q, QQ, QQQ     quarter (1, Q1, Quarter 1)
  *   w, ww          ISO week (5, 05)
- *   yy, yyyy       year (26, 2026)
+ *   yy, yyyy       year (26, 2026); beside a week alone, the year that ISO week belongs to
  *   'literal'      quoted literals pass through
  */
 
@@ -25,6 +25,9 @@ const TOKEN_RE = /('[^']*')|dddd|ddd|dd|d|MMMMM|MMMM|MMM|MM|M|QQQ|QQ|Q|ww|w|yyyy
 
 export function formatDate(date: Date, pattern: string, language?: string): string {
   const names = dateNames(language);
+  // Week 1 of 2026 starts on 29 December 2025: a year beside a week alone is that week's year.
+  const bare = pattern.includes('w') ? pattern.replace(/'[^']*'/g, '') : '';
+  const year = /w/.test(bare) && !/[MQ]|(?<!d)dd?(?!d)/.test(bare) ? isoWeek(date).weekYear : date.getUTCFullYear();
   return pattern.replace(TOKEN_RE, (tok) => {
     if (tok.startsWith("'")) return tok.slice(1, -1);
     switch (tok) {
@@ -42,8 +45,8 @@ export function formatDate(date: Date, pattern: string, language?: string): stri
       case 'QQQ': return `Quarter ${quarterOf(date)}`;
       case 'w': return String(isoWeek(date).week);
       case 'ww': return String(isoWeek(date).week).padStart(2, '0');
-      case 'yy': return String(date.getUTCFullYear() % 100).padStart(2, '0');
-      case 'yyyy': return String(date.getUTCFullYear()).padStart(4, '0');
+      case 'yy': return String(year % 100).padStart(2, '0');
+      case 'yyyy': return String(year).padStart(4, '0');
       default: return tok;
     }
   });

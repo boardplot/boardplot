@@ -13,7 +13,7 @@ import { chartString } from './strings/eventLane';
  * annotation engine (core/annotateEngine); layouts reach them through
  * core/annotatePass, so a chart without an event never fetches this module.
  *
- * The engine prints the authored strings, the authored date as `d MMM` and
+ * The engine prints the authored strings, the authored date as day and month and
  * the marker numbers; it composes nothing else. A pole never appears without
  * its text or its number: an event whose text the solver hides loses its
  * pole with it. Design basis: newspaper chart style guides (event labels in a band
@@ -22,7 +22,7 @@ import { chartString } from './strings/eventLane';
  */
 
 import type { InteractionEvent } from './a11y/types';
-import { formatDate } from './dateFormat';
+import { dayText } from './dateNames';
 import { eventReading } from './eventReading';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { requestMemo } from './layoutPlan';
@@ -156,8 +156,8 @@ function resolveEvents(input: {
         return;
       }
       pos = at;
-      date = formatDate(parsed!, 'd MMM', input.language);
-      when = { date: ann.date, dateText: formatDate(parsed!, 'd MMM yyyy', input.language) };
+      date = dayText(parsed!, input.language, false);
+      when = { date: ann.date, dateText: dayText(parsed!, input.language) };
       const end = ann.end ? parseISODate(ann.end) : null;
       if (end) {
         const endDay = dayOf(end) + 1;

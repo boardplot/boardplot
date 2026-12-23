@@ -58,7 +58,7 @@ import { copyFrame } from '../../footer';
 import { authoredNotes, collectFrameClaims, type FrameResult, type FrameWidthMeasurements, frameTextOptions, legendRequired, normalizeLegendOption, solveFrame, fixedPlotChrome, type LegendItemInput, plotHeightAfter } from '../../frame';
 import { defaultMeasurer, isCachedTextMeasurer, type FontSpec } from '../../text';
 import { CROWDED_NAMES } from '../../label/categoryWarnings';
-import { type CategoryRowPlan, categoryLineAlign, categoryRowTop, hangingLabelReserve, planCategoryRow, rotatedClaimRect, yieldToRotatedName } from '../../label/categoryRow';
+import { type CategoryRowPlan, categoryLineAlign, categoryRowTop, hangingLabelReserve, planCategoryRow, rotatedNameRect, yieldToRotatedName } from '../../label/categoryRow';
 import {
   canvasMargin,
   layoutStepKey,
@@ -2242,15 +2242,12 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       priority: PRIORITY.endpoint,
       // A stride-hidden date label is the row's decision (one info lint), not a loss.
       redundant: !catPlan.keep[i],
-      // A rotated claim is the small square at the anchor. At the 12 px type size of
-      // the W-L width class its top sits within the 2 px pad of the baseline claim, and every
-      // rotated name would be hidden; the square itself stays clear of it.
-      ...(rotated ? { rotate: -45, pad: 0 } : {}),
+      ...(rotated ? { rotate: -45 } : {}),
       candidates: rotated
         ? [
             {
               slot: 'below',
-              rect: rotatedClaimRect(caseIndex === undefined ? bx + bw / 2 : band.center(i), catY + 2, catInfo.h, catY - 6),
+              rect: rotatedNameRect(caseIndex === undefined ? bx + bw / 2 : band.center(i), catY - 6, catInfo.h),
               penalty: 0,
             },
           ]

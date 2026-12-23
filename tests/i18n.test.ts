@@ -64,6 +64,46 @@ describe('locale numbers and dates', () => {
     expect(formatDate(date, 'dd.MM.yyyy')).toBe('15.05.2026');
     expect(formatDate(date, 'dd.MM.yyyy', 'de-DE')).toBe('15.05.2026');
   });
+
+  // A German Gantt chart printed 'Heute, 7 Dez. 2026' and an event '22 Juni' beside the axis date '22. Juni'.
+  it.each([['de-DE', '7. Dez.', '7. Dez. 2026'], ['en-US', 'Dec 7', 'Dec 7, 2026'], ['en-GB', '7 Dec', '7 Dec 2026']])('writes the dates of %s in the order of its axis', (language, short, full) => {
+    const locale = { language };
+    const gantt = texts(layout('gantt', { data: { rows: [{ id: 'a', label: 'Plan', items: [
+      { id: 'build', kind: 'bar', label: 'Build', start: '2026-11-02', end: '2027-02-26' }, { id: 'go', kind: 'milestone', label: 'Go', start: '2026-12-07' }] }] } }, { locale, today: '2026-12-07' }));
+    expect(gantt).toContain(`Go · ${short}`);
+    expect(gantt).toContain(full);
+    // A date column without a format, and one with its own, which stays exact.
+    const table = texts(layout('table', { data: { columns: [{ id: 'n', kind: 'rowLabel', label: 'Invoice' }, { id: 'd', label: 'Due', kind: 'date' }, { id: 'e', label: 'Paid', kind: 'date', format: 'd MMM yy' }],
+      rows: [{ id: 'r', label: 'Rent', cells: { d: '2026-12-07', e: '2026-12-07' } }] } }, { locale }));
+    expect(table).toContain(full);
+    expect(table).toMatch(/7 De[cz]\.? 26/);
+    const days = Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
+    const line = { categories: days.map((id) => ({ id, date: id })), series: [{ id: 'v', label: 'Visits', values: days.map((_, i) => 10 + i) }] };
+    const names = layout('line', { data: line }, { locale, annotations: [{ kind: 'event', id: 'e', date: '2026-12-07', label: 'Launch' }] });
+    expect(names.scene.flatMap((node) => node.t === 'text' && /event/.test(node.id) ? node.lines : []).join(' ')).toContain(short);
+  });
+
+  // A German Gantt that starts mid-week printed an empty first cell before 'KW 46', because 'KW 45' missed the clipped cell.
+  it.each([[560, 'W45 | W46'], [960, 'KW 45 | KW 46']])('names the clipped first week of a German Gantt at %i px', (width, weeks) => {
+    const data = { rows: [{ id: 'a', label: 'Plan', items: [{ id: 'build', kind: 'bar', label: 'Build', start: '2026-11-04', end: '2026-12-28' },
+      { id: 'live', kind: 'milestone', label: 'Go live', start: '2026-11-19' }] }] };
+    expect(texts(layout('gantt', { data }, { size: { width }, locale: { language: 'de-DE' }, calendar: { span: 'data' } }))).toContain(weeks);
+  });
+
+  // Where 'W52' missed its cell and 'W1' fitted, a Gantt from November to January named only its last three weeks.
+  it('names weeks over the whole span of a Gantt where only the short names fit their cells', () => {
+    const data = { rows: [{ id: 'a', label: 'Plan', items: [{ id: 'build', kind: 'bar', start: '2026-11-04', end: '2027-01-20' }] }] };
+    expect(texts(layout('gantt', { data }, { size: { width: 440 } }))).toContain('W46 | W48 | W50 | W52 | W1 | W2 | W3');
+  });
+
+  // A weekly table printed W01 2025 between W52 2025 and W02 2026 for the week that starts on 29 December 2025.
+  it('writes the year of the ISO week beside a week number, and the calendar year beside a day or month', () => {
+    const start = new Date(Date.UTC(2025, 11, 29));
+    expect(formatDate(start, "'W'ww yyyy")).toBe('W01 2026');
+    expect(formatDate(start, "ddd 'Mon' w/yy")).toBe('Mon Mon 1/26');
+    expect(formatDate(new Date(Date.UTC(2027, 0, 1)), "'W'ww yyyy")).toBe('W53 2026');
+    expect(formatDate(start, "d MMM yyyy, 'W'ww")).toBe('29 Dec 2025, W01');
+  });
 });
 
 describe('built-in wording block', () => {
@@ -182,6 +222,40 @@ describe('categoryAxis.dateTicks', () => {
     const byId = layout(type, { data: { ...daily, categories: days.map((id) => ({ id })) }, options: {} });
     expect(`| ${texts(byId)} |`).toContain('| Jan 2025 |');
     expect(byId.warnings.map((warning) => warning.code)).not.toContain('date-ticks-unsupported');
+  });
+
+  // Days labelled by the author ('2 Feb') printed 'Jan Feb Feb Mar Mar' under a column chart, at days that start no month.
+  it.each(['column', 'combo'])('prints each month once, at its first day, under a year of labelled %s days', (type) => {
+    const days = Array.from({ length: 350 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)));
+    const categories = days.map((date) => ({ id: formatDate(date, 'yyyy-MM-dd'), date: formatDate(date, 'yyyy-MM-dd'), label: formatDate(date, 'd MMM') }));
+    const geo = layout(type, { data: { categories, series: [{ id: 'v', label: 'Orders', values: days.map((_, i) => 100 + (i * 37) % 50) }] } });
+    const names = geo.scene.flatMap((node) => node.t === 'text' && node.id.startsWith('label:category:') ? [{ text: node.lines.join(' '), day: node.owner.categoryId!.slice(8) }] : []);
+    const months = names.filter(({ text }) => /^[A-Z]/.test(text));
+    expect(months.length).toBeGreaterThan(3);
+    expect(months.map(({ day }) => day)).toEqual(months.map(() => '01'));
+  });
+
+  // At some heights the row under the days ('bis heute', the year) hid the day name above it, so a running week lost its date.
+  it.each([['de', 480, 300, true], ['en', 420, 282, false]])('keeps the day name over the row under it (%s, %i x %i)', (language, width, height, partial) => {
+    const days = Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(2026, 7, 3 + 7 * i)).toISOString().slice(0, 10));
+    const geo = layout('line', { data: { categories: days.map((id, i) => ({ id, date: id, ...(partial && i === 7 ? { partial } : {}) })),
+      series: [{ id: 'v', label: 'Orders', values: [30, 50, 52, 55, 53, 58, 60, 20] }] } }, { locale: { language }, size: { width, height } });
+    expect(geo.labels.filter((label) => label.id.startsWith('category') && label.hidden === 'collision')).toEqual([]);
+  });
+
+  // Weekly dates that end on 8 November dropped every second month name, because 'Nov' touched '8 Nov'.
+  it.each(['line', 'column', 'combo'])('drops only the month beside the last date on a %s row with room for the others', (type) => {
+    const weeks = Array.from({ length: 33 }, (_, i) => new Date(Date.UTC(2026, 2, 29 + 7 * i)).toISOString().slice(0, 10)).map((day, i) => (i ? day : '2026-04-01'));
+    const row = texts(layout(type, { data: { categories: weeks.map((id) => ({ id, date: id })), series: [{ id: 'v', label: 'Orders', values: weeks.map((_, i) => 100 + i) }] } },
+      { categoryAxis: { dateTicks: 'months' }, size: { width: 900, height: 400 } }));
+    expect(row).toContain('Apr 2026 | May | Jun | Jul | Aug | Sep | Oct | 8 Nov');
+  });
+
+  // Daily dates from 1 January named only every second month, because 'Jan 2026' touched 'Feb'.
+  it.each(['line', 'column', 'combo'])('drops only the month beside the year on a %s row of one year of days', (type) => {
+    const days = Array.from({ length: 350 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    const row = texts(layout(type, { data: { categories: days.map((id) => ({ id })), series: [{ id: 'v', label: 'Orders', values: days.map((_, i) => 100 + i) }] } }, { size: { width: 720 } }));
+    expect(row).toContain('Jan 2026 | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | 16 Dec');
   });
 
   // Passes reuse the last month row; ids that hold spaces and newlines must not make two lists share it.

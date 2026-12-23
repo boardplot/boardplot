@@ -14,6 +14,7 @@ import type { FontSpec } from '../../text';
 import { strokeToken, markRolePaint, markRoleToken, paintColor } from '../../theme';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { LintWarning, Paint, PlacedAnnotation, SceneNode } from '../../types/scene';
+import { dayText } from '../../dateNames';
 import { dateFromDay, dayNum, floorTo, nextOf, type Unit } from './calendar';
 import { fmtPathNumber as f2 } from '../../curve';
 import { GANTT_ROW_PITCH } from './domain';
@@ -56,7 +57,7 @@ function itemDates(env: GanttEnv, item: NormItem): { start: string; end: string 
 }
 
 export function fmtDay(env: GanttEnv, day: number): string {
-  return env.formatDate(day, 'd MMM yyyy');
+  return dayText(dateFromDay(day), env.options.locale?.language);
 }
 
 function displayForItem(env: GanttEnv, item: NormItem): string {
@@ -272,7 +273,8 @@ function headerRow(
   const isFull = (i: number) =>
     dayNum(starts[i]!) >= d0Day &&
     (i + 1 < starts.length ? dayNum(starts[i + 1]!) : dayNum(nextOf(unit, starts[i]!))) <= d1Day;
-  const voters = starts.map((_, i) => i).filter(isFull);
+  // A clipped week that holds the short name votes too: the German 'KW 45' must not blank it.
+  const voters = starts.map((_, i) => i).filter((i) => isFull(i) || (unit === 'week' && fits(formatDate(starts[i]!, fmts[fmts.length - 1]!), i)));
   const electorate = voters.length > 0 ? voters : starts.map((_, i) => i);
   const rowFmtIndex = fmts.findIndex((f) =>
     electorate.every((i) => fits(formatDate(starts[i]!, f), i)),
@@ -286,10 +288,10 @@ function headerRow(
   // empty — its rect and grid stroke still mark the period, and printing
   // ink wider than the cell would bleed into the neighbour cell; a
   // sub-glyph sliver cannot hold any label.
-  // A year row is the exception: its shorter format ('yy') is a whole-row
-  // fallback, so a clipped edge year never prints "27" beside "2026".
+  // A year or week row is the exception: its shorter format ('yy', German 'W7') is a
+  // whole-row fallback, so a clipped edge year never prints "27" beside "2026".
   const fromFmt = rowFmtIndex === -1 ? fmts.length - 1 : rowFmtIndex;
-  const cellFmts = fmts.slice(fromFmt, unit === 'year' ? fromFmt + 1 : undefined);
+  const cellFmts = fmts.slice(fromFmt, unit === 'year' || unit === 'week' ? fromFmt + 1 : undefined);
   // A start-day cell names the day it starts on, a clipped first cell the chart's first day, flush left.
   // A name may take `span` cells: its neighbours stay blank.
   const nameOf = (i: number, span: number): string | undefined => {
@@ -299,29 +301,42 @@ function headerRow(
   // A minor tier whose cells hold no name prints every k-th cell, k the least that holds one.
   let stride = 1;
   if (kindTag === 'minor') while (stride < starts.length && !starts.some((_, i) => i % stride === 0 && nameOf(i, stride) !== undefined)) stride++;
-  let printed = false;
+  const place = (i: number, span: number) => {
+    const text = nameOf(i, span);
+    if (text === undefined) return undefined;
+    const cell = cells[i]!, last = cells[cells.length - 1]!;
+    const { width: w, height: h } = sized(text);
+    const at = startDay ? cell.x + 6 : cell.x + cell.w / 2 - w / 2;
+    // A spanning name stays inside the tier.
+    return { text, x: span > 1 ? Math.max(cells[0]!.x, Math.min(at, last.x + last.w - w)) : at, y: cell.y + (headerRowH - h) / 2, w, h };
+  };
   let prevRight = -Infinity;
+  const names = starts.map((_, i) => {
+    const name = i % stride === 0 ? place(i, stride) : undefined;
+    // Clamping a last spanning name into the tier can push it onto the name before it: that name stays unprinted.
+    if (!name || name.x < prevRight + 4) return undefined;
+    prevRight = name.x + name.w;
+    return name;
+  });
+  // Where only short week names fit ('W1' and not 'W52'), the row also names every k-th week in step with them, k the least that holds every name.
+  let step = stride;
+  if (unit === 'week' && !startDay) while (step < starts.length && !electorate.every((i) => nameOf(i, step) !== undefined)) step++;
+  const first = names.findIndex(Boolean);
+  if (step > stride && first >= 0) for (let i = first % step; i < names.length; i += step) {
+    const name = names[i] ? undefined : place(i, step);
+    if (name && names.every((other) => !other || name.x >= other.x + other.w + 4 || name.x + name.w + 4 <= other.x)) names[i] = name;
+  }
   const spill: SceneNode[] = [];
-  starts.forEach((_, i) => {
-    const cell = cells[i]!;
-    ctx.nodes.push({ t: 'rect', id: `header:${kindTag}:${i}`, rect: cell, fill: { token: 'background' }, stroke: { token: 'grid' }, strokeWidth: strokeToken(ctx.env.theme, 'hair'), owner: {}, part: 'headerCell' });
-    const text = i % stride === 0 ? nameOf(i, stride) : undefined;
-    if (text !== undefined) {
-      printed = true;
-      const { width: tw, height: th } = sized(text);
-      // A spanning name stays inside the tier.
-      const at = startDay ? cell.x + 6 : cell.x + cell.w / 2 - tw / 2;
-      const name = { x: stride > 1 ? Math.max(cells[0]!.x, Math.min(at, cells[cells.length - 1]!.x + cells[cells.length - 1]!.w - tw)) : at, y: cell.y + (headerRowH - th) / 2, w: tw, h: th };
-      // Clamping a last spanning name into the tier can push it onto the name before it: that name stays unprinted.
-      if (name.x < prevRight + 4) return;
-      prevRight = name.x + name.w;
-      ctx.headNames.push(name);
-      // A name that spans cells lies over the next ones, so it paints after them.
-      (stride > 1 ? spill : ctx.nodes).push({ t: 'text', typeRole: 'axis', id: `header:${kindTag}:${i}:text`, x: name.x, y: name.y, lines: [text], align: 'start', font, ink, owner: {}, part: 'scale' });
-    }
+  names.forEach((name, i) => {
+    ctx.nodes.push({ t: 'rect', id: `header:${kindTag}:${i}`, rect: cells[i]!, fill: { token: 'background' }, stroke: { token: 'grid' }, strokeWidth: strokeToken(ctx.env.theme, 'hair'), owner: {}, part: 'headerCell' });
+    if (!name) return;
+    const { text, ...rect } = name;
+    ctx.headNames.push(rect);
+    // A name that spans cells lies over the next ones, so it paints after them.
+    (step > 1 ? spill : ctx.nodes).push({ t: 'text', typeRole: 'axis', id: `header:${kindTag}:${i}:text`, x: rect.x, y: rect.y, lines: [text], align: 'start', font, ink, owner: {}, part: 'scale' });
   });
   ctx.nodes.push(...spill);
-  if (kindTag === 'major' && !printed) {
+  if (kindTag === 'major' && first < 0) {
     ctx.warnings.push({
       code: 'gantt-calendar-unlabelled',
       severity: 'warn',

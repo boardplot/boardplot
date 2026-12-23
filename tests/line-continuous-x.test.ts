@@ -139,6 +139,15 @@ describe('continuous axis layout', () => {
     ]);
   });
 
+  // An axis of 'Jan 2026' ticks printed the years a second time in a row under them.
+  it('prints the year row only under ticks that do not name the year', () => {
+    const data = { x: ['2025-07-01', '2026-01-01', '2026-07-01'], series: series(3) };
+    const years = (xAxis: Record<string, unknown>) => lay(data, { xAxis: { type: 'time', ...xAxis } }).geometry.labels.filter((label) => /^20\d\d$/.test(label.text)).map((label) => label.text);
+    for (const format of ['Jan 2026', "MMM 'yy", 'Q1 26']) expect(years({ format }), format).toEqual([]);
+    for (const format of [undefined, 'MMM', "MMM 'y'"]) expect(years({ format }), String(format)).toEqual(['2025', '2026']);
+    expect(years({ format: 'Jan 2026', ticks: [{ value: '2025-07-01', label: 'Launch' }, '2026-01-01'] })).toEqual(['2025', '2026']);
+  });
+
   // A cut range must keep its edge segments without inventing readings, bridging nulls or changing a smooth curve.
   it('clips lines, areas and bands to the original segments at both range edges', () => {
     const x = ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'];

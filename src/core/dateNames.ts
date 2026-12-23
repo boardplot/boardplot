@@ -1,3 +1,5 @@
+import { wordLanguage } from './numberMarks';
+
 interface DateNames {
   months: string[];
   days: string[];
@@ -55,6 +57,21 @@ const NAMES: Record<string, DateNames> = {
 export function dateNames(language?: string): DateNames {
   const primary = (language ?? 'en').trim().toLowerCase().split(/[-_]/)[0] ?? 'en';
   return NAMES[primary] ?? NAMES.en!;
+}
+
+/** The order a language writes a day date in: '7. Dez.', 'Dec 7' in American English, else '7 Dec'. */
+export function dayStyle(language?: string): 'de' | 'us' | 'en' {
+  const tag = (wordLanguage(language) ?? 'en').toLowerCase().replace(/_/g, '-');
+  return tag === 'de' || tag.startsWith('de-') ? 'de' : tag === 'en-us' ? 'us' : 'en';
+}
+
+/** A day date the engine writes itself, in the order of the chart language: '7. Dez. 2026', 'Dec 7, 2026', '7 Dec 2026'. */
+export function dayText(date: Date, language?: string, year = true): string {
+  const month = dateNames(language).monthsShort[date.getUTCMonth()]!;
+  const day = date.getUTCDate();
+  const style = dayStyle(language);
+  const text = style === 'de' ? `${day}. ${month}` : style === 'us' ? `${month} ${day}` : `${day} ${month}`;
+  return year ? `${text}${style === 'us' ? ',' : ''} ${String(date.getUTCFullYear()).padStart(4, '0')}` : text;
 }
 
 /** Languages with shipped month and weekday names. */

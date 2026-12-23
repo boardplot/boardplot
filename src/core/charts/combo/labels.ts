@@ -13,7 +13,7 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { HOST_CLAIMS } from '../../claims/ids';
 import { sideAwayFrom, type Rect } from '../../geometry';
 import { preparePolyline, type PolylineQueries } from '../../polyline';
-import { categoryLineAlign, placeCategoryTitle, ROTATED_NAME_AIR, rotatedClaimRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
+import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import { seatValuesOnGround } from '../../label/areaGround';
 import { shadesFills } from '../line/shared';
 import { PRIORITY, type LabelRequest, type SlotCandidate } from '../../label/solver';
@@ -520,7 +520,7 @@ function categoryLabels(domain: ComboDomain, area: ComboArea, requests: LabelReq
       candidates: catPlan.rotation === 90
         ? [{ slot: 'below', rect: verticalNameRect(band.center(ci), area.catRowY, info.w, catPlan.font, info.lines.length), penalty: 0 }]
         : rotated
-        ? [{ slot: 'below', rect: rotatedClaimRect(band.center(ci), area.catRowY + Math.max(8, info.h * Math.SQRT1_2 / 2 + ROTATED_NAME_AIR), info.h), penalty: 0 }]
+        ? [{ slot: 'below', rect: rotatedNameRect(band.center(ci), area.catRowY, info.h), penalty: 0 }]
         : [
             at('below', area.catRowY + 6, 0),
             // A date/numeric tick row is ONE row, never the stagger tier.

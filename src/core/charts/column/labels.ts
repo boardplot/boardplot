@@ -10,7 +10,7 @@ import { chosenValueIndices } from '../band/valueSelection';
 import { namesOnly } from '../../markVisibility';
 import type { Rect } from '../../geometry';
 import { notApplicableGlyph, numberRange } from '../../format';
-import { categoryLineAlign, placeCategoryTitle, ROTATED_NAME_AIR, rotatedClaimRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
+import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import type { OccupiedIndex } from '../../label/occupied';
 import { REFERENCE_MARKER_R } from '../band/ticks';
 import { PRIORITY, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
@@ -656,7 +656,7 @@ function categoryRequests(domain: ColumnDomain, area: ColumnArea, requests: Labe
       candidates: catPlan.rotation === 90
         ? [{ slot: 'below', rect: verticalNameRect(band.center(ci), area.catRowY, info.w, catPlan.font), penalty: 0 }]
         : rotated
-        ? [{ slot: 'below', rect: rotatedClaimRect(band.center(ci), area.catRowY + Math.max(categoryLabelGap + 2, info.h * Math.SQRT1_2 / 2 + ROTATED_NAME_AIR), info.h), penalty: 0 }]
+        ? [{ slot: 'below', rect: rotatedNameRect(band.center(ci), area.catRowY, info.h), penalty: 0 }]
         : dateTicks ? [below] : [below, belowShifted],
     });
   });
