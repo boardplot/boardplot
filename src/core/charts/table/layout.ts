@@ -65,7 +65,7 @@ import { lastObservedIndex, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
-import { cellDrawsTabular, cellHoldsNumber, emptyMessageRow, expansionRootsHidden, finalClosers, hasNoDataRows, groupSpans, heatColumn, isTotalRow, labelOnlyRow, noteLineIndex, printsFigures, rowGrounds, tableFootnotes, visibleColumns, visibleInlineRows, visibleRows } from './view';
+import { cellDrawsTabular, cellHoldsNumber, emptyMessageRow, expansionRootsHidden, finalClosers, hasNoDataRows, groupSpans, heatColumn, isTotalRow, labelOnlyRow, openParentIds, noteLineIndex, printsFigures, rowGrounds, tableFootnotes, visibleColumns, visibleInlineRows, visibleRows } from './view';
 import { fixedHeightCanvas, rowDrivenHeight, spareShare } from '../../rowCanvas';
 import { heightOmitted, rowSizing, VERIFY_ADVICE, WIDTH_PROBE, TABLE_WIDTH_TEST, SIZE_TOLERANCE, FIXED_SIZE_PROBE, FORCE_COMPACT, ACCEPTANCE_PROBE } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -389,7 +389,7 @@ function prepareTableView(data: TableData, options: TableOptions, table: Resolve
   const dataRows = visibleRows(table, undefined, expansionRootsHidden(table, options.expansion));
   // A table with no data row draws one row under its head that says so; the React grid draws the same row.
   const rows = hasNoDataRows(table) ? [...dataRows, emptyMessageRow(table, DEFAULT_EMPTY_MESSAGE)] : dataRows;
-  const expandedIds = new Set<Id>(rows.map((row) => row.parentId).filter((id): id is Id => id !== undefined));
+  const expandedIds = openParentIds(rows);
   // Column widths follow the full data set: every authored row before topN
   // folds it (collapsed rows included), plus the rows topN generates. Another
   // sort, topN or expansion then keeps every column in place, unless a
@@ -665,7 +665,7 @@ function prepareTableCandidate(
   } {
     const cached = inlineBlocks.get(row);
     if (cached !== undefined) return cached;
-    const lines = visibleInlineRows(row, options.inlineVisibility);
+    const lines = visibleInlineRows(row, options.inlineVisibility, expandedIds);
     const box = ladder.inlineBox(Math.max(ladder.inlineSize(), lines.length ? changeLineFont(theme, ladder, row.step).size : 0));
     const note = labelNoteOf(row);
     const base = note === undefined ? 0 : 1;
@@ -695,7 +695,7 @@ function prepareTableCandidate(
   const inlineFont = (level: number, signed: boolean): FontSpec => ladderInlineFont(theme, ladder, level, signed);
   /** The room a row's unit affix takes on its label's line. */
   function affixRoom(row: ResolvedRow, font: FontSpec): number {
-    if (row.unitAffix === undefined) return 0;
+    if (row.unitAffix === undefined || labelOnlyRow(row, expandedIds)) return 0;
     return theme.table?.qualifier === undefined ? measure(` ${row.unitAffix}`, inlineFont(row.step, false)).width
       : measure(row.unitAffix, qualifierFont(font, theme)).width + (theme.table.qualifier.gap ?? 4);
   }
@@ -898,42 +898,41 @@ function prepareTableCandidate(
       // A wrapping text cell keeps the author's line breaks, also where the whole text would fit on one line.
       const authoredBreak = col.kind === 'text' && col.wrap === true && cell.displayed.includes('\n');
       if (textW <= room - affix && !authoredBreak) continue;
-      // The order before a cut: the unit moves to its own
-      // line under the name, then the name wraps to two lines; the row grows
+      // The order before a cut: the name wraps with its unit behind the last
+      // word, then the unit takes its own line under the name; the row grows
       // for both, so the lines under the label move down with it. A cut is the
       // last resort and keeps the full name as its title.
-      const ownLine = rowLabel && affix > 0;
-      const maxW = ownLine ? room : room - affix;
       // Lines under the label without a label of their own leave their slots free: the label's
       // extra lines sit in them and the row grows only for the rest.
-      const slack = rowLabel && !visibleInlineRows(row, options.inlineVisibility).some((line) => line.label !== '') ? inlineBlock(row).extra : 0;
-      const affixHead = ownLine ? Math.ceil((theme.table?.qualifier === undefined ? inlineFont(row.step, false) : qualifierFont(font, theme)).size * 1.2) : 0;
-      const setHead = (own: number) => {
-        const head = Math.max(0, own - slack);
-        if (head > 0) labelHead.set(row.id, head);
-        if (head > 0) rowExtra.set(row.id, Math.max(rowExtra.get(row.id) ?? 0, head));
-      };
-      if (ownLine) {
-        affixBelow.add(row.id);
-        if (textW <= maxW) {
-          wrappedLines.set(tableCellKey(row.id, col.id), [cell.displayed]);
-          setHead(affixHead);
-          continue;
-        }
-      }
+      const slack = rowLabel && !inlineBlock(row).lines.some((line) => line.label !== '') ? inlineBlock(row).extra : 0;
+      const limit = options.rowLabelLines ?? 2;
       // A row label takes `rowLabelLines` and breaks after _ - / . too, so a long campaign name wraps.
       const wrap = rowLabel
-        ? fitText(cell.displayed, font, Math.max(maxW, 20), options.rowLabelLines ?? 2, measure, { target: options.target, typeRole: 'label', breakAfter: true })
-        : fitText(cell.displayed, font, Math.max(maxW, 20), col.kind === 'text' && col.wrap ? Infinity : 2, measure, { target: options.target, typeRole: 'label' });
+        ? fitText(cell.displayed, font, Math.max(room, 20), limit, measure, { target: options.target, typeRole: 'label', breakAfter: true })
+        : fitText(cell.displayed, font, Math.max(room, 20), col.kind === 'text' && col.wrap ? Infinity : 2, measure, { target: options.target, typeRole: 'label' });
+      let unitHead = 0;
+      if (affix > 0) {
+        const end = wrap.lines[wrap.lines.length - 1]!, cut = end.lastIndexOf(' ');
+        const unitFits = (line: string) => wrap.title === undefined && measure(line, font).width <= room - affix;
+        // The last word goes down to its unit where one more line is free. A name on one line is not
+        // broken for a unit of several words, which reads well on a line of its own.
+        const breaks = wrap.lines.length > 1 || !row.unitAffix!.includes(' ');
+        if (!unitFits(end) && breaks && cut > 0 && wrap.lines.length < limit && unitFits(end.slice(cut + 1))) {
+          wrap.lines = [...wrap.lines.slice(0, -1), end.slice(0, cut), end.slice(cut + 1)];
+        } else if (!unitFits(end)) {
+          affixBelow.add(row.id);
+          unitHead = Math.ceil((theme.table?.qualifier === undefined ? inlineFont(row.step, false) : qualifierFont(font, theme)).size * 1.2);
+        }
+      }
       const last = rowLabel && wrap.title !== undefined
-        ? distinctCut(cell.displayed, wrap.lines, labelTexts(col.id), font, Math.max(maxW, 20), measure, true) : undefined;
+        ? distinctCut(cell.displayed, wrap.lines, labelTexts(col.id), font, Math.max(room, 20), measure, true) : undefined;
       if (last !== undefined) wrap.lines = [...wrap.lines.slice(0, -1), last];
       wrappedLines.set(tableCellKey(row.id, col.id), wrap.lines);
       if (wrap.title !== undefined) cutTitles.set(tableCellKey(row.id, col.id), wrap.title);
       // Whole pixels: the grid stays on integer y and its rules stay crisp.
-      const grow = Math.ceil((wrap.lines.length - 1) * font.size * 1.2);
-      if (rowLabel) setHead(grow + affixHead);
-      else if (grow > 0) rowExtra.set(row.id, Math.max(rowExtra.get(row.id) ?? 0, grow));
+      const grow = Math.max(0, Math.ceil((wrap.lines.length - 1) * font.size * 1.2) + unitHead - slack);
+      if (grow > 0) rowExtra.set(row.id, Math.max(rowExtra.get(row.id) ?? 0, grow));
+      if (rowLabel && grow > 0) labelHead.set(row.id, grow);
     }
   }
   const plannedCellText = new Map<string, ReturnType<typeof cellText>>();
@@ -1511,6 +1510,11 @@ function prepareTableCandidate(
       part: 'tableGroupDivider',
     }));
   }
+  // The authored row grounds lie under the dividers, so a shaded row does not break the line.
+  for (const row of rows) {
+    const css = authoredGround(row, isTotalRow(row)), { y, h } = rowY.get(row.id)!;
+    if (css !== undefined) nodes.push({ t: 'rect', id: `statementground:${row.id}`, rect: { x: rowX, y, w: rowW, h }, fill: { css }, owner: { rowId: row.id }, part: 'tableStatementGround' });
+  }
   if (hasGroups) {
     for (const [groupIndex, g] of table.columnGroups.entries()) {
       if (groupIndex === 0 || spans[groupIndex]!.span === 0) continue;
@@ -1630,7 +1634,6 @@ function prepareTableCandidate(
     const customGround = authoredGround(row, isTotal);
     // `table.grounds.section`: the section row's own ground, across the full row.
     if (isSection && theme.table?.grounds?.section !== undefined) nodes.push({ t: 'rect', id: `sectionground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { token: 'background', theme: { kind: 'table-ground', ground: 'section' } }, owner: { rowId: row.id }, part: 'tableSectionGround' });
-    if (customGround !== undefined) nodes.push({ t: 'rect', id: `statementground:${row.id}`, rect: { x: rowX, y: ry, w: rowW, h: rh }, fill: { css: customGround }, owner: { rowId: row.id }, part: 'tableStatementGround' });
     if (row.kind === 'result' && theme.table?.resultRule !== 'none') nodes.push(rule(`rule:result:${row.id}`, ry, { token: theme.table?.resultRule === 'rule' ? 'rule' : 'ink' }, strokeToken(theme, 'hair'), 'tableResultRule'));
     if (ground !== undefined && customGround === undefined && !(isTotal && totalGroundless)) {
       const part = isTotal ? 'tableTotalGround' : ground === 'emphasis' ? 'tableGroupGround' : 'tableGroupBand';
@@ -2039,7 +2042,7 @@ function prepareTableCandidate(
     }
     const drawnAlign = sectionLabel ? 'start' : align;
     const textTop = lines.length > 1
-      ? (stacked ? blockTop : ry + (rh - lines.length * font.size * 1.2) / 2)
+      ? (stacked ? textY : ry + (rh - lines.length * font.size * 1.2) / 2)
       : textY;
     // A 'strong' column carries the header's weight down its cells; a glyph
     // never does, and a total row already sets its own.

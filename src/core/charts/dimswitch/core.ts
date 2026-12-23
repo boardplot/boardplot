@@ -153,7 +153,7 @@ function layoutForm(data: DimSwitchData, options: DimSwitchOptions, form: DimSwi
   const {[VERIFY_ADVICE]:_verify,...kept}=compiled.options as typeof compiled.options & {[VERIFY_ADVICE]?:boolean};
   // The note of a partial window with no head may lose its place in a fixed frame's line budget. An open height prints every note.
   const partialNote=compiled.partialNote, offFrame=partialNote!==undefined && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed?.height===true && !heightOmitted(options.size) && !compiled.warnings.some(warning=>warning.code===PARTIAL_NOTE_OFF_FRAME) && geometry.frame?.noteList?.some(note=>note.text===partialNote && !note.inFrame)===true;
-  return {...geometry,type:'dimswitch',warnings:[...dimSwitchTableWarnings(geometry.warnings,options.columnOverrides),...compiled.warnings,...(offFrame ? [partialNoteWarning(partialNote)] : []),...(options.format ? [{code:'format-unused',severity:'warn' as const,field:['options','format'],message:'DimSwitch measures supply their own formats. Set measures[].format.'}] : [])],derived:{
+  return {...geometry,type:'dimswitch',warnings:[...dimSwitchTableWarnings(geometry.warnings,options),...compiled.warnings,...(offFrame ? [partialNoteWarning(partialNote)] : []),...(options.format ? [{code:'format-unused',severity:'warn' as const,field:['options','format'],message:'DimSwitch measures supply their own formats. Set measures[].format.'}] : [])],derived:{
     ...geometry.derived,compiled:{data:compiled.data,options:kept},omissions:compiled.omissions,
     get computedCells() {
       const originalRows = new Map(resolved.table.rows.map(row => [row.id, row]));
@@ -235,11 +235,11 @@ function layoutDimSwitch(data: DimSwitchData, options: DimSwitchOptions, forms: 
     const latestOnly=card(periods-shown);
     if (!fixedFits(latestOnly)) return latestOnly.draw();
   }
-  let best=latest;
+  let best=latest, first: CardTrial | undefined;
   if (!best) {
     const full=layoutForm(data,regular,{},forms);
     if (!steps || fits(full)) return full;
-    const first=card(0);
+    first=card(0);
     if (fits(first)) return first.draw();
     best=mostShown(card,periods,{shown:periods,geometry:first});
   }
@@ -267,8 +267,15 @@ function layoutDimSwitch(data: DimSwitchData, options: DimSwitchOptions, forms: 
   }
   // The check lays out one more card. Past PROBE_PERIODS that layout is the cost of the whole request, and such a
   // table already shows only its latest periods, so its advice stays unchecked.
-  return checkedCardAdvice(best.geometry.draw(),best.shown<periods && periods<=PROBE_PERIODS ? (size) => next?.warnings.some(warning=>warning.code==='table-tight-spacing') ? next : layoutForm(data,{...options,size,
+  const drawn=checkedCardAdvice(best.geometry.draw(),best.shown<periods && periods<=PROBE_PERIODS ? (size) => next?.warnings.some(warning=>warning.code==='table-tight-spacing') ? next : layoutForm(data,{...options,size,
     [TARGET_SIZE]:{sizePx:{width:size.width,height:size.height ?? Math.round(size.width*9/16)},fixed:{width:true,height:size.height!==undefined}}} as DimSwitchOptions,{card:true,hide:periods-best.shown-1},forms) : undefined);
+  if (best.shown===periods) return drawn;
+  // The width of the full card at regular spacing. Where that frame takes larger text, the tight spacing makes up for it.
+  const width=first?.sizing && Math.ceil(first.sizing.minWidth);
+  drawn.warnings.push({code:'dimswitch-periods-omitted',severity:'info',field:['options','size'],
+    message:`The table is too narrow for every period, so it leaves out ${periods-best.shown} of ${periods}: ${hostPeriods(data,options).slice(0,periods-best.shown).map(period=>period.label).join(', ')}.`,
+    suggest:`Give the table ${width===undefined ? 'more' : `${width} px of`} width to show every period.`});
+  return drawn;
 }
 
 type AdvisedSize = { width: number; height?: number };

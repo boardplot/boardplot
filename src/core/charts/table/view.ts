@@ -100,7 +100,7 @@ export function tableFootnotes(
 export function treeChildCounts(table: ResolvedTable): Map<Id, number> {
   const counts = new Map<Id, number>();
   for (const row of table.rows) {
-    if (row.parentId === undefined || row.inline === true) continue;
+    if (row.parentId === undefined || row.inline === true || row.stays === true) continue;
     counts.set(row.parentId, (counts.get(row.parentId) ?? 0) + 1);
   }
   return counts;
@@ -230,12 +230,12 @@ export function visibleRows(
   return table.rows.filter((row) => {
     if (row.inline === true) return false;
     if (rootsHidden && underARoot(row, rowById)) return false;
-    let parentId = row.parentId;
-    while (parentId !== undefined) {
-      const parent = rowById.get(parentId);
-      // A foldable: false parent keeps its children whatever the set says.
-      if (collapsedIds.has(parentId) && parent?.foldable !== false) return false;
-      parentId = parent?.parentId;
+    let child: ResolvedRow | undefined = row;
+    while (child?.parentId !== undefined) {
+      const parent = rowById.get(child.parentId);
+      // A foldable: false parent keeps its children whatever the set says, and so does a child that stays.
+      if (collapsedIds.has(child.parentId) && parent?.foldable !== false && child.stays !== true) return false;
+      child = parent;
     }
     return true;
   });
@@ -430,13 +430,15 @@ export function sortRows(table: ResolvedTable, sort?: TableSort | null, locale?:
  * The lines one row prints inside its own cells, in authored order: the ones
  * whose `inlineGroup` the host has not switched off. An absent group is
  * visible, so a table with no Changes control draws every authored line.
- * Section rows and totals carry none (the ladder gives them no room).
+ * Section rows and totals carry none (the ladder gives them no room), and a
+ * member row in `expanded` prints only its name.
  */
 export function visibleInlineRows(
   row: ResolvedRow,
   visibility?: Readonly<Record<Id, boolean>>,
+  expanded?: ReadonlySet<Id>,
 ): ResolvedRow[] {
-  if (row.role !== 'data' || row.inlineRows === undefined) return [];
+  if (row.role !== 'data' || row.inlineRows === undefined || (expanded !== undefined && labelOnlyRow(row, expanded))) return [];
   return row.inlineRows.filter((line) => visibility?.[line.inlineGroup ?? line.id] !== false);
 }
 
@@ -502,6 +504,10 @@ export function inCellBarMaxima(
   return maxima;
 }
 
+/** The parents with a child drawn that a fold would hide. */
+export const openParentIds = (rows: readonly ResolvedRow[]): Set<Id> =>
+  new Set(rows.filter((row) => row.stays !== true).map((row) => row.parentId).filter((id): id is Id => id !== undefined));
+
 /** A closing total row: a result or driver line in the totals role reads as a body row. */
 export const isTotalRow = (row: ResolvedRow): boolean => row.role === 'total' && row.kind !== 'result' && row.kind !== 'driver';
 
@@ -532,7 +538,7 @@ export function cellPrinted(
 ): (rowId: Id, colId: Id) => boolean {
   const rows = new Set(laidOut.rows.map((row) => row.id));
   const byId = new Map(table.rows.map((row) => [row.id, row]));
-  const expanded = new Set(laidOut.rows.map((row) => byId.get(row.id)?.parentId).filter((id): id is Id => id !== undefined));
+  const expanded = openParentIds(laidOut.rows.map((row) => byId.get(row.id)).filter((row) => row !== undefined));
   const columns = new Set(laidOut.columns.map((column) => column.id));
   const labels = new Set(table.columns.filter((column) => column.kind === 'rowLabel').map((column) => column.id));
   // `figures: false` leaves a heat lane's figures to its grounds; a closing total still prints.
@@ -542,7 +548,7 @@ export function cellPrinted(
   // Each shown line, and the columns where a note of its parent takes its slot.
   const lines = new Map<Id, Set<Id>>();
   for (const row of table.rows) if (rows.has(row.id)) {
-    const shown = visibleInlineRows(row, options.inlineVisibility);
+    const shown = visibleInlineRows(row, options.inlineVisibility, expanded);
     for (const line of shown) lines.set(line.id, new Set());
     for (const column of noteLines) if (row.cells[column.id]?.note !== undefined) lines.get(shown[noteLineIndex(shown, column.id)]?.id ?? '')?.add(column.id);
   }

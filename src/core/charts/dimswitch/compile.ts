@@ -12,7 +12,7 @@ import { closestKey } from '../../schema/unknownKeyWords';
 import { cappedItems } from '../../frame';
 import { localeStrings, stringFields } from '../../strings';
 import { chartString as tableString } from '../../strings/table';
-import { AUTHORED_EXAMPLES, AUTOMATIC_FORMAT, LABEL_ONLY_ROW, MAGNITUDE_FIGURES, MAGNITUDE_GROUP, parseFormatExample, percentChangeSpec, PERIOD_FIGURES, RULE_SET, readFormatExamples, specUnitKind, UNIT_STAND_INS, unitMagnitude, withUnitStandIns, type MagnitudeGroupSource } from '../../formatSpec';
+import { AUTHORED_EXAMPLES, AUTOMATIC_FORMAT, LABEL_ONLY_ROW, MAGNITUDE_FIGURES, MAGNITUDE_GROUP, parseFormatExample, percentChangeSpec, PERIOD_FIGURES, STAYING_ROW, RULE_SET, readFormatExamples, specUnitKind, UNIT_STAND_INS, unitMagnitude, withUnitStandIns, type MagnitudeGroupSource } from '../../formatSpec';
 import type { RuleSet } from '../../numberRule';
 import { requestMemo } from '../../layoutPlan';
 import { fixedNumbers } from '../../fixedLists';
@@ -30,7 +30,7 @@ const key = (...parts: string[]) => JSON.stringify(parts);
 export class DimSwitchIdError extends NormalizeError {}
 
 /** The caller edits dimswitch widths, not the columns made by this compiler. */
-export function dimSwitchTableWarnings(warnings: readonly LintWarning[], overrides?: DimSwitchOptions['columnOverrides']): LintWarning[] {
+export function dimSwitchTableWarnings(warnings: readonly LintWarning[], { columnOverrides: overrides, widths }: Pick<DimSwitchOptions, 'columnOverrides' | 'widths'>): LintWarning[] {
   return warnings.map(warning => {
     if ((warning.code !== 'table-column-clipped' && warning.code !== 'table-column-widened') || warning.owner?.colId === undefined) return warning;
     const id = warning.owner.colId;
@@ -39,6 +39,7 @@ export function dimSwitchTableWarnings(warnings: readonly LintWarning[], overrid
     if (overrides?.[id]?.width !== undefined) return { ...warning, field: ['options', 'columnOverrides', id, 'width'],
       suggest: `Set options.columnOverrides.${id}.width to ${need} px or more so this column fits.` };
     return { ...warning, field: ['options', 'widths', width],
+      ...(widths?.[width] === undefined ? { message: warning.message.replace('the authored width', 'its default width') } : {}),
       suggest: `Set options.widths.${width} to ${need} px or more so this column fits.` };
   });
 }
@@ -790,7 +791,9 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   // The rows a hidden Total still builds: their figures set the precision the members print.
   const totalRows=new Set<TableRow>();
   // Size bars compare members of one measure; collected while the rows are built.
-  const bars:{row:TableRow;measure:string;col:string;value:number}[]=[];
+  const bars:{row:TableRow;parent:string|undefined;measure:string;col:string;value:number}[]=[];
+  // The member rows of each measure that can carry a bar, with or without a value in a column.
+  const barRows=new Map<string,number>();
   // Relative change cells, so the relative changes of each measure print as one change set.
   const relativeChanges = new Map<string, { v: number; format?: string }[]>();
   const relativeChange = (measure: string, cell: TableCell) => {
@@ -992,7 +995,10 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     if (m.scale === 'money' || m.scale === 'count' || (m.format === undefined && m.unit === undefined)) Object.assign(row, { [MAGNITUDE_GROUP]: m.id });
     if (line && line.levels.length > 0) Object.assign(row, { [PERIOD_FIGURES]: [line.levels] });
     // A member's bar compares it with the other members in that column (the Total would always win).
-    if (sized && member!==totalId) for (const col of barColumns) {const value=values.get(col)?.raw; if (typeof value==='number') bars.push({row,measure:m.id,col,value});}
+    if (sized && member!==totalId) {
+      barRows.set(m.id,(barRows.get(m.id) ?? 0)+1);
+      for (const col of barColumns) {const value=values.get(col)?.raw; if (typeof value==='number') bars.push({row,parent:parentId,measure:m.id,col,value});}
+    }
     if (m.divider && (kind==='measure' || kind==='split')) row.divider=true;
     rows.push(row);
     // No displayed period has a ref: the change line would be empty, so it is left out.
@@ -1012,8 +1018,9 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     if (m.sign === -1) row.sign = -1;
     else if (!first) row.operator = '+';
   };
-  const addSplits=(m:DimSwitchMeasure,member:string,parentId:string|undefined,rung:number) => {
-    if (options.splits) for (const split of data.measures.filter(s=>(s.parentId===m.id || s.splitOf===m.id) && applies(s,member))) addMeasure(split,member,parentId,rung+1,split.label,'split');
+  const splitRows:{row:TableRow;under:string}[]=[];
+  const addSplits=(m:DimSwitchMeasure,member:string,parentId:string|undefined,rung:number,under:string) => {
+    if (options.splits) for (const split of data.measures.filter(s=>(s.parentId===m.id || s.splitOf===m.id) && applies(s,member))) splitRows.push({row:addMeasure(split,member,parentId,rung+1,split.label,'split'),under});
   };
   /** The deepest statement line: by measure, members open after the whole statement. */
   const statementDepth = Math.max(1, maxOf(data.measures.filter(inStatement).map(lineLevel)));
@@ -1026,7 +1033,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     addMembers?: (measure: DimSwitchMeasure, parentId: string, level: number) => void) => {
     const row = addMeasure(m, member, parent, rung);
     if (inStatement(m)) statementRow(m, row, first);
-    addSplits(m, member, parent, rung);
+    addSplits(m, member, parent, rung, row.id);
     const kids = childrenOf(m.id);
     if (kids.length) {
       levels[row.id] = (addMembers ? 0 : memberLevels) + lineLevel(m) + 1;
@@ -1050,7 +1057,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
       for (const member of ordered(parentMember)) {
         if (!applies(m,member.id) && !parentsOf(m).has(member.id)) continue;
         const row=addMeasure(m,member.id,parent,rung,member.label,'detail');
-        addSplits(m,member.id,parent,rung);
+        addSplits(m,member.id,parent,rung,row.id);
         levels[row.id]=statementDepth+memberLevel+1;
         walk(m,row.id,rung+1,member.id,memberLevel+1);
       }
@@ -1125,21 +1132,21 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     };
     walk(undefined,undefined,0);
   }
-  // A bar column compares one measure, the one most of its bars belong to (the first authored on a tie). A bar is a member's
-  // share of its largest sibling, so a parent never dwarfs its own parts; siblings whose bars all reach 90 % of the track draw none.
+  // The bars of a table compare one measure, the one with the most member rows (the first authored on a tie), so a missing value
+  // or a period that a card leaves out never moves them. A column has one scale for the members of every level, folded or not,
+  // so a longer bar is always a larger value; siblings that all reach 90 % of their largest draw none.
   const measureOrder=new Map(data.measures.map((m,i)=>[m.id,i]));
   // Grouped once by column, in first-seen order: a filter per column grew with columns x cells.
   const byCol=<T extends {col:string}>(entries:T[]) => {const groups=new Map<string,T[]>();for (const entry of entries) {const group=groups.get(entry.col);if (group) group.push(entry); else groups.set(entry.col,[entry]);}return groups;};
+  const chosen=[...barRows].sort((a,b)=>b[1]-a[1] || measureOrder.get(a[0])!-measureOrder.get(b[0])!)[0]?.[0];
   let barDrawn=false;
-  for (const [col,inCol] of byCol(bars)) {
-    const counts=new Map<string,number>();
-    for (const bar of inCol) counts.set(bar.measure,(counts.get(bar.measure) ?? 0)+1);
-    const chosen=[...counts].sort((a,b)=>b[1]-a[1] || measureOrder.get(a[0])!-measureOrder.get(b[0])!)[0]![0];
-    for (const parent of new Set(inCol.map(bar=>bar.row.parentId))) {
-      const siblings=inCol.filter(bar=>bar.measure===chosen && bar.row.parentId===parent), max=Math.max(0,maxOf(siblings.map(bar=>bar.value)));
+  for (const [col,inCol] of byCol(bars.filter(bar=>bar.measure===chosen))) {
+    const scale=maxOf(inCol.map(bar=>bar.value));
+    for (const parent of new Set(inCol.map(bar=>bar.parent))) {
+      const siblings=inCol.filter(bar=>bar.parent===parent), max=Math.max(0,maxOf(siblings.map(bar=>bar.value)));
       if (max<=0 || siblings.every(bar=>bar.value/max>=0.9)) continue;
       barDrawn=true;
-      if (options.bars!==false) for (const bar of siblings) bar.row.cells![col]=withBar(bar.row.cells![col]!,bar.value/max);
+      if (options.bars!==false) for (const bar of siblings) bar.row.cells![col]=withBar(bar.row.cells![col]!,bar.value/scale);
     }
   }
   if (options.bars===false && !barDrawn) warnings.push({code:'option-ignored',severity:'warn',field:['options','bars'],
@@ -1152,6 +1159,8 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   if (variant==='by-member' && totalHidden && options.totalPosition==='bottom') warnings.push({code:'option-ignored',severity:'warn',field:['options','totalPosition'],
     message:'options.totalPosition has nothing to move, because rowVisibility hides the Total block.',suggest:'Remove options.totalPosition, or show the Total.'});
   const parents=new Set(rows.filter(r=>!r.inline && r.parentId).map(r=>r.parentId!));
+  // The splits of a line with children come first among them, and a fold of the line keeps them. A line without children gets no fold for its splits.
+  for (const {row,under} of splitRows) if (parents.has(under)) {row.parentId=under; Object.assign(row,{[STAYING_ROW]:true});}
   for (const id of Object.keys(levels)) if (!parents.has(id)) delete levels[id];
   const maxDepth=Math.max(1,maxOf(Object.values(levels)));
   if (data.measures.length && (!Number.isInteger(depth) || depth<1 || depth>maxDepth)) throw new NormalizeError('invalid-data', 'options.depth', `dimswitch depth must be between 1 and ${maxDepth} (the outline levels of this table); got ${depth}`, `use a depth from 1 to ${maxDepth}`);

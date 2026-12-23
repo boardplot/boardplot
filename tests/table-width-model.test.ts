@@ -103,3 +103,14 @@ it('pays for the divider border at both ends of a column group', () => {
   const ruled = tableWidths(table, theme, defaultMeasurer, { cellPadX: 3 }, { groupStart: new Set(['a']), groupEnd: new Set(['b']) }).widths;
   expect([ruled.get('a')! - plain.get('a')!, ruled.get('b')! - plain.get('b')!]).toEqual([1, 1]);
 });
+
+// A folded row's long unit counted on one line, so on a phone the label track filled the box and no figure was in
+// view. The browser never breaks between name and unit, so a track sized for that break cut the unit.
+it('lets the unit wrap with its row label where a scrolling host is too narrow', () => {
+  const label = (text: string, unitAffix?: string) => tableWidths(resolveTable({
+    columns: [{ id: 'label', kind: 'rowLabel', label: 'Channel' }, { id: 'a', kind: 'value', label: 'Range', width: 110 }, { id: 'b', kind: 'value', label: 'Week 1', width: 110 }],
+    rows: [{ id: 'paid', label: text, unitAffix, cells: { a: 1600, b: 1660 } }],
+  } as TableData, {}).table, resolveTheme('bridge'), defaultMeasurer, {}, { scroll: true, available: 300 }).widths.get('label')!;
+  expect(label('Paid search', 'Marketing spend including agency fees, $') + 110).toBeLessThan(300);
+  expect(label('Paid Search', 'Marketing spend, $')).toBeGreaterThanOrEqual(label('Paid\u00a0Search\u00a0Marketing'));
+});

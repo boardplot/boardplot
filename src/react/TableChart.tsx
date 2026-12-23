@@ -2049,6 +2049,8 @@ function columnExtras(column: ResolvedColumn, groupMarks: GroupMarks): { pinEnd:
 /** One top-level row and everything under it; the tree the grid renders. */
 interface TableRowNode {
   row: ResolvedRow;
+  /** The children a fold keeps, drawn before the others. */
+  staying: TableRowNode[];
   children: TableRowNode[];
 }
 
@@ -2070,7 +2072,7 @@ function tableRowTree(rows: readonly ResolvedRow[], rootsHidden = false): TableR
   const roots: TableRowNode[] = [];
   for (const row of rows) {
     if (row.inline === true) continue;
-    nodes.set(row.id, { row, children: [] });
+    nodes.set(row.id, { row, staying: [], children: [] });
   }
   for (const row of rows) {
     const node = nodes.get(row.id);
@@ -2084,7 +2086,7 @@ function tableRowTree(rows: readonly ResolvedRow[], rootsHidden = false): TableR
     if (rootsHidden && row.role === 'data' && row.foldable !== false
       && (parent === undefined || (parent.row.role === 'section' && parent.row.foldable !== false))) continue;
     if (parent === undefined) roots.push(node);
-    else parent.children.push(node);
+    else (row.stays === true ? parent.staying : parent.children).push(node);
   }
   return roots;
 }
@@ -2485,12 +2487,13 @@ const TableRowGroup = memo(function TableRowGroup({ node, hidden, ...shared }: S
     setClosing(collapsed && node.children.length > 0 && !shared.mountCollapsed);
   }
   const closed = useCallback(() => setClosing(false), []);
-  const deferred = !shared.mountCollapsed && !shared.paintOffscreenRows && node.children.length === 0;
+  const deferred = !shared.mountCollapsed && !shared.paintOffscreenRows && node.children.length + node.staying.length === 0;
   return (
     <div className="bp-rowwrap" data-bp-row-wrap={node.row.id}
       data-bp-defer-row={deferred ? '' : undefined}
       style={deferred ? { '--bp-defer-lines': visibleInlineRows(node.row, shared.inlineVisibility).length, ...(shared.deferLabelLines === undefined ? {} : { '--bp-defer-label-lines': shared.deferLabelLines(node.row) }) } as CSSProperties : undefined}>
       {gridRow(node.row, collapsed, hidden, shared)}
+      {node.staying.map((child) => <TableRowGroup key={child.row.id} node={child} hidden={hidden} {...shared} />)}
       {node.children.length > 0 && (shared.mountCollapsed || !collapsed || closing) ? (
         <TableChildren rowId={node.row.id} collapsed={collapsed} onClosed={closing ? closed : undefined}>
           {node.children.map((child) => (

@@ -79,6 +79,9 @@ export const LABEL_ONLY_ROW = Symbol('label-only-row');
  */
 export const RULE_SET = Symbol('rule-set');
 export type LabelOnlyRowSource = { [LABEL_ONLY_ROW]?: true };
+/** A composing chart's child row that stays drawn while its parent is folded, before the rows the fold hides. */
+export const STAYING_ROW = Symbol('staying-row');
+export type StayingRowSource = { [STAYING_ROW]?: true };
 
 export interface NumberFormatSpec {
   decimals: number;

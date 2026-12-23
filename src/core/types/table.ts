@@ -794,6 +794,8 @@ export interface ResolvedRow {
   spacer?: number;
   /** Present only on a parent the reader cannot fold. */
   foldable?: false;
+  /** A child that a fold of its parent does not hide; it comes before the children that fold. */
+  stays?: true;
   /** A section heading's status chip, its tone resolved. */
   badge?: { text: string; tone: 'good' | 'warn' | 'bad' | 'neutral' };
   cells: Record<Id, ResolvedCell>;

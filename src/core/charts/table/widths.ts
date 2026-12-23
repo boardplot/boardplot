@@ -16,13 +16,13 @@ import type { RenderTarget } from '../../types/options';
 import type { PresentationInfo } from '../../types/sizing';
 import { fieldHeadText } from './headFace';
 import { columnHeaderAffix } from './resolve';
-import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, heatColumn, printsFigures, cellDrawsTabular } from './view';
+import { visibleColumns, visibleRows, visibleInlineRows, treeChildCounts, openParentIds, heatColumn, printsFigures, cellDrawsTabular } from './view';
 import { operatorWidth, qualifierFont } from './statement';
 import { groupHeadingFaces, groupHeadingFloors, groupHeadingNeed, groupHeadingWrap } from './groupHeading';
 import {
   DENSE_COLUMNS, LABEL_WRAP_FLOOR, STRONG_PARENTS, SOFT_LABEL_CAP, inlineLabelIndent, cellPadStart, cellPadEnd, cellPadX as trackCellPadX,
   tableFonts, rowFont as ladderRowFont, kindFont, strongColumnFont, labelIndents, inlineFont as ladderInlineFont,
-  changeLineFont, encodingReserve, intrinsicColumnWidth, authoredTrackWidth, authoredWidthWarnings,
+  changeLineFont, encodingReserve, wrappedUnitWidth, intrinsicColumnWidth, authoredTrackWidth, authoredWidthWarnings,
   browserSlack, wrapFloorWidth, sectionChipFloor, collapsedHintWidth, headsFit, frameFillAmounts, primeValueBodyWidths,
   SORT_CHEVRON_RESERVE, DEFAULT_TRACK_GROWTH, headerContentWidth, columnTracks, type TableFonts, type WidthContext, type BodyWidthMeasurements,
 } from './tracks';
@@ -267,7 +267,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
     if (labelFloor > 0) for (const target of [widths, minimumWidths]) target[columnIndex.get(labelColumn!.id)!] = Math.max(target[columnIndex.get(labelColumn!.id)!]!, labelFloor);
     if (view.scroll && labelColumn?.width === undefined && labelColumn !== undefined) {
       labelFloor = Math.max(labelFloor, view.labelKeep ?? 0, intrinsicColumnWidth(labelColumn, widthRows, {
-        ...context, hint: undefined, labelLines: options.rowLabelLines ?? 2,
+        ...context, hint: undefined, labelLines: options.rowLabelLines ?? 2, unitWraps: (options.rowLabelLines ?? 2) > 1,
       }) + labelLead + (view.groupEnd?.has(labelColumn.id) ? 1 : 0));
     }
     // Prose columns that set the width with their one-line text, where
@@ -284,13 +284,14 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
   }
   /**
    * The narrowest label track at which no row label, inline label or head word is cut and no unit runs past the
-   * column (LABEL_WRAP_FLOOR). A unit on its own line may use the cell air on its right, as it always has.
+   * column (LABEL_WRAP_FLOOR). A unit on its own line may use the cell air on its right, as it always has. In a
+   * scrolling host the unit may wrap with its label instead.
    */
   function labelWrapFloor(col: ResolvedColumn, faces: TableFonts): number {
     let text = rowIndent(0) + Math.max(0, ...columnHeaderText(col).split(/\s+/).map((word) => measure(word, faces.header).width));
     let unit = 0;
     // The drawn rows: a static frame holds what it prints, not the rows its folds hide. An open member prints no unit.
-    const open = new Set(rows.map((row) => row.parentId));
+    const open = openParentIds(rows);
     for (const row of rows) {
       const cell = row.cells[col.id];
       if (row.role === 'section' || row.inline === true || !cell?.displayed) continue;
@@ -299,10 +300,11 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       text = Math.max(text, indent + lineBlockWidth(cell.displayed, options.rowLabelLines ?? 2, font, measure, true));
       if (row.unitAffix !== undefined && !(row.kind === 'member' && open.has(row.id))) {
         const unitFont = theme.table?.qualifier === undefined ? { ...inlineFont(row.step, false), ...(font.style ? { style: font.style } : {}) } : qualifierFont(font, theme);
-        unit = Math.max(unit, indent + measure(row.unitAffix, unitFont).width);
+        const alone = measure(row.unitAffix, unitFont).width;
+        unit = Math.max(unit, indent + (view.scroll ? Math.min(alone, wrappedUnitWidth(cell.displayed, row.unitAffix, options.rowLabelLines ?? 2, font, theme, measure) + padEnd(col)) : alone));
       }
       // Only the lines the cell prints: a hidden line (the effect line by default) shows in the hover, not here.
-      for (const line of visibleInlineRows(row, options.inlineVisibility)) {
+      for (const line of visibleInlineRows(row, options.inlineVisibility, open)) {
         if (line.label) text = Math.max(text, indent + inlineLabelIndent(theme) + measure(line.label, changeLineFont(theme, ladder, row.step, true)).width);
       }
     }
@@ -738,7 +740,7 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     const track = grown ?? widths[columnIndex.get(col.id)!]!;
     const minimum = col.kind === 'rowLabel' && col.width !== undefined && minimumWidths[columnIndex.get(col.id)!]! > track
       ? intrinsicColumnWidth(col, widthRows, { ...chosen.context, labelLines: options.rowLabelLines ?? 2 }) : minimumWidths[columnIndex.get(col.id)!]!;
-    const found = authoredWidthWarnings(col, table.columns.findIndex(authored => authored.id === col.id), track, minimum, chosen.context);
+    const found = authoredWidthWarnings(col, table.columns.findIndex(authored => authored.id === col.id), track, minimum, widthRows, chosen.context);
     warnings.push(...(grown === undefined ? found : found.filter(warning => warning.code === 'table-column-widened'
       || widths[columnIndex.get(col.id)!]! < minimumWidths[columnIndex.get(col.id)!]!)));
   }

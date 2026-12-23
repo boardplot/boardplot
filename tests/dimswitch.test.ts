@@ -70,6 +70,23 @@ it('gives a money measure one rule set across its columns', () => {
  // Default number rule: before "1.1M", "0.09M", "0.09M".
  expect(['range','p1','p2'].map(col=>row('b','amount',data).cells[col]!.displayed)).toEqual(['1.1M','90k','90k']);
 });
+// A sub-member filled the track beside a larger member of another parent, so the shorter bar was the larger value.
+it('draws the size bars of a column on one scale at every member level', () => {
+ const drawn=visibleRows(resolveDimSwitch(exampleData,{depth:3}).table).map(r=>r.cells.range!).filter(c=>c.bar);
+ expect(drawn.length).toBeGreaterThan(2);
+ const [first]=drawn, perUnit=first!.bar!/(first!.raw as number);
+ for (const cell of drawn) expect(cell.bar!/(cell.raw as number)).toBeCloseTo(perUnit,10);
+});
+
+// One missing revenue value moved the size bars of that week to Marketing spend, while the other columns kept them on Net revenue.
+it('draws the size bars of every column on one measure when a value is missing', () => {
+ const data=structuredClone(exampleData);
+ // Every member has both measures, so only the gap could decide between them.
+ for (const fact of data.facts) if (fact.memberId==='organic') Object.assign(fact.sums,{spend:900});
+ data.facts.find(fact=>fact.memberId==='organic' && fact.periodId==='w1')!.sums.rev=null;
+ const barred=(col:string)=>[...new Set(resolveDimSwitch(data).table.rows.filter(r=>r.cells[col]?.bar).map(r=>(JSON.parse(r.id) as string[])[2]))];
+ expect(['range','w1','w2'].map(barred)).toEqual([['revenue'],['revenue'],['revenue']]);
+});
 // A relative change of 1.4 against 1.6 printed "−12%": the float −12.499999999999996 rounded without the cleaning of float noise the rule uses.
 it('cleans a relative change of float noise before it rounds', () => {
  const lift=getFixtures('dimswitch').find(f=>f.id==='total-rate-lift')!;
@@ -173,6 +190,11 @@ describe('dimswitch compiler',()=>{
   expect([1,2,3].map(d=>rows('by-measure',d).length)).toEqual([4,10,18]);
   expect([1,2,3].map(d=>rows('by-member',d).length)).toEqual([7,15,23]); // no section row repeats the dimension label
  });
+ // The Total's splits came after the last member at the member indent, so they read as two more channels.
+ it('puts the splits of a KPI row before its members and keeps them when the row is folded',()=>{
+  expect(rows('by-measure',2,true).slice(0,4).map(row=>row.kind)).toEqual(['measure','split','split','detail']);
+  expect(rows('by-measure',1,true).slice(0,4).map(row=>row.kind)).toEqual(['measure','split','split','measure']);
+ });
  it('adds splits without changing the depth defaults',()=>{
   for(const variant of ['by-measure','by-member'] as const) for(const depth of [1,2,3]) {
    expect(compileDimSwitch(exampleData,{variant,depth,splits:true}).depthCollapsed).toEqual(compileDimSwitch(exampleData,{variant,depth}).depthCollapsed);
@@ -245,6 +267,23 @@ describe('dimswitch compiler',()=>{
   const one=counted.frame.noteList!.find(n=>n.kind==='disclosure')!;
   const drawn=counted.scene.filter(n=>n.t==='text'&&counted.frame.footnoteNodeIds?.includes(n.id)).map(n=>n.t==='text'?n.lines.join(' '):'').join(' ');
   expect(one.text).toBe('W1 not shown at this width.');expect(one.short).toMatch(/^1 item/);expect(drawn).toContain(one.short);
+ });
+ // A narrow static table left out its oldest periods with a note in the list, and no warning told the author or an agent.
+ it('warns with the names of the periods a narrow table leaves out and a width that shows them',()=>{
+  // Thirteen periods need a frame wide enough for larger text.
+  for(const [count,width] of [[4,300],[13,320]] as const){
+   const periods=Array.from({length:count},(_,i)=>({id:`p${i+1}`,label:`Period ${i+1}`}));
+   const data:DimSwitchData={dimension:{label:'Segment',total:{id:'total',label:'Total'},members:[],headline:['orders']},measures:[{id:'orders',label:'Orders',scale:'count',value:{field:'orders'}}],
+    periods:[{id:'range',label:'Range',kind:'range'},{id:'prior',label:'Prior',kind:'prior'},...periods],
+    facts:['range','prior',...periods.map(p=>p.id)].map(periodId=>({memberId:'total',periodId,sums:{orders:1200},ref:{orders:1080}}))};
+   const at=(width:number)=>{const geometry=requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data,options:{size:{width}}})));
+    const shown=new Set((geometry.derived as unknown as DimSwitchDerived).table.columns.map(c=>c.id));
+    return {hidden:periods.filter(p=>!shown.has(p.id)).map(p=>p.label),warning:geometry.warnings.find(w=>w.code==='dimswitch-periods-omitted')};};
+   const narrow=at(width);
+   expect(narrow.hidden.length).toBeGreaterThan(0);
+   expect(narrow.warning).toMatchObject({severity:'info',message:expect.stringContaining(`${narrow.hidden.length} of ${count}: ${narrow.hidden.join(', ')}.`)});
+   expect(at(Number(/(\d+) px/.exec(narrow.warning!.suggest!)![1]))).toEqual({hidden:[],warning:undefined});
+  }
  });
  // A supported underscore locale must keep the omitted-period footer in German at a fixed card height.
  it('uses German list words for de_DE in a fixed-height card',()=>{
@@ -446,6 +485,32 @@ it('reports authored dimswitch width paths for clipped columns', async () => {
  const warnings=g.warnings.filter(w=>w.code==='table-column-clipped'||w.code==='table-column-widened');
  expect(warnings.length).toBeGreaterThan(0);
  for(const warning of warnings) expect(warning.field).toEqual(['options','widths',warning.owner?.colId==='pp'?'change':'period']);
+});
+
+// A head that printed in full on two lines was reported as cut, at an "authored" width that nobody set.
+it('reports a cut head only where a word of it is wider than the default track', () => {
+ const clipped=(label:string)=>requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data:{...exampleData,periods:exampleData.periods.map(p=>p.kind==='prior'?{...p,label}:p)},options:{size:{width:700}}})))
+  .warnings.filter(w=>w.code==='table-column-clipped').map(w=>w.message);
+ expect(clipped('Four weeks before')).toEqual([]);
+ expect(clipped('Vorjahresvergleichszeitraum')).toEqual([expect.stringContaining('the column head is cut at its default width')]);
+});
+
+// A wrapped KPI name put its "$" alone on a third line and pushed the change line away from its value.
+it('keeps the unit behind the last word of a wrapped name', () => {
+ const g=requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data:exampleData,options:{size:{width:560},widths:{label:112}}})));
+ const text=(id:string)=>g.scene.find((n):n is Extract<typeof n,{t:'text'}>=>n.t==='text'&&n.id===id)!;
+ const spend=dimswitchRowId('by-measure','total','spend'),name=text(tableCellNodeId('cell',spend,'label')),unit=text(`unit:${spend}`);
+ expect(name.lines).toEqual(['Marketing','spend']);
+ expect(unit.y).toBeLessThan(name.y+name.lines.length*name.font.size*1.2);
+ expect(unit.x).toBeGreaterThan(name.x);
+});
+
+// "Search A" broke into "Search" and "A Marketing spend, $", although name and unit each fit on a line.
+it('does not break a one-line name for a unit of several words', () => {
+ const fixture=getFixtures('dimswitch').find(entry=>entry.id==='no-group-heads-by-member')!;
+ const g=requireGeometry(layoutResolvedRequest(resolveChartRequest({type:'dimswitch',data:fixture.data,options:{...fixture.options,size:{width:340}}})));
+ const names=g.scene.filter((n):n is Extract<typeof n,{t:'text'}>=>n.t==='text').flatMap(n=>n.lines);
+ expect(names).toEqual(expect.arrayContaining(['Search A','Marketing spend, $']));
 });
 
 // The tight-spacing advice named a size at which the same warning came back: the card there took one more period.

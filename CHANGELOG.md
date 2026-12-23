@@ -9,6 +9,21 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line: `zoom` works on a line chart whose ISO dates are plain strings or ids. Before, it did nothing, and the browser zoomed the whole page.
 - Line: the wheel zoom keeps the date under the pointer in place when the series names beside the plot move. Before, the date slid away by weeks.
 
+### Table
+
+- Table and DimSwitch: the unit of a wrapped row name stays behind its last word. It takes a line of its own only where it does not fit there. A name on one line is not broken for a unit of several words. Before, the unit of a wrapped name stood alone under the name. There is no option to bring back the old lines.
+- Table and DimSwitch: on a row with change lines, a wrapped row name starts level with its value. Before, it started higher than the value. There is no option to bring back the old position.
+- React: in a table that scrolls on a narrow page, a long unit wraps with its row name, so the first figures stay in view. Before, the label column was as wide as the unit on one line.
+- Table and DimSwitch: a shaded row no longer breaks the divider beside the labels, and the rule over a shaded row keeps its weight.
+
+### DimSwitch
+
+- DimSwitch: in by-measure, the splits of an open KPI row stand directly under it, before its members, and stay when the row is folded. Before, they came after the last member and read like two more members. There is no option to bring back the old order.
+- DimSwitch and table: an open row of kind `member` is one line high and prints only its name. A folded row keeps its change lines. Before, an open row also held an empty change line, its label and the measure name. There is no option to bring back the old row.
+- DimSwitch: the size bars of a table stay on one measure. Before, a missing value in one period, or a period that a narrow card left out, could move the bars of a column to another measure.
+- DimSwitch: a static table that is too narrow for every period warns `dimswitch-periods-omitted`. The warning names the periods it leaves out and the width that shows all of them. A narrow table leaves out the first periods, so list them from the oldest to the newest.
+- Table and DimSwitch: `table-column-clipped` reports a column head only when one of its words is wider than the column. Before, it also reported a head that printed in full on several lines. On a DimSwitch, the message says "its default width" where you set no width.
+
 ### Grid
 
 - Grid: a live React grid has one notes button under the grid. It lists the notes that the panels do not print, under the title of each panel. `onNotes` and `renderNotes` receive these notes too, with the panel title in `panel`. Before, the panels printed text such as "+4 notes" that nothing could open. A fixed height without room for the button, or `footnotes: false`, keeps that text in the panels. To bring back the old look, set `notes: { pointer: false }` on the grid, which also turns off the button for the grid's own notes.
