@@ -2046,8 +2046,16 @@ function calloutLabel(
   // A row's own labels and marks, level with the anchor.
   const rowClaims = input.calloutRowPitch !== undefined && isNote
     ? input.occupied.hitsWhich({ x: input.plot.x, y: sideY - 2, w: input.plot.w, h: 4 }) : [];
+  // On a stacked bar a text at the end of its row can stand past another segment and read as a comment on that one. Its line then starts at the end of its own segment.
+  const pastSegment = (toRight: boolean): Point | undefined => {
+    const segments = rowClaims.filter((claim) => claim.part === 'segment');
+    const own = segments.find((claim) => claim.owner.seriesId === anchor.owner.seriesId);
+    if (!own) return undefined;
+    const x = toRight ? own.rect.x + own.rect.w : own.rect.x;
+    return segments.some((claim) => claim !== own && (toRight ? claim.rect.x > x - 1 : claim.rect.x + claim.rect.w < x + 1)) ? { x, y: sideY } : undefined;
+  };
   // The seat right of a negative bar starts past the bar's zero end: at the anchor, its left end, the text would lie on the bar.
-  const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap
+  const zeroEnd = !glyph && head.arrow !== true && input.xScale !== undefined && input.xScale(0) > right + gap && !pastSegment(true)
     ? maxOf([right, ...rowClaims.filter((claim) => claim.kind === 'mark').map((claim) => claim.rect.x + claim.rect.w)]) : right;
   const rowRight = Math.max(zeroEnd + gap * 2, ...rowClaims.filter((claim) => claim.kind === 'label' && claim.rect.x >= zeroEnd - 1).map((claim) => claim.rect.x + claim.rect.w + gap));
   const besideZero = (rect: Rect) => zeroEnd > right ? { leaderFrom: { x: zeroEnd, y: Math.min(Math.max(rect.y + rect.h / 2, top), bottom) } } : {};
@@ -2114,10 +2122,11 @@ function calloutLabel(
     const from = rowRight;
     const to = Math.min(left - gap * 2, ...rowLabels.filter((claim) => claim.rect.x + claim.rect.w <= left + 1).map((claim) => claim.rect.x - gap));
     const wrapBeside = (slot: string, room: number, penalty: number) => {
+      const past = pastSegment(slot === 'rightWrap');
       if (room >= w) {
         // The one-line seat beside the bar lies under the row's own label: the text starts past that label, on its row.
         const rect = { x: slot === 'rightWrap' ? from : to - w, y: sideY - h / 2, w, h };
-        return all.some((seat) => Math.abs(seat.rect.x - rect.x) < 1 && seat.rect.y === rect.y) ? [] : [{ slot, rect, penalty }];
+        return all.some((seat) => Math.abs(seat.rect.x - rect.x) < 1 && seat.rect.y === rect.y) ? [] : [{ slot, rect, penalty, ...(past ? { leaderFrom: past } : {}) }];
       }
       if (room < lineH * 4) return [];
       const pieces = lines.map((line) => wrapText(line, font, room, 3, input.measure));
@@ -2125,7 +2134,7 @@ function calloutLabel(
       if (pieces.some((piece) => piece.truncated) || wrapped.length < 2 || wrapped.length > 3) return [];
       const ww = Math.max(...wrapped.map((line) => input.measure(line, font).width));
       const rect = { x: slot === 'rightWrap' ? from : to - ww, y: sideY - (lineH * wrapped.length) / 2, w: ww, h: lineH * wrapped.length };
-      return [{ slot, rect, penalty, lines: wrapped, leaderFrom: edgeToward(rect), ...(slot === 'rightWrap' ? besideZero(rect) : {}) }];
+      return [{ slot, rect, penalty, lines: wrapped, leaderFrom: past ?? edgeToward(rect), ...(slot === 'rightWrap' ? besideZero(rect) : {}) }];
     };
     all = [...all, ...wrapBeside('rightWrap', input.plot.x + input.plot.w - from, 3.45), ...wrapBeside('leftWrap', to - input.plot.x, 3.46)]
       .sort((a, b) => a.penalty - b.penalty);

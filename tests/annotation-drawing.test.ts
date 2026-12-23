@@ -91,6 +91,21 @@ it('a callout on a negative bar stands past the zero line in its own row', () =>
   }
 });
 
+// On a stacked bar the text took the free end of the row, past another segment, without a line or with a line from that segment, and read as a comment on it.
+it('a callout past another segment of its bar has a line that starts at its own segment', () => {
+  const definition = getChartDefinition('bar')!;
+  for (const [own, other] of [[[-40, -20, -10], [80, 60, 70]], [[20, 40, 50], [30, 60, 70]]]) for (const width of [480, 640]) for (const preferSide of [undefined, 'right']) {
+    const data = { categories: ['North', 'South', 'East'], series: [{ id: 'own', label: 'Own', values: own }, { id: 'other', label: 'Other', values: other }] };
+    const geometry = definition.layout(definition.normalize(data), { variant: 'stacked', size: { width },
+      annotations: [{ kind: 'callout', id: 'c', at: { categoryId: 'North', seriesId: 'own' }, text: 'One plant closed', ...(preferSide ? { preferSide } : {}) }] } as never) as ReturnType<typeof layoutColumn>;
+    const label = geometry.labels.find((entry) => entry.owner.annotationId === 'c')!, name = `${own} ${width} ${preferSide}`;
+    const rect = (seriesId: string) => (geometry.scene.find((node) => node.part === 'segment' && node.owner.seriesId === seriesId && node.owner.categoryId === 'North') as { rect: { x: number; w: number } }).rect;
+    expect(label.hidden, name).toBeUndefined();
+    expect(label.rect.x, name).toBeGreaterThan(rect('other').x + rect('other').w);
+    expect(Number(label.leader?.d.match(/-?[\d.]+/)?.[0]), name).toBeCloseTo(rect('own').x + rect('own').w, 0);
+  }
+});
+
 // A mark's own value held the only seat a text on that category had, so the plainest text annotation never drew at any size.
 it('text on a category stands past the value printed there', () => {
   const data = { ...columns, series: [{ id: 's', label: 'S', values: [40, -60, -25] }] };
