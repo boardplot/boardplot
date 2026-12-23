@@ -38,7 +38,7 @@ import { fmtPathNumber as fmt } from '../../curve';
 import { labelsToNodes } from '../../label/emit';
 import type { OccupiedIndex } from '../../label/occupied';
 import { labelCtx, leaderTerminus, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
-import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, MIN_COMPACT_PLOT, type DigitSeated } from '../../sizing';
+import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, MIN_COMPACT_PLOT, ONE_FORM, type DigitSeated } from '../../sizing';
 import type { TickBandDerived } from '../../label/tickRow';
 import type { RangeMark } from '../../rangeRules';
 import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry, type RatioTierRequestState } from '../../ratioTier';
@@ -859,7 +859,7 @@ function layoutColumnSettled(
   }
   // The last value may stand in the margin right of the plot, over its own column instead of a taller neighbour.
   const { bars } = pass.marks;
-  if (pass.labels.some((label) => label.kind === 'point' && !label.hidden && !label.leader
+  if (!(ONE_FORM in options) && pass.labels.some((label) => label.kind === 'point' && !label.hidden && !label.leader
     && bars.some((bar) => bar.seriesId === label.owner.seriesId && bar.categoryId === label.owner.categoryId && coversTaller(label.rect, bar.rect, bars)))) {
     // Best with the neighbour's value right over its own column, and the last value on a leader where it must rise.
     ['after', 'first'].some((seat) => attempt({ [EDGE_IN_MARGIN]: seat }, losesNoText, false));
