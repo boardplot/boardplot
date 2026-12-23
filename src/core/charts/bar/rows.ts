@@ -32,10 +32,11 @@ import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { labelCtx, solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
 import { NormalizeError } from '../../normalize/shared';
 import type { RangeMark } from '../../rangeRules';
-import { HARD_MINIMUM, rowSizing, SIZE_TOLERANCE } from '../../sizing';
+import { atHardMinimum, fitsSize, rowSizing, SIZE_TOLERANCE } from '../../sizing';
+import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { rowDrivenHeight } from '../../rowCanvas';
 import { isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../../text';
-import { joinHatchPeers, paintColor, resolveTheme } from '../../theme';
+import { joinHatchPeers, paintColor, panelTypeClass, resolveTheme } from '../../theme';
 import type { AnchorRef } from '../../types/annotations';
 import type { Id, OwnerRef } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -233,7 +234,7 @@ function layoutBarVariant(
   let draft = draw(options, sharedStart(data, options, features, annotationPass));
   // The parts a value label lists beside its number print only where they cost the chart no label.
   // First the hidden labels drop them, then all.
-  const dropped = listedParts({ options, variant: options.variant ?? 'grouped' }) ? draft.labels.filter(({ hidden }) => hidden).map(({ id }) => id) : [];
+  const dropped = !draft.refused && listedParts({ options, variant: options.variant ?? 'grouped' }) ? draft.labels.filter(({ hidden }) => hidden).map(({ id }) => id) : [];
   if (dropped.length) for (const alone of [new Set(dropped), 'all']) {
     const next = draw({ ...options, [NUMBER_ALONE]: alone } as BarOptions);
     if (losesLabel(next, draft)) draft = next;
@@ -387,7 +388,7 @@ function halvesOfOneBlock(halves: { neg: string; pos: string } | undefined) {
 function standardBarSizing(domain: BarDomain, area: BarArea) {
   const { options, size } = domain;
   const naturalLabels = area.namesAbove ? area.catLines : naturalCategoryHeights(domain.cats, area.tickFont, area.capW, domain.measure);
-  const hardMinimum = (options as { [HARD_MINIMUM]?: boolean })[HARD_MINIMUM] === true;
+  const hardMinimum = atHardMinimum(options);
   return barSizing(size, area, area.band.step, area.catLines, naturalLabels, area.fixedRowsH, area.segmentStep, !hardMinimum, textScaleOf(options), area.segmentMinStep,
     domain.incompleteRows.size > 0 && options.mode === 'compact' && hardMinimum);
 }
@@ -516,7 +517,7 @@ const SEAT_ROOM = Symbol('seatRoom');
 const SEAT_GAP = 16;
 
 /** A bar whose labels are seated: a trial compares it, and only the one that is kept becomes a geometry. */
-type BarDraft = Pick<BarGeometry, 'labels' | 'legend' | 'scene' | 'plot'> & { finish: () => BarGeometry };
+type BarDraft = Pick<BarGeometry, 'labels' | 'legend' | 'scene' | 'plot'> & { refused?: boolean; finish: () => BarGeometry };
 
 /** The data, the paints and the frame, which a trial with other room for the bars takes over. */
 interface BarStart { prepared: ReturnType<typeof prepareBar>; framed: ReturnType<typeof solveBarFrame>; warnings: LintWarning[] }
@@ -563,6 +564,9 @@ function layoutStandardBar(
   const tooTall = sizing.minHeight > domain.size.height + SIZE_TOLERANCE;
   // A caller that keeps the bar only when its rows fit (STOP_IF_TOO_TALL) learns it now, before the marks and labels cost anything.
   if (tooTall && (options as { [STOP_IF_TOO_TALL]?: boolean })[STOP_IF_TOO_TALL] === true) throw new BarTooTall();
+  // A set height that is too low for the rows refuses the chart, so no label gets a second drawing.
+  const refused = !annotationPass && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === true && panelTypeClass(options) === undefined
+    && !fitsSize(domain.size, sizing);
   // Only a trial that changes the key moves the frame, and the sizing with it.
   const plainForm = PLAIN_FORM in options || !(rangeKeyed(domain) || domain.cats.some((_, ci) => namesNet(domain, ci)));
   if (ROWS_ONLY in options && plainForm && domain.running.size === 0) {
@@ -639,7 +643,7 @@ function layoutStandardBar(
   }
   pushAll(warnings, annotated.warnings);
   const result: BarDraft = {
-    labels: [...solved.placed, ...annotated.labels], legend: area.frame.legend, scene: area.frame.nodes, plot: area.plot,
+    labels: [...solved.placed, ...annotated.labels], legend: area.frame.legend, scene: area.frame.nodes, plot: area.plot, refused,
     finish: () => {
       const geometry = assembleBarGeometry(domain, area, scene, solved, annotated, local.placed, occupied, warnings, stated, sizing);
       rows?.save(geometry);
@@ -651,6 +655,7 @@ function layoutStandardBar(
     const plain = again({ [PLAIN_FORM]: true });
     if (tooTall || losesLabel(plain, result)) return plain;
   }
+  if (refused) return result;
   // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
   const [reference, second] = domain.refSeries;
   if (reference && !second && !(TICK_VALUE_ONLY in options) && (numberAlone(options) === 'all' || !listedParts(domain)) && !(options.labels && Array.isArray(options.labels.tick))

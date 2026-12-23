@@ -27,7 +27,7 @@ import { logScale, logSpecFormat, logTickTiers } from '../logAxis';
 import { defaultMeasurer, measureText, type FontSpec, type TextMeasurer } from '../../text';
 import { strokeToken, dashToken, canvasMargin, labelEdgeAir, emphasisWeight, secondaryFont, textSides } from '../../theme';
 import { X_PARTIAL_ROW, planXTicks, timeZoneNote, xTickRowPlan, type XTickPlan } from './xTicks';
-import { NATURAL_BAND_STEP, plotFloorRows } from '../../sizing';
+import { NATURAL_BAND_STEP, notePlotFloor } from '../../sizing';
 import type { Annotation } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { LegendOptions } from '../../types/options';
@@ -1061,9 +1061,9 @@ export function linePlotArea(
   };
   // reserve the measured label columns before the frame can accept a short plot.
   const endHeight = reserves.endpoint.endLabels.reduce((sum, label) => sum + label.h + 2, 0);
-  const minPlot = Math.max(plotFloorRows(options) * text.labelH + 8, endHeight, reserves.referenceBands?.minHeight ?? 0)
+  const minPlot = (rows: number) => Math.max(rows * text.labelH + 8, endHeight, reserves.referenceBands?.minHeight ?? 0)
     + (headInPlot && axisTitleBand + headerRows > 0 ? baseTopPad : 0);
-  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - rawHNoBand);
+  notePlotFloor(frame.frame, options, (rows) => size.height + (frame.deficit ?? 0) + minPlot(rows) - rawHNoBand);
   // A title sharing the forecast row clears the top tick label by the house gap.
   const axisTitleY = titleInRow
     ? frame.plot.y + baseTopPad - measure('0', text.secondaryFont).height / 2 - AXIS_TITLE_GAP - axisTitle!.height

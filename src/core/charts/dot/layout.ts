@@ -32,7 +32,7 @@ import { hueSaturation } from '../../color';
 import { DEFAULT_TARGET, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { asColumnHeads, columnHeadFont, fitHead, HEAD_PREFIX, headRequest } from '../bullet/columnHead';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnCellRequest, columnHeadText, columnWidth, differenceFormatter } from '../diffColumn';
-import { CONTENT_PLOT_HEIGHT, HARD_MINIMUM, type ContentPlotHeight } from '../../sizing';
+import { atHardMinimum, CONTENT_PLOT_HEIGHT, type ContentPlotHeight } from '../../sizing';
 import { REFERENCE_LABEL_CLEARANCE } from '../../markVisibility';
 import { averageMarkerLine, averageMarkerScope } from '../band/averageMarker';
 import { overValueLines } from '../band/labels';
@@ -605,7 +605,7 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   const rowHeaders = variant === 'dumbbell' && labelOn('category') && options.rowLabels === undefined && labelOverride === undefined
     && size.width <= HEADER_ROWS_MAX_WIDTH && (openHeight || stepEst >= 2 * lineH + 8);
   const headerH = rowHeaders ? lineH + 3 : 0;
-  const air = (options as { [HARD_MINIMUM]?: boolean })[HARD_MINIMUM] === true ? 1 : 4;
+  const air = atHardMinimum(options) ? 1 : 4;
   const catMaxLines = rowHeaders ? 1 : openHeight ? Infinity : stepEst >= 2 * lineH + 4 ? 2 : 1;
   // An authored column keeps its width; the plot gives way first, down to its floor.
   const gapW = gapHead === undefined ? 0 : gapOverride?.width === undefined ? gapNaturalW

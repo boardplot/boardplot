@@ -82,6 +82,8 @@ export function freedChromeOf(frame: FrameGeometry | undefined): number {
  * height ignores it.
  */
 const partNeeds = new WeakMap<FrameGeometry, number>();
+/** The plot floor at the hard minimum, beside the comfortable one that the frame holds (notePlotFloor in sizing.ts). */
+export const hardPlotFloor = new WeakMap<FrameGeometry, number>();
 export function recordPartNeed(frame: FrameGeometry, px: number): void {
   if (px > (partNeeds.get(frame) ?? 0)) partNeeds.set(frame, px);
 }
@@ -108,6 +110,8 @@ export function retainFrameState(frame: FrameGeometry, copy: FrameGeometry): Fra
   if (freed) freedChrome.set(copy, new Map(freed));
   const need = partNeeds.get(frame);
   if (need) partNeeds.set(copy, need);
+  const hard = hardPlotFloor.get(frame);
+  if (hard !== undefined) hardPlotFloor.set(copy, hard);
   const extra = liveFooterExtra.get(frame);
   if (extra) liveFooterExtra.set(copy, extra);
   if (slotDemandHeight.has(frame)) slotDemandHeight.add(copy);

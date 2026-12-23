@@ -18,7 +18,7 @@ import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveHighli
 import { rangeMidUndrawn, resolveCellRange, type RangeMark } from '../../rangeRules';
 import { applyAxisBounds, applyTickStep, shownTickStep, bandScale, linearScale, niceDomain } from '../../scale';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, noteLine, solveFrame, type LegendItemInput, plotHeightAfter, authoredFootnoteCount } from '../../frame';
-import { HARD_MINIMUM } from '../../sizing';
+import { atHardMinimum } from '../../sizing';
 import { defaultMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import { canvasMargin, labelEdgeAir, markRolePaint, paintColor, panelTypeClass, seriesPaint as themeSeriesPaint, typeWidthClass, emphasisWeight, strokeToken, dashToken } from '../../theme';
 import { cellMeta, cellValue, type CellMeta, type Id, type OwnerRef } from '../../types/cell';
@@ -556,7 +556,7 @@ function layoutRows(
   const tickRowH = measure('0', tickFont).height;
   // The title takes the tick row where it fits there (tickRowTitleEnd) and its
   // own row under the ticks only when it does not; the row changes the plot's height.
-  const targetSizing = !(options as { [HARD_MINIMUM]?: boolean })[HARD_MINIMUM];
+  const targetSizing = !atHardMinimum(options);
   const rowsFor = (titleRow: boolean, rowWarnings: LintWarning[], noNameColumn: boolean) => {
     const axisH = axisShown ? tickRowH + 8 + (axisTitle && titleRow ? axisTitle.height + 2 : 0) : 0;
     const lineH = tickFont.size * 1.2;

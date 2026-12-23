@@ -46,7 +46,7 @@ import { keyLook } from '../band/keyLook';
 import { referenceLabelTexts, SHARE_ROW_SWATCH, stackTotalText } from './labels';
 import { textScaleOf } from '../../typeFloors';
 import { caveatNote, disclosureNote, disclosuresShown } from '../../notes';
-import { HARD_MINIMUM, NARROW_FORM } from '../../sizing';
+import { atHardMinimum, NARROW_FORM } from '../../sizing';
 import { maxOf, pushAll } from '../../arrays';
 
 /** Whether a drawn range brings its key, as on column. A grid panel leaves it to the grid. */
@@ -327,7 +327,7 @@ function barPlotAreaWith(domain: BarDomain, frame: FrameResult, warnings: LintWa
   const plot0 = frame.plot;
   const tickFont: FontSpec = { family: theme.type.family, ...theme.type.axis };
   const normalLabelFont: FontSpec = { family: theme.type.family, ...theme.type.label };
-  const compactRows = domain.incompleteRows.size > 0 && options.mode === 'compact' && (options as { [HARD_MINIMUM]?: boolean })[HARD_MINIMUM];
+  const compactRows = domain.incompleteRows.size > 0 && options.mode === 'compact' && atHardMinimum(options);
   const labelFont = compactRows ? compactValueLabelFont(normalLabelFont, theme.type.footnote, options.target, textScaleOf(options)) : normalLabelFont;
   const strongFont: FontSpec = { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) };
   const { maxPosW, maxNegW } = outsideLabelWidths(domain, labelFont, strongFont);

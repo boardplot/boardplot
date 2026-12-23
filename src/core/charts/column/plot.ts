@@ -30,7 +30,7 @@ import {
 import { copyFrame, staticFrame } from '../../footer';
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
-import { columnHeightSearch, measureColumnHeight, NARROW_SHARE_WIDTH, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare, sameContent, type ColumnHeightTrial } from '../../sizing';
+import { columnHeightSearch, measureColumnHeight, NARROW_SHARE_WIDTH, notePlotFloor, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare, sameContent, type ColumnHeightTrial } from '../../sizing';
 import type { Rect } from '../../geometry';
 import { bandedCategoryStyle, calendarLike, categoryHeightLimit, categoryRowTop, hangingLabelReserve, measuredRotatedNames, openingRotatedNames, planCategoryRow, withCategoryTitle, yieldToRotatedName } from '../../label/categoryRow';
 import { categoryGapAfter, columnGroupRow } from '../../label/categoryGroups';
@@ -1049,8 +1049,9 @@ export function columnPlotArea(
     if (!stair && upright && !options.categoryAxis?.title && !domain.gtContent && rawBandPad === 0 && topPad === COLUMN_TOP_PAD && ratioTierHeight === 0
       && (hangingEnd === 0 || hangingRoom === 0) && !cats.some(cat => cat.group !== undefined)) columnNameBand.set(plot, catBandH);
     // event keys and rotated categories cannot consume the mark area.
-    const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
-    frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot - (plotH0NoBand - hangingLabelReserve(plotH0NoBand, whole, hangingEnd, hangingRoom)));
+    const plotFloor = (rows: number) => rows * measure('0', labelFont).height + 8;
+    notePlotFloor(frame.frame, options, (rows) => size.height + (frame.deficit ?? 0) + plotFloor(rows)
+      - (plotH0NoBand - hangingLabelReserve(plotH0NoBand, whole, hangingEnd, hangingRoom)));
     // value axis: measure first, shrink the plot, gridlines behind marks
     if (valueAxisReserve > 0) {
       plot.x += valueAxisReserve;
@@ -1058,7 +1059,7 @@ export function columnPlotArea(
     }
     // Take the new row from the existing plot. A pinned chart keeps its original size floor.
     const groupRow = showCatRow && cats.some(cat => cat.group !== undefined)
-      ? columnGroupRow(cats, band, catPlan(), measure, plot.h - minPlot)
+      ? columnGroupRow(cats, band, catPlan(), measure, plot.h - plotFloor(plotFloorRows(options)))
       : undefined;
     // An axis end moved to the lowest mark keeps the chart's height: the strip it freed counts as plot, as before.
     const strip = Math.max(0, hangingReserve - hangingLabelReserve(plotH0, whole, hangingEnd, hangingRoom));

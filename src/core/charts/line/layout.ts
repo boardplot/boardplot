@@ -36,7 +36,7 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
-import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
+import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotFloorOf, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { labelsToNodes } from '../../label/emit';
@@ -1086,7 +1086,7 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
     // a drawing into a refusal: a name the value wraps gives that value back to the note line,
     // and if the floor still passes the height, no value folds.
     const fixedHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
-    const floor = (g: LineGeometry) => Math.max(g.frame.minHeight ?? 0, g.frame.plotMinHeight ?? 0);
+    const floor = (g: LineGeometry) => Math.max(g.frame.minHeight ?? 0, plotFloorOf(g.frame));
     const height = geometry.size.height;
     if (!fixedHeight || floor(refolded) <= height || floor(geometry) > height) return refolded;
     const lines = new Map(geometry.labels.map((label) => [label.id, label.lines.length]));

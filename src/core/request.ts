@@ -356,16 +356,25 @@ function afterFirstLayout(request: ResolvedChartRequest, first: LayoutResult, la
   const last = fittedLate ? fittedLate[1] : drawn;
   const final = fittedLate ? fittedLate[0] : asked;
   const stepped = smallerClass(final, last, plainLayout) ?? last;
-  const drawnLast = typeStepped(result, narrowerForm(final, stepped, plainLayout) ?? stepped);
+  // A bar's refusal in that form can stand, so it names its size as fully as the first one.
+  const drawnLast = typeStepped(result, narrowerForm(final, stepped, request.type === 'bar' ? layout : plainLayout) ?? stepped);
   const below = marginBelowRequest(request, drawnLast);
-  const marginStepped = below && afterFirstLayout(below, layout(below), layout, probe, plainLayout);
+  const marginStepped = below && drawsAtSize(below) ? afterFirstLayout(below, layout(below), layout, probe, plainLayout) : undefined;
   const settled = marginStepped && !isRefused(marginStepped) ? (drawnStep(marginStepped) ? marginStepped : drawnBy(marginStepped, 'marginStep')) : drawnLast;
   const flip = classFlipRequest(request, settled);
-  const flipped = flip && afterFirstLayout(flip, layout(flip), layout, probe, plainLayout);
+  const flipped = flip && drawsAtSize(flip) ? afterFirstLayout(flip, layout(flip), layout, probe, plainLayout) : undefined;
   const done = flipped && !isRefused(flipped) ? drawnBy(flipped, 'classFlip') : settled;
   const narrow = lastFormRequest(request, done);
-  const narrowed = narrow && afterFirstLayout(narrow, layout(narrow), layout, probe, plainLayout);
+  const narrowed = narrow && drawsAtSize(narrow) ? afterFirstLayout(narrow, layout(narrow), layout, probe, plainLayout) : undefined;
   return narrowed && !isRefused(narrowed) ? drawnBy(narrowed, 'narrowerForm') : done;
+}
+
+/**
+ * Whether a request can draw with render's steps. At a set height a probe tells it without the search for the size a
+ * refusal names, which takes ten layouts or more. An open height has no such probe, and the full layout tells.
+ */
+function drawsAtSize(request: ResolvedChartRequest): boolean {
+  return !request.fixed.height || !isRefused(afterFirstLayout(request, layoutPlain(request), layoutPlain, layoutPlain, layoutPlain));
 }
 
 /**
@@ -422,7 +431,10 @@ function narrowerForm(request: ResolvedChartRequest, result: LayoutResult, layou
   const bar = request.type === 'bar';
   if (!need || panelTypeClass(request.options) !== undefined || (need.width > result.size.width ? !NARROW_FORM_TYPES.has(request.type)
     : !bar || !request.fixed.height || (request.options as RequestOptions).belowMinimum === 'refuse')) return undefined;
-  const narrow = layout({ ...request, options: { ...request.options, [NARROW_FORM]: true } as RequestOptions });
+  const at = (options: object) => layout({ ...request, options: { ...request.options, [NARROW_FORM]: true, ...options } as RequestOptions });
+  // Closed rows help a bar refused on its height only where they draw below the height this refusal names.
+  if (bar && need.width <= result.size.width && isRefused(at({ size: { width: request.size.width, height: need.height - 1 }, [FIXED_SIZE_PROBE]: true }))) return undefined;
+  const narrow = at({});
   // A bar refused with its rows closed up too names the height that form needs.
   return narrow.refused && !(bar && narrow.warnings[0]?.code === 'size-below-floor') ? undefined : drawnBy(narrow, 'narrowerForm');
 }
@@ -513,10 +525,10 @@ function measuredWithClassStep(measured: () => ChartMeasurement): ChartMeasureme
   return Object.defineProperties({}, fields) as ChartMeasurement;
 }
 
-/** One layout of the request, without the size advice a refusal searches for. */
+/** One layout of the request, without the size advice a refusal searches for. At a set height the search for the size it names is left out too. */
 function layoutPlain(request: ResolvedChartRequest): LayoutResult {
   const run = preparedLayout(request, false, request.fixed.height);
-  try { return run(request.options); } finally { run.finish(); }
+  try { return run(request.fixed.height ? { ...request.options, [FIXED_SIZE_PROBE]: true } as RequestOptions : request.options); } finally { run.finish(); }
 }
 
 /**
@@ -1536,11 +1548,11 @@ export function measureResolvedRequest(request: ResolvedChartRequest): ChartMeas
   findDrawnHeight = drawnHeight;
   const first = measureMarginStep(request);
   const flip = first.refused ? classFlipRequest(request, first.refused as LayoutResult) : undefined;
-  const flipped = flip && measureMarginStep(flip);
+  const flipped = flip && drawsAtSize(flip) ? measureMarginStep(flip) : undefined;
   const done = flipped && !flipped.refused ? flipped : first;
   // And the same last form.
   const last = done.refused && lastFormRequest(request, done.refused as LayoutResult);
-  const drawn = last && measureMarginStep(last);
+  const drawn = last && drawsAtSize(last) ? measureMarginStep(last) : undefined;
   return drawn && !drawn.refused ? drawn : done;
 }
 
@@ -1548,7 +1560,7 @@ function measureMarginStep(request: ResolvedChartRequest): ChartMeasurement {
   const measured = measureSteps(request);
   // The same margin step as layoutResolvedRequest: a chart render draws with the margins of the step below is measured so.
   const below = measured.refused && marginBelowRequest(request, measured.refused as LayoutResult);
-  if (!below) return measured;
+  if (!below || !drawsAtSize(below)) return measured;
   const stepped = measureSteps(below);
   return stepped.refused ? measured : stepped;
 }

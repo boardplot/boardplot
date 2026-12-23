@@ -38,7 +38,7 @@ import { fmtPathNumber as fmt } from '../../curve';
 import { labelsToNodes } from '../../label/emit';
 import type { OccupiedIndex } from '../../label/occupied';
 import { labelCtx, leaderTerminus, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
-import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, MIN_COMPACT_PLOT, ONE_FORM, type DigitSeated } from '../../sizing';
+import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorOf, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, MIN_COMPACT_PLOT, ONE_FORM, type DigitSeated } from '../../sizing';
 import type { TickBandDerived } from '../../label/tickRow';
 import type { RangeMark } from '../../rangeRules';
 import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry, type RatioTierRequestState } from '../../ratioTier';
@@ -935,7 +935,7 @@ function rejectShortColumnMidpoint(domain: ColumnDomain, area: ColumnArea, memo?
     && !domain.incompleteCats.size && !area.frame.deficit && !options.labelOffsets && !options.labelPlacements
     && !plotChromeFloor.has(area.frame.frame)) {
     const frame = area.frame.frame;
-    const trial = new ColumnHeightTrial(Math.max(frame.minHeight ?? 0, frame.plotMinHeight ?? 0),
+    const trial = new ColumnHeightTrial(Math.max(frame.minHeight ?? 0, plotFloorOf(frame)),
       area.plot.h, freedChromeOf(frame), partNeedOf(frame));
     const { plotHeightAt, stairFailsAt, rotatedHeightAt, rowPlotAt } = memo;
     if (trial.minimum > size.height && stairFailsAt && rotatedHeightAt && rowPlotAt && !trial.part) {
@@ -981,7 +981,7 @@ function measureCompactTrial(domain: ColumnDomain, area: ColumnArea, occupied: O
     || area.frame.frame.noteList?.some(n => n.inFrame && n.kind !== 'source')) return;
   const frame = area.frame.frame;
   // The narrow card retains the ordinary compact 80 px plot and frame floors.
-  const minimum = Math.max(frame.minHeight ?? 0, frame.plotMinHeight ?? 0, Math.ceil(size.height + 80 - area.plot.h));
+  const minimum = Math.max(frame.minHeight ?? 0, plotFloorOf(frame), Math.ceil(size.height + 80 - area.plot.h));
   if (minimum > size.height || partNeedOf(frame) > size.height || area.band.bandwidth < 3) return;
   if (area.showCatRow) {
     if (!staircaseShortOnHeight(options) || area.catPlan().step !== 'rotate' || area.catPlan().cutNotes.length) return;

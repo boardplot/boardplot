@@ -17,7 +17,7 @@ import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
 import type { Rect } from '../../geometry';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
-import { PLOT_FLOOR_PX, plotFloorRows, sameContent } from '../../sizing';
+import { notePlotFloor, PLOT_FLOOR_PX, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
 import { layoutStepKey } from '../../theme';
 import { staticFrame } from '../../footer';
@@ -873,8 +873,7 @@ export function comboPlotArea(
     h: plotHeightAfter(frame, size.height, plotH0 - hangingReserve),
   };
   // keep room for the value labels and for separated anomaly labels.
-  const minPlot = plotFloorRows(options) * measure('0', labelFont).height + 8;
-  frame.frame.plotMinHeight = Math.max(frame.frame.plotMinHeight ?? 0, size.height + (frame.deficit ?? 0) + minPlot
+  notePlotFloor(frame.frame, options, (rows) => size.height + (frame.deficit ?? 0) + (rows * measure('0', labelFont).height + 8)
     - (plotH0NoBand - (pinned ? hangingAt(plotH0NoBand, stackEnd) : hangingReserveNoBand)));
   if (showPrimaryAxis) {
     plot.x += leftAxisReserve;

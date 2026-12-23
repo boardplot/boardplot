@@ -66,7 +66,7 @@ import { rowLabelBand } from '../../label/rowLabels';
 import { type FittedText } from '../../label/fitText';
 import { fittedLabel, gutterBudget, GUTTER_MAX_SHARE, stepDownFont } from '../../label/rowFit';
 import { requestMemo } from '../../layoutPlan';
-import { capPitch, HARD_MINIMUM, heightOmitted, matrixWidths, NARROW_FORM, rowSizing, sideKeyOff } from '../../sizing';
+import { atHardMinimum, capPitch, heightOmitted, matrixWidths, NARROW_FORM, rowSizing, sideKeyOff } from '../../sizing';
 import { arrowHeadPath, harveyWedgePath } from '../../svgPath';
 import { categoryLabelsAndMarks } from '../../footnoteMark';
 import { readerFloorPx, textScaleOf } from '../../typeFloors';
@@ -1054,7 +1054,7 @@ export function layoutHeatmap(
   const keyShare = ((frameResult.legendBand ?? 0) + continuousKeyH + annotationTopH + annotationBottomH) / Math.max(1, rows.length);
   // Refuse-less: at the type's hard minimum (the last fixed-slot step) a row holds its text line
   // and 2 px, not the 28 px comfort row.
-  const hard = (options as { [HARD_MINIMUM]?: boolean })[HARD_MINIMUM] === true;
+  const hard = atHardMinimum(options);
   const minRowH = Math.max(measure('0', labelFont).height + 2, hard ? 0 : 28 - keyShare);
   {
     const grow = rowDrivenHeight({
