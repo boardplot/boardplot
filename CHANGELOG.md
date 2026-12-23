@@ -6,6 +6,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Column
 
+- Column: a 100% stacked column that misses a part says "(partial)" under its name. On an axis that prints only some of its names, the name of that column prints too, and the names that it touches give way. A highlighted name, a name with a note mark and the latest date stay. No value is lost for the word, and a low card without room for it draws without it. The notes list names the column. This note prints under the chart only where `notes.show` contains `disclosure`. Before, the known parts filled the column to 100% and nothing on the chart said so. There is no option to bring back the old look.
 - Column: with `netLine: { connectors: false }`, the net ticks reach up to 4 px past each side of their column, where no value loses its place. Before, they were as wide as the column and hard to see. There is no option to bring back the shorter ticks.
 - Column: with a hidden value axis, a chart with values below zero ends its axis at the lowest column, and the columns use the room. Before, the axis ended at a round step and left an empty strip under the category names. To bring back the old end, set `valueAxis.min` to that step.
 - Column and bar: an axis with `valueAxis.break` ends close to the largest value, and both sides of the break share one tick step. Before, up to half of the plot could stay empty. An authored `min`, `max` or `tickStep` keeps its effect. To bring back a longer axis, set `valueAxis.max`.
@@ -116,6 +117,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Variance
 
 - Variance: with `variant: 'integrated'`, a difference, growth rate, value or callout annotation reads the actual that the column shows. Before, it used the gap to the reference. A difference with no room between the columns runs as a bracket over them.
+- Variance: a chart with two or more years of months draws. When a category name has no place beside the zero line, all names stand in one row under the plot. Before, such a chart could be refused, also at a width between two widths at which it drew. A chart that would be refused only for the air between its values draws too. A value without a free place is left out with the warning `label-hidden`, as at a narrower width. `belowMinimum: 'refuse'` keeps the refusal.
 - Variance: neighbouring "n.m." marks no longer print over each other. They break into two lines and stand at different heights when needed. On a fixed height without room, they print "n.m." alone, and the reading keeps the changes.
 - Variance: a period with a blank reference value and a filled actual warns `missing-value`. Before, it looked like a period exactly on plan and nothing said so.
 - Variance: on an integrated chart, a period exactly on plan prints its 0 where it costs no other label. Before, it looked like a period without a plan.
@@ -239,6 +241,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### DimSwitch
 
+- DimSwitch: the size bars of a column share one scale at every member level, so a longer bar is always a larger value. A column draws the bars of all its members or of none. Before, the bars of sub-members started again at a full track, a smaller amount could draw the longer bar, and a large member could stand without a bar beside smaller members with one. There is no option to bring back the old scale.
 - DimSwitch: in by-measure, the splits of an open KPI row stand directly under it, before its members, and stay when the row is folded. Before, they came after the last member and read like two more members. There is no option to bring back the old order.
 - DimSwitch and table: an open row of kind `member` is one line high and prints only its name. A folded row keeps its change lines. Before, an open row also held an empty change line, its label and the measure name. There is no option to bring back the old row.
 - DimSwitch: the size bars of a table stay on one measure. Before, a missing value in one period, or a period that a narrow card left out, could move the bars of a column to another measure.
@@ -336,6 +339,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Scatter: the key draws each marker like the marker in the plot. A group of hollow circles, triangles or diamonds, such as a plan group, has a hollow key mark. The four marker shapes have about the same weight. There is no option to bring back the old key marks.
 - Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
 - Scatter: a difference arrow keeps clear of bubbles that are not part of the comparison when a value line lies between the two levels.
+- Scatter: a point name that stood beside the mark of another point moves to a free place, with a leader where needed. The name of a bubble takes two lines next to its bubble where one line fits nowhere. A name also leaves the mark of a point whose own name has no room. No name is lost for this, and the chart keeps its height.
 
 ### Dot
 
@@ -449,6 +453,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Hover
 
 - Bar: the hover card of a sorted bar chart states a rank only on a chart with one data series. Equal values share a rank, and the Others bar has none. Before, a chart with several series stated a rank too.
+- A difference, growth rate or callout with no room on the chart prints once, under the series or the total that it measures. Before, it stood under every series of its category. A change between two periods names them, such as "Nov 2024–Dec 2024: −13%".
 - The hover card adds no empty line for a growth rate that the chart drops, or for an arrow, line or box without words.
 - Likert: on a chart of counts, the hover card reads a count without the percent unit of its share, such as "Responses: 100".
 - Price-volume-mix: the hover card names the opening and closing totals with the period names on the axis. Before, it read "prior" or "current".
@@ -483,6 +488,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column, bar, combo, mekko and variance: a `fill` on a single value of a series with `role: 'reference'` warns `option-ignored`. It changed nothing without a warning before. The picture stays the same.
 - Pie, scatter, combo and grid still refuse `options.variant`, and the advice now names the setting that draws the form, such as `options.doughnut` for a doughnut. Before, it only said to remove `variant`, or it pointed a grid to `stack`.
 - The advice for `options.height` says that `options.size` needs a width too.
+- On a slide or in print, the note `type-stepped` names a size at which the text prints at its full size. Before, the named size could be one pixel too small for that.
 - The advice moves a key from `data` to `options` only when that option takes its value. A list in `data.comparisons` of a KPI now points to `data.compare`. Before, the advice named `options.comparisons`, which refused the list.
 - The fix for a key beside `type` and `data` moves every key that the chart's options accept, such as `footnotes` or `variant`, into `options`. Before, it removed every such key except `title`, `subtitle`, `unit`, `source` and `locale`.
 - A refused Gantt row or grid panel names its own missing fields. Before, a task row without `items` was told to become a `cadence` row, and a grid of six panels was told to keep five, like a metric stack.

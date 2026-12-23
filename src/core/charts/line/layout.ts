@@ -24,7 +24,7 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  */
 
 import { maxOf, minOf } from '../../arrays';
-import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, hiddenValueLineReserve, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
+import { BAND_PAD, GAP_BRACKET_REFUSED, GAP_BRACKET_RESERVE, lostBracketRoom, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { gapBracketEngine } from '../../annotateGapBracket';
 import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, textSides } from '../../theme';
 import { calendarMonths } from '../../calendarLabels';
@@ -33,8 +33,8 @@ import { applyValueAxisTitleInk } from '../../axis';
 import { PARTIAL_KEY, partialIds, saysToDate, toDateFits } from '../../partialPeriod';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { zoneYearSpan } from '../../timeAxis';
-import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
-import { categoryBandFromCenters, categoryTargetFields, spliceAnnotationNodes, type CategoryBand } from '../../annotateFields';
+import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
+import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
 import { rectsOverlap, type Rect } from '../../geometry';
 import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';

@@ -1,7 +1,8 @@
+import { bracketsOverColumns } from '../../annotatePass';
 import { bandedCategoryStyle, categoryHeightLimit, withCategoryTitle } from '../../label/categoryRow';
 import { chartString } from '../../strings/combo';
 import { planLineStyle } from '../../planLineStyle';
-import { BAND_PAD, bracketsOverColumns, namedLineText, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, namedLineText, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { defaultSetSpec, formatterFromExample, formatWithSpec, percentChangeSpec, RULE_SET, sameUnit, statisticFormatter } from '../../formatSpec';
 import { resolveSubtitle } from '../../normalize/shared';
 /**

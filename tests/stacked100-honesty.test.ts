@@ -3,6 +3,7 @@ import '../src/core/charts';
 import { getChart } from '../src/core/registry';
 import type { Geometry } from '../src/core/types/scene';
 import { render } from '../src/cli/render';
+import { measure } from '../src/index';
 
 /**
  * stacked100 honesty + trace rules:
@@ -322,4 +323,30 @@ it('stacked100 column says under its name that a part is missing, and a pinned c
   expect(open.svg.match(/\(partial\)/g)).toHaveLength(1);
   expect(open.reading.notes.map((note: { text: string }) => note.text)).toContain('Q2: shares of known parts only.');
   expect(draw({ size: { width: 480, height: 260 }, notes: { show: ['disclosure'] } }).ok).toBe(true);
+});
+
+// A row too narrow for every name left out the name of such a column, so a solid column had no mark at all.
+it('a thinned row keeps the name of a 100% column that misses a part and says so where the card has room', () => {
+  type Name = { id: string; date?: string; footnote?: number };
+  const texts = (names: Name[], gap: number, size: { width: number; height?: number } = { width: 480 }) => {
+    const data = {
+      categories: names,
+      series: [{ id: 'a', label: 'A', values: names.map((_, i) => 50 + i % 7) }, { id: 'b', label: 'B', values: names.map((_, i) => i === gap ? null : 40 + i % 5) }],
+    };
+    const { geometry } = measure({ type: 'column', data, options: { variant: 'stacked100', title: 'T', size, footnotes: ['See text.'] } } as never) as any;
+    return geometry.labels?.filter((label: any) => label.kind === 'category' && !label.hidden).map((label: any) => label.id.replace('category:', '')).sort();
+  };
+  const weeks = (count: number): Name[] => Array.from({ length: count }, (_, i) => ({ id: `W${i + 1}` }));
+  const dated = (count: number, at: (i: number) => number): Name[] => Array.from({ length: count }, (_, i) => new Date(at(i)).toISOString().slice(0, 10)).map((date) => ({ id: date, date }));
+  expect(texts(weeks(18), 9)).toEqual(['W1', 'W3', 'W5', 'W7', 'W10', 'W13', 'W15', 'W17', 'category-under:9'].sort());
+  // The row counts back from the latest week.
+  expect(texts(dated(26, (i) => Date.UTC(2026, 0, 5 + 7 * i)), 9)).toEqual(expect.arrayContaining(['2026-03-09', 'category-under:9', '2026-06-29']));
+  // A name that prints anyway says it too.
+  expect(texts(weeks(40), 36)).toEqual(expect.arrayContaining(['W37', 'category-under:36']));
+  // A name with a note mark does not give way: its note would lose the reference.
+  const days = dated(20, (i) => Date.UTC(2026, 1, 3 + i));
+  days[7]!.footnote = 1;
+  expect(texts(days, 6, { width: 860 })).toContain('2026-02-10');
+  // The words never cost a low card its drawing.
+  expect(texts(dated(24, (i) => Date.UTC(2024, i, 1)), 6, { width: 480, height: 200 })).toContain('2024-07-01');
 });

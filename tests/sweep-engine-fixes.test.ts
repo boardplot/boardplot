@@ -60,6 +60,19 @@ describe('chart layout edge cases', () => {
     // The name and the value.
     expect(geometry.debug.occupied.filter((claim: any) => claim.kind === 'label' && claim.owner.pointId === 'code-review')).toHaveLength(2);
   });
+  // A name stood directly at another point that has no name there, so the reader gave that point the wrong name.
+  it('a scatter name leaves the mark of a point that has no name beside it (score-vs-cost-frontier, story-use-case-matrix)', () => {
+    const gap = (id: string, name: string, other: string) => {
+      const geometry = layoutFixture('scatter', id, { size: { width: 480 } });
+      const { rect } = geometry.labels.find((l: { id: string }) => l.id === `point:${name}`);
+      const mark = geometry.marks.points.find((p: { id: string }) => p.id === other);
+      return Math.hypot(Math.max(rect.x - mark.cx, 0, mark.cx - rect.x - rect.w), Math.max(rect.y - mark.cy, 0, mark.cy - rect.y - rect.h)) - mark.r;
+    };
+    expect(gap('score-vs-cost-frontier', 'f', 'g')).toBeGreaterThan(14);
+    expect(gap('story-use-case-matrix', 'payment-reminders', 'expense-audit')).toBeGreaterThan(14);
+    expect(gap('story-use-case-matrix', 'route-planning', 'ticket-triage')).toBeGreaterThan(14);
+  });
+
   // A dot scatter lost two names with free room: a seat across the 2x2 divider was dropped
   // before its copy slid to the point's side, and a name ranked first kept the seat a later name needed.
   it('scatter keeps every point name where room is free (log-both-stores-revenue)', () => {

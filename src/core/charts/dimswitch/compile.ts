@@ -791,7 +791,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   // The rows a hidden Total still builds: their figures set the precision the members print.
   const totalRows=new Set<TableRow>();
   // Size bars compare members of one measure; collected while the rows are built.
-  const bars:{row:TableRow;parent:string|undefined;measure:string;col:string;value:number}[]=[];
+  const bars:{row:TableRow;measure:string;col:string;value:number}[]=[];
   // The member rows of each measure that can carry a bar, with or without a value in a column.
   const barRows=new Map<string,number>();
   // Relative change cells, so the relative changes of each measure print as one change set.
@@ -997,7 +997,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
     // A member's bar compares it with the other members in that column (the Total would always win).
     if (sized && member!==totalId) {
       barRows.set(m.id,(barRows.get(m.id) ?? 0)+1);
-      for (const col of barColumns) {const value=values.get(col)?.raw; if (typeof value==='number') bars.push({row,parent:parentId,measure:m.id,col,value});}
+      for (const col of barColumns) {const value=values.get(col)?.raw; if (typeof value==='number') bars.push({row,measure:m.id,col,value});}
     }
     if (m.divider && (kind==='measure' || kind==='split')) row.divider=true;
     rows.push(row);
@@ -1134,7 +1134,7 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   }
   // The bars of a table compare one measure, the one with the most member rows (the first authored on a tie), so a missing value
   // or a period that a card leaves out never moves them. A column has one scale for the members of every level, folded or not,
-  // so a longer bar is always a larger value; siblings that all reach 90 % of their largest draw none.
+  // so a longer bar is always a larger value; a column whose bars all reach 90 % of the largest draws none.
   const measureOrder=new Map(data.measures.map((m,i)=>[m.id,i]));
   // Grouped once by column, in first-seen order: a filter per column grew with columns x cells.
   const byCol=<T extends {col:string}>(entries:T[]) => {const groups=new Map<string,T[]>();for (const entry of entries) {const group=groups.get(entry.col);if (group) group.push(entry); else groups.set(entry.col,[entry]);}return groups;};
@@ -1142,11 +1142,14 @@ export function compileDimSwitch(data: DimSwitchData, options: DimSwitchOptions 
   let barDrawn=false;
   for (const [col,inCol] of byCol(bars.filter(bar=>bar.measure===chosen))) {
     const scale=maxOf(inCol.map(bar=>bar.value));
-    for (const parent of new Set(inCol.map(bar=>bar.parent))) {
-      const siblings=inCol.filter(bar=>bar.parent===parent), max=Math.max(0,maxOf(siblings.map(bar=>bar.value)));
-      if (max<=0 || siblings.every(bar=>bar.value/max>=0.9)) continue;
+    if (scale<=0 || inCol.every(bar=>bar.value/scale>=0.9)) continue;
+    // In by-member each folded member shows its own headline measure: its bar needs a sibling with the same one.
+    const heads=new Map<string|undefined,number>(), isHead=(row:TableRow) => variant==='by-member' && row.kind==='member';
+    for (const {row} of inCol) if (isHead(row)) heads.set(row.parentId,(heads.get(row.parentId) ?? 0)+1);
+    for (const {row,value} of inCol) {
+      if (isHead(row) && heads.get(row.parentId)===1) continue;
       barDrawn=true;
-      if (options.bars!==false) for (const bar of siblings) bar.row.cells![col]=withBar(bar.row.cells![col]!,bar.value/scale);
+      if (options.bars!==false) row.cells![col]=withBar(row.cells![col]!,value/scale);
     }
   }
   if (options.bars===false && !barDrawn) warnings.push({code:'option-ignored',severity:'warn',field:['options','bars'],

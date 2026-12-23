@@ -11,7 +11,7 @@
 import type { Point, Rect } from '../../geometry';
 import { sideLeaderEnd } from '../../label/solver';
 import { leaderPath, straightLeader } from '../../svgPath';
-import { inkBox, leaderCrosses, nearestIsOwn, ownershipLeaderSamples, type NameMark } from '../../label/ownership';
+import { circleGap, inkBox, leaderCrosses, nearestIsOwn, ownershipLeaderSamples, type NameMark } from '../../label/ownership';
 
 /** A two-decimal SVG control moves by at most .005 on either axis. The sampled
  * cubic is a convex combination of its controls. A segment between two such
@@ -104,6 +104,12 @@ export function middleNearerOther(rect: Rect, own: NameMark, marks: readonly Nam
   return !nearestIsOwn({ x: ink.x + ink.w / 2, y: ink.y + ink.h / 2, w: 0, h: 0 }, own, clumpFor(own, marks).apart);
 }
 
+/** The marks less than one line from a bubble's name that stand nearer its middle than its own bubble. */
+export function marksAtMiddle(rect: Rect, own: NameMark, marks: readonly NameMark[], fontSize: number): NameMark[] {
+  const ink = inkBox(rect, fontSize), middle = { x: ink.x + ink.w / 2, y: ink.y + ink.h / 2, w: 0, h: 0 };
+  return clumpFor(own, marks).apart.filter((mark) => mark.id !== own.id && mark.r > 0 && circleGap(ink, mark) < fontSize * 1.2 && circleGap(middle, mark) <= circleGap(middle, own));
+}
+
 /** A mark at most this far off the ink's span on one axis stands level with the text, or straight over or under it. */
 const ALIGNED = 2;
 /** A mark this much nearer than another reads as the nearer one. */
@@ -112,18 +118,21 @@ const NEARER_BY = 3;
 /**
  * The points whose mark the text stands beside, so the eye pairs it with them: the mark is level with the text or straight over or under it, less than one line away, and nearer than the own mark. A leader does
  * not undo that, as on line points (besideOtherPoint in ../../label/ownership.ts). For a name with no leader a mark
- * about as near counts too, unless its own mark is aligned with the text itself.
+ * about as near counts too. A name straight over or under its own mark passes, unless a mark about as near is level
+ * with the text and `bare`: no name stands at that mark, so the eye gives it this one.
  */
-export function marksBeside(rect: Rect, led: boolean, own: NameMark, marks: readonly NameMark[], fontSize: number): NameMark[] {
+export function marksBeside(rect: Rect, led: boolean, own: NameMark, marks: readonly NameMark[], fontSize: number, bare?: (mark: NameMark) => boolean): NameMark[] {
   const { x, y, w, h } = inkBox(rect, fontSize);
   const ownX = Math.max(x - own.cx, 0, own.cx - x - w), ownY = Math.max(y - own.cy, 0, own.cy - y - h);
-  if (!led && Math.min(ownX, ownY) <= ALIGNED) return [];
+  const aligned = !led && Math.min(ownX, ownY) <= ALIGNED;
+  if (aligned && (!bare || ownY <= ALIGNED)) return [];
   const reach = Math.min(fontSize * 1.2, Math.hypot(ownX, ownY) - own.r + (led ? -NEARER_BY : NEARER_BY));
   const clump = clumpFor(own, marks);
-  return (y - reach > clump.top && y + h + reach < clump.bottom ? nearbyRows(clump) : clump.apart).filter(({ id, cx, cy, r }) => {
+  return (y - reach > clump.top && y + h + reach < clump.bottom ? nearbyRows(clump) : clump.apart).filter((mark) => {
+    const { id, cx, cy, r } = mark;
     if (cy + r + reach < y || cy - r - reach > y + h) return false; // most marks of a dense chart
     const dx = Math.max(x - cx, 0, cx - x - w), dy = Math.max(y - cy, 0, cy - y - h);
-    return id !== own.id && r > 0 && Math.min(dx, dy) <= ALIGNED && Math.hypot(dx, dy) - r < reach;
+    return id !== own.id && r > 0 && (aligned ? dy : Math.min(dx, dy)) <= ALIGNED && Math.hypot(dx, dy) - r < reach && (!aligned || bare!(mark));
   });
 }
 

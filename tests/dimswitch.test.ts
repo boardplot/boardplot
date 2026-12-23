@@ -77,6 +77,18 @@ it('draws the size bars of a column on one scale at every member level', () => {
  const [first]=drawn, perUnit=first!.bar!/(first!.raw as number);
  for (const cell of drawn) expect(cell.bar!/(cell.raw as number)).toBeCloseTo(perUnit,10);
 });
+// Two channels of nearly the same size drew no bar beside a smaller sub-channel with a long one, so the larger amount looked empty.
+it('draws the size bar of every member of a column, or of none', () => {
+ const member=(id:string,rev:number,parentId?:string)=>({id,label:id,rev,...(parentId?{parentId}:{})});
+ const bars=(...members:ReturnType<typeof member>[])=>{
+  const data:DimSwitchData={dimension:{label:'Channel',total:{id:'total',label:'All'},members:members.map(({rev:_,...m})=>m),headline:['rev'],sums:true},
+   measures:[{id:'rev',label:'Revenue',scale:'money',unit:'$',value:{field:'rev'}}],periods:[{id:'range',label:'Q3',kind:'range'},{id:'prior',label:'vs prior',kind:'prior'}],
+   facts:[member('total',960),...members].flatMap(m=>['range','prior'].map(periodId=>({memberId:m.id,periodId,sums:{rev:m.rev}})))};
+  return resolveDimSwitch(data,{variant:'by-measure'}).table.rows.filter(r=>r.cells?.range?.bar!==undefined).map(r=>`${r.label} ${Math.round(r.cells!.range!.bar!*100)}`);
+ };
+ expect(bars(member('EU',460),member('DE',60,'EU'),member('FR',400,'EU'),member('US',500))).toEqual(['EU 92','DE 12','FR 80','US 100']);
+ expect(bars(member('EU',460),member('US',500))).toEqual([]);
+});
 
 // One missing revenue value moved the size bars of that week to Marketing spend, while the other columns kept them on Net revenue.
 it('draws the size bars of every column on one measure when a value is missing', () => {

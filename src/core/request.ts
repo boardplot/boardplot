@@ -363,15 +363,18 @@ function afterFirstLayout(request: ResolvedChartRequest, first: LayoutResult, la
   const flip = classFlipRequest(request, settled);
   const flipped = flip && afterFirstLayout(flip, layout(flip), layout, probe, plainLayout);
   const done = flipped && !isRefused(flipped) ? drawnBy(flipped, 'classFlip') : settled;
-  const wrap = wrappedTreeRequest(request, done);
-  const wrapped = wrap && afterFirstLayout(wrap, layout(wrap), layout, probe, plainLayout);
-  return wrapped && !isRefused(wrapped) ? drawnBy(wrapped, 'narrowerForm') : done;
+  const narrow = lastFormRequest(request, done);
+  const narrowed = narrow && afterFirstLayout(narrow, layout(narrow), layout, probe, plainLayout);
+  return narrowed && !isRefused(narrowed) ? drawnBy(narrowed, 'narrowerForm') : done;
 }
 
-/** An issue tree that every other step refuses draws its narrow form with wrapped labels. A drawn tree keeps its layout. */
-function wrappedTreeRequest(request: ResolvedChartRequest, result: LayoutResult): ResolvedChartRequest | undefined {
+/**
+ * A chart that every other step refuses draws its narrow form: an issue tree wraps its labels, a variance takes the
+ * label solver's air between its values. A drawn chart keeps its layout.
+ */
+function lastFormRequest(request: ResolvedChartRequest, result: LayoutResult): ResolvedChartRequest | undefined {
   const options = request.options as RequestOptions & { [NARROW_FORM]?: true; [NARROW_MODE]?: NarrowMode; [MARGIN_BELOW]?: true; variant?: string };
-  if (request.type !== 'diagram' || options.variant !== 'issue-tree' || options[NARROW_FORM] || options[NARROW_MODE] || options[MARGIN_BELOW]
+  if ((request.type !== 'variance' && (request.type !== 'diagram' || options.variant !== 'issue-tree')) || options[NARROW_FORM] || options[NARROW_MODE] || options[MARGIN_BELOW]
     || !isRefused(result) || panelTypeClass(options) !== undefined || options.belowMinimum === 'refuse') return undefined;
   return { ...request, options: { ...options, [NARROW_FORM]: true } as RequestOptions };
 }
@@ -558,7 +561,7 @@ function steppedType(
     theme: resolveTargetTheme(request.options.theme, request.target, scale),
   };
   const result = layout(steppedRequest);
-  const full = first.warnings[0].expected?.minimum as Size | undefined;
+  const full = FULL_TYPE in first ? first[FULL_TYPE] as Size | undefined : first.warnings[0].expected?.minimum as Size | undefined;
   const note: LintWarning = {
     code: 'type-stepped', severity: 'info',
     message: `the canvas is too small for the ${request.target} type sizes, so the text is drawn at ${Math.round(scale * 100)} % of them, down to its reader floor`,
@@ -616,6 +619,8 @@ interface WidthProbe {
   draws: boolean; floor?: number; result: LayoutResult;
   /** Drawn after a size refusal in the class of this width: the width that refusal names, where its own class draws again. */
   upper?: number;
+  /** Drawn with the text stepped down (`steppedType`). */
+  stepped?: boolean;
 }
 
 /**
@@ -701,7 +706,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
     const drawn = afterFirstLayout(asked, first, stepLayout, stepLayout, plainStep);
     if (isRefused(drawn)) return read(first, false);
     const need = sizeNeed(first);
-    return { ...read(drawn, true), ...(need !== undefined && need > width ? { upper: need } : {}) };
+    return { ...read(drawn, true), ...(need !== undefined && need > width ? { upper: need } : {}), stepped: drawn.warnings.some(({ code }) => code === 'type-stepped') };
   };
   const any = cached(refusedAt(atWidth), known);
   const test = cached(refusedAt(width => atWidth(width, true)));
@@ -805,6 +810,9 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
   return bisect(low);
 }
 
+/** On a refusal whose advised width draws only with stepped text: the size from which the full type sizes draw, if one is found (`steppedType`). */
+const FULL_TYPE = Symbol('boardplot.fullType');
+
 /** The first pixel of each type class above S (theme.ts `typeWidthClass`). */
 const TYPE_CLASS_STEPS = [720, WIDE_CANVAS_MIN_WIDTH] as const;
 
@@ -818,12 +826,22 @@ function drawnAdvice(request: ResolvedChartRequest, result: LayoutResult, layout
   if (!result.refused) return result;
   const tableRuns = request.type === 'table' && !request.fixed.height ? new Map<string, LayoutCall<any, any, any>>() : undefined;
   let found: ReturnType<typeof advisedWidth>;
+  let full: { [FULL_TYPE]?: Size | undefined } = {};
   try {
-    found = advisedWidth(request, result, () => widthProbers(request, layoutAt, refusalProbes(request, result), false, tableRuns), tableRuns);
+    let any!: (width: number) => WidthProbe;
+    found = advisedWidth(request, result, () => {
+      const probers = widthProbers(request, layoutAt, refusalProbes(request, result), false, tableRuns);
+      any = probers.any;
+      return probers;
+    }, tableRuns);
+    if (found && any(found.width).stepped) {
+      const own = drawsFrom((width) => { const probe = any(width); return probe.stepped ? { ...probe, draws: false, floor: probe.upper } : probe; }, found.width, Math.floor(result.size.width));
+      full = { [FULL_TYPE]: own && { width: own.width, height: Math.ceil(own.probe.size.height) } };
+    }
   } finally {
     for (const run of tableRuns?.values() ?? []) run.finish();
   }
-  const advised = advisedRefusal(result, found, request.fixed.height);
+  const advised = Object.assign(advisedRefusal(result, found, request.fixed.height), full);
   // The advice keeps the asked size and names a wider width, so the smaller-class attempt advice made holds for it too.
   const step = classSteps.get(result);
   if (step && advised !== result) classSteps.set(advised, step);
@@ -1161,8 +1179,21 @@ function heightNamedBy(probe: LayoutResult, height: number): number | undefined 
   return undefined;
 }
 
+/** The search for the height a chart draws. React measures only refused charts, which have none, so a chart bundle does not link it. */
+let findDrawnHeight: typeof drawnHeight | undefined;
+
 /** The measurement of a layout already made; the CLI judges the geometry it measured. */
 export function measureLayout(request: ResolvedChartRequest, result: LayoutResult): ChartMeasurement {
+  findDrawnHeight = drawnHeight;
+  return measureMade(request, result);
+}
+
+/** A refused layout with the size that `measure` names. */
+export function measuredRefusal(request: ResolvedChartRequest, result: RefusedLayout): RefusedLayout {
+  return measureMade(request, result).refused!;
+}
+
+function measureMade(request: ResolvedChartRequest, result: LayoutResult): ChartMeasurement {
   const run = preparedLayout(request);
   try { return measureWithLayout(request, result, run); } finally { run.finish(); }
 }
@@ -1488,7 +1519,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
       if (!request.fixed.height) return result.size.height;
       // A probe that draws the same chart at the same width is the answer; the floor bounds the search.
       const run = preparedLayout(request);
-      try { return drawnHeight(result, floorHeight, size => run({ ...request.options, size }), request.size.height); } finally { run.finish(); }
+      try { return findDrawnHeight!(result, floorHeight, size => run({ ...request.options, size }), request.size.height); } finally { run.finish(); }
     },
     warnings,
     ...(result.refused ? { refused: { ...result, sizing, warnings } }
@@ -1502,10 +1533,15 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
 }
 
 export function measureResolvedRequest(request: ResolvedChartRequest): ChartMeasurement {
+  findDrawnHeight = drawnHeight;
   const first = measureMarginStep(request);
   const flip = first.refused ? classFlipRequest(request, first.refused as LayoutResult) : undefined;
   const flipped = flip && measureMarginStep(flip);
-  return flipped && !flipped.refused ? flipped : first;
+  const done = flipped && !flipped.refused ? flipped : first;
+  // And the same last form.
+  const last = done.refused && lastFormRequest(request, done.refused as LayoutResult);
+  const drawn = last && measureMarginStep(last);
+  return drawn && !drawn.refused ? drawn : done;
 }
 
 function measureMarginStep(request: ResolvedChartRequest): ChartMeasurement {

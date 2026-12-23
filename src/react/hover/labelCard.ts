@@ -328,8 +328,9 @@ function fieldRow(field: InteractionRecord['fields'][number], locale?: string): 
 }
 
 /** An annotation of a stack's total says so, unless it stands under the Total row (`underTotal`). */
-function annotationRow({ id, text, total }: InteractionRecord['annotations'][number], locale?: string, underTotal = false): LabelCardRow {
-  return { kind: 'annotation', text: total && !underTotal ? `${chartString({ locale: { language: locale } }, 'totalLabel')}: ${text}` : text, annotationId: id };
+function annotationRow({ id, text, total, span }: InteractionRecord['annotations'][number], locale?: string, underTotal = false): LabelCardRow {
+  const name = [total && !underTotal ? chartString({ locale: { language: locale } }, 'totalLabel') : '', span].filter(Boolean).join(' ');
+  return { kind: 'annotation', text: name ? `${name}: ${text}` : text, annotationId: id };
 }
 
 /** A scale word that opens a unit ("thousand per month"), and the scale it names. */

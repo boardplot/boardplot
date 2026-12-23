@@ -8,7 +8,7 @@ import { DEFAULT_TARGET, typeClassCap } from '../../target';
  * value scale.
  */
 
-import { BAND_PAD, bracketsOverColumns, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { axisTitleAllowed, measureValueAxisWidth, planCategoryTitle, planValueAxisTitle, valueAxisTitleBand, valueAxisTitleText, valueAxisUnit } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
@@ -43,7 +43,7 @@ import { bandScale, brokenLinearScale, linearScale, seatRoom } from '../../scale
 import { defaultMeasurer, type FontSpec } from '../../text';
 import { canvasMargin, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken, dashToken, textSides } from '../../theme';
 import type { Annotation } from '../../types/annotations';
-import { percentCellsOnly, percentLevels } from '../../annotatePass';
+import { percentCellsOnly, percentLevels, bracketsOverColumns } from '../../annotatePass';
 import { toleranceLegendKeys } from '../../valueLineDomain';
 import type { LegendOptions } from '../../types/options';
 import type { LintWarning, Paint } from '../../types/scene';
@@ -747,9 +747,13 @@ function columnBand(
     if (partial.length) {
       const words = { ...input, under: cats.map((c, ci) => input.under?.[ci] ?? (partial.includes(c) ? options.strings!.incomplete : undefined)) };
       const marked = planCategoryRow(words);
-      if (marked.rotation === plan.rotation && plan.keep.every((kept, ci) => !kept || (marked.keep[ci] && (plan.infos[ci]!.truncated || !marked.infos[ci]!.truncated)))) {
+      if (marked.rotation === plan.rotation && marked.stride <= plan.stride && plan.keep.every((kept, ci) => !kept || (marked.keep[ci] && (plan.infos[ci]!.truncated || !marked.infos[ci]!.truncated)))) {
         input = words;
         plan = marked;
+      }
+      // A thinned row brings back the name of such a column in place of the names it touches.
+      if (plan.rotation === 0 && words.under.some((text, ci) => text && !plan.underRow?.items.some(({ index }) => index === ci))) {
+        plan = { ...plan, ...plan.tell?.(words.under, (ci) => domain.highlights.has(cats[ci]!.id)) };
       }
     }
     if (!stair && memo?.heightAxes && b === width.band && rotate === undefined && !ticked && input.everyName

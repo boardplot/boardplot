@@ -51,6 +51,9 @@ export interface AnnotateEngine {
   bracketLostArrows: typeof import('./annotateTightForm').bracketLostArrows;
   inTightForm: typeof import('./annotateTightForm').inTightForm;
   losesLabel: typeof import('./annotateParts').losesLabel;
+  spliceAnnotationNodes: typeof import('./annotateHost').spliceAnnotationNodes;
+  bracketsOverColumns: typeof import('./annotateHost').bracketsOverColumns;
+  hiddenValueLineReserve: typeof import('./annotateHost').hiddenValueLineReserve;
   /** Callout and note labels that print their anchor's value (`${value}`), for the hidden-label note. */
   valueAnnotationLabels: (labels: readonly import('./types/scene').PlacedLabel[], annotations: unknown) => [import('./types/scene').PlacedLabel, object][];
 }

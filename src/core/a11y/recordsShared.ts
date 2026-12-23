@@ -113,6 +113,17 @@ export function withTotalAnnotations(ctx: RecordContext, record: InteractionReco
   return record;
 }
 
+/** A change with no room on the chart stands on the card of both its ends, so it names them: "Nov 2024–Dec 2024: −13%". */
+export function withSpanNames(records: InteractionRecord[], geometry: Geometry): void {
+  for (const record of records) for (const annotation of record.annotations) {
+    const [from, to] = geometry.annotations.find(item => item.id === annotation.id)?.anchorOwners ?? [];
+    if (!from || !to || from.categoryId === to.categoryId) continue;
+    const names = [from, to].map(end => records.find(item => item.target.owner.categoryId === end.categoryId)?.categoryLabel?.replace(/\s*\n\s*/g, ' '));
+    // A growth rate can print its periods itself.
+    if (names.every(name => name !== undefined && !annotation.text.includes(name))) annotation.span = names.join('–');
+  }
+}
+
 function annotationMatches(owner: OwnerRef, annotation: Annotation): boolean {
   if ('at' in annotation) return annotation.at !== undefined && matchesAnchor(owner, annotation.at);
   if ('from' in annotation && annotation.from && matchesAnchor(owner, annotation.from)) return true;

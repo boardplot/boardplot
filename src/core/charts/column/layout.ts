@@ -24,21 +24,21 @@ import { stackBreakReversesOrder } from '../band/breakOrder';
  */
 
 import { maxOf, pushAll } from '../../arrays';
-import { BAND_PAD, bracketsOverColumns, hiddenValueLineReserve, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
+import { BAND_PAD, keepsLabels, VALUE_LINE_RESERVE } from '../../annotateParts';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
 import { PARTIAL_KEY, partialIds, toDateFits, toDateRoom } from '../../partialPeriod';
 import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { noTotal } from '../../stackAdds';
-import { emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane } from '../../annotatePass';
-import { categoryTargetFields, spliceAnnotationNodes } from '../../annotateFields';
+import { emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, bracketsOverColumns, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
+import { categoryTargetFields } from '../../annotateFields';
 import { rectsOverlap, segmentHitsRect, type Point, type Rect } from '../../geometry';
 import { leaderPath, linePath } from '../../svgPath';
 import { fmtPathNumber as fmt } from '../../curve';
 import { labelsToNodes } from '../../label/emit';
 import type { OccupiedIndex } from '../../label/occupied';
 import { labelCtx, leaderTerminus, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
-import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, type DigitSeated } from '../../sizing';
+import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMidpointFloor, plotFloorRows, PLOT_FLOOR_RECT, DIGIT_SEAT, measuredColumnHeights, measureColumnHeight, MIN_COMPACT_PLOT, ONE_FORM, type DigitSeated } from '../../sizing';
 import type { TickBandDerived } from '../../label/tickRow';
 import type { RangeMark } from '../../rangeRules';
 import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry, type RatioTierRequestState } from '../../ratioTier';
@@ -859,7 +859,7 @@ function layoutColumnSettled(
   }
   // The last value may stand in the margin right of the plot, over its own column instead of a taller neighbour.
   const { bars } = pass.marks;
-  if (pass.labels.some((label) => label.kind === 'point' && !label.hidden && !label.leader
+  if (!(ONE_FORM in options) && pass.labels.some((label) => label.kind === 'point' && !label.hidden && !label.leader
     && bars.some((bar) => bar.seriesId === label.owner.seriesId && bar.categoryId === label.owner.categoryId && coversTaller(label.rect, bar.rect, bars)))) {
     // Best with the neighbour's value right over its own column, and the last value on a leader where it must rise.
     ['after', 'first'].some((seat) => attempt({ [EDGE_IN_MARGIN]: seat }, losesNoText, false));
@@ -867,9 +867,10 @@ function layoutColumnSettled(
   // A value may stand beside the anomaly rule's text, where that costs no other label its seat.
   if (pass.labels.some((label) => label.id === 'anomaly:rule')) attempt({ [RULE_TEXT_ONLY]: true }, losesNoText);
   // A 100% column that misses a part says so under its name where the note naming it does not print.
-  // Kept where no label loses its seat and the plot its room for the line of words.
+  // Kept where no label loses its seat and the plot its room for the line of words, so a low card stays without them. A name that the row thins away gave way to a marked one.
   if (pass.knownShares && !(disclosuresShown(options) && !staticFrame.pinned)) {
-    attempt({ [PARTIAL_NAMES]: true }, (before) => losesNoText(before) && keylessAreaFits(options, pass, pass.plot, pass.height, true));
+    const rowsOut = ({ kind, hidden }: PlacedLabel) => kind === 'category' && (hidden === 'redundant' || hidden === 'density');
+    attempt({ [PARTIAL_NAMES]: true }, (before) => !losesLabel(before.labels, pass.labels.map((label) => rowsOut(label) ? { ...label, hidden: undefined } : label)) && keylessAreaFits(options, pass, pass.plot, pass.height, true) && (options.mode !== 'compact' || pass.plot.h >= MIN_COMPACT_PLOT));
   }
   // After the last draw: each later pass keeps the band's room and draws its own plot.
   if (toleranceRoom > 0) {

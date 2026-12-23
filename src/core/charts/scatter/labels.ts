@@ -10,9 +10,10 @@ import { emphasisWeight, strokeToken } from '../../theme';
 
 import type { Rect } from '../../geometry';
 import { rectContains, rectsOverlap } from '../../geometry';
-import { wrapText } from '../../text';
+import { twoLineWidth, wrapText } from '../../text';
 import { labelCtx, leaderFor, sideLeaderEnd, leaderPieces, PRIORITY, type LabelRequest, type SlotCandidate, type SolveCtx } from '../../label/solver';
-import { marksBeside, middleNearerOther, nameReadsAsOwn } from './nameReading';
+import { circleGap, type NameMark } from '../../label/ownership';
+import { marksAtMiddle, marksBeside, middleNearerOther, nameReadsAsOwn } from './nameReading';
 import type { Id } from '../../types/cell';
 import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
 import { HIGHLIGHT_RING_GAP, quadrantBoxRect, type PlacedPoint, type ScatterMarkGeometry } from './marks';
@@ -37,7 +38,7 @@ const RING1_GAP = 4;
  * allows it: a name one line under another's read as one two-line name
  * (AeroFreight under VoltStream).
  */
-const NAME_GAP = 6;
+export const NAME_GAP = 6;
 
 /** Clear air between a label and a rule it keeps to one side of: the rule's 1 px half-width, the 2 px label pad and 1 px. */
 const RULE_GAP = 4;
@@ -573,7 +574,7 @@ function pointLabelRequests(
       }
       return boxed;
     };
-    const beside = (rect: Rect, led: boolean) => (led || !bubbleMode ? marksBeside(rect, led, ownMark, marks, area.fonts.label.size) : []);
+    const beside = (rect: Rect, led: boolean, bare?: (mark: NameMark) => boolean) => (led || !bubbleMode ? marksBeside(rect, led, ownMark, marks, area.fonts.label.size, bare) : []);
     /** `fine: 'all'` offers only the seats that stand beside no other mark (clearOtherMarks in layout.ts). */
     const seats = (text: string, insideFill: string | undefined, fine: boolean | 'all' = false, font = area.fonts.label, block?: { width: number; height: number }, name = false, raw?: SlotCandidate[]): SlotCandidate[] => {
       const key = `${String(p.id)}\u0000${text}\u0000${insideFill}\u0000${fine}\u0000${font.size}/${font.weight}\u0000${block ? `${block.width}x${block.height}` : ''}\u0000${name}`;
@@ -754,14 +755,22 @@ function pointLabelRequests(
       let allSeats: SlotCandidate[] | undefined, clearSeats: SlotCandidate[] | undefined;
       const all = () => (allSeats ??= buildSeats(name, undefined, 'all', nameFont, block));
       nameSeats?.set(p.id, {
-        astray: ({ rect, slot, leader }) => {
-          const others = beside(rect, !!leader);
+        astray: ({ rect, slot, leader }, bare) => {
+          const others = bare && bubbleMode && !leader && !/^(left|right)/.test(slot) ? marksAtMiddle(rect, ownMark, marks, nameFont.size).filter(bare) : beside(rect, !!leader, bare);
           return others.length || (!leader && slot.includes('Far')) ? others : undefined;
         },
         all,
         clear: () => (clearSeats ??= seats(name, undefined, 'all', nameFont, block, true, all())
           .map((c) => (c.leaderFrom ? { ...c, leaderVertical: true } : c))
           .filter((c) => c.penalty !== BETWEEN_TIER && (!c.leaderFrom || !!sideLeaderEnd(c.rect, c.leaderFrom) || !!leaderFor(c)))),
+        twoLine: () => {
+          const width = twoLineWidth(name, nameFont, env.measure), two = wrapText(name, nameFont, width, 2, env.measure).lines;
+          // Each line holds a word: a number or a letter alone on its line reads as a value.
+          if (!bubbleMode || lines.length > 1 || joined !== undefined || two.length < 2 || !two.every((line) => /\p{L}{2}/u.test(line))) return [];
+          return seats(name, undefined, 'all', nameFont, { width, height: 2 * lineH }, true)
+            .filter((c) => !c.leaderFrom && c.penalty !== BETWEEN_TIER && marks.every((mark) => mark.id === p.id || circleGap(c.rect, mark) >= nameFont.size))
+            .map((c) => ({ ...c, lines: two }));
+        },
       });
       requests.push({
         id: `point:${p.id}`,

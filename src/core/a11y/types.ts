@@ -82,8 +82,8 @@ export interface InteractionRecord {
   rank?: { value: number; of: number; policy: 'competition' | 'display-order'; direction: 'asc' | 'desc' };
   /** Source owners of an aggregate, never its display position. */
   members?: OwnerRef[];
-  /** `total`: it states the total of the stack this record is one part of. */
-  annotations: { id: string; text: string; total?: true }[];
+  /** `total`: it states the total of the stack this record is one part of. `span`: the two categories a change runs between. */
+  annotations: { id: string; text: string; total?: true; span?: string }[];
   claimIds: string[];
   nodeIds: string[];
   /** Explicit geometry for marks with no individual SVG node, such as vertices. */

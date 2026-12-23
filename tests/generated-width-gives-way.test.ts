@@ -107,6 +107,7 @@ describe('a form whose floor is above the asked width gives way', () => {
     ['pilot', 'Pilot rollout in the three largest stores with the new point-of-sale software', 'chevron'],
     ['train', 'Staff training, help-desk handover and the first quarterly review of the program', 'bar'],
   ].map(([id, label, kind], i) => ({ id, label, items: [{ id: `${id}-item`, kind, start: `2026-0${2 * i + 1}-05`, end: `2026-0${2 * i + 3}-27` }] }));
+  const pinValues = [891, 1043, 1112, 1033, 1146, 1042, 969, 853, 1091, 922, 1008, 1072, 878, 881, 872, 842, 1117, 866, 983, 1008, 907, 1079, 1159, 992];
   // Each row drew at a narrower width and was refused here: a bracket, a column count or a side key raised the floor above the width.
   it.each([
     ['butterfly', {
@@ -136,6 +137,11 @@ describe('a form whose floor is above the asked width gives way', () => {
         { id: 'fx', label: 'FX', value: -6000 }, { id: 'fy24', label: 'FY24F', type: 'total' },
       ],
     }, { unit: '$m', mode: 'full', size: { width: 400 } }],
+    // The solver seats values closer to a neighbour's pin than the floor's air; at 520 px it hides those values itself.
+    ['variance', {
+      categories: pinValues.map((_, i) => ({ id: `m${i}`, label: `M${i + 1}` })),
+      series: [{ id: 'ac', label: 'Revenue', values: pinValues }, { id: 'py', label: 'Prior year', role: 'reference', scenario: 'PY', values: pinValues.map(() => 1000) }],
+    }, { variant: 'relative', variance: { of: 'ac', vs: 'py' }, size: { width: 560 } }],
     // The one-column card form stopped at 480 px, where the two-column grid still needed 490.
     ['grid', {
       panels: [

@@ -3,7 +3,7 @@ import { shownNoteKinds } from '../core/notes';
 import { linkStaticFooter } from '../core/staticFooter';
 import { getChart } from '../core/registry';
 import { chartSizing, hostlessHeight, LIVE_CARD_FLOOR, MEASURED_CARD_WIDTH } from '../core/sizing';
-import { layoutResolvedRequest, measureLayout, type ResolvedChartRequest } from '../core/request';
+import { layoutResolvedRequest, measuredRefusal, type ResolvedChartRequest } from '../core/request';
 import type { LayoutResult } from '../core/types/scene';
 
 export type ContainerFit = 'fill' | 'content';
@@ -48,7 +48,8 @@ export function layoutContainerRequest(request: ResolvedChartRequest, fit?: Cont
     const asked = content ? withOpenHeight(next) : next;
     return { asked, drawn: layoutResolvedRequest(asked) };
   };
-  const done = ({ asked, drawn }: ReturnType<typeof run>) => measuredRefusal(asked, drawn, fit);
+  // Fixed frames keep their verified compact floor; open heights use the full-form measurement.
+  const done = ({ asked, drawn }: ReturnType<typeof run>) => drawn.refused && (content || !asked.fixed.height) ? measuredRefusal(asked, drawn) : drawn;
   // The lowered floor matters only under 200 px; from there up the layout is the static one.
   if (request.size.width >= MEASURED_CARD_WIDTH) return done(run(false));
   // Under 200 px a card draws only when it stays readable: a bar tries its names above the bars, then
@@ -66,9 +67,4 @@ function poorLiveCard(result: LayoutResult): boolean {
   if (result.refused) return false;
   return result.plot.w < MIN_LIVE_PLOT || result.plot.h < MIN_LIVE_PLOT
     || (result.type === 'bar' && result.labels.some((label) => label.hidden && label.id.startsWith('category:')));
-}
-
-/** Fixed frames keep their verified compact floor; open heights use the full-form measurement. */
-function measuredRefusal(request: ResolvedChartRequest, result: LayoutResult, fit?: ContainerFit): LayoutResult {
-  return result.refused && (fit === 'content' || !request.fixed.height) ? measureLayout(request, result).refused! : result;
 }

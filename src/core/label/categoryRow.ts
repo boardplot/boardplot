@@ -254,6 +254,12 @@ export interface CategoryRowPlan {
   yearRow?: { offset: number; years: { id: string; text: string; x: number; w: number; h: number }[] };
   /** The `under` lines of an upright row: one line under the names, `offset` below the top of the row, or `up` higher under a name of fewer lines. `rowHeight` includes it. */
   underRow?: { offset: number; items: { index: number; text: string; x: number; w: number; h: number; up: number }[] };
+  /**
+   * An upright row that says these words under their names, also where it thinned the name away:
+   * that name comes back and the names it touches give way, except a pinned name, one with a note mark and one that `stays`.
+   * Words with no room beside other words stay out.
+   */
+  tell?(words: readonly (string | undefined)[], stays: (index: number) => boolean): Pick<CategoryRowPlan, 'keep' | 'maxLines' | 'rowHeight' | 'yearRow' | 'underRow' | 'warnings'>;
 }
 
 /** Gap between the category labels and the year row under them. */
@@ -1263,6 +1269,7 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     keep: boolean[],
     stepName: CategoryRowStep,
     extra: Partial<Pick<CategoryRowPlan, 'stride' | 'rotation' | 'warnings' | 'cutNotes'>> = {},
+    under = input.under,
   ): CategoryRowPlan => {
     const rotation = extra.rotation ?? 0;
     // A rotated name has room along its slant, so its `under` words follow it there.
@@ -1292,12 +1299,15 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
       const keptYears = new Set(input.calendar.flatMap((info, i) => info && keep[i] ? [String(info.year)] : []));
       years = years.filter(year => keptYears.has(year.text));
     }
-    const underItems = rotation !== 0 ? [] : labels.flatMap((_, i) => {
-      const text = underAt(i);
-      if (!text || !keep[i]) return [];
+    const wordsAt = (i: number, text: string) => {
       const w = measure(text, font).width;
       const mid = xAt(i) + infos[i]!.w / 2;
-      const x = Math.max(rowStart, Math.min(mid - w / 2, rowEnd - w));
+      return { w, x: Math.max(rowStart, Math.min(mid - w / 2, rowEnd - w)) };
+    };
+    const underItems = rotation !== 0 ? [] : labels.flatMap((_, i) => {
+      const text = under?.[i];
+      if (!text || !keep[i]) return [];
+      const { w, x } = wordsAt(i, text);
       const own = infos[i]!.lines.length;
       // The words move up to a name of fewer lines, unless a longer name beside it stands there.
       const beside = infos.some((info, n) => keep[n] && info.lines.length > own && xAt(n) < x + w + 2 && xAt(n) + info.w > x - 2);
@@ -1322,6 +1332,28 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
       cutNotes: extra.cutNotes ?? [],
       ...(years.length > 0 ? { yearRow: { offset: namesHeight + YEAR_ROW_GAP, years } } : {}),
       ...(underItems.length > 0 ? { underRow: { offset: labelsHeight + YEAR_ROW_GAP, items: underItems } } : {}),
+      tell: (words, stays) => {
+        const kept = [...keep];
+        const told = labels.flatMap((_, i) => keep[i] && under?.[i] ? [i] : []);
+        const rest = labels.flatMap((_, i) => words[i] && !told.includes(i) ? [i] : []);
+        // A name that prints already costs no other name, so it says its words first.
+        for (const i of [...rest.filter(i => keep[i]), ...rest.filter(i => !keep[i])]) {
+          const { x, w } = wordsAt(i, words[i]!);
+          const touched = kept.flatMap((shown, j) => shown && j !== i && !fits(infos, twoKept(Math.min(i, j), Math.max(i, j))) ? [j] : []);
+          if (touched.some(j => pinned[j] || suffixAt(j) !== '' || stays(j) || told.includes(j))
+            || told.some(j => { const other = wordsAt(j, words[j]!); return x < other.x + other.w + 2 && other.x < x + w + 2; })) continue;
+          for (const j of touched) kept[j] = false;
+          kept[i] = true;
+          told.push(i);
+        }
+        const lost = keep.filter(Boolean).length - kept.filter(Boolean).length;
+        const row = plan(font, infos, kept, stepName, extra, words.map((text, i) => told.includes(i) ? text : undefined));
+        return {
+          keep: kept, maxLines: row.maxLines, rowHeight: row.rowHeight, yearRow: row.yearRow, underRow: row.underRow,
+          // The stride warnings count the drawn names.
+          warnings: row.warnings.map(w => ({ ...w, message: w.message.replace(/\d+(?= drawn\)| of \d+ names drawn)/, n => String(Number(n) - lost)) })),
+        };
+      },
     };
   };
 
