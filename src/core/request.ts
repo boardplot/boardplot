@@ -650,8 +650,9 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   const sizeNeed = (probe: LayoutResult) => (probe.refused && probe.warnings[0]?.code === 'size-below-floor'
     ? (probe.warnings[0].expected?.minimum as Size | undefined)?.width ?? probe.sizing?.minWidth : undefined);
   const read = (probe: LayoutResult, draws: boolean): WidthProbe => ({ draws, floor: draws ? probe.sizing?.minWidth : sizeNeed(probe), result: probe });
+  // At a pinned height a refused width needs no search for the height it would take.
   const probeOptions = (options: RequestOptions) => request.type === 'table'
-    ? { ...options, [PLAN_ONLY]: true, [ACCEPTANCE_PROBE]: true } : table ? { ...options, [PLAN_ONLY]: true } : options;
+    ? { ...options, [PLAN_ONLY]: true, [ACCEPTANCE_PROBE]: true, ...(request.fixed.height ? { [FIXED_SIZE_PROBE]: true } : {}) } : table ? { ...options, [PLAN_ONLY]: true } : options;
   // Render's own steps lay out other requests (wider authored columns, stepped type, a smaller class): fresh calls.
   const stepLayout = (asked: ResolvedChartRequest): LayoutResult => {
     const run = preparedLayout(asked);
@@ -703,7 +704,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
       : { ...request, size: { ...request.size, width }, options: { ...request.options, size: sizeAt(width) } as RequestOptions };
     const base = probeOptions(asked.options);
     const options = acceptance ? { ...base, [WIDTH_PROBE]: TABLE_WIDTH_TEST } : base;
-    const first = asked === request ? layoutAt(request.options as RequestOptions) : (known || request.fixed.height) && !tableRuns ? alone(asked)
+    const first = asked === request ? layoutAt(request.options as RequestOptions) : known && !tableRuns ? alone(asked)
       : layoutAt(options);
     if (!isRefused(first)) return read(first, true);
     // Each smaller text class has its own registry memo. A plain table can use its
@@ -743,9 +744,9 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
  * a refusal named (`topNamed` for `top`), whose next narrower pixel does not draw. A form's floor holds
  * in its own type class, and a floor that does not draw is searched between it and the drawn width
  * above. Widths at or under `bottom` are never tried. A form that refuses only between a floor and the
- * width above it is not seen.
+ * width above it is not seen. A search that would end above `limit` finds nothing.
  */
-function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: number, verifiedFrom = Infinity, topNamed = false, tableFloor?: number, accepts = (width: number) => at(width).draws): { width: number; probe: LayoutResult } | undefined {
+function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: number, verifiedFrom = Infinity, topNamed = false, tableFloor?: number, accepts = (width: number) => at(width).draws, limit = Infinity): { width: number; probe: LayoutResult } | undefined {
   let hi = Math.max(Math.ceil(top), bottom + 1);
   let low = bottom;
   let probe = at(hi);
@@ -755,7 +756,7 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
     for (let pass = 0; !probe.draws && pass < 8; pass++) {
       // A refusal that names no wider width: the next type class can still draw.
       const next = probe.floor !== undefined && Math.ceil(probe.floor) > hi ? Math.ceil(probe.floor) : TYPE_CLASS_STEPS.find(width => width > hi);
-      if (next === undefined) return undefined;
+      if (next === undefined || next > limit) return undefined;
       low = hi;
       hi = next;
       probe = at(hi);
@@ -765,6 +766,7 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
     const steps = TYPE_CLASS_STEPS.filter(width => width > hi && width < verifiedFrom);
     const step = steps.find(width => !at(width).draws);
     if (step !== undefined) {
+      if (step > limit) return undefined;
       [low, hi, probe, named] = [step, step, at(step), true];
       continue;
     }
@@ -772,6 +774,7 @@ function drawsFrom(at: (width: number) => WidthProbe, top: number, bottom: numbe
     // and it can draw compact there first.
     const upper = Math.max(0, ...[hi, ...steps].map(width => at(width).upper ?? 0).filter(width => width > hi && width < verifiedFrom));
     if (upper === 0 || at(upper).draws) break;
+    if (upper > limit) return undefined;
     [low, hi, probe, named] = [upper - 1, upper, at(upper), true];
   }
   if (!probe.draws) return undefined;
@@ -1018,8 +1021,7 @@ function advisedWidth(request: ResolvedChartRequest, result: LayoutResult, probe
   const step = table && !request.fixed.height ? withTableWidthHint(() => smallerClass(request, result, tryClass)) : { value: smallerClass(request, result) };
   if (step.value) return undefined;
   const { any, accepts } = probers();
-  const found = drawsFrom(any, need.width, Math.floor(result.size.width), Infinity, true, step.width, accepts);
-  return found && request.fixed.height && found.width > need.width ? undefined : found;
+  return drawsFrom(any, need.width, Math.floor(result.size.width), Infinity, true, step.width, accepts, request.fixed.height ? Math.ceil(need.width) : Infinity);
 }
 
 /** Grid children use the registered layout directly, so request diagnostics walk their authored input here. */
@@ -1376,7 +1378,10 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
   const probers = widthProbers(request, layoutAt, openWidth ? openWidthProbes(request, verify) : undefined, verify);
   let fullFrom = Infinity;
   if (openWidth || (request.type === 'table' && sizing.minWidth > staticMinWidth && (sizeRepair || !isRefused(result)))) {
-    const full = drawsFrom(probers.full, Math.max(request.size.width, sizing.minWidth), staticMinWidth - 1);
+    // At a pinned height only a narrower width than the floor above changes the answer.
+    const floor = Math.ceil(sizing.minWidth);
+    const full = openWidth ? drawsFrom(probers.full, Math.max(request.size.width, sizing.minWidth), staticMinWidth - 1)
+      : probers.any(floor - 1).draws ? drawsFrom(probers.full, floor - 1, staticMinWidth - 1, Infinity, false, undefined, undefined, floor) : undefined;
     if (full && (openWidth || full.width < sizing.minWidth)) {
       fullFrom = full.width;
       floorDrawn = true;
@@ -1387,10 +1392,17 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
       };
       // The declared height where a pinned frame at the minimum width draws with it, else the height drawn there.
       // Either is verified at the asked width too.
-      const least = pinned(full.width, sizing.minHeight);
-      const floor = isRefused(probeAt({ width: full.width, height: least }))
-        ? pinned(full.width, Math.max(sizing.minHeight, Math.ceil(full.probe.size.height))) : least;
-      const height = request.size.width > full.width ? pinned(request.size.width, floor) : floor;
+      const draws = (height: number): boolean => {
+        const size = { width: full.width, height };
+        // A smaller text class can be what draws a table at this width: the refusal of the asked class then names a wider one.
+        return !isRefused(probeAt(size)) || request.type === 'table' && drawsAtSize({ ...request, size, fixed: { width: true, height: true }, options: { ...request.options, size } as RequestOptions });
+      };
+      let least = sizing.minHeight;
+      if (!draws(least)) {
+        least = pinned(full.width, least);
+        if (!draws(least)) least = pinned(full.width, Math.max(sizing.minHeight, Math.ceil(full.probe.size.height)));
+      }
+      const height = request.size.width > full.width ? pinned(request.size.width, least) : least;
       sizing = resolveSizing({ ...sizing, minWidth: full.width, minHeight: height }, result.size,
         { ...sizing, minWidth: full.width, minHeight: height, measuredMinWidth: Math.min(sizing.measuredMinWidth, full.width) });
     }
