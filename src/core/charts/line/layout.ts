@@ -1546,7 +1546,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
   if (annResult.gapBracketHidden.length > 0) Object.assign(geometry, { [GAP_BRACKET_REFUSED]: annResult.gapBracketHidden });
   if (annResult.bandNeed > 0) Object.assign(geometry, { [BAND_PAD]: annResult.bandNeed });
-  Object.assign(geometry, lostBracketRoom(annResult, options.annotations));
+  Object.assign(geometry, lostBracketRoom(annResult, options.annotations, area.padFull));
   if (solveCtx.rowsFill) Object.assign(geometry, lastValues);
   // The tie key seat over a bump plot sits in the header gap.
   // When the word for the ring has no seat, the plot gives it half a line more

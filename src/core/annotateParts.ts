@@ -87,9 +87,9 @@ export const keepsLabels = (before: readonly PlacedLabel[], after: readonly Plac
 /** Internal geometry key: px of top headroom a growth bracket lacks whose label found no seat. */
 const BRACKET_ROOM = Symbol('bracketRoom');
 
-/** The room a pass reports for a bracket it lost, as fields for its geometry. The tightest form asks for none. */
-export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>, annotations: readonly Annotation[] = []): object {
-  return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) && !tightForm(annotations) ? { [BRACKET_ROOM]: legDeficit } : {};
+/** The room a pass reports for a bracket it lost, as fields for its geometry. The tightest form asks for none. `full`: the plot has no room to give, so 0. */
+export function lostBracketRoom({ labels, legDeficit }: Pick<AnnotatePassResult, 'labels' | 'legDeficit'>, annotations: readonly Annotation[] = [], full = false): object {
+  return legDeficit > 0 && labels.some(({ hidden, slot }) => hidden === 'collision' && (slot === 'onArm' || slot === 'aboveArm')) && !tightForm(annotations) ? { [BRACKET_ROOM]: full ? 0 : legDeficit } : {};
 }
 
 /** Whether a label that the first layout draws is not drawn in the second. A name or value that the second prints in its key is drawn. */
@@ -105,7 +105,9 @@ export function withBracketRoom<G extends { labels: PlacedLabel[] }>(geometry: G
   const first = { labels: geometry.labels.filter(label => !(LATE_SEAT in label)) };
   let next: G = geometry;
   for (let round = 0, pad = 0; round < 8; round++) {
-    pad += Math.ceil((next as G & { [BRACKET_ROOM]: number })[BRACKET_ROOM]) + 2;
+    const room = (next as G & { [BRACKET_ROOM]: number })[BRACKET_ROOM];
+    if (!room) break;
+    pad += Math.ceil(room) + 2;
     next = layout(pad);
     if (losesLabel(first, next)) break;
     if (!(BRACKET_ROOM in next)) {

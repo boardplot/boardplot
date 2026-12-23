@@ -859,7 +859,8 @@ export function comboPlotArea(
   const plotH0NoBand = heightAt(0);
   const hangingReserveNoBand = hangingAt(plotH0NoBand);
   const minRawH = Math.max(10, options.mode === 'compact' ? 80 : 0);
-  let bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, Math.floor(plotH0NoBand - hangingReserveNoBand - minRawH))) : 0;
+  const maxBandPad = Math.floor(plotH0NoBand - hangingReserveNoBand - minRawH);
+  let bandPad = rawBandPad > 0 ? Math.max(0, Math.min(rawBandPad, maxBandPad)) : 0;
   while (bandPad > 0 && heightAt(bandPad) - hangingAt(heightAt(bandPad)) < minRawH) bandPad--;
   topPad = baseTopPad + bandPad;
   const plotH0 = heightAt(bandPad);
@@ -900,7 +901,7 @@ export function comboPlotArea(
   // The engine's own date labels make a date row whatever their words (catPlan.dateNumeric).
   const dateNumericTicks = catPlan.dateNumeric || dateNames;
   return {
-    frame, leftAxisReserve, rightAxisReserve, axisTitles, topPad, tickFont, labelFont, strongFont, gtH, valueLineRows,
+    frame, leftAxisReserve, rightAxisReserve, axisTitles, topPad, padFull: rawBandPad > bandPad || rawBandPad >= maxBandPad, tickFont, labelFont, strongFont, gtH, valueLineRows,
     first: texts.first, last: texts.last, gutters, endpointWidth, band, catPlan,
     ...(authored?.ticks ? { intervalTicks: authored.ticks } : {}),
     dateNumericTicks,

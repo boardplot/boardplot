@@ -1105,6 +1105,7 @@ export function linePlotArea(
     axisTitleBand,
     axisTitleY,
     topPad,
+    padFull: rawBandPad >= maxBandPad,
     plot,
     y,
     movedBy: ({ inner, ends }) => rangeWith({ inner: inner || asked?.inner, ends: new Set([...asked?.ends ?? [], ...ends ?? []]) }).some((end, i) => end !== yRange[i]),
