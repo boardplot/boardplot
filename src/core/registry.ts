@@ -876,8 +876,10 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           if (bracketed) take({ ...plain, annotations: bracketed } as O, next => losesLabel(next, first) && !losesLabel(first, next));
         }
         // The tightest form of the comparisons draws instead where it prints a label that this one loses and as many comparisons, or where only that form fits the size.
-        // On a line that never asked for it, that form is the first drawing again.
-        const same = comparisonHost === 'line' && geo === drawn && (prepared ? card : authored as typeof card | undefined)?.[CARD_HEIGHT_MEMO].tight === tightAsked.times;
+        // Where no layout of this call asked for it, that form is the present one again. On a combo it draws a difference in another place,
+        // and with an open height it finds its own height, where a form after the first one keeps the height of the first.
+        const same = (geo === drawn || !heightOmitted(plain?.size, plain?.target)) && (comparisonHost === 'line' || !geo.refused && !(comparisonHost === 'combo' && annotations.some(({ kind }) => kind === 'diff' || kind === 'delta')))
+          && (prepared ? card : authored as typeof card | undefined)?.[CARD_HEIGHT_MEMO].tight === tightAsked.times;
         const best = geo, tight = same ? undefined : inTightForm(annotations, best, comparisonHost);
         const comparisons = ({ labels }: Geometry<M, DV>) => labels.filter(({ kind, hidden }) => kind === 'annotation' && !hidden).length;
         if (tight) take({ ...plain, annotations: tight } as O, next => best.refused || losesLabel(next, best) && comparisons(next) >= comparisons(best));

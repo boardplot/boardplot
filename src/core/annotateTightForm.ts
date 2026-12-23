@@ -19,7 +19,7 @@ export function bracketLostArrows(annotations: readonly Annotation[] | undefined
 /**
  * The annotations of a column, combo or line layout, marked to take the least room: a growth rate in its run however short that is, brackets
  * in list order, and on a combo a difference as the arrow between its columns. Undefined where that form cannot print more than this layout:
- * every label has its seat and no difference on a combo took room over the plot, or the only comparison is a growth rate with room in its run.
+ * every label has its seat, or the only comparison is a growth rate with room in its run.
  * Room for a comparison beside the marks can cost category names, and room over them can refuse a chart of a fixed height.
  */
 export function inTightForm(annotations: readonly Annotation[] | undefined, layout: { refused?: false; labels: readonly PlacedLabel[]; annotations: readonly PlacedAnnotation[] } | { refused: true }, host: 'column' | 'combo' | 'line'): Annotation[] | undefined {
@@ -34,6 +34,7 @@ export function inTightForm(annotations: readonly Annotation[] | undefined, layo
   if (comparisons.length === 1 && comparisons[0]!.kind === 'cagr' && !overRun) return undefined;
   const brackets = new Set(onCombo ? placed.flatMap((ann) => (isDifference(ann) ? ann.labelId ?? [] : [])) : []);
   // A category name counts for any reason: the names left out as redundant can all print where the comparisons take less room.
-  if (!labels.some(({ id, kind, hidden, slots }) => hidden === 'collision' || kind === 'category' && hidden || brackets.has(id) && slots.includes('aboveArm'))) return undefined;
+  const overPlot = labels.some(({ id, slots }) => brackets.has(id) && slots.includes('aboveArm'));
+  if (!labels.some(({ kind, hidden, printedIn }) => hidden === 'collision' || kind === 'category' && hidden || overPlot && hidden && !printedIn)) return undefined;
   return marked();
 }
