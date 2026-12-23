@@ -345,6 +345,19 @@ describe('shared request measurement', () => {
     }
   });
 
+  // A host that sets its card to this height would keep an empty strip under the chart.
+  it('names the least height that draws the same chart', () => {
+    const fixture = getFixtures('gantt').find(({ id }) => id === 'product-launch')!;
+    const request = (height: number) => ({ type: 'gantt', data: fixture.data, options: { ...fixture.options, size: { width: 480, height } } });
+    const labels = (height: number) => {
+      const result = layoutResolvedRequest(resolveChartRequest(request(height)));
+      return result.refused ? undefined : result.labels.map(({ text, rect }) => [text, rect.y]);
+    };
+    const height = measure(request(700)).drawnHeight!;
+    expect(labels(height)).toEqual(labels(700));
+    expect(labels(height - 1)).not.toEqual(labels(700));
+  });
+
   it('reports title lines and the natural height at a width for fill charts too ', () => {
     const title = 'Revenue grew in three of four quarters and ended the year 30% above the first quarter';
     const data = { categories: ['Q1', 'Q2', 'Q3', 'Q4'], series: [{ id: 'r', label: 'Revenue', values: [10, 12, 14, 13] }] };

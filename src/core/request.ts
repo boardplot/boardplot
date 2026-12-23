@@ -1531,7 +1531,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
       if (!request.fixed.height) return result.size.height;
       // A probe that draws the same chart at the same width is the answer; the floor bounds the search.
       const run = preparedLayout(request);
-      try { return findDrawnHeight!(result, floorHeight, size => run({ ...request.options, size }), request.size.height); } finally { run.finish(); }
+      try { return findDrawnHeight!(result, floorHeight, size => run({ ...request.options, size, [FIXED_SIZE_PROBE]: true } as RequestOptions), request.size.height); } finally { run.finish(); }
     },
     warnings,
     ...(result.refused ? { refused: { ...result, sizing, warnings } }
