@@ -347,7 +347,7 @@ export function segmentLabelCandidates(
  * comes first, and the one at zero where another segment of the series has no
  * room there: the values of a series stand on one side of the break.
  */
-export function breakParts(orientation: BandOrientation, rect: Rect, textSize: TextSize, position: number | undefined, series: readonly Rect[], negative: boolean): Rect[] | undefined {
+export function breakParts(orientation: BandOrientation, rect: Rect, textSize: TextSize, position: number | undefined, series: () => readonly Rect[], negative: boolean): Rect[] | undefined {
   if (position === undefined) return undefined;
   const vertical = orientation === 'vertical';
   const split = (segment: Rect): Rect[] | undefined => {
@@ -363,7 +363,7 @@ export function breakParts(orientation: BandOrientation, rect: Rect, textSize: T
   const holds = (part: Rect) => part.w >= textSize.width + 2 * STEPPED_AIR && part.h >= textSize.height;
   const parts = split(rect);
   if (!parts) return undefined;
-  const outer = series.every((segment) => { const own = split(segment); return !own || holds(own[0]!); });
+  const outer = series().every((segment) => { const own = split(segment); return !own || holds(own[0]!); });
   return (outer ? parts : parts.reverse()).filter(holds);
 }
 

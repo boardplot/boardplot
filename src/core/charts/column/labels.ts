@@ -501,7 +501,7 @@ export function planColumnValueLabels(
           tsize,
           paints.inside(s, val, c, si),
           { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader,
-            parts: breakParts('vertical', rect, tsize, area.y.break?.position, scene.bars.filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) },
+            parts: breakParts('vertical', rect, tsize, area.y.break?.position, () => scene.bars.filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) },
         )), rect, tsize, val.labelOverride === false || (sliver && !hl)),
       };
       // A sliver the note would name keeps its value when the digits fit the segment.
