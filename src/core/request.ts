@@ -691,6 +691,16 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
       return { draws: false, result: undefined as unknown as LayoutResult };
     }
   };
+  // A table whose tightest tracks miss one width misses every narrower width of its type class, by the same tracks.
+  const missed = new Map<string, LayoutResult>();
+  const unlessMissed = (width: number, draw: () => LayoutResult): LayoutResult => {
+    const key = `${layoutStepKey()} ${typeWidthClass(width)}`;
+    const wider = missed.get(key);
+    if (wider && width < wider.size.width) return wider;
+    const drawn = draw();
+    if (request.type === 'table' && (sizeNeed(drawn) ?? 0) > width) missed.set(key, drawn);
+    return drawn;
+  };
   const atWidth = (width: number, acceptance = false): WidthProbe => {
     const gate = gated(width);
     if (gate) return gate;
@@ -701,7 +711,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
     // Whether a width draws: a table reads it from its quick trial, any other chart from the first of its forms that draws.
     const options = (acceptance ? { ...base, ...(table ? { [WIDTH_PROBE]: TABLE_WIDTH_TEST } : { [ONE_FORM]: true }) } : base) as RequestOptions;
     const first = asked === request ? layoutAt(request.options as RequestOptions) : known && !tableRuns ? alone(asked, options)
-      : layoutAt(options);
+      : unlessMissed(width, () => layoutAt(options));
     if (!isRefused(first)) return read(first, true);
     // Each smaller text class has its own registry memo. A plain table can use its
     // prepared cell measurements at several widths without sharing a class's answers.
@@ -709,7 +719,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
       if (!tableRuns || next !== asked) return stepLayout(next);
       const run = tableClassRun(next, tableRuns);
       // A rejected smaller class is discarded. Its proposed repair cannot change acceptance here.
-      return run(request.fixed.height ? probeOptions(next.options) : { ...probeOptions(next.options), [WIDTH_PROBE]: TABLE_WIDTH_TEST });
+      return unlessMissed(width, () => run(request.fixed.height ? probeOptions(next.options) : { ...probeOptions(next.options), [WIDTH_PROBE]: TABLE_WIDTH_TEST }));
     };
     const drawn = afterFirstLayout(asked, first, stepLayout, stepLayout, plainStep);
     if (isRefused(drawn)) return read(first, false);
