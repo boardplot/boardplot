@@ -796,6 +796,10 @@ describe('default card rows', () => {
       data: { categories, series: [{ id: 'r', label: 'Revenue', values: categories.map((_, index) => 10 + index) }] }, options: { size: { width: 640, height: 360 } } }, category)[0]![0];
     expect(title(weeks.map((date, index) => ({ id: `w${index}`, label: date.slice(8), date })), 'w1')).toBe('Week of 14 Sep 2026');
     expect(title(weeks.map((date, index) => ({ id: `w${index}`, date, partial: index === 2 })), 'w2')).toBe('Week of 21 Sep 2026 to date');
+    // A first week cut by the month start turned every week into a single day; one full step proves no weeks.
+    const cut = ['2026-04-01', '2026-04-05', '2026-04-12', '2026-04-19'].map(id => ({ id }));
+    expect(['2026-04-01', '2026-04-19'].map(id => title(cut, id))).toEqual(['Week of 1 Apr 2026', 'Week of 19 Apr 2026']);
+    expect(title(cut.slice(0, 3), '2026-04-05')).toBe('5 Apr 2026');
     expect(title(['2026-12', '2027-01'].map(id => ({ id })), '2027-01')).toBe('January 2027');
     expect(title([{ id: 'q1', label: 'Q1' }, { id: 'q2', label: 'Q2', partial: true }], 'q2')).toBe('Q2 to date');
   });

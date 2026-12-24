@@ -78,7 +78,7 @@ function repeatsDate(label: string, date: Date, unit: string, dates: readonly Da
 
 /**
  * A category's period with its grain and year, from the dates of every
- * category of its chart: a 7-day step is a week, month starts a month. An
+ * category of its chart: a 7-day step is a week (the first may be cut), month starts a month. An
  * authored name of its own ("Q1 FY25", "Sprint 1") stays, as the record words
  * it (`name`), and an authored quarter or year keeps the record's heading.
  */
@@ -96,7 +96,9 @@ function periodName(all: readonly SourceCategory[], at: number, locale: string |
   if (unit === 'day') {
     unit = dayUnit(dates);
     const steps = dates.slice(1).map((date, at) => date.getTime() - dates[at]!.getTime());
-    if (unit === 'day' && steps.length > 0 && steps.every(step => step === 7 * DAY)) unit = 'week';
+    // A first week that a month or quarter start cuts short is still a week.
+    const cut = steps.length > 2 && steps[0]! < 7 * DAY ? 1 : 0;
+    if (unit === 'day' && steps.length > 0 && steps.slice(cut).every(step => step === 7 * DAY)) unit = 'week';
   }
   const { date } = point;
   const { label } = categories[index]!;
