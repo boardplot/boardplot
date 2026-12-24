@@ -589,8 +589,7 @@ function prepareTableCandidate(
     recentWidths.push({ available, canvasWidth: size.width, warningHeight, probe: partial, plan });
     return plan;
   }
-  function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
-    const gridX = Math.round(plot.x);
+  function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, gridX: number) {
     const cellPadX = widthPlan.cellPadX;
     const padEnd = (col: ResolvedColumn): number => cellPadEnd(options, cellPadX, col) + (widthPlan.hangs.get(col.id) ?? 0);
     const { fonts, regularFonts, columnHeaderText, cellFont, indentStep, rowIndent, hasChanges: hasChangesById } = widthPlan;
@@ -853,24 +852,6 @@ function prepareTableCandidate(
   const groupAlign = options.groupAlign ?? 'center';
 
   const tableW = x - gridX;
-  /**
-   * How far a row reaches. 'tracks' stops its ground and its rules
-   * where the last column ends. 'frame' runs them to the plot's right edge
-   * when the columns end short of it, and to the canvas edge where the
-   * author set a right margin: the margin insets the columns, not the rows.
-   * A table wider than its plot keeps its own width.
-   */
-  // An authored left margin insets the columns the same way, and under
-  // 'frame' the rows reach the canvas edge through it.
-  const rowX = options.rowExtent === 'frame' && (options.margin?.left ?? 0) > 0 ? 0 : gridX;
-  // Where frame fill leaves room beside a capped table, the room stays outside it and the rules end at the last track.
-  // An explicit rowExtent 'frame' is the author's ask and keeps rows to the frame.
-  const filledShort = options.rowExtent === undefined && options.frameFill !== 'none' && Math.floor(plot.w - tableW) >= 1;
-  const rowToFrame = (options.rowExtent ?? 'frame') === 'frame';
-  const rowW = rowToFrame && !filledShort
-    ? Math.max(tableW + gridX - rowX, (options.rowExtent === 'frame' && (options.margin?.right ?? 0) > 0 ? size.width : Math.round(plot.x + plot.w)) - rowX)
-    : tableW + gridX - rowX;
-
   // Prose cells wrap to two lines and their row grows; an ellipsis is the
   // last resort, never the first: a readout column that reads
   // "Price carry-over compensating…" fails the reader. A `wrap: true`
@@ -984,20 +965,19 @@ function prepareTableCandidate(
     const entry = ({ shown, full, rows: named }: { shown: string; full: string; rows: string[] }) => `${shown !== '' ? shown : named.join(', ')} = ${full}`;
     return cut ? [`${col.label}: ${[...cut.values()].map(entry).join('; ')}`] : [];
   });
-    return { padEnd, hangs: widthPlan.hangs, sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, noteFont, cellRoom, noteStatusCut, statusLabel, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts, cutNotes };
+    return { padEnd, hangs: widthPlan.hangs, sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, noteFont, cellRoom, noteStatusCut, statusLabel, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, wrappedLines, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts, cutNotes };
   }
   let previousRows: {
-    x: number; y: number; width: number; canvasWidth: number; cellPadX: number; compact: boolean;
+    gridX: number; cellPadX: number; compact: boolean;
     fonts: TableWidthRungPlan['fonts']; widths: readonly number[]; value: ReturnType<typeof prepareRows>;
   } | undefined;
-  function rowsAt(options: LayoutOptions, widthPlan: TableWidthRungPlan, size: Size, plot: Rect) {
+  function rowsAt(options: LayoutOptions, widthPlan: TableWidthRungPlan, gridX: number) {
     const compact = options[COMPACT_RETRY] !== undefined;
-    if (previousRows && previousRows.x === plot.x && previousRows.y === plot.y && previousRows.width === plot.w
-      && previousRows.canvasWidth === size.width && previousRows.cellPadX === widthPlan.cellPadX
+    if (previousRows && previousRows.gridX === gridX && previousRows.cellPadX === widthPlan.cellPadX
       && previousRows.compact === compact && previousRows.fonts === widthPlan.fonts
       && widthPlan.widths.every((width, index) => previousRows!.widths[index] === width)) return previousRows.value;
-    const value = prepareRows(options, widthPlan, size, plot);
-    previousRows = { x: plot.x, y: plot.y, width: plot.w, canvasWidth: size.width,
+    const value = prepareRows(options, widthPlan, gridX);
+    previousRows = { gridX,
       cellPadX: widthPlan.cellPadX, compact, fonts: widthPlan.fonts,
       widths: widthPlan.widths, value };
     return value;
@@ -1104,8 +1084,8 @@ function prepareTableCandidate(
       headerBand: { x: gridX, y: gridY, w: totalW, h: 0 },
     });
   }
-  const rowModel = rowsAt(options, widthPlan, size, plot);
-  const { padEnd, hangs, sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, noteFont, cellRoom, noteStatusCut, statusLabel, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, rowX, rowW, wrappedLines, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
+  const rowModel = rowsAt(options, widthPlan, gridX);
+  const { padEnd, hangs, sectionInk, ofWhichMuted, rowHeight, sectionNatural, inlineBlock, noteFont, cellRoom, noteStatusCut, statusLabel, hasGroups, headsDrawn, hasGroupHeads, headPadBottom, groupPad, headFace, headerFits, labelHeadDrop, subFits, headerSubH, colX, groupWraps, groupLineCount, groupLineH, groupExtraH, headerGroupH, headerH, spanRule, groupAlign, tableW, wrappedLines, rowExtra, labelHead, affixBelow, plannedCellText, plannedCuts } = rowModel;
   const squareGroups = new Map<Id, number>();
   const cutNotes = rowModel.cutNotes.map(disclosureNote).filter(note => !engineNotes.includes(note));
   if (!sizingOnly && cutNotes.length > 0) {
@@ -1227,6 +1207,16 @@ function prepareTableCandidate(
   const plannedWarnings = [...warnings];
   cellPads.set(geometry, cellPadX);
   return deferLayout(geometry, () => {
+  // The frame sets the length of row rules and fills. Only the column tracks set the text wraps.
+  const rowX = options.rowExtent === 'frame' && (options.margin?.left ?? 0) > 0 ? 0 : gridX;
+  // Where frame fill leaves room beside a capped table, the room stays outside it and the rules end at the last track.
+  // An explicit rowExtent 'frame' is the author's ask and keeps rows to the frame.
+  const filledShort = options.rowExtent === undefined && options.frameFill !== 'none' && Math.floor(plot.w - tableW) >= 1;
+  const rowToFrame = (options.rowExtent ?? 'frame') === 'frame';
+  const rowW = rowToFrame && !filledShort
+    ? Math.max(tableW + gridX - rowX, (options.rowExtent === 'frame' && (options.margin?.right ?? 0) > 0 ? size.width : Math.round(plot.x + plot.w)) - rowX)
+    : tableW + gridX - rowX;
+
   warnings = [...plannedWarnings];
   const nodes: SceneNode[] = [...frame.nodes];
   plannedCuts();
