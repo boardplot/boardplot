@@ -405,7 +405,7 @@ Every code a render, a measure or a React chart can return, read from the source
 | `geo-steps-format` | error |  | core/charts/geoScale.ts |
 | `good-bad-similar` | error |  | core/themeRules.ts |
 | `grand-total-ignored` | warn | yes | band |
-| `grand-total-labels-off` | warn |  | bar, column |
+| `grand-total-labels-off` | warn |  | band |
 | `grid-anchor-incompatible` | warn |  | grid |
 | `grid-anchor-inexact` | warn |  | grid |
 | `grid-category-mismatch` | error |  | core/grid/layoutGrid.ts |
