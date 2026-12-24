@@ -38,6 +38,14 @@ it('keeps column totals when small nodes fold into Other', () => {
   expect(other?.value).toBe(12);
 });
 
+// A small node the author highlights vanished into Others, and the chart highlighted nothing.
+it('keeps a highlighted small node out of Other', () => {
+  const links = [{ source: 'big', target: 'end', value: 900 }, ...['tiny1', 'tiny2', 'tiny3'].map((source) => ({ source, target: 'end', value: 5 }))];
+  const { nodes } = draw({ links }, { highlight: ['tiny1'] }).derived;
+  expect(nodes.find((node) => node.id === 'tiny1')?.value).toBe(5);
+  expect(nodes.find((node) => node.members)?.members?.map((member) => member.id)).toEqual(['tiny2', 'tiny3']);
+});
+
 // SQL keys are often integers: the rows helper must turn them into node and stage ids, not leave them for the schema to refuse.
 it('maps rows with integer keys and stages to stage-qualified links', () => {
   const { spec } = specFromRows({ type: 'sankey' }, {

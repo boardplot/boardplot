@@ -48,7 +48,7 @@ export interface SankeyOptions extends BaseOptionsFor<'sankey'> {
   linkColor?: 'source' | 'target';
   /** 'flow': fewest crossings. 'data': the node order of `data.nodes`, then first seen. Default 'flow', or 'data' when stage-qualified ids repeat. */
   order?: 'flow' | 'data';
-  /** Small nodes folded into one Other node per column; false keeps every node. */
+  /** Small nodes folded into one Other node per column, except the nodes in `highlight`; false keeps every node. */
   other?: false | { share?: number; label?: string };
   /** What a node prints after its name: 'value' (default), 'share' of its column, or 'value-share'. */
   nodeValue?: 'value' | 'share' | 'value-share' | false;
