@@ -52,7 +52,7 @@ export function measuredCardType(type: string): boolean {
 export const NARROW_MIN_WIDTH = 120;
 /** A map is unreadable under this width: its regions and key run together. */
 const MAP_MIN_WIDTH = 160;
-/** Canvases narrower than this are cards: a fill chart there is never shorter than at this width. */
+/** Canvases narrower than this are cards: a fill chart there is never shorter than at this width, up to the plot limit of a card (CARD_PLOT_RATIO). */
 export const CARD_CLASS_WIDTH = 480;
 /** The card widths a host steps through; each card is no shorter than the next wider one. */
 const CARD_STEPS = [400, CARD_CLASS_WIDTH];
@@ -598,6 +598,11 @@ export function typePlotPx(type: string, options: object | undefined, width?: nu
   return stackedColumnPlotPx(type, options, width);
 }
 
+/** The plot an automatic height reserves before anything grows the canvas. */
+function reservedPlotPx(policy: ChartSizing, type: string, target: RenderTarget, width: number, options: object | undefined): number {
+  return policy.aspect === '16:9' ? autoPlotPx(target, width) + typePlotPx(type, options, width) : PLOT_FLOOR_PX[target];
+}
+
 export function resolveSizing(
   policy: ChartSizing,
   size: Size,
@@ -957,7 +962,7 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
     const drawn = atSize({ ...options, size: { width: plain.size.width, height: plain.size.height + plain.room } } as O, compactNow);
     if (!drawn.refused && drawn.sizing && laneRoomOf(drawn.frame) === plain.room) {
       drawn.sizing.naturalHeight = Math.max(drawn.sizing.naturalHeight, drawn.size.height);
-      return drawn;
+      return cappedPlot(definition, data, options, drawn, atSize);
     }
   }
   const first = fitAt(definition, data, options, atSize);
@@ -968,7 +973,7 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
     if (memo && laneGap.now && laneGap.now < Infinity && !grown.refused && widthOnly(options?.size)) {
       (memo.plainLanes ??= []).push({ options: withoutCallState(options)!, size: grown.size, room: Math.ceil(laneGap.now - 1e-6) });
     }
-    return grown;
+    return cappedPlot(definition, data, options, grown, atSize);
   }
   // A grid child already ran its repair search. Keep its non-size cause and advice.
   if (definition.type === 'grid' && first.warnings[0]?.code !== 'size-below-floor') return first;
@@ -1117,7 +1122,7 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
         const taller = fitOnce(definition, data, { ...options, size: { width: next.size.width, height: natural } } as O, holdsCompact, atSize);
         if (!isRefused(taller)) return taller;
       }
-      return next;
+      return cappedPlot(definition, data, options, next, atSize);
     }
   }
   if (REPAIR_PROBE_TYPES.has(definition.type) && floor.minWidth > received.width) {
@@ -1174,6 +1179,50 @@ function withPlotFloorWarning<M extends object, DV extends object>(result: Layou
   return result;
 }
 
+/** A chosen height is the chart's natural height, as fitAt records for the first layout: `measure` then names the height that draws. */
+function fitAtHeight<D, O extends ChartOptions, M extends object, DV extends object>(
+  definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, size: Size, compact: boolean, atSize?: SizeLayout<O, M, DV>,
+): LayoutResult<M, DV> {
+  const layout = fitOnce(definition, data, { ...options, size } as O, compact, atSize);
+  if (!layout.refused && layout.sizing && widthOnly(options?.size)) {
+    layout.sizing = { ...layout.sizing, naturalHeight: Math.max(layout.sizing.naturalHeight, layout.size.height) };
+  }
+  return layout;
+}
+
+/** At automatic height the plot of a card (narrower than NARROW_SHARE_WIDTH) is at most this many times as high as it is wide. */
+const CARD_PLOT_RATIO = 1.5;
+/** Set on a chart whose plot stops at that limit: it can be lower than a wider card. */
+export const PLOT_AT_LIMIT = Symbol('boardplot.plotAtLimit');
+
+/**
+ * Whatever made the card grow (a label without a seat, the rows of an event key, the height of a wider card), its plot
+ * stops at CARD_PLOT_RATIO, and never under the plot that every card of its type and width reserves. Rows (a category axis
+ * at the side, staircase names), a grid of panels, a flow and a treemap (no axis) take the height of their content.
+ */
+function cappedPlot<D, O extends ChartOptions, M extends object, DV extends object>(
+  definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, first: LayoutResult<M, DV>, atSize: SizeLayout<O, M, DV>,
+): LayoutResult<M, DV> {
+  if (first.refused || !widthOnly(options?.size) || first.size.width >= NARROW_SHARE_WIDTH || panelTypeClass(options) !== undefined
+    || definition.type === 'grid' || first.sizing?.fit !== 'fill' || (options as { categoryLabels?: string }).categoryLabels === 'staircase'
+    || (definition.type !== 'scatter' && !first.axes.length) || first.axes.some(({ axis, ticks }) => axis === 'y' && typeof ticks[0]?.at === 'string')) return first;
+  const { width } = first.size;
+  const reserved = reservedPlotPx(declaredSizing(definition, options), definition.type, options!.target ?? DEFAULT_TARGET, width, options);
+  const at = (height: number) => fitAtHeight(definition, data, options, { width, height }, forcedCompact(options), atSize);
+  let best = first;
+  // The frame around the plot can change with the height (a name turns, a key wraps), so the new plot is measured again.
+  for (let pass = 0; pass < 4; pass++) {
+    const plot = plotForFloor(best);
+    const over = plot.h - Math.max(reserved, CARD_PLOT_RATIO * plot.w);
+    if (over < 1) break;
+    let next = at(Math.ceil(best.size.height - over));
+    if (next.refused && next.sizing.minHeight < best.size.height) next = at(next.sizing.minHeight);
+    if (next.refused || plotForFloor(next).h >= plot.h) break;
+    best = Object.assign(next, { [PLOT_AT_LIMIT]: true });
+  }
+  return best;
+}
+
 /**
  * a label drawn on the chart beats a label listed in a note. When the host left the
  * height open and the first layout names labels in its note, the chart tries the next taller
@@ -1208,14 +1257,7 @@ function grownForNotes<D, O extends ChartOptions, M extends object, DV extends o
     if (noteOptions && definition.notesBoundByWidth(data, noteOptions, first, first.labels.filter(notedForSize))) return first;
   }
   const width = first.size.width;
-  // The grown height is the chart's natural height, as grownForFurniture records it: `measure` then names the height that draws.
-  const at = (height: number) => {
-    const layout = fitOnce(definition, data, { ...options, size: { width, height } } as O, compact, atSize);
-    if (!layout.refused && layout.sizing && widthOnly(options?.size)) {
-      layout.sizing = { ...layout.sizing, naturalHeight: Math.max(layout.sizing.naturalHeight, layout.size.height) };
-    }
-    return layout;
-  };
+  const at = (height: number) => fitAtHeight(definition, data, options, { width, height }, compact, atSize);
   // A taller step is laid out at a fixed height, so its frame can take the plot under the floor
   // the automatic height kept (combo.order-value-threshold-corridor at 320: 37% plot). Such a step
   // does not count as a way out of the note; the plot floor holds first.
@@ -1304,14 +1346,7 @@ function grownForFurniture<D, O extends ChartOptions, M extends object, DV exten
   const over = (layout: LayoutResult<M, DV>) => layout.refused || (!noted && layout.labels.some(notedForSize))
     || furnitureShare(layout) > budget + FURNITURE_EPS;
   if (!over(first)) return first;
-  // The grown height is the chart's natural height, as fitAt records for the first layout.
-  const at = (height: number) => {
-    const layout = fitOnce(definition, data, { ...options, size: { width, height } } as O, compact, atSize);
-    if (!layout.refused && layout.sizing && widthOnly(options?.size)) {
-      layout.sizing = { ...layout.sizing, naturalHeight: Math.max(layout.sizing.naturalHeight, layout.size.height) };
-    }
-    return layout;
-  };
+  const at = (height: number) => fitAtHeight(definition, data, options, { width, height }, compact, atSize);
   const steps = ladderHeights(width).map((step) => step.height).filter((height) => height > first.size.height).sort((a, b) => a - b);
   const top = steps.at(-1);
   // The furniture does not shrink on a taller canvas, so the height it needs is at least
@@ -1798,7 +1833,7 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
       const allowanceOptions = drawnProbe && !drawnProbe.refused && !drawnProbe.axes.some((axis) => axis.break)
         && !drawnProbe.scene.some((node) => node.t === 'line' && (node.part === 'barBreak' || node.part === 'axisBreak'))
         ? wholeAxis : options;
-      const plotPx = declared.aspect === '16:9' ? autoPlotPx(target, width) + typePlotPx(definition.type, allowanceOptions, width) : PLOT_FLOOR_PX[target];
+      const plotPx = reservedPlotPx(declared, definition.type, target, width, allowanceOptions);
       // The search runs as a function of the plot floor, so a stacked column can try its
       // wide floor first and keep the plain one when that hides fewer values.
       // Preserve the two-pixel stop even when a measured upper bound has no drawing yet.

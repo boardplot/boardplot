@@ -8,7 +8,7 @@ import { fittedNote, frameTextSpan } from './frame';
 import { emphasisWeight, panelTypeClass, resolveTheme, spaceTokens } from './theme';
 import { chartString, localeStrings } from './strings/frame';
 import { withTypeClassCap } from './target';
-import { CARD_CLASS_WIDTH, FIXED_SIZE_PROBE, LAYOUT_CALL, heightOmitted } from './sizing';
+import { CARD_CLASS_WIDTH, FIXED_SIZE_PROBE, LAYOUT_CALL, PLOT_AT_LIMIT, heightOmitted } from './sizing';
 import { TEXT_ASCENT } from './text';
 import type { FrameGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, RefusedLayout, SceneNode } from './types/scene';
 import type { ThemeRef } from './types/theme';
@@ -106,9 +106,9 @@ function staticFooterLayout<D, O extends object, M extends object, DV extends ob
     }
     if (panelTypeClass(options)) return geometry;
     const automatic = heightOmitted((options as { size?: unknown } | undefined)?.size);
-    // A narrow stack that prints no segment value is lower than the 400 px card on purpose.
+    // A narrow stack that prints no segment value, and a plot at the limit of its card, are lower than the wider card on purpose.
     const minimumHeight = automatic ? Math.max(0, maxOf(current.cards.filter(({ own }) => own.type === geometry.type
-      && own.size.width > geometry.size.width && (own.type !== 'column' || own.size.height <= geometry.size.height + 0.01)).map(({ drawn }) => drawn.size.height))) : 0;
+      && own.size.width > geometry.size.width && (own.type !== 'column' && !(PLOT_AT_LIMIT in geometry) || own.size.height <= geometry.size.height + 0.01)).map(({ drawn }) => drawn.size.height))) : 0;
     const expanded = withStaticFooter(geometry, minimumHeight);
     // A pinned canvas height is a promise to the host. The footer that the
     // static output adds may still need more room; say so instead of drawing
