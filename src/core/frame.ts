@@ -376,21 +376,20 @@ function unitLineSubtitle(options: object & { unit?: string }): Subtitle | undef
   return { measure: measure || options.unit.trim() };
 }
 
-function unreferenced(options: object & InternalFootnoteOptions & Pick<BaseOptions, 'footnotes'>): Pick<FrameInput, 'unreferencedNotes' | 'pointedNotes'> {
-  const refs = (options as { [FOOTNOTE_REFS]?: ReadonlySet<number> })[FOOTNOTE_REFS];
-  const composed = (options as { [POINTED_NOTES]?: readonly string[] })[POINTED_NOTES] ?? [];
-  const notes = options.authoredFootnotes ?? authoredNotes(options);
-  const positions = refs ? notes.flatMap((_, i) => (refs.has(i + 1) ? [] : [i + 1])) : [];
-  const pointed = [...(refs ? notes.filter((_, i) => refs.has(i + 1)) : []), ...composed];
-  return { ...(positions.length > 0 ? { unreferencedNotes: positions } : {}), ...(pointed.length > 0 ? { pointedNotes: pointed } : {}) };
-}
-
 export function frameTextOptions(
   options: Pick<BaseOptions, Exclude<FrameTextKey, 'mode'> | 'textSize'> & InternalFootnoteOptions & CompactSourceOptions
     & { mode?: unknown; theme?: ThemeRef; [LEGEND_HEIGHT]?: LegendBudget; [HEAD_ROOM]?: number },
 ): Pick<FrameInput, FrameTextKey | 'notesShowAuthored' | 'footnotesOff' | 'numberedFootnotes' | 'unreferencedNotes' | 'pointedNotes' | 'legendFont' | 'compactTitleSize' | typeof LEGEND_HEIGHT | typeof HEAD_ROOM> & IdentityCollectionOptions & CompactSourceOptions {
   const mode = options.mode === 'full' || options.mode === 'compact' ? options.mode : undefined;
-  const unitLine = resolveSubtitle(options.subtitle) === undefined ? unitLineSubtitle(options) : undefined;
+  const subtitle = resolveSubtitle(options.subtitle);
+  const unitLine = subtitle === undefined ? unitLineSubtitle(options) : undefined;
+  const show = shownNoteKinds(options) as NonNullable<FrameInput['notes']>['show'];
+  const numberedFootnotes = options.authoredFootnotes ?? authoredNotes(options);
+  const refs = (options as { [FOOTNOTE_REFS]?: ReadonlySet<number> })[FOOTNOTE_REFS];
+  const unreferencedNotes: number[] = [], pointedNotes: string[] = [];
+  if (refs) numberedFootnotes.forEach((text, i) => refs.has(i + 1) ? pointedNotes.push(text) : unreferencedNotes.push(i + 1));
+  const composed = (options as { [POINTED_NOTES]?: readonly string[] })[POINTED_NOTES];
+  if (composed) pushAll(pointedNotes, composed);
   return {
     ...identityCollector(options),
     ...(options[LEGEND_HEIGHT] !== undefined ? { [LEGEND_HEIGHT]: options[LEGEND_HEIGHT] } : {}),
@@ -398,7 +397,7 @@ export function frameTextOptions(
     target: options.target,
     ...(options.textScale === undefined && options.textSize === undefined ? {} : { textScale: textScaleOf(options) }),
     title: options.title,
-    subtitle: resolveSubtitle(options.subtitle) ?? unitLine,
+    subtitle: subtitle ?? unitLine,
     // A measure that already carries the unit ("Retained customers" in
     // customers, or the unit itself) prints it once.
     unit: unitLine && squeezeUnit(unitLine.measure).includes(squeezeUnit(options.unit!)) ? undefined : options.unit,
@@ -408,12 +407,13 @@ export function frameTextOptions(
     ...(options[LIVE_NOTE_SHOW] ? { [LIVE_NOTE_SHOW]: options[LIVE_NOTE_SHOW] } : {}),
     ...(options[PANEL_NOTES] ? { [PANEL_NOTES]: options[PANEL_NOTES] } : {}),
     strings: options.strings,
-    ...(options.notes !== undefined || shownNoteKinds(options) !== undefined ? { notes: { ...options.notes, show: shownNoteKinds(options) as NonNullable<FrameInput['notes']>['show'] } } : {}),
+    ...(options.notes !== undefined || show !== undefined ? { notes: { ...options.notes, show } } : {}),
     ...(options.notes?.show !== undefined && (options as { [NOTES_ASKED]?: true })[NOTES_ASKED] !== true ? { notesShowAuthored: true } : {}),
     footnotes: options.footnotes === false ? [] : options.footnotes,
     ...(options.footnotesOff === true || options.footnotes === false ? { footnotesOff: true } : {}),
-    numberedFootnotes: options.authoredFootnotes ?? authoredNotes(options),
-    ...unreferenced(options),
+    numberedFootnotes,
+    ...(unreferencedNotes.length ? { unreferencedNotes } : {}),
+    ...(pointedNotes.length ? { pointedNotes } : {}),
     mode,
     ...(mode === 'compact' ? { compactTitleSize: smallestTitleSize(resolveTargetTheme(options.theme, options.target ?? DEFAULT_TARGET, textScaleOf(options), textSizeOf(options))) } : {}),
     // Compact keeps its key and may shrink it: the key takes the footnote size
