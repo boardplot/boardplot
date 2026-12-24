@@ -56,7 +56,7 @@ import type { LiveSampling } from '../../live/types';
 import { resolveLineDomain, resolveLineEnv } from './domain';
 import { backForecastAreaLabels, emitForecastDividers, forecastDividerAt } from './forecast';
 import { bandHatch, fillShadingKinds, fillShadings, forecastBoundaryX, regroundOnShadings, withoutEvents } from './shared';
-import { planLineLabels, type LineLabelPlan } from './labelPlan';
+import { lineEnds, placeEndNames, planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
@@ -1368,6 +1368,10 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     && planLineLabels(env, domain, area, paints, text, reserves, undefined, []).endpointFallback) {
     return layoutLinePass(draw, namedInKey(options));
   }
+  // The names beside plain line ends read only the ends of the marks, so a pass that starts again for them draws no marks.
+  const names = !env.isBump && !domain.isArea && !domain.fan && reserves.endpoint.endLabels.length ? placeEndNames(env, domain, area, paints, text, reserves, lineEnds(domain, area)) : undefined;
+  if (names?.bounded?.widen) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
+  if (names?.bounded?.fallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   const scene = layoutLineMarks(env, domain, area, paints, text, reserves, warnings);
   // Every inline name must fit entirely inside the plot. When even one line of type is
   // taller, the fallback cannot name a drawn series and the key will carry the names.
@@ -1378,10 +1382,8 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   }
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   commitClaims(occupied, scene.claims, true);
-  const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings);
+  const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings, names);
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
-  if (plan.endpointWiden) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
-  if (plan.endpointFallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
   if (pointLabelsFollowShape(env, domain) && reserves.annList.some(ann => ann.kind === 'band' && ann.style === 'corridor')) {
     const input = { plot: area.forecastPlot, yScale: area.y, theme, resolveCategoryBand: lineCategoryBandResolver(domain, area) };

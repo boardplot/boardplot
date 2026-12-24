@@ -38,11 +38,47 @@ export interface LineLabelPlan {
   /** The reading names under each time-axis partial label `xpartial:<k>`, for the warning when one drops. */
   xPartialGroups: string[][];
   endpointFallback: boolean;
-  endpointWiden: boolean;
   /** The would-be value texts of the points, made on demand (pointWouldShows). */
   wouldShow: PointWouldShows;
   /** The values a tie note or a tie's kept value prints for every member (joinTieValues). */
   tieShows: ReturnType<typeof joinTieValues>;
+}
+
+/** A name outside the bump rank band is hidden by the solver: in the footnote band the reader cannot attach it to a rank. */
+const rankBandOf = ({ isBump }: LineEnv, { plot }: LineArea) => (rect: Rect) => isBump && (rect.y < plot.y - 0.5 || rect.y + rect.h > plot.y + plot.h + 0.5);
+
+/** The last two points of each line: all that the names beside plain line ends read of the marks. */
+export const lineEnds = ({ drawnSeries, pv, rowOf, cats }: LineDomain, { xOf, pointY }: LineArea): LineMarkGeometry['marks'] => ({
+  series: drawnSeries.map((s) => ({ seriesId: s.id, points: pv[rowOf.get(s)!]!.flatMap((v, ci) => (v === null ? [] : [{ categoryId: cats[ci]!.id, x: xOf(ci), y: pointY(v) }])).slice(-2) })),
+});
+
+/** The names spread in the margin right of the line ends, or the word that they need a wider margin (`widen`) or do not fit (`fallback`). */
+export function placeEndNames(env: LineEnv, domain: LineDomain, area: LineArea, paints: LinePaints, text: LineText, reserves: LineReserves,
+  marks: LineMarkGeometry['marks'] = { series: [] }, paintedAreaCats: Map<Id, Set<number>> = new Map()) {
+  const { isBump, size, measure, highlights } = env, { cats, isStacked, isArea, cumTop, cumBot } = domain, { plot, pointY: y, xOf } = area, { labelH } = text;
+  const labelRequests: LabelRequest[] = [], warnings: LintWarning[] = [];
+  const { endLabels, endSwatchReserve, endpointSwatches, columnGap } = reserves.endpoint;
+  const merged = new Set<Id>();
+  const namesMuted = bumpNamesMuted(env, domain.options);
+  const bounded = !isBump && !isArea && !domain.fan ? { lineHeight: labelH, fallback: false, wide: usesWideEndLabels(domain.options), widen: false,
+    get edgeAir() { return OWN_END_AIR in domain.options ? END_NAME_AIR : labelEdgeAir(env.theme, domain.options, size.width, END_NAME_AIR); } } : undefined;
+  const leaders = placeEndpointLabels({
+    endLabels, endSwatchReserve, endpointSwatches,
+    // The names start just past the line ends, or past the plot edge (reserves.namesAtPlotEdge).
+    columnX: (reserves.namesAtPlotEdge || cats.length === 0 ? plot.x + plot.w : xOf(cats.length - 1)) + columnGap, marks, paintedAreaCats, cats, plot, size, isStacked, isArea, y, cumTop, cumBot,
+    outsideRankBand: rankBandOf(env, area), warnings, labelRequests, labelFont: text.nameFont, highlights, keyPaint: paints.keyPaint, seriesPaint: paints.series,
+    inOwnPaint: (label) => label.kind === 'series' && !label.shared && !(namesMuted && !highlights.has(label.s.id)),
+    // A line that ends early is named at its own end unless the author asks for the gutter.
+    atLineEnd: (domain.options.endLabelPlacement ?? env.theme.labels?.endLabelPlacement ?? 'lineEnd') === 'lineEnd',
+    ...(!isBump && domain.labelModes.values !== 'none' && text.contentOf('point', ['absolute']) !== null ? { valuesAtEnd: { merged, measure } } : {}),
+    crowdedEnds: !isBump,
+    // Under a grey highlight the names print in their
+    // line's ink with the value beside them; a near-zero group keeps its shared label.
+    joinEvery: domain.variant === 'line' && env.anyHighlight && domain.options.highlightMode !== 'fade' && !reserves.endpoint.nearZeroTail,
+    rankLadder: isBump, tiesLed: isBump || KEY_FIRST in domain.options,
+    ...(bounded ? { bounded } : {}),
+  });
+  return { labelRequests, warnings, merged, leaders, bounded };
 }
 
 /** Phase 3: every label request, in the order the solver has always seen them. */
@@ -55,6 +91,7 @@ export function planLineLabels(
   reserves: LineReserves,
   scene: LineMarkGeometry | undefined,
   warnings: LintWarning[],
+  names = placeEndNames(env, domain, area, paints, text, reserves, scene?.marks, scene?.rendered.paintedAreaCats),
 ): LineLabelPlan {
   const { isBump, theme, size, measure, highlights } = env;
   const { drawnSeries, cats, rowOf, isStacked, isArea, cumTop, cumBot, interpolationFor } = domain;
@@ -98,33 +135,10 @@ export function planLineLabels(
     labelFont: text.nameFont, labelH, labelRequests, highlights, heroId: paints.heroId, beside: usesInlineFallback(domain.options),
     ...(focusName ? { focusFont: focusName } : {}),
   });
-  // A name that cannot be placed inside the bump rank band is hidden by the
-  // solver: a name in the footnote band is not a name the reader can attach
-  // to a rank.
-  const outsideRankBand = (rect: Rect): boolean =>
-    isBump && (rect.y < plot.y - 0.5 || rect.y + rect.h > plot.y + plot.h + 0.5);
-  // endpoint labels: spread vertically in the reserved right margin
-  const { endLabels, endSwatchReserve, endpointSwatches, columnGap } = reserves.endpoint;
-  const merged = new Set<Id>();
-  const namesMuted = bumpNamesMuted(env, domain.options);
-  const bounded = !isBump && !isArea && !domain.fan ? { lineHeight: labelH, fallback: false, wide: usesWideEndLabels(domain.options), widen: false,
-    get edgeAir() { return OWN_END_AIR in domain.options ? END_NAME_AIR : labelEdgeAir(env.theme, domain.options, size.width, END_NAME_AIR); } } : undefined;
-  const endpointLeaderAnchors = placeEndpointLabels({
-    endLabels, endSwatchReserve, endpointSwatches,
-    // The names start just past the line ends, or past the plot edge (reserves.namesAtPlotEdge).
-    columnX: (reserves.namesAtPlotEdge || cats.length === 0 ? plot.x + plot.w : xOf(cats.length - 1)) + columnGap, marks, paintedAreaCats, cats, plot, size, isStacked, isArea, y, cumTop, cumBot,
-    outsideRankBand, warnings, labelRequests, labelFont: text.nameFont, highlights, keyPaint: paints.keyPaint, seriesPaint: paints.series,
-    inOwnPaint: (label) => label.kind === 'series' && !label.shared && !(namesMuted && !highlights.has(label.s.id)),
-    // A line that ends early is named at its own end unless the author asks for the gutter.
-    atLineEnd: (domain.options.endLabelPlacement ?? env.theme.labels?.endLabelPlacement ?? 'lineEnd') === 'lineEnd',
-    ...(!isBump && domain.labelModes.values !== 'none' && text.contentOf('point', ['absolute']) !== null ? { valuesAtEnd: { merged, measure } } : {}),
-    crowdedEnds: !isBump,
-    // Under a grey highlight the names print in their
-    // line's ink with the value beside them; a near-zero group keeps its shared label.
-    joinEvery: domain.variant === 'line' && env.anyHighlight && domain.options.highlightMode !== 'fade' && !reserves.endpoint.nearZeroTail,
-    rankLadder: isBump, tiesLed: isBump || KEY_FIRST in domain.options,
-    ...(bounded ? { bounded } : {}),
-  });
+  const outsideRankBand = rankBandOf(env, area), { endLabels } = reserves.endpoint;
+  const { merged, leaders: endpointLeaderAnchors, bounded } = names;
+  pushAll(warnings, names.warnings);
+  pushAll(labelRequests, names.labelRequests);
   const lastCarried = new Set([...merged, ...reserves.keyValues.keys()]);
   const valueInput: Parameters<typeof placePointValueLabels>[0] = {
     clamp: domain.clamp,
@@ -153,10 +167,6 @@ export function planLineLabels(
     ...(focusValue ? { focusFont: focusValue } : {}),
     toDate: { ids: lineToDateIds(env, domain, text), words: domain.options.strings?.toDate ?? chartString(domain.options, 'toDate'), theme: env.theme, measure },
   };
-  // The end names start the pass again, wider or in the key, so nobody reads its other labels.
-  if (bounded?.widen || bounded?.fallback && !usesEndLabelKey(domain.options)) {
-    return { labelRequests, ratioTierRequestState, endpointLeaderAnchors, catLabelsShown: false, xPartialGroups: [], endpointFallback: bounded.fallback, endpointWiden: bounded.widen, wouldShow: pointWouldShows(valueInput), tieShows: [] };
-  }
   // bump: entity names at the first ranked point, in the rail left of the
   // rank ticks; an entrant's name stands left of its own first marker, clear
   // of the value over it.
@@ -190,18 +200,17 @@ export function planLineLabels(
   // The trial's category row cannot move that value back onto the page.
   const end = labelRequests.length === 1 ? labelRequests[0] : undefined;
   const canvas = { x: 0, y: 0, w: size.width, h: size.height };
-  const offPageEnd = !scene && bounded && domain.options.seriesLabels === undefined && domain.running.size === 0
-    && env.density !== 'minimal' && end?.kind === 'point' && end.noLeader && !end.redundant
+  const endpointFallback = !scene && bounded !== undefined && domain.options.seriesLabels === undefined && domain.running.size === 0
+    && env.density !== 'minimal' && end?.kind === 'point' && end.noLeader === true && !end.redundant
     && !end.quietWhenCrowded && !end.printedIn && end.owner.categoryId === domain.endpoints[drawnSeries[0]!.id]?.categoryId
     && end.candidates.every(seat => !rectContains(canvas, seat.rect));
-  if (offPageEnd) bounded.fallback = true;
   const catLabelsShown = !scene ? false : area.xTicks && area.xOfValue
     ? placeXTickLabels({ show: area.showCategoryTickRow, plan: area.xTicks, xOf: area.xOfValue, row: area.frame.plot,
       bottom: plot.y + plot.h + area.categoryTickGap, plotRight: plot.x + plot.w, plotLeft: plot.x, inset: textSides(theme, domain.options, size.width).left, claims: scene.claims, labelRequests, ...xPartial })
     : placeCategoryLabels({ show: area.showCategoryTickRow, plan: area.catPlan, cats, xOf,
       plot: { ...plot, h: plot.h + area.categoryTickGap - 6 }, labelRequests });
   if (scene) placeCategoryTitle(area.catPlan, plot.x + plot.w, plot.y + plot.h + area.categoryTickGap, labelRequests);
-  return { labelRequests, ratioTierRequestState, endpointLeaderAnchors, catLabelsShown, xPartialGroups: xPartial.partial?.groups ?? [], endpointFallback: bounded?.fallback ?? false, endpointWiden: bounded?.widen ?? false,
+  return { labelRequests, ratioTierRequestState, endpointLeaderAnchors, catLabelsShown, xPartialGroups: xPartial.partial?.groups ?? [], endpointFallback,
     wouldShow: pointWouldShows(valueInput), tieShows };
 }
 
