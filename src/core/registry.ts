@@ -473,7 +473,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           const full = legendLayout(withoutForcedCompact(runOptions));
           return isRefused(full) && compact.warnings[0]?.code === 'size-below-floor' ? compact : full;
         };
-        const probeAt = (width: number, height: number) => hostView({ ...layoutOptions, size: { width, height }, ...((def.type === 'table' || def.type === 'dimswitch') ? { [PLAN_ONLY]: true } : {}) } as O);
+        const table = def.type === 'table';
+        const probeAt = (width: number, height: number, search?: object) =>
+          hostView({ ...layoutOptions, size: { width, height }, ...search, ...(table || def.type === 'dimswitch' ? { [PLAN_ONLY]: true } : {}) } as O);
         // A hidden-label note stays on a compact canvas, so each taller probe can add a note line; six passes reach it.
         for (let pass = 0; pass < 6; pass++) {
           const width = Math.max(geo.size.width, floor.minWidth);
@@ -503,12 +505,18 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
             // draws through the same note pass, so the refusal never names more than the chart needs.
             let low = geo.size.height;
             let high = floor.minHeight;
-            const accepts = (height: number) => !isRefused(hostView({
-              ...layoutOptions, size: { width, height }, [FIXED_SIZE_PROBE]: def.type !== 'gantt', [ACCEPTANCE_PROBE]: true, ...((def.type === 'table' || def.type === 'dimswitch') ? { [PLAN_ONLY]: true } : {}),
-            } as O));
-            if (!resolved.fixed.height && accepts(low + 1)) high = low + 1;
-            while (high - low > 1) {
-              const mid = Math.floor((low + high) / 2);
+            // A refused table names the height its tightest rows need, the same in every frame of this width.
+            // Where that height draws, the pixel under it is known to refuse.
+            let named = NaN;
+            const accepts = (height: number) => {
+              const drawn = probeAt(width, height, { [FIXED_SIZE_PROBE]: def.type !== 'gantt', [ACCEPTANCE_PROBE]: true });
+              if (table && isRefused(drawn)) named = Math.ceil(drawn.sizing!.minHeight - SIZE_TOLERANCE);
+              return !isRefused(drawn);
+            };
+            // The width advice of a table asks for the pinned height at this width too.
+            if (resolved.fixed.height ? table && width > geo.size.width && accepts(low) : accepts(low + 1)) high = low + 1;
+            while (high - low > 1 && high !== named) {
+              const mid = named > low && named < high ? named : Math.floor((low + high) / 2);
               // Past 2^53, or between fractional bounds, no whole height lies strictly between them:
               // the search would probe the same height forever. `high` drew, so it stands.
               if (mid <= low || mid >= high) break;
