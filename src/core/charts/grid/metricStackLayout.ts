@@ -16,6 +16,7 @@ import { partialFootnotes, partialIds, runningPeriodIds, saysToDate } from '../.
 import { footnoteMark } from '../../footnoteMark';
 import { disclosureNote, disclosuresShown } from '../../notes';
 import { heightOmitted } from '../../sizing';
+import { contentSizing } from '../../grid/childLayout';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { structureCount } from '../../structureCounts';
 import { defaultMeasurer, wrapText, type FontSpec } from '../../text';
@@ -501,7 +502,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const minimumWidth = Math.ceil(size.width - plotW + (thin ? thinnedRoom : valueRoom));
   // Let the shared sizing pass verify the wider frame and return its size fix.
   const needsWidth = (width: number): Geometry<GridMarks, GridDerived> => ({ type:'grid',size,plot:frame.plot,scene:[],labels:[],axes:[],annotations:[],frame:frame.frame,marks:{panels:[]},derived:{},
-    sizing:{aspect:'content',fit:'content',minWidth:width,minHeight:0,measuredMinWidth:width,measuredMinHeight:0,naturalWidth:width,naturalHeight:size.height,comfortableWidth:width,comfortableHeight:size.height},
+    sizing: contentSizing(width, 0, size.height, width),
     a11y:a11yDescription(options, chartString(options, 'metricStack')),warnings:[],debug:{occupied:[],decisions:[]} });
   if (size.width < minimumWidth) return needsWidth(minimumWidth);
   // A narrow readout: name and unit on one row, headline and span on the next, each pair side by side where it fits.
@@ -660,7 +661,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
       // The common sizing pass probes a fixed frame even for width-only input.
       // Return its measured floor before attempting labels outside that frame.
       return { type:'grid',size,plot:frame.plot,scene:[],labels:[],axes:[],annotations:[],frame:frame.frame,marks:{panels:[]},derived:{},
-        sizing:{aspect:'content',fit:'content',minWidth:size.width,minHeight:floorHeight,measuredMinWidth:size.width,measuredMinHeight:floorHeight,naturalWidth:size.width,naturalHeight,comfortableWidth:size.width,comfortableHeight:naturalHeight},
+        sizing: contentSizing(size.width, floorHeight, naturalHeight, size.width),
         a11y:a11yDescription(options, chartString(options, 'metricStack')),warnings:[],debug:{occupied:[],decisions:[]} };
     }
   }
@@ -1033,7 +1034,7 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   if(segmentShares.size) derived.readouts=derived.readouts.map(readout=>({...readout,claims:readout.claims.map(claim=>segmentShares.has(claim.id)&&!requested.has(claim.id)?{...claim,output:{...claim.output,displayed:''}}:claim)}));
   const unprinted=derived.readouts.flatMap(readout=>readout.claims.filter(claim=>!requested.has(claim.id)).map(claim=>claim.id));
   return withUnprintedClaims<Geometry<GridMarks, GridDerived>>({type:'grid',size,plot:frame.plot,scene,labels:solved.placed,axes:[{axis:'x',baselineNodeId:`${data.panels.at(-1)!.id}:baseline`,ticks:data.categories.map((c,i)=>({at:c.id,pos:categoryX(i),...(periodAxis || categoryNames[i] === '' ? {} : {labelId:`stack:category:${c.id}`})}))}],annotations:[],frame:frame.frame,legend:frame.legend,marks,derived:{metricStack:derived,sharedPlotX:plotX,sharedPlotW:plotW,tierGap:gap},
-    sizing:{aspect:'content',fit:'content',minWidth:size.width,minHeight,measuredMinWidth:size.width,measuredMinHeight:minHeight,naturalWidth:size.width,naturalHeight,comfortableWidth:size.width,comfortableHeight:naturalHeight},
+    sizing: contentSizing(size.width, minHeight, naturalHeight, size.width),
     a11y: a11yDescription(options, chartString(options, 'metricStack'), [
       structureCount('panels', data.panels.length, undefined, options),
       structureCount('categories', data.categories.length, undefined, options),

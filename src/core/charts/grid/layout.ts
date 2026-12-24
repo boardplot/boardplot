@@ -1,12 +1,11 @@
 import { a11yDescription } from '../../a11yDescription';
 import { chartString as gridString } from '../../strings/layoutGrid';
 import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, movedMargin, shareCategoryNames, type PanelAnchoring } from '../../grid/panelAlignment';
-import { END_LABEL_KEY } from '../../grid/lineKeyTrial';
-import { VALUE_FIT, valueFitOf } from '../../grid/valueFit';
-import { categoryAnchorOptions, columnNameBand, panelAnchoring } from '../../grid/categoryInset';
+import { valueFitOf } from '../../grid/valueFit';
+import { columnNameBand, panelAnchoring } from '../../grid/categoryInset';
 import { chartString } from '../../strings/grid';
-import { authoredStrings } from '../../strings';
 import { isRecord } from '../../lint/shared';
+import { authoredStrings } from '../../strings';
 import { isMetricStackData, stackError } from './metricStack';
 import { layoutMetricStack, type MetricStackDerived } from './metricStackLayout';
 import { structureCount } from '../../structureCounts';
@@ -14,12 +13,13 @@ import { boundsOf, type Rect } from '../../geometry';
 import { fmtPathNumber as fmtN } from '../../curve';
 import { measuredPanel, optionKey, requestMemo } from '../../layoutPlan';
 import { frameTextOptions, normalizeLegendOption, slotDemandHeight, solveFrame, type FrameInput, type LegendItemInput } from '../../frame';
-import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from '../../grid/gridKey';
+import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, gridTypeClass, hatchStrengthFor, solveGridFrame } from '../../grid/gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
 import { inferLinearYDomain, scalePanelSemantics } from '../../grid/panelScale';
 import {
   appendPanel,
   layoutGrid as composeGrid,
+  namesEndsInKey,
   FACET_GAPS,
   PANEL_CHROMES,
   type PanelChromes,
@@ -50,10 +50,8 @@ import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveCanvas
 import { mergeLocale } from '../../normalize/optionShapes';
 import { getChart } from '../../registry';
 import { requireChartCores } from '../../deferred';
-import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, panelInput, recordedPanelOptions, smallestKpiValueSize, takeRefusedPanel } from '../../grid/childLayout';
+import { contentSizing, GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, panelInput, recordedPanelOptions, settledOptions, smallestKpiValueSize, takeRefusedPanel } from '../../grid/childLayout';
 import { rebaseRefusal, rebaseWarning, sameField, type Rebase } from '../../normalize/innerRefusal';
-import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../../typeFloors';
-import { HEAD_ROOM, stringsIn } from '../../frame';
 import { allQuiet, AUTO_PANEL_HEIGHT, chartNotes, copyNote, footerParts, type ChartNote } from '../../notes';
 import { copyFrame, footerPlans, LIVE_NOTE_SHOW, PANEL_NOTES, staticFrame } from '../../footer';
 import { autoPlotPx, CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, CARD_MIN_WIDTH, chartSizing, DIGIT_SEAT, HEIGHT_PROBE, heightOmitted, type DigitSeated, LAYOUT_CALL, NARROW_FORM, NARROW_SHARE_WIDTH, stackedColumnPlotPx } from '../../sizing';
@@ -65,8 +63,6 @@ import {
   layoutStepKey,
   resolveTheme,
   themeForWidth,
-  typeWidthClass,
-  type TypeWidthClass,
   emphasisWeight,
   strokeToken,
   WIDE_CANVAS_MIN_WIDTH,
@@ -727,15 +723,6 @@ function orderPanels(
           },
         ];
   return { panels: sorted, warnings };
-}
-
-/**
- * The width class of the GRID CANVAS — every panel inherits it through the
- * internal `typeClass` option, because a slot-sized panel is not a canvas
- * (the boundary the aspect lints draw for the same reason).
- */
-function gridTypeClass(options: GridLayoutOptions): TypeWidthClass {
-  return panelTypeClass(options) ?? typeWidthClass(resolveSize(options.size).width);
 }
 
 function panelCaptionBand(panel: GridPanelSpec, theme: ReturnType<typeof resolveTheme>, measure: TextMeasurer,
@@ -1475,12 +1462,7 @@ function layoutAuthoredGrid(
     if (
       uniformLineEndpointLegend ||
       gridPanelsKeepEndNames(options) ||
-      !children.some(
-        (child) =>
-          child.panel.type === 'line' &&
-          (child.geometry.derived as { endpointLabelEconomy?: { strategy?: unknown } })
-            .endpointLabelEconomy?.strategy === 'legend',
-      )
+      !children.some((child) => namesEndsInKey(child.panel.type, child.geometry))
     ) return children;
     uniformLineEndpointLegend = true;
     panels = panels.map((panel) =>
@@ -1543,11 +1525,7 @@ function layoutAuthoredGrid(
   const columnAnchors = (['plotEdges', 'categories'] as const).filter((anchor) => options.anchors?.[anchor] && options.anchors[anchor] !== 'row');
   for (const child of columnAnchors.length > 0 ? children : []) {
     const joined = columnAnchors.filter((anchor) => scopeGroups(children, options.anchors![anchor]!).some((group) => group.includes(child) && group.some((other) => other.panel.type !== 'table' && other.relayout)));
-    if (child.panel.type === 'table' && joined.length > 0) warnings.push({
-      code: 'grid-anchor-incompatible',
-      severity: 'warn',
-      message: `panel '${child.panel.id}' is a table and keeps its own column positions, so it takes no part in ${joined.map((anchor) => `anchors.${anchor}`).join(' and ')}`,
-    });
+    if (child.panel.type === 'table' && joined.length > 0) warnings.push(incompatibleAnchor(`panel '${child.panel.id}' is a table and keeps its own column positions, so it takes no part in ${joined.map((anchor) => `anchors.${anchor}`).join(' and ')}`));
   }
   // A shared category axis aligns its centres down each column, as the plain stacked grid does.
   const authoredScope = options.anchors?.categories === 'row' ? undefined : options.anchors?.categories;
@@ -1576,11 +1554,7 @@ function layoutAuthoredGrid(
         delete sharedAnchors[`${key}:left`];
         delete sharedAnchors[`${key}:right`];
         if (options.anchors?.plotEdges && !warnings.some(warning => warning.code === 'grid-anchor-incompatible')) {
-          warnings.push({
-            code: 'grid-anchor-incompatible',
-            severity: 'warn',
-            message: `category centres are aligned across panels whose types inset their categories differently, so their plot edges differ by up to ${Math.round(spread * 10) / 10}px`,
-          });
+          warnings.push(incompatibleAnchor(`category centres are aligned across panels whose types inset their categories differently, so their plot edges differ by up to ${Math.round(spread * 10) / 10}px`));
         }
       }
     }
@@ -1589,11 +1563,7 @@ function layoutAuthoredGrid(
     // longer exact, so they leave sharedAnchors.
     if (moved > 0.01) for (const key of Object.keys(sharedAnchors)) if (key.startsWith('plotEdges:')) delete sharedAnchors[key];
     if (moved > 0.01 && options.anchors?.plotEdges) {
-      warnings.push({
-        code: 'grid-anchor-incompatible',
-        severity: 'warn',
-        message: `category centres are aligned across panels whose types inset their categories differently, so their plot edges differ by up to ${Math.round(moved * 10) / 10}px`,
-      });
+      warnings.push(incompatibleAnchor(`category centres are aligned across panels whose types inset their categories differently, so their plot edges differ by up to ${Math.round(moved * 10) / 10}px`));
     }
   }
   // Only edges that every panel draws, within 2 px, are shared: a panel that keeps more room for its names stands beside them.
@@ -1610,11 +1580,7 @@ function layoutAuthoredGrid(
         delete sharedAnchors[`${key}:left`];
         delete sharedAnchors[`${key}:right`];
         if (options.anchors?.plotEdges === scope && child.panel.type !== 'table') {
-          warnings.push({
-            code: 'grid-anchor-incompatible',
-            severity: 'warn',
-            message: `panel '${child.panel.id}' keeps more room beside its plot, so its plot edges stand ${Math.round(off * 10) / 10}px off the edges of its group`,
-          });
+          warnings.push(incompatibleAnchor(`panel '${child.panel.id}' keeps more room beside its plot, so its plot edges stand ${Math.round(off * 10) / 10}px off the edges of its group`));
         }
         break;
       }
@@ -1853,33 +1819,23 @@ function layoutAuthoredGrid(
       );
     }
     const nodeId = `grid:alignment:${rule.id}`;
-    if (rule.orientation === 'vertical') {
-      const y1 = from?.slot.y ?? area.y;
-      const y2 = (to?.slot.y ?? area.y) + (to?.slot.h ?? area.h);
-      const runs = guideRuns(occupiedAll, scene, 'vertical', coordinate.value, y1, y2);
-      scene.push(runs.length === 1 && runs[0]![0] === Math.min(y1, y2) && runs[0]![1] === Math.max(y1, y2)
-        ? { t: 'line', id: nodeId, x1: coordinate.value, y1, x2: coordinate.value, y2, stroke: { token: 'grid' }, width: strokeToken(theme, 'hair'), owner: {}, part: 'alignmentRule' }
-        : { t: 'path', id: nodeId, d: runs.map(([a, b]) => `M${fmtN(coordinate.value)} ${fmtN(a)}V${fmtN(b)}`).join(''), stroke: { token: 'grid' }, width: strokeToken(theme, 'hair'), owner: {}, part: 'alignmentRule' });
-      occupiedAll.push({
-        rect: { x: coordinate.value - 0.5, y: Math.min(y1, y2), w: 1, h: Math.abs(y2 - y1) },
-        kind: 'axis',
-        owner: {},
-        part: 'alignmentRule',
-      });
-    } else {
-      const x1 = from?.slot.x ?? area.x;
-      const x2 = (to?.slot.x ?? area.x) + (to?.slot.w ?? area.w);
-      const runs = guideRuns(occupiedAll, scene, 'horizontal', coordinate.value, x1, x2);
-      scene.push(runs.length === 1 && runs[0]![0] === Math.min(x1, x2) && runs[0]![1] === Math.max(x1, x2)
-        ? { t: 'line', id: nodeId, x1, y1: coordinate.value, x2, y2: coordinate.value, stroke: { token: 'grid' }, width: strokeToken(theme, 'hair'), owner: {}, part: 'alignmentRule' }
-        : { t: 'path', id: nodeId, d: runs.map(([a, b]) => `M${fmtN(a)} ${fmtN(coordinate.value)}H${fmtN(b)}`).join(''), stroke: { token: 'grid' }, width: strokeToken(theme, 'hair'), owner: {}, part: 'alignmentRule' });
-      occupiedAll.push({
-        rect: { x: Math.min(x1, x2), y: coordinate.value - 0.5, w: Math.abs(x2 - x1), h: 1 },
-        kind: 'axis',
-        owner: {},
-        part: 'alignmentRule',
-      });
-    }
+    const { value: at } = coordinate;
+    const vertical = coordinate.axis === 'x';
+    const [along, size] = vertical ? ['y', 'h'] as const : ['x', 'w'] as const;
+    const start = from?.slot[along] ?? area[along];
+    const end = (to?.slot[along] ?? area[along]) + (to?.slot[size] ?? area[size]);
+    const runs = guideRuns(occupiedAll, scene, vertical, at, start, end);
+    const look = { stroke: { token: 'grid' as const }, width: strokeToken(theme, 'hair'), owner: {}, part: 'alignmentRule' as const };
+    scene.push(runs.length === 1 && runs[0]![0] === Math.min(start, end) && runs[0]![1] === Math.max(start, end)
+      ? { t: 'line', id: nodeId, ...(vertical ? { x1: at, y1: start, x2: at, y2: end } : { x1: start, y1: at, x2: end, y2: at }), ...look }
+      : { t: 'path', id: nodeId, d: runs.map(([a, b]) => vertical ? `M${fmtN(at)} ${fmtN(a)}V${fmtN(b)}` : `M${fmtN(a)} ${fmtN(at)}H${fmtN(b)}`).join(''), ...look });
+    const [low, length] = [Math.min(start, end), Math.abs(end - start)];
+    occupiedAll.push({
+      rect: vertical ? { x: at - 0.5, y: low, w: 1, h: length } : { x: low, y: at - 0.5, w: length, h: 1 },
+      kind: 'axis',
+      owner: {},
+      part: 'alignmentRule',
+    });
     marks.alignmentRules!.push({ id: rule.id, nodeId, orientation: rule.orientation });
   }
 
@@ -1998,13 +1954,8 @@ function layoutAuthoredChild(
       ...(locale === undefined ? {} : { locale }),
       ...(Object.keys(authoredStrings(parentOptions) ?? {}).length ? { strings: { ...authoredStrings(parentOptions), ...(panelOptions.strings as object) } } : {}),
       ...(compactTiers && panelOptions.title !== false && (authoredTitle !== undefined || panel.type === 'variance') ? { title: '' } : {}),
-      ...(hasKpiFigure(panel.type) && kpiValueSize !== undefined ? { [KPI_VALUE_SIZE]: kpiValueSize } : {}),
-      ...(panel.type === 'kpi' ? { [KPI_HOST_TEXT]: stringsIn([panel.title, panel.caption, parentOptions.title, parentOptions.subtitle, parentOptions.footnotes, parentOptions.source]) } : {}),
       ...(panel.type === 'variance' && isAuthoredVarianceStack(panels, parentOptions) ? { [VARIANCE_TIER]: panels.length } : {}),
-      ...categoryAnchorOptions(anchored),
-      ...(anchored.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
-      ...(anchored.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
-      ...(anchored.endKey ? { [END_LABEL_KEY]: true } : {}),
+      ...settledOptions(panel, parentOptions, anchored, kpiValueSize),
       ...panelAnnotations(panel),
       ...(parentOptions.palette !== undefined && panelOptions.palette === undefined
         ? { palette: parentOptions.palette }
@@ -2204,10 +2155,6 @@ const TEXT_PANEL_PAD = 6;
 const READOUT_STACK_GAP = 6;
 const READOUT_STACK_PAD = 2;
 
-/** The sizing of a panel that is as tall as its text. */
-const contentSizing = (width: number, height: number): NonNullable<Geometry['sizing']> => ({ aspect: 'content', fit: 'content', minWidth: 0, minHeight: height, measuredMinWidth: 0, measuredMinHeight: height,
-  naturalWidth: width, naturalHeight: height, comfortableWidth: width, comfortableHeight: height });
-
 function layoutTextPanel(
   panel: GridPanelSpec,
   slot: Rect,
@@ -2240,7 +2187,7 @@ function layoutTextPanel(
     offset = 0,
   ) => {
     // Authored prose wraps to as many lines as it needs: a panel never drops words.
-    const lines = wrapMeasured(`${prefix}${text}`, font, Math.max(20, cap - offset), Number.MAX_SAFE_INTEGER, measure);
+    const lines = wrapMeasured(`${prefix}${text}`, font, Math.max(20, cap - offset), measure);
     const w = Math.max(1, ...lines.map((line) => measure(line, font).width));
     const h = lines.length * font.size * (font.lineHeight ?? 1.2);
     requests.push({
@@ -2445,6 +2392,8 @@ function alignInside(raw: Rect, align: GridPanelSpec['align']): Rect {
   return { x, y, w, h };
 }
 
+const incompatibleAnchor = (message: string): LintWarning => ({ code: 'grid-anchor-incompatible', severity: 'warn', message });
+
 /**
  * The panels one anchor aligns. A column group holds the panels that cover the
  * same columns (same start and span), a row group the same rows: a panel that
@@ -2479,11 +2428,7 @@ function scopeGroups(
         first.set(startOf(lead), lead);
         continue;
       }
-      skipped.warnings.push({
-        code: 'grid-anchor-incompatible',
-        severity: 'warn',
-        message: `${scope} ${skipped.anchor} alignment leaves panel '${lead.panel.id}' (${tracks(lead)}) out of the group of panel '${other.panel.id}' (${tracks(other)}) — only panels that cover the same ${scope}s are aligned`,
-      });
+      skipped.warnings.push(incompatibleAnchor(`${scope} ${skipped.anchor} alignment leaves panel '${lead.panel.id}' (${tracks(lead)}) out of the group of panel '${other.panel.id}' (${tracks(other)}) — only panels that cover the same ${scope}s are aligned`));
     }
   }
   return [...groups.values()];
@@ -2511,11 +2456,7 @@ function categoryColumnBands(
   for (const { child, axis } of candidates.slice(1)) {
     const other = axis.ticks.map((tick) => child.slot.x + tick.pos);
     if (other.some((value, index) => Math.abs(value - centers[index]!) > 1e-6)) {
-      warnings.push({
-        code: 'grid-anchor-incompatible',
-        severity: 'warn',
-        message: `panel '${child.panel.id}' proposes category anchors that conflict with panel '${candidates[0]!.child.panel.id}'`,
-      });
+      warnings.push(incompatibleAnchor(`panel '${child.panel.id}' proposes category anchors that conflict with panel '${candidates[0]!.child.panel.id}'`));
     }
   }
 
@@ -2524,11 +2465,7 @@ function categoryColumnBands(
   for (let index = 0; index < centers.length - 1; index += 1) {
     const available = centers[index + 1]! - centers[index]! - columnGaps[index]!;
     if (!(available > 0)) {
-      warnings.push({
-        code: 'grid-anchor-incompatible',
-        severity: 'warn',
-        message: `category anchors leave no room for authored column gutter ${index + 1}`,
-      });
+      warnings.push(incompatibleAnchor(`category anchors leave no room for authored column gutter ${index + 1}`));
       return columnBands;
     }
     signs.push(-signs[index]!);
@@ -2548,11 +2485,7 @@ function categoryColumnBands(
   if (signs[last] === 1) upper = Math.min(upper, lastRoom - offsets[last]!);
   else lower = Math.max(lower, offsets[last]! - lastRoom);
   if (lower > upper) {
-    warnings.push({
-      code: 'grid-anchor-incompatible',
-      severity: 'warn',
-      message: `category anchors cannot form positive column tracks inside the authored grid`,
-    });
+    warnings.push(incompatibleAnchor(`category anchors cannot form positive column tracks inside the authored grid`));
     return columnBands;
   }
 
@@ -2612,11 +2545,7 @@ function alignPlotEdges(
     const left = maxOf(candidates.map((child) => child.slot.x + child.geometry.plot.x));
     const right = minOf(candidates.map((child) => child.slot.x + child.geometry.plot.x + child.geometry.plot.w));
     if (!(right > left)) {
-      warnings.push({
-        code: 'grid-anchor-incompatible',
-        severity: 'warn',
-        message: `${scope} plot-edge alignment group ${groupIndex + 1} has no shared horizontal span — plot edges were left unchanged`,
-      });
+      warnings.push(incompatibleAnchor(`${scope} plot-edge alignment group ${groupIndex + 1} has no shared horizontal span — plot edges were left unchanged`));
       continue;
     }
     derived[`plotEdges:${scope}:${groupIndex}:left`] = left;
@@ -2687,12 +2616,11 @@ function baselineY(geometry: Geometry): number | null {
 function guideRuns(
   occupied: Geometry['debug']['occupied'],
   scene: readonly SceneNode[],
-  orientation: 'horizontal' | 'vertical',
+  vertical: boolean,
   at: number,
   start: number,
   end: number,
 ): [number, number][] {
-  const vertical = orientation === 'vertical';
   // A panel line on the guide's own coordinate (a baseline) already draws
   // that run: the guide stops at its ends, so one line shows, not two.
   const collinear = scene.flatMap((node): (readonly [number, number])[] => {
@@ -2798,7 +2726,6 @@ function wrapMeasured(
   text: string,
   font: FontSpec,
   maxWidth: number,
-  maxLines: number,
   measure: TextMeasurer,
 ): string[] {
   const words = text.split(/\s+/).filter(Boolean);
@@ -2809,12 +2736,11 @@ function wrapMeasured(
     if (current && measure(next, font).width > maxWidth) {
       lines.push(current);
       current = word;
-      if (lines.length === maxLines - 1) break;
     } else {
       current = next;
     }
   }
-  if (current && lines.length < maxLines) lines.push(current);
+  if (current) lines.push(current);
   return lines.length > 0 ? lines : [''];
 }
 
@@ -2893,47 +2819,21 @@ function panelValueAxisBreak(panel: GridPanelSpec): { from: number; to: number }
   return { from, to };
 }
 
-function sharedBreakForGroup(
-  panels: GridPanelSpec[],
-  indexes: number[],
-): { kind: 'none' } | { kind: 'one'; axisBreak: { from: number; to: number } } | { kind: 'mismatch' } {
-  const authored: { from: number; to: number }[] = [];
-  for (const index of indexes) {
-    const axisBreak = panelValueAxisBreak(panels[index]!);
-    if (axisBreak) authored.push(axisBreak);
-  }
-  if (authored.length === 0) return { kind: 'none' };
-  const keys = new Set(authored.map((axisBreak) => `${axisBreak.from}|${axisBreak.to}`));
-  if (keys.size > 1) return { kind: 'mismatch' };
-  return { kind: 'one', axisBreak: authored[0]! };
-}
-
 function groupHonorsSharedBreak(
   panels: GridPanelSpec[],
-  indexes: number[],
-  domain: [number, number],
+  [min, max]: [number, number],
   axisBreak: { from: number; to: number },
   options: GridLayoutOptions,
 ): boolean {
-  for (const index of indexes) {
-    const panel = panels[index]!;
-    const panelOptions = panel.options ?? {};
-    const valueAxis = isRecord(panelOptions.valueAxis) ? panelOptions.valueAxis : {};
-    let geometry: LayoutResult | null = null;
+  return panels.every((panel) => {
+    const valueAxis = isRecord(panel.options?.valueAxis) ? panel.options.valueAxis : {};
     try {
-      geometry = probePanelGeometry(panel, options, {
-        ...valueAxis,
-        show: true,
-        min: domain[0],
-        max: domain[1],
-        break: axisBreak,
-      });
+      const geometry = probePanelGeometry(panel, options, { ...valueAxis, show: true, min, max, break: axisBreak });
+      return geometry && !geometry.refused && geometry.axes.some((axis) => axis.axis === panelValueAxis(panel) && axis.break !== undefined);
     } catch {
       return false;
     }
-    if (!geometry || geometry.refused || !geometry.axes.some((axis) => axis.axis === panelValueAxis(panel) && axis.break !== undefined)) return false;
-  }
-  return true;
+  });
 }
 
 function resolveSharedYDomains(
@@ -3121,11 +3021,7 @@ function unionSharedYGroups(
   const warnings: LintWarning[] = [];
   for (const [group, indexes] of groups) {
     if (indexes.length < 2) continue;
-    const memberDomains: [number, number][] = [];
-    for (const index of indexes) {
-      const domain = panelDomains[index];
-      if (domain) memberDomains.push(domain);
-    }
+    const memberDomains = indexes.flatMap((index) => panelDomains[index] ? [panelDomains[index]] : []);
     if (memberDomains.length !== indexes.length) {
       /*
        * A DEFAULT that cannot be honoured falls back silently; an AUTHORED
@@ -3151,8 +3047,9 @@ function unionSharedYGroups(
       minOf(memberDomains.map((entry) => entry[0])),
       maxOf(memberDomains.map((entry) => entry[1])),
     ];
-    const agreed = sharedBreakForGroup(panels, indexes);
-    if (agreed.kind === 'mismatch') {
+    const members = indexes.map((index) => panels[index]!);
+    const [axisBreak, ...others] = members.flatMap((panel) => panelValueAxisBreak(panel) ?? []);
+    if (others.some(({ from, to }) => from !== axisBreak!.from || to !== axisBreak!.to)) {
       warnings.push({
         code: 'scale-break-mismatch',
         severity: 'error',
@@ -3161,17 +3058,17 @@ function unionSharedYGroups(
       });
       continue;
     }
-    if (agreed.kind === 'one' && !groupHonorsSharedBreak(panels, indexes, domain, agreed.axisBreak, options)) {
+    if (axisBreak && !groupHonorsSharedBreak(members, domain, axisBreak, options)) {
       warnings.push({
         code: 'scale-break-incompatible',
         severity: 'error',
-        message: `y scale group '${group}' cannot honour valueAxis.break { from: ${agreed.axisBreak.from}, to: ${agreed.axisBreak.to} } on every panel, so panels keep independent scales`,
+        message: `y scale group '${group}' cannot honour valueAxis.break { from: ${axisBreak.from}, to: ${axisBreak.to} } on every panel, so panels keep independent scales`,
         suggest: 'choose a break every panel can honour, or drop valueAxis.break',
       });
       continue;
     }
     domains[group] = domain;
-    if (agreed.kind === 'one') breaks[group] = agreed.axisBreak;
+    if (axisBreak) breaks[group] = axisBreak;
   }
   return { domains, breaks, warnings };
 }
