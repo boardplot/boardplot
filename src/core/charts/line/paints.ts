@@ -78,7 +78,7 @@ export function lineText(env: LineEnv, domain: LineDomain): LineText {
     const parts: [LabelContent[number], string][] = [];
     // A value without a format prints its set text: only a share or an authored format lifts.
     const valueExtra = exactAt(source) || !(source?.format ?? options.format) ? 0 : extra;
-    const shareText = !authoredPct && source && categoryId !== undefined ? domain.shareTexts.get(`${categoryId}\0${source.id}`) : undefined;
+    const shareText = pct !== null && !authoredPct && source && categoryId !== undefined ? domain.shareTexts.get(`${categoryId}\0${source.id}`) : undefined;
     const lifted = (value: number, percent: boolean): string => {
       const spec = seriesRasterFormatter(source?.format ?? options.format, domain.seriesNorm.flatMap(s => s.vals.map(v => v.v)), options.locale?.language, source?.unit ?? options.unit).spec;
       return formatWithSpec(value, { ...spec, decimals: Math.min(MAX_FORMAT_DECIMALS, spec.decimals + valueExtra),

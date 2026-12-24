@@ -894,6 +894,7 @@ type PointPick = ReturnType<typeof pointLabelSelection>[number];
 
 function pointLabelSeeds(input: PointTextInput & PointPick): PointLabelSeed[] {
   const { series, row, cats, drawn, min, max } = input;
+  const single = input.content.length === 1 ? input.content[0] : undefined;
   const last = drawn[drawn.length - 1];
   const seeds: PointLabelSeed[] = [];
   for (const ci of input.only) {
@@ -902,18 +903,16 @@ function pointLabelSeeds(input: PointTextInput & PointPick): PointLabelSeed[] {
     if (value === null) continue;
     const cell = series.vals[ci]!;
     const args = pointValueArgs(input, ci, last);
-    let text = args.composeText(input.content, ...args.values);
-    if (typeof cell.labelOverride === 'string') {
-      text = authoredCellText(cell.labelOverride, {
-        composeText: args.composeText, variant: input.variant, abs: args.values[0], pct: args.values[1],
-        isPct: cell.isPct, unitSuffix: args.values[4], source: args.values[6], categoryId: category.id,
-      });
-    }
-    if (!text && cell.labelOverride !== false) continue;
     // An authored text prints the value where it says `${value}`; `label: false` prints none.
     const shows = typeof cell.labelOverride === 'string'
       ? cell.labelOverride.includes('${value}') ? args.composeShows?.(input.variant === 'stacked100-area' ? ['percent'] : ['absolute'], ...args.values) : undefined
       : cell.labelOverride === false ? undefined : args.composeShows?.(input.content, ...args.values);
+    // A single number already has its complete printed text in the record.
+    const text = typeof cell.labelOverride === 'string' ? authoredCellText(cell.labelOverride, {
+      composeText: args.composeText, variant: input.variant, abs: args.values[0], pct: args.values[1],
+      isPct: cell.isPct, unitSuffix: args.values[4], source: args.values[6], categoryId: category.id,
+    }) : (single === 'absolute' ? shows?.value : single === 'percent' ? shows?.['share.percent'] : undefined) ?? args.composeText(input.content, ...args.values);
+    if (!text && cell.labelOverride !== false) continue;
     const endpoint = ci === drawn[0] || ci === last;
     const extreme = value === min || value === max;
     const highlighted = input.highlights.has(series.id) || input.highlights.has(category.id) || input.pointHighlights?.has(category.id);
