@@ -143,7 +143,10 @@ type PreparedCandidate = ReturnType<typeof prepareTableCandidate>;
 /** Resolved themes are frozen and carry ownership outside their fields. */
 function snapshotTableOptions(options: TableOptions): TableOptions {
   const theme = { preset: typeof options.theme === 'string' ? options.theme : options.theme?.preset, overrides: resolveTheme(options.theme) };
-  return { ...copyPlannedValue({ ...options, theme: undefined }), theme };
+  // Each setting is copied once per request, so every layout of the request keys the same copy.
+  const settings = Object.values({ ...options, theme: undefined }).filter(value => value !== null && typeof value === 'object');
+  const copies = new Map<object, unknown>(settings.map(value => [value, requestMemo(value, 'snapshot', () => copyPlannedValue(value))]));
+  return { ...copyPlannedValue({ ...options, theme: undefined }, copies), theme };
 }
 
 /**
@@ -554,7 +557,8 @@ function prepareTableCandidate(
   // for the same scale would otherwise show two.
   const keyless = options.legend === 'none';
   // One lane per heat column, derived where both surfaces can ask for it.
-  const heatEntries = heatKey(cols, heatLanes, theme, options.strings, options.locale?.language);
+  const { strings, locale } = options;
+  const heatEntries = requestMemo(heatLanes, optionKey({ strings, locale, theme }), () => heatKey(cols, heatLanes, theme, strings, locale?.language));
   // The arrow shapes a table draws, keyed in the same row.
   if (keyless) legendOff(warnings, 'table', [...heatEntries, ...arrowShapes].map((entry) => entry.label));
   const keyEntries = keyless ? [] : heatEntries;
