@@ -75,6 +75,9 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Combo: a `diff` or `delta` between two points of a percent line prints in percentage points, such as `+3pp`, also when the columns use another unit. Before, it printed `+3`. The tighter form of a narrow chart can still print the number without `pp` when the unit has no room.
 - Pareto: at a fixed height, vertical names stack on two or three lines where that keeps the plot at its minimum height and cuts no name. Before, names on one line could take half of the chart.
 - Combo and Pareto: with `unitShown: true`, the left axis title also leaves out `options.unit`. A title from `axisTitles.primary` still draws.
+- Combo: `dualAxis.growth` states the change of a percent series in percentage points. A margin from 10% to 15% prints `+5pp`. Before, it printed `+50%`. The reading lists both growth statements among its derived values.
+- Combo: with `dualAxis.anatomy`, a chart with one series on each axis has one key, such as "Revenue, $m" and "Margin, %". Before, the names and the units stood in two keys. No setting brings the two keys back. `legend: 'none'` keeps the units alone.
+- Combo: a line that carries the net of a stack with negative parts prints each net once, at its points and in bold. The chart leaves out its own net tick and "Net" label there, and keeps them where the line has a gap. `valueLabels: 'last'` keeps the net ticks and the "Net" labels as before.
 
 ### Line and area
 

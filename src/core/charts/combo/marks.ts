@@ -1,4 +1,4 @@
-import { comboLineMarkers, inkLeadLine, netInsideStack } from './plot';
+import { comboLineMarkers, inkLeadLine, lineOfNets, netInsideStack } from './plot';
 import { netTotalTick } from '../column/netTick';
 import { sk } from '../band/stacks';
 import type { Theme } from '../../types/theme';
@@ -136,6 +136,7 @@ function columnMarks(ctx: MarkCtx): void {
   const { band, y } = area;
   const { nodes, claims } = g;
   if (columns.length > 0) {
+    const netLine = lineOfNets(domain);
     cats.forEach((c, ci) => {
       const bx = band.position(ci);
       const bw = band.bandwidth;
@@ -189,7 +190,7 @@ function columnMarks(ctx: MarkCtx): void {
       const stackBot = y(neg);
       g.marks.columns.push({ categoryId: c.id, rect: { x: bx, y: stackTop, w: bw, h: Math.max(stackBot - stackTop, 0.5) }, segments: segs });
       // A mixed-sign stack's total is its net, marked where it falls, as on column.
-      if (netInsideStack(domain, ci)) netTotalTick(env.theme, c.id, bx, bw, y(domain.stackTotals[c.id]!), nodes, claims);
+      if (netInsideStack(domain, ci) && !netLine?.at.has(ci)) netTotalTick(env.theme, c.id, bx, bw, y(domain.stackTotals[c.id]!), nodes, claims);
     });
     // the baseline again ABOVE the column fills, as column and bar draw it.
     const { plot, y0 } = area;

@@ -44,12 +44,12 @@ export function prepareComboEndpointTexts<S extends EndpointSeries>(
   /** The composed text and the record values it prints (ShownTexts); an authored text prints them where it says `${value}`. */
   textOf: (series: S, categoryIndex: number) => { text: string; shows?: ShownTexts | undefined },
   /** Which ends the engine labels; at the others only an authored cell label prints. */
-  engine: { first: boolean | ((series: S) => boolean); last: boolean },
+  engine: { first: boolean | ((series: S, categoryIndex: number) => boolean); last: boolean },
 ): { first: Map<Id, EndpointText>; last: Map<Id, EndpointText> } {
   const first = new Map<Id, EndpointText>();
   const last = new Map<Id, EndpointText>();
   const add = (target: Map<Id, EndpointText>, item: S, ci: number): void => {
-    const authoredOnly = !(target === first ? typeof engine.first === 'function' ? engine.first(item) : engine.first : engine.last);
+    const authoredOnly = !(target === first ? typeof engine.first === 'function' ? engine.first(item, ci) : engine.first : engine.last);
     const value = item.vals[ci]!;
     if (authoredOnly && typeof value.labelOverride !== 'string') return;
     const composed = textOf(item, ci);

@@ -56,7 +56,7 @@ import { layoutSeats, losesLabel } from '../band/seatTrial';
 import { missesLabel } from '../../label/lost';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
-import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
+import { HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/ids';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import type { TickBandDerived } from '../../label/tickRow';
 import { bandSizing, DIGIT_SEAT, type DigitSeated, PLOT_FLOOR_RECT, plotForFloor } from '../../sizing';
@@ -65,12 +65,12 @@ import type { Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, ShownMark, ShownTexts } from '../../types/scene';
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
-import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
+import { resolveComboDomain, resolveComboEnv, OWN_NETS, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
 import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
-import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
-import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
+import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints, type GrowthItem } from './model';
+import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, growthItems, lineOfNets, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
 import { PARTIAL_KEY, toDateFits, toDateRoom } from '../../partialPeriod';
 import type { ComboOptions } from '../../types/options';
 import { DEFER_DENSITY_NOTES, authoredNotes, POINTED_NOTES, withAuthoredFootnotes, type FrameWidthMeasurements, type InternalFootnoteOptions } from '../../frame';
@@ -125,6 +125,8 @@ export interface ComboDerived {
   stackParts: Record<Id, Record<Id, number>>;
   /** Second value scale only: its nice [min, max] domain. */
   secondaryDomain?: [number, number];
+  /** The growth statements (dualAxis.growth), computed from the received values. */
+  growth?: GrowthItem[];
   /** The anomaly rule over the line series and what it flagged (options.anomaly). */
   anomaly?: AnomalyDerived;
   /** The tick-band receipt: absent only when the category tick row is not rendered. */
@@ -346,6 +348,7 @@ function assembleComboGeometry(input: {
       stackTotals: totalsAdd ? Object.assign(emptyIdRecord<number>(), stackTotals) : {},
       stackParts: totalsAdd ? stackParts(stackTotals, cats, columns, (si, ci) => columns[si]!.vals[ci]!.v) : {},
       ...(domain.roundingAdjustments.length > 0 && contentOf(domain, 'segment', ['absolute'])?.includes('percent') ? { roundingAdjustments: domain.roundingAdjustments } : {}),
+      ...(domain.options.dualAxis?.growth ? { growth: growthItems(domain) } : {}),
       ...(domain.anomaly ? { anomaly: anomalyReceipt(domain.anomaly.model) } : {}),
       ...(secondaryDomain ? { secondaryDomain } : {}),
       ...(showCatTickRow
@@ -387,7 +390,7 @@ export function layoutCombo(
     if (columns.length !== 1) refuseLabelPosition(options, columns.length === 0 ? 'combo without columns' : 'stacked combo',
       columns.length === 0 ? [] : ['center', 'insideEnd', 'insideBase']);
   }
-  const base = withLocaleStrings(options);
+  let base = withLocaleStrings(options);
   const draw = (seats?: ReferenceSeats) => layoutSeats(seats ? { ...base, [REFERENCE_SEATS]: seats } as ComboOptions : base, next => {
     let pad = (next as { [BAND_PAD]?: number })[BAND_PAD] ?? 0;
     const at = (room: number) => layoutComboPass(data, { ...next, [BAND_PAD]: room } as ComboOptions);
@@ -409,8 +412,18 @@ export function layoutCombo(
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;
   });
-  const geometry = data.series.some(series => series.role === 'reference') ? seatReferences(draw) : draw();
-  return Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true });
+  const drawn = () => data.series.some(series => series.role === 'reference') ? seatReferences(draw) : draw();
+  let geometry: ComboGeometry;
+  try {
+    geometry = drawn();
+  } catch (error) {
+    if (error !== NET_UNSEATED) throw error;
+    base = { ...base, [OWN_NETS]: true } as ComboOptions;
+    geometry = drawn();
+  }
+  // On a narrow canvas a note states the growth, and no label does.
+  return withUnprintedClaims(Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true }), (geometry.derived.growth ?? []).map(({ seriesId }) => `growth:${seriesId}`)
+    .filter((id) => !geometry.labels.some((label) => label.id === id)));
 }
 
 type ComboGeometry = Geometry<ComboMarks, ComboDerived>;
@@ -518,6 +531,8 @@ function failedEndpointGutters(labels: PlacedLabel[], ends: Set<Id>, area: Combo
 }
 
 const TOTAL_NEEDS_AXIS = Symbol('totalNeedsAxis');
+/** A line prints the nets (lineOfNets) and one of them found no seat, neither on the line nor as the chart's own net. */
+const NET_UNSEATED = Symbol('netUnseated');
 
 /** An inside-end reserve changes the plot and marks, but keeps the prepared data and scales. */
 function layoutComboFramePass(
@@ -718,11 +733,15 @@ function layoutComboFramePass(
   const joint = (domain.options.annotations ?? []).some(annotation => annotation.kind === 'valueLine');
   const annotatedFirst = joint ? annotateCombo(env, domain, area, geometry, occupied, solveCtx, requests) : undefined;
   const chartIds = new Set(requests.map(request => request.id));
+  const netLine = lineOfNets(domain);
+  const netLost = (label: PlacedLabel) => netLine !== undefined && label.kind === 'grandTotal' && label.hidden !== undefined && label.hidden !== 'redundant'
+    && netLine.at.has(domain.cats.findIndex(({ id }) => id === label.owner.categoryId));
   let solved: SolveResult;
   try {
     solved = annotatedFirst
       ? { placed: annotatedFirst.labels.filter(label => chartIds.has(label.id)), decisions: annotatedFirst.decisions.filter(decision => chartIds.has(decision.labelId)), warnings: [] }
       : solveLabels(requests, occupied, solveCtx, stopsForAxis ? label => {
+        if (netLost(label)) throw NET_UNSEATED;
         if (standsIn(label) && label.hidden !== 'redundant') throw TOTAL_NEEDS_AXIS;
       } : undefined);
   } catch (error) {
@@ -733,6 +752,7 @@ function layoutComboFramePass(
     annotatedFirst.labels = annotatedFirst.labels.filter(label => !chartIds.has(label.id));
     annotatedFirst.decisions = annotatedFirst.decisions.filter(decision => !chartIds.has(decision.labelId));
   }
+  if (solved.placed.some(netLost)) throw NET_UNSEATED;
   // options.categoryLabels 'staircase': the names take the height they need, or the chart falls back to the row.
   const staircase = runStaircase(env.theme, options.categoryLabels, options, stair, solved.placed, occupied, geometry.nodes, warnings);
   const nextStair = nextStaircase(options, staircase);

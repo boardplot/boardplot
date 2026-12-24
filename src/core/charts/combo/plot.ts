@@ -1,9 +1,9 @@
-import { bracketsOverColumns } from '../../annotatePass';
+import { bracketsOverColumns, percentLevels } from '../../annotatePass';
 import { bandedCategoryStyle, categoryHeightLimit, withCategoryTitle } from '../../label/categoryRow';
 import { chartString } from '../../strings/combo';
 import { planLineStyle } from '../../planLineStyle';
 import { BAND_PAD, namedLineText, VALUE_LINE_RESERVE } from '../../annotateParts';
-import { defaultSetSpec, formatterFromExample, formatWithSpec, percentChangeSpec, RULE_SET, sameUnit, statisticFormatter } from '../../formatSpec';
+import { defaultSetSpec, differenceExample, exampleSpec, formatterFromExample, formatWithSpec, parseFormatExample, percentChangeSpec, RULE_SET, sameUnit, specUnitKind, statisticFormatter } from '../../formatSpec';
 import { resolveSubtitle } from '../../normalize/shared';
 /**
  * Combo phase 1, second half: the paints, the frame (the legend is a
@@ -15,7 +15,7 @@ import { resolveSubtitle } from '../../normalize/shared';
 import { measureValueAxisWidth, planCategoryTitle } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
-import type { Rect } from '../../geometry';
+import { cleanDiff, cleanSum, type Rect } from '../../geometry';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { notePlotFloor, PLOT_FLOOR_PX, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
@@ -62,14 +62,14 @@ import {
 import type { Id } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
 import { MARKER_MAX_CATS } from '../line/shared';
-import type { LabelContent, LabelKind, LegendOptions } from '../../types/options';
+import type { ComboOptions, LabelContent, LabelKind, LegendOptions } from '../../types/options';
 import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
 import { planComboAxisTitles } from './axisTitles';
 import { comboValueLabels, endpointGutters, drawsShares, INSIDE_ENDPOINT_IDS, insideEndpointGutters, prepareComboEndpointTexts, type EndpointGutters } from './endpoints';
 import type { ForecastBoundary } from '../line/forecast';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboPaints, type GrowthItem, type NormSer, type NormVal } from './model';
-import { formatShare } from '../../format';
-import { comboBandFraction, secondaryPrimaryRange } from './domain';
+import { formatShare, PERCENTAGE_POINTS } from '../../format';
+import { comboBandFraction, OWN_NETS, secondaryPrimaryRange } from './domain';
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
@@ -91,45 +91,54 @@ const GROWTH_NOTE_BELOW = 600;
 const GROWTH_ONE_LINE_SHARE = 0.2;
 
 /**
- * Each series' growth from its first to its last value, the line's first, the columns' as their stack total. A first value that is not
- * positive states no rate. The rate runs between complete categories and names its span where that does not reach both axis ends.
+ * Each series' growth from its first to its last value, the line's first, the columns' as their stack total. Percent levels change in
+ * percentage points. A first value that is not positive states no rate. The growth runs between complete categories and names its span
+ * where that does not reach both axis ends.
  */
-function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[] {
-  const { cats, columns, lines, stackTotals, anyByCat, incompleteCats } = domain;
-  const items: (GrowthItem & { rate: number })[] = [];
+export function growthItems(domain: ComboDomain): GrowthItem[] {
+  const { cats, columns, lines, stackTotals, anyByCat, incompleteCats, options } = domain;
+  if (!domain.anatomy || !options.dualAxis?.growth) return [];
+  const items: GrowthItem[] = [];
   const label = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
-  const growth = (values: (number | null)[], name: string): Omit<GrowthItem, 'seriesId' | 'axis' | 'ink'> & { rate: number } | undefined => {
+  const add = (values: (number | null)[], name: string, seriesId: Id, axis: GrowthItem['axis'], points: boolean, format?: string): void => {
     const at = values.flatMap((v, ci) => (v !== null && cats[ci]!.partial !== true ? [ci] : []));
-    if (at.length < 2) return undefined;
+    if (at.length < 2) return;
     const a = at[0]!;
     const b = at[at.length - 1]!;
     const first = values[a]!;
     const last = values[b]!;
-    if (!(first > 0)) return undefined;
+    if (!points && !(first > 0)) return;
+    const change = points ? cleanDiff(last, first) : (last / first - 1) * 100;
+    // An authored percent format states its precision for the points too, as on a KPI card.
+    const example = points && format && specUnitKind(parseFormatExample(format)) === 'percent'
+      ? { ...exampleSpec(differenceExample(format), options.locale?.language), signed: true } : undefined;
+    const ref = (ci: number): string => axis === 'primary' && columns.length > 1 ? `stack:total:${cats[ci]!.id}` : `${cats[ci]!.id}:${seriesId}`;
     const span = a === 0 && b === cats.length - 1 ? '' : `${label(a)}–${label(b)}`;
     const head = name.split(',')[0]!.trim();
-    return { text: '', rate: (last / first - 1) * 100, name: [name, span].filter(Boolean).join(', '), short: [head, span].filter(Boolean).join(', '), last };
+    items.push({ seriesId, text: example ? formatWithSpec(change, example) : '', name: [name, span].filter(Boolean).join(', '), short: [head, span].filter(Boolean).join(', '),
+      first, last, from: ref(a), to: ref(b), change, points, axis, ink: axis === 'secondary' ? 'ink' : 'inkMuted' });
   };
   const line = lines.find((s) => s.axis === 'secondary' && s.kind === 'line');
-  const lineGrowth = line && growth(line.vals.map((val) => val.v), line.label);
-  if (line && lineGrowth) items.push({ seriesId: line.id, ...lineGrowth, axis: 'secondary', ink: 'ink' });
-  const columnGrowth = columns.length > 0
-    ? growth(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '')
-    : undefined;
-  if (columnGrowth) items.push({ seriesId: columns[0]!.id, ...columnGrowth, axis: 'primary', ink: 'inkMuted' });
-  // The growth rates are changes in percent: one signed set.
-  const spec = percentChangeSpec(items.map((item) => item.rate), lang, '%');
-  return items.map(({ rate, ...item }) => ({ ...item, text: formatWithSpec(rate, spec) }));
+  // options.unit and options.format are those of the primary axis.
+  if (line) add(line.vals.map((val) => val.v), line.label, line.id, 'secondary', percentLevels([line]), line.format);
+  if (columns.length > 0) add(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '',
+    columns[0]!.id, 'primary', percentLevels(columns, options.format, options.unit), (columns.length === 1 ? columns[0]!.format : undefined) ?? options.format);
+  // The growth rates are changes in percent: one signed set. The changes in points are another.
+  for (const points of [false, true]) {
+    const set = items.filter((item) => item.points === points);
+    const spec = percentChangeSpec(set.map((item) => item.change), options.locale?.language, points ? PERCENTAGE_POINTS : '%');
+    for (const item of set) item.text ||= formatWithSpec(item.change, spec);
+  }
+  return items;
 }
 
 /** The anatomy's growth statements: a column right of the line end, or one note line on a card narrower than GROWTH_NOTE_BELOW. */
 function growthStatements(env: ComboEnv, domain: ComboDomain): {
   items: GrowthItem[]; font: FontSpec; reserve: number; inNote: boolean; oneLine: boolean; note?: string;
 } {
-  const { options } = domain;
   const { theme, measure, size } = env;
   const font: FontSpec = { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) };
-  const items = domain.anatomy && options.dualAxis?.growth ? growthItems(domain, options.locale?.language) : [];
+  const items = growthItems(domain);
   const oneLineW = items.length > 0 ? GROWTH_GAP + maxOf(items.map((item) => measure(growthLine(item), font).width)) : 0;
   const oneLine = items.length > 0 && oneLineW <= size.width * GROWTH_ONE_LINE_SHARE;
   const reserve = items.length === 0 ? 0 : oneLine ? oneLineW
@@ -348,7 +357,7 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   }));
   const painted = columns.flatMap((s) => s.vals.flatMap((val) => (val.v === null || val.v === 0 ? [] : [scenarioPattern(s, val)])));
   // The dual-axis key rule: a series its axis title keys with a swatch leaves the key row.
-  const axisKeyed = axisKeyedSeries(domain);
+  const axisKeyed = keyedAxisTitles(domain).keyed;
   const undrawn = new Set([...columns, ...lines, ...refs].filter(s => s.vals.every(val => val.v === null)).map(s => s.id));
   let items: LegendItemInput[] = [
     ...columnItems,
@@ -388,19 +397,37 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   return { options: legendOpts, items };
 }
 
-/** On a second value scale an authored axis title over exactly one series carries its swatch, and the key row leaves that series out. */
-function axisKeyedSeries(domain: ComboDomain): Set<Id> {
+/**
+ * The axis titles with their units, and the series they key. On a second value scale a title over exactly one series carries its swatch, and
+ * the key row leaves that series out. Where the anatomy has a key, an axis title the author left out names its one series beside the unit
+ * ("Revenue, $m"), so the unit makes no second key.
+ */
+function keyedAxisTitles(domain: ComboDomain): { titles: NonNullable<ComboOptions['axisTitles']>; keyed: Set<Id> } {
+  const { options, columns } = domain;
+  const titles = { ...options.axisTitles };
   const keyed = new Set<Id>();
+  if (!domain.secondaryActive) return { titles, keyed };
   // Pareto's highlight key paints its columns in two colours: no single swatch names them.
-  const highlightKeyed = (domain.options as { [HIGHLIGHT_KEY]?: HighlightKey })[HIGHLIGHT_KEY] !== undefined;
-  if (!domain.secondaryActive || kindSetting(domain, 'axisTitle') === false) return keyed;
-  const active = { primary: domain.showPrimaryAxis || domain.ticksFromLabels === true, secondary: domain.rightTicks.length > 0 || domain.secondaryTicksHidden };
-  for (const side of ['primary', 'secondary'] as const) {
-    if (!active[side] || !domain.options.axisTitles?.[side]) continue;
-    const series = domain.data.filter((s) => s.axis === side);
-    if (series.length === 1 && !(highlightKeyed && series[0]!.kind === 'column')) keyed.add(series[0]!.id);
+  const highlightKeyed = (options as { [HIGHLIGHT_KEY]?: HighlightKey })[HIGHLIGHT_KEY] !== undefined;
+  const titled = kindSetting(domain, 'axisTitle') !== false;
+  const sides = (['primary', 'secondary'] as const).map((side) => {
+    const group = domain.data.filter((s) => s.axis === side);
+    const units = new Set(group.map((s) => s.unit).filter(Boolean));
+    const active = side === 'primary' ? domain.showPrimaryAxis || domain.ticksFromLabels === true : domain.rightTicks.length > 0 || domain.secondaryTicksHidden;
+    return { side, only: titled && active && group.length === 1 && !(highlightKeyed && group[0]!.kind === 'column') ? group[0] : undefined,
+      // Under unitShown the host prints options.unit, so the primary title leaves it out.
+      unit: side === 'primary' && options.unit ? (options.unitShown ? undefined : options.unit) : units.size === 1 ? [...units][0] : undefined };
+  });
+  // A title swatch has no pattern, so a plan or forecast column keeps its entry in the key row.
+  const named = domain.anatomy && options.legend !== undefined && options.legend !== 'none' && options.legend !== 'auto'
+    && columns.every((s) => !scenarioPattern(s, {})) && sides.some(({ side, only, unit }) => only && unit && !titles[side]);
+  for (const { side, only, unit } of sides) {
+    // One key: beside an axis that names its series, the one series of the other axis leaves the key row too.
+    if (named && only && (unit || sides.every((other) => other.only))) titles[side] ??= only.label;
+    if (only && titles[side]) keyed.add(only.id);
+    if (unit && !textCarriesUnit(titles[side] ?? '', unit)) titles[side] = titles[side] ? `${titles[side]}, ${unit}` : unit;
   }
-  return keyed;
+  return { titles, keyed };
 }
 
 /** The scale-dependent frame inputs. Plot reserves do not change the frame. */
@@ -547,6 +574,20 @@ export function netInsideStack(domain: ComboDomain, ci: number): boolean {
     && contentOf(domain, 'grandTotal', ['absolute']) !== null;
 }
 
+/**
+ * A line on the primary axis that carries the stack's net at every point it has, and the categories where it prints that net in the
+ * chart's place. An authored text, a mode that leaves line values out, or a net that prints more than its value keeps the chart's own net.
+ */
+export function lineOfNets(domain: ComboDomain): { id: Id; at: Set<number> } | undefined {
+  const { options, posTop, negBot } = domain;
+  if (OWN_NETS in options || (options.valueLabels ?? 'all') !== 'all' || !contentOf(domain, 'point', ['absolute'])?.includes('absolute')
+    || contentOf(domain, 'grandTotal', ['absolute'])?.join() !== 'absolute') return undefined;
+  const nets = domain.cats.flatMap((_, ci) => netInsideStack(domain, ci) ? [ci] : []);
+  const line = nets.length === 0 ? undefined : domain.lines.find((s) => s.kind === 'line' && s.axis === 'primary'
+    && s.vals.every(({ v }, ci) => v === null || cleanSum([posTop[ci]!, negBot[ci]!, -v]) === 0));
+  return line && { id: line.id, at: new Set(nets.filter((ci) => line.vals[ci]!.v !== null && line.vals[ci]!.labelOverride === undefined)) };
+}
+
 /** The partial categories whose column total prints the to-date words under it, so that the value itself says the period runs. */
 export function toDateOnTotals(env: ComboEnv, domain: ComboDomain): Set<Id> {
   const ids = new Set<Id>();
@@ -650,15 +691,7 @@ export function comboPlotArea(
   const totalsRow = gtContent && !(domain.anatomy && columns.length === 1) && (keylessLimit || !totalsAirInScale) ? gtH + 6 : 0;
   // A tinted column fill is no text colour: its axis title takes the ink.
   const columnTitlePaint = (paint: Paint): Paint => ('tint' in paint && paint.tint !== undefined ? { token: 'ink' } : paint);
-  const titles = { ...domain.options.axisTitles };
-  if (domain.secondaryActive) for (const side of ['primary', 'secondary'] as const) {
-    const group = domain.data.filter(s => s.axis === side);
-    const units = new Set(group.map(s => s.unit).filter(Boolean));
-    const shared = units.size === 1 ? [...units][0] : undefined;
-    // Under unitShown the host prints options.unit, so the primary title leaves it out.
-    const unit = side === 'primary' && options.unit ? (options.unitShown ? undefined : options.unit) : shared;
-    if (unit && !textCarriesUnit(titles[side] ?? '', unit)) titles[side] = titles[side] ? `${titles[side]}, ${unit}` : unit;
-  }
+  const { titles, keyed } = keyedAxisTitles(domain);
   const axisTitles = planComboAxisTitles({
     series: domain.data, titles,
     active: { primary: (showPrimaryAxis || domain.ticksFromLabels === true) && kindSetting(domain, 'axisTitle') !== false,
@@ -672,8 +705,8 @@ export function comboPlotArea(
     paintOf: (s) => s.kind === 'column'
       ? highlights.has(s.id) ? { token: 'focus' } : columnTitlePaint(paints.key(s, columns.indexOf(s)))
       : paints.line(s, lines.indexOf(s)),
-    ...(domain.anatomy || axisKeyedSeries(domain).size > 0 ? {
-      swatchOf: (s: NormSer) => !domain.anatomy && !axisKeyedSeries(domain).has(s.id) ? undefined : s.kind === 'line'
+    ...(domain.anatomy || keyed.size > 0 ? {
+      swatchOf: (s: NormSer) => !domain.anatomy && !keyed.has(s.id) ? undefined : s.kind === 'line'
         ? { kind: 'line' as const, paint: paints.line(s, lines.indexOf(s)), width: paints.lineWidth(s, lines.indexOf(s)), dash: paints.dash(s),
           lineCap: paints.dash(s)?.join(',') === dashToken(theme, 'dotted').join(',') ? 'round' as const : 'butt' as const,
           ...(paints.lineHollow(s) ? { hollow: true } : {}) }
@@ -696,6 +729,7 @@ export function comboPlotArea(
   // End-label text is measured before the plot is final, so a gutter can be reserved beside it. The series name is the author's to add.
   const pointContent = contentOf(domain, 'point', ['absolute']);
   const valueLabels = comboValueLabels(options, domain.anatomy, domain.cats.length, domain.lineFloat !== undefined);
+  const netLine = lineOfNets(domain);
   const texts = prepareComboEndpointTexts(
     lines,
     (series, ci) => {
@@ -704,7 +738,7 @@ export function comboPlotArea(
       return composeWithShows(undefined, domain, pointContent ?? ['absolute'], { abs: value.v, isPct: value.isPct }, cats[ci]!.label ?? cats[ci]!.id,
         series.label, domain.valueFmtOf(series, value));
     },
-    { first: s => pointContent !== null && (['ends', 'extremes', 'all'].includes(valueLabels)
+    { first: (s, ci) => pointContent !== null && (['ends', 'extremes', 'all'].includes(valueLabels) || (netLine?.id === s.id && netLine.at.has(ci))
       || (options.valueLabels === undefined && domain.secondaryActive && s.axis === 'secondary')),
       last: pointContent !== null && valueLabels !== 'none' },
   );

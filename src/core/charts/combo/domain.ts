@@ -755,6 +755,8 @@ function comboAnomalyModel(
 
 /** Internal: the second run of a combo whose default-hidden value axis left a column total without a seat. */
 export const TOTALS_AXIS = Symbol('boardplot.comboTotalsAxis');
+/** Internal: the second run of a combo where a line that carries the nets (lineOfNets) had no room to print each of them. */
+export const OWN_NETS = Symbol('boardplot.comboOwnNets');
 /** Internal: how the reference values take their seats where the default ones cost another label its seat (layoutCombo). */
 export type ReferenceSeats = 'yield' | 'named';
 export const REFERENCE_SEATS = Symbol('boardplot.comboReferenceSeats');
