@@ -148,8 +148,8 @@ export interface PointOwnershipInput {
 /** The lookups the solver keeps for one solve. */
 export interface PointOwnership {
   pointOf(seriesId: Id | undefined, categoryId: Id | undefined): OwnedPoint | undefined;
-  points: readonly OwnedPoint[];
-  bands: ReadonlyMap<Id, readonly [number, number]>;
+  /** Whether the text from x0 to x1 covers the band of another category more than its own. */
+  coversOther(x0: number, x1: number, own: Id): boolean;
   /** The points whose x lies in [x0, x1], from an index sorted by x. */
   pointsIn(x0: number, x1: number): readonly OwnedPoint[];
 }
@@ -160,32 +160,36 @@ const lookups = new WeakMap<PointOwnershipInput, PointOwnership>();
 export function pointOwnership(input: PointOwnershipInput): PointOwnership {
   const known = lookups.get(input);
   if (known) return known;
-  const byKey = new Map(input.points.map((p) => [`${p.seriesId}\u0000${p.categoryId}`, p]));
+  const bySeries = new Map<Id, Map<Id, OwnedPoint>>();
+  for (const p of input.points) (bySeries.get(p.seriesId) ?? bySeries.set(p.seriesId, new Map()).get(p.seriesId)!).set(p.categoryId, p);
   const xs = [...input.categoryX].sort((a, b) => a[1] - b[1]);
-  const bands = new Map<Id, readonly [number, number]>();
-  for (let i = 0; i < xs.length; i++) {
-    const [id, x] = xs[i]!;
-    const left = i > 0 ? (x - xs[i - 1]![1]) / 2 : undefined;
-    const right = i + 1 < xs.length ? (xs[i + 1]![1] - x) / 2 : undefined;
-    const half = (side: number | undefined, other: number | undefined) => side ?? other ?? 0;
-    bands.set(id, [x - half(left, right), x + half(right, left)]);
-  }
   const byX = [...input.points].sort((a, b) => a.x - b.x);
-  const firstAtOrRight = (x: number): number => {
-    let lo = 0, hi = byX.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (byX[mid]!.x < x) lo = mid + 1; else hi = mid; }
+  const firstAtOrRight = <T>(row: readonly T[], x: number, at: (entry: T) => number): number => {
+    let lo = 0, hi = row.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (at(row[mid]!) < x) lo = mid + 1; else hi = mid; }
     return lo;
   };
-  const pointsIn = (x0: number, x1: number): readonly OwnedPoint[] => {
-    const out: OwnedPoint[] = [];
-    for (let i = firstAtOrRight(x0); i < byX.length && byX[i]!.x <= x1; i++) out.push(byX[i]!);
-    return out;
-  };
   const built: PointOwnership = {
-    pointsIn,
-    pointOf: (seriesId, categoryId) => seriesId === undefined || categoryId === undefined ? undefined : byKey.get(`${seriesId}\u0000${categoryId}`),
-    points: input.points,
-    bands,
+    pointsIn: (x0, x1) => {
+      const out: OwnedPoint[] = [];
+      for (let i = firstAtOrRight(byX, x0, (p) => p.x); i < byX.length && byX[i]!.x <= x1; i++) out.push(byX[i]!);
+      return out;
+    },
+    pointOf: (seriesId, categoryId) => seriesId === undefined || categoryId === undefined ? undefined : bySeries.get(seriesId)?.get(categoryId),
+    coversOther: (x0, x1, own) => {
+      let mine = 0, most = 0;
+      // A band ends halfway to the next category, so the bands left of the last category before the text end before it.
+      for (let i = Math.max(0, firstAtOrRight(xs, x0, ([, x]) => x) - 1); i < xs.length; i++) {
+        const [id, x] = xs[i]!;
+        const left = i > 0 ? (x - xs[i - 1]![1]) / 2 : undefined, right = i + 1 < xs.length ? (xs[i + 1]![1] - x) / 2 : undefined;
+        const from = x - (left ?? right ?? 0);
+        if (from >= x1) break;
+        const cover = Math.max(0, Math.min(x1, x + (right ?? left ?? 0)) - Math.max(x0, from));
+        if (id === own) mine = cover;
+        else most = Math.max(most, cover);
+      }
+      return most > mine + BAND_BY;
+    },
   };
   lookups.set(input, built);
   return built;
@@ -220,11 +224,7 @@ export function readsAsOwnPoint(rect: Rect, own: OwnedPoint, model: PointOwnersh
     if (gap(p) + NEARER_BY < mine) return false;
   }
   if (ink.x <= own.x && own.x <= ink.x + ink.w) return true;
-  const cover = (band: readonly [number, number]) => Math.max(0, Math.min(ink.x + ink.w, band[1]) - Math.max(ink.x, band[0]));
-  const ownBand = model.bands.get(own.categoryId);
-  const mineCover = ownBand ? cover(ownBand) : 0;
-  for (const [id, band] of model.bands) if (id !== own.categoryId && cover(band) > mineCover + BAND_BY) return false;
-  return true;
+  return !model.coversOther(ink.x, ink.x + ink.w, own.categoryId);
 }
 
 /**
