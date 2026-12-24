@@ -126,8 +126,18 @@ export function stackTotalFormatter(variant: StackVariant, spec: NumberFormatSpe
  * 100 % stack, and never on grouped bars, whose side-by-side values add
  * to nothing a reader asked for. Column and bar share it.
  */
-export function grandTotalRequested(authored: boolean | undefined, variant: StackVariant, warnings: LintWarning[], partsAdd = true): boolean {
-  if (variant !== 'grouped' && partsAdd) return authored ?? variant === 'stacked';
+export function grandTotalRequested({ grandTotalLabels: authored, labels }: { grandTotalLabels?: boolean; labels?: unknown }, variant: StackVariant, warnings: LintWarning[], partsAdd: boolean): boolean {
+  if (variant !== 'grouped' && partsAdd) {
+    if (authored === true && labels === false) {
+      warnings.push({
+        code: 'grand-total-labels-off',
+        severity: 'warn',
+        message: 'grandTotalLabels is true, but labels: false turns the grand totals off. Use a labels setting that leaves grand totals on: omit labels, or set labels to an object that does not set grandTotal to false.',
+        suggest: 'Omit labels, or set labels.grandTotal to true and turn other label kinds off by name.',
+      });
+    }
+    return authored ?? variant === 'stacked';
+  }
   // percents of different wholes have no total to print.
   if (variant !== 'grouped') {
     if (authored === true) {
