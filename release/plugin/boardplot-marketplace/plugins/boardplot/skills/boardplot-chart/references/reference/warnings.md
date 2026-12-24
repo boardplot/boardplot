@@ -896,6 +896,8 @@ Every code a render, a measure or a React chart can return, read from the source
 | `table-group-heading-overflow` | warn |  | table |
 | `table-legend-required` | warn |  | core/frame.ts |
 | `table-overflow` | error, warn | yes | table |
+| `table-rank-by-invalid` | error | yes | table |
+| `table-rank-sum` | warn | yes | table |
 | `table-rank-unranked` | error |  | table |
 | `table-sort-segments-unsupported` | error |  | table |
 | `table-tight-spacing` | warn | yes | cohort, core/charts/tableFit.ts |

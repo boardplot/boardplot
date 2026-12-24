@@ -260,6 +260,7 @@ Consulting-grade table: hierarchy with honest totals (derive/validate/source), t
 | labelIndent | object |  |  | Tree indent from row edge. Absent: cell air without marks; cell air plus 24 with outlineMarks: true or interactive fold buttons. Then 16 per rung. |
 | labelIndent.base | number |  |  | Level-0 start from row edge, padding included. |
 | labelIndent.step | number |  |  | px per rung; default 16. |
+| rankBy | string |  |  | Id of the value or computed column that ranks the rows for topN (its threshold too) and for sort.categories 'asc' and 'desc'. It sorts nothing by itself. Absent: the sum of every additive value column ranks them, which warns table-rank-sum where two or more columns add up. |
 | outlineMarks | boolean |  | `false` | Fold marks beside parent rows. Drawn in static SVG/PNG and read-only grids. Default false: no marks or gutter. true draws the marks and reserves their gutter. Interactive grids keep their fold buttons either way. |
 
 Plus the [shared options](options.md). This type does not accept `detailFields`, `labels`, `labelPosition`, `valueAxis`, `story`, `hatchStrength`, `rounding`, `annotations`. This type ignores `rowLabels`, `categoryAxis`, `categoryLabels`, `secondaryAxis`, `bandFraction`, `valueAxis.show`, `valueAxis.gridlines`, `focus`, `labelDensity` with an `option-ignored` warning.

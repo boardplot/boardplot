@@ -231,6 +231,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - React: with `options.signs: 'operators'`, a change line and a note start under their row label. Before, they started left of it.
 - React: a sortable column head stands on the same line as the other heads. Before, it stood 4 px higher.
 - Table: a size refusal at a fixed height names the narrowest width that draws, and `render`, `canDraw` and `measure` name the same width. Before, the named width could be up to 68 px too wide.
+- Table: the option `rankBy` names the column that ranks the rows for `topN` and for `sort.categories` `asc` and `desc`. Without it, a table still ranks by the sum of its value columns, and it now warns `table-rank-sum` where two or more columns add up.
+- Table: the `table-overflow` warning of a React table names the smallest width that ends the sideways scroll. Before, it asked for the width of the full spacing, for example 837 px where 495 px is enough.
 
 ### Bar table
 
