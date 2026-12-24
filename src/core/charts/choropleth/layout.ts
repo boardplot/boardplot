@@ -1507,7 +1507,7 @@ function solveRegionLabels(
   const unresolved: {
     plan: RegionLabelPlan;
     tried: string[];
-    fallback: ReturnType<typeof solveLabels>;
+    fallback?: ReturnType<typeof solveLabels>;
   }[] = [];
 
   for (const plan of ordered) {
@@ -1543,26 +1543,20 @@ function solveRegionLabels(
       });
     }
 
-    const tried: string[] = [];
-    let fallback: ReturnType<typeof solveLabels> | undefined;
-    let placed = false;
-    for (const variant of plan.variants.filter((candidate) => !candidate.leader && !candidate.callout)) {
-      const backed = variant.request.candidates.some((candidate) => candidate.needsBacking);
-      const solveOccupied = backed ? withoutRegionMarks(occupied) : occupied;
-      const next = solveLabels(
-        [variant.request],
-        solveOccupied,
-        backed ? { ...solveCtx, labelPad: 4 } : solveCtx,
-      );
-      fallback = next;
-      tried.push(...(next.decisions[0]?.tried ?? []));
-      if (next.placed[0]?.hidden) continue;
-      record(result, next, variant.font, plan, tried);
-      claimLabelBacking(next.placed[0], occupied);
-      placed = true;
-      break;
+    const { request, font } = plan.variants[0]!;
+    // An empty inline form claims nothing. Only a region without a callout or leader needs its hidden result.
+    if (!request.candidates.length && ctx.measure === defaultMeasurer && !ctx.labelOffsets && !(HOST_CLAIMS in ctx)) {
+      unresolved.push({ plan, tried: [] });
+      continue;
     }
-    if (!placed && fallback) unresolved.push({ plan, tried, fallback });
+    const backed = request.candidates.some((candidate) => candidate.needsBacking);
+    const next = solveLabels([request], backed ? withoutRegionMarks(occupied) : occupied, backed ? { ...solveCtx, labelPad: 4 } : solveCtx);
+    const tried = next.decisions[0]?.tried ?? [];
+    if (next.placed[0]?.hidden) unresolved.push({ plan, tried, fallback: next });
+    else {
+      record(result, next, font, plan, tried);
+      claimLabelBacking(next.placed[0], occupied);
+    }
   }
 
   // The regions that could not label on their own fill take a callout in
@@ -1655,7 +1649,8 @@ function solveRegionLabels(
     }
     const leaderVariant = item.plan.variants.find((variant) => variant.leader);
     if (!leaderVariant) {
-      record(result, item.fallback, item.plan.variants.at(-1)!.font, item.plan, item.tried);
+      const fallback = item.fallback ?? solveLabels([item.plan.variants[0]!.request], occupied, solveCtx);
+      record(result, fallback, item.plan.variants.at(-1)!.font, item.plan, item.tried);
       continue;
     }
     const next = solveLabels([leaderVariant.request], occupied, solveCtx);
