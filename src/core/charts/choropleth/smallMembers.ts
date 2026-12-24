@@ -13,7 +13,8 @@ import type { LegendGeometry, SceneNode, ShownTexts, TextRole } from '../../type
 import type { Theme } from '../../types/theme';
 import { emphasisWeight, strokeToken } from '../../theme';
 import { geoPolarityCaption, geoStatePattern, geoStateLabel, type ScaleModel } from '../geoScale';
-import { compareText } from '../../text';
+import { compareText, defaultMeasurer } from '../../text';
+import { requestMemo } from '../../layoutPlan';
 import type { ChoroplethOptions } from './types';
 import { composedTextRole } from '../../textRole';
 import { stepDownFont } from '../../label/rowFit';
@@ -212,18 +213,19 @@ function mapKeysOnce(input: MapKeysInput) {
   );
 
   // ---- small-members block: what it asks for ----
-  const members = [...input.smallIds].sort(compareText).map((id) => ({
-    id,
-    code: shortestRegionName(input.pack.regions.find((region) => region.id === id)!, memberFont, measure),
-    value: input.values.get(id) ?? null,
-    state: input.states?.get(id),
-    listed: input.values.has(id),
-  }));
-  const textOf = (value: number | null, listed: boolean, state?: NamedColumnState) => (state ? geoStateLabel(state, input.options) : !listed ? chartString(input.options, 'notInData') : value === null ? chartString(input.options, 'valueMissing') : fmt(value));
+  // One map input owns its values, region names, format and font. Every list trial uses the same cells.
+  const member = (id: string) => {
+    const value = input.values.get(id) ?? null, state = input.states?.get(id), listed = input.values.has(id);
+    const code = shortestRegionName(input.pack.regions.find((region) => region.id === id)!, memberFont, measure);
+    const text = state ? geoStateLabel(state, input.options) : !listed ? chartString(input.options, 'notInData') : value === null ? chartString(input.options, 'valueMissing') : fmt(value);
+    return { id, code, value, state, listed, text };
+  };
+  const members = [...input.smallIds].sort(compareText).map(id => measure === defaultMeasurer
+    ? requestMemo(input.values, 'member:' + id, () => member(id)) : member(id));
   const smallTitle = input.smallTitle;
   const headerH = lineOf(heading) + 6;
   const codeW = Math.max(0, maxOf(members.map((member) => width(member.code, memberFont))));
-  const valueW = Math.max(0, maxOf(members.map((member) => width(textOf(member.value, member.listed, member.state), memberFont))));
+  const valueW = Math.max(0, maxOf(members.map((member) => width(member.text, memberFont))));
   const columnGap = members.length > VALUE_TABLE_MAX_ROWS ? MAP_GAP / 2 : MAP_GAP;
   const columnW = SWATCH + SWATCH_GAP + codeW + 12 + valueW + columnGap;
   const moreText = input.more === undefined || !members.length ? undefined : sharedString(input.options, 'moreListed', { count: input.more });
@@ -447,7 +449,7 @@ function mapKeysOnce(input: MapKeysInput) {
     const left = smallX + Math.floor(index / rows) * columnW;
     const ry = smallY + headerH + (index % rows) * rowH;
     const rect = { x: left, y: ry + (rowH - SWATCH) / 2, w: SWATCH, h: SWATCH };
-    const state = input.states?.get(member.id);
+    const { state, text: value } = member;
     // A member without data takes the key's own no-data swatch: the map's
     // no-data fill is the page, and its hatch in the page colour would not show.
     nodes.push({ t: 'rect', id: `small-member-swatch:${member.id}`, rect, fill: state ? { token: 'inkMuted' } : !member.listed ? { token: 'background' } : member.value === null && noData ? noData.paint : scale.paint(member.value),
@@ -455,7 +457,6 @@ function mapKeysOnce(input: MapKeysInput) {
       stroke: { token: 'leader' }, strokeWidth: strokeToken(theme, 'hair'), owner: { categoryId: member.id }, part: 'smallMemberSwatch' });
     occupied.claim(rect, 'legend', { categoryId: member.id }, 'smallMemberSwatch');
     add(`category:${member.id}`, member.code, left + SWATCH + SWATCH_GAP, ry, 'category', member.id);
-    const value = state ? geoStateLabel(state, input.options) : textOf(member.value, member.listed, member.state);
     // A state, a missing value or a region outside the data prints words, no value.
     const shows = !state && member.listed && member.value !== null ? { value } : undefined;
     add(`small-member-value:${member.id}`, value, left + columnW - columnGap - width(value, memberFont), ry, 'point', member.id, shows);
