@@ -34,6 +34,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column: a stacked chart with a growth rate and a very small last total keeps a normal automatic height. Before, it could grow by thousands of pixels.
 - Column: a stacked chart under 400 px wide that has no room for any segment value takes a lower automatic height, where that hides no other label. Before, it took the height that the 400 px card needs for its segment values.
 - Column: on a `stacked100` chart the `indicator100` mark draws on the side that `side` names. Before, a mark on the default left side was not drawn.
+- Column: a total that would stand on a line over a taller neighbour column is left out and listed in `reading.omissions`. Before, it read as the value of the neighbour. `labelPlacements: { "grandTotal:<category id>": "aboveNeighbours" }` brings one total back.
+- Column: the values of a plan or prior-year series print all or none. Before, one of twelve plan values could print alone and read as a number of the axis. Where one value finds no place, all of them are listed in `reading.omissions`. A value that is pinned with `labelPlacements`, moved with `labelOffsets` or worded with `label` stays, so `labelPlacements: { "tick:<series id>:<category id>": "leftOfTick" }` brings one value back.
 
 ### Bar
 
