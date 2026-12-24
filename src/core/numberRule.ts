@@ -130,37 +130,37 @@ export const digits3 = (y: number): number => Math.max(0, 2 - Math.floor(Math.lo
 function placeValues(values: readonly number[], set: NumberSet, cellThreshold: boolean): { words: boolean; groups: RuleGroup[]; byAbs: Map<number, RuleGroup>; scaleOf: (a: number) => RuleScale } {
   const thousand = opensThousand(set.language);
   const pct = set.kind === 'percent' || set.kind === 'share';
-  const abs = values.map(Math.abs);
-  const largest = abs.reduce((m, a) => (a > m ? a : m), 0);
+  let rest = values.filter(v => v !== 0).sort((a, b) => Math.abs(b) - Math.abs(a));
+  const largest = Math.abs(rest[0] ?? 0);
   const useWords = set.words ?? (!pct && !set.unitText && largest >= (cellThreshold ? 100000 : 10000));
   const scaleOf = (a: number): RuleScale => set.scale ?? (!useWords ? 0
     : a >= 1e12 ? 12 : a >= 1e9 ? 9 : a >= 1e6 ? 6 : a >= 1e3 && thousand ? 3 : 0);
   const groups: RuleGroup[] = [];
   const byAbs = new Map<number, RuleGroup>();
-  let rest = values.map((_, i) => i).filter((i) => values[i] !== 0).sort((a, b) => abs[b]! - abs[a]!);
   while (rest.length) {
-    const top = rest[0]!;
-    const s = scaleOf(abs[top]!);
-    const y = (i: number) => clean(abs[i]! / 10 ** s);
-    const ytop = y(top);
-    const band = rest.filter((i) => y(i) >= ytop / 10);
+    const s = scaleOf(Math.abs(rest[0]!));
+    const divisor = 10 ** s;
+    const scaled = rest.map(v => v / divisor);
+    const y = scaled.map(clean);
+    const ytop = y[0]!;
+    const band = y.filter(v => v >= ytop / 10);
     const first = groups.length === 0 && set.kind !== 'share' && !set.change;
-    let d = first ? digits3(ytop) : digits2(minOf(band.map(y)));
+    let d = first ? digits3(ytop) : digits2(minOf(band));
     if (first) {
       const power = 10 ** Math.floor(Math.log10(ytop));
-      d = Math.min(d, maxOf(band.filter((i) => y(i) >= power).map((i) => carried(y(i)))));
+      d = Math.min(d, maxOf(band.filter(v => v >= power).map(carried)));
     }
-    const scaled = band.map((i) => values[i]! / 10 ** s);
-    const spread = maxOf(scaled) - minOf(scaled);
+    // Magnitudes stay in descending order. The spread uses the same leading values with their signs.
+    const signed = scaled.slice(0, band.length);
+    const spread = maxOf(signed) - minOf(signed);
     if (spread > 0 && !set.change) d = Math.max(d, digits2(spread));
-    d = Math.min(d, Math.max(2, digits3(ytop)));
-    d = Math.min(d, maxOf(band.map((i) => carried(y(i)))));
+    d = Math.min(d, Math.max(2, digits3(ytop)), maxOf(band.map(carried)));
     const group: RuleGroup = { scale: s, decimals: d };
-    const joins = (i: number) => digits2(y(i)) <= d || carried(y(i)) <= d;
-    const members = rest.filter((i) => i === top || joins(i));
-    for (const i of members) byAbs.set(abs[i]!, group);
-    const taken = new Set(members);
-    rest = rest.filter((i) => !taken.has(i));
+    rest = rest.filter((v, i) => {
+      if (i !== 0 && digits2(y[i]!) > d && carried(y[i]!) > d) return true;
+      byAbs.set(Math.abs(v), group);
+      return false;
+    });
     groups.push(group);
   }
   return { words: useWords, groups, byAbs, scaleOf };
