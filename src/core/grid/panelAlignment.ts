@@ -5,8 +5,9 @@ import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
 import { maxOf, minOf } from '../arrays';
 import { endsInKey } from './lineKeyTrial';
-import { VARIANCE_BAND_SHARE, type CategoryInset } from './categoryInset';
+import { VARIANCE_BAND_SHARE, type CategoryInset, type SharedNames } from './categoryInset';
 import { valueFitOf, type ValueFit } from './valueFit';
+import { calendarLike, isDateNumericTickSequence } from '../label/tickRow';
 
 /**
  * Values the grid settles for a panel and its relayout reads: the category inset (only for a type that
@@ -19,6 +20,8 @@ export interface PanelAnchoring {
   categoryGaps?: readonly number[];
   /** Variance panels: the share of a band the columns over the same categories fill. */
   columnShare?: number;
+  /** The category names every panel on the same categories has room for. */
+  categoryNames?: SharedNames;
   captionLeft?: number;
   headRoom?: number;
   /** Bar and dot panels: the value scale of their group (VALUE_FIT). */
@@ -190,6 +193,60 @@ export function fitVarianceBars(children: GridPanelLayout[]): void {
     if (!fill || barsOf(child.geometry)[0]!.rect.w <= fill.width + 0.5) continue;
     child.anchored.columnShare = fill.share;
     child.geometry = child.relayout(child.margin);
+  }
+}
+
+/** The chart types whose category row reads the names its grid shares (sharedNamesOf). */
+const NAMED_TYPES: ReadonlySet<string> = new Set(['column', 'line', 'combo', 'variance']);
+
+/** The category ids of a panel in reading order, those whose name prints, each whole name without its note mark, and the count of its other texts. */
+const categoryRowOf = (geometry: Geometry) => {
+  const ids = xTicks(geometry).map((tick) => tick.at as string);
+  const labels = new Map(geometry.labels.flatMap((label) => label.kind === 'category' && label.owner?.categoryId !== undefined
+    ? [[label.owner.categoryId, label] as const] : []));
+  return { ids, others: geometry.labels.filter((label) => label.kind !== 'category' && !label.hidden).length,
+    printed: ids.filter((id) => labels.has(id) && !labels.get(id)!.hidden),
+    names: new Map([...labels].map(([id, { title, lines }]) => [id, (title ?? lines.join(' ')).replace(/ \d+\)$/, '')])) };
+};
+
+/**
+ * Panels over the same periods print the same names: those of the panel that has room for the fewest, on a tie the
+ * one with the narrowest plot. Only a panel that prints another set draws again. It keeps its own names where it
+ * writes them in another form (a day beside a month), has no room for the others or would lose a value label.
+ * Runs before the plots of a scale group take one height.
+ */
+export function shareCategoryNames(children: GridPanelLayout[]): void {
+  const groups = new Map<string, (ReturnType<typeof categoryRowOf> & { child: GridPanelLayout })[]>();
+  for (const child of children) {
+    if (!child.relayout || !NAMED_TYPES.has(child.geometry.type)) continue;
+    const row = categoryRowOf(child.geometry);
+    const texts = [...row.names.values()];
+    // A row of other names keeps every name it has room for.
+    if (!row.printed.length || !(calendarLike(texts) || isDateNumericTickSequence(texts))) continue;
+    const key = JSON.stringify(row.ids);
+    groups.set(key, [...(groups.get(key) ?? []), { ...row, child }]);
+  }
+  for (const group of groups.values()) {
+    const least = group.reduce((a, b) => (b.printed.length - a.printed.length || b.child.geometry.plot.w - a.child.geometry.plot.w) < 0 ? b : a);
+    const own = String(least.printed);
+    const shared = { keep: least.ids.map((id) => least.printed.includes(id)),
+      warnings: least.child.geometry.warnings.filter((warning) => warning.code === 'category-stride') };
+    for (const { child, names, printed, others } of group) {
+      if (String(printed) === own || least.printed.some((id) => names.get(id) !== least.names.get(id))) continue;
+      const { plot } = child.geometry;
+      const floors = floorsOf(child.geometry);
+      const draw = (categoryNames?: SharedNames) => {
+        (child.anchored ??= {}).categoryNames = categoryNames;
+        child.geometry = child.relayout!(child.margin);
+        keepFloors(child.geometry, floors);
+        const drawn = categoryRowOf(child.geometry);
+        return child.geometry.plot.x === plot.x && child.geometry.plot.w === plot.w && String(drawn.printed) === own && drawn.others >= others;
+      };
+      let shares = false;
+      // A panel that refuses the names draws its own again, which throws any other error once more.
+      try { shares = draw(shared); } catch {}
+      if (!shares) draw();
+    }
   }
 }
 

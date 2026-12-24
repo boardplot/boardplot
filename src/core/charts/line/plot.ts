@@ -64,7 +64,7 @@ import { disclosureNote, disclosuresShown } from '../../notes';
 import { omittedKey } from '../../seriesIdentity';
 import { inLegendOrder } from '../../legendOrder';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryGapsOf, categoryInsetOf, insetRange, NO_CATEGORY_INSET } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, insetRange, NO_CATEGORY_INSET, sharedNamesOf } from '../../grid/categoryInset';
 
 /**
  * RELATIVE quantization for receipt numbers whose scale is the author's, not
@@ -587,7 +587,7 @@ function categoryRow(env: LineEnv, domain: LineDomain, text: LineText, reserves:
     // array. Height cannot change a calendar row's one-line fit or tick stride.
     const scale = textScaleOf(options);
     const key = JSON.stringify(['line-calendar-position', frame.plot.x, frame.plot.w, valueAxisReserve, room,
-      categoryInsetOf(options), categoryGapsOf(options), options.categoryAxis, options.locale, options.target, scale, text.tickFont,
+      categoryInsetOf(options), categoryGapsOf(options), sharedNamesOf(options), options.categoryAxis, options.locale, options.target, scale, text.tickFont,
       secondaryFont(env.theme), stepDownFont(env.theme, text.tickFont, 'axis', options.target, scale)]);
     const cached = requestMemo(cats, key, () => {
       const notes: LintWarning[] = [];
@@ -675,6 +675,7 @@ function categoryNameRow(env: LineEnv, domain: LineDomain, text: LineText, room:
     { ...text.tickFont, size: targetFloorsPx(options.target ?? DEFAULT_TARGET, textScaleOf(options)).axis };
   const rowInput = (x0: number, width: number): CategoryRowInput => ({
     target: options.target, textScale: textScaleOf(options),
+    ...sharedNamesOf(options),
     ...row,
     ordered: true,
     strideFromEnd: true,

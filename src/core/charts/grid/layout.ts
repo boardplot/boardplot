@@ -1,6 +1,6 @@
 import { a11yDescription } from '../../a11yDescription';
 import { chartString as gridString } from '../../strings/layoutGrid';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, movedMargin, type PanelAnchoring } from '../../grid/panelAlignment';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, fitVarianceBars, movedMargin, shareCategoryNames, type PanelAnchoring } from '../../grid/panelAlignment';
 import { END_LABEL_KEY } from '../../grid/lineKeyTrial';
 import { VALUE_FIT, valueFitOf } from '../../grid/valueFit';
 import { categoryAnchorOptions, columnNameBand, panelAnchoring } from '../../grid/categoryInset';
@@ -1738,6 +1738,7 @@ function layoutAuthoredGrid(
   ) {
     recordCategoryColumnAnchors(children, columnBands, sharedAnchors, warnings);
   }
+  if (options.sharedAxis !== 'category') shareCategoryNames(children);
   if (baselineScope) children = alignBaselines(children, baselineScope, sharedAnchors, warnings, theme);
   // The resolver's membership, not the authored scaleGroup: a clamped or log panel left its group.
   const aboveBaseline = baselineScope ? (child: AuthoredChild) => {

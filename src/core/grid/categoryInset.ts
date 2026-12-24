@@ -1,4 +1,5 @@
 import { drawnVariant } from '../stackAdds';
+import type { LintWarning } from '../types/scene';
 
 /**
  * The room a grid takes off each end of a panel's category range, in px. The
@@ -32,17 +33,29 @@ const COLUMN_SHARE = Symbol('columnShare');
 export const columnShareOf = (options: object | undefined): number | undefined =>
   (options as { [COLUMN_SHARE]?: number } | undefined)?.[COLUMN_SHARE];
 
+/** The category names a grid passes to the panels with the same categories, and the warning of the panel they come from. */
+const CATEGORY_NAMES = Symbol('categoryNames');
+
+export interface SharedNames { keep: readonly boolean[]; warnings: LintWarning[] }
+
+/** The part of a category row's input that holds the names its grid shares. */
+export const sharedNamesOf = (options: object): { shared?: SharedNames } => {
+  const shared = (options as { [CATEGORY_NAMES]?: SharedNames })[CATEGORY_NAMES];
+  return shared ? { shared } : {};
+};
+
 /** The space over the plot of a column panel, inside its frame, for its top value labels. */
 export const COLUMN_TOP_PAD = 8;
 
 /** The height of the category row of a column, by its plot: only where that row and COLUMN_TOP_PAD are all it takes from the frame, at every height. */
 export const columnNameBand = new WeakMap<object, number>();
 
-/** The options a panel's relayout reads the settled inset, gaps and column share from. */
-export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[]; columnShare?: number } | undefined): object => ({
+/** The options a panel's relayout reads the settled inset, gaps, column share and names from. */
+export const categoryAnchorOptions = (anchored: { categoryInset?: CategoryInset; categoryGaps?: readonly number[]; columnShare?: number; categoryNames?: SharedNames } | undefined): object => ({
   ...(anchored?.categoryInset && (anchored.categoryInset.left > 0 || anchored.categoryInset.right > 0) ? { [CATEGORY_INSET]: { ...anchored.categoryInset } } : {}),
   ...(anchored?.categoryGaps ? { [CATEGORY_GAPS]: anchored.categoryGaps } : {}),
   ...(anchored?.columnShare === undefined ? {} : { [COLUMN_SHARE]: anchored.columnShare }),
+  ...(anchored?.categoryNames ? { [CATEGORY_NAMES]: anchored.categoryNames } : {}),
 });
 
 /**

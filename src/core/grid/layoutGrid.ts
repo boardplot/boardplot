@@ -2,7 +2,7 @@ import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
 import { VALUE_FIT, valueFitOf } from './valueFit';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, dropHeadRoomFloors, expectedColumnShare, fitVarianceBars, floorIsPlotFloor, type PanelAnchoring } from './panelAlignment';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, dropHeadRoomFloors, expectedColumnShare, fitVarianceBars, floorIsPlotFloor, shareCategoryNames, type PanelAnchoring } from './panelAlignment';
 import { END_LABEL_KEY, endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
 import { categoryAnchorOptions, COLUMN_TOP_PAD, columnNameBand, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
@@ -476,6 +476,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   let lostPlot = 0;
   const alignSharedValues = (children: GridChild[]) => {
     const panels = alignedPanels(children);
+    if (share !== 'category') shareCategoryNames(panels);
     const resolved = (options as { [SCALE_GROUP_MEMBERS]?: Record<string, string[]> })[SCALE_GROUP_MEMBERS];
     if (resolved) {
       for (const ids of Object.values(resolved)) {
@@ -619,7 +620,10 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       return alignSharedValues(aligned);
     }
     const seated = drawSeated();
-    if (seated) return seated;
+    if (seated) {
+      shareCategoryNames(alignedPanels(seated));
+      return seated;
+    }
     let children = data.panels.map((p, i) => layoutPanel(p, i, slots[i]!));
     panelChrome?.forEach((chrome, i) => {
       const { geo } = children[i]!;

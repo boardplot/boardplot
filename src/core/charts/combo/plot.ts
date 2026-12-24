@@ -23,14 +23,14 @@ import { layoutStepKey } from '../../theme';
 import { staticFrame } from '../../footer';
 import { requestMemo } from '../../layoutPlan';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
-import { CATEGORY_ROW_FROM_END, CATEGORY_ROW_VERTICAL, calendarLike, categoryRowTop, hangingLabelReserve, planCategoryRow, yieldToRotatedName } from '../../label/categoryRow';
+import { CATEGORY_ROW_FROM_END, CATEGORY_ROW_VERTICAL, categoryRowTop, hangingLabelReserve, planCategoryRow, yieldToRotatedName } from '../../label/categoryRow';
 import { staircaseDirection, staircaseOn, staircaseRoom, staircaseState } from '../../label/staircase';
 import { segmentSeparationStroke } from '../../markVisibility';
 import { scenarioLegendKeys } from '../../label/legendFidelity';
 import { referenceMarkerKey } from '../band/ticks';
 import { keyLook } from '../band/keyLook';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
-import { isDateNumericTickSequence, MONTH_START } from '../../label/tickRow';
+import { calendarLike, isDateNumericTickSequence, MONTH_START } from '../../label/tickRow';
 import { hasEarlierPartialHatch, partialAxisWords, partialFootnotes, partialKeyForced, partialLegendKeys, partialPattern, RUNNING_PERIOD_LEGEND_ID, saysToDate, toDateFits } from '../../partialPeriod';
 import { bandScale, linearScale } from '../../scale';
 import { scenarioFillPattern } from '../../scenarioPairs';
@@ -76,7 +76,7 @@ import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorrido
 import { TICK_LABEL_RESERVE } from '../column/model';
 import { engineNoteMeta, disclosureNote, disclosuresShown } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryGapsOf, categoryInsetOf, insetRange } from '../../grid/categoryInset';
+import { categoryGapsOf, categoryInsetOf, insetRange, sharedNamesOf } from '../../grid/categoryInset';
 import { fixedHeightCanvas } from '../../rowCanvas';
 import { triesSeat } from '../band/seatTrial';
 import { inLegendOrder } from '../../legendOrder';
@@ -835,6 +835,7 @@ export function comboPlotArea(
     return planCategoryRow({
       rotate: !categoryNames.every(name => MONTH_START.exec(name.trim())?.[0] === name.trim()),
       ...bandedCategoryStyle(options, theme, tickFont),
+      ...sharedNamesOf(options),
       ...row,
       // A ranked row (pareto) is not a timeline: its dates are not a calendar tick row.
       ...(chronological ? { reference: { x: frame.plot.x, width: frame.plot.w } } : { dates: undefined }),
