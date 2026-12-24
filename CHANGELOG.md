@@ -240,6 +240,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table: a size refusal at a fixed height names the narrowest width that draws, and `render`, `canDraw` and `measure` name the same width. Before, the named width could be up to 68 px too wide.
 - Table: the option `rankBy` names the column that ranks the rows for `topN` and for `sort.categories` `asc` and `desc`. Without it, a table still ranks by the sum of its value columns, and it now warns `table-rank-sum` where two or more columns add up.
 - Table: the `table-overflow` warning of a React table names the smallest width that ends the sideways scroll. Before, it asked for the width of the full spacing, for example 837 px where 495 px is enough.
+- Table: a heat column scales to the rows it tints. Before, an untinted total row set the scale and left the other rows in nearly one tint. `cap: { abs: <the total> }` on the heat column (`pct` on a percent column) brings nearly the old tints back.
+- Table: a total row draws no in-cell bar, and the bars scale to the largest other row. Before, the bar of the total set the scale. No setting brings the bar of the total back.
 
 ### Bar table
 
@@ -475,6 +477,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - React: a card refused for wrong data says that the chart cannot be shown, in every chart component. Before, it asked the reader for more room. Such a card now takes its words from `strings.failureMessage` and `strings.failureHint`. The refusal code, the details and `onRefused` stay the same.
 - A chart with its own hover card content no longer logs a React style error in development.
 - React: a table keeps the rows that the reader folded, the header sort, the column toggles and the change lines when new data adds or drops a row. Before, one added row opened every folded row and reset the sort. A table with other columns, or without a row in common, still starts from its defaults.
+- React: a sortable head in a narrow column keeps its words whole. Where the longest word and the sort arrow do not both fit, the head leaves the arrow out and still sorts. Before, the word broke, such as DELIVE over RED. A wider column shows the arrow again.
 
 ### Hover
 
