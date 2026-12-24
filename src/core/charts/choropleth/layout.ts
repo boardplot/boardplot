@@ -286,6 +286,7 @@ interface FirstListedMove {
   bottom: number;
   obstacles: OccupiedClaim[];
   ids: Set<string>;
+  lost: string[];
 }
 
 const finishSelectedMap = new WeakMap<object, () => void>();
@@ -895,19 +896,19 @@ function layoutMapPass(
     ? new Map(pack.regions.map(region => [region.id, scale.paint(valuesById.get(region.id)!)])) : undefined;
   const { labelLayout, mapFrame, fitted, leaderLanes, outsideFits, drawnLabels } = prepared ?? prepare(mapArea, true, fills).draw();
   if (drawnLabels) occupied = drawnLabels.occupied;
-  // At two tall card heights the map can occupy exactly the same area above
-  // the footer. Only the first list with every label visible may bypass the
-  // unlisted drawing. The selected list still builds its own complete scene.
-  const moveCache = !pass && !listed && !drawnLabels && !table && !data.overlays?.length
+  // A footer below the map leaves the first move unchanged. Only a list that still fits
+  // and prints every label can win here. A fixed frame still tries the wider map.
+  const moveCache = (pinnedHeight ? pass < LISTED_PASSES && !forTable : !pass && !listed && !staticFrame.pinned)
+    && !drawnLabels && !table && !data.overlays?.length
     && size.width >= 480 && size.height >= naturalHeight && sizing.minHeight <= size.height
     && typeof options.size === 'object' && options.size.width === size.width && options.size.height === size.height
-    && pack.id === 'world' && labelPolicy.mode === 'all' && !smallIds.size && small.position === 'top'
-    && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && !options.columnOverrides
-    && !options.labelPlacements && !options.labelOffsets && !options.focus && !staticFrame.live && !staticFrame.pinned
+    && pack.id === 'world' && labelPolicy.mode === 'all' && !baseSmallIds.size && small.position === 'top'
+    && (pinnedHeight || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false) && !options.columnOverrides
+    && !options.labelPlacements && !options.labelOffsets && !options.focus && !staticFrame.live
     && !(COLLECT_IDENTITIES in options) && !(HOST_CLAIMS in options) && measure === defaultMeasurer
     ? requestMemo<FirstListedMove[]>(data, 'world-map-first-list', () => []) : undefined;
   const moveInputs = moveCache && { options: { ...options, size: size.width }, plot: mapCtx.plot, mapFrame, laneSpan,
-    leaders: [...labelLayout.leaderIds], regionValues };
+    leaders: [...labelLayout.leaderIds], regionValues, pass, listed: [...smallIds] };
   const obstacles = moveCache ? occupied.snapshot() : undefined;
   if (moveCache && moveInputs && obstacles) {
     const prior = moveCache.find(entry => size.height >= entry.bottom && sameContent(entry.inputs, moveInputs)
@@ -915,9 +916,10 @@ function layoutMapPass(
     if (prior) {
       const trial: { taller?: number } = {};
       try {
-        const winner = layoutMapPass(data, options, prior.ids, 1, new Map(), omittedOverlays, undefined, trial);
+        const winner = layoutMapPass(data, options, prior.ids, pass + 1, new Map(), omittedOverlays, undefined, trial);
         if (winner.size.height === size.height && winner.sizing!.naturalHeight <= size.height
-          && winner.labels.every(label => !label.hidden)) return winner;
+          && winner.sizing!.minHeight <= size.height && winner.labels.every(label => !label.hidden))
+          return pinnedHeight && !pass ? roomier(winner, prior.lost) : winner;
       } catch (error) {
         if (error !== listedKeyMisses && error !== trial) throw error;
       }
@@ -1121,7 +1123,8 @@ function layoutMapPass(
     for (const plan of labelPlans) for (const { request } of plan.variants) for (const seat of request.candidates) {
       bottom = Math.max(bottom, seat.rect.y + seat.rect.h + Math.max(4, seat.pad ?? 0, request.pad ?? 0, mapCtx.labelPad ?? 2));
     }
-    if (size.height >= bottom) moveCache.push({ inputs: moveInputs, bottom, ids: new Set([...lost, ...far]),
+    if (size.height >= bottom) moveCache.push({ inputs: moveInputs, bottom,
+      ids: new Set([...(listed ?? []), ...lost, ...far]), lost: lost.filter(id => valuesById.has(id)),
       obstacles: obstacles.filter(c => c.kind !== 'frame' || c.rect.y <= bottom) });
   }
   pushAll(warnings, solved.warnings);
@@ -1283,72 +1286,77 @@ function layoutMapPass(
       (next.sizing?.minHeight ?? 0) <= next.size.height && hidden(next) <= hidden(geometry);
     if (fits) { drawn = next; break; }
   }
-  if (pass || !pinnedHeight || table || forTable) return drawn;
-  // On a set height the list takes its room from the map. A roomy pass gives the map more of it, and
-  // stands only where it prints every region name, value and marker text of the drawing above.
-  const printed = (from: typeof geometry) => new Set(from.labels.flatMap(({ id, owner, hidden, shows, text }) => {
-    const region = owner.categoryId;
-    return hidden ? [] : id === `category:${region}` ? shows ? [region!, `${region}=`] : [region!]
-      : id === `small-member-value:${region}` ? [`${region}=`] : id.startsWith('overlay:') ? [`${id}:${text}`] : [];
-  }));
-  const unlabelled = (from: typeof geometry) => from.labels.flatMap(({ id, owner: { categoryId }, hidden }) =>
-    hidden && id === `category:${categoryId}` && valuesById.has(categoryId!) ? [categoryId!] : []);
-  const required = printed(drawn);
-  const left = unlabelled(drawn).sort(compareText);
-  // The second floor is lower than the first, so a map drawn for the first one holds there too.
-  const counted = new Map<string, typeof geometry>();
-  /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
-  const listOf = (must: readonly string[], count?: number) =>
-    [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
-  const leavesWidth = (floor: number, ids: readonly string[], count?: number) => {
-    const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
-    return Math.max(beside, under) >= floor;
-  };
-  const roomy = (floor: number, must: readonly string[], count?: number) => {
-    for (;;) {
-      const ids = listOf(must, count);
-      if (!leavesWidth(floor, ids, count)) return undefined;
-      const key = ids.join();
-      let next = count === undefined ? undefined : counted.get(key);
-      if (!next) try {
-        next = layoutMapPass(data, options, new Set(ids), count === undefined ? ROOMY_PASS : COUNTED_PASS, new Map(), omittedOverlays, noteTrial, undefined, undefined, false, floor);
-      } catch (error) {
-        if (error !== roomyMiss) throw error;
-        return undefined;
-      }
-      if (count !== undefined) counted.set(key, next);
-      if (next.labels.some((label) => label.hidden && label.slot === 'smallMember')) return undefined;
-      const shown = printed(next);
-      const missing = new Set([...[...required].filter((item) => !shown.has(item)).map((item) => item.replace(/=$/, '')), ...(count === undefined ? unlabelled(next) : [])]);
-      if (!missing.size) return next;
-      if ([...missing].some((id) => !valuesById.has(id) || ids.includes(id))) return undefined;
-      must = [...must, ...missing];
-    }
-  };
-  // A list that names more regions takes room from the map down to the floor of a side key; else the map must come out clearly larger.
-  const least = Math.min(PLOT_W_FLOOR_DEMOTED * drawnWidth(geometry.derived.mapFrame), drawnWidth(drawn.derived.mapFrame));
-  const complete = left.length || drawnWidth(drawn.derived.mapFrame) < drawnWidth(geometry.derived.mapFrame)
-    ? roomy(left.length ? least : KEY_BESIDE_GAIN * drawnWidth(drawn.derived.mapFrame), unlabelled(geometry)) : undefined;
-  if (complete || !left.length) return complete ?? drawn;
-  // No list holds every region: the longest one that fits keeps the list's order and counts the others.
-  // It takes the room the map leaves free, and room from the map only where that holds no list.
-  const held = drawn.labels.flatMap(({ id, owner }) => (id === `small-member-value:${owner.categoryId}` ? [owner.categoryId!] : []));
-  for (const floor of new Set([drawnWidth(drawn.derived.mapFrame), least])) {
-    let best: typeof geometry | undefined, low = Math.max(1, held.length), high = valuesById.size;
-    // A list that is too long for its room costs no drawing, and one that fits costs two. So the search starts at the longest
-    // list the widths allow and comes down until one is drawn. Where that one fails, it goes on by halves.
-    for (let from = low; from <= high;) {
-      const count = (from + high) >> 1;
-      if (leavesWidth(floor, listOf(held, count), count)) from = count + 1; else high = count - 1;
-    }
-    for (let halves = false; low <= high;) {
-      const count = halves ? (low + high) >> 1 : high, drawings = counted.size;
-      const next = roomy(floor, held, count);
-      if (next) { best = next; low = count + 1; } else { high = count - 1; halves ||= counted.size > drawings; }
-    }
-    if (best) return best;
+  return pass || !pinnedHeight || table || forTable ? drawn : roomier(drawn, unlabelled(geometry));
+
+  function unlabelled(from: MapDrawing) {
+    return from.labels.flatMap(({ id, owner: { categoryId }, hidden }) =>
+      hidden && id === `category:${categoryId}` && valuesById.has(categoryId!) ? [categoryId!] : []);
   }
-  return drawn;
+  function roomier(drawn: MapDrawing, missingIds: string[]) {
+    // On a set height the list takes its room from the map. A roomy pass gives the map more of it, and
+    // stands only where it prints every region name, value and marker text of the drawing above.
+    const printed = (from: MapDrawing) => new Set(from.labels.flatMap(({ id, owner, hidden, shows, text }) => {
+      const region = owner.categoryId;
+      return hidden ? [] : id === `category:${region}` ? shows ? [region!, `${region}=`] : [region!]
+        : id === `small-member-value:${region}` ? [`${region}=`] : id.startsWith('overlay:') ? [`${id}:${text}`] : [];
+    }));
+    const required = printed(drawn);
+    const left = unlabelled(drawn).sort(compareText);
+    // The second floor is lower than the first, so a map drawn for the first one holds there too.
+    const counted = new Map<string, MapDrawing>();
+    /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
+    const listOf = (must: readonly string[], count?: number) =>
+      [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
+    const leavesWidth = (floor: number, ids: readonly string[], count?: number) => {
+      const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
+      return Math.max(beside, under) >= floor;
+    };
+    const roomy = (floor: number, must: readonly string[], count?: number) => {
+      for (;;) {
+        const ids = listOf(must, count);
+        if (!leavesWidth(floor, ids, count)) return undefined;
+        const key = ids.join();
+        let next = count === undefined ? undefined : counted.get(key);
+        if (!next) try {
+          next = layoutMapPass(data, options, new Set(ids), count === undefined ? ROOMY_PASS : COUNTED_PASS, new Map(), omittedOverlays, noteTrial, undefined, undefined, false, floor);
+        } catch (error) {
+          if (error !== roomyMiss) throw error;
+          return undefined;
+        }
+        if (count !== undefined) counted.set(key, next);
+        if (next.labels.some((label) => label.hidden && label.slot === 'smallMember')) return undefined;
+        const shown = printed(next);
+        const missing = new Set([...[...required].filter((item) => !shown.has(item)).map((item) => item.replace(/=$/, '')), ...(count === undefined ? unlabelled(next) : [])]);
+        if (!missing.size) return next;
+        if ([...missing].some((id) => !valuesById.has(id) || ids.includes(id))) return undefined;
+        must = [...must, ...missing];
+      }
+    };
+    // A list that names more regions takes room from the map down to the floor of a side key; else the map must come out clearly larger.
+    const least = Math.min(PLOT_W_FLOOR_DEMOTED * drawnWidth(mapFrame), drawnWidth(drawn.derived.mapFrame));
+    const complete = left.length || drawnWidth(drawn.derived.mapFrame) < drawnWidth(mapFrame)
+      ? roomy(left.length ? least : KEY_BESIDE_GAIN * drawnWidth(drawn.derived.mapFrame), missingIds) : undefined;
+    if (complete || !left.length) return complete ?? drawn;
+    // No list holds every region: the longest one that fits keeps the list's order and counts the others.
+    // It takes the room the map leaves free, and room from the map only where that holds no list.
+    const held = drawn.labels.flatMap(({ id, owner }) => (id === `small-member-value:${owner.categoryId}` ? [owner.categoryId!] : []));
+    for (const floor of new Set([drawnWidth(drawn.derived.mapFrame), least])) {
+      let best: MapDrawing | undefined, low = Math.max(1, held.length), high = valuesById.size;
+      // A list that is too long for its room costs no drawing, and one that fits costs two. So the search starts at the longest
+      // list the widths allow and comes down until one is drawn. Where that one fails, it goes on by halves.
+      for (let from = low; from <= high;) {
+        const count = (from + high) >> 1;
+        if (leavesWidth(floor, listOf(held, count), count)) from = count + 1; else high = count - 1;
+      }
+      for (let halves = false; low <= high;) {
+        const count = halves ? (low + high) >> 1 : high, drawings = counted.size;
+        const next = roomy(floor, held, count);
+        if (next) { best = next; low = count + 1; } else { high = count - 1; halves ||= counted.size > drawings; }
+      }
+      if (best) return best;
+    }
+    return drawn;
+  }
 }
 
 function prepareMapLayout(pack: GeoPack, plot: Rect, laneSpan: { y: number; h: number }, occupied: OccupiedIndex, valuesById: Map<string, number | null>, ranks: ReadonlyMap<string, number>, labelPolicy: RegionLabelPolicy, visibleMarkerIds: Set<string>, theme: Theme,
