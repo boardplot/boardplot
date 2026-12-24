@@ -59,10 +59,10 @@ export interface TableScrollSurface {
   view: TableWidthView;
   margins: { left: number; right: number };
   /**
-   * The theme and plot width of another frame width. The overflow advice is checked at the type
+   * The theme, margins and plot width of another frame width. The overflow advice is checked at the type
    * class of the width it names; without it the advice stands unchecked.
    */
-  at?: (width: number) => { theme: Theme; available: number; scrollBox?: TableWidthView['scrollBox'] };
+  at?: (width: number) => { theme: Theme; available: number; margins: TableScrollSurface['margins']; scrollBox?: TableWidthView['scrollBox'] };
 }
 
 export interface TableNeed {
@@ -179,12 +179,36 @@ interface ScrollRung extends FitLayout {
  * A host that scrolls takes a tighter rung of the fit ladder only where that rung ends the sideways
  * scroll. Each rung is laid out with the host's own tracks (sort chevrons, tree marks, its measurer) and
  * fits where it raises no overflow in the same scroll box. A table that fits at full spacing keeps that
- * answer; a table no rung fits keeps the full rung and scrolls, with the full rung's overflow advice.
+ * answer; a table no rung fits keeps the full rung and scrolls, and its overflow advice names the
+ * smallest frame in which a rung fits.
  */
 export function tableScrollRung({ table, data, surface }: { table: ResolvedTable; data: TableData; surface: TableScrollSurface }): TableScrollRungNeed {
   const full = { ...tableScrollNeed({ table, surface }), density: surface.options.density };
-  const available = surface.view.available;
-  if (available === undefined || !full.warnings.some((warning) => warning.code === 'table-overflow')) return full;
+  const { view, margins, at } = surface;
+  if (view.available === undefined || !full.warnings.some((warning) => warning.code === 'table-overflow')) return full;
+  const host = view.available + margins.left + margins.right;
+  const choice = scrollLadder(table, data, surface, view.available);
+  const { plan, candidate, fits, plot, sizing } = choice.undrawn;
+  if (fits) return {
+    ...full, rung: choice.rung, cellPadX: plan.cellPadX, headLines: choice.headLines, margins: { left: plot.x, right: host - plot.x - plot.w },
+    tracks: plan.tracks.map(({ id, width }) => ({ id, width })), plan, warnings: plan.warnings, advice: undefined, density: candidate.density ?? surface.options.density,
+  };
+  // Tighter spacing that still scrolls costs the reader both: the full rung scrolls instead.
+  if (at === undefined || full.advice === undefined) return full;
+  // The full rung fits at the width it advises. A tighter one can fit from a smaller width on, which the search finds.
+  let [short, width] = [host, full.advice.width];
+  for (let probe = Math.ceil(sizing!.minWidth); width - short > 1; probe = Math.ceil((short + width) / 2)) {
+    probe = Math.min(probe, width - 1);
+    const { available, ...frame } = at(probe);
+    if (scrollLadder(table, data, { ...surface, ...frame, view: { ...view, available, scrollBox: frame.scrollBox } }, available).undrawn.fits) width = probe;
+    else short = probe;
+  }
+  const advice = { ...full.advice, width };
+  return { ...full, advice, warnings: full.warnings.map((warning) => warning.code === 'table-overflow' ? adviseWidth(warning, advice) : warning) };
+}
+
+/** The rung of the fit ladder that holds in the room between a scrolling host's margins, laid out with the host's own tracks. */
+function scrollLadder(table: ResolvedTable, data: TableData, surface: TableScrollSurface, available: number): TableRungChoice<ScrollRung> {
   const { theme, measure, view, margins: sides } = surface;
   const host = available + sides.left + sides.right;
   const box = view.scrollBox?.width ?? available;
@@ -212,19 +236,19 @@ export function tableScrollRung({ table, data, surface }: { table: ResolvedTable
   };
   // The host's tree toggles stand where outline marks stand, so the compact and tight rungs keep their indent.
   const options: TableOptions = { ...surface.options, size: { width: host }, ...(view.withMarks ? { outlineMarks: true } : {}) };
-  const choice = tableRung({ table, surface: { data, options, run, cutCount: () => 0, hasHeadAir: () => false, preserveCompactFloor: false, cellPadOf: (rung) => rung.plan.cellPadX } });
-  const { plan, candidate, fits, plot } = choice.undrawn;
-  // Tighter spacing that still scrolls costs the reader both: the full rung scrolls instead.
-  if (!fits) return full;
-  return {
-    ...full, rung: choice.rung, cellPadX: plan.cellPadX, headLines: choice.headLines, margins: { left: plot.x, right: host - plot.x - plot.w },
-    plan, warnings: plan.warnings, advice: undefined, density: candidate.density ?? surface.options.density,
-  };
+  return tableRung({ table, surface: { data, options, run, cutCount: () => 0, hasHeadAir: () => false, preserveCompactFloor: false, cellPadOf: (rung) => rung.plan.cellPadX } });
 }
 
 function overflowSize(warning: LintWarning | undefined): TableAdvice | undefined {
   const op = warning?.fix?.[0];
   return op !== undefined && 'value' in op ? op.value as TableAdvice : undefined;
+}
+
+/** An overflow warning that names another width. */
+function adviseWidth(warning: LintWarning, value: TableAdvice): LintWarning {
+  const swap = (text: string) => text.replaceAll(`${overflowSize(warning)!.width} px`, `${value.width} px`);
+  return { ...warning, message: swap(warning.message), ...(warning.suggest === undefined ? {} : { suggest: swap(warning.suggest) }),
+    detail: { ...warning.detail, naturalWidth: value.width }, fix: [{ op: 'add', path: '/options/size', value }] };
 }
 
 /**
@@ -237,12 +261,7 @@ function checkedOverflow(warning: LintWarning, overflowAt: (width: number) => Li
   let width = asked.width;
   for (let pass = 0; pass < ADVICE_PASSES; pass++) {
     const next = overflowSize(overflowAt(width));
-    if (next === undefined) {
-      if (width === asked.width) return warning;
-      const swap = (text: string) => text.replaceAll(`${asked.width} px`, `${width} px`);
-      return { ...warning, message: swap(warning.message), ...(warning.suggest === undefined ? {} : { suggest: swap(warning.suggest) }),
-        detail: { ...warning.detail, naturalWidth: width }, fix: [{ op: 'add', path: '/options/size', value: { ...asked, width } }] };
-    }
+    if (next === undefined) return adviseWidth(warning, { ...asked, width });
     width = next.width;
   }
   const { fix: _unsettled, ...rest } = warning;

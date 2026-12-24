@@ -489,11 +489,13 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
     .describe('Value-track growth cap; default 2.5, false removes the cap. Applies to SVG and React frame fill; the label track takes the remaining width. Also caps React container fit growth.'),
   labelIndent: z.strictObject({ base: z.number().min(0).max(120).describe('Level-0 start from row edge, padding included.'), step: z.number().min(0).max(48).optional().describe('px per rung; default 16.') }).optional()
     .describe('Tree indent from row edge. Absent: cell air without marks; cell air plus 24 with outlineMarks: true or interactive fold buttons. Then 16 per rung.'),
+  rankBy: idSchema.optional()
+    .describe("Id of the value or computed column that ranks the rows for topN (its threshold too) and for sort.categories 'asc' and 'desc'. It sorts nothing by itself. Absent: the sum of every additive value column ranks them, which warns table-rank-sum where two or more columns add up."),
   outlineMarks: z.boolean().optional()
     .meta({ default: false })
     .describe('Fold marks beside parent rows. Drawn in static SVG/PNG and read-only grids. Default false: no marks or gutter. true draws the marks and reserves their gutter. Interactive grids keep their fold buttons either way.'),
 })
-  .superRefine(figuresNeedHeat).describe('Table framing, presentation, encodings, hierarchy visibility, sibling sort and top-N. sort.categories reorders data rows within each parent; sort.segments is refused. topN nests the remaining siblings under Others and reuses resolve and claims.') ;
+  .superRefine(figuresNeedHeat).describe('Table framing, presentation, encodings, hierarchy visibility, sibling sort and top-N. sort.categories reorders data rows within each parent; sort.segments is refused. rankBy names the column that ranks them. topN nests the remaining siblings under Others and reuses resolve and claims.') ;
 export const tableOptionsSchema = tableOptionsObject as unknown as z.ZodType<TableOptions>;
 
 export const tableDataSchema = baseTableDataSchema.superRefine((data, ctx) => {

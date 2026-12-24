@@ -83,11 +83,12 @@ import { previousColumnInGroup, readCalcInput, resolveCalcRef } from './calcRef'
 import { cleanDiff, cleanSum } from '../../geometry';
 import { calcFlipsWithInputs, calcIsLinear, calcPreservesScale, calcRowFormatReaches, calcYieldsPoints, columnOwnsFormat } from '../../tableCalc';
 import {
-  additiveRankKey,
   assertTableRankOptions,
   foldTableTopN,
   ranksAsData,
-  requireAdditiveRanking,
+  rankKey,
+  rankSumWarning,
+  rankingColumns,
 } from './rank';
 import { BADGE_SECTION_ONLY, BADGE_TEXT_EMPTY, STATUS_VALUES, STATUS_WORDS } from './rules';
 import { heatRanges, statusDirectionNote } from './encodings/heat';
@@ -450,7 +451,7 @@ export function prepareTableData(data: TableData, options: TableOptions = {}, ma
     const semantic = {
       locale: options.locale, strings: options.strings, variant: options.variant, density: isCohortDensity(options.density ?? 'regular'),
       nulls: options.nulls, levelOffset: options.levelOffset, columnHeads: options.columnHeads,
-      disclosures: disclosuresShown(options), highlight: options.highlight, sort: options.sort, topN: options.topN,
+      disclosures: disclosuresShown(options), highlight: options.highlight, sort: options.sort, topN: options.topN, rankBy: options.rankBy,
       format: options.format, unit: options.unit, magnitude: options.magnitude, target: options.target,
       subtitle: options.subtitle, unitShown: options.unitShown, encodings: options.encodings,
       signs: options.signs, driverTones: options.driverTones, judgements: options.judgements,
@@ -2472,7 +2473,11 @@ function compileTableData(data: TableData, options: TableOptions, magnitudeSourc
   }
 
   stampRecordDisplay(records, resolvedRows, formatNumber);
-  sortSiblingGroups(childrenOf, resolvedRows, resolvedColumns, options, generatedOthers);
+  const sortsByValue = options.sort?.categories === 'asc' || options.sort?.categories === 'desc';
+  const ranking = sortsByValue || options.rankBy !== undefined
+    ? rankingColumns({ columns: resolvedColumns, rows: resolvedRows }, options.rankBy, sortsByValue ? 'sort.categories' : 'rankBy') : folded.ranking;
+  if (ranking.length > 1) warnings.push(rankSumWarning(folded.ranking.length > 0 ? 'topN' : 'sort.categories', ranking));
+  sortSiblingGroups(childrenOf, resolvedRows, ranking, options, generatedOthers);
   const totalPos = options.totalPosition ?? language.totalPosition;
   const ordered = orderRows(resolvedRows, childrenOf, totalPos);
   ordered.forEach((r, i) => (r.order = i));
@@ -2611,9 +2616,9 @@ interface HiddenRow {
 function applyTableTopN(
   data: TableData,
   options: TableOptions,
-): { data: TableData; generatedOthers: Set<Id>; hidden: Map<Id, HiddenRow>; leafOrder: Map<Id, number> } {
+): { data: TableData; generatedOthers: Set<Id>; hidden: Map<Id, HiddenRow>; leafOrder: Map<Id, number>; ranking: ResolvedColumn[] } {
   const topN = options.topN;
-  if (!topN || topN.n <= 0) return { data, generatedOthers: new Set(), hidden: new Map(), leafOrder: new Map() };
+  if (!topN || topN.n <= 0) return { data, generatedOthers: new Set(), hidden: new Map(), leafOrder: new Map(), ranking: [] };
   const inner = resolveTable(data, { ...options, topN: undefined });
   const folded = foldTableTopN(data, inner.table, options);
   // Values come from the full table, so a kept result reads an omitted row as the untruncated table shows it.
@@ -2632,7 +2637,8 @@ function applyTableTopN(
     }
     hidden.set(row.id, { sign: contributionSignOf(row, (id) => innerById.get(id), null), states, leaf: leafOrder.has(row.id) });
   }
-  return { ...folded, hidden, leafOrder };
+  // A top-N that keeps every row ranks nothing.
+  return { ...folded, hidden, leafOrder, ranking: folded.generatedOthers.size + hidden.size > 0 ? folded.ranking : [] };
 }
 
 /**
@@ -2666,14 +2672,11 @@ function stampRecordDisplay(
 function sortSiblingGroups(
   childrenOf: Map<Id | null, FlatRow[]>,
   resolvedRows: ResolvedRow[],
-  columns: ResolvedColumn[],
+  ranking: ResolvedColumn[],
   options: TableOptions,
   generatedOthers: Set<Id>,
 ): void {
   const catSort = options.sort?.categories ?? 'sheet';
-  if (catSort === 'asc' || catSort === 'desc') {
-    requireAdditiveRanking(columns, resolvedRows, 'options.sort.categories', 'sort.categories', ['options', 'sort', 'categories']);
-  }
   if (catSort === 'sheet') {
     pinOthersLast(childrenOf, resolvedRows, generatedOthers);
     return;
@@ -2691,9 +2694,10 @@ function sortSiblingGroups(
     else {
       const dir = catSort === 'asc' ? 1 : -1;
       rest.sort((a, b) => {
-        const ka = additiveRankKey(byId.get(a.id)!, columns) ?? 0;
-        const kb = additiveRankKey(byId.get(b.id)!, columns) ?? 0;
-        return (ka - kb) * dir || a.order - b.order;
+        const ka = rankKey(byId.get(a.id)!, ranking);
+        const kb = rankKey(byId.get(b.id)!, ranking);
+        if (options.rankBy !== undefined && (ka === null) !== (kb === null)) return ka === null ? 1 : -1;
+        return ((ka ?? 0) - (kb ?? 0)) * dir || a.order - b.order;
       });
     }
     const ordered = [...rest, ...others];

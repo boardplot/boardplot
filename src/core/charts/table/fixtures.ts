@@ -2127,6 +2127,7 @@ fixtures.push({
   },
   options: {
     topN: { n: 4 },
+    rankBy: 'ac',
     title: 'Four suppliers take nearly nine tenths of the spend',
     subtitle: { measure: 'Supplier spend', period: 'FY26' },
     unit: '$k',

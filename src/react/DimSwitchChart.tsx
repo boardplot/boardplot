@@ -35,7 +35,7 @@ import { useLatest } from './useLatest';
 
 export interface DimSwitchView { variant: DimSwitchVariant; depth: number; splits: boolean; collapsed: string[] }
 export type DimSwitchViewReason = 'variant' | 'depth' | 'splits' | 'collapsed';
-export type DimSwitchChartProps = Omit<TableChartProps, 'data' | 'rows' | 'columns' | 'onRowsReading' | 'collapsed' | 'defaultCollapsed' | 'onCollapsedChange' | 'onExpansionChange' | 'expansion' | 'variant' | 'prepared'> & OptionsInput<Omit<DimSwitchOptions, 'size'>> & {
+export type DimSwitchChartProps = Omit<TableChartProps, 'data' | 'rows' | 'columns' | 'onRowsReading' | 'collapsed' | 'defaultCollapsed' | 'onCollapsedChange' | 'onExpansionChange' | 'expansion' | 'rankBy' | 'variant' | 'prepared'> & OptionsInput<Omit<DimSwitchOptions, 'size'>> & {
  data: DimSwitchData;
  variant?: DimSwitchVariant;
  defaultVariant?: DimSwitchVariant;

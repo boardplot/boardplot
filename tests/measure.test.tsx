@@ -282,6 +282,8 @@ describe('shared request measurement', () => {
       const there = drawAt(fixture, advised)!;
       const total = there.need.tracks.reduce((sum, track) => sum + track.width, there.need.plan.spacerTotal);
       if (total > there.available + 0.5 || there.need.warnings.some((warning) => warning.code === 'table-overflow')) misses.push(`${context}: still scrolls at ${advised}`);
+      // The advice named the width of full spacing, far past the width at which tighter spacing ends the scroll.
+      if (!drawAt(fixture, advised - 1)!.need.warnings.some((warning) => warning.code === 'table-overflow')) misses.push(`${context}: already fits at ${advised - 1}`);
     }
     needs.mockRestore();
     // A spy that sees no grid would pass every fixture unchecked.

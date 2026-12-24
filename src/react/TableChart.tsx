@@ -1076,7 +1076,8 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       at: !checkDisplayWarnings || request === undefined ? undefined : (frameWidth) => {
         const frameTheme = tableRenderTheme({ ...request, size: { ...request.size, width: frameWidth } });
         const frameSides = sidesAt(frameTheme, frameWidth);
-        return { theme: frameTheme, available: frameWidth - (frameSides.left ?? 0) - (frameSides.right ?? 0), scrollBox: scrollBox(frameWidth) };
+        const margins = { left: frameSides.left ?? 0, right: frameSides.right ?? 0 };
+        return { theme: frameTheme, margins, available: frameWidth - margins.left - margins.right, scrollBox: scrollBox(frameWidth) };
       },
     } });
   }, [table, theme, layoutRequest, width, tableOptions, density, request, inlineVisibility, softLabelCap, labelWrapFloor, reuseGrid,

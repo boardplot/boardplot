@@ -571,6 +571,7 @@ describe('published option behaviour census', () => {
     'combo.rounding': { fixture: 'stacked-shares-sum', value: 'nearest' },
     'line.rounding': { fixture: 'stacked100-area-revenue-mix', value: 'nearest' },
     'pie.rounding': { fixture: 'ten-tiny-slices', value: 'nearest' },
+    'table.rankBy': { fixture: 'top-n-others', value: 'py', data: d => { d.rows[4].cells.py = 600; return d; } },
     'table.rowExtent': { value: 'tracks', options: { size: { width: 1400 } } },
     'table.rowLabelLines': { fixture: 'monthly-kpi-sections' },
     'dot.rowLabels': { fixture: 'share-shift-dumbbell', options: { size: { width: 320 } } },

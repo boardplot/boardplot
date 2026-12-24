@@ -1,11 +1,13 @@
 /**
- * Table sort and top-N. Ranking uses resolved additive value cells, then
+ * Table sort and top-N. Ranking uses the resolved cells of the `rankBy` column or of every additive value column, then
  * resolveTable runs again on the rewritten authored rows so totals, formats
  * and claims stay on the existing path.
  */
 import { NormalizeError } from '../../normalize/shared';
+import { closestKey } from '../../schema/unknownKeyWords';
 import { localeStrings } from '../../strings';
 import type { Id } from '../../types/cell';
+import type { LintWarning } from '../../types/scene';
 import type {
   ResolvedColumn,
   ResolvedRow,
@@ -14,6 +16,7 @@ import type {
   TableOptions,
   TableRow,
 } from '../../types/table';
+import { isFigureColumn } from './chips';
 
 export function assertTableRankOptions(options: TableOptions): void {
   const segments = options.sort?.segments;
@@ -38,11 +41,11 @@ export function ranksAsData(row: Pick<TableRow, 'role' | 'kind'> | undefined): b
   return role === 'data' && row?.kind !== 'result' && row?.kind !== 'driver';
 }
 
-export function additiveRankKey(row: ResolvedRow, columns: readonly ResolvedColumn[]): number | null {
+/** A row's rank: the sum of its figures in the columns that rank. */
+export function rankKey(row: ResolvedRow, columns: readonly ResolvedColumn[]): number | null {
   let sum = 0;
   let counted = false;
   for (const column of columns) {
-    if (column.kind !== 'value' || column.aggregate === 'none' || column.aggregate === 'source') continue;
     const cell = row.cells[column.id];
     if (cell?.state === 'value' && typeof cell.raw === 'number') {
       sum += cell.raw;
@@ -52,23 +55,48 @@ export function additiveRankKey(row: ResolvedRow, columns: readonly ResolvedColu
   return counted ? sum : null;
 }
 
-export function requireAdditiveRanking(
-  columns: readonly ResolvedColumn[],
-  rows: readonly ResolvedRow[],
-  path: string,
-  action: string,
-  segments: readonly (string | number)[],
-): void {
-  const ranked = rows.some((row) => ranksAsData(row) && additiveRankKey(row, columns) !== null);
-  if (!ranked) {
+/** The columns that rank the rows: the one `rankBy` names, else every additive value column with a number in a data row. */
+export function rankingColumns(
+  { columns, rows }: Pick<ResolvedTable, 'columns' | 'rows'>,
+  rankBy: Id | undefined,
+  option: 'topN' | 'sort.categories' | 'rankBy',
+): ResolvedColumn[] {
+  const able = columns.filter((column) => isFigureColumn(column) && rows.some((row) => ranksAsData(row) && rankKey(row, [column]) !== null));
+  const ranking = able.filter(({ id, kind, aggregate }) => rankBy === undefined ? kind === 'value' && aggregate !== 'none' && aggregate !== 'source' : id === rankBy);
+  if (ranking.length > 0) return ranking;
+  if (rankBy !== undefined && able.length > 0) {
+    const ids = able.map(({ id }) => id);
+    const nearest = closestKey(rankBy, ids);
     throw new NormalizeError(
-      'table-rank-unranked',
-      path,
-      `${action} needs at least one additive value column with a numeric cell; text, status and non-aggregating columns are not ranking keys`,
-      "add a value column with aggregate 'sum', or drop the ranking option",
-      undefined, segments,
+      'table-rank-by-invalid',
+      'options.rankBy',
+      `rankBy '${rankBy}' names no column with numbers; the columns that can rank the rows are ${quoted(ids)}`,
+      'set rankBy to the id of one of these columns, or drop it',
+      nearest?.near ? [{ op: 'replace', path: '/options/rankBy', value: nearest.key }] : undefined, ['options', 'rankBy'],
     );
   }
+  throw new NormalizeError(
+    'table-rank-unranked',
+    `options.${option}`,
+    `${option} needs at least one additive value column with a numeric cell; text, status and non-aggregating columns are not ranking keys`,
+    "add a value column with aggregate 'sum', or drop the ranking option",
+    undefined, ['options', ...option.split('.')],
+  );
+}
+
+const quoted = (ids: readonly Id[]): string => ids.map((id) => `'${id}'`).join(', ');
+
+/** Without `rankBy` the rank adds up every additive column, whatever it counts: the warning names them. */
+export function rankSumWarning(option: 'topN' | 'sort.categories', columns: readonly ResolvedColumn[]): LintWarning {
+  const [first] = columns;
+  return {
+    code: 'table-rank-sum',
+    severity: 'warn',
+    message: `${option} ranks the rows by the sum of the columns ${quoted(columns.map(({ id }) => id))}`,
+    field: ['options', ...option.split('.')],
+    suggest: `set rankBy to the column that ranks the rows, such as '${first!.id}'`,
+    fix: [{ op: 'add', path: '/options/rankBy', value: first!.id }],
+  };
 }
 
 function authoredById(rows: TableRow[]): Map<Id, TableRow> {
@@ -123,13 +151,14 @@ function foldSiblings(
   groups: Map<Id | undefined, ResolvedRow[]>,
   original: Map<Id, TableRow>,
   table: ResolvedTable,
+  ranking: readonly ResolvedColumn[],
   topN: NonNullable<TableOptions['topN']>,
   used: Set<Id>,
   generatedOthers: Set<Id>,
 ): TableRow[] {
   const sibs = groups.get(parentId) ?? [];
   const rebuilt = sibs.map((row) =>
-    toAuthored(row, original.get(row.id), foldSiblings(row.id, groups, original, table, topN, used, generatedOthers)),
+    toAuthored(row, original.get(row.id), foldSiblings(row.id, groups, original, table, ranking, topN, used, generatedOthers)),
   );
   const dataIdx = rebuilt
     .map((_, index) => index)
@@ -141,7 +170,7 @@ function foldSiblings(
 
   const keys = dataRows.map((row) => {
     const resolved = table.rows.find((candidate) => candidate.id === row.id)!;
-    return Math.abs(additiveRankKey(resolved, table.columns) ?? 0);
+    return Math.abs(rankKey(resolved, ranking) ?? 0);
   });
   const ranked = dataRows.map((_, index) => index).sort((a, b) => keys[b]! - keys[a]! || a - b);
   const keep = new Set(ranked.slice(0, Math.max(1, topN.n)));
@@ -204,21 +233,22 @@ export function foldTableTopN(
   data: TableData,
   ranked: ResolvedTable,
   options: TableOptions,
-): { data: TableData; generatedOthers: Set<Id> } {
+): { data: TableData; generatedOthers: Set<Id>; ranking: ResolvedColumn[] } {
   const topN = options.topN;
   const generatedOthers = new Set<Id>();
-  if (!topN || topN.n <= 0) return { data, generatedOthers };
-  requireAdditiveRanking(ranked.columns, ranked.rows, 'options.topN', 'topN', ['options', 'topN']);
+  if (!topN || topN.n <= 0) return { data, generatedOthers, ranking: [] };
+  const ranking = rankingColumns(ranked, options.rankBy, 'topN');
   const original = authoredById(data.rows);
   const folded = foldSiblings(
     undefined,
     siblingGroups(ranked),
     original,
     ranked,
+    ranking,
     // The rest row takes the table language's word unless the author names it.
     { ...topN, restLabel: topN.restLabel ?? localeStrings(options.locale?.language).others },
     usedIds(data.rows),
     generatedOthers,
   );
-  return { data: { ...data, rows: folded }, generatedOthers };
+  return { data: { ...data, rows: folded }, generatedOthers, ranking };
 }

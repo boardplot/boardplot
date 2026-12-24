@@ -62,7 +62,7 @@ export interface DimSwitchData {
   facts: { memberId: string; periodId: string; sums: DimSwitchSums; ref?: DimSwitchSums }[];
 }
 export type DimSwitchVariant = 'by-measure' | 'by-member';
-export interface DimSwitchOptions extends Omit<TableOptions, 'expansion' | 'topN' | 'variant' | 'groupRule' | 'groupAlign' | 'legend' | 'format'> {
+export interface DimSwitchOptions extends Omit<TableOptions, 'expansion' | 'topN' | 'rankBy' | 'variant' | 'groupRule' | 'groupAlign' | 'legend' | 'format'> {
   /** Each measure sets its own format. */
   format?: never;
   topN?: never;

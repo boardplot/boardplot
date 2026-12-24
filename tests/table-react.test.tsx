@@ -2480,7 +2480,7 @@ describe('columnHeads: false', () => {
 
 // A listener added after mount needs advice checked in the larger type a frame past 720 px draws.
 it('advises a width that fits when a warning listener attaches after mount', () => {
-  const { data, options } = getFixtures('table').find((entry) => entry.id === 'steering-monthly')!;
+  const { data, options } = getFixtures('table').find((entry) => entry.id === 'steering-table-v2')!;
   const onWarnings = vi.fn();
   const props = { data, ...options, size: { width: 480 } };
   act(() => root.render(<TableChartEntry {...props} />));
