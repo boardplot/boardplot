@@ -1526,6 +1526,9 @@ describe('TableChart reads the footer rule notes model', () => {
     expect(button().querySelector('svg')).toBeNull();
     expect(getComputedStyle(button().querySelector('.bp-head-label')!).overflowWrap).not.toBe('break-word');
     expect(warned).not.toContain('table-column-clipped');
+    // A word wider than the whole column lost its last letters at the column edge ("DELIVERE").
+    draw(50);
+    expect(getComputedStyle(button().querySelector('.bp-head-label')!).overflowWrap).toBe('break-word');
     act(() => button().click());
     expect(button().closest('[role="columnheader"]')!.getAttribute('aria-sort')).toBe('descending');
   });

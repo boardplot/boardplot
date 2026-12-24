@@ -1115,16 +1115,17 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // The core's head text: a short last word stays on the line before it ("WEEK 1"), and a track
   // narrower than a glued word takes the head broken at its spaces, as the SVG table draws it.
   // A sort button shares the cell with its chevron, as the width solver reserves it.
-  // Where even the longest word leaves no room for the chevron, the word stays whole and the chevron gives way.
+  // Where even the longest word leaves no room for the chevron, the word stays whole and the chevron gives way; a word wider than its whole column breaks.
   const heads = useMemo(() => measured === undefined ? undefined : new Map(allColumns.map((column) => {
     const glued = measured.columnHeaderText(column), sorts = sortableIds.has(column.id);
     const track = measured.widths.get(column.id);
     if (track === undefined || (!sorts && !glued.includes('\u00a0'))) return [column.id, { text: glued }] as const;
-    const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
-      - (sorts ? SORT_CHEVRON_RESERVE : 0);
-    const fits = (text: string) => text.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
-    const text = fits(glued) ? glued : glued.replace(/\u00a0/gu, ' ');
-    return [column.id, { text, arrowless: sorts && !fits(text) }] as const;
+    const indent = column.kind === 'rowLabel' ? measured.rowIndent(0) : 0;
+    const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - indent - (sorts ? SORT_CHEVRON_RESERVE : 0);
+    const fits = (text: string, room: number) => text.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
+    const text = fits(glued, room) ? glued : glued.replace(/\u00a0/gu, ' ');
+    // A whole word runs into the air beside it, a left-aligned one only into the air after it.
+    return [column.id, { text, arrowless: sorts && !fits(text, room), breaks: sorts && !fits(text, Math.round(track) - ((column.headAlign ?? column.align) === 'left' ? padX + indent : 0)) }] as const;
   })), [measured, allColumns, padX, width.measure, sortableIds, tableOptions]);
   const headFonts = measured?.fonts;
   const frameRoom = !rowToFrame || tableOptions?.frameFill === 'none' ? undefined
@@ -2245,8 +2246,8 @@ interface TableHeadProps {
   roomBefore: Id | undefined;
   /** The head's case comes from `table.head.case`. */
   theme: Pick<Theme, 'table'> | undefined;
-  /** The head text of each column as the core draws it, once the tracks are measured, and whether its track has no room for the chevron. */
-  heads: ReadonlyMap<Id, { text: string; arrowless?: boolean }> | undefined;
+  /** The head text of each column as the core draws it, once the tracks are measured, and whether its track has no room for the chevron or for the longest word. */
+  heads: ReadonlyMap<Id, { text: string; arrowless?: boolean; breaks?: boolean }> | undefined;
   /** The columns a windowed table builds; undefined builds every column. */
   windowIds: ReadonlySet<Id> | undefined;
   /** Groups wider than the scroll box beside the pinned columns. */
@@ -2447,7 +2448,7 @@ const TableHead = memo(function TableHead({
                   data-bp-sort-direction={active}
                   onClick={() => onToggleSort(column)}
                 >
-                  <span className="bp-head-label">{text}</span>
+                  <span className="bp-head-label" style={heads?.get(column.id)?.breaks ? { overflowWrap: 'break-word' } : undefined}>{text}</span>
                   {heads?.get(column.id)?.arrowless ? null : <OutlineGlyph d={(active ?? firstSortDirection(column)) === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'} hidden="true" join="round" />}
                 </button>
               ) : (
