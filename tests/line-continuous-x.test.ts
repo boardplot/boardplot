@@ -287,6 +287,24 @@ describe('continuous axis layout', () => {
     expect(docTicks).toEqual(['29 Mar', '30 Mar']);
   });
 
+  // The balance of 31 March 2024 stood at the tick "Q2 2024", and the last period had no name.
+  it('names readings at period ends by the period they close', () => {
+    const axisOf = (x: string[], xAxis: object = {}, width = 720) => {
+      const { geometry } = lay({ x, series: series(x.length, (i) => 120 + i * 7) }, { xAxis: { type: 'time', ...xAxis } }, width);
+      const texts = (prefix: string) => geometry.labels.filter((l) => l.id.startsWith(prefix) && !l.hidden).map((l) => l.text);
+      return { ticks: texts('xtick:'), years: texts('xcontext:') };
+    };
+    const quarters = ['2024-03-31', '2024-06-30', '2024-09-30', '2024-12-31', '2025-03-31'];
+    expect(axisOf(quarters)).toEqual({ ticks: ['Q1', 'Q2', 'Q3', 'Q4', 'Q1'], years: ['2024', '2025'] });
+    expect(axisOf(quarters, { zone: 'Europe/Berlin', format: 'Q1 2026' }).ticks).toEqual(['Q1 2024', 'Q2 2024', 'Q3 2024', 'Q4 2024', 'Q1 2025']);
+    expect(axisOf(quarters, { tickStep: { unit: 'quarter' } }).ticks).toEqual(['Q2', 'Q3', 'Q4', 'Q1']);
+    expect(axisOf(['2024-01-31', '2024-02-29', '2024-03-31']).ticks).toEqual(['Jan', 'Feb', 'Mar']);
+    expect(axisOf(['2017-12-31', '2018-12-31', '2019-12-31']).ticks).toEqual(['2017', '2018', '2019']);
+    // Eight years of 31 March repeat "Q1": on a narrow chart ticks give way before a year does.
+    const years = Array.from({ length: 8 }, (_, i) => `${2017 + i}-03-31`);
+    expect(axisOf(years, {}, 320)).toEqual({ ticks: ['Q1', 'Q1', 'Q1', 'Q1'], years: ['2017', '2019', '2021', '2023'] });
+  });
+
   // Epoch anchors must place and describe the same reading as ISO anchors, including a measured mean's period.
   it('draws epoch annotation anchors exactly like ISO anchors on a time axis', async () => {
     const dates = ['2020-01-01T00:00:00+01:00', '2021-01-01T00:00:00+01:00', '2022-01-01T00:00:00+01:00', '2023-01-01T00:00:00+01:00'];

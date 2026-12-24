@@ -5,6 +5,7 @@
  * does not depend on the host's locale data beyond the zone rules.
  */
 
+import { dayUnit, isMonthEnd } from './calendarPoint';
 import { dateNames } from './dateNames';
 import { numberMinus } from './numberMarks';
 import { NormalizeError } from './normalize/shared';
@@ -225,7 +226,7 @@ export type TimeUnit = 'millisecond' | 'second' | 'minute' | 'hour' | 'day' | 'w
 export interface TimeStep { unit: TimeUnit; n: number }
 
 /** The finest automatic calendar ticks the readings support on the axis clock. */
-export function timeReadingUnit(instants: readonly number[], clock: ZoneClock): 'day' | 'month' | 'year' | undefined {
+export function timeReadingStep(instants: readonly number[], clock: ZoneClock): TimeStep | undefined {
   if (!instants.length) return undefined;
   let unit: 'day' | 'month' | 'year' = 'year';
   for (const ms of instants) {
@@ -235,7 +236,22 @@ export function timeReadingUnit(instants: readonly number[], clock: ZoneClock): 
     if (date.getUTCDate() !== 1) unit = 'day';
     else if (unit === 'year' && date.getUTCMonth() !== 0) unit = 'month';
   }
-  return unit;
+  return { unit, n: 1 };
+}
+
+/** The period the readings close where each is the last day of a month, a quarter or a year; a quarter is three months. */
+export function periodEndStep(instants: readonly number[], clock: ZoneClock): TimeStep | undefined {
+  if (!instants.every((ms) => (ms + clock.offsetAt(ms)) % DAY === 0 && isMonthEnd(wallOf(ms, clock)))) return undefined;
+  const unit = dayUnit(instants.map((ms) => wallOf(ms, clock)));
+  return unit === 'quarter' ? { unit: 'month', n: 3 } : unit === 'month' || unit === 'year' ? { unit, n: 1 } : undefined;
+}
+
+/** The readings that close a period of the step: with `n` years the round ones, as `timeTicks` takes them. */
+export function periodEnds(instants: readonly number[], step: TimeStep, clock: ZoneClock): number[] {
+  return instants.filter((ms) => {
+    const wall = wallOf(ms, clock), month = wall.getUTCMonth() + 1;
+    return step.unit === 'year' ? month === 12 && wall.getUTCFullYear() % step.n === 0 : month % step.n === 0;
+  });
 }
 
 /** The automatic ladder, finest first. */
@@ -343,7 +359,7 @@ export function timeTickText(ms: number, step: TimeStep, clock: ZoneClock, langu
     case 'hour': return `${clockText(wall, false)}${inRepeatedHour(ms, clock) ? ` ${offsetText(clock.offsetAt(ms), language)}` : ''}`;
     case 'day':
     case 'week': return dayText(wall, language, false);
-    case 'month': return step.n % 3 === 0 && wall.getUTCMonth() % 3 === 0 ? `Q${wall.getUTCMonth() / 3 + 1}` : dateNames(language).monthsShort[wall.getUTCMonth()]!;
+    case 'month': return step.n % 3 === 0 ? `Q${Math.floor(wall.getUTCMonth() / 3) + 1}` : dateNames(language).monthsShort[wall.getUTCMonth()]!;
     default: return String(wall.getUTCFullYear());
   }
 }
@@ -375,8 +391,8 @@ export function timeContextRow(lo: number, hi: number, step: TimeStep, clock: Zo
 }
 
 /** The automatic candidates for a span, finest first, without the steps that would draw more than `maxTicks`. */
-export function timeLadder(lo: number, hi: number, maxTicks: number, readingUnit?: 'day' | 'month' | 'year'): TimeStep[] {
-  const floor = readingUnit ? stepLength({ unit: readingUnit, n: 1 }) : 0;
+export function timeLadder(lo: number, hi: number, maxTicks: number, finest?: TimeStep): TimeStep[] {
+  const floor = finest ? stepLength(finest) : 0;
   return TIME_LADDER.filter((step) => stepLength(step) >= floor && (hi - lo) / stepLength(step) <= maxTicks * 1.5 + 1);
 }
 
