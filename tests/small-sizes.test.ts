@@ -803,6 +803,15 @@ it('breaks hyphenated house names at the hyphen instead of refusing', () => {
   expect(aligned.every((align) => align === 'middle')).toBe(true);
 });
 
+// A short process stood in the middle of a slide, with empty space above and below: the row, and the stack on half a slide.
+it.each([[1200, 600], [400, 500]])('starts a short process under the title on %i x %i', (width, height) => {
+  const nodes = ['Diagnose', 'Design', 'Mobilize'].map((label, index) => ({ id: `s${index}`, kind: 'step', shape: { kind: 'chevron' }, label, caption: 'Teams', order: index + 1 }));
+  const geometry = getChart('diagram')!.layout({ nodes } as never, { variant: 'linear-process', title: 'Three steps', size: { width, height } } as never);
+  if (geometry.refused) throw new Error('the process is refused');
+  const { nodes: steps } = geometry.marks as { nodes: { rect: { y: number } }[] };
+  expect(Math.min(...steps.map((step) => step.rect.y))).toBeCloseTo(geometry.plot.y, 0);
+});
+
 // Prevents measure and render from naming different floors: a height that render refuses, a card width
 // that render refuses while measure says it draws, and a pinned choropleth that draws taller than measure says.
 it('names the size that render draws in measure', () => {
