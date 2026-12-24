@@ -1340,6 +1340,13 @@ function layoutColumnPass(
         && requests.filter(request => request.owner.categoryId === id && columnValue(request)).length === 1) throw AXIS_FALLBACK;
     } : undefined;
   const solved = solveLabels(keepValuesWithoutAxis(requests, domain.density, domain.va.show === true), occupied, solveCtx, checkTotal);
+  // An unpinned point takes the first free seat in order. A seat before the extra lifts
+  // occupies the same rectangle without them, so the following labels see the same space.
+  if (domain.variant === 'grouped' && domain.highlights.size) for (const { candidates, emphasis, kind } of requests) {
+    if (kind !== 'point' || !emphasis) continue;
+    const lift = candidates.findIndex(c => c.reach !== undefined);
+    if (lift >= 0 && !candidates.slice(0, lift).some(c => solved.placed.some(l => !l.hidden && l.rect === c.rect))) triesSeat(options);
+  }
   const partRows = dropPartReferences(domain, solved.placed, occupied);
   seatNamedColumns(domain, area, named, requests, solved, occupied, solveCtx);
   // A running period keeps a cue: a to-date value without a seat, or words wider than the drawn column, bring the hatch key back.

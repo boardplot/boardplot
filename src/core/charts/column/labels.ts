@@ -1284,7 +1284,8 @@ function pointCandidates(
   // seats follow, so a pin (labelPlacements) still finds them.
   const shortOfPlan = inside && !range && behindYs.some((ty) => (negative ? ty > yBot + 0.5 : ty < yTop - 0.5));
   // A highlighted value beside a much taller column rises clear of it on a leader, as far as a total may: four lines and two seat gaps.
-  const clear = (slot: string): SlotCandidate[] => highlighted && rows?.clear !== undefined && triesSeat(options)
+  const clear = (slot: string): SlotCandidate[] => highlighted && rows?.clear !== undefined
+    && triesSeat(options, !!(options.labelOffsets || options.labelPlacements || hasLabelPosition(options) || options.measure && !isCachedTextMeasurer(options.measure)))
     ? rows.clear.map((edge) => ({ slot, rect: { x: cx - w / 2, y: edge, w, h }, penalty: 0.5, reach: 4 * h + 2 * 4, leaderFrom: { x: cx, y: negative ? yBot : yTop }, leaderVertical: true as const })) : [];
   const insideFirst = (seats: SlotCandidate[]): SlotCandidate[] => !shortOfPlan ? seats : [
     // A tick just past the end claims 2 px on each side of its line, behind the column. The 2 px from the end already keep the value clear of it.

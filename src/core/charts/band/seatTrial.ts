@@ -16,9 +16,9 @@ interface SeatTrial {
 const trialOf = (options: ChartOptions) => (options as { [SEAT_TRIAL]?: SeatTrial })[SEAT_TRIAL];
 
 /** Whether the planner may offer such a seat now. Ask only where the seat makes a difference: each use costs a second layout. */
-export function triesSeat(options: ChartOptions): boolean {
+export function triesSeat(options: ChartOptions, used = true): boolean {
   const trial = trialOf(options);
-  if (trial?.offers) trial.used = true;
+  if (used && trial?.offers) trial.used = true;
   return trial?.offers === true;
 }
 
