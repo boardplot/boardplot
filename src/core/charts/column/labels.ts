@@ -13,7 +13,7 @@ import { notApplicableGlyph, numberRange } from '../../format';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import type { OccupiedIndex } from '../../label/occupied';
 import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
-import { PRIORITY, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
+import { leaderFor, PRIORITY, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { DataRange } from '../../rangeRules';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { FontSpec } from '../../text';
@@ -751,7 +751,7 @@ export function planColumnTotals(
     ? planCrowdedRow(totals.map((total, ci) => total ? posTopP[ci] : null), area.plot,
       ci => !skips(ci), protectedAt, idAt, domain.options.labelDensity) : undefined;
   const late = thinned && variant !== 'stacked100' && triesLateTotals(domain.options, domain.annList.some(annotation => annotation.kind === 'valueLine'))
-    ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null)) : undefined;
+    ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null), posTopP, band, idAt) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
   const row = totals.some((total) => total?.net) ? seats(totalFont) : [];
   const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
@@ -779,14 +779,17 @@ export function planColumnTotals(
         .map(candidate => ({ ...candidate, overRules: true, rect: { ...candidate.rect, x: Math.max(area.plot.x, Math.min(candidate.rect.x, area.plot.x + area.plot.w - candidate.rect.w)) } }))
         // In a thinned row the neighbours print no total: a total wider than its
         // column that would cut into a taller neighbour rises just clear of it,
-        // still centred on its own column. It may rise four lines of its font and two seat gaps.
+        // still centred on its own column. On a leader it would read as the neighbour's total: only a
+        // total that the plot edge moves beside its column takes one, up to four lines of its font and two seat gaps.
         .flatMap(candidate => {
           if (!thinned || !above) return [candidate];
           const { x, w } = candidate.rect;
           const clear = Math.min(...[ci - 1, ci + 1]
             .filter(n => n >= 0 && n < cats.length && band.position(n) < x + w + 2 && band.position(n) + band.bandwidth > x - 2)
             .map(n => y(posTopP[n]!) - tsize.height - 4));
-          return clear < candidate.rect.y - 0.5 ? [candidate, { ...candidate, slot: 'aboveNeighbours', rect: { ...candidate.rect, y: clear }, penalty: candidate.penalty + 1, reach: 4 * lineBox(totalFont) + 2 * 4 }] : [candidate];
+          const lifted = { ...candidate, slot: 'aboveNeighbours', rect: { ...candidate.rect, y: clear }, penalty: candidate.penalty + 1, reach: 4 * lineBox(totalFont) + 2 * 4 };
+          return clear < candidate.rect.y - 0.5 && (domain.options.labelPlacements?.[idAt(ci)] || Math.abs(x + w / 2 - cx) > band.bandwidth / 2
+            || !leaderFor({ ...lifted, leaderFrom: { x: cx, y: candidate.rect.y + tsize.height + 4 }, leaderVertical: true })) ? [candidate, lifted] : [candidate];
         });
     const skipped = skips(ci);
     if (skipped && onOmittedTotal && !linked.has(`grandTotal:${c.id}`) && scene.bars.some(bar => bar.c.id === c.id)) onOmittedTotal();
@@ -799,7 +802,7 @@ export function planColumnTotals(
       ...(net ? { role: 'category' as const } : {}),
       ...(skipped ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
-      ...(!net && above && late?.(ci, totalCandidates[0]!, { center: cx, width: band.bandwidth }, 4 * lineBox(totalFont) + 2 * 4)),
+      ...(!net && above && late?.(ci, totalCandidates[0]!, 4 * lineBox(totalFont) + 2 * 4)),
       ...(!net && !words && valueAlone && linked.has(`grandTotal:${c.id}`) ? { printedIn: linked.get(`grandTotal:${c.id}`) } : {}),
       owner: { categoryId: c.id },
       text,

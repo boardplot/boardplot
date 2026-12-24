@@ -691,6 +691,25 @@ describe('chart layout edge cases', () => {
     expect(total.rect.y).toBeGreaterThanOrEqual(head.y + head.h);
   });
 
+  // The total 37 stood on a long leader over the next column of 54 and read as its value.
+  it('leaves out a total that would stand on a leader over a taller column without a total', () => {
+    const twenty = [20, 22, 21, 25, 24, 23, 26, 30, 28, 27, 26, 25, 30, 32, 29, 29, 31, 33, 30, 28];
+    const draw = (values: number[], rest: number, size: object, options: object = {}) => layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: values.map((_, i) => `d${i + 1}`), series: [
+      { id: 'a', label: 'a', values }, { id: 'b', label: 'b', values: values.map(() => rest) },
+    ] }, options: { variant: 'stacked', size, ...options } } as never)) as any;
+    const total = (layout: any, day: string) => layout.labels.find((l: any) => l.id === `grandTotal:${day}`);
+    const days = [...twenty.slice(0, 14), 50, ...twenty.slice(15), ...twenty, ...twenty];
+    const daily = draw(days, 5, { width: 420, height: 260 });
+    expect(total(daily, 'd14')).toMatchObject({ text: '37', hidden: expect.any(String) });
+    expect(total(daily, 'd15').hidden).toBeUndefined();
+    // An authored pin keeps the seat.
+    expect(total(draw(days, 5, { width: 420, height: 260 }, { labelPlacements: { 'grandTotal:d14': 'aboveNeighbours' } }), 'd14').hidden).toBeUndefined();
+    // The last total comes back after the others: it takes no such seat either.
+    const last = draw([...twenty.slice(0, 18), 45, 28].map(value => value * 10), 50, { width: 380, height: 260 });
+    expect(total(last, 'd19').hidden).toBeUndefined();
+    expect(total(last, 'd20').hidden).toBe('collision');
+  });
+
   // A last week with one known part has the same number for the part and the total: the chart did not draw at all.
   it('draws a crowded stack whose last column has one known part', () => {
     const labels = (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [

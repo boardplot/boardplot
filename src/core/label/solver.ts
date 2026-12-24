@@ -261,8 +261,8 @@ export interface LabelRequest {
   valueRow?: true;
   /** Try the first seat before its ordinary neighbours, leaving a density drop in place if it fails. */
   rowPeak?: RowPeak;
-  /** Without a seat, the label tries again once every other label has one: its own seats, then these, each above its mark on a leader that no other mark crosses. Lower `rank` first. */
-  late?: { rank: number; seats: SlotCandidate[] };
+  /** Without a seat, the label tries again once every other label has one: its own seats, then these, each above its mark on a leader that no other mark crosses. Lower `rank` first. An automatic seat on a leader needs every label of `over` in print. */
+  late?: { rank: number; seats: SlotCandidate[]; over: Id[] };
   candidates: SlotCandidate[]; // ordered = the placement cascade for this kind
   /** Suppress instead of place (redundancy gates decided by the chart). */
   /**
@@ -746,7 +746,8 @@ function solveLabelPass({ requests, ownership, limited: ownershipLimited }: Owne
     }
     const redundant = queued.redundant && !pinOverDensity && !peakNeighbours && !missed;
     const runClear = (from: Point, to: number): boolean => leaderRunClear(occupied, queued, from, to);
-    const late = missed && queued.late?.seats.filter((seat) => lateSeatClear(occupied, queued, seat));
+    const late = missed && queued.late?.seats.filter((seat) => lateSeatClear(occupied, queued, seat)
+      && (pin || !leaderFor(seat) || queued.late!.over.every((id) => placed.some((l) => l.id === id && (l.hidden === undefined || l.hidden === 'redundant')))));
     const req = redundant || queued.candidates.length === 0 ? queued : withLiftLeaders(late ? { ...queued, leaderClear: true, candidates: [...queued.candidates, ...late] } : queued, ownedPoint(queued), runClear);
     const first = req.candidates[0];
     const slots = first && queued.candidates.length === 1 ? [first.slot] : queued.candidates.map(c => c.slot);

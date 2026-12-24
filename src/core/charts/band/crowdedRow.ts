@@ -1,4 +1,5 @@
 import type { Rect } from '../../geometry';
+import type { BandScale } from '../../scale';
 import { shownNoteKinds } from '../../notes';
 import type { BaseOptions, LabelDensity } from '../../types/options';
 import type { EventOptions } from '../../types/annotations';
@@ -52,18 +53,22 @@ export function triesLateTotals(options: Parameters<typeof canTryRowPeak>[0] & P
  * In a row that prints every second total, the last, the highest and the first total try once more after every
  * other label has its seat (in that order): at the column's own top, then on a leader in the first free place
  * above it, as far up as a total may rise. A total that the plot edge moves off its own column gets no such
- * place, as it would read as the neighbour's.
+ * place, as it would read as the neighbour's. Nor does one that would stand on a leader over a taller column without a printed total.
  */
-export function lateTotals(values: readonly (number | null | undefined)[]): (index: number, natural: SlotCandidate, column: { center: number; width: number }, reach: number) => Pick<LabelRequest, 'late'> {
+export function lateTotals(values: readonly (number | null | undefined)[], tops: readonly number[], band: BandScale, idAt: (index: number) => string): (index: number, natural: SlotCandidate, reach: number) => Pick<LabelRequest, 'late'> {
   const drawn = values.flatMap((value, index) => value != null && value > 0 ? [{ value, index }] : []);
   const highest = drawn.reduce((a, b) => (b.value > a.value ? b : a), drawn[0]!);
   const order = [drawn.at(-1)?.index, highest?.index, drawn[0]?.index];
-  return (index, natural, column, reach) => {
+  return (index, natural, reach) => {
     const rank = order.indexOf(index);
     const { rect } = natural;
     if (rank < 0) return {};
-    const onColumn = Math.abs(rect.x + rect.w / 2 - column.center) <= column.width;
-    return { late: { rank, seats: onColumn ? liftedSeats(natural, column.center, reach) : [] } };
+    const center = band.center(index);
+    const shift = Math.abs(rect.x + rect.w / 2 - center);
+    // The taller columns within the 2 px of air that the total needs. A total that the plot edge moves beside its column reads by its leader.
+    const over = shift > band.bandwidth / 2 ? [] : tops.flatMap((top, n) =>
+      top > tops[index]! && band.position(n) < rect.x + rect.w + 2 && band.position(n) + band.bandwidth > rect.x - 2 ? [idAt(n)] : []);
+    return { late: { rank, seats: shift <= band.bandwidth ? liftedSeats(natural, center, reach) : [], over } };
   };
 }
 
