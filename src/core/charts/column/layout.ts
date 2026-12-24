@@ -45,7 +45,7 @@ import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { TEXT_ASCENT, isCachedTextMeasurer, type FontSpec } from '../../text';
-import { colorblindPaint, joinHatchPeers, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
+import { colorblindPaint, joinHatchPeers, keepsRightMargin, labelEdgeAir, marginAir, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
 import type { AnchorRef } from '../../types/annotations';
 import { cellMeta, type Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
@@ -364,7 +364,7 @@ function annotateColumn(
   }
   return runAnnotatePass({
     calloutColumnStack: true,
-    labelEnd: domain.size.width - labelEdgeAir(domain.theme, domain.options, domain.size.width, 0),
+    ...(annotations.some(({ kind }) => kind === 'valueLine') ? { labelEnd: domain.size.width - labelEdgeAir(domain.theme, domain.options, domain.size.width, 0) } : {}),
     spanBracket: (annotation) => bracketsOverColumns(annotation, domain),
     target: domain.options.target,
     // The growth bracket seats its label on its run.
@@ -1409,17 +1409,20 @@ function layoutColumnPass(
   const labels = lane ? [...placed, ...lane.labels] : placed;
   const categoryNotes = !area.showCatRow || (options as { [CATEGORY_NOTES]?: string[] })[CATEGORY_NOTES] ? [] : area.catPlan().cutNotes;
   // measured in the bold label font the valueLine text is drawn in.
-  const valueLineReserve = hiddenValueLineReserve(labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width, labelEdgeAir(domain.theme, options, size.width, 4));
+  const valueLineReserve = !labels.some((label) => label.kind === 'valueLine') ? 0 : hiddenValueLineReserve(labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width, labelEdgeAir(domain.theme, options, size.width, 4));
   const lastCategory = domain.cats.at(-1);
   const keepsRight = keepsRightMargin(options);
   const lastTick = labels.find((label) => label.kind === 'tick' && !partRows.has(label) && label.owner.categoryId === lastCategory?.id && (!keepsRight || label.owner.seriesId === domain.pyRef?.id) && (label.hidden === 'collision' || label.hidden === 'note'));
   // How far the label, right of its tick, reaches past the frame margin (past the canvas less 2 px
   // where the margin is authored), never more than a third of the canvas.
   const lastBar = area.band.position(domain.cats.length - 1) + area.band.bandwidth + (lastTick?.owner.seriesId === domain.pyRef?.id ? PY_TICK_LEAD : PLAN_TICK_REACH + 3);
+  const { times } = marginAir;
   const edgeAir = labelEdgeAir(domain.theme, options, size.width, 2);
   const tickEnd = size.width - edgeAir;
   const tickReserve = lastTick ? Math.max(0, Math.ceil(lastBar + domain.measure(lastTick.text, area.tickFont).width - tickEnd))
     : keepsRight ? 0 : lastTickOverflow(labels, lastCategory?.id, tickEnd);
+  // The margin counts only where a value passes it.
+  if (!(tickReserve > 0)) marginAir.times = times;
   // An authored callout or note that found no seat on a stacked100 chart, whose plot ends at 100% with nothing above it.
   const unseatedLabels = domain.variant === 'stacked100'
     ? annotated.placed.flatMap((entry) => (entry.kind === 'callout' || entry.kind === 'note') && entry.labelId !== undefined

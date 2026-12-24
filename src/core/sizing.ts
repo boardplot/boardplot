@@ -1465,6 +1465,8 @@ export interface CardHeightMemo {
   fitted?: { width: number; height: number };
   /** `tightAsked` when this call began. */
   tight?: number;
+  /** `marginAir` when the request began. */
+  air?: number;
   references?: { data: unknown; options: ChartOptions; height: number | undefined; restore?: () => void }[];
 }
 

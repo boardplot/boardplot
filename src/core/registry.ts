@@ -1,5 +1,5 @@
 import type { ParetoDerived } from './charts/pareto/layout';
-import { PLAN_ONLY, UNPAINTED } from './layoutPlan';
+import { PLAN_ONLY, requestMemo, UNPAINTED } from './layoutPlan';
 import { categoryTitleDropped } from './label/categoryWarnings';
 import { defaultMeasurer } from './text';
 /**
@@ -30,7 +30,7 @@ import { markLostOnBandWarnings } from './paintWarnings';
 import { casingUnderFills, labelsOnFills, fillEdges, marksOnBands, referenceLineClearance, withoutOrphanAnnotationMarks } from './markVisibility';
 import { groundEdges } from './label/emit';
 import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
-import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, OWN_EDGE_AIR, panelTypeClass, SAME_EDGE_AIR, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
+import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, marginAir, OWN_EDGE_AIR, panelTypeClass, SAME_EDGE_AIR, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
 import { DEFAULT_TARGET, laneForm, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm } from './target';
 import type { Category } from './types/data';
@@ -291,6 +291,9 @@ const BARE_BOTTOM_TYPES: ReadonlySet<string> = new Set(['column', 'combo', 'hist
 
 /** Chart types whose labels right of the plot take their room from it (labelEdgeAir). A combo compares both margins in its own layout. */
 const RIGHT_LABEL_TYPES: ReadonlySet<string> = new Set(['column', 'line', 'scatter', 'variance']);
+
+/** `marginAir` before the first drawing of this request: a drawing taken from its memos counts nothing. */
+const airBefore = (): number => requestMemo(marginAir, '', () => marginAir.times);
 
 /** Whether a chart hides a label that a little more room could seat. A category row chooses its own names. */
 const lacksRoom = (geo: Geometry<object, object>): boolean => geo.labels.some(label => label.hidden === 'collision' && label.kind !== 'category');
@@ -727,7 +730,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     const options = withDefaultTarget(authored);
     const inherited = (options as { [CARD_HEIGHT_MEMO]?: CardHeightMemo } | undefined)?.[CARD_HEIGHT_MEMO];
     const borrowed = inherited?.active && inherited.type === def.type;
-    const memo: CardHeightMemo = borrowed ? inherited : { type: def.type, active: true, heights: new Map(), tight: tightAsked.times };
+    const memo: CardHeightMemo = borrowed ? inherited : { type: def.type, active: true, heights: new Map(), tight: tightAsked.times, air: airBefore() };
     // Every pass of this call (plot share, density note) gets the one labelled data object that
     // prepareLayout would build each time anew: labelled data stays as it is, and the request
     // memo keys a layout by its data object.
@@ -826,7 +829,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     };
     const prepared = (authored as { [LAYOUT_CALL]?: LayoutCall<O, M, DV> } | undefined)?.[LAYOUT_CALL];
     // The wider cards that lend their height are drawn once for all forms.
-    const card = { [CARD_HEIGHT_MEMO]: prepared?.card ?? { type: def.type, active: true, heights: new Map(), tight: tightAsked.times } as CardHeightMemo };
+    const card = { [CARD_HEIGHT_MEMO]: prepared?.card ?? { type: def.type, active: true, heights: new Map(), tight: tightAsked.times, air: airBefore() } as CardHeightMemo };
     if (authored && !prepared) authored = { ...card, ...authored };
     // The forms are tried one after another, each on the best one so far, so their costs add up.
     const chooseForm = (): LayoutResult<M, DV> => {
@@ -855,7 +858,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       const hidesFewer = (next: Geometry<M, DV>) => hiddenLabels(next) < hiddenLabels(geo);
       // Labels right of the plot end at the frame margin and narrow the plot. Where the chart would print fewer of its
       // labels for that, they keep their own air to the edge.
-      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored) && !(SAME_EDGE_AIR in geo) && labelsBesidePlot(geo, authored, def.type)) {
+      if (authored && RIGHT_LABEL_TYPES.has(def.type) && !geo.refused && !keepsRightMargin(authored)
+        && (def.type === 'column' ? (prepared ? card : authored as unknown as typeof card)[CARD_HEIGHT_MEMO].air !== marginAir.times : !(SAME_EDGE_AIR in geo)) && labelsBesidePlot(geo, authored, def.type)) {
         const { labels } = geo;
         // A category row chooses its own names.
         take({ ...authored, [OWN_EDGE_AIR]: true } as unknown as O, next => missesLabel(next.labels, labels, ({ hidden, kind }) => hidden === undefined && kind !== 'category'), true);
