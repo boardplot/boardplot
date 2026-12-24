@@ -484,7 +484,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   if (ctx.labelOffsets && !ctx.naturalSeats && Object.keys(ctx.labelOffsets).length > 0) {
     const probe = createOccupiedIndex(ctx.plot);
     probe.tickColumns = occupied.tickColumns;
-    probe.seats = occupied.seats;
+    probe.eventBottom = occupied.eventBottom;
     for (const claim of occupied.snapshot(undefined, true)) probe.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
     const natural = solveLabels(requests, probe, { ...ctx, labelOffsets: undefined });
     ctx = { ...ctx, naturalSeats: new Map(natural.placed.flatMap((label) => label.hidden ? [] : [[label.id, label.rect] as const])) };
@@ -537,7 +537,7 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   const freshIndex = (): OccupiedIndex => {
     const index = createOccupiedIndex(ctx.plot, 'short-label-pass');
     index.tickColumns = occupied.tickColumns;
-    index.seats = occupied.seats;
+    index.eventBottom = occupied.eventBottom;
     for (const claim of initial) index.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
     return index;
   };

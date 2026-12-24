@@ -594,8 +594,8 @@ interface MarkerStrip {
   fan: boolean;
   /** The strip with the air under it, down to the lane's bottom edge. */
   h: number;
-  /** In the plain lane: the strip of the 'held' lane, where that spreads the rings further. */
-  held?: MarkerStrip;
+  /** Height after spreading the rings, if any ring moves. */
+  heldH?: number;
 }
 
 /** Vertical air between two rows of rings. */
@@ -606,6 +606,7 @@ const MARKER_ROW_GAP = 3;
  * poles of the text blocks where they leave room. More rings than one row holds stand in two rows.
  */
 function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean): MarkerStrip {
+  if (!keyed.length) return { dx: new Map(), rows: 1, fan: false, h: 0 };
   const d = 2 * f.ringR;
   const spread = (list: LaneEvent[], lo: number, hi: number, gap = MARKER_GAP) => {
     const { positions, fits } = spread1DResult(list.map((ev) => ({ desired: axis.x(ev.ci), size: d })), [lo, hi], gap);
@@ -629,24 +630,20 @@ function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bound
     }
     xs = whole.positions;
   }
-  const poleOf = (ci: number) => {
-    const own = xs.filter((_, i) => keyed[i]!.ci === ci);
-    return own.reduce((sum, x) => sum + x, 0) / own.length;
-  };
-  const strip = (at: number[], rows: number, fan: boolean): MarkerStrip => ({
-    dx: new Map(keyed.map((ev, i) => [ev.id, at[i]! - axis.x(ev.ci)])), rows, fan,
-    h: keyed.length ? rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (Number(fan && (leaderRoom || !laneForm())) + Number(laneForm() === 'air')) * f.ringR : 0,
-  });
-  const fan = rows > 1 || keyed.some((ev) => Math.abs(poleOf(ev.ci) - axis.x(ev.ci)) > 0.5);
-  if (!laneForm()) {
-    // The plain lane spreads the rings of one period only.
-    const own = keyed.map((ev) => {
-      const same = keyed.filter((other) => other.ci === ev.ci);
-      return axis.x(ev.ci) + (same.indexOf(ev) - (same.length - 1) / 2) * (d + MARKER_GAP);
-    });
-    if (fan || own.some((x, i) => Math.abs(x - xs[i]!) > 1e-6)) return { ...strip(own, 1, false), held: strip(xs, rows, fan) };
+  // The key is in time order. Each period has one pole and a single run of rings.
+  const form = laneForm(), own: number[] = [];
+  let fan = rows > 1;
+  for (let i = 0; i < keyed.length;) {
+    const start = i, ci = keyed[i]!.ci, x = axis.x(ci);
+    let sum = 0;
+    do { sum += xs[i++]!; } while (keyed[i]?.ci === ci);
+    fan ||= Math.abs(sum / (i - start) - x) > 0.5;
+    if (!form) for (let j = start; j < i; j++) own.push(x + (j - (start + i - 1) / 2) * (d + MARKER_GAP));
   }
-  return strip(xs, rows, fan);
+  const h = rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (Number(fan && (leaderRoom || !form)) + Number(form === 'air')) * f.ringR;
+  const dx = (at: number[]) => new Map(keyed.map((ev, i) => [ev.id, at[i]! - axis.x(ev.ci)]));
+  return !form && (fan || own.some((x, i) => Math.abs(x - xs[i]!) > 1e-6))
+    ? { dx: dx(own), rows: 1, fan: false, h: d + 5, heldH: h } : { dx: dx(xs), rows, fan, h };
 }
 
 function extent(p: { block: Block; side: 'right' | 'left' }, x: number): [number, number] {
@@ -816,10 +813,7 @@ const SEAT = 'eventSeat';
 function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis: LaneAxis, measure: TextMeasurer): void {
   const f = plan.fonts;
   const { rowTop, tracksTop, rings } = laneRows(plan, top, axis);
-  // The plain lane holds none, and notes whether one was in the way of anything.
-  const rects: Rect[] = [];
-  if (!laneForm()) claims.seats = { rects, met: () => { raiseLaneGap(Infinity); rects.length = 0; } };
-  const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.seats ? void rects.push(rect) : claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
+  const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
   for (const { block, row, side } of plan.placed) {
     for (const line of blockLines(block, axis.x(block.ev.ci), rowTop(row), side, f)) hold(block.ev, line.rect);
   }
@@ -914,9 +908,9 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
       plan = undefined;
       continue;
     }
-    const { held } = plan.strip;
+    const { heldH } = plan.strip;
     // With an open height the higher strip only makes the canvas higher.
-    if (held && (pinned || panelTypeClass(input.options) || plan.rows > 0 && bandH - plan.height - held.h + plan.strip.h < LANE_PLOT_FLOOR * s.size.height)) raiseLaneGap(Infinity);
+    if (heldH && (pinned || panelTypeClass(input.options) || plan.rows > 0 && bandH - plan.height - heldH + plan.strip.h < LANE_PLOT_FLOOR * s.size.height)) raiseLaneGap(Infinity);
     if (key && bandH < KEY_BAND_FLOOR * s.size.height) {
       const drop = detail && key.entries.some((entry) => entry.detail) ? 'detail lines'
         : group && key.entries.some((entry) => entry.group) ? 'kind labels' : undefined;
@@ -1017,12 +1011,14 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   }
   if (dateArea !== undefined) pushAll(s.warnings, dateAreaWarnings);
   const area = dateArea ?? s.area(shifted, s.warnings);
-  const settled = s.axis(area), { held } = plan.strip;
-  if (held) raiseLaneGap(settled.plot.h - held.h + plan.strip.h < COMPACT_PLOT_FLOOR ? Infinity : Math.max(held.h - plan.strip.h, 1e-6));
-  if (!form && ([0, s.count - 1].some((ci) => Math.abs(settled.x(ci) - axis.x(ci)) > 0.5)
-    || plan.keyed.some((ev) => lean || (ev.group && !group) || ev.title.includes('\n')))) raiseLaneGap(Infinity);
-  if (held) holdLaneSeats(shifted.claims, { ...plan, strip: held }, top - held.h + plan.strip.h, settled, s.measure);
-  else if (form !== 'spare') holdLaneSeats(shifted.claims, plan, top, settled, s.measure);
+  const settled = s.axis(area), { heldH, h } = plan.strip;
+  if (!form) {
+    if (heldH) raiseLaneGap(settled.plot.h - heldH + h < COMPACT_PLOT_FLOOR ? Infinity : Math.max(heldH - h, 1e-6));
+    if ([0, s.count - 1].some((ci) => Math.abs(settled.x(ci) - axis.x(ci)) > 0.5)
+      || plan.keyed.some((ev) => lean || (ev.group && !group) || ev.title.includes('\n'))) raiseLaneGap(Infinity);
+    // All the places the other form reserves end above the plot, even when the rings move up.
+    if (plan.height) shifted.claims.eventBottom = top + plan.height;
+  } else if (form !== 'spare') holdLaneSeats(shifted.claims, plan, top, settled, s.measure);
   return { framed: shifted, area, lane: { plan, top } };
 }
 
@@ -1086,8 +1082,9 @@ export function emitEventLane(theme: Theme, input: {
   const f = plan.fonts;
   const laneBottom = top + plan.height;
   const { rowTop, tracksTop, markerY, rings } = laneRows(plan, top, axis);
-  if (occupied.seats) occupied.seats.rects.length = 0;
-  for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
+  const form = laneForm();
+  if (!form) occupied.eventBottom = undefined;
+  else if (form !== 'spare') for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
   // The runs of a pole from y1: it stops 3px above the first mark or label under the lane. A series name
   // (a key row or an axis title over the plot) is no stop: the pole breaks around it, 3px clear, and runs on to the data.
   const poleRuns = (x: number, y1: number): [number, number][] => {
