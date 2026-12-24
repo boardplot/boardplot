@@ -16,7 +16,7 @@ import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
 import { leaderFor, PRIORITY, sameOwner, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { DataRange } from '../../rangeRules';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
-import type { FontSpec } from '../../text';
+import { isCachedTextMeasurer, type FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, PlacedLabel, ShownTexts } from '../../types/scene';
 import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
@@ -26,7 +26,6 @@ import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
 import { netTotalCandidates } from '../band/netTotals';
 import { triesSeat } from '../band/seatTrial';
-import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
 import { netLineName, onePartDrawn, printsValue } from '../band/stacks';
@@ -703,12 +702,9 @@ export function planColumnTotals(
   const { measure, highlights, cats, gtContent, stackTotals, variant, posTopP, negBotP, pyGrowth, totalFmt } = domain;
   const { strongFont, band, y } = area;
   const growthPoints: IntegratedVariancePoint[] = [];
+  const reuse = isCachedTextMeasurer(measure);
+  if (!gtContent && reuse) return growthPoints;
   const growthOn = kindSetting(domain.options, 'growth') !== false;
-  const totalAt = (ci: number) => stackTotalText(domain, ci, totalFmt);
-  // Totals that would stand closer than the neighbour gap over their
-  // stacks take one font step down, as a row.
-  // A total prints its full text at every size. One with no room goes to the note with that text.
-  const fullTotals = cats.map((_, ci) => totalAt(ci));
   // A one-part stack's segment names its total (printedIn). A total that prints the value alone
   // names the segment back, so a pinned segment placed first takes the value whatever its format.
   const linked = new Map(requests.flatMap((req) => req.printedIn ? [[req.printedIn, req.id] as const] : []));
@@ -718,25 +714,31 @@ export function planColumnTotals(
     const series = id && domain.dataSeries.find((s) => id === `segment:${s.id}:${cats[ci]!.id}`);
     return series && printsValue(series.vals[ci]!.labelOverride) ? requests.find((req) => req.id === id)?.text : undefined;
   };
-  const totals = fullTotals
-    .map((total, ci) => { const text = total && !total.net ? authoredPart(ci) : undefined; return text ? { ...total!, text } : total; });
+  const totals = cats.map((_, ci) => {
+    const total = stackTotalText(domain, ci, totalFmt);
+    const text = total && !total.net ? authoredPart(ci) : undefined;
+    return text ? { ...total!, text } : total;
+  });
   // A running category's total says "to date" under the value.
   const toDateIds = toDateOnValues(domain);
   const toDate = domain.options.strings?.toDate ?? chartString(domain.options, 'toDate');
   const wordsAt = (ci: number, text: string, font: FontSpec) => toDate && toDateIds.has(cats[ci]!.id)
     ? toDateLabel(text, font, toDate, domain.theme, measure) : undefined;
-  const seats = (font: FontSpec) => totals.map((total, ci) => {
-    if (!total || total.net) return null;
-    const size = wordsAt(ci, total.text, font)?.size ?? measure(total.text, font);
+  const seat = (ci: number, size: { width: number; height: number }): Rect => {
     const above = posTopP[ci]! > 0 || negBotP[ci]! === 0;
     const edgeY = above ? y(posTopP[ci]!) : y(negBotP[ci]!);
     return { x: band.center(ci) - size.width / 2, y: above ? edgeY - size.height - 4 : edgeY + 4, w: size.width, h: size.height };
-  });
-  const rowFont = valueRowCrowded(seats(strongFont), domain.size.width, strongFont.size) ? stepDownFont(domain.theme, strongFont, 'label', domain.options.target, textScaleOf(domain.options)) : undefined;
+  };
+  const seats = (font: FontSpec) => totals.map((total, ci) => !total || total.net ? null
+    : seat(ci, wordsAt(ci, total.text, font)?.size ?? measure(total.text, font)));
+  // Only a font change moves the row. A custom measurer still sees each measurement in order.
+  const first = seats(strongFont);
+  const crowded = valueRowCrowded(first, domain.size.width, strongFont.size);
+  const rowFont = crowded ? stepDownFont(domain.theme, strongFont, 'label', domain.options.target, textScaleOf(domain.options)) : undefined;
   const totalFont = rowFont ?? strongFont;
-  // A stack still crowded at the step: every second total prints, counted back from
-  // the latest column; the notes list names the others.
-  const thinned = domain.dataSeries.length > 1 && valueRowCrowded(seats(totalFont), domain.size.width, totalFont.size);
+  const row = (reuse ? rowFont : domain.dataSeries.length > 1) ? seats(totalFont) : first;
+  // A stack still crowded at the step prints every second total, counted back from the latest column.
+  const thinned = domain.dataSeries.length > 1 && (row === first ? crowded : valueRowCrowded(row, domain.size.width, totalFont.size));
   const skips = (ci: number) => thinned && !totals[ci]?.net && ci % 2 !== (cats.length - 1) % 2 && !highlights.has(cats[ci]!.id);
   const idAt = (ci: number) => `grandTotal:${cats[ci]!.id}`;
   const latest = thinned ? totals.reduce((last, total, ci) => total === null ? last : ci, -1) : -1;
@@ -758,10 +760,10 @@ export function planColumnTotals(
   const late = thinned && variant !== 'stacked100' && triesLateTotals(domain.options, domain.annList.some(annotation => annotation.kind === 'valueLine'))
     ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null), posTopP, band, idAt) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
-  const row = totals.some((total) => total?.net) ? seats(totalFont) : [];
+  const beside = !reuse && totals.some((total) => total?.net) ? seats(totalFont) : row;
   const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
     { x: band.position(n), y: y(posTopP[n]!), w: band.bandwidth, h: y(negBotP[n]!) - y(posTopP[n]!) },
-    ...(row[n] && !skips(n) ? [{ ...row[n]!, x: row[n]!.x - 4, w: row[n]!.w + 8 }] : []),
+    ...(beside[n] && !skips(n) ? [{ ...beside[n]!, x: beside[n]!.x - 4, w: beside[n]!.w + 8 }] : []),
   ]);
   // Below this line a net beside its column would take the seats of the next names (6 px down, 2 px of air).
   const namesFrom = domain.connectorsOn && area.showCatRow ? area.catRowY + 4 : 0;
@@ -770,32 +772,29 @@ export function planColumnTotals(
     if (!total) return;
     const { text, net } = total;
     const words = net ? undefined : wordsAt(ci, text, totalFont);
-    const tsize = words?.size ?? measure(text, net ? strongFont : totalFont);
     const above = posTopP[ci]! > 0 || negBotP[ci]! === 0;
     const cx = band.center(ci);
-    // A total stands at its column's top, no higher and never inside the
-    // column, where it would read as a part.
-    const totalCandidates = net
-      ? netTotalCandidates(domain.options, tsize, band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
-        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci)).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom)
-      : totalLabelCandidates('vertical', { x: cx, y: above ? y(posTopP[ci]!) : y(negBotP[ci]!) }, tsize, above ? 'positive' : 'negative').slice(0, 1)
-        // An edge column's total stays on the plot, as a grouped value does. A
-        // reference line across the seat does not move it: it crosses the line on a halo.
-        .map(candidate => ({ ...candidate, overRules: true, rect: { ...candidate.rect, x: Math.max(area.plot.x, Math.min(candidate.rect.x, area.plot.x + area.plot.w - candidate.rect.w)) } }))
-        // In a thinned row the neighbours print no total: a total wider than its
-        // column that would cut into a taller neighbour rises just clear of it,
-        // still centred on its own column. On a leader it would read as the neighbour's total: only a
-        // total that the plot edge moves beside its column takes one, up to four lines of its font and two seat gaps.
-        .flatMap(candidate => {
-          if (!thinned || !above) return [candidate];
-          const { x, w } = candidate.rect;
-          const clear = Math.min(...[ci - 1, ci + 1]
-            .filter(n => n >= 0 && n < cats.length && band.position(n) < x + w + 2 && band.position(n) + band.bandwidth > x - 2)
-            .map(n => y(posTopP[n]!) - tsize.height - 4));
-          const lifted = { ...candidate, slot: 'aboveNeighbours', rect: { ...candidate.rect, y: clear }, penalty: candidate.penalty + 1, reach: 4 * lineBox(totalFont) + 2 * 4 };
-          return clear < candidate.rect.y - 0.5 && (domain.options.labelPlacements?.[idAt(ci)] || Math.abs(x + w / 2 - cx) > band.bandwidth / 2
-            || !leaderFor({ ...lifted, leaderFrom: { x: cx, y: candidate.rect.y + tsize.height + 4 }, leaderVertical: true })) ? [candidate, lifted] : [candidate];
-        });
+    let totalCandidates: SlotCandidate[];
+    if (net) {
+      totalCandidates = netTotalCandidates(domain.options, measure(text, strongFont), band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
+        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci)).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom);
+    } else {
+      // The row already measured the total at its stack end. Clamp it to the plot without moving the neighbours' seats.
+      const natural = reuse ? row[ci]! : seat(ci, words?.size ?? measure(text, totalFont));
+      const { w, h } = natural;
+      const x = Math.max(area.plot.x, Math.min(natural.x, area.plot.x + area.plot.w - w));
+      const candidate = { slot: above ? 'aboveStack' : 'belowStack', rect: { ...natural, x }, penalty: 0, overRules: true };
+      totalCandidates = [candidate];
+      // A wide total in a thinned row can rise over its neighbours. Only one displaced sideways takes a leader.
+      if (thinned && above) {
+        const clear = Math.min(...[ci - 1, ci + 1]
+          .filter(n => n >= 0 && n < cats.length && band.position(n) < x + w + 2 && band.position(n) + band.bandwidth > x - 2)
+          .map(n => y(posTopP[n]!) - h - 4));
+        const lifted = { ...candidate, slot: 'aboveNeighbours', rect: { ...candidate.rect, y: clear }, penalty: 1, reach: 4 * lineBox(totalFont) + 2 * 4 };
+        if (clear < candidate.rect.y - 0.5 && (domain.options.labelPlacements?.[idAt(ci)] || Math.abs(x + w / 2 - cx) > band.bandwidth / 2
+          || !leaderFor({ ...lifted, leaderFrom: { x: cx, y: candidate.rect.y + h + 4 }, leaderVertical: true }))) totalCandidates.push(lifted);
+      }
+    }
     const skipped = skips(ci);
     if (skipped && onOmittedTotal && !linked.has(`grandTotal:${c.id}`) && scene.bars.some(bar => bar.c.id === c.id)) onOmittedTotal();
     requests.push({
@@ -827,8 +826,8 @@ export function planColumnTotals(
     const annotationId = `integratedVariance:${integrated.referenceSeriesId}:${c.id}`;
     const growthLabelId = `annotation:${annotationId}`;
     const growthSize = measure(integrated.text, strongFont);
-    const yy = totalCandidates[0]!.rect.y;
-    const growthAt = box(cx - growthSize.width / 2, above ? yy - growthSize.height - 4 : yy + tsize.height + 4, growthSize);
+    const { y: yy, h } = totalCandidates[0]!.rect;
+    const growthAt = box(cx - growthSize.width / 2, above ? yy - growthSize.height - 4 : yy + h + 4, growthSize);
     requests.push({
       id: growthLabelId,
       kind: 'annotation', role: composedTextRole(integrated.text, 'note'),
