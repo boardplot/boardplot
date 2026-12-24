@@ -774,6 +774,16 @@ describe('a lone valid 100% category', () => {
   });
 });
 
+// The key of ratings 1 to 5 named fractions that no cell holds, such as 1.8–2.6.
+it('names whole ratings from 1 to 5 in the key of a discrete heatmap', () => {
+  const key = (values: number[]) => {
+    const geometry = lay('heatmap', { categories: ['a', 'b', 'c', 'd', 'e'], series: [{ id: 'r', label: 'R', values }] }, { title: 't', scale: 'discrete' });
+    return [geometry.scene.flatMap((node) => (node.t === 'text' && geometry.legend?.items.some((item) => item.labelId === node.id) ? node.lines : [])), geometry.warnings.some((warning) => warning.code === 'discrete-quintiles')];
+  };
+  expect(key([1, 2, 3, 4, 5])).toEqual([['1', '2', '3', '4', '5'], false]);
+  expect(key([2, 3, 4, 5, 5])[1]).toBe(true);
+});
+
 // A heatmap cell the rows mark suppressed was drawn, keyed and counted as plain no data, so a reader could not tell withheld from absent.
 describe('heatmap cell states', () => {
   it('names a suppressed cell in the key and the reading, and keeps a plain empty cell no data', () => {

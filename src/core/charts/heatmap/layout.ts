@@ -10,7 +10,7 @@ import { structureCount } from '../../structureCounts';
  * series are ROWS, cells are values. Two scales: 'continuous' (white → theme
  * highlight; a signed matrix or a declared series.direction switches to the
  * good/bad valence poles, inverted per row under 'lowerIsBetter') and
- * 'discrete' (5-step grey → highlight ladder for 0–4 ratings). Two glyphs:
+ * 'discrete' (5-step grey → highlight ladder for 0–4 or 1–5 ratings). Two glyphs:
  * 'value' (filled cell with in-cell value labels DEFAULT ON — the consulting
  * version shows numbers,
  * auto-ink per cell) and 'harvey' (0–4 quarter-fill Harvey ball; cells stay white, value labels suppressed).
@@ -412,9 +412,10 @@ export function layoutHeatmap(
   const colOwner = (c: NormCol): OwnerRef => (turned ? { seriesId: c.id } : { categoryId: c.id });
 
   // ---- discrete/harvey level mapping ----
-  // 'discrete' expects ratings 0..4; anything else maps to quintiles (warned).
+  // 'discrete' expects ratings 0..4, or 1..5 with both ends present; anything else maps to quintiles (warned).
   // Harvey glyphs refused anything else above.
-  const isRatingScale = allValues.every((v) => Number.isInteger(v) && v >= 0 && v <= 4);
+  const lowestRating = !allValues.every((v) => Number.isInteger(v)) ? undefined
+    : vMin >= 0 && vMax <= 4 ? 0 : vMin === 1 && vMax === 5 ? 1 : undefined;
   const bins = scale === 'discrete' ? options.breaks : undefined;
   if (options.breaks && !bins) warnings.push({ code: 'breaks-ignored', severity: 'warn', message: "breaks bin the discrete scale; the continuous scale ignores them", suggest: "set scale 'discrete' or drop breaks", field: ['options', 'breaks'] });
   if (bins && allValues.some((v) => v < bins[0]! || v > bins.at(-1)!)) {
@@ -437,15 +438,15 @@ export function layoutHeatmap(
     while (i > 0 && v < bins![i]!) i--;
     return i;
   };
-  if (scale === 'discrete' && !bins && !isRatingScale && allValues.length > 0) {
+  if (scale === 'discrete' && !bins && lowestRating === undefined && allValues.length > 0) {
     warnings.push({
       code: 'discrete-quintiles',
       severity: 'warn',
-      message: `discrete scale expects integer values 0–4; values ${numberRange(fmt(vMin), fmt(vMax))} mapped to quintiles`,
+      message: `discrete scale expects integer values 0–4, or 1–5 with both 1 and 5 present; values ${numberRange(fmt(vMin), fmt(vMax))} mapped to quintiles`,
     });
   }
   const levelOf = (v: number): number => {
-    if (isRatingScale) return v;
+    if (lowestRating !== undefined) return v - lowestRating;
     if (vMax === vMin) return 2;
     return Math.min(4, Math.floor(((v - vMin) / (vMax - vMin)) * 5));
   };
@@ -1856,7 +1857,7 @@ export function layoutHeatmap(
       if (valence) return [-valenceSpan, -valenceSpan / 2, 0, valenceSpan / 2, valenceSpan].map((v, i) => item(String(i), keyFormat(v), fillPaint(v)));
       const step = (vMax - vMin) / 5;
       return LADDER_PAINTS.map((paint, level) => item(String(level),
-        isRatingScale ? keyFormat(level) : numberRange(keyFormat(vMin + level * step), keyFormat(level === 4 ? vMax : vMin + (level + 1) * step)), paint));
+        lowestRating !== undefined ? keyFormat(lowestRating + level) : numberRange(keyFormat(vMin + level * step), keyFormat(level === 4 ? vMax : vMin + (level + 1) * step)), paint));
     }
     if (valence && rows.some((r) => r.direction === 'lowerIsBetter')) {
       // The poles show the verdict at full strength: probe values of ±1
