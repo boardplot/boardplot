@@ -2,7 +2,7 @@ import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMe
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
 import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
-import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, laneGap, laneGaps, ownTheme, raiseLaneGap, resolveTargetSize, withLaneGap, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
+import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, laneForm, laneGap, laneGaps, ownTheme, raiseLaneGap, resolveTargetSize, withLaneGap, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { LOCALE_STRINGS, localeStrings, singleStops } from './strings';
 import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout } from './types/scene';
@@ -902,7 +902,7 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
       }
       // Registry and legend passes change labels, warnings and scene nodes.
       // Give them their own result, while the fixed evaluator keeps its frame.
-      const fitted = fitOrRepair(definition, data, options, at);
+      const fitted = withLaneGap(() => fitOrRepair(definition, data, options, at));
       const materialize = !fitted.refused && !(options as { [PLAN_ONLY]?: boolean } | undefined)?.[PLAN_ONLY];
       // Only a table plan needs the deep copy: another chart's plan shares its payloads as its finished layout does.
       const retained = memoKeys === undefined || (options as { [RETAIN_TABLE_RESULT]?: boolean })[RETAIN_TABLE_RESULT] === true;
@@ -949,12 +949,26 @@ export function copyFitDrawing<M extends object, DV extends object>(result: Geom
 function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends object>(
   definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, atSize: SizeLayout<O, M, DV>,
 ): LayoutResult<M, DV> {
+  const { [CARD_HEIGHT_MEMO]: memo, [FIXED_SIZE_PROBE]: probe } = (options ?? {}) as { [CARD_HEIGHT_MEMO]?: CardHeightMemo; [FIXED_SIZE_PROBE]?: boolean };
+  const compactNow = forcedCompact(options);
+  // Where only the rings of the two lanes differ, the 'held' chart is the plain one under a higher strip: its height is known.
+  const plain = laneForm() === 'held' && memo?.plainLanes?.find(({ options: own, compact }) => compact === compactNow && sameContent(own, withoutCallState(options)));
+  if (plain) {
+    const drawn = atSize({ ...options, size: { width: plain.size.width, height: plain.size.height + plain.room } } as O, compactNow);
+    if (!drawn.refused && drawn.sizing && laneRoomOf(drawn.frame) === plain.room) {
+      drawn.sizing.naturalHeight = Math.max(drawn.sizing.naturalHeight, drawn.size.height);
+      return drawn;
+    }
+  }
   const first = fitAt(definition, data, options, atSize);
   if (!first.refused) {
-    const { [CARD_HEIGHT_MEMO]: memo, [FIXED_SIZE_PROBE]: probe } = (options ?? {}) as { [CARD_HEIGHT_MEMO]?: CardHeightMemo; [FIXED_SIZE_PROBE]?: boolean };
     if (memo && !probe) memo.fitted = first.size;
-    const grown = grownForNotes(definition, data, options, first, forcedCompact(options), atSize);
-    return grownForFurniture(definition, data, options, grown, forcedCompact(options), atSize);
+    const noted = grownForNotes(definition, data, options, first, compactNow, atSize);
+    const grown = grownForFurniture(definition, data, options, noted, compactNow, atSize);
+    if (memo && laneGap.now && laneGap.now < Infinity && !grown.refused && widthOnly(options?.size)) {
+      (memo.plainLanes ??= []).push({ options: withoutCallState(options)!, compact: compactNow, size: grown.size, room: Math.ceil(laneGap.now - 1e-6) });
+    }
+    return grown;
   }
   // A grid child already ran its repair search. Keep its non-size cause and advice.
   if (definition.type === 'grid' && first.warnings[0]?.code !== 'size-below-floor') return first;
@@ -1465,6 +1479,8 @@ export interface CardHeightMemo {
   first?: { width: number; height: number };
   /** The canvas that the last fit of this call found before it grew. */
   fitted?: { width: number; height: number };
+  /** The canvases that the fits of the plain event lane came to, and the height that the 'held' lane adds to each. */
+  plainLanes?: { options: ChartOptions; compact: boolean; size: Size; room: number }[];
   /** `tightAsked` when this call began. */
   tight?: number;
   /** `marginAir` when the request began. */
@@ -1474,11 +1490,12 @@ export interface CardHeightMemo {
 
 /**
  * Equal option values: the same value, or arrays and plain objects (frozen themes too) whose own
- * entries are equal. Functions, class instances, Maps and Sets count by identity.
+ * entries are equal, as are Maps. Functions, class instances and Sets count by identity.
  */
 export function sameContent(a: unknown, b: unknown, depth = 0): boolean {
   if (a === b) return true;
   if (depth > 24 || typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (a instanceof Map && b instanceof Map) return sameContent([...a], [...b], depth + 1);
   const proto = Object.getPrototypeOf(a);
   if (proto !== Object.getPrototypeOf(b) || !Array.isArray(a) && proto !== Object.prototype && proto !== null) return false;
   const keys = Reflect.ownKeys(a);
