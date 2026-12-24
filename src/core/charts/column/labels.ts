@@ -13,12 +13,12 @@ import { notApplicableGlyph, numberRange } from '../../format';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import type { OccupiedIndex } from '../../label/occupied';
 import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
-import { leaderFor, PRIORITY, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
+import { leaderFor, PRIORITY, sameOwner, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { DataRange } from '../../rangeRules';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import type { FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
-import type { LintWarning, ShownTexts } from '../../types/scene';
+import type { LintWarning, PlacedLabel, ShownTexts } from '../../types/scene';
 import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { stepDownFont } from '../../label/rowFit';
@@ -974,6 +974,25 @@ export function planColumnLabels(
     categories: cats.length, last: domain.options.mode === 'compact' ? cats.at(-1)?.id : undefined, pitch: band.step / (variant === 'grouped' ? domain.dataSeries.length : 1), orientation: 'vertical', measure,
   });
   return { growthPoints, named };
+}
+
+/**
+ * The values of one reference series print as a set: one of twelve beside the first column reads as a number of
+ * the axis. Where one finds no seat the others go too, except a value the author pins, moves or words.
+ */
+export function dropPartReferences(domain: ColumnDomain, placed: readonly PlacedLabel[], occupied: OccupiedIndex): Set<PlacedLabel> {
+  const { labelPlacements, labelOffsets } = domain.options;
+  return new Set(domain.refSeries.flatMap((s) => {
+    const row = placed.filter((label) => label.kind === 'tick' && label.owner.seriesId === s.id);
+    if (!row.some((label) => label.hidden !== undefined && label.hidden !== 'redundant')) return [];
+    const dropped = row.filter((label) => label.hidden === undefined && !labelPlacements?.[label.id] && !labelOffsets?.[label.id]
+      && typeof s.vals[domain.cats.findIndex((c) => c.id === label.owner.categoryId)]?.labelOverride !== 'string');
+    for (const label of dropped) {
+      label.hidden = 'collision';
+      for (const claim of occupied.hitsWhich(label.rect, 0)) if (claim.kind === 'label' && sameOwner(claim.owner, label.owner)) occupied.release!(claim);
+    }
+    return dropped;
+  }));
 }
 
 /** A column whose name the category row leaves out, with the labels that print its name and its value. */

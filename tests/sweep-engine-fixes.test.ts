@@ -579,7 +579,7 @@ describe('chart layout edge cases', () => {
     // The largest stack last: its name stood where the latest plan value prints, and that value went missing.
     const last = { type: 'column', data: { categories: Array.from({ length: 16 }, (_, i) => `W${i + 1}`), series: [
       { id: 'a', label: 'A', values: [50, 82, 69, 62, 52, 52, 62, 79, 76, 90, 89, 79, 61, 66, 95, 94] }, { id: 'b', label: 'B', values: [58, 84, 83, 74, 55, 49, 50, 75, 89, 96, 94, 76, 64, 76, 81, 95] },
-      { id: 'pl', label: 'Plan', role: 'reference', values: [111, 166, 149, 133, 101, 96, 113, 147, 170, 190, 185, 152, 131, 144, 182, 180] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [111, 166, 149, 133, 101, 96, 113, 147, 170, 190, 185, 152, 131, 144, 182, { number: 180, label: '${value}' }] },
     ] }, options: { variant: 'stacked', size: { width: 340 } } };
     expect((layoutResolvedRequest(resolveChartRequest(last as never)) as any).labels.find((label: any) => label.id === 'tick:pl:W16').hidden).toBeUndefined();
   });
@@ -691,6 +691,19 @@ describe('chart layout edge cases', () => {
     expect(total.rect.y).toBeGreaterThanOrEqual(head.y + head.h);
   });
 
+  // One plan value of twelve printed left of the first column and read as a number of the axis.
+  it('prints all values of a plan series on a column chart or none', () => {
+    const plan = [820, 860, 910, 940, 1000, 1020, 1050, 1100, 1140, 1170, 1220, 1250];
+    const printed = (width: number, options: object = {}, first: unknown = 820) => (layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: plan.map((_, i) => `m${i + 1}`), series: [
+      { id: 'ac', label: 'Actual', values: [840, 870, 900, 950, 980, 1010, 1060, 1090, 1130, 1180, 1210, 1260] }, { id: 'pl', label: 'Plan', role: 'reference', values: [first, ...plan.slice(1)] },
+    ] }, options: { title: 'T', size: { width }, ...options } } as never)) as any).labels.filter((l: any) => l.id.startsWith('tick:pl:') && !l.hidden).map((l: any) => l.owner.categoryId);
+    expect(printed(720)).toEqual([]);
+    expect(printed(1300)).toHaveLength(12);
+    // A value the author pins or words stays.
+    expect(printed(720, { labelPlacements: { 'tick:pl:m1': 'leftOfTick' } })).toEqual(['m1']);
+    expect(printed(720, {}, { number: 820, label: '${value}' })).toEqual(['m1']);
+  });
+
   // The total 37 stood on a long leader over the next column of 54 and read as its value.
   it('leaves out a total that would stand on a leader over a taller column without a total', () => {
     const twenty = [20, 22, 21, 25, 24, 23, 26, 30, 28, 27, 26, 25, 30, 32, 29, 29, 31, 33, 30, 28];
@@ -716,7 +729,7 @@ describe('chart layout edge cases', () => {
       { id: 'on', label: 'Online', values: [292, 358, 451, 337, 321, 286, 308, 435, 550, 462, 473, 401, 320, 323, 458, null] }, { id: 'st', label: 'Stores', values: [392, 611, 722, 590, 434, 375, 410, 579, 708, 778, 594, 652, 539, 607, 653, 930] },
       { id: 'pl', label: 'Plan', role: 'reference', values: [686, 984, 1203, 958, 804, 642, 741, 1071, 1293, 1172, 1136, 1120, 799, 978, 1157, 872] },
     ] }, options: { variant: 'stacked', labelDensity: 'full', size: { width: 340 } } } as never)) as any).labels;
-    expect(labels.some((label: any) => !label.hidden && label.owner.categoryId === 'W16' && label.text === '930')).toBe(true);
+    expect(labels.some((label: any) => label.owner.categoryId === 'W16' && label.text === '930')).toBe(true);
   });
 
   // The change arrow over a net total made the plot smaller, and a value then too thin for its segment was lost.
@@ -1098,14 +1111,14 @@ describe('chart layout edge cases', () => {
   it('stands the first reference value close to its tick', () => {
     const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 12 }, (_, i) => `M${i + 1}`), series: [
       { id: 'a', label: 'Actual', values: [40, 47, 54, 61, 45, 52, 59, 43, 50, 57, 41, 48] }, { id: 'b', label: 'Plan', scenario: 'PL', values: [35, 42, 49, 56, 40, 47, 54, 38, 45, 52, 36, 43] },
-      { id: 'p', label: 'Prior year', scenario: 'PY', role: 'reference', values: [30, 37, 44, 51, 35, 42, 49, 33, 40, 47, 31, 38] },
+      { id: 'p', label: 'Prior year', scenario: 'PY', role: 'reference', values: [{ number: 30, label: '${value}' }, 37, 44, 51, 35, 42, 49, 33, 40, 47, 31, 38] },
     ] }, options: { title: 'Orders', variant: 'grouped', size: { width: 343 } } } as never)) as any;
     const at = (id: string) => geometry.scene.find((node: any) => node.id === id).x;
     expect(at('label:tick:p:M1')).toBeGreaterThan(at('axis:y:tick:1') + 4);
     // Where the column's own value takes that seat, the value stands further out: it went missing.
     const plan = layoutResolvedRequest(resolveChartRequest({ type: 'column', data: { categories: Array.from({ length: 12 }, (_, i) => `Q${(i % 4) + 1} ${24 + Math.floor(i / 4)}`), series: [
       { id: 'a', label: 'Online', values: [701815, 955434, 1098267, 966161, 673177, 636987, 849295, 839515, 1094757, 1373039, 1168640, 901304] },
-      { id: 'pl', label: 'Plan', role: 'reference', values: [679416, 928907, 1161566, 980659, 654677, 671427, 883808, 890835, 1049638, 1319189, 1189073, 859834] },
+      { id: 'pl', label: 'Plan', role: 'reference', values: [{ number: 679416, label: '${value}' }, 928907, 1161566, 980659, 654677, 671427, 883808, 890835, 1049638, 1319189, 1189073, 859834] },
     ] }, options: { size: { width: 480 } } } as never)) as any;
     expect(plan.labels.find((label: any) => label.id === 'tick:pl:Q1 24').hidden).toBeUndefined();
   });

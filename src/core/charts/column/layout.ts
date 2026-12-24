@@ -55,7 +55,7 @@ import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
 import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } from './domain';
-import { COLUMN_LABEL_PAD, coversTaller, type DigitSeats, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns } from './labels';
+import { COLUMN_LABEL_PAD, coversTaller, dropPartReferences, type DigitSeats, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns } from './labels';
 import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
 import { CAGR_PAD, CATEGORY_NOTES, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, EDGE_IN_MARGIN, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
@@ -1342,6 +1342,7 @@ function layoutColumnPass(
         && requests.filter(request => request.owner.categoryId === id && columnValue(request)).length === 1) throw AXIS_FALLBACK;
     } : undefined;
   const solved = solveLabels(keepValuesWithoutAxis(requests, domain.density, domain.va.show === true), occupied, solveCtx, checkTotal);
+  const partRows = dropPartReferences(domain, solved.placed, occupied);
   seatNamedColumns(domain, area, named, requests, solved, occupied, solveCtx);
   // A running period keeps a cue: a to-date value without a seat, or words wider than the drawn column, bring the hatch key back.
   const toDate = toDateOnValues(domain);
@@ -1411,7 +1412,7 @@ function layoutColumnPass(
   const valueLineReserve = hiddenValueLineReserve(labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width, labelEdgeAir(domain.theme, options, size.width, 4));
   const lastCategory = domain.cats.at(-1);
   const keepsRight = keepsRightMargin(options);
-  const lastTick = labels.find((label) => label.kind === 'tick' && label.owner.categoryId === lastCategory?.id && (!keepsRight || label.owner.seriesId === domain.pyRef?.id) && (label.hidden === 'collision' || label.hidden === 'note'));
+  const lastTick = labels.find((label) => label.kind === 'tick' && !partRows.has(label) && label.owner.categoryId === lastCategory?.id && (!keepsRight || label.owner.seriesId === domain.pyRef?.id) && (label.hidden === 'collision' || label.hidden === 'note'));
   // How far the label, right of its tick, reaches past the frame margin (past the canvas less 2 px
   // where the margin is authored), never more than a third of the canvas.
   const lastBar = area.band.position(domain.cats.length - 1) + area.band.bandwidth + (lastTick?.owner.seriesId === domain.pyRef?.id ? PY_TICK_LEAD : PLAN_TICK_REACH + 3);
