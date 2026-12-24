@@ -29,8 +29,7 @@ import {
   authoredFootnoteCount, authoredNotes, noRowUnderPlot, shareUnitOptions } from '../../frame';
 import { copyFrame, staticFrame } from '../../footer';
 import { zeroLifts } from '../../formatPrecision';
-import { hasCompleteTextWidths } from '../../fontMetrics/injected';
-import { columnHeightSearch, measureColumnHeight, NARROW_SHARE_WIDTH, notePlotFloor, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare, sameContent, type ColumnHeightTrial } from '../../sizing';
+import { columnHeightSearch, measureColumnHeight, NARROW_PLOT_FLOOR_SHARE, notePlotFloor, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare, sameContent, type ColumnHeightTrial } from '../../sizing';
 import type { Rect } from '../../geometry';
 import { bandedCategoryStyle, categoryHeightLimit, categoryRowTop, hangingLabelReserve, measuredRotatedNames, openingRotatedNames, planCategoryRow, withCategoryTitle, yieldToRotatedName } from '../../label/categoryRow';
 import { calendarLike } from '../../label/tickRow';
@@ -957,15 +956,15 @@ export function columnPlotArea(
       const plots = headers.flatMap(([a, b]): [number, number][] => [[1 - a, -base - b], [(1 - a) / (1 - q), (-base - b - room) / (1 - q)]]);
       const pixels = PLOT_FLOOR_PX[options.target ?? DEFAULT_TARGET];
       const pixelHeight = maxOf(plots.map(([a, b]) => (pixels - b) / a));
-      // The narrow-card retry raises the share from 0.4 to 0.5. When even the
-      // stronger bound is below the pixel floor, the fixed drawing is identical.
-      const pixelBound = variant === 'stacked' && size.width < NARROW_SHARE_WIDTH && hasCompleteTextWidths(measure)
-        && plots.every(([a, b]) => a > PLOT_FLOOR_SHARE && b <= 0 && -b / (a - PLOT_FLOOR_SHARE) <= pixelHeight);
-      const share = pixelBound ? undefined : plotFloorShare(size.width, options);
-      const height = share === undefined ? pixelHeight : Math.max(pixelHeight, maxOf(plots.map(([a, b]) => -b / (a - share))));
-      const plotAtFloor = minOf(plots.map(([a, b]) => a * height + b));
-      if (q >= 0 && q < 1 && Number.isFinite(height)
-        && Math.min(...unrowed.map(([a, b]) => a * height + b)) >= 0) fixedPlotChrome(frame, height - plotAtFloor - chrome);
+      const reserveAt = (share: number): number | undefined => {
+        const height = Math.max(pixelHeight, maxOf(plots.map(([a, b]) => -b / (a - share))));
+        return q >= 0 && q < 1 && Number.isFinite(height) && unrowed.every(([a, b]) => a * height + b >= 0)
+          ? maxOf(plots.map(([a, b]) => (1 - a) * height - b)) - chrome : undefined;
+      };
+      // The narrow-card retry raises the share from 0.4 to 0.5. Where that does not change the reserve, the drawing is identical.
+      const half = reserveAt(PLOT_FLOOR_SHARE);
+      const reserve = half === reserveAt(NARROW_PLOT_FLOOR_SHARE) ? half : reserveAt(plotFloorShare(size.width, options));
+      if (reserve !== undefined) fixedPlotChrome(frame, reserve);
       else plotChromeFloor.delete(frame.frame);
     }
   }
