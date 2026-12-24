@@ -55,8 +55,8 @@ export const varianceDataSchema = z
   }) as unknown as z.ZodType<ChartData>;
 
 const varianceSpecSchema = z.object({
-  of: z.union([z.literal('total'), idSchema]).optional().describe("Compared series id, or total for the sum of data series. Defaults to total."), // default 'total'
-  vs: idSchema.describe("Reference-series id; its scenario names the comparison tier."), // reference series id; its scenario names the tier
+  of: z.union([z.literal('total'), idSchema]).optional().describe("Compared series id, or total for the sum of the other data series. Defaults to total."), // default 'total'
+  vs: idSchema.describe("Reference-series id; its scenario names the comparison tier. The series never counts in the total, with or without role 'reference'."), // reference series id; its scenario names the tier
 });
 
 export const varianceOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions('variance')).safeExtend({

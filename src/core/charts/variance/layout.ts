@@ -8,7 +8,7 @@ import { structureCount } from '../../structureCounts';
 import { topNCut, topNOmitted, topNRestUnsupported } from '../topN';
 /**
  * Variance / deviation chart — the variance tier computed
- * from a ChartData that carries a reference-role series. The LIBRARY derives
+ * from a ChartData and its `variance.vs` reference series. The LIBRARY derives
  * AC, REF, ΔABS and Δ% per category (never trusted from the caller):
  *
  *   AC   = options.variance.of === 'total' ? Σ data-role series : that series
@@ -254,16 +254,6 @@ function prepareVarianceValues(data: ChartData, options: VarianceOptions, warnin
       `variance.vs '${spec.vs}' not found in data.series`,
       seriesNorm.map((s) => s.id).join(', '),
     );
-  }
-  if (refSeries.role !== 'reference') {
-    warnings.push({
-      code: 'vs-not-reference',
-      severity: 'warn',
-      message: `variance.vs '${spec.vs}' has no role: 'reference'${(spec.of ?? 'total') === 'total' ? ', so its values also count in the total that is compared with it' : ''}`,
-      owner: { seriesId: spec.vs },
-      suggest: "set role: 'reference' on the comparison series",
-      fix: [{ op: 'add', path: `/data/series/${seriesNorm.indexOf(refSeries)}/role`, value: 'reference' }],
-    });
   }
   const of = spec.of ?? 'total';
   let ofSeries: NormSer | null = null;

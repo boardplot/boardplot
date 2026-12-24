@@ -350,5 +350,5 @@ export interface GanttData {
 // ---- variance — a chart type over ChartData with a reference series ----
 export interface VarianceSpec {
   of?: Id | 'total'; // default 'total'
-  vs: Id; // reference series id (role: 'reference')
+  vs: Id; // reference series id, with or without role: 'reference'
 }
