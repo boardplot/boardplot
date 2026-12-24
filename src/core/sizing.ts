@@ -2410,14 +2410,16 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   } else if (definition.atContentHeight && !geometry.refused) {
     geometry = definition.atContentHeight(geometry, data, layoutOptions ?? {} as O, layout, options?.size === undefined && !nested);
   }
-  // The check below writes to the drawing. A refused one waits as it is now for the check at the hard minimum.
-  const raw = hard || hardRead ? undefined
-    : { ...memoCopy(geometry), ...(geometry.refused ? {} : { a11y: { ...geometry.a11y } }) } as LayoutResult<object, object>;
-  if (raw && laneGap.now) laneGaps.set(raw, laneGap.now);
-  if (geometry.refused) {
-    if (raw) refusedDrawings.set(geometry, raw);
-    return geometry;
-  }
+  // Only a refusal can lend its unmodified drawing to the check at the hard minimum.
+  const refused = (result: RefusedLayout) => {
+    if (!hard && !hardRead) {
+      const raw = { ...memoCopy(geometry), ...(geometry.refused ? {} : { a11y: { ...geometry.a11y } }) };
+      if (laneGap.now) laneGaps.set(raw, laneGap.now);
+      refusedDrawings.set(result, raw);
+    }
+    return result;
+  };
+  if (geometry.refused) return refused(geometry);
   if (definition.type === 'gantt' && mode === 'full' && options?.target === 'report' && options.footnotes === undefined
     && !geometry.frame.noteList?.some(note => note.kind !== 'source')) fullGanttReportSizes.add(geometry.size);
   // A React footer's button row takes the plot under its floor before the chart refuses (liveFooterExtra).
@@ -2435,13 +2437,21 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
     measuredMinHeight: Math.max(geometry.sizing?.measuredMinHeight ?? 0, geometry.frame.minHeight ?? 0, isVarianceTier(layoutOptions) ? 0 : geometry.frame.plotMinHeight ?? 0),
   };
   const policy = definition.type === 'grid' && measured.fit === 'content' ? { ...declared, minHeight: 0 } : declared;
-  geometry.sizing = resolveSizing(nested && measured.fit === 'content' ? { ...policy, minWidth: 0 } : policy, geometry.size, measured);
+  let sizing = resolveSizing(nested && measured.fit === 'content' ? { ...policy, minWidth: 0 } : policy, geometry.size, measured);
   // A type's compact floor holds only for data that has its compact form (ChartCore.compactForm).
-  if (geometry.sizing.compactFloor !== undefined && definition.compactForm?.(data, options) === false) {
-    const { compactFloor: _none, ...sizing } = geometry.sizing;
-    geometry.sizing = sizing;
+  if (sizing.compactFloor !== undefined && definition.compactForm?.(data, options) === false) {
+    const { compactFloor: _none, ...rest } = sizing;
+    sizing = rest;
   }
-  const gate = tight ? resolveSizing(gatePolicy, geometry.size, measured) : geometry.sizing;
+  const gate = tight ? resolveSizing(gatePolicy, geometry.size, measured) : sizing;
+  // A diagram that explains which content failed keeps its measured repair.
+  if (!nested && !fitsSize(geometry.size, gate) && !geometry.warnings.some(w => w.code === 'invalid-options')
+    && !(definition.type === 'diagram' && isRefused(geometry))) {
+    const refusal = measuredFrameRefusal(definition.type, definition.title, geometry.size, gate, geometry.frame);
+    if (sourceCheck?.unchanged && options) (singleLineRefusals ??= new WeakMap()).set(refusal, { options, state: sourceCheck.state });
+    return refused(refusal);
+  }
+  geometry.sizing = sizing;
   geometry.mode = mode;
   const omittedNotes = mode === 'compact' ? omittedCompactNotes(definition.type, options ?? {}) : [];
   if (omittedNotes.length > 0) {
@@ -2462,12 +2472,5 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
       fix: [{ op: 'replace', path: '/options/size', value: { width: geometry.size.width, height } }],
     });
   }
-  // A diagram already explains which required content failed. Preserve that
-  // refusal and its measured repair instead of replacing it with a generic one.
-  if (nested || geometry.warnings.some(w => w.code === 'invalid-options')
-    || (definition.type === 'diagram' && isRefused(geometry)) || fitsSize(geometry.size, gate)) return geometry;
-  const refusal = measuredFrameRefusal(definition.type, definition.title, geometry.size, gate, geometry.frame);
-  if (raw) refusedDrawings.set(refusal, raw);
-  if (sourceCheck?.unchanged && options) (singleLineRefusals ??= new WeakMap()).set(refusal, { options, state: sourceCheck.state });
-  return refusal;
+  return geometry;
 }
