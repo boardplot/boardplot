@@ -397,6 +397,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - On a row of dates, only the name that touches the year or the last date gives way, and the other months keep their names. Before, one such collision could make the whole row show every second month. Longer spans and narrower charts keep their steps.
 - A thinned category row keeps its first and last name at their own bars and points, and it often shows more names. Before, on a narrow weekly or monthly chart, both end names could stand under the neighbouring bar.
 - Cut category names that start alike keep the word that tells them apart, such as "Paid social…North" and "Paid social…South".
+- Line and area: on a time axis, values at the end of a month, quarter or year stand at the name of that period. The value of 31 March 2024 reads Q1 2024. Before, it stood at Q2 2024. For the old ticks, set `xAxis.tickStep`, for example `{ unit: 'quarter' }`.
 
 ### Callouts and comments
 
@@ -492,6 +493,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Metric stack: the hover card also opens between two bars. The pointer names the nearest category anywhere in the panels, as in other grids.
 - Bullet: the hover card names the actual value with the word of the column head, such as "Actual: 7,863".
 - Likert: the hover card lists a split neutral answer once, with its name and its whole count. Before, it listed the two halves as two series with internal ids.
+- Hover card: a period keeps the name that you gave it. Before, a column labelled "Q1 FY25" or "Sprint 1" had a card titled "April 2024" or "4 Mar 2024". A label that only repeats the date, such as "Jan" or "CW36", still reads with its grain and year.
+- Hover card: a weekly chart whose first week is cut short names each period as a week, such as "Week of 19 Apr 2026". Before, it named each one as a single day.
 
 ### CLI and MCP
 
