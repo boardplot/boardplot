@@ -47,7 +47,7 @@ export interface XTickPlan {
 /** The rerun that gives a running period's words a row of their own under the time axis. */
 export const X_PARTIAL_ROW = Symbol('boardplot.xPartialRow');
 
-interface Row { values: number[]; labels: string[]; step?: TimeStep; }
+interface Row { values: number[]; labels: string[]; step?: TimeStep }
 
 /** Multiples of `step` inside [lo, hi], free of float residue. */
 function numberTicks(lo: number, hi: number, step: number): number[] {
