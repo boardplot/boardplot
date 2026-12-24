@@ -643,7 +643,6 @@ const labelsOff = (data: ChartData) => new Set(data.series.flatMap(s => s.values
  * fill. An authored valueAxis.show and a grid panel keep their axis.
  */
 function unnumberedColumn(data: ChartData, options: AnomalyColumnOptions, { labels, marks }: Pick<ColumnPass, 'labels' | 'marks'>): boolean {
-  if (options.valueAxis?.show !== undefined || panelTypeClass(options) !== undefined) return false;
   // A printed value wins over every missing value on that stack.
   const values = new Map<string, boolean>();
   for (const label of labels) {
@@ -713,7 +712,8 @@ function layoutColumnWithNotes(
   if (!axis.on) {
     // The first pass usually shows the gap already, so the settling passes are not spent on it.
     try {
-      const pass = layoutColumnSettled(data, options, keepEachValue, probe, (first) => unnumberedColumn(data, options, first), heightAxes);
+      const auto = options.valueAxis?.show === undefined && panelTypeClass(options) === undefined;
+      const pass = layoutColumnSettled(data, options, keepEachValue, probe, auto ? first => unnumberedColumn(data, options, first) : undefined, heightAxes);
       if (pass) return pass;
     } catch (error) {
       if (error === SHORT_WITHOUT_AXIS || (error instanceof ColumnHeightTrial && options.valueAxis?.show === undefined)) {
@@ -1175,8 +1175,7 @@ function layoutColumnPass(
   const { size, theme } = domain;
   // Grouped values cannot return after the solver. Stacks have late digit seats;
   // ratio badges, running periods and staircase retries can change what counts.
-  const probe = probeAxis && options.valueAxis?.show === undefined && panelTypeClass(options) === undefined
-    && domain.variant === 'grouped' && kindSetting(options, 'point') !== false && !options.ratioTier
+  const probe = probeAxis && domain.variant === 'grouped' && kindSetting(options, 'point') !== false && !options.ratioTier
     && options.categoryLabels !== 'staircase' && !domain.cats.some(c => c.partial)
     && !domain.annList.some(a => a.kind === 'event');
   const beforeCategoryRow = probe && domain.dataSeries.length > 1 ? (bandwidth: number) => {
@@ -1253,8 +1252,7 @@ function layoutColumnPass(
   if (measuring && options.mode === 'compact') measureCompactTrial(domain, area, occupied, staircaseMemo, stairInput);
   // When every segment is suppressed, an omitted total leaves that column with no number.
   // Digit seats, replacement values and annotations can still give a suppressed segment a number.
-  const probeStack = probeAxis && options.valueAxis?.show === undefined && panelTypeClass(options) === undefined
-    && domain.variant === 'stacked' && hasCompleteTextWidths(domain.measure) && !(HOST_CLAIMS in options)
+  const probeStack = probeAxis && domain.variant === 'stacked' && hasCompleteTextWidths(domain.measure) && !(HOST_CLAIMS in options)
     && !area.tier && !domain.annList.length && !domain.refSeries.length && !domain.anomaly
     && (options.categoryLabels !== 'staircase' || area.showCatRow) && !domain.cats.some(c => c.partial)
     && !options.labelPlacements && !options.labelOffsets;
@@ -1331,8 +1329,7 @@ function layoutColumnPass(
   positionColumnLabels(domain, paints, scene, requests);
   // A finished staircase fallback row with a missing sole total already needs the value axis.
   // Keep every earlier seat and collision decision. Late digit seats, annotations and running periods can still change the answer.
-  const checkTotal = probeAxis && options.valueAxis?.show === undefined && panelTypeClass(options) === undefined
-    && domain.variant === 'stacked' && options.categoryLabels === 'staircase' && area.showCatRow
+  const checkTotal = probeAxis && domain.variant === 'stacked' && options.categoryLabels === 'staircase' && area.showCatRow
     && !tierState && digits.requests.length === 0 && domain.annList.length === 0 && !domain.cats.some(c => c.partial)
     && isCachedTextMeasurer(domain.measure) ? (label: PlacedLabel) => {
       const id = label.owner.categoryId;
@@ -1396,22 +1393,20 @@ function layoutColumnPass(
       })
     : undefined;
   if (lane) pushAll(warnings, lane.warnings);
-  // A segment an authored callout or note points at is named there already.
-  const pointedAt = new Set((options.annotations ?? []).flatMap((a) =>
-    (a.kind === 'callout' || a.kind === 'note') && typeof a.at === 'object' && 'categoryId' in a.at && a.at.seriesId
-      ? [`segment:${a.at.seriesId}:${a.at.categoryId}`] : []));
-  // A grid panel names no value in its own note (its grid does), nor does a chart name one a callout points at.
-  const inPanel = panelTypeClass(options) !== undefined;
-  const digitWarnings = seatDigits(digits, solved, occupied, solveCtx, warnings, (id) => !inPanel && !pointedAt.has(id),
+  // A panel names digits in its grid. A callout or note can already name the segment.
+  const digitWarnings = !digits.requests.length ? 0 : seatDigits(digits, solved, occupied, solveCtx, warnings,
+    id => panelTypeClass(options) === undefined && !options.annotations?.some(a =>
+      (a.kind === 'callout' || a.kind === 'note') && typeof a.at === 'object' && 'categoryId' in a.at && a.at.seriesId
+        && id === `segment:${a.at.seriesId}:${a.at.categoryId}`),
     [...scene.nodes, ...annotated.nodes, ...(lane?.nodes ?? [])]);
-  for (const label of solved.placed) if (digits.tooThin.has(label.id)) Object.assign(label, { [NO_SEAT]: true });
+  if (digits.tooThin.size) for (const label of solved.placed) if (digits.tooThin.has(label.id)) Object.assign(label, { [NO_SEAT]: true });
   if (domain.dataSeries.length > 1) leadShiftedTotals(solved, requests, occupied, solveCtx, domain.cats, area.band);
   const placed: PlacedLabel[] = [...solved.placed, ...annotated.labels];
   // Totals keep their outline also where every leader is cut away below.
   if (placed.some((label) => !label.hidden && label.leader)) {
     for (const label of placed) if (label.kind === 'grandTotal' || label.kind === 'total') label.halo = true;
+    clearStraightLeaders(placed, scene.bars, theme);
   }
-  clearStraightLeaders(placed, scene.bars, theme);
   const labels = lane ? [...placed, ...lane.labels] : placed;
   const categoryNotes = !area.showCatRow || (options as { [CATEGORY_NOTES]?: string[] })[CATEGORY_NOTES] ? [] : area.catPlan().cutNotes;
   // measured in the bold label font the valueLine text is drawn in.
