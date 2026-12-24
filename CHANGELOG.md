@@ -460,6 +460,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - `BoardplotChart`: the placeholder of a line, column, combo or other 16:9 chart without a height reserves nearly the height that the chart draws at, so the page below moves less. Before, it reserved only the smallest height of the chart.
 - React: a card refused for wrong data says that the chart cannot be shown, in every chart component. Before, it asked the reader for more room. Such a card now takes its words from `strings.failureMessage` and `strings.failureHint`. The refusal code, the details and `onRefused` stay the same.
 - A chart with its own hover card content no longer logs a React style error in development.
+- React: a table keeps the rows that the reader folded, the header sort, the column toggles and the change lines when new data adds or drops a row. Before, one added row opened every folded row and reset the sort. A table with other columns, or without a row in common, still starts from its defaults.
 
 ### Hover
 

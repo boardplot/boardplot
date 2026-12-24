@@ -584,6 +584,25 @@ describe('TableChart uncontrolled state', () => {
     expect(container.querySelector('[data-bp-children="s"]')?.hasAttribute('data-bp-collapsed')).toBe(true);
   });
 
+  // One region added by a refresh opened every row the reader had folded and dropped the header sort.
+  it('keeps the folds and the header sort when rows appear or leave, and resets them for other columns', () => {
+    const region = (id: string, value: number) => ({ id, label: id, cells: { value }, children: [{ id: `${id}1`, label: `${id}1`, cells: { value } }] });
+    const draw = (rows: ReturnType<typeof region>[], label = 'label') => act(() => root.render(<TableChart sortable expansion={{ depth: 0 }}
+      data={{ columns: [{ id: label, kind: 'rowLabel', label: 'Region' }, { id: 'value', kind: 'value', label: 'Orders' }], rows }} />));
+    const drawn = () => Array.from(container.querySelectorAll('[data-row-id]')).filter((row) => row.closest('[data-bp-collapsed]') === null).map((row) => row.getAttribute('data-row-id'));
+    const [north, south, east] = [region('north', 30), region('south', 80), region('east', 50)];
+    draw([north, south]);
+    click(container.querySelector('[data-row-id="north"] .bp-tree-toggle')!);
+    click(container.querySelector('[data-bp-sort="value"]')!);
+    expect(drawn()).toEqual(['south', 'north', 'north1']);
+    draw([north, south, east]);
+    expect(drawn()).toEqual(['south', 'east', 'north', 'north1']);
+    draw([north, east]);
+    expect(drawn()).toEqual(['east', 'north', 'north1']);
+    draw([north, east], 'market');
+    expect(drawn()).toEqual(['north', 'east']);
+  });
+
   // Opening a large table must not build hover facts before a pointer reaches a cell, including after data updates.
   it('builds hover facts on first use and refreshes them when data changes', async () => {
     const { loadHoverEngine } = await import('../src/react/useHover');

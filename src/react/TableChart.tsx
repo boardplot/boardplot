@@ -750,8 +750,6 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const floorFailure = useDeferredModule(floorAttempt.deferred);
 
 
-  const initialCollapsed = (): Id[] =>
-    defaultCollapsed ?? (resolved ? [...collapsedByDefault(resolved.table)] : []);
   const initialColumnVisibility = (): Record<Id, boolean> =>
     resolved ? columnVisibilityDefaults(resolved.table, defaultColumnVisibility) : {};
 
@@ -765,7 +763,14 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // whether its value is defined.
   const isSortControlled = controlledSort === null || isColumnSort(controlledSort);
 
-  const [uncontrolledCollapsed, setUncontrolledCollapsed] = useState<Id[]>(initialCollapsed);
+  // The folds start at the host's list, or at the row defaults of the table on screen. The reader's own folds lie on
+  // top, so they outlive a refresh, and a row that appears later folds as the start says.
+  const [folds, setFolds] = useState<{ start?: Id[]; reader: Readonly<Record<Id, boolean>> }>({ start: defaultCollapsed, reader: {} });
+  const uncontrolledCollapsed = useMemo(() => {
+    const ids = new Set(folds.start ?? (resolved ? collapsedByDefault(resolved.table) : []));
+    for (const [id, folded] of Object.entries(folds.reader)) if (folded) ids.add(id); else ids.delete(id);
+    return [...ids];
+  }, [folds, resolved?.table]);
   const [uncontrolledColumnVisibility, setUncontrolledColumnVisibility] = useState<
     Record<Id, boolean>
   >(initialColumnVisibility);
@@ -779,24 +784,19 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const [uncontrolledSort, setUncontrolledSort] = useState<TableSort | null>(defaultSort ?? null);
 
   /**
-   * Both states above are UNCONTROLLED, so their initializers run once per mount
-   * and never again. That is wrong the moment the same mounted instance is handed
-   * a different table: replacing the document in place must not preserve stale state.
-   * Without a reset, document B inherited A's collapsed ids and visibility entries and
-   * overrode its own defaults (a fresh mount of B showed {b-parent} and three
-   * columns, the same B reached through A showed {b-parent,b-child} and two).
+   * The states above are UNCONTROLLED, so their initializers run once per mount.
+   * Another document in the same mounted instance must not inherit them: document B
+   * took A's folds and column visibility over its own defaults. Another document
+   * has other columns, or no row in common with the one before.
    *
-   * The reset key is the table's STRUCTURAL identity, not its values: replacing
-   * the document resets, while new numbers in the same shape keep the reader's
-   * expansions where they put them, also when they rank the rows anew: the rows
-   * count without their order. Reset happens during render, which is React's
-   * documented way to adjust state on a prop change — an effect would paint one
-   * frame of the wrong table first.
+   * A refresh keeps them: new numbers, a new ranking, rows that appear or leave.
+   * The reset happens during render, which is React's documented way to adjust
+   * state on a prop change: an effect would paint one frame of the wrong table first.
    */
-  const structureKey = useMemo(
-    () => resolved && JSON.stringify([resolved.table.rows.map((row) => row.id).sort(), resolved.table.columns.map((column) => column.id), resolved.table.columnToggles.map((toggle) => toggle.id)]),
-    [resolved?.table],
-  );
+  const structure = useMemo(() => resolved && {
+    rows: JSON.stringify(resolved.table.rows.map((row) => row.id).sort()),
+    columns: JSON.stringify([resolved.table.columns.map((column) => column.id), resolved.table.columnToggles.map((toggle) => toggle.id)]),
+  }, [resolved?.table]);
   // A new `options.expansion` (a depth control) is the newer instruction: the
   // reader's folds give way to it on the mounted table, so scroll, column
   // toggles and the fold animation stay. The first resolve only records it.
@@ -804,19 +804,26 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const [seenExpansionKey, setSeenExpansionKey] = useState(expansionKey);
   if (expansionKey !== undefined && seenExpansionKey !== expansionKey) {
     setSeenExpansionKey(expansionKey);
-    if (seenExpansionKey !== undefined) setUncontrolledCollapsed([...collapsedByDefault(resolved!.table)]);
+    if (seenExpansionKey !== undefined) setFolds({ reader: {} });
   }
-  const [seenStructureKey, setSeenStructureKey] = useState(structureKey);
-  if (seenStructureKey !== structureKey) {
-    setSeenStructureKey(structureKey);
-    setUncontrolledCollapsed(initialCollapsed());
-    setUncontrolledColumnVisibility(initialColumnVisibility());
-    setUncontrolledInlineVisibility(initialInlineVisibility());
-    setUncontrolledSort(defaultSort ?? null);
+  const [seenStructure, setSeenStructure] = useState(structure);
+  if (structure !== undefined && (seenStructure?.rows !== structure.rows || seenStructure.columns !== structure.columns)) {
+    setSeenStructure(structure);
+    const before = new Set<Id>(seenStructure && JSON.parse(seenStructure.rows) as Id[]);
+    if (seenStructure?.columns === structure.columns && resolved!.table.rows.some((row) => before.has(row.id))) {
+      // The host's list can name the rows that appear now.
+      const added = defaultCollapsed?.filter((id) => !before.has(id)) ?? [];
+      if (added.length > 0) setFolds((now) => now.start === undefined ? now : { ...now, start: [...now.start, ...added] });
+    } else {
+      setFolds({ start: defaultCollapsed, reader: {} });
+      setUncontrolledColumnVisibility(initialColumnVisibility());
+      setUncontrolledInlineVisibility(initialInlineVisibility());
+      setUncontrolledSort(defaultSort ?? null);
+    }
   }
 
   // The sort reorders the resolved rows and nothing else: same rows, same
-  // cells, same ids, so the structure key above (which must NOT reset the
+  // cells, same ids, so the structure above (which must NOT reset the
   // reader's expansions when they sort) is taken from the unsorted table.
   const isColumnVisibilityControlled = controlledColumnVisibility !== undefined;
   const currentColumnVisibility = isColumnVisibilityControlled
@@ -871,10 +878,10 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
    */
   const readOnlyTree = (isCollapsedControlled && onCollapsedChange === undefined) || !interactions;
   const collapsed = useStableValue(isCollapsedControlled ? controlledCollapsed : uncontrolledCollapsed);
-  // A foldable: false parent stays open whatever the host's state names.
+  // A foldable: false parent stays open whatever the host's state names, and a fold of a row that left names nothing.
   const collapsedSet = useMemo(() => {
-    const fixed = new Set((table?.rows ?? []).filter((row) => row.foldable === false).map((row) => row.id));
-    return new Set(collapsed.filter((id) => !fixed.has(id)));
+    const ids = new Set(collapsed);
+    return new Set((table?.rows ?? []).filter((row) => row.foldable !== false && ids.has(row.id)).map((row) => row.id));
   }, [collapsed, table]);
   const rows = useMemo(
     () => table ? visibleRows(table, collapsedSet, rootsHidden) : [],
@@ -1560,7 +1567,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       const next = collapsedSet.has(rowId)
         ? collapsed.filter((candidate) => candidate !== rowId)
         : [...collapsed, rowId];
-      if (!isCollapsedControlled) setUncontrolledCollapsed(next);
+      if (!isCollapsedControlled) setFolds((now) => ({ ...now, reader: { ...now.reader, [rowId]: !collapsedSet.has(rowId) } }));
       onCollapsedChange?.(next);
       if (onExpansionChange !== undefined && resolved !== undefined) onExpansionChange(expansionForFolds(resolved.table, tableOptions?.expansion, new Set(next)));
     },
