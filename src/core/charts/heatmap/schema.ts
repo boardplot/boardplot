@@ -56,7 +56,7 @@ export const heatmapDataSchema = z
   }) as unknown as z.ZodType<HeatmapData>;
 
 export const heatmapOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptions('heatmap')).safeExtend({
-  scale: z.enum(['continuous', 'discrete']).optional().describe("Continuous color interpolation by default, or a discrete color ladder."),
+  scale: z.enum(['continuous', 'discrete']).optional().describe("Continuous color interpolation by default, or a discrete ladder of five colors. The ladder takes whole ratings from 0 to 4, or from 1 to 5 when both ends occur; other values fall into five equal bins (warned)."),
   variant: z.enum(['value', 'harvey', 'bubble']).optional().describe("Value labels fit as a whole row and print the same text at every size: a value with no room is hidden, never shortened; authored labels and valid pins retain precedence. Harvey glyphs suppress values and take ratings 0 to 4 only; any other value is refused. 'bubble': one circle per cell, colour = value, area = series sizes; values print where they fit."),
   cap: z.strictObject({
     pct: z.number().positive().optional().describe('Cap in points when every cell is a percent. Example: 20 saturates at ±20%.'),

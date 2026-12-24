@@ -51,7 +51,7 @@ export const sankeyOptionsSchema = baseOptionsSchema.safeExtend(refusedBaseOptio
       label: z.string().optional().describe("Name of the folded node; default strings.others, else 'Others'."),
     }),
   ]).optional().describe(
-    `Small nodes folded into one Other node per column, so a long tail stays readable; the note lists every folded node with its value. A column folds only when at least two nodes qualify. The Other node is as tall as its members together, so each column keeps its total. Default { share: ${SANKEY_OTHER_SHARE} } without stages; off with stage-qualified links, where an object folds an id in every stage or in none. false keeps every node.`,
+    `Small nodes folded into one Other node per column, so a long tail stays readable; the note lists every folded node with its value. A column folds only when at least two nodes qualify, and a node in options.highlight never folds. The Other node is as tall as its members together, so each column keeps its total. Default { share: ${SANKEY_OTHER_SHARE} } without stages; off with stage-qualified links, where an object folds an id in every stage or in none. false keeps every node.`,
   ),
   nodeValue: z.union([z.enum(['value', 'share', 'value-share']), z.literal(false)]).optional().describe(
     "What a node prints in bold after its name: 'value' (default), 'share' of its column's total, or 'value-share' as \"420 (38%)\". A percent format applies to the shares. false prints the name only; the marks, hover and records keep the value, and linkValue still decides the ribbon values.",

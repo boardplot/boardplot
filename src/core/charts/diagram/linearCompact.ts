@@ -74,10 +74,10 @@ export function layoutLinearCompact(
     mode = 'columns';
     const captionH = Math.max(0, maxOf(steps.map((node) => (captionLines(node, pitch - u)?.lines.length ?? 0) * captionLineH)));
     const height = rowH + (captionH > 0 ? 3 * u + captionH : 0);
-    // The wide layout leaves two name sizes above the row. Include that
-    // gap in content sizing; a pinned short plot may use less of the gap.
+    // At open height the wide layout leaves two name sizes above the row, and
+    // content sizing counts them. On a set height the row starts under the title.
     const spare = Math.max(0, plot.h - height);
-    const top = q(plot.y + Math.min(headerGap, spare) + Math.max(0, (spare - headerGap) / 2));
+    const top = q(plot.y + (fixedHeight ? 0 : Math.min(headerGap, spare) + Math.max(0, (spare - headerGap) / 2)));
     if (headerGap > 0) extent.push(qRect({ x: plot.x, y: top - headerGap, w: plot.w, h: height + headerGap }));
     steps.forEach((node, index) => {
       const x = plot.x + index * pitch;
@@ -128,7 +128,7 @@ export function layoutLinearCompact(
     const rowPitch = Math.max(bandH + stackGap, maxOf(steps.map((node) =>
       (captionLines(node, captionW)?.lines.length ?? 0) * captionLineH + stackGap)));
     const height = (n - 1) * rowPitch + bandH + point;
-    const top = plot.y + Math.max(0, (plot.h - height) / 2);
+    const top = plot.y + (fixedHeight ? 0 : Math.max(0, (plot.h - height) / 2));
     steps.forEach((node, index) => {
       const x = q(plot.x);
       const y = q(top + index * rowPitch);

@@ -3,6 +3,7 @@
  * links, node totals and the Other bucket. No text and no geometry.
  */
 
+import { resolveHighlight } from '../../normalize/shared';
 import { parseFormatExample } from '../../formatSpec';
 import type { Id } from '../../types/cell';
 import type { LintWarning } from '../../types/scene';
@@ -162,7 +163,8 @@ export function sankeyGraph(data: SankeyData, options: SankeyOptions): SankeyGra
     const share = otherOption.share ?? SANKEY_OTHER_SHARE;
     const columnTotal = new Array<number>(columnCount).fill(0);
     for (const node of nodes) columnTotal[node.column]! += node.value;
-    const small = (node: GraphNode) => node.value < share * columnTotal[node.column]!;
+    const highlights = resolveHighlight(options.highlight);
+    const small = (node: GraphNode) => !highlights.includes(node.id) && node.value < share * columnTotal[node.column]!;
     // With stages an id folds in every stage where it appears, or nowhere.
     const foldable = nodes.filter((node) => (staged ? nodes.every((same) => same.id !== node.id || small(same)) : small(node)));
     const fold = new Set(foldable.filter((node) => (staged ? foldable.some((other) => other.id !== node.id)
