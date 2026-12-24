@@ -82,17 +82,8 @@ export function placeEndNames(env: LineEnv, domain: LineDomain, area: LineArea, 
 }
 
 /** Phase 3: every label request, in the order the solver has always seen them. */
-export function planLineLabels(
-  env: LineEnv,
-  domain: LineDomain,
-  area: LineArea,
-  paints: LinePaints,
-  text: LineText,
-  reserves: LineReserves,
-  scene: LineMarkGeometry | undefined,
-  warnings: LintWarning[],
-  names = placeEndNames(env, domain, area, paints, text, reserves, scene?.marks, scene?.rendered.paintedAreaCats),
-): LineLabelPlan {
+export function planLineLabels(env: LineEnv, domain: LineDomain, area: LineArea, paints: LinePaints, text: LineText, reserves: LineReserves,
+  scene: LineMarkGeometry | undefined, warnings: LintWarning[], names = placeEndNames(env, domain, area, paints, text, reserves, scene?.marks, scene?.rendered.paintedAreaCats)): LineLabelPlan {
   const { isBump, theme, size, measure, highlights } = env;
   const { drawnSeries, cats, rowOf, isStacked, isArea, cumTop, cumBot, interpolationFor } = domain;
   const { plot, pointY: y, xOf, categoryOrder } = area;

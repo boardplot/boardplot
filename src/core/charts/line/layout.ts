@@ -280,15 +280,7 @@ export interface LineDerived {
 }
 
 /** After the solver: hidden target labels, the leader paths, the ratio tier. */
-function settleLineLabels(
-  env: LineEnv,
-  area: LineArea,
-  scene: LineMarkGeometry,
-  plan: LineLabelPlan,
-  solved: SolveResult,
-  occupied: OccupiedIndex,
-  warnings: LintWarning[],
-): FinalizedRatioTier | undefined {
+function settleLineLabels({ env, area, scene, plan, solved, occupied, warnings }: Omit<LineAssembly, 'annResult' | 'ratioTierResult' | 'lane'>): FinalizedRatioTier | undefined {
   for (const label of solved.placed) {
     if (!scene.targetLabelIds.has(label.id) || label.hidden !== 'collision') continue;
     warnings.push({
@@ -344,17 +336,7 @@ function lineCategoryBandResolver(domain: LineDomain, area: LineArea): (category
 }
 
 /** Phase 4: the annotation pass, anchored on the drawn points. */
-function annotateLine(
-  env: LineEnv,
-  domain: LineDomain,
-  area: LineArea,
-  reserves: LineReserves,
-  scene: LineMarkGeometry,
-  occupied: OccupiedIndex,
-  solveCtx: SolveCtx,
-  labelRequests?: LabelRequest[],
-  printedLabels?: readonly PlacedLabel[],
-): AnnotatePassResult {
+function annotateLine({ env, domain, area, reserves, solveCtx }: LinePassHead, scene: LineMarkGeometry, occupied: OccupiedIndex, labelRequests?: LabelRequest[], printedLabels?: readonly PlacedLabel[]): AnnotatePassResult {
   const annotations = withoutEvents(reserves.annList);
   if (!annotations.length && !labelRequests?.length && isCachedTextMeasurer(env.measure)) return emptyAnnotatePass();
   const { options, cats, dataSeries, drawnSeries, refSeries, pv, rowOf, isStacked, cumTop, rebased, absOf, compositionInvalidAt } = domain;
@@ -550,7 +532,6 @@ function lineAnomalyMarks(theme: Theme, domain: LineDomain, anomaly: LineAnomaly
   });
 }
 
-
 /** The derived receipts: live window, endpoints, bump, fan, phases, insets, ratio tier, tick band. */
 function lineDerived(
   domain: LineDomain,
@@ -616,20 +597,11 @@ function lineDerived(
   };
 }
 
-interface LineAssembly {
-  env: LineEnv;
-  paints: LinePaints;
-  domain: LineDomain;
-  area: LineArea;
-  text: LineText;
-  reserves: LineReserves;
-  scene: LineMarkGeometry;
-  plan: LineLabelPlan;
+interface LineAssembly extends Pick<LinePassHead, 'env' | 'paints' | 'domain' | 'area' | 'text' | 'reserves' | 'scene' | 'plan' | 'warnings'> {
   solved: SolveResult;
   annResult: AnnotatePassResult;
   ratioTierResult: FinalizedRatioTier | undefined;
   occupied: OccupiedIndex;
-  warnings: LintWarning[];
   lane: EmittedLane | undefined;
 }
 
@@ -1494,7 +1466,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   let annResult: AnnotatePassResult | undefined;
   const solve = (requests: LabelRequest[], onHidden?: (label: PlacedLabel) => void): SolveResult => {
     if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden);
-    annResult = annotateLine(env, domain, area, reserves, scene, occupied, solveCtx, requests);
+    annResult = annotateLine(head, scene, occupied, requests);
     const ids = new Set(requests.map((request) => request.id));
     const placed = annResult.labels.filter((label) => ids.has(label.id));
     annResult.labels = annResult.labels.filter((label) => !ids.has(label.id));
@@ -1576,8 +1548,9 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   applyValueAxisTitleInk(solved.placed);
   for (const label of solved.placed) if (hosts.has(label.id)) label.printedIn = hosts.get(label.id)!;
   pushAll(warnings, solved.warnings);
-  const ratioTierResult = settleLineLabels(env, area, scene, plan, solved, occupied, warnings);
-  annResult ??= annotateLine(env, domain, area, reserves, scene, occupied, solveCtx, undefined, solved.placed);
+  const drawn = { ...head, scene, plan, solved, occupied, warnings };
+  const ratioTierResult = settleLineLabels(drawn);
+  annResult ??= annotateLine(head, scene, occupied, undefined, solved.placed);
   const diffHidden = annResult.placed.some((ann) => ann.kind === 'diff' && annResult!.labels.some((label) => label.id === ann.labelId && label.hidden === 'collision'));
   if (!joint && diffHidden) {
     const diffFirst = { ...options, [DIFF_FIRST]: true } as LineOptions;
@@ -1621,9 +1594,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     const sides = textSides(theme, options, size.width);
     centreEndNames({ placed: solved.placed, plan: area.catPlan, cats: domain.cats, xOf: area.xOf, sides: { left: sides.left, right: size.width - sides.right }, occupied, pad: solveCtx.labelPad! - 1e-6 });
   }
-  const geometry = assembleLineGeometry({
-    env, domain, area, text, reserves, scene, plan, solved, annResult, ratioTierResult, occupied, warnings, lane, paints,
-  });
+  const geometry = assembleLineGeometry({ ...drawn, annResult, ratioTierResult, lane });
   // Read by layoutLine only; a symbol key stays out of the published geometry.
   if (domain.variant === 'area') Object.assign(geometry, { [FIRST_VALUES]: firstValues(domain, geometry) });
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
