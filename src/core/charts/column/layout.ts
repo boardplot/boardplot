@@ -632,6 +632,9 @@ const droppedValue = (label: PlacedLabel) => !shownValue(label) && (label.hidden
 
 const withValueAxis = (options: AnomalyColumnOptions): AnomalyColumnOptions => ({ ...options, valueAxis: { ...options.valueAxis, show: true } });
 
+const labelsOff = (data: ChartData) => new Set(data.series.flatMap(s => s.values.flatMap((cell, ci) =>
+  cellMeta(cell)?.label === false ? [`${s.id}|${data.categories[ci]?.id}`] : [])));
+
 /**
  * Whether automatic value labels leave a column with no number while the
  * value axis is off by default: a grouped column with no value label, or a
@@ -641,24 +644,23 @@ const withValueAxis = (options: AnomalyColumnOptions): AnomalyColumnOptions => (
  */
 function unnumberedColumn(data: ChartData, options: AnomalyColumnOptions, { labels, marks }: Pick<ColumnPass, 'labels' | 'marks'>): boolean {
   if (options.valueAxis?.show !== undefined || panelTypeClass(options) !== undefined) return false;
-  const values = new Map<string, PlacedLabel[]>();
+  // A printed value wins over every missing value on that stack.
+  const values = new Map<string, boolean>();
   for (const label of labels) {
     if (!columnValue(label)) continue;
+    const shown = shownValue(label);
+    if (!shown && !droppedValue(label)) continue;
     for (const key of [`${label.owner.seriesId}|${label.owner.categoryId}`, `|${label.owner.categoryId}`]) {
-      values.set(key, [...(values.get(key) ?? []), label]);
+      if (shown || !values.has(key)) values.set(key, shown);
     }
   }
-  const pointsOn = kindSetting(options, 'point') !== false;
-  const cellOff = new Set(data.series.flatMap((s) => s.values.flatMap((cell, ci) =>
-    cellMeta(cell)?.label === false ? [`${s.id}|${data.categories[ci]?.id}`] : [])));
-  return marks.bars.some((bar) => {
-    if (bar.segments) {
-      const own = values.get(`|${bar.categoryId}`) ?? [];
-      return own.some(droppedValue) && !own.some(shownValue);
-    }
+  if (marks.bars[0]?.segments) return marks.bars.some(bar => values.get(`|${bar.categoryId}`) === false);
+  if (kindSetting(options, 'point') === false) return false;
+  // Thinning can omit a grouped value altogether. Only missing values need a check for an authored opt-out.
+  let off: Set<string> | undefined;
+  return marks.bars.some(bar => {
     const key = `${bar.seriesId}|${bar.categoryId}`;
-    // Thinning offers no label to a grouped column at all, so a missing label counts as dropped.
-    return pointsOn && !cellOff.has(key) && !(values.get(key) ?? []).some(shownValue);
+    return !values.get(key) && !(off ??= labelsOff(data)).has(key);
   });
 }
 
@@ -712,7 +714,7 @@ function layoutColumnWithNotes(
     // The first pass usually shows the gap already, so the settling passes are not spent on it.
     try {
       const pass = layoutColumnSettled(data, options, keepEachValue, probe, (first) => unnumberedColumn(data, options, first), heightAxes);
-      if (pass && !unnumberedColumn(data, options, pass)) return pass;
+      if (pass) return pass;
     } catch (error) {
       if (error === SHORT_WITHOUT_AXIS || (error instanceof ColumnHeightTrial && options.valueAxis?.show === undefined)) {
         // The hidden-axis row is short, but its label solve could still choose the axis.
@@ -750,7 +752,7 @@ function layoutColumnWithNotes(
   return drawnAlike(options, () => layoutColumnSettled(data, withValueAxis(options), keepEachValue, probe, undefined, heightAxes)!);
 }
 
-/** The settled column; undefined when `stopAfterFirst` says so after the first pass. */
+/** Check the first pass and any replacement for columns that need the value axis. */
 function layoutColumnSettled(
   data: ChartData,
   options: AnomalyColumnOptions,
@@ -789,7 +791,8 @@ function layoutColumnSettled(
     return settled;
   };
   options = run(options, stopAfterFirst !== undefined);
-  if (!probe.checked && stopAfterFirst?.(pass)) return undefined;
+  const checked = probe.checked ? undefined : pass;
+  if (checked && stopAfterFirst?.(checked)) return undefined;
   // A CAGR arm too low to give its arrow end the minimum shaft (MIN_LEG)
   // gets the room it lacked over the plot, and the chart is laid out again.
   for (let round = 0, pad = 0; round < 3 && pass.legDeficit > 0.5; round++) {
@@ -879,7 +882,7 @@ function layoutColumnSettled(
   // Extra label notes can disappear at a taller frame; the first note-free bound still applies.
   plotChromeFloor.delete(pass.frame);
   if (Number.isFinite(minimumChrome)) (reserved ? searchChromeFloor : plotChromeFloor).set(pass.frame, minimumChrome);
-  return pass;
+  return pass !== checked && stopAfterFirst?.(pass) ? undefined : pass;
 }
 
 type AxisHeightTest = (height: number, floor: number) => boolean;
@@ -1180,8 +1183,7 @@ function layoutColumnPass(
     const font = compactValueLabelFont({ family: theme.type.family, ...theme.type.label }, theme.type.footnote, options.target, textScaleOf(options));
     if (!groupedValueLabelPolicy('vertical', groupedOffsets(bandwidth, domain.dataSeries.length)[0]!.size,
       domain.dataSeries.length, [], theme.type.label.size, font.size).firstSeriesOnly) return;
-    const off = new Set(data.series.flatMap(s => s.values.flatMap((cell, ci) =>
-      cellMeta(cell)?.label === false ? [`${s.id}|${data.categories[ci]?.id}`] : [])));
+    const off = labelsOff(data);
     // Rotation can only narrow this band. Thinned, unprotected values have no
     // request to solve, so the completed pass would turn the axis on too.
     if (domain.dataSeries.slice(1).some(s => !domain.highlights.has(s.id) && domain.cats.some((c, ci) =>
