@@ -100,13 +100,12 @@ export function heatRanges(
     if (column.cellEncoding?.type !== 'heat') continue;
     if (column.kind !== 'value' && column.kind !== 'computed') continue;
     const spec = column.format === undefined ? undefined : parseFormatExample(column.format);
-    // A stepped lane measures the DATA rows only: the closing row of
-    // a cohort grid sums an active base into five figures, and with it in the
-    // lane every cohort cell fell into the lightest band. The continuous lane
-    // keeps counting every row, so no shipped tint moves. A traffic light
-    // judges each cohort against the data rows' average.
+    // A lane measures the DATA rows only: the closing row sums the column, and
+    // with it in the lane every other cell fell into the lightest tint. A
+    // continuous lane that paints its totals (excludeTotals false) counts them.
+    // A traffic light judges each cohort against the data rows' average.
     const status = column.cellEncoding.scale === 'status';
-    const dataOnly = column.cellEncoding.steps !== undefined || status;
+    const dataOnly = column.cellEncoding.steps !== undefined || status || column.cellEncoding.excludeTotals;
     const values: number[] = [];
     let total: number | undefined;
     for (const row of rows) {
