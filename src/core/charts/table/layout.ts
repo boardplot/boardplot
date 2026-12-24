@@ -199,7 +199,7 @@ export function prepareTableExecutor(authoredData: TableData, initialOptions: Ta
     const input = prepareTableData(authoredData, options);
     // Width-search markers belong to the registry. A complete raw table answer is identical at the same frame.
     const { [WIDTH_PROBE]: _width, ...keyOptions } = options as LayoutOptions & { [WIDTH_PROBE]?: unknown };
-    if (_width === TABLE_WIDTH_TEST) (keyOptions as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] = TABLE_WIDTH_TEST;
+    if (_width === TABLE_WIDTH_TEST && !(options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height) (keyOptions as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] = TABLE_WIDTH_TEST;
     if (typeof options.theme !== 'string') keyOptions.theme = { preset: options.theme?.preset, overrides: resolveTheme(options.theme) };
     return memoLayout(input, keyOptions, () => {
       const planned = { ...snapshotTableOptions(options), [PLAN_ONLY]: true };
@@ -1072,7 +1072,7 @@ function prepareTableCandidate(
     cellPads.set(probe, pad);
     return probe;
   }
-  const tableMiss = (options as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] === TABLE_WIDTH_TEST
+  const tableMiss = !(options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height && (options as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] === TABLE_WIDTH_TEST
     && size.width + SIZE_TOLERANCE < size.width - plot.w + minimumW;
   // An open-height floor reads only minWidth; neither the ladder nor withFloor consumes its row geometry.
   if ((sizingOnly && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && !heightOmitted(options.size))
