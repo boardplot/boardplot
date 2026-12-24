@@ -726,14 +726,14 @@ function orderPanels(
 }
 
 function panelCaptionBand(panel: GridPanelSpec, theme: ReturnType<typeof resolveTheme>, measure: TextMeasurer,
-  slot: Rect, highlighted: Set<string>, compact = false, shift = 0, left?: number): { nodes: SceneNode[]; claims: Geometry['debug']['occupied'] } {
+  slot: Rect, highlighted: Set<string>, compact = false, shift = 0, left?: number, height?: number): { nodes: SceneNode[]; claims: Geometry['debug']['occupied'] } {
   const margin = isRecord(panel.options?.margin) ? panel.options.margin : {};
   // An unset side follows the shared margin at the panel width (16/24/28), not a literal 28.
   const sides = canvasMargin(theme, slot.w);
   // `left`: the x the labels of a plot-edge group share, inside the panel.
   const inner = left ?? numeric(margin.left, sides.left);
   const x = slot.x + inner;
-  let y = slot.y + numeric(margin.top, 20) - measureCaptionBand(panel, theme, measure, slot.w, compact, left) + shift;
+  let y = slot.y + numeric(margin.top, 20) - (height ?? measureCaptionBand(panel, theme, measure, slot.w, compact, left)) + shift;
   const nodes: SceneNode[] = [];
   const claims: Geometry['debug']['occupied'] = [];
   for (const [part, value, font, ink] of [
@@ -746,14 +746,10 @@ function panelCaptionBand(panel: GridPanelSpec, theme: ReturnType<typeof resolve
     const { lines, title } = text;
     const id = `panel:${panel.id}:${part === 'panelCaption' ? 'caption' : 'title'}`;
     const rect = { x, y, w: text.width, h: text.height };
-    const occupied = createOccupiedIndex(rect);
-    const solved = solveLabels([{ id, kind: 'annotation', typeRole: 'axis', owner: {}, text: value, lines, ...(title ? { title } : {}), font,
-      priority: PRIORITY.total, candidates: [{ slot: 'panelCaption', rect, penalty: 0 }], role: 'note' }], occupied, {
-      density: 'full', pins: {}, measure, plot: rect, canvas: rect,
-      darkInk: theme.color.ink, lightInk: theme.color.inkInverse, labelPad: 0,
-    });
-    // Caption bands reserve the full line box, so text uses its top edge.
-    pushAll(nodes, labelsToNodes(theme, solved.placed.map(label => ({ ...label, capHeight: undefined })), () => font).map(node => node.t === 'text' ? { ...node, ink, part } : node));
+    // Each caption owns its entire box. There is one position and no other label in it.
+    if (measure !== defaultMeasurer) measure.capHeight?.(font);
+    nodes.push({ t: 'text', id: `label:${id}`, x, y, lines, ...(title ? { title } : {}), align: 'start',
+      font, ink, halo: false, backing: undefined, owner: {}, part, typeRole: 'axis', role: 'note' });
     claims.push({ rect, kind: 'frame', owner: {} });
     y += text.height + 2;
   }
@@ -936,6 +932,7 @@ function layoutLegacyGrid(
   const rowCaptionFont = { family: theme.type.family, ...theme.type.axis };
   const rowCaptionHeight = rowCaption
     ? measuredCaption(rowCaption, rowCaptionFont, canvasWidth - gridMargin.left - gridMargin.right, measure).height + 6 : 0;
+  const captionHeights: number[] = [];
   const preparedPanels = groupResult.panels.map((panel, index) => {
     const panelOptions = panel.options ?? {};
     // Facets: the grid's canvas margin and gutter are the panel's side margins; a
@@ -946,6 +943,7 @@ function layoutLegacyGrid(
       ...(isRecord(panelOptions.margin) ? panelOptions.margin : {}) };
     // Measured at the margins the panel is drawn with, so a heading that fits one line reserves one.
     const captionHeight = compactTiers ? 0 : measureCaptionBand({ ...panel, options: { ...panelOptions, margin } }, theme, measure, slotWidth);
+    if (!compactTiers && measure === defaultMeasurer) captionHeights[index] = captionHeight;
     const { title: panelTitle, ...panelWithoutTitle } = panel;
     const axis = isRecord(panelOptions.valueAxis) ? panelOptions.valueAxis : {};
     const firstRow = index < columns;
@@ -1015,11 +1013,12 @@ function layoutLegacyGrid(
     resolveHighlight(options.highlight).filter((id) => preparedPanels.some((panel) => panel.id === id)),
   );
 
-  const facetPull = preparedPanels[0] && measureCaptionBand(preparedPanels[0], theme, measure, slotWidth) > 0 ? pulled : 0;
+  const heightOf = (i: number) => captionHeights[i] ?? measureCaptionBand(preparedPanels[i]!, theme, measure, slotWidth);
+  const facetPull = preparedPanels[0] && heightOf(0) > 0 ? pulled : 0;
   if (rowCaption && preparedPanels.length > 0) {
     // The row caption sits above the first panel's heading band, across the grid.
     const first = preparedPanels[0]!;
-    const top = numeric(first.options.margin.top, 20) - measureCaptionBand(first, theme, measure, slotWidth);
+    const top = numeric(first.options.margin.top, 20) - heightOf(0);
     const band = panelCaptionBand({ id: 'grid', type: 'text', data: {}, caption: rowCaption, options: { margin: { left: 0, right: 0, top } } },
       theme, measure, { ...slots[0]!, w: canvasWidth - gridMargin.left - gridMargin.right }, highlighted, false, facetPull);
     pushAll(captionNodes, band.nodes);
@@ -1030,8 +1029,9 @@ function layoutLegacyGrid(
   // stands in the heading, such as a raised row over full columns, lowers the
   // plot by the same rule. Both move with the plot top, so one more layout seats them.
   let headClash = 0;
-  for (const entry of captionSlots) {
-    const band = panelCaptionBand(entry.panel, theme, measure, entry.slot, highlighted, false, measureCaptionBand(entry.panel, theme, measure, slotWidth) > 0 ? pulled : 0);
+  for (const [i, entry] of captionSlots.entries()) {
+    const band = panelCaptionBand(entry.panel, theme, measure, entry.slot, highlighted, false, heightOf(i) > 0 ? pulled : 0,
+      undefined, entry.slot.w === slotWidth ? captionHeights[i] : undefined);
     entry.titleNodeId = band.nodes.find(n => n.part === 'panelTitle')?.id;
     entry.captionNodeId = band.nodes.find(n => n.part === 'panelCaption')?.id;
     pushAll(captionNodes, band.nodes);
@@ -3109,8 +3109,8 @@ function measureCaptionBand(
   compact = false,
   left?: number,
 ): number {
+  if (!panel.title && !panel.caption) return 0;
   const margin = isRecord(panel.options?.margin) ? panel.options.margin : {};
-  // An unset side follows the shared margin at the panel width, not a literal 28.
   const sides = canvasMargin(theme, slotWidth);
   const width = Math.max(1, slotWidth - (left ?? numeric(margin.left, sides.left)) - numeric(margin.right, sides.right));
   const heightOf = (text: string, font: FontSpec) => measuredCaption(text, font, width, measure).height;
