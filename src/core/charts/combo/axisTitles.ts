@@ -84,11 +84,8 @@ const TITLE_GAP = 4;
 const TITLE_TOP = 4;
 
 /**
- * The engine draws an axis title only when the author wrote one in
- * `axisTitles`. It composes none from series labels and units, and reserves
- * the title row only when a title is drawn. Longer titles wrap in their
- * measured slot. `anchorComboAxisTitles` moves each over its own tick column once
- * the plot is final.
+ * Plans the titles it is given (keyedAxisTitles in plot.ts) and reserves the title row only when a title is drawn. Longer titles wrap in
+ * their measured slot. `anchorComboAxisTitles` moves each over its own tick column once the plot is final.
  */
 export function planComboAxisTitles<T extends AxisSeries>(input: AxisTitleInput<T>): ComboAxisTitles {
   const result: ComboAxisTitles = { height: 0, requests: [], paints: new Map(), swatches: new Map(), warnings: [] };

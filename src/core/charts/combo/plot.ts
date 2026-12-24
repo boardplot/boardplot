@@ -62,7 +62,7 @@ import {
 import type { Id } from '../../types/cell';
 import type { MarkerShape } from '../../types/data';
 import { MARKER_MAX_CATS } from '../line/shared';
-import type { LabelContent, LabelKind, LegendOptions } from '../../types/options';
+import type { ComboOptions, LabelContent, LabelKind, LegendOptions } from '../../types/options';
 import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
 import { planComboAxisTitles } from './axisTitles';
 import { comboValueLabels, endpointGutters, drawsShares, INSIDE_ENDPOINT_IDS, insideEndpointGutters, prepareComboEndpointTexts, type EndpointGutters } from './endpoints';
@@ -357,7 +357,7 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   }));
   const painted = columns.flatMap((s) => s.vals.flatMap((val) => (val.v === null || val.v === 0 ? [] : [scenarioPattern(s, val)])));
   // The dual-axis key rule: a series its axis title keys with a swatch leaves the key row.
-  const axisKeyed = axisKeyedSeries(domain);
+  const axisKeyed = keyedAxisTitles(domain).keyed;
   const undrawn = new Set([...columns, ...lines, ...refs].filter(s => s.vals.every(val => val.v === null)).map(s => s.id));
   let items: LegendItemInput[] = [
     ...columnItems,
@@ -397,19 +397,37 @@ function comboLegend(env: ComboEnv, domain: ComboDomain, paints: ComboPaints): F
   return { options: legendOpts, items };
 }
 
-/** On a second value scale an authored axis title over exactly one series carries its swatch, and the key row leaves that series out. */
-function axisKeyedSeries(domain: ComboDomain): Set<Id> {
+/**
+ * The axis titles with their units, and the series they key. On a second value scale a title over exactly one series carries its swatch, and
+ * the key row leaves that series out. Where the anatomy has a key, an axis title the author left out names its one series beside the unit
+ * ("Revenue, $m"), so the unit makes no second key.
+ */
+function keyedAxisTitles(domain: ComboDomain): { titles: NonNullable<ComboOptions['axisTitles']>; keyed: Set<Id> } {
+  const { options, columns } = domain;
+  const titles = { ...options.axisTitles };
   const keyed = new Set<Id>();
+  if (!domain.secondaryActive) return { titles, keyed };
   // Pareto's highlight key paints its columns in two colours: no single swatch names them.
-  const highlightKeyed = (domain.options as { [HIGHLIGHT_KEY]?: HighlightKey })[HIGHLIGHT_KEY] !== undefined;
-  if (!domain.secondaryActive || kindSetting(domain, 'axisTitle') === false) return keyed;
-  const active = { primary: domain.showPrimaryAxis || domain.ticksFromLabels === true, secondary: domain.rightTicks.length > 0 || domain.secondaryTicksHidden };
-  for (const side of ['primary', 'secondary'] as const) {
-    if (!active[side] || !domain.options.axisTitles?.[side]) continue;
-    const series = domain.data.filter((s) => s.axis === side);
-    if (series.length === 1 && !(highlightKeyed && series[0]!.kind === 'column')) keyed.add(series[0]!.id);
+  const highlightKeyed = (options as { [HIGHLIGHT_KEY]?: HighlightKey })[HIGHLIGHT_KEY] !== undefined;
+  const titled = kindSetting(domain, 'axisTitle') !== false;
+  const sides = (['primary', 'secondary'] as const).map((side) => {
+    const group = domain.data.filter((s) => s.axis === side);
+    const units = new Set(group.map((s) => s.unit).filter(Boolean));
+    const active = side === 'primary' ? domain.showPrimaryAxis || domain.ticksFromLabels === true : domain.rightTicks.length > 0 || domain.secondaryTicksHidden;
+    return { side, only: titled && active && group.length === 1 && !(highlightKeyed && group[0]!.kind === 'column') ? group[0] : undefined,
+      // Under unitShown the host prints options.unit, so the primary title leaves it out.
+      unit: side === 'primary' && options.unit ? (options.unitShown ? undefined : options.unit) : units.size === 1 ? [...units][0] : undefined };
+  });
+  // A title swatch has no pattern, so a plan or forecast column keeps its entry in the key row.
+  const named = domain.anatomy && options.legend !== undefined && options.legend !== 'none' && options.legend !== 'auto'
+    && columns.every((s) => !scenarioPattern(s, {})) && sides.some(({ side, only, unit }) => only && unit && !titles[side]);
+  for (const { side, only, unit } of sides) {
+    // One key: beside an axis that names its series, the one series of the other axis leaves the key row too.
+    if (named && only && (unit || sides.every((other) => other.only))) titles[side] ??= only.label;
+    if (only && titles[side]) keyed.add(only.id);
+    if (unit && !textCarriesUnit(titles[side] ?? '', unit)) titles[side] = titles[side] ? `${titles[side]}, ${unit}` : unit;
   }
-  return keyed;
+  return { titles, keyed };
 }
 
 /** The scale-dependent frame inputs. Plot reserves do not change the frame. */
@@ -659,15 +677,7 @@ export function comboPlotArea(
   const totalsRow = gtContent && !(domain.anatomy && columns.length === 1) && (keylessLimit || !totalsAirInScale) ? gtH + 6 : 0;
   // A tinted column fill is no text colour: its axis title takes the ink.
   const columnTitlePaint = (paint: Paint): Paint => ('tint' in paint && paint.tint !== undefined ? { token: 'ink' } : paint);
-  const titles = { ...domain.options.axisTitles };
-  if (domain.secondaryActive) for (const side of ['primary', 'secondary'] as const) {
-    const group = domain.data.filter(s => s.axis === side);
-    const units = new Set(group.map(s => s.unit).filter(Boolean));
-    const shared = units.size === 1 ? [...units][0] : undefined;
-    // Under unitShown the host prints options.unit, so the primary title leaves it out.
-    const unit = side === 'primary' && options.unit ? (options.unitShown ? undefined : options.unit) : shared;
-    if (unit && !textCarriesUnit(titles[side] ?? '', unit)) titles[side] = titles[side] ? `${titles[side]}, ${unit}` : unit;
-  }
+  const { titles, keyed } = keyedAxisTitles(domain);
   const axisTitles = planComboAxisTitles({
     series: domain.data, titles,
     active: { primary: (showPrimaryAxis || domain.ticksFromLabels === true) && kindSetting(domain, 'axisTitle') !== false,
@@ -681,8 +691,8 @@ export function comboPlotArea(
     paintOf: (s) => s.kind === 'column'
       ? highlights.has(s.id) ? { token: 'focus' } : columnTitlePaint(paints.key(s, columns.indexOf(s)))
       : paints.line(s, lines.indexOf(s)),
-    ...(domain.anatomy || axisKeyedSeries(domain).size > 0 ? {
-      swatchOf: (s: NormSer) => !domain.anatomy && !axisKeyedSeries(domain).has(s.id) ? undefined : s.kind === 'line'
+    ...(domain.anatomy || keyed.size > 0 ? {
+      swatchOf: (s: NormSer) => !domain.anatomy && !keyed.has(s.id) ? undefined : s.kind === 'line'
         ? { kind: 'line' as const, paint: paints.line(s, lines.indexOf(s)), width: paints.lineWidth(s, lines.indexOf(s)), dash: paints.dash(s),
           lineCap: paints.dash(s)?.join(',') === dashToken(theme, 'dotted').join(',') ? 'round' as const : 'butt' as const,
           ...(paints.lineHollow(s) ? { hollow: true } : {}) }

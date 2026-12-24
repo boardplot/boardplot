@@ -532,3 +532,17 @@ it('prints a column value in its column when a reference mark stands above it', 
     expect(rectContains(geometry.marks.columns.find((column) => column.categoryId === quarter)!.rect, value.rect, 0), quarter).toBe(true);
   }
 });
+
+// The dual-axis anatomy drew two keys: "Revenue, Margin" and under it "$m, %".
+it('names each series beside its unit in one key when each axis carries one series', () => {
+  const key = (options: Partial<ComboOptions>, extra: ChartData['series'] = []) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+      categories: [{ id: 'a' }, { id: 'b' }],
+      series: [{ id: 'r', label: 'Revenue', values: [80, 120] }, ...extra, { id: 'm', label: 'Margin', unit: '%', kind: 'line', axis: 'secondary', values: [10, 15] }],
+    }, options: { unit: '$m', dualAxis: { anatomy: true }, ...options } } as never)));
+    return [geometry.legend?.items.map((item) => item.id) ?? [], geometry.labels.flatMap((label) => label.kind === 'axisTitle' ? label.text : [])];
+  };
+  expect(key({})).toEqual([[], ['Revenue, $m', 'Margin, %']]);
+  expect(key({ legend: 'none' })).toEqual([[], ['$m', '%']]);
+  expect(key({}, [{ id: 's', label: 'Services', values: [20, 30] }])).toEqual([['r', 's'], ['Margin, %', '$m']]);
+});

@@ -381,6 +381,8 @@ function layoutWithKeys<D, O extends ChartOptions, M extends object, DV extends 
       ? compactOptions(definition.type, candidateOptions) : candidateOptions);
     return !probe.refused && legendIsCovered(baseline, probe, data, baselineOptions) ? baseline : candidate;
   }
+  // A combo with one series on each axis carries its whole key in the axis titles.
+  if (candidate.labels.some(label => label.kind === 'axisTitle' && !baseline.labels.some(({ id, text }) => id === label.id && text === label.text))) return candidate;
   if (!candidate.legend?.items.length) return baseline;
   const candidateIds = new Set(candidate.legend.items.map((item) => item.id));
   // The compact event key's entries (`__event…`) give way to a series key, so they do not hold the baseline.
