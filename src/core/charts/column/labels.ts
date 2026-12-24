@@ -760,11 +760,17 @@ export function planColumnTotals(
   const late = thinned && variant !== 'stacked100' && triesLateTotals(domain.options, domain.annList.some(annotation => annotation.kind === 'valueLine'))
     ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null), posTopP, band, idAt) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
-  const beside = !reuse && totals.some((total) => total?.net) ? seats(totalFont) : row;
-  const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
-    { x: band.position(n), y: y(posTopP[n]!), w: band.bandwidth, h: y(negBotP[n]!) - y(posTopP[n]!) },
-    ...(beside[n] && !skips(n) ? [{ ...beside[n]!, x: beside[n]!.x - 4, w: beside[n]!.w + 8 }] : []),
-  ]);
+  // Every net starts four pixels above its own column and only moves up. The same obstacles serve all nets.
+  const obstacles: Rect[] = [];
+  if (totals.some(total => total?.net)) {
+    const beside = reuse ? row : seats(totalFont);
+    if (triesSeat(domain.options, false)) cats.forEach((_, ci) => {
+      const top = y(posTopP[ci]!);
+      obstacles.push({ x: band.position(ci), y: top, w: band.bandwidth, h: y(negBotP[ci]!) - top });
+      const rect = beside[ci];
+      if (rect && !skips(ci)) obstacles.push({ ...rect, x: rect.x - 4, w: rect.w + 8 });
+    });
+  }
   // Below this line a net beside its column would take the seats of the next names (6 px down, 2 px of air).
   const namesFrom = domain.connectorsOn && area.showCatRow ? area.catRowY + 4 : 0;
   cats.forEach((c, ci) => {
@@ -777,13 +783,13 @@ export function planColumnTotals(
     let totalCandidates: SlotCandidate[];
     if (net) {
       totalCandidates = netTotalCandidates(domain.options, measure(text, strongFont), band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
-        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci)).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom);
+        ci + 1 < cats.length ? band.position(ci + 1) : undefined, obstacles).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom);
     } else {
       // The row already measured the total at its stack end. Clamp it to the plot without moving the neighbours' seats.
       const natural = reuse ? row[ci]! : seat(ci, words?.size ?? measure(text, totalFont));
       const { w, h } = natural;
       const x = Math.max(area.plot.x, Math.min(natural.x, area.plot.x + area.plot.w - w));
-      const candidate = { slot: above ? 'aboveStack' : 'belowStack', rect: { ...natural, x }, penalty: 0, overRules: true };
+      const candidate = { slot: above ? 'aboveStack' : 'belowStack', rect: { x, y: natural.y, w, h }, penalty: 0, overRules: true };
       totalCandidates = [candidate];
       // A wide total in a thinned row can rise over its neighbours. Only one displaced sideways takes a leader.
       if (thinned && above) {
