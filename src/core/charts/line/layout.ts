@@ -948,6 +948,8 @@ interface LineDraw {
   /** LineArea.movedBy of every pass since the last top-level one. */
   moved: LineArea['movedBy'][];
   movedBy: Map<LineGeometry, LineArea['movedBy'][]>;
+  initial?: { options: LineOptions; air: number };
+  firstLoss?: { movedBy: LineArea['movedBy']; air: number };
   /** In some pass the seats that a name's own line crosses would move a label in their turn: only then is the drawing with them another one. */
   turned?: boolean;
   prepared?: { domain: LineDomain; warnings: LintWarning[] };
@@ -990,7 +992,11 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   let options = withLocaleStrings(authoredOptions as LineOptions);
   const { times: before } = marginAir;
   draw.scaled = false;
-  let geometry = layoutWith(options, gridKey);
+  draw.initial ??= { options, air: before };
+  const miss = KEY_FIRST in options && draw.firstLoss;
+  if (miss) marginAir.times += miss.air;
+  let geometry = layoutWith(miss ? namedInKey(options) : options, gridKey);
+  if (miss) draw.moved.unshift(miss.movedBy);
   if (draw.scaled) options = withValueAxis(options);
   const env = resolveLineEnv(options, []);
   const plain = shorterMeans(draw.data, options, geometry);
@@ -1381,7 +1387,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   // A lone last value with a clear first seat beyond the last point has no rival to its right.
   // Only category names remain. They cannot change the margin comparison when the same value still fits.
   const end = plan.labelRequests[0], seat = end?.candidates[0];
-  if (!draw.movedBy.size && draw.moved.length === 1 && !gridKey && !draw.scaled && !area.sideEndRoom && !keepsRightMargin(options)
+  if (draw.initial?.options === options && !gridKey && !area.sideEndRoom && !keepsRightMargin(options)
     && !separate && reserves.centredEndRoom && domain.labelModes.values === 'last' && domain.labelModes.series === 'none'
     && !domain.running.size && !domain.anomaly && scene.marks.series.length === 1 && !options.events && !options.labelOffsets && !options.labelPlacements
     && measure === defaultMeasurer && env.density !== 'minimal' && end?.kind === 'point' && end.noLeader && !end.redundant
@@ -1560,7 +1566,14 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     const lost = solved.placed.flatMap(label => label.kind === 'point' && label.hidden === 'collision' &&
       (label.owner.categoryId === domain.cats[domain.lastIdxOf.get(label.owner.seriesId ?? '') ?? -1]?.id
         || domain.x?.range && domain.isArea && label.owner.categoryId === domain.cats[0]?.id) ? [label.id] : []);
-    if (lost.length) return { lost, movedBy: area.movedBy };
+    if (lost.length) {
+      // KEY_FIRST changes only leaders at tied ends before this point. Without a tie it repeats the same loss.
+      if (draw.initial?.options === options && !gridKey && !joint && measure === defaultMeasurer) {
+        const ends = [...plan.endpointLeaderAnchors.values()];
+        if (!ends.some((a, i) => ends.some((b, k) => k < i && Math.abs(a.y - b.y) < 1e-6))) draw.firstLoss = { movedBy: area.movedBy, air: marginAir.times - draw.initial.air };
+      }
+      return { lost, movedBy: area.movedBy };
+    }
   }
   keepEndValueOrder(solved.placed, plan.labelRequests, solveCtx.pins, solveCtx.labelOffsets);
   applyValueAxisTitleInk(solved.placed);
