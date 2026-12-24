@@ -1594,3 +1594,11 @@ it.each([
   const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type, data, options: { title: 'Revenue by year', size: { width, height }, annotations } } as never) as never));
   expect(geometry.labels.filter(({ kind, hidden }) => kind === 'annotation' && !hidden).map(({ text }) => text)).toEqual(expect.arrayContaining([...texts]));
 });
+
+// One-line names left the two rails of a 320 px slope 65 px apart, and the first period stood left of the title.
+it('wraps the long names of a narrow slope before its rails come close, and starts the first period at the text edge', () => {
+  const geometry = slope('Before launch', 'After launch', [['Enterprise accounts, Germany', 42, 55], ['Small business self-service', 38, 31], ['Education', 14, 17]], { size: { width: 320 } });
+  expect(geometry.plot.w).toBeGreaterThanOrEqual(120);
+  expect(geometry.labels.filter((label) => label.hidden || label.title)).toEqual([]);
+  expect(geometry.labels.find((label) => label.id === 'category:x')!.rect.x).toBe(16);
+});

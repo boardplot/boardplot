@@ -266,6 +266,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - KPI: the fill of an area trend (`spark.kind: 'area'`) has no outline. Only the data line on top is stroked. Before, the sides and the base of the fill had a stroke too. There is no option to bring back the outline.
 - KPI: the first and last period names stand under the trend. Under columns, each name is centred on its column. Under a line, the names stand at its two ends. Two names that would meet stay at the two edges of the card. Before, the last name stood at the card edge, under the end value. There is no option to bring back the old position.
 - KPI, column and line: the up or down triangle beside a change and in a ratio badge is as tall as a lowercase letter of its text. Before, it was 3 to 6 px tall, and in a ratio badge it read as a dot. There is no option to bring back the small triangle.
+- KPI: a name that two lines would cut takes up to four lines where the card has the height. Before, it ended in an ellipsis, also with room below the value.
 
 ### Metric stack
 
@@ -382,6 +383,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Slope: a percent change from a start at zero or below prints `n.m.` and warns `ref-nonpositive` with the series. This covers the column of `change: 'relative'` and the percent part of an end label. Before, a loss that became a profit printed a growth rate, and a start at zero left the cell empty. There is no option to bring back the old figures.
 - Slope: a `cagr` annotation reads the years from the period labels, such as 2020 and 2025, and draws. A growth bracket that cannot draw keeps no empty row over the chart.
 - Slope: the two ends of a single growth bracket are 18 px long, so the arrow head stands at the end of a visible line. Before, they were 8 to 12 px long and the head stuck to the corner. The chart keeps its size and every other mark. A slope with two or more growth brackets, or without free room above its lines, keeps the short ends. There is no option to bring back the old bracket.
+- Slope: on a narrow chart, a long name takes two lines before the lines between the periods get short, and the first period starts at the text edge. Before, the names pushed the periods close together. No setting brings the old look back.
 
 ### Sparkline
 

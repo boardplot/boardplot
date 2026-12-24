@@ -166,6 +166,8 @@ const CHIP_ANATOMY: RowAnatomy = { padX: CHIP_PAD_X, gap: CHIP_GAP, h: CHIP_H };
 const TEXT_ANATOMY: RowAnatomy = { padX: 0, gap: 2 * CHIP_PAD_X + CHIP_GAP };
 /** Internal: a card on a fixed height under its content takes 12 px sides and a closer row of comparisons. */
 const SHORT_CARD = Symbol('shortCard');
+/** The lines a long name may take in this pass; 2 without it, 4 at most. */
+const NAME_LINES = Symbol('nameLines');
 /**
  * Clear space between the big value and the row under it. The value's line
  * box ends where the delta or chip row begins; without the gap, a face with a
@@ -532,11 +534,23 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
 
   // card label (top-left, muted) — replaced by the subtitle when title is set
   let valueY = plot.y;
+  const openHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
+  /** The card with a third or fourth line for a name that two lines cut, where its height holds them at the natural sizes. */
+  let withLongName: ((naturalWith: (extra: number) => number) => ReturnType<typeof layoutKpi> | undefined) | undefined;
   if (!options.title && data.label && kindOn('category')) {
     // Wrap to two lines, one type step down, then cut with a <title>.
     const eyebrow = data.label;
-    const fitted = fitText(eyebrow, labelFont, plot.w, 2, measure, { shrink: stepDownFont(theme, labelFont, 'label', target, textScale), target, textScale, typeRole: 'label' });
-    const lsize = { width: fitted.w, height: measure(fitted.lines[0] ?? '', fitted.font).height + (fitted.lines.length - 1) * lineBox(fitted.font) };
+    const shrink = stepDownFont(theme, labelFont, 'label', target, textScale);
+    const nameOn = (maxLines: number) => {
+      const name = fitText(eyebrow, maxLines > 2 ? shrink ?? labelFont : labelFont, plot.w, maxLines, measure, { shrink, target, textScale, typeRole: 'label' });
+      return { name, h: measure(name.lines[0] ?? '', name.font).height + (name.lines.length - 1) * lineBox(name.font) };
+    };
+    const { name: fitted, h } = nameOn((options as { [NAME_LINES]?: number })[NAME_LINES] ?? 2);
+    if (fitted.title !== undefined && !(NAME_LINES in options)) withLongName = (naturalWith) => {
+      const lines = [4, 3].find((count) => openHeight || naturalWith(nameOn(count).h - h) <= size.height);
+      return lines === undefined ? undefined : layoutKpi(authored, { ...options, [NAME_LINES]: lines } as KpiOptions);
+    };
+    const lsize = { width: fitted.w, height: h };
     requests.push({
       id: 'category:label',
       kind: 'category',
@@ -659,6 +673,8 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   const steerChrome = cardChromeHeight(size.height, plot.y, margin.bottom, frameResult.nodes);
   const steerHeight = steer ? Math.ceil(steerChrome + (valueY - plot.y) + steer.contentHeight) : 0;
   if (steer) {
+    const longer = withLongName?.((extra) => Math.ceil(steerHeight + extra));
+    if (longer) return longer;
     const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH: 0, rowsH: steerHeight });
     if (grow !== undefined) return layoutKpi(data, { ...options, size: { width: size.width, height: grow } });
     // An authored height under the content keeps the chip card, which fits
@@ -705,15 +721,17 @@ export function layoutKpi(authored: KpiData, options: KpiOptions = {}): Geometry
   const chromeHeight = cardChromeHeight(size.height, plot.y, margin.bottom, frameResult.nodes);
   minHeight = minimumCardHeight(chromeHeight, minimumContentH, sparkDrawable, sparkShare, sparkFloor);
   const naturalValueH = fitValueText(valueText, baseSize, hero.minimum, figure, plot.w, Infinity, measure).vsize.height;
-  const naturalWith = (lines: string[]) => minimumCardHeight(chromeHeight,
-    minimumContentH - minimumValueH - minimumDeltaH + naturalValueH + (showDelta ? deltaBlock(deltaFont, lines).h : 0),
+  const naturalWith = (lines: string[], extra = 0) => minimumCardHeight(chromeHeight,
+    minimumContentH + extra - minimumValueH - minimumDeltaH + naturalValueH + (showDelta ? deltaBlock(deltaFont, lines).h : 0),
     sparkDrawable, sparkShare, sparkFloor);
   // The second delta line asks for room only where the card can have it: a
   // height the host may still grow, or a given height that already holds it.
   // A grid row of cards takes their natural height as its floor, so asking
   // more on a pinned canvas would refuse where one line drew before.
   const wrappedNatural = naturalWith(deltaLines);
-  naturalHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false || size.height >= wrappedNatural - 0.5
+  const longer = withLongName?.((extra) => naturalWith(deltaLines, extra));
+  if (longer) return longer;
+  naturalHeight = openHeight || size.height >= wrappedNatural - 0.5
     ? wrappedNatural : naturalWith(deltaOneLine);
   // A card its host did not size takes the height of its content.
   const grow = rowDrivenHeight({ options, width: size.width, height: size.height, chromeH: 0, rowsH: naturalHeight });
