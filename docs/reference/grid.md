@@ -77,7 +77,7 @@ Facets, variance tiers and metric stacks with shared categories and computed rea
 | template ( branch 2) | object | yes | Chart specification expanded once per repeat value. |
 | template.id ( branch 2) | string |  | Panel id template; defaults to the slice value and may contain the dimension placeholder. |
 | template.type ( branch 2) | string | yes | Registered chart type repeated for every slice. |
-| template.title ( branch 2) | string |  | Panel title template; may contain the dimension placeholder. |
+| template.title ( branch 2) | string |  | Panel title template; may contain the dimension placeholder. Default with repeat.facet: the label of the series or category of the panel, or its id where it has no label; a title in the template options, also false, keeps its place. |
 | template.caption ( branch 2) | string |  | Panel caption template; may contain the dimension placeholder. |
 | template.data ( branch 2) | object | yes | bySlice lookup, or one chart document when repeat.facet is series or category. |
 | template.data.bySlice ( branch 2; template.data branch 1) | object | yes | Exact slice lookup; every repeat value must have one chart-data entry. |

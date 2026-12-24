@@ -301,6 +301,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Grid: a table panel keeps its own column positions. A grid that sets `anchors.plotEdges` or `anchors.categories` to `column` or `all` over a table now warns `grid-anchor-incompatible`.
 - Grid: a bar panel in a row with a height from `options.rows` fills that row, as a bar chart alone fills its canvas. KPI and table panels keep their content height.
 - Grid: in the stacked card form, a legend panel is as tall as its key. Before, it took an equal share of the card and left an empty block.
+- Grid: a grid made with `repeat.facet` heads each panel with the label of its series or category. Before, the panels had no heading unless the template set a title.
+- Grid: panels over the same periods print the same period names, namely those that fit the panel with the least room. Before, each panel chose for itself. A panel keeps its own names where a value label would get lost.
 
 ### Gantt
 
@@ -502,6 +504,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - `measure` leaves out the minimum and comfortable sizes of a chart that is refused for another reason than size and draws at no size it tried. The library result sets `floorUnverified` for such a chart. Before, the answer named a minimum size at which the chart was refused too.
 - `measure`: the drawn height is the least height that draws the same chart. Before, it was up to 18 px taller for some Gantt charts, bullets, diagrams and waffles.
 - The MCP server names a newer `boardplot` on the path also when that command starts slowly. Before, the server gave up after one second and never asked again.
+- CLI and MCP: charts of one document that share a value scale and have equal heights draw one value at one length. Before, a longer title or source made the plot of one chart lower, and only a warning said so. The same `valueAxis.min` and `valueAxis.max` on each chart, without a scale group, keep the range and leave each chart its own plot height.
 
 ### Warnings
 
