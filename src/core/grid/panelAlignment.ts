@@ -431,6 +431,12 @@ export function dropHeadRoomFloors(geometry: Geometry, room: number): void {
   keepFloors(geometry, { minHeight, measuredMinHeight: minHeight, frameMinHeight, plotMinHeight });
 }
 
+/** The rect a value scale spans. The floor rect of a column also holds the rows over its scale, and the plot of a line the room of its marks. */
+export const scaleRect = (geometry: Geometry): Rect => {
+  const floor = plotForFloor(geometry);
+  return floor.h < geometry.plot.h ? floor : geometry.plot;
+};
+
 /**
  * Map one shared domain through equally tall data rectangles, keeping each panel's frame. Panels side by side
  * start their plots at one height: a panel under a shorter heading takes the difference as room below its
@@ -442,7 +448,7 @@ export function alignValuePanels<C extends GridPanelLayout>(children: C[], theme
   const members = children.filter(child => child.relayout !== undefined);
   if (members.length < 2) return 0;
   const before = new Map<C, PanelFloors>();
-  const rectOf = (child: GridPanelLayout) => plotForFloor(child.geometry);
+  const rectOf = (child: GridPanelLayout) => scaleRect(child.geometry);
   const heightOf = (child: GridPanelLayout) => rectOf(child).h;
   const tallest = maxOf(members.map(heightOf));
   // What each panel took on here: room under its heading and cut from its plot. A later pass can give some back.

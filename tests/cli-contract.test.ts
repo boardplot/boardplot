@@ -1223,14 +1223,23 @@ it('groups hidden labels by the id the warning carries, not by its wording', () 
   expect(grouped).toEqual([expect.objectContaining({ code: 'label-hidden', detail: { kind: 'point', seriesId: 'sales', hidden: ['p1', 'p2'], total: 3 } })]);
 });
 
-// Two charts of one scale group drew the value 150 at 177 and 124 px, and nothing said that only the axis range is shared.
-it('warns when charts of one scale group draw one value at two lengths', () => {
-  const chart = (name: string, title: string) => ({ name, type: 'column', data: { categories: ['a', 'b'], series: [{ id: 's', values: [60, 150] }] },
-    options: { title, scaleGroup: { y: 'g' }, size: { width: 360, height: 270 } } });
-  const codes = (title: string) => (render({ spec: { version: 1, charts: [chart('l', 'Europe'), chart('r', title)] } }).body.warnings as { code: string; path?: string }[])
-    .filter((warning) => warning.code === 'scale-group-plot-height').map((warning) => warning.path);
-  expect(codes('Americas including the Caribbean and all overseas territories')).toEqual(['/charts/1/options/scaleGroup/y']);
-  expect(codes('Asia')).toEqual([]);
+// Two charts of one scale group and one height drew the value 150 at 177 and 124 px, because their titles differ.
+it('draws one value at one length in charts of one scale group and one height', () => {
+  const chart = (name: string, title: string, options: object) => ({ name, type: 'column', data: { categories: ['a', 'b'], series: [{ id: 's', values: [60, 150] }] },
+    options: { title, scaleGroup: { y: 'g' }, size: { width: 360, height: 270 }, ...options } });
+  const drawn = (own: object) => {
+    const { body } = render({ spec: { version: 1, charts: [chart('l', 'Europe', own), chart('r', 'Americas including the Caribbean and all overseas territories', {})] }, return: ['svg'] });
+    return { codes: (body.warnings as { code: string }[]).map((warning) => warning.code),
+      bars: (body.charts as { svg: string }[]).map(({ svg }) => svg.match(/<rect data-id="mark:[^>]*>/g)) };
+  };
+  const level = drawn({});
+  expect(level.bars[0]).toHaveLength(2);
+  expect(level.bars[1]).toEqual(level.bars[0]);
+  expect(level.codes).not.toContain('scale-group-plot-height');
+  // Another outer height is the author's choice: no chart gives way to it. The lowest plot of the group also stays as it is.
+  const apart = drawn({ size: { width: 360, height: 400 } });
+  expect(apart.bars[0]).not.toEqual(level.bars[0]);
+  expect(apart.bars[1]).toEqual(level.bars[1]);
 });
 
 // Measure named 280 x 270 for a chart of 52 weeks that was refused at that size too.

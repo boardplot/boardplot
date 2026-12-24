@@ -9,10 +9,11 @@ import { canonicalJson, sha256 } from '../core/claims';
 import { chartReading } from '../core/reading';
 import { chartNotes } from '../core/notes';
 import { completeDiagnostic, type DocumentFinding } from '../core/doc/diagnostics';
+import type { DocumentEnvelope } from '../core/doc/document';
 import { patchApplies } from '../core/diagnostics/jsonPatch';
 import type { LintWarning } from '../core/types/scene';
 import type { RenderTarget } from '../core/types/options';
-import { addDocumentLints, asSent, drawsWithOptions, layoutChart, loadSpec, shareScaleGroups, warnUnequalScaleGroups, type DrawnChart } from './spec';
+import { addDocumentLints, asSent, drawsWithOptions, layoutChart, levelScaleGroups, loadSpec, shareScaleGroups, warnUnequalScaleGroups, type DrawnChart, type PlotPlace } from './spec';
 import { InputError, ok, rejected, type VerbResult } from './result';
 import { attributeSizeOverride, enumArgument, keepSizeUnit, length, pixels, targetArgument, withSize } from './size';
 import { rasterize } from './raster';
@@ -83,6 +84,9 @@ function renderOptions(input: RenderInput) {
     width: length('width', input.width), height: length('height', input.height),
   };
 }
+
+/** Advice on the canvas size and the room around a plot. */
+const ROOM_CODES: ReadonlySet<string> = new Set(['plot-under-floor', 'plot-under-min', 'plot-ratio-under-floor', 'furniture-budget', 'dead-band', 'ink-envelope', 'aspect-cap', 'height-off-ladder']);
 
 /** The resolved target and natural output size next to the layout size (PresentationInfo). */
 function presentation({ geo, request }: Pick<DrawnChart, 'geo' | 'request'>) {
@@ -197,7 +201,8 @@ function renderWithTables(input: RenderInput): VerbResult {
   const { doc, envelope, bare } = loaded;
   envelope.warnings.push(...options.warnings);
   envelope.warnings.push(...(rows.warnings ?? []));
-  const laid: { name: string; chart: DrawnChart; drawsWith: (changed: Record<string, unknown>, code: string) => boolean }[] = [];
+  const laid: { name: string; chart: DrawnChart; drawsWith: (changed: Record<string, unknown>, code: string) => boolean; redraw: (place: PlotPlace) => void }[] = [];
+  const reports: DocumentEnvelope[] = [];
   const scopeUses = new Map<string, number>();
   for (const chart of doc.charts) {
     const sized = withSize(chart, options.width, options.height, options.target ?? chart.options?.target as RenderTarget | undefined);
@@ -216,13 +221,30 @@ function renderWithTables(input: RenderInput): VerbResult {
     const uses = (scopeUses.get(hashed) ?? 0) + 1;
     scopeUses.set(hashed, uses);
     const idScope = uses === 1 ? hashed : `${hashed}-${uses}`;
-    const before = envelope.warnings.length;
-    const drawn = layoutChart(doc, sized, envelope, {
+    const found: DocumentEnvelope = { ok: true, errors: [], warnings: [] };
+    reports.push(found);
+    const draw = (into: DocumentEnvelope, place?: PlotPlace) => layoutChart(doc, sized, into, {
       idScope,
       ...(options.background === 'transparent' ? { background: false as const } : {}),
-    }, options.target);
-    const drawnCodes = new Set(envelope.warnings.slice(before).map((warning) => warning.code));
-    if (drawn) laid.push({ name: chart.name, chart: drawn, drawsWith: (changed, code) => input.adviceRead?.(code) !== false && drawsWithOptions(doc, sized, changed, drawnCodes, options.target) });
+    }, options.target, true, place);
+    const drawn = draw(found);
+    const drawnCodes = new Set(found.warnings.map((warning) => warning.code));
+    if (!drawn) continue;
+    const entry: typeof laid[number] = { name: chart.name, chart: drawn, drawsWith: (changed, code) => input.adviceRead?.(code) !== false && drawsWithOptions(doc, sized, changed, drawnCodes, options.target),
+      redraw: (place) => {
+        const again: DocumentEnvelope = { ok: true, errors: [], warnings: [] };
+        const next = draw(again, place);
+        if (!next) return;
+        entry.chart = next;
+        // The group sets the room around this plot, so only advice that was due before is due now.
+        found.warnings = again.warnings.filter((warning) => drawnCodes.has(warning.code) || !ROOM_CODES.has(warning.code));
+      } };
+    laid.push(entry);
+  }
+  if (!bare && !envelope.errors.length && laid.length === reports.length) levelScaleGroups(doc, laid);
+  for (const { errors, warnings } of reports) {
+    pushAll(envelope.errors, errors);
+    pushAll(envelope.warnings, warnings);
   }
   if (!bare) warnUnequalScaleGroups(doc, envelope, laid);
   addDocumentLints(doc, envelope, laid);
