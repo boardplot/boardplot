@@ -620,6 +620,17 @@ it('draws a grid with a waffle panel on a phone card', () => {
   expect(shown.labels.filter(label => label.hidden)).toEqual([]);
 });
 
+// A KPI name in a small grid panel ended in an ellipsis above empty space; it takes a third line there, and the figure keeps its size.
+it('wraps the whole KPI name where its grid panel has free height', () => {
+  const fixture = getFixtures('grid').find(f => f.id === 'kpi-and-waffle')!;
+  const { size: _size, ...options } = fixture.options as { size?: unknown };
+  const shown = layoutResolvedRequest(resolveChartRequest({ type: 'grid', data: fixture.data, options: { ...options, size: { width: 480 } } } as never)) as unknown as Geometry;
+  const name = shown.labels.find(label => label.id === 'spend/category:label')!;
+  const value = shown.labels.find(label => label.id === 'spend/total:value')!;
+  expect(name.lines.join(' ')).toBe('Average spend per high-spending customer');
+  expect(value.rect.y).toBeGreaterThanOrEqual(name.rect.y + name.rect.h);
+});
+
 // A one-panel, one-series waffle on a pinned slide stacked label, value and grid and drew a 28 px cell on a 528 px canvas; the value and label now stand beside the grid so the cell grows, and an unpinned height keeps the stack.
 it('puts the value and label of a single waffle panel beside a grid that fills the pinned height', () => {
   const data = { categories: [{ id: 'all', label: 'Forest' }], series: [{ id: 'plus', label: 'Plus', values: [46.4] }] };
