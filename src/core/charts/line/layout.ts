@@ -19,8 +19,7 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  * `layoutLine` runs five phases: domain and scales (domain.ts,
  * paints.ts, plot.ts), mark geometry (scene.ts), label planning (labelPlan.ts)
  * with the solver, annotations through the `runAnnotatePass` call,
- * and the geometry assembly below. The frame and the marks claim into
- * indexes of their own, which this function commits in claim order.
+ * and the geometry assembly below. The marks claim after the frame.
  */
 
 import { maxOf, minOf } from '../../arrays';
@@ -1368,7 +1367,9 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const names = !env.isBump && !domain.isArea && !domain.fan && reserves.endpoint.endLabels.length ? placeEndNames(env, domain, area, paints, text, reserves, lineEnds(domain, area)) : undefined;
   if (names?.bounded?.widen) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
   if (names?.bounded?.fallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
-  const scene = layoutLineMarks(env, domain, area, paints, text, reserves, warnings);
+  // Retries need the original marks. Time ticks and targets query them without the frame.
+  const separate = options.seriesLabels === 'inline' || domain.labelModes.values === 'extremes' || reserves.annList.length || domain.x || domain.targets.length;
+  const scene = layoutLineMarks(env, domain, area, paints, text, reserves, warnings, separate ? undefined : occupied);
   // Every inline name must fit entirely inside the plot. When even one line of type is
   // taller, the fallback cannot name a drawn series and the key will carry the names.
   if (usesInlineFallback(options) && reserves.endpoint.inlineNamesEnabled && measure === defaultMeasurer
@@ -1377,7 +1378,7 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     return layoutLinePass(draw, namedInKey(options));
   }
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
-  commitClaims(occupied, scene.claims, true);
+  if (separate) commitClaims(occupied, scene.claims, true);
   const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings, names);
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
@@ -1465,7 +1466,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   const joint = (options as { [DIFF_FIRST]?: boolean })[DIFF_FIRST] === true;
   let annResult: AnnotatePassResult | undefined;
   const solve = (requests: LabelRequest[], onHidden?: (label: PlacedLabel) => void): SolveResult => {
-    if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden);
+    if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden, index => { occupied = index; });
     annResult = annotateLine(head, scene, occupied, requests);
     const ids = new Set(requests.map((request) => request.id));
     const placed = annResult.labels.filter((label) => ids.has(label.id));
