@@ -1024,7 +1024,6 @@ Every code a render, a measure or a React chart can return, read from the source
 | `variance-legend-required` | warn |  | core/frame.ts |
 | `variance-sort-ignored` | warn | yes | variance |
 | `viewport-unordered` | error |  | column |
-| `vs-not-reference` | warn | yes | variance |
 | `waffle-cells-small` | warn |  | waffle |
 | `waffle-group-color-legend` | error |  | waffle |
 | `waffle-group-color-one-series` | error |  | waffle |

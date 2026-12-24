@@ -128,6 +128,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Variance: a period with a blank reference value and a filled actual warns `missing-value`. Before, it looked like a period exactly on plan and nothing said so.
 - Variance: on an integrated chart, a period exactly on plan prints its 0 where it costs no other label. Before, it looked like a period without a plan.
 - Variance: on an integrated chart, a column too short for its actual prints it over the column, with the variance one row higher. A short column below zero prints it over the baseline. This happens where it costs no other label. Before, the actual was dropped.
+- Variance: the series named in `variance.vs` never counts in the total that it is compared with, with or without `role: 'reference'`. An actual of 20 against a plan of 22 prints -2. Before, it printed +20. The warning `vs-not-reference` is gone.
 
 ### Mekko
 
