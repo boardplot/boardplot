@@ -674,7 +674,24 @@ function layoutMapPass(
   const sideBlockH = sideForm ? sideBlockFor(sideColumns) : 0;
   const sideBlockY = plot0.y + Math.max(0, (Math.min(plot0.h, sideMapH) - sideBlockH) / 2);
   const naturalMapH = (width: number, share = MAP_MAX_HEIGHT) => Math.min((width - 2 * MAP_PAD) * packAspect, share * size.width, MAP_MAX_HEIGHT_PX) + 2 * yPad;
+  const mapLabels = { ...labelPolicy, eligibleIds: new Set([...labelPolicy.eligibleIds].filter((id) => !smallIds.has(id))),
+    leaderIds: new Set([...labelPolicy.leaderIds].filter((id) => !smallIds.has(id))) };
+  // Count before labels drop for room so the default stays stable across frame passes.
+  const autoLabelled = [...labelPolicy.eligibleIds].filter((id) => !baseSmallIds.has(id)).length;
+  const showValues = (table: boolean) => options.regionValues ?? defaultRegionValues(pack, size, autoLabelled, table);
+  const texts = (show: boolean) => requestMemo(valuesById, 'regionValues:' + show, () => new Map<string, string>(show
+    ? [...valuesById].flatMap(([id, value]) => (value === null ? [] : [[id, fmt(value)] as [string, string]]))
+    : []));
   const small = layoutMapKeys({ ...keyInput,
+    // A side list must leave the map its width even with just the mandatory marker leaders.
+    ...(minMapW !== undefined && !table && !overlays.length && measure === defaultMeasurer
+      && (position === 'right' || position === 'left') && mapLabels.eligibleIds.size ? {
+      checkHeight(_: number, plot: Rect) {
+        const ids = markerLeaders(pack, mapLabels.leaderIds);
+        const gutter = ids.size ? measuredLeaderGutter(decodeGeoPack(pack).regions, ids, plot, theme, measure, texts(showValues(false))) : 0;
+        if (drawnWidth(choroplethMapFrame(plot, gutter, pack.id)) < minMapW) throw roomyMiss;
+      },
+    } : {}),
     ...(checkListedKey && !table && options.size !== undefined && !data.overlays?.length
       && (measure === defaultMeasurer || hasCompleteTableWidths(measure)) ? {
       checkHeight(minPlotH: number, mapPlot: Rect) {
@@ -768,8 +785,6 @@ function layoutMapPass(
   const listBeside = pass >= ROOMY_PASS && (small.position === 'right' || small.position === 'left');
   const mapCtx: SolveCtx = { ...solveCtx, plot: { ...solveCtx.plot, ...(listBeside ? { x: mapArea.x, w: mapArea.w } : {}), h: mapArea.y + mapArea.h - solveCtx.plot.y } };
   const naturalHeight = Math.ceil(size.height - area.h + naturalAreaH - 1e-6);
-  const mapLabels = { ...labelPolicy, eligibleIds: new Set([...labelPolicy.eligibleIds].filter((id) => !smallIds.has(id))),
-    leaderIds: new Set([...labelPolicy.leaderIds].filter((id) => !smallIds.has(id))) };
   if (smallIds.size && mapLabels.eligibleIds.size === 0) {
     minMapHeight = Math.min(minMapHeight, 2 * (compactPadding ?? MAP_PAD) + 2 * theme.type.label.size);
   }
@@ -800,10 +815,7 @@ function layoutMapPass(
     const refusal = rootFrameProbe(size, sizing, frameResult.frame);
     if (refusal) throw refusal;
   }
-  // Count before labels drop for room so the default stays stable across frame passes.
-  const autoLabelled = [...labelPolicy.eligibleIds].filter((id) => !baseSmallIds.has(id)).length;
-  const regionValues = options.regionValues ??
-    defaultRegionValues(pack, size, autoLabelled, Boolean(tableDrawn));
+  const regionValues = showValues(Boolean(tableDrawn));
   // The table's top group is bold on the map too, so the two read as one key.
   const withTable: TableLabels = tableDrawn ? { emphasis: mapEmphasis } : undefined;
   // Each key warns on the pass that draws, with the rows and columns that pass has.
@@ -829,9 +841,7 @@ function layoutMapPass(
     suggest: 'Keep the column or the rows, or name the regions in the text around the map.' });
   // Under an authored format a region states the text its value label would print, for a value no label draws.
   const valueDisplay = (text: string) => (options.format !== undefined ? { value: text, shows: { value: text } } : { value: text });
-  const valueTexts = new Map<string, string>(regionValues
-    ? [...valuesById].flatMap(([id, value]) => (value === null ? [] : [[id, fmt(value)] as [string, string]]))
-    : []);
+  const valueTexts = texts(regionValues);
   // The leader lane column sits right of the map. Beside a key strip that
   // leaves the right edge free, the lanes may run the full plot height, so a
   // long lane stack does not spill into the footer.
@@ -2039,6 +2049,11 @@ function leaderLayoutCache(pack: GeoPack, measure: typeof defaultMeasurer) {
   return layouts;
 }
 
+function markerLeaders(pack: GeoPack, eligible: Set<string>) {
+  return new Set(pack.regions.filter(r => r.marker && !r.polygons.length && eligible.has(r.id)
+    && (pack.id !== 'world' || r.microState)).map(r => r.id));
+}
+
 function resolveRegionLabelLayout(
   pack: GeoPack,
   plot: Rect,
@@ -2058,21 +2073,8 @@ function resolveRegionLabelLayout(
   withTable: TableLabels,
   fills?: ReadonlyMap<string, Paint>,
 ): { gutter: number; leaderIds: Set<string> } {
-  let gutter = 0;
-  let leaderIds = new Set(
-    pack.regions
-      .filter(
-        (region) =>
-          region.marker &&
-          region.polygons.length === 0 &&
-          leaderEligibleIds.has(region.id) &&
-          (pack.id !== 'world' || region.microState),
-      )
-      .map((region) => region.id),
-  );
-  if (leaderIds.size > 0) {
-    gutter = measuredLeaderGutter(decodeGeoPack(pack).regions, leaderIds, plot, theme, measure, valueTexts);
-  }
+  let leaderIds = markerLeaders(pack, leaderEligibleIds);
+  let gutter = leaderIds.size ? measuredLeaderGutter(decodeGeoPack(pack).regions, leaderIds, plot, theme, measure, valueTexts) : 0;
   // A probe can only add an eligible leader. With none left, every iteration returns this gutter.
   if (!pack.regions.some(region => labelIds.has(region.id) && leaderEligibleIds.has(region.id) && !leaderIds.has(region.id)
     && (pack.id !== 'world' || region.microState))) return { gutter, leaderIds };
