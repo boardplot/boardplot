@@ -1164,10 +1164,12 @@ function holdsToken(hay: string | undefined, needle: string): boolean {
   return false;
 }
 
-
 /** A frame text as the reader reads it: its wrapped lines joined. */
-const frameLines = (scene: readonly SceneNode[], part: 'title' | 'subtitle'): string =>
-  scene.flatMap((node) => (node.t === 'text' && node.id.startsWith(`frame:${part}`) ? node.lines : [])).join(' ');
+function frameLines(scene: readonly SceneNode[], part: 'title' | 'subtitle'): string {
+  const lines: string[] = [];
+  for (const node of scene) if (node.t === 'text' && node.id.startsWith('frame:' + part)) pushAll(lines, node.lines);
+  return lines.join(' ');
+}
 
 /** The drawing prints no `options.unit` although the author declared one (the test `unit-not-shown` and the unit line share). */
 export function unitMissing(
@@ -1176,7 +1178,7 @@ export function unitMissing(
 ): boolean {
   return unitUnprinted(options, {
     type: geo.type, derived: geo.derived, refused: geo.warnings.some((w) => w.severity === 'error'),
-    title: frameLines(geo.scene, 'title'),
+    get title() { return frameLines(geo.scene, 'title'); },
     *texts() {
       // A wrapped subtitle splits "in % of revenue" over two lines: read it joined.
       yield frameLines(geo.scene, 'subtitle');
@@ -1204,9 +1206,10 @@ export function unitUnprinted(
   if (printsOnlyShares(drawn.type, options, drawn.derived)) return false;
   const subtitle = resolveSubtitle(options?.subtitle as BaseOptions['subtitle']);
   if (subtitle && subtitleUnitClause(unit, subtitle.measure) === '') return false;
-  if (!squeezeUnit(unit)) return false;
+  const needle = squeezeUnit(unit);
+  if (!needle) return false;
   // A title may name a word unit ("orders"). A sign or a short unit there ("up 5%", "$2 per order") belongs to a figure of its own.
-  if (drawn.title && /(?:\p{L}[^\p{L}]*){3}/u.test(unit) && squeezeUnit(drawn.title).includes(squeezeUnit(unit))) return false;
+  if (/(?:\p{L}[^\p{L}]*){3}/u.test(unit) && squeezeUnit(drawn.title ?? '').includes(needle)) return false;
   const carriesUnit = drawn.type === 'cohort' ? textCarriesCohortUnit : textCarriesUnit;
   for (const text of drawn.texts()) if (carriesUnit(text, unit)) return false;
   return true;
@@ -1279,8 +1282,7 @@ export function shareUnitLints(
   if (!unit || PERCENT_UNIT.test(unit) || !printsOnlyShares(geo.type, options, geo.derived)) return [];
   if (geo.warnings.some((w) => w.severity === 'error')) return [];
   const measure = resolveSubtitle(options?.subtitle as BaseOptions['subtitle'])?.measure ?? '';
-  const subtitleText = frameLines(geo.scene, 'subtitle');
-  if (!measure || !textCarriesUnit(subtitleText, unit)) return [];
+  if (!measure || !textCarriesUnit(frameLines(geo.scene, 'subtitle'), unit)) return [];
   const escaped = unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const clause = new RegExp(`(?:\\bin|,|\\()\\s*${escaped}\\s*\\)?\\s*$`, 'iu');
   if (!clause.test(measure)) return [];
