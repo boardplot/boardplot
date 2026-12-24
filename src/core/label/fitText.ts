@@ -25,6 +25,9 @@ import { DEFAULT_TARGET, targetFloorsPx } from '../target';
 import type { RenderTarget } from '../types/options';
 import type { TypographyMetadata } from '../types/scene';
 
+/** Whether names are periods, dates or numbers. The category row hands it over: a grid on its own links no date names. */
+export const periodNames: { test?: (names: readonly string[]) => boolean } = {};
+
 export interface FittedText extends TypographyMetadata {
   lines: string[];
   /** Widest drawn line. */

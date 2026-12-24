@@ -7,7 +7,7 @@ import { maxOf, minOf } from '../arrays';
 import { endsInKey } from './lineKeyTrial';
 import { VARIANCE_BAND_SHARE, type CategoryInset, type SharedNames } from './categoryInset';
 import { valueFitOf, type ValueFit } from './valueFit';
-import { calendarLike, isDateNumericTickSequence } from '../label/tickRow';
+import { periodNames } from '../label/fitText';
 
 /**
  * Values the grid settles for a panel and its relayout reads: the category inset (only for a type that
@@ -220,9 +220,8 @@ export function shareCategoryNames(children: GridPanelLayout[]): void {
   for (const child of children) {
     if (!child.relayout || !NAMED_TYPES.has(child.geometry.type)) continue;
     const row = categoryRowOf(child.geometry);
-    const texts = [...row.names.values()];
     // A row of other names keeps every name it has room for.
-    if (!row.printed.length || !(calendarLike(texts) || isDateNumericTickSequence(texts))) continue;
+    if (!row.printed.length || !periodNames.test!([...row.names.values()])) continue;
     const key = JSON.stringify(row.ids);
     groups.set(key, [...(groups.get(key) ?? []), { ...row, child }]);
   }
