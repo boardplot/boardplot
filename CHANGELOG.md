@@ -193,6 +193,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Heatmap: a callout beside the matrix no longer costs it values, column names or size. Where a callout there would cost one of these, it stands under the matrix. Where a set height has no room for the cell names in the note, the line runs to the cell. The row name then stands left of the note.
 - Heatmap: a long row name beside a note of a low heatmap ends with an ellipsis. Before, it ran past the left edge of the chart. The full name stands in its row.
 - Heatmap: two callouts on one row both print when one has a status mark or an icon. Before, the neighbour of the mark could disappear.
+- Heatmap: with whole ratings from 1 to 5 on the discrete scale, the key prints 1, 2, 3, 4, 5. Before, it printed ranges such as 1.8–2.6 and warned about quintiles.
 
 ### Cohort
 
@@ -328,12 +329,14 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Diagram: the step number of a `linear-process` prints in a colour that is readable on its white disc. Before, a light brand colour, a muted step or a warning step gave a pale number.
 - Diagram: an `architecture` diagram that draws at one width also draws at every wider one.
 - Diagram: a card under 480 px takes the height of its own content. Before, it took the height of the next wider card and ended in an empty band above the source line. A diagram that has no room for a name at its own height still takes the taller one.
+- Diagram: a short process on a set height starts under the title and leaves the spare height below. Before, it stood in the middle of the canvas. No setting brings the old place back.
 
 ### Sankey
 
 - Sankey: node labels that stack in one column keep up to 6 px of air between them where the column has room. There is no option to bring back the closer stack.
 - Sankey: node names stay whole on a mid-width card that has the room. The labels of the first stage move onto the flow for this. Before, names of the middle stages could break with a hyphen. With `columnOverrides`, the chart places its labels as before.
 - Sankey: stage headings on a narrow card wrap and move apart, and none is dropped.
+- Sankey: a node named in `options.highlight` no longer folds into the Others node. Before, a small highlighted node disappeared there, and the chart highlighted nothing.
 
 ### Maps
 
