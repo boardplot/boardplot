@@ -301,7 +301,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Grid: a table panel keeps its own column positions. A grid that sets `anchors.plotEdges` or `anchors.categories` to `column` or `all` over a table now warns `grid-anchor-incompatible`.
 - Grid: a bar panel in a row with a height from `options.rows` fills that row, as a bar chart alone fills its canvas. KPI and table panels keep their content height.
 - Grid: in the stacked card form, a legend panel is as tall as its key. Before, it took an equal share of the card and left an empty block.
-- Grid: a grid made with `repeat.facet` heads each panel with the label of its series or category. Before, the panels had no heading unless the template set a title.
+- Grid: a grid made with `repeat.facet` heads each panel with the label of its series or category. Before, the panels had no heading unless the template set a title. `template.options.title: false` leaves the panels without a heading, as before.
 - Grid: panels over the same periods print the same period names, namely those that fit the panel with the least room. Before, each panel chose for itself. A panel keeps its own names where a value label would get lost.
 
 ### Gantt
