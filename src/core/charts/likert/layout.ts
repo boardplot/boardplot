@@ -63,7 +63,7 @@ import { labelsToNodes } from '../../label/emit';
 import { PRIORITY } from '../../label/solver';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnWidth } from '../diffColumn';
 import type { Theme, ThemeRef } from '../../types/theme';
-import { layoutBarRows, stackedBarPlotHeight, type BarDerived, type BarMarks, type BarNaturalMinimum, type BarRowsForFrame } from '../bar/rows';
+import { barSizing, naturalCategoryHeights, layoutBarRows, stackedBarPlotHeight, type BarDerived, type BarMarks, type BarNaturalMinimum, type BarRowsForFrame } from '../bar/rows';
 import { rowLabelX, type Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { drawBarIndicator, fixedRowWithFraction, positionBarLabels } from '../bar/rowOptions';
@@ -72,7 +72,8 @@ import { DEFER_ADJACENT, EXACT_DOMAIN, INSIDE_ENDS, LEFT_ROOM, NAME_TRACK, NO_NA
 import { labelOn as chartLabelOn } from '../labelOn';
 import { authoredNotes, withAuthoredFootnotes } from '../../frame';
 import { repaintSeparation } from '../../markVisibility';
-import { fitsSize, rowSizing, sameContent } from '../../sizing';
+import { atHardMinimum, fitsSize, HARD_MINIMUM, rowSizing, sameContent } from '../../sizing';
+import { textScaleOf } from '../../typeFloors';
 import { requestMemo } from '../../layoutPlan';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -931,7 +932,11 @@ export function layoutLikert(
   annotationPass.skipWhenEmpty = !opts.annotations?.length;
   annotationPass.starts = new Map();
   if (!ownTracks && !comparing && !fixedRows && annotationPass.skipWhenEmpty && isCachedTextMeasurer(measure)) {
-    annotationPass.footnoteRows = surveyFootnoteRows();
+    // A hard minimum changes the row floor. The same rows still put every label in the same place.
+    const { [HARD_MINIMUM]: _hard, ...settings } = opts as LikertOptions & { [HARD_MINIMUM]?: boolean };
+    const key = JSON.stringify(['likert-rows', canvas.width, canvas.height, staticFrame.pinned, staticFrame.live, layoutStepKey(), currentSmallValues(), formatScopeKey(opts)]);
+    const saved = requestMemo(data, key, () => ({ settings, rows: surveyFootnoteRows() }));
+    annotationPass.footnoteRows = sameContent(saved.settings, settings) ? saved.rows : surveyFootnoteRows();
   }
   const layoutWith = (rows: Rows) => {
     const check = reuseNaturalMinimum && rows.bandFraction === defaultFraction && !rows.bandPad
@@ -1603,14 +1608,17 @@ function surveyFootnoteRows(): BarRowsForFrame {
   const byBand = new Map<string, Entry>();
   return (domain, area, occupied, warnings) => {
     const { options, size } = domain;
-    const band = JSON.stringify([size.width, size.height, area.availH, options.bandFraction, (options as { [BAND_PAD]?: number })[BAND_PAD], (options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.size]);
+    const band = JSON.stringify([size.width, size.height, area.plot.x, area.plot.w, area.availH, options.bandFraction, (options as { [BAND_PAD]?: number })[BAND_PAD], (options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.size]);
     const old = byBand.get(band);
     const claims = occupied.snapshot();
     const frame = area.frame;
-    if (old && sameContent(old.plot, area.plot) && sameContent(old.rows, area.catLines)
+    if (old && !domain.incompleteRows.size && sameContent(old.plot, area.plot) && sameContent(old.rows, area.catLines)
       && sameContent(old.frame.plot, frame.plot) && sameContent(old.frame.legend, frame.legend)
       && sameContent(old.before, warnings) && sameContent(old.claims, claims) && sameContent(old.frame.nodes, frame.nodes)) {
-      return { result: { ...old.geometry, frame: frame.frame, legend: frame.legend,
+      const natural = area.namesAbove ? area.catLines : naturalCategoryHeights(domain.cats, area.tickFont, area.capW, domain.measure);
+      const sizing = barSizing(size, area, area.band.step, area.catLines, natural, area.fixedRowsH, area.segmentStep,
+        !atHardMinimum(options), textScaleOf(options), area.segmentMinStep);
+      return { result: { ...old.geometry, sizing, frame: frame.frame, legend: frame.legend,
         labels: old.geometry.labels.map(label => ({ ...label })), warnings: [...warnings, ...old.warnings] } };
     }
     const start = warnings.length;
