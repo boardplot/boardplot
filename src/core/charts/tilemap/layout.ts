@@ -49,19 +49,10 @@ import { disclosureNote } from '../../notes';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { ruleFormatter } from '../../ruleFormatter';
 
-interface TileLabelVariant {
-  request: LabelRequest;
-  font: FontSpec;
-}
-
 interface TileLabelPlan {
   id: string;
-  variants: TileLabelVariant[];
+  variants: LabelRequest[];
 }
-
-type TileLabelSolveResult = SolveResult & {
-  fontByLabel: Map<string, FontSpec>;
-};
 
 const TILE_GAP = 2;
 /** A mark stands this far inside its tile's upper right corner. */
@@ -468,16 +459,14 @@ function layoutTilemapPass(
   });
   // The mark gives way to the text of its tile: it draws smaller, then rises over the tile's corner.
   const glyphs = glyphsBesideText(drawableOverlays, tileSize,
-    new Map(labelPlans.map((plan) => [plan.id, plan.variants.map((variant) => variant.request.candidates[1]?.rect)])),
+    labelPlans,
     (overlay, index) => resolveTilemapOverlayRegion(overlay, index, pack.id, idIndex));
   const glyphAnchor = (overlay: GeoOverlay, index: number) =>
     resolveTilemapOverlayAnchor(overlay, index, pack.id, idIndex, marks.regions, glyphs.rise);
   reserveGeoOverlayGlyphs(glyphs.overlays, glyphAnchor, occupied);
-  const solved = labelEnabled
-    ? solveTileLabels(labelPlans, occupied, solveCtx)
-    : { placed: [], decisions: [], warnings: [], fontByLabel: new Map<string, FontSpec>() };
+  const solved = solveTileLabels(labelPlans, occupied, solveCtx);
   shareDarkInk(solved.placed);
-  const labelNodes = labelsToNodes(theme, solved.placed, (label) => solved.fontByLabel.get(label.id)!, nodes);
+  const labelNodes = labelsToNodes(theme, solved.placed, () => codeFont, nodes);
   // The plate of a code on hatch stays inside its tile, so the tile keeps its outline.
   const tileRects = new Map(marks.regions.map((mark) => [mark.id, mark.rect]));
   for (const node of labelNodes) if (node.t === 'rect' && node.part === 'labelPlate') node.rect = insideTile(node.rect, tileRects.get(node.owner.categoryId!)!);
@@ -635,11 +624,11 @@ const smallestDiameter = (overlay: GeoOverlay) => geoOverlayDiameter(cappedOverl
  */
 function glyphsBesideText(
   overlays: readonly GeoOverlay[], tile: number,
-  /** Each tile's lower-left text seats, code and value first, the code alone last. */
-  seats: ReadonlyMap<string, readonly (Rect | undefined)[]>,
+  plans: TileLabelPlan[],
   regionOf: (overlay: GeoOverlay, index: number) => string,
 ): { overlays: readonly GeoOverlay[]; rise: number } {
   if (!overlays.length) return { overlays, rise: 0 };
+  const seats = new Map(plans.map(plan => [plan.id, plan.variants.map(variant => variant.candidates[1]?.rect)]));
   const marked = overlays.map((overlay, index) => seats.get(regionOf(overlay, index)) ?? []);
   const tallest = maxOf([0, ...[...seats.values()].map((forms) => forms[0]?.h ?? 0)]);
   const steps = (['lg', 'md', 'sm'] as const).map((size) => overlays.map((overlay) => cappedOverlay(overlay, size)))
@@ -708,20 +697,18 @@ function solveTileLabels(
   plans: TileLabelPlan[],
   occupied: OccupiedIndex,
   ctx: SolveCtx,
-): TileLabelSolveResult {
-  const result: TileLabelSolveResult = {
-    placed: [],
-    decisions: [],
-    warnings: [],
-    fontByLabel: new Map(),
-  };
+): SolveResult {
+  // With one form per tile, equal priorities put the codes in the same id order as individual solves.
+  if (plans.length && !ctx.focus && !ctx.labelOffsets && !Object.keys(ctx.pins).length && plans.every(plan => plan.variants.length === 1))
+    return solveLabels(plans.map(plan => plan.variants[0]!), occupied, ctx);
+  const result: SolveResult = { placed: [], decisions: [], warnings: [] };
   const solveCtx = { ...ctx, pins: {} };
   for (const plan of [...plans].sort((a, b) => compareText(a.id, b.id))) {
     const labelId = `category:${plan.id}`;
     const pin = ctx.pins[labelId];
-    const slots = plan.variants.flatMap((variant) => variant.request.candidates.map((candidate) => candidate.slot));
+    const slots = plan.variants.flatMap((variant) => variant.candidates.map((candidate) => candidate.slot));
     const pinnedVariant = pin
-      ? plan.variants.find((variant) => variant.request.candidates.some((candidate) => candidate.slot === pin))
+      ? plan.variants.find((variant) => variant.candidates.some((candidate) => candidate.slot === pin))
       : undefined;
     if (pin && !pinnedVariant) {
       result.warnings.push({
@@ -735,14 +722,13 @@ function solveTileLabels(
     const variants = pinnedVariant ? [pinnedVariant] : plan.variants;
     // The first form with a free seat prints; the last one is the hidden label where none has.
     for (const variant of variants) {
-      const request = pinnedVariant ? { ...variant.request, pinnedSlot: pin } : variant.request;
+      const request = pinnedVariant ? { ...variant, pinnedSlot: pin } : variant;
       const solved = solveLabels([request], occupied, solveCtx);
       const placed = solved.placed[0]!;
       if (placed.hidden && variant !== variants.at(-1)) continue;
       result.placed.push({ ...placed, slots });
       pushAll(result.decisions, solved.decisions);
       pushAll(result.warnings, solved.warnings);
-      result.fontByLabel.set(placed.id, variant.font);
       break;
     }
   }
@@ -770,45 +756,39 @@ function tileLabelPlan(
     ...(value === undefined ? [] : [{ lines: [text, value], slot: 'tileCodeValue' }]),
     { lines: [text], slot: 'tileCode' },
   ];
-  const variants = forms.flatMap(({ lines, slot }) => {
+  const variants = forms.flatMap<LabelRequest>(({ lines, slot }) => {
     const width = Math.max(...lines.map((line, i) => measure(line, i === 0 ? codeFont : regular).width));
     const h = lines.length * codeFont.size * (codeFont.lineHeight ?? 1.2);
     if (width > tile.w - 2 * inset || h > tile.h - 2) return [];
     const rect = { x: tile.x + (tile.w - width) / 2, y: tile.y + (tile.h - h) / 2, w: width, h };
     return [{
+      id: `category:${region.id}`,
+      kind: 'category', typeRole: 'label',
+      owner: { categoryId: region.id },
+      text: lines.join(' '),
+      // The value line prints the tile's value.
+      ...(lines.length > 1 && value !== undefined ? { shows: { value } } : {}),
+      lines,
       font: codeFont,
-      request: {
-        id: `category:${region.id}`,
-        kind: 'category' as const, typeRole: 'label' as const,
-        owner: { categoryId: region.id },
-        text: lines.join(' '),
-        // The value line prints the tile's value.
-        ...(lines.length > 1 && value !== undefined ? { shows: { value } } : {}),
-        lines,
-        font: codeFont,
-        priority: PRIORITY.interior,
-        candidates: [
-          { slot, rect, penalty: TILE_TIER, insideFill, insidePaint },
-          // A glyph owns the upper-right slot. Try the lower-left within this tile.
-          { slot: `${slot}:lowerLeft`, rect: { ...rect, x: tile.x + Math.min(2, tile.w - inset - width), y: tile.y + tile.h - h - 1 }, penalty: TILE_TIER + 1, insideFill, insidePaint },
-        ],
-      },
+      priority: PRIORITY.interior,
+      candidates: [
+        { slot, rect, penalty: TILE_TIER, insideFill, insidePaint },
+        // A glyph owns the upper-right slot. Try the lower-left within this tile.
+        { slot: `${slot}:lowerLeft`, rect: { ...rect, x: tile.x + Math.min(2, tile.w - inset - width), y: tile.y + tile.h - h - 1 }, penalty: TILE_TIER + 1, insideFill, insidePaint },
+      ],
     }];
   });
   if (variants.length === 0) {
     // The hidden label states the chosen form, so the reading has one vocabulary too.
     variants.push({
+      id: `category:${region.id}`,
+      kind: 'category', typeRole: 'label',
+      owner: { categoryId: region.id },
+      text,
+      lines: [text],
       font: regular,
-      request: {
-        id: `category:${region.id}`,
-        kind: 'category', typeRole: 'label',
-        owner: { categoryId: region.id },
-        text,
-        lines: [text],
-        font: regular,
-        priority: PRIORITY.interior,
-        candidates: [],
-      },
+      priority: PRIORITY.interior,
+      candidates: [],
     });
   }
   return { id: region.id, variants };
