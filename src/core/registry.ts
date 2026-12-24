@@ -1,6 +1,5 @@
 import type { ParetoDerived } from './charts/pareto/layout';
 import { PLAN_ONLY, requestMemo, UNPAINTED } from './layoutPlan';
-import { NO_SEAT } from './charts/band/seatTrial';
 import { categoryTitleDropped } from './label/categoryWarnings';
 import { defaultMeasurer } from './text';
 /**
@@ -45,7 +44,7 @@ import { withCalendarLabels } from './calendarData';
 import { laneRoomOf, LIVE_NOTE_SHOW, staticFrame } from './footer';
 import { AUTO_PANEL_HEIGHT, engineNoteMeta, shownNoteKinds, sourceLine, withEngineNotes } from './notes';
 import { addWhereAbsent } from './diagnostics/jsonPatch';
-import { missesLabel } from './label/lost';
+import { missesLabel, NO_SEAT } from './label/lost';
 import { pushAll } from './arrays';
 import { hasCompleteTextWidths } from './fontMetrics/injected';
 import { gridParts } from './requestParts';

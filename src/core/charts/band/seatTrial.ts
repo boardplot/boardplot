@@ -1,13 +1,10 @@
 import type { ChartOptions } from '../../registry';
 import { PLAN_ONLY } from '../../layoutPlan';
 import type { PlacedLabel } from '../../types';
-import { missesLabel } from '../../label/lost';
+import { missesLabel, NO_SEAT } from '../../label/lost';
 
 /** Set for a layout that may offer a seat that can cost another label its own. */
 export const SEAT_TRIAL = Symbol('seatTrial');
-
-/** Internal, on a hidden label that no layout at this size can print. */
-export const NO_SEAT = Symbol('noSeat');
 
 interface SeatTrial {
   /** False in the second layout, which leaves those seats out. */
