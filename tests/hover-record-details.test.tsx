@@ -800,6 +800,21 @@ describe('default card rows', () => {
     expect(title([{ id: 'q1', label: 'Q1' }, { id: 'q2', label: 'Q2', partial: true }], 'q2')).toBe('Q2 to date');
   });
 
+  // The card of a column named "Q1 FY25" read "April 2024", and "Sprint 1" read "4 Mar 2024".
+  it('keeps a name of its own as the title, and gives a label that repeats the date its grain and year', () => {
+    const titles = (labels: string[], dates: string[]) => labels.map((_, index) => card({ type: 'column',
+      data: { categories: labels.map((label, at) => ({ id: label, label, date: dates[at] })), series: [{ id: 'r', label: 'Revenue', values: labels.map((_, at) => 10 + at) }] },
+      options: { size: { width: 640, height: 360 } } }, labels[index]!)[0]![0]);
+    const months = ['2025-01-31', '2025-02-28', '2025-03-31'], years = ['2023-01-31', '2024-01-31', '2025-01-31'];
+    for (const [names, dates] of [
+      [['Q1 FY25', 'Q2 FY25', 'Q3 FY25'], ['2024-04-30', '2024-07-31', '2024-10-31']],
+      [['Sprint 1', 'Sprint 2', 'Sprint 3'], ['2024-03-04', '2024-03-18', '2024-04-01']],
+      [['P1', 'P2', 'P3'], months], [['FY23', '2024', '24/25'], years],
+    ] as const) expect(titles([...names], [...dates])).toEqual(names);
+    expect(titles(['Jan', 'févr.', 'März 25'], months)).toEqual(['January 2025', 'February 2025', 'March 2025']);
+    expect(titles(['CW37', '14 Sep', '21–27 Sep'], weeks)).toEqual(['Week of 7 Sep 2026', 'Week of 14 Sep 2026', 'Week of 21 Sep 2026']);
+  });
+
   // A stack repeated "Share: x% of total" under every part, sorted its rows by the hover and printed a sliver at a precision no other row had.
   it('lists a stack in key order with the share as a column, one Total row, the lines after it, and one format', () => {
     const rows = card({ type: 'combo', data: { categories: [{ id: 'q1', label: 'Q1' }, { id: 'q2', label: 'Q2' }], series: [
@@ -929,7 +944,7 @@ describe('default card rows', () => {
       options: { size: { width: 640, height: 360 } } }, category)[0]![0];
     expect([title('North0'), title('South0')]).toEqual(['April 2026, North', 'April 2026, South']);
     // Months under their years read "June 2026, 2026".
-    const years = ['2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01'].map((date, index) => ({ id: `m${index}`, label: `M${index}`, date, group: date.slice(0, 4) }));
+    const years = ['2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01'].map((date, index) => ({ id: `m${index}`, label: ['Dec', 'Jan', 'Feb', 'Mar'][index], date, group: date.slice(0, 4) }));
     expect([title('m0', years), title('m3', years)]).toEqual(['December 2025', 'March 2026']);
     expect(title('South1', categories.map((row, index) => index === 3 ? { ...row, partial: true } : row))).toBe('May 2026 to date, South');
   });
