@@ -8,7 +8,7 @@
 
 import { chartString } from '../../core/strings/hover';
 import { calendarPoint, dayUnit } from '../../core/calendarPoint';
-import { dateNames } from '../../core/dateNames';
+import { DATE_NAME_LANGUAGES, dateNames } from '../../core/dateNames';
 import { runningPeriodIds, saysToDate } from '../../core/partialPeriod';
 import { scenarioFillPattern } from '../../core/scenarioPairs';
 import type { ResolvedChartRequest } from '../../core/request';
@@ -42,12 +42,47 @@ function categoriesOf(chart: SourceChart): SourceCategory[] | undefined {
   return list.map(entry => typeof entry === 'string' ? { id: entry } : entry as SourceCategory);
 }
 
+/** The words beside the numbers and names of a date: "week of 7 Sep", "7th", "1er", "Sep MTD". "Mrz" is Excel's short März. */
+const DATE_WORD = /^(?:week|woche|of|ab|st|nd|rd|th|er|mrz|mtd|wtd)$/;
+/** A week and its number: "CW36", "KW 36", "36. KW", "Week 36", "Sem. 36"; or its first day's "w/c". */
+const WEEK_NUMBER = /(?<!\p{L})(?:w\/c|\d\d?\. ?kw|(?:[ck]?w|wk|week|woche|sem(?:aine|ana)?|sett(?:imana)?)[ .]*\d\d?(?!\d))/gu;
+
+/**
+ * Whether a label only repeats the date of its period, in any shipped
+ * language ("Jan", "CW36", "14 Sep", "2026-01"): every name and number in it
+ * is one the date has. "Q1 FY25", "Sprint 1" and "P3" are names of their own,
+ * and so is a year alone where each date has another year (a fiscal year).
+ */
+function repeatsDate(label: string, date: Date, unit: string, dates: readonly Date[], toDate: string): boolean {
+  const text = label.trim().toLowerCase();
+  if (/^\d{4}$/.test(text) && new Set(dates.map(entry => entry.getUTCFullYear())).size === dates.length) return false;
+  // A lone small number is an axis tick, such as the day.
+  if (/^\d\d?$/.test(text)) return true;
+  const words = toDate.split(' ');
+  const numbers = new Set<number>();
+  // A week may be named by any of its days, and its date may be its first or its last day.
+  const reach = unit === 'week' ? 6 : 0;
+  for (let offset = -reach; offset <= reach; offset++) {
+    const day = new Date(date.getTime() + offset * DAY);
+    const month = day.getUTCMonth(), year = day.getUTCFullYear(), weekday = day.getUTCDay();
+    for (const number of [day.getUTCDate(), month + 1, year, year % 100]) numbers.add(number);
+    for (const language of DATE_NAME_LANGUAGES) {
+      const names = dateNames(language);
+      words.push(names.months[month]!, names.monthsShort[month]!, names.days[weekday]!, names.daysShort[weekday]!);
+    }
+  }
+  return (text.replace(WEEK_NUMBER, ' ').match(/\p{L}+|\d+/gu) ?? []).every(part => /\d/.test(part) ? numbers.has(Number(part))
+    // Any cut of a name from three letters on ("Sept"), and an axis of initials ("J").
+    : DATE_WORD.test(part) || words.some(word => word.toLowerCase() === part || ((part.length > 2 || part === text) && word.toLowerCase().startsWith(part))));
+}
+
 /**
  * A category's period with its grain and year, from the dates of every
- * category of its chart: a 7-day step is a week, month starts a month. An
- * authored quarter or year keeps its label, which may name a fiscal period.
+ * category of its chart: a 7-day step is a week (the first may be cut), month starts a month. An
+ * authored name of its own ("Q1 FY25", "Sprint 1") stays, as the record words
+ * it (`name`), and an authored quarter or year keeps the record's heading.
  */
-function periodName(all: readonly SourceCategory[], at: number, locale: string | undefined): string | undefined {
+function periodName(all: readonly SourceCategory[], at: number, locale: string | undefined, toDate: string, name?: string): string | undefined {
   // A total category names no period, and the periods beside it keep theirs.
   if (all[at]!.role === 'total') return undefined;
   const categories = all.filter(category => category.role !== 'total');
@@ -61,10 +96,14 @@ function periodName(all: readonly SourceCategory[], at: number, locale: string |
   if (unit === 'day') {
     unit = dayUnit(dates);
     const steps = dates.slice(1).map((date, at) => date.getTime() - dates[at]!.getTime());
-    if (unit === 'day' && steps.length > 0 && steps.every(step => step === 7 * DAY)) unit = 'week';
+    // A first week that a month or quarter start cuts short is still a week.
+    const cut = steps.length > 2 && steps[0]! < 7 * DAY ? 1 : 0;
+    if (unit === 'day' && steps.length > 0 && steps.slice(cut).every(step => step === 7 * DAY)) unit = 'week';
   }
-  if ((unit === 'quarter' || unit === 'year') && categories[index]!.label !== undefined) return undefined;
   const { date } = point;
+  const { label } = categories[index]!;
+  if (label !== undefined && (unit === 'quarter' || unit === 'year')) return undefined;
+  if (label !== undefined && !repeatsDate(label, date, unit, dates, toDate)) return name;
   const year = date.getUTCFullYear();
   const names = dateNames(locale);
   const day = dayText(date, locale);
@@ -77,7 +116,7 @@ function periodName(all: readonly SourceCategory[], at: number, locale: string |
 
 /**
  * The card's title for a record's category: its period where every category
- * of the chart has a date, else its authored label; a running period
+ * of the chart has a date and the label is no name of its own, else its authored label; a running period
  * (`partial`) adds the chart's "to date" words, and a period that stands in
  * several groups its group ("April 2026, North"). Undefined where the record
  * has no category, or where the card's own heading already says it all.
@@ -92,13 +131,13 @@ export function cardTitle(request: ResolvedChartRequest, record: InteractionReco
   const index = categories?.findIndex(category => category.id === categoryId) ?? -1;
   if (index < 0) return undefined;
   const locale = request.locale?.language;
-  const period = periodName(categories!, index, locale);
+  const toDate = chartString({ locale: { language: locale }, strings: chart.options?.strings ?? request.options.strings }, 'toDate');
+  const period = periodName(categories!, index, locale, toDate, record.categoryLabel);
   const { group, partial } = categories![index]!;
   // An authored label carries its group already (`categoryNameWithGroup`), and months under their years need none.
-  const grouped = (title: string) => period !== undefined && group && (chart.type === 'column' || chart.type === 'bar') && groupsShareDates(categories!) ? `${title}, ${group}` : title;
+  const grouped = (title: string) => period !== undefined && period !== record.categoryLabel && group && (chart.type === 'column' || chart.type === 'bar') && groupsShareDates(categories!) ? `${title}, ${group}` : title;
   if (!partial || !running(chart, categories!, records.filter(other => other.target.panel === record.target.panel)).has(categoryId)) return period && grouped(period);
   const heading = period ?? record.categoryLabel ?? categories![index]!.label ?? categoryId;
-  const toDate = chartString({ locale: { language: locale }, strings: chart.options?.strings ?? request.options.strings }, 'toDate');
   return grouped(toDate === '' || saysToDate(heading, toDate) ? heading : `${heading} ${toDate}`);
 }
 

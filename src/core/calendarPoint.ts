@@ -27,7 +27,7 @@ export function calendarPoint(text: string, includeYear = false): CalendarPoint 
 }
 
 export const monthIndex = (date: Date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
-const isMonthEnd = (date: Date) => utcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 0).getUTCDate() === date.getUTCDate();
+export const isMonthEnd = (date: Date) => utcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, 0).getUTCDate() === date.getUTCDate();
 
 /** Day dates that all sit on month starts (or all on month ends) at whole-month steps read as months, quarters or years. */
 export function dayUnit(dates: readonly Date[]): CalendarUnit {

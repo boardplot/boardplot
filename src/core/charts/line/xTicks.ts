@@ -12,7 +12,7 @@ import { niceStep } from '../../scale';
 import { disclosureNote } from '../../notes';
 import { chartString } from '../../strings/line';
 import {
-  authoredTimeStep, formatTimePattern, offsetChanges, offsetText, timeContextRow, timeLadder, timeReadingUnit, timeStepOutrunsPlot, timeTicks, timeTickText, type TimeStep,
+  authoredTimeStep, formatTimePattern, offsetChanges, offsetText, periodEnds, periodEndStep, timeContextRow, timeLadder, timeReadingStep, timeStepOutrunsPlot, timeTicks, timeTickText, type TimeStep,
 } from '../../timeAxis';
 import type { CategoryRowPlan } from '../../label/categoryRow';
 import type { OccupiedView } from '../../label/occupied';
@@ -47,7 +47,7 @@ export interface XTickPlan {
 /** The rerun that gives a running period's words a row of their own under the time axis. */
 export const X_PARTIAL_ROW = Symbol('boardplot.xPartialRow');
 
-interface Row { values: number[]; labels: string[]; step?: TimeStep }
+interface Row { values: number[]; labels: string[]; step?: TimeStep; }
 
 /** Multiples of `step` inside [lo, hi], free of float residue. */
 function numberTicks(lo: number, hi: number, step: number): number[] {
@@ -89,11 +89,11 @@ function fits(xs: readonly number[], widths: readonly number[], keep: readonly b
   return true;
 }
 
-/** Keep every k-th tick, the smallest k that fits; the first tick is always one of them. */
-function thinned(xs: readonly number[], widths: readonly number[], left: number, right: number): { keep: boolean[]; stride: number } {
+/** Keep every k-th tick, the smallest k that fits and that `also` allows; the first tick is always one of them. */
+function thinned(xs: readonly number[], widths: readonly number[], left: number, right: number, also: (keep: boolean[]) => boolean): { keep: boolean[]; stride: number } {
   for (let stride = 1; stride <= xs.length; stride++) {
     const keep = xs.map((_, i) => i % stride === 0);
-    if (fits(xs, widths, keep, left, right)) return { keep, stride };
+    if (fits(xs, widths, keep, left, right) && also(keep)) return { keep, stride };
   }
   return { keep: xs.map((_, i) => i === 0), stride: xs.length };
 }
@@ -124,6 +124,18 @@ export function planXTicks(input: {
     const fmt = numberFmt(values);
     return { values, step, labels: values.map((v, i) => authoredLabels?.[i] ?? labelOf(model, v, step, fmt, timeFormat?.pattern)) };
   };
+  // A format that prints the year names it on every tick; an authored tick label may not.
+  const yearNamed = /y/.test(timeFormat?.pattern?.replace(/'[^']*'/g, '') ?? '') && !axis.ticks?.some((tick) => typeof tick === 'object' && tick.label !== undefined);
+  let closed: TimeStep | undefined;
+  /** Yearly readings that close a quarter or a month repeat its name ("Q1 Q1"): only the year under each tick tells them apart, so every year needs its room. */
+  const yearsFit = ({ values, step }: Row, keep: readonly boolean[]): boolean => {
+    if (!closed || !step) return true;
+    const kept = values.filter((_, i) => keep[i]);
+    const years = timeContextRow(lo, hi, step, model.clock!, kept, model.language, yearNamed);
+    const widths = years.map((year) => width(year.text));
+    // As the row places them: the first year centred under its tick, the others from their tick on.
+    return years.length < kept.length || fits(years.map((year, i) => input.xOf(year.at) + (i ? widths[i]! / 2 : 0)), widths, keep.filter(Boolean), input.left, input.right);
+  };
   let row: Row | undefined;
   let authored = false;
   const pixels = input.right - input.left;
@@ -145,14 +157,23 @@ export function planXTicks(input: {
       row = build(timeTicks(lo, hi, step, model.clock!, input.weekStartsOn, undefined, pixels) ?? [], step);
     }
   } else if (model.clock) {
-    for (const step of timeLadder(lo, hi, maxTicks, timeReadingUnit(model.xs, model.clock))) {
-      const values = timeTicks(lo, hi, step, model.clock, input.weekStartsOn);
-      if (!values || values.length > maxTicks || values.length === 0) continue;
-      const candidate = build(values, step);
-      const keep = values.map(() => true);
-      row = candidate;
-      if (fits(values.map(input.xOf), candidate.labels.map(width), keep, input.left, input.right)) break;
-    }
+    const clock = model.clock;
+    // Readings on the last day of their period tick where they stand, under that period's name: 31 Mar is Q1, not the start of Q2.
+    closed = periodEndStep(model.xs, clock);
+    const finest = (steps: readonly TimeStep[], ticksOf: (step: TimeStep) => number[] | undefined): Row | undefined => {
+      let row: Row | undefined;
+      for (const step of steps) {
+        const values = ticksOf(step);
+        if (!values || values.length > maxTicks || values.length === 0) continue;
+        row = build(values, step);
+        const keep = values.map(() => true);
+        if (fits(values.map(input.xOf), row.labels.map(width), keep, input.left, input.right) && yearsFit(row, keep)) break;
+      }
+      return row;
+    };
+    const shown = model.xs.filter((x) => x >= lo && x <= hi);
+    row = (closed && finest(timeLadder(lo, hi, Infinity, closed), (step) => periodEnds(shown, step, clock)))
+      ?? finest(timeLadder(lo, hi, maxTicks, timeReadingStep(model.xs, clock)), (step) => timeTicks(lo, hi, step, clock, input.weekStartsOn));
   } else {
     const span = hi - lo || Math.abs(hi) || 1;
     for (let count = maxTicks; count >= 1; count--) {
@@ -180,7 +201,7 @@ export function planXTicks(input: {
   }
   const xs = row.values.map(input.xOf);
   const widths = row.labels.map(width);
-  const { keep, stride } = thinned(xs, widths, input.left, input.right);
+  const { keep, stride } = thinned(xs, widths, input.left, input.right, (keep) => yearsFit(row!, keep));
   if (stride > 1 && authored) {
     input.warnings.push({
       code: 'x-ticks-thinned', severity: 'info', field: ['options', 'xAxis', axis.ticks ? 'ticks' : 'tickStep'],
@@ -189,8 +210,6 @@ export function planXTicks(input: {
     });
   }
   const contextStep = row.step;
-  // A format that prints the year names it on every tick; an authored tick label may not.
-  const yearNamed = /y/.test(timeFormat?.pattern?.replace(/'[^']*'/g, '') ?? '') && !axis.ticks?.some((tick) => typeof tick === 'object' && tick.label !== undefined);
   const context = model.clock && contextStep
     ? timeContextRow(lo, hi, contextStep, model.clock, row.values.filter((_, i) => keep[i]), model.language, yearNamed).map((item) => ({ ...item, w: width(item.text) }))
     : [];
