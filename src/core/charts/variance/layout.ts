@@ -38,7 +38,7 @@ import { hasActualCategoryValue } from '../categorySeries';
 import { highlightPaintWarnings } from '../../paintWarnings';
 import { warnMissingValue } from '../../dataGaps';
 import type { PaintWarningRule } from '../../types/scene';
-import type { AnchorResolution } from '../../annotate';
+import { categoryAnchors } from '../band/categoryAnchor';
 import { emptyAnnotatePass, percentLevels, runAnnotatePass, spliceAnnotationNodes, hiddenValueLineReserve } from '../../annotatePass';
 import { VALUE_LINE_RESERVE } from '../../annotateParts';
 import { formatAutomaticPercent, PERCENTAGE_POINTS } from '../../format';
@@ -1532,13 +1532,7 @@ export function layoutVariance(
   pushAll(warnings, solved.warnings);
 
   // ---- annotations: {categoryId} → variance bar top, value = Δ (or Δ%) ----
-  const catIndex = new Map(cats.map((c, i) => [c.id, i] as const));
-  const resolveAnchor = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
-    const ci = catIndex.get(norm.categoryId);
-    if (ci === undefined) return null;
-    const c = cats[ci]!;
+  const resolveAnchor = categoryAnchors(cats, (norm, ci, c) => {
     // An integrated column shows the actual, so an annotation reads the actual at its edge; the cap is the change to the reference.
     const value = mode === 'integrated' ? acArr[ci]! : deltaOf(ci);
     const top = mode === 'integrated' && value !== null ? y(value) : anchorTopY[ci] ?? null;
@@ -1550,7 +1544,7 @@ export function layoutVariance(
       date: c.date, label: c.label,
       owner: { categoryId: c.id },
     };
-  };
+  });
   const plottedValues = (mode === 'integrated' ? acArr : cats.map((_, ci) => deltaOf(ci))).filter((v): v is number => v !== null);
   const meanValue =
     plottedValues.length > 0

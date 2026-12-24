@@ -51,6 +51,7 @@ import { cellMeta, type Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { FrameGeometry, Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode } from '../../types/scene';
 import { bandValueLabelUniformity, compactValueLabelFont, INSIDE_MIN_W, groupedValueLabelPolicy, haloOverRules, keepValuesWithoutAxis, raiseOverRules, warnSliverLabels } from '../band/labels';
+import { categoryAnchors } from '../band/categoryAnchor';
 import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
@@ -280,13 +281,7 @@ function annotateColumn(
   if (!annotations.length && isCachedTextMeasurer(domain.measure)) return emptyAnnotatePass();
   const { cats, dataSeries, variant, plottedOf, absOf, posTopP, negBotP, stackTotals } = domain;
   const { plot, band, y, y0, topPad } = area;
-  const catIndex = new Map(cats.map((c, i) => [c.id, i] as const));
-  const resolveAnchor = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
-    const ci = catIndex.get(norm.categoryId);
-    if (ci === undefined) return null;
-    const c = cats[ci]!;
+  const resolveAnchor: (ref: AnchorRef) => AnchorResolution | null = categoryAnchors(cats, (norm, ci, c) => {
     const edge = norm.edge ?? (norm.seriesId ? 'end' : 'total');
     if (norm.seriesId) {
       const reference = domain.refSeries.find((s) => s.id === norm.seriesId);
@@ -345,7 +340,7 @@ function annotateColumn(
       // One series: its category names its column, so both ways to write the anchor draw alike.
       owner: { categoryId: c.id, ...(dataSeries.length === 1 ? { seriesId: dataSeries[0]!.id } : {}) },
     };
-  };
+  });
   // liftArm clamps arms to plot.y + labelHeight; extend the rect it sees
   // upward into our reserved grand-total/cagr headroom so lifted arms may
   // actually use it (annotate.ts itself is shared and unchanged).

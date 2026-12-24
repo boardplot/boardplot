@@ -51,6 +51,7 @@ import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTa
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
+import { categoryAnchors } from '../band/categoryAnchor';
 import { layoutSeats } from '../band/seatTrial';
 import { textScaleOf } from '../../typeFloors';
 import { maxOf, pushAll } from '../../arrays';
@@ -314,14 +315,12 @@ function annotateBar(
 ): AnnotatePassResult {
   const { cats } = domain;
   const { plot, x0, band } = area;
-  const resolve = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
+  const resolve: (ref: AnchorRef) => AnchorResolution | null = categoryAnchors(cats, (norm, ci) => {
     if (norm.seriesId) {
       const found = scene.anchorBySeg?.get(`${norm.categoryId}:${norm.seriesId}`);
       if (!found) return null;
       const named = [...domain.dataSeries, ...domain.refSeries].find((s) => s.id === norm.seriesId);
-      const cell = named?.cells[cats.findIndex((c) => c.id === norm.categoryId)];
+      const cell = named?.cells[ci];
       const seg = { ...found, format: named?.format, ...(named && cell && domain.variant !== 'stacked100' ? { markValueText: displayFor(domain, found.value, cell, undefined, named) } : {}),
         ...(named && domain.dataSeries.length > 1 ? { series: { id: named.id, label: named.label } } : {}) };
       if (norm.edge === 'start') return { ...seg, x: x0 };
@@ -337,8 +336,8 @@ function annotateBar(
     const cat = { ...found, format: domain.dataSeries.length === 1 ? domain.dataSeries[0]!.format : undefined };
     if (norm.edge === 'start') return { ...cat, x: x0, value: 0 };
     // a stack whose parts do not add, or that has a blank part, keeps its seat and has no value.
-    return { ...cat, ...noTotal(domain.partsAdd, domain.stacks[cats.findIndex((c) => c.id === norm.categoryId)]!.hasValue && !domain.incompleteRows.has(norm.categoryId)) };
-  };
+    return { ...cat, ...noTotal(domain.partsAdd, domain.stacks[ci]!.hasValue && !domain.incompleteRows.has(norm.categoryId)) };
+  });
   const passInput: AnnotatePassInput = {
     target: domain.options.target,
     annotations: domain.passAnns,

@@ -39,7 +39,7 @@ import { structureCount } from '../../structureCounts';
  * them in claim order before the solver reads the run's index.
  */
 
-import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
+import type { AnnotatePassResult } from '../../annotate';
 import { runAnnotatePass, spliceAnnotationNodes } from '../../annotatePass';
 import { applyValueAxisTitleInk, valueAxisTitleRequest } from '../../axis';
 import { rectSeriesAdjacentWarnings } from '../../adjacentSeries';
@@ -49,7 +49,7 @@ import { labelsToNodes } from '../../label/emit';
 import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
 import { labelCtx, solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { TickBandDerived } from '../../label/tickRow';
-import type { AnchorRef } from '../../types/annotations';
+import { categoryAnchors } from '../band/categoryAnchor';
 import type { Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { MekkoOptions } from '../../types/options';
@@ -111,13 +111,7 @@ function annotateMekko(
 ): AnnotatePassResult {
   const { cats } = domain;
   const { y, y0, plot, topPad } = area;
-  const catIndex = new Map(cats.map((c, i) => [c.id, i] as const));
-  const resolveAnchor = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
-    const ci = catIndex.get(norm.categoryId);
-    if (ci === undefined) return null;
-    const c = cats[ci]!;
+  const resolveAnchor = categoryAnchors(cats, (norm, ci, c) => {
     if (domain.invalidAt(ci)) return null;
     if (norm.seriesId) {
       const e = geometry.segEdges.get(sk(norm.seriesId, c.id));
@@ -144,7 +138,7 @@ function annotateMekko(
       date: c.date,
       owner: { categoryId: c.id },
     };
-  };
+  });
   // liftArm clamps arms to plot.y + labelHeight; extend the rect it sees
   // upward into our reserved top-label headroom (annotate.ts is shared).
   const annPlot: Rect = { x: plot.x, y: plot.y - (topPad - 8 - area.axisTitleBand), w: plot.w, h: plot.h + (topPad - 8 - area.axisTitleBand) };
