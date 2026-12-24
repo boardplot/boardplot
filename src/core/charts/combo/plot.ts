@@ -100,7 +100,7 @@ export function growthItems(domain: ComboDomain): GrowthItem[] {
   if (!domain.anatomy || !options.dualAxis?.growth) return [];
   const items: GrowthItem[] = [];
   const label = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
-  const add = (values: (number | null)[], name: string, seriesId: Id, axis: GrowthItem['axis'], points: boolean, format = options.format): void => {
+  const add = (values: (number | null)[], name: string, seriesId: Id, axis: GrowthItem['axis'], points: boolean, format?: string): void => {
     const at = values.flatMap((v, ci) => (v !== null && cats[ci]!.partial !== true ? [ci] : []));
     if (at.length < 2) return;
     const a = at[0]!;
@@ -119,10 +119,10 @@ export function growthItems(domain: ComboDomain): GrowthItem[] {
       first, last, from: ref(a), to: ref(b), change, points, axis, ink: axis === 'secondary' ? 'ink' : 'inkMuted' });
   };
   const line = lines.find((s) => s.axis === 'secondary' && s.kind === 'line');
-  // options.unit is the unit of the primary axis.
-  if (line) add(line.vals.map((val) => val.v), line.label, line.id, 'secondary', percentLevels([line], options.format), line.format);
+  // options.unit and options.format are those of the primary axis.
+  if (line) add(line.vals.map((val) => val.v), line.label, line.id, 'secondary', percentLevels([line]), line.format);
   if (columns.length > 0) add(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '',
-    columns[0]!.id, 'primary', percentLevels(columns, options.format, options.unit), columns.length === 1 ? columns[0]!.format : undefined);
+    columns[0]!.id, 'primary', percentLevels(columns, options.format, options.unit), (columns.length === 1 ? columns[0]!.format : undefined) ?? options.format);
   // The growth rates are changes in percent: one signed set. The changes in points are another.
   for (const points of [false, true]) {
     const set = items.filter((item) => item.points === points);

@@ -211,6 +211,19 @@ it.each([720, 480])('states the growth of a percent line beside a dual axis in p
   expect(growth([0, 15], '1.0%')[0]).toEqual(['+15.0pp', 15, 'reproduced']);
 });
 
+// Orders of 10 and 15 beside percent columns printed "+5.0pp": the format of the columns decided what the line holds.
+it('states the growth of a secondary line by the unit and format of that line', () => {
+  const growth = (line: object) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+      categories: [{ id: '2023' }, { id: '2024' }],
+      series: [{ id: 'x', label: 'Share', values: [0.2, 0.3] }, { id: 'm', label: 'Orders', kind: 'line', axis: 'secondary', values: [10, 15], ...line }],
+    }, options: { format: '0.0%', size: { width: 720 }, dualAxis: { anatomy: true, growth: true } } } as never)));
+    return claimsForChart('combo', geometry).filter((claim) => claim.id === 'growth:m').map((claim) => [claim.output.displayed.split(' ')[0], claim.output.raw]);
+  };
+  expect(growth({})).toEqual([['+50%', 50]]);
+  expect(growth({ unit: '%' })).toEqual([['+5pp', 5]]);
+});
+
 // A rebased stack prints an index; a series suppressed by the rebase gave its total the series' currency format.
 it('prints a rebased stacked-area total as an index', () => {
   const data = {
