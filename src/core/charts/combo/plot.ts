@@ -1,9 +1,9 @@
-import { bracketsOverColumns } from '../../annotatePass';
+import { bracketsOverColumns, percentLevels } from '../../annotatePass';
 import { bandedCategoryStyle, categoryHeightLimit, withCategoryTitle } from '../../label/categoryRow';
 import { chartString } from '../../strings/combo';
 import { planLineStyle } from '../../planLineStyle';
 import { BAND_PAD, namedLineText, VALUE_LINE_RESERVE } from '../../annotateParts';
-import { defaultSetSpec, formatterFromExample, formatWithSpec, percentChangeSpec, RULE_SET, sameUnit, statisticFormatter } from '../../formatSpec';
+import { defaultSetSpec, differenceExample, exampleSpec, formatterFromExample, formatWithSpec, parseFormatExample, percentChangeSpec, RULE_SET, sameUnit, specUnitKind, statisticFormatter } from '../../formatSpec';
 import { resolveSubtitle } from '../../normalize/shared';
 /**
  * Combo phase 1, second half: the paints, the frame (the legend is a
@@ -15,7 +15,7 @@ import { resolveSubtitle } from '../../normalize/shared';
 import { measureValueAxisWidth, planCategoryTitle } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
-import type { Rect } from '../../geometry';
+import { cleanDiff, type Rect } from '../../geometry';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { notePlotFloor, PLOT_FLOOR_PX, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
@@ -68,7 +68,7 @@ import { planComboAxisTitles } from './axisTitles';
 import { comboValueLabels, endpointGutters, drawsShares, INSIDE_ENDPOINT_IDS, insideEndpointGutters, prepareComboEndpointTexts, type EndpointGutters } from './endpoints';
 import type { ForecastBoundary } from '../line/forecast';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboPaints, type GrowthItem, type NormSer, type NormVal } from './model';
-import { formatShare } from '../../format';
+import { formatShare, PERCENTAGE_POINTS } from '../../format';
 import { comboBandFraction, secondaryPrimaryRange } from './domain';
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
@@ -91,45 +91,54 @@ const GROWTH_NOTE_BELOW = 600;
 const GROWTH_ONE_LINE_SHARE = 0.2;
 
 /**
- * Each series' growth from its first to its last value, the line's first, the columns' as their stack total. A first value that is not
- * positive states no rate. The rate runs between complete categories and names its span where that does not reach both axis ends.
+ * Each series' growth from its first to its last value, the line's first, the columns' as their stack total. Percent levels change in
+ * percentage points. A first value that is not positive states no rate. The growth runs between complete categories and names its span
+ * where that does not reach both axis ends.
  */
-function growthItems(domain: ComboDomain, lang: string | undefined): GrowthItem[] {
-  const { cats, columns, lines, stackTotals, anyByCat, incompleteCats } = domain;
-  const items: (GrowthItem & { rate: number })[] = [];
+export function growthItems(domain: ComboDomain): GrowthItem[] {
+  const { cats, columns, lines, stackTotals, anyByCat, incompleteCats, options } = domain;
+  if (!domain.anatomy || !options.dualAxis?.growth) return [];
+  const items: GrowthItem[] = [];
   const label = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
-  const growth = (values: (number | null)[], name: string): Omit<GrowthItem, 'seriesId' | 'axis' | 'ink'> & { rate: number } | undefined => {
+  const add = (values: (number | null)[], name: string, seriesId: Id, axis: GrowthItem['axis'], points: boolean, format = options.format): void => {
     const at = values.flatMap((v, ci) => (v !== null && cats[ci]!.partial !== true ? [ci] : []));
-    if (at.length < 2) return undefined;
+    if (at.length < 2) return;
     const a = at[0]!;
     const b = at[at.length - 1]!;
     const first = values[a]!;
     const last = values[b]!;
-    if (!(first > 0)) return undefined;
+    if (!points && !(first > 0)) return;
+    const change = points ? cleanDiff(last, first) : (last / first - 1) * 100;
+    // An authored percent format states its precision for the points too, as on a KPI card.
+    const example = points && format && specUnitKind(parseFormatExample(format)) === 'percent'
+      ? { ...exampleSpec(differenceExample(format), options.locale?.language), signed: true } : undefined;
+    const ref = (ci: number): string => axis === 'primary' && columns.length > 1 ? `stack:total:${cats[ci]!.id}` : `${cats[ci]!.id}:${seriesId}`;
     const span = a === 0 && b === cats.length - 1 ? '' : `${label(a)}–${label(b)}`;
     const head = name.split(',')[0]!.trim();
-    return { text: '', rate: (last / first - 1) * 100, name: [name, span].filter(Boolean).join(', '), short: [head, span].filter(Boolean).join(', '), last };
+    items.push({ seriesId, text: example ? formatWithSpec(change, example) : '', name: [name, span].filter(Boolean).join(', '), short: [head, span].filter(Boolean).join(', '),
+      first, last, from: ref(a), to: ref(b), change, points, axis, ink: axis === 'secondary' ? 'ink' : 'inkMuted' });
   };
   const line = lines.find((s) => s.axis === 'secondary' && s.kind === 'line');
-  const lineGrowth = line && growth(line.vals.map((val) => val.v), line.label);
-  if (line && lineGrowth) items.push({ seriesId: line.id, ...lineGrowth, axis: 'secondary', ink: 'ink' });
-  const columnGrowth = columns.length > 0
-    ? growth(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '')
-    : undefined;
-  if (columnGrowth) items.push({ seriesId: columns[0]!.id, ...columnGrowth, axis: 'primary', ink: 'inkMuted' });
-  // The growth rates are changes in percent: one signed set.
-  const spec = percentChangeSpec(items.map((item) => item.rate), lang, '%');
-  return items.map(({ rate, ...item }) => ({ ...item, text: formatWithSpec(rate, spec) }));
+  // options.unit is the unit of the primary axis.
+  if (line) add(line.vals.map((val) => val.v), line.label, line.id, 'secondary', percentLevels([line], options.format), line.format);
+  if (columns.length > 0) add(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '',
+    columns[0]!.id, 'primary', percentLevels(columns, options.format, options.unit), columns.length === 1 ? columns[0]!.format : undefined);
+  // The growth rates are changes in percent: one signed set. The changes in points are another.
+  for (const points of [false, true]) {
+    const set = items.filter((item) => item.points === points);
+    const spec = percentChangeSpec(set.map((item) => item.change), options.locale?.language, points ? PERCENTAGE_POINTS : '%');
+    for (const item of set) item.text ||= formatWithSpec(item.change, spec);
+  }
+  return items;
 }
 
 /** The anatomy's growth statements: a column right of the line end, or one note line on a card narrower than GROWTH_NOTE_BELOW. */
 function growthStatements(env: ComboEnv, domain: ComboDomain): {
   items: GrowthItem[]; font: FontSpec; reserve: number; inNote: boolean; oneLine: boolean; note?: string;
 } {
-  const { options } = domain;
   const { theme, measure, size } = env;
   const font: FontSpec = { family: theme.type.family, ...theme.type.label, weight: emphasisWeight(theme) };
-  const items = domain.anatomy && options.dualAxis?.growth ? growthItems(domain, options.locale?.language) : [];
+  const items = growthItems(domain);
   const oneLineW = items.length > 0 ? GROWTH_GAP + maxOf(items.map((item) => measure(growthLine(item), font).width)) : 0;
   const oneLine = items.length > 0 && oneLineW <= size.width * GROWTH_ONE_LINE_SHARE;
   const reserve = items.length === 0 ? 0 : oneLine ? oneLineW

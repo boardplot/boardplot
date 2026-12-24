@@ -828,7 +828,7 @@ function growthLabels(env: ComboEnv, area: ComboArea, requests: LabelRequest[]):
     const valueW = env.measure(text, growth.font).width;
     requests.push({
       // A figure with its name is prose; the figure alone a value.
-      id: `growth:${item.seriesId}`, kind: 'annotation', role: growth.oneLine ? composedTextRole(text) : 'value', owner: { seriesId: item.seriesId },
+      id: `growth:${item.seriesId}`, claimIds: [`growth:${item.seriesId}`], kind: 'annotation', role: growth.oneLine ? composedTextRole(text) : 'value', owner: { seriesId: item.seriesId },
       text, lines: [text], typeRole: 'label', font: growth.font, fontStep: growth.font, priority: PRIORITY.grandTotal,
       candidates: [{ slot: 'growth', rect: { x: growth.x, y, w: valueW, h: lineH }, penalty: 0 }],
     });

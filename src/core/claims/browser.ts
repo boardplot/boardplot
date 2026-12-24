@@ -6,6 +6,7 @@ import { printsInCell, tableCellNodeId } from '../charts/table/cellKey';
 
 import type { BoxDerived } from '../charts/box/types';
 import { AVERAGE_ROW_ID as COHORT_AVERAGE_ROW_ID, missingCohortRate } from '../charts/cohort/retention';
+import type { ComboDerived } from '../charts/combo/layout';
 import type { CohortDerived } from '../charts/cohort/types';
 import type { HistogramDerived, HistogramMarks } from '../charts/histogram/types';
 import type { KpiDerived } from '../charts/kpi/layout';
@@ -927,6 +928,14 @@ function claimsForChartType(type: string, geo: Geometry<object, object>): ClaimR
         description: segment.reading,
       })));
     }
+    case 'combo':
+      return ((geo.derived as ComboDerived).growth ?? []).map(({ seriesId, text, first, last, from, to, change, points }) => ({
+        id: `growth:${seriesId}`, kind: 'derived' as const, op: points ? 'difference@1' : 'percentDelta@1',
+        inputs: [{ ref: to, value: last }, { ref: from, value: first }],
+        output: { raw: change, state: 'value', displayed: text },
+        // On a narrow canvas a note states the growth, and no label does.
+        ...(geo.labels.some(label => label.id === `growth:${seriesId}`) ? {} : { noteLocation: 'reading.notes', drawn: false as const }),
+      }));
     case 'pareto': {
       // "Where does 62% come from" has one answer: this item's cumulative
       // total over the grand total. Both operands are in the inputs, so the

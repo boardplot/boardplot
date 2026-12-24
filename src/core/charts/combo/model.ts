@@ -221,8 +221,15 @@ export interface GrowthItem {
   short: string;
   /** The series' text-safe ink (its text twin), set where the paints are known. */
   textPaint?: Paint;
-  /** The last value on the series' own scale, where the statement is centred. */
+  /** The first value, on the series' own scale, and the last, where the statement is centred. */
+  first: number;
   last: number;
+  /** Where the first and the last value stand: a series in a category, or a stack total. */
+  from: string;
+  to: string;
+  /** The growth in percent, or in percentage points for a series of percent levels (`points`). */
+  change: number;
+  points: boolean;
   axis: 'primary' | 'secondary';
   /** The line's growth takes the ink, the columns' the muted ink. */
   ink: 'ink' | 'inkMuted';

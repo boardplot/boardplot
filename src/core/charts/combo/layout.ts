@@ -56,7 +56,7 @@ import { layoutSeats, losesLabel } from '../band/seatTrial';
 import { missesLabel } from '../../label/lost';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
-import { HOST_CLAIMS, type HostClaims } from '../../claims/ids';
+import { HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/ids';
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import type { TickBandDerived } from '../../label/tickRow';
 import { bandSizing, DIGIT_SEAT, type DigitSeated, PLOT_FLOOR_RECT, plotForFloor } from '../../sizing';
@@ -69,8 +69,8 @@ import { resolveComboDomain, resolveComboEnv, TOTALS_AXIS, FLOAT_BAND_CLEARANCE,
 import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
 import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
-import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
-import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
+import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints, type GrowthItem } from './model';
+import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, growthItems, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
 import { PARTIAL_KEY, toDateFits, toDateRoom } from '../../partialPeriod';
 import type { ComboOptions } from '../../types/options';
 import { DEFER_DENSITY_NOTES, authoredNotes, POINTED_NOTES, withAuthoredFootnotes, type FrameWidthMeasurements, type InternalFootnoteOptions } from '../../frame';
@@ -125,6 +125,8 @@ export interface ComboDerived {
   stackParts: Record<Id, Record<Id, number>>;
   /** Second value scale only: its nice [min, max] domain. */
   secondaryDomain?: [number, number];
+  /** The growth statements (dualAxis.growth), computed from the received values. */
+  growth?: GrowthItem[];
   /** The anomaly rule over the line series and what it flagged (options.anomaly). */
   anomaly?: AnomalyDerived;
   /** The tick-band receipt: absent only when the category tick row is not rendered. */
@@ -346,6 +348,7 @@ function assembleComboGeometry(input: {
       stackTotals: totalsAdd ? Object.assign(emptyIdRecord<number>(), stackTotals) : {},
       stackParts: totalsAdd ? stackParts(stackTotals, cats, columns, (si, ci) => columns[si]!.vals[ci]!.v) : {},
       ...(domain.roundingAdjustments.length > 0 && contentOf(domain, 'segment', ['absolute'])?.includes('percent') ? { roundingAdjustments: domain.roundingAdjustments } : {}),
+      ...(domain.options.dualAxis?.growth ? { growth: growthItems(domain) } : {}),
       ...(domain.anomaly ? { anomaly: anomalyReceipt(domain.anomaly.model) } : {}),
       ...(secondaryDomain ? { secondaryDomain } : {}),
       ...(showCatTickRow
@@ -410,7 +413,9 @@ export function layoutCombo(
     return result;
   });
   const geometry = data.series.some(series => series.role === 'reference') ? seatReferences(draw) : draw();
-  return Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true });
+  // On a narrow canvas a note states the growth, and no label does.
+  return withUnprintedClaims(Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true }), (geometry.derived.growth ?? []).map(({ seriesId }) => `growth:${seriesId}`)
+    .filter((id) => !geometry.labels.some((label) => label.id === id)));
 }
 
 type ComboGeometry = Geometry<ComboMarks, ComboDerived>;
