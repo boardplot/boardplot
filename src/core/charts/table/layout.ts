@@ -64,7 +64,7 @@ import { thinSparkColumns, type SparklineDomain } from '../sparkline/layout';
 import { resolveTable, prepareTableData, resolvePreparedTable, tableFrameUnit, ZERO_LIFT, type PreparedTableData, type ZeroLiftOptions } from './resolve';
 import type { ResolvedTable } from '../../types/table';
 import { DEFAULT_EMPTY_MESSAGE } from '../../emptyData';
-import { cellDrawsTabular, cellHoldsNumber, emptyMessageRow, expansionRootsHidden, finalClosers, hasNoDataRows, groupSpans, heatColumn, isTotalRow, labelOnlyRow, openParentIds, noteLineIndex, printsFigures, rowGrounds, tableFootnotes, visibleColumns, visibleInlineRows, visibleRows } from './view';
+import { cellDrawsTabular, cellHoldsNumber, emptyMessageRow, expansionRootsHidden, finalClosers, hasNoDataRows, groupSpans, heatColumn, inCellBarMaxima, isTotalRow, labelOnlyRow, openParentIds, noteLineIndex, printsFigures, rowGrounds, tableFootnotes, visibleColumns, visibleInlineRows, visibleRows } from './view';
 import { fixedHeightCanvas, rowDrivenHeight, spareShare } from '../../rowCanvas';
 import { heightOmitted, rowSizing, VERIFY_ADVICE, WIDTH_PROBE, TABLE_WIDTH_TEST, SIZE_TOLERANCE, FIXED_SIZE_PROBE, FORCE_COMPACT, ACCEPTANCE_PROBE } from '../../sizing';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -1213,19 +1213,12 @@ function prepareTableCandidate(
   warnings = [...plannedWarnings];
   const nodes: SceneNode[] = [...frame.nodes];
   plannedCuts();
-  const numericStats = new Map<Id, { maxAbs: number; textReserve: number }>();
-  for (const col of cols) {
-    if (col.kind !== 'value' && col.kind !== 'computed') continue;
-    let maxAbs = 0;
-    let textReserve = 0;
-    for (const row of rows) {
-      const cell = row.cells[col.id];
-      if (!cell) continue;
-      if (cell.state === 'value' && typeof cell.raw === 'number') maxAbs = Math.max(maxAbs, Math.abs(cell.raw));
-      textReserve = Math.max(textReserve, measure(cell.displayed, figureFont(cellFont(cell), cellDrawsTabular(theme, col.kind, cell.displayed))).width);
-    }
-    numericStats.set(col.id, { maxAbs, textReserve });
-  }
+  const barMaxima = inCellBarMaxima(rows, cols);
+  // The widest figure of each bar column, a total's too: every bar ends before the figures.
+  const barReserves = new Map(cols.filter((col) => col.cellEncoding?.type === 'inCellBar').map((col) => [col.id, Math.max(0, maxOf(rows.map((row) => {
+    const cell = row.cells[col.id];
+    return cell ? measure(cell.displayed, figureFont(cellFont(cell), cellDrawsTabular(theme, col.kind, cell.displayed))).width : 0;
+  })))]));
   const sparkDomains = sparklineDomains(cols, rows, theme, measure);
 
   // ---- header nodes ----
@@ -1933,7 +1926,6 @@ function prepareTableCandidate(
       nodeId: (suffix: string) => tableCellNodeId(suffix, rowId, colId),
       owner,
     };
-    const stats = numericStats.get(colId);
     let encodingInk: Paint | undefined;
     // A badge lays its own ground under the figure, a heat band under all of the cell's text; each picks its ink there.
     const ownGround = hasPolarityBadge(cell, col);
@@ -1948,19 +1940,19 @@ function prepareTableCandidate(
       // The darkest band prints on the full ink and the skipped column
       // whispers: the band decides the weight as well as the ground.
       if (heat.weight !== undefined && !isTotal) drawnFont = { ...drawnFont, weight: heat.weight };
-    } else if (isFigureColumn(col) && enc?.type === 'inCellBar' && stats) {
-      nodes.push(
+    } else if (isFigureColumn(col) && enc?.type === 'inCellBar') {
+      if (!isTotal) nodes.push(
         ...emitInCellBar(context, {
           contentBox: { x: contentX, y: ry, w: contentW, h: rh },
-          maxAbs: stats.maxAbs,
-          textReserve: stats.textReserve,
+          maxAbs: barMaxima.get(colId)!,
+          textReserve: barReserves.get(colId)!,
         }),
       );
-    } else if (stats && arrowScale(col) !== undefined) {
+    } else if (arrowScale(col) !== undefined) {
       const textW = measure(cell.displayed, font).width;
       // A left-aligned figure moves right for its arrow, as in the grid.
       if (align === 'start') tx += measure('↗', font).width + 4;
-      nodes.push(...emitArrow(context, { scale: arrowScale(col)!, target: options.target, textScale: textScaleOf(options), font, maxAbs: stats.maxAbs, valueX: align === 'end' ? tx : align === 'middle' ? tx + textW / 2 : tx + textW }));
+      nodes.push(...emitArrow(context, { scale: arrowScale(col)!, target: options.target, textScale: textScaleOf(options), font, maxAbs: barMaxima.get(colId)!, valueX: align === 'end' ? tx : align === 'middle' ? tx + textW / 2 : tx + textW }));
     }
 
     // polarityBadge encoding: tinted backing behind the number

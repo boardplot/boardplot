@@ -2784,6 +2784,21 @@ it('starts the in-cell bars of a column at one place, beside the widest number',
   expect(rooms[0]).toBeGreaterThan(defaultMeasurer('212', { family: 'Arial', size: 12, weight: 400 }).width);
 });
 
+// The bar of the total set the scale, so the bar of the largest row reached 42% of its column.
+it('draws no in-cell bar on a total row and scales the bars to the largest other row, in the grid and in the SVG', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'v', kind: 'value' }],
+    rows: [{ id: 'a', cells: { v: 900 } }, { id: 'b', cells: { v: -450 } }, { id: 't', role: 'total', cells: { v: 450 } }],
+  };
+  act(() => root.render(<TableChart data={data} encodings={{ v: 'inCellBar' }} />));
+  expect(Array.from(container.querySelectorAll<HTMLElement>('.bp-in-cell-fill'), (bar) => bar.style.width)).toEqual(['100%', '50%', '0%']);
+  expect(container.querySelectorAll('.bp-in-cell-value')[2]!.textContent).toBe('450');
+  const { scene } = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'table', data, options: { encodings: { v: 'inCellBar' } } })));
+  const bars = scene.flatMap((node) => node.t === 'rect' && node.part === 'tableBar' ? [node.rect.w] : []);
+  expect(bars).toHaveLength(2);
+  expect(bars[1]! / bars[0]!).toBeCloseTo(0.5);
+});
+
 // Two names that differ only at their end were both cut there by CSS, so the two rows read the same.
 it('keeps the end of a cut name where another name starts alike, and the full name for a screen reader', () => {
   const { data, options } = getFixtures('table').find((entry) => entry.id === 'long-campaign-names')! as Fixture<TableData, TableOptions>;

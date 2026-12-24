@@ -373,7 +373,7 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
       z.literal('heat')
         .describe('Cell tint that keeps the formatted value visible; the bare name means cap at the largest magnitude of the rows it tints, alpha 0.18, totals untinted.'),
       z.literal('inCellBar')
-        .describe('Horizontal magnitude bar behind a right-aligned value, with reserved text space.'),
+        .describe('Horizontal magnitude bar behind a right-aligned value, with reserved text space. A total row prints its figure without a bar, and the bars scale to the largest other row.'),
       z.literal('arrow')
         .describe("Direction glyph before each figure of a value or computed column. It takes the tone of the figure where the column has a polarity, else the ink. On a percent column the change itself is cut: a rise over 10 is a strong arrow, over 2 a weak one. Elsewhere the cut is the change's share of the column's largest change. The key says which rule applies."),
       z.strictObject({

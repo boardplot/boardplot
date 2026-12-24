@@ -3488,7 +3488,7 @@ function CellContent({
     cell.state === 'value' &&
     typeof cell.raw === 'number'
   ) {
-    const scale = barMaximum > 0 ? Math.min(100, (100 * Math.abs(cell.raw)) / barMaximum) : 0;
+    const scale = barMaximum > 0 && !(row && isTotalRow(row)) ? Math.min(100, (100 * Math.abs(cell.raw)) / barMaximum) : 0;
     // `data-bar-sign` names the side the bar is painted on, as the SVG
     // decides it: 'negative' takes the bad fill, so under lowerIsBetter a
     // rise is the negative side.
