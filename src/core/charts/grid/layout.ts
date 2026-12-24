@@ -3101,23 +3101,6 @@ function resolveSharedYDomains(
     groups.set(scaleGroup.y, members);
   });
 
-  const panelDomains: ([number, number] | null)[] = [];
-  const ignoredClampWarnings: LintWarning[] = [];
-  panels = panels.map((panel) => {
-    const panelOptions = panel.options ?? {};
-    const valueAxis = isRecord(panelOptions.valueAxis) ? panelOptions.valueAxis : {};
-    const { break: _ignoredBreak, ...axisWithoutBreak } = valueAxis;
-    const probe = probedPanelDomain(panel, options, { ...axisWithoutBreak, show: true });
-    panelDomains.push(probe?.domain ? [...probe.domain] : null);
-    if (!probe?.ignoredClamp) return panel;
-    // The line already gave up the clamp, so it can share the scale and keep its original warning.
-    const rebase = authoredPanelRebase({ panelId: panel.id, data: panel.data, options: panelOptions }, data, options);
-    const warning = rebaseWarning(probe.ignoredClamp, rebase);
-    ignoredClampWarnings.push({ ...warning, message: `[${panel.id}] ${warning.message}` });
-    const { clamp: _ignoredClamp, ...uncappedAxis } = valueAxis;
-    return { ...panel, options: { ...panelOptions, valueAxis: uncappedAxis } };
-  });
-
   /*
    * Numeric same-unit, same-format panels share one y scale by DEFAULT.
    *
@@ -3158,9 +3141,27 @@ function resolveSharedYDomains(
     );
   const sameMeasure =
     options.sharedScale === true || repeatFacet || firstSemantics?.unit != null || Boolean(options.unit?.trim());
-  const defaultShareEligible =
-    panels.length > 1 && panelDomains.every((domain) => domain !== null) && matchingSemantics && sameMeasure;
-  if (options.sharedScale !== false && !authoredGroups && defaultShareEligible) {
+  const shares = options.sharedScale !== false && !authoredGroups && panels.length > 1 && matchingSemantics && sameMeasure;
+
+  // Only a scale group reads the domain of a panel; a clamp can fall away in any panel.
+  const panelDomains: ([number, number] | null)[] = [];
+  const ignoredClampWarnings: LintWarning[] = [];
+  panels = panels.map((panel) => {
+    const panelOptions = panel.options ?? {};
+    const valueAxis = isRecord(panelOptions.valueAxis) ? panelOptions.valueAxis : {};
+    const { break: _ignoredBreak, ...axisWithoutBreak } = valueAxis;
+    const probe = shares || panelOptions.scaleGroup || valueAxis.clamp ? probedPanelDomain(panel, options, { ...axisWithoutBreak, show: true }) : undefined;
+    panelDomains.push(probe?.domain ? [...probe.domain] : null);
+    if (!probe?.ignoredClamp) return panel;
+    // The line already gave up the clamp, so it can share the scale and keep its original warning.
+    const rebase = authoredPanelRebase({ panelId: panel.id, data: panel.data, options: panelOptions }, data, options);
+    const warning = rebaseWarning(probe.ignoredClamp, rebase);
+    ignoredClampWarnings.push({ ...warning, message: `[${panel.id}] ${warning.message}` });
+    const { clamp: _ignoredClamp, ...uncappedAxis } = valueAxis;
+    return { ...panel, options: { ...panelOptions, valueAxis: uncappedAxis } };
+  });
+
+  if (shares && panelDomains.every((domain) => domain !== null)) {
     // Named, not anonymous: the group id lands in derived.sharedYDomains, so the
     // receipt says which panels were compared. Mirrors the shorthand's
     // `repeat:<dim>:y` convention.
