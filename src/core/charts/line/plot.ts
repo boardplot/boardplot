@@ -128,11 +128,12 @@ export function lineReserves(env: LineEnv, domain: LineDomain, paints: LinePaint
   }
   // Before the names: the name column starts clear of the last values. A
   // value the near-zero group withholds is still counted, which only adds air.
-  const endRoom = (shapeSides: boolean) => {
-    const room = pointLabelEndRoom({ shapeSides, shapeEnd: labelModes.series !== 'end' && !usesEndLabelKey(options), markerExtent: paints.markerExtent, valueLabels: labelModes.values, valueLabelsAuthored: options.valueLabels !== undefined, labelOnly: domain.labelOnly, lastWithheld: new Set(), valueContent, variant,
-      contentOf: text.contentOf, drawnSeries, pv, rowOf, cats, rebased, composeText, composeEndText: text.composeEndText, absOf, measure, labelFont, highlights,
-      sharesWithheld: domain.sharesWithheld, ...valueUnit(options, isBump, rebased), isStacked: domain.isStacked, flagged: flaggedPoints(domain), pointHighlights: env.pointHighlights,
-      ...(domain.x ? { endToDate: { ids: lineToDateIds(env, domain, text), words: options.strings?.toDate ?? chartString(options, 'toDate'), theme: env.theme, measure } } : {}) });
+  const shapeSides = pointLabelsFollowShape(env, domain) && !(options as { [POINT_LABEL_CENTERED_ROOM]?: boolean })[POINT_LABEL_CENTERED_ROOM];
+  const rooms = pointLabelEndRoom({ shapeSides, shapeEnd: labelModes.series !== 'end' && !usesEndLabelKey(options), markerExtent: paints.markerExtent, valueLabels: labelModes.values, valueLabelsAuthored: options.valueLabels !== undefined, labelOnly: domain.labelOnly, lastWithheld: new Set(), valueContent, variant,
+    contentOf: text.contentOf, drawnSeries, pv, rowOf, cats, rebased, composeText, composeEndText: text.composeEndText, absOf, measure, labelFont, highlights,
+    sharesWithheld: domain.sharesWithheld, ...valueUnit(options, isBump, rebased), isStacked: domain.isStacked, flagged: flaggedPoints(domain), pointHighlights: env.pointHighlights,
+    ...(domain.x ? { endToDate: { ids: lineToDateIds(env, domain, text), words: options.strings?.toDate ?? chartString(options, 'toDate'), theme: env.theme, measure } } : {}) });
+  for (const room of rooms) {
     // The fan's edge values print right of its last point (addFanEdgeLabels) in their own set: the room holds their texts.
     const fanEdge = domain.fan && !fanEdgeInKey(domain) && labelModes.values !== 'none' && text.contentOf('point', ['absolute']) !== null
       ? outerFanEdge(domain, domain.fan.bands.map((band) => ({ low: band.low.id, high: band.high.id }))) : undefined;
@@ -158,11 +159,8 @@ export function lineReserves(env: LineEnv, domain: LineDomain, paints: LinePaint
       if (domain.x.shown[0]! > domain.x.lo) room.left = 0;
       if (domain.x.shown[domain.x.shown.length - 1]! < domain.x.hi) room.right = 0;
     }
-    return room;
-  };
-  const shaped = pointLabelsFollowShape(env, domain) && !(options as { [POINT_LABEL_CENTERED_ROOM]?: boolean })[POINT_LABEL_CENTERED_ROOM];
-  const categoryEndRoom = endRoom(shaped);
-  const centred = shaped ? endRoom(false) : undefined;
+  }
+  const categoryEndRoom = rooms[0]!, centred = rooms[1];
   const centredEndRoom = centred && (centred.left !== categoryEndRoom.left || centred.right !== categoryEndRoom.right) ? centred : undefined;
   const bumpFolded = (options as { [BUMP_FOLDED]?: ReadonlyMap<string, string> })[BUMP_FOLDED];
   const endpointInput: Parameters<typeof prepareEndpointLabels>[0] = {

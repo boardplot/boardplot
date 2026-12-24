@@ -133,7 +133,7 @@ export function planLineLabels(env: LineEnv, domain: LineDomain, area: LineArea,
   const lastCarried = new Set([...merged, ...reserves.keyValues.keys()]);
   const valueInput: Parameters<typeof placePointValueLabels>[0] = {
     clamp: domain.clamp,
-    drawnEdges: scene?.rendered.rangeEdges,
+    rendered: scene?.rendered, compositionInvalidAt: domain.compositionInvalidAt,
     loneInPanel: domain.variant === 'line' && drawnSeries.length === 1 && panelTypeClass(domain.options) !== undefined,
     valueLabels: domain.labelModes.values,
     firstWithheld: domain.x?.range && isArea && usesEndLabelKey(domain.options) && domain.labelModes.values === 'ends'

@@ -1,3 +1,4 @@
+import { lineRuns } from './marks';
 import { spread1D, spread1DResult, sweepHide, warnSpreadOverflow } from '../../collide';
 import { warnSliverLabels } from '../band/sliverLabels';
 import { fitText } from '../../label/fitText';
@@ -879,13 +880,6 @@ type PointTextInput = Pick<LineDomain, 'cats' | 'variant' | 'rebased' | 'absOf' 
   & Pick<LineText, 'composeText' | 'composeEndText' | 'labelFont'> & Partial<Pick<LineText, 'composeShows' | 'composeEndShows'>>
   & Pick<LineEnv, 'measure' | 'highlights'> & Partial<Pick<LineEnv, 'pointHighlights'>> & ReturnType<typeof valueUnit>;
 
-interface PointLabelInput extends PointTextInput {
-  series: NormSer;
-  row: (number | null)[];
-  content: LabelContent;
-  categoryIndices?: number[];
-}
-
 /** The drawn point indexes and their extrema, in category order. */
 function drawnPointRange(row: (number | null)[]) {
   const drawn: number[] = [];
@@ -900,12 +894,13 @@ function drawnPointRange(row: (number | null)[]) {
   return { drawn, min, max };
 }
 
-function pointLabelSeeds(input: PointLabelInput): PointLabelSeed[] {
-  const { series, row, cats } = input;
-  const { drawn, min, max } = drawnPointRange(row);
+type PointPick = ReturnType<typeof pointLabelSelection>[number];
+
+function pointLabelSeeds(input: PointTextInput & PointPick): PointLabelSeed[] {
+  const { series, row, cats, drawn, min, max } = input;
   const last = drawn[drawn.length - 1];
   const seeds: PointLabelSeed[] = [];
-  for (const ci of input.categoryIndices ?? drawn) {
+  for (const ci of input.only) {
     const category = cats[ci]!;
     const value = row[ci]!;
     if (value === null) continue;
@@ -938,7 +933,7 @@ function pointLabelSeeds(input: PointLabelInput): PointLabelSeed[] {
  * (an area's first value takes that unit too);
  * a rebased index has no source. The arguments after the content.
  */
-function pointValueArgs(input: PointLabelInput, ci: number, last: number | undefined): {
+function pointValueArgs(input: PointTextInput & Pick<PointPick, 'series' | 'row' | 'content'>, ci: number, last: number | undefined): {
   composeText: ComposeText;
   composeShows: ComposeShows | undefined;
   values: [abs: number | null, pct: number | null, catLabel: string, serLabel: string, unitSuffix: string, authoredPct: boolean, source: NormSer | undefined, categoryId: Id];
@@ -1023,11 +1018,7 @@ type PointSeatInput = Pick<LineDomain, 'cats' | 'variant' | 'isStacked' | 'cumTo
   paintCss: LinePaints['css'];
 };
 
-function buildPointCandidates(input: PointLabelInput & PointSeatInput & {
-  dataIdx: number;
-  /** The points to label, chosen by the caller. */
-  categoryIndices: number[];
-}): PointLabelCandidate[] {
+function buildPointCandidates(input: PointTextInput & PointPick & PointSeatInput): PointLabelCandidate[] {
   const { series, dataIdx, row } = input;
   return pointLabelSeeds(input).map((seed) => {
     const { ci, w: width } = seed;
@@ -1066,25 +1057,6 @@ function insideBandEdges(rect: Rect, edges: { top: readonly Point[]; bottom: rea
   return { ...rect, y: (top + bottom) / 2 - labelH / 2 };
 }
 
-/**
- * The category indices of each drawn run of a row: one run over every
- * value when the line bridges its gaps, split at each null when it does
- * not (`interpolateGaps: false`), so no phantom segment spans a gap.
- */
-function drawnRuns(row: readonly (number | null)[], interpolateGaps: boolean): number[][] {
-  const runs: number[][] = [];
-  let run: number[] = [];
-  row.forEach((value, ci) => {
-    if (value !== null) run.push(ci);
-    else if (!interpolateGaps && run.length > 0) {
-      runs.push(run);
-      run = [];
-    }
-  });
-  if (run.length > 0) runs.push(run);
-  return runs;
-}
-
 /** The to-date words and where they print. */
 export interface ToDateWords { ids: ReadonlySet<Id>; words: string; theme: Theme; measure: TextMeasurer }
 
@@ -1112,11 +1084,11 @@ export function lineToDateIds(env: LineEnv, domain: LineDomain, text: Pick<LineT
 }
 
 type PointValueInput = Parameters<typeof pointLabelSelection>[0] & PointTextInput & PointSeatInput
-  & Pick<LineEnv, 'density'> & Pick<LineDomain, 'clamp' | 'interpolationFor'> & Pick<LineArea, 'step'> & Pick<LineText, 'labelH'> & Pick<LinePaints, 'markerExtent'> & {
+  & Pick<LineEnv, 'density'> & Pick<LineDomain, 'clamp' | 'interpolationFor' | 'compositionInvalidAt'> & Pick<LineArea, 'step'> & Pick<LineText, 'labelH'> & Pick<LinePaints, 'markerExtent'> & {
     /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
     loneInPanel: boolean;
     shapeSides: boolean;
-    drawnEdges: ReadonlyMap<Id, { runs: Point[][]; bottom?: Point[] }> | undefined;
+    rendered: LineMarkGeometry['rendered'] | undefined;
     labelRequests: LabelRequest[];
     /** A series whose values the chart hides and names in the note line (a Rest series, labels.restSeries). */
     restHidden: (series: NormSer) => boolean;
@@ -1442,7 +1414,7 @@ export function pointLabelSelection(input: Pick<LineDomain, 'cats' | 'labelOnly'
   valueContent: LabelContent;
   /** The points options.anomaly flagged: each prints its value in every mode, as a flagged column does. */
   flagged?: { seriesId: Id; at: ReadonlySet<number> };
-}): { series: NormSer; dataIdx: number; row: (number | null)[]; content: LabelContent; only: number[]; lastActual?: number }[] {
+}) {
   const pointContent = input.contentOf('point', input.valueContent);
   const content = pointContent ?? input.valueContent;
   const mode = pointContent === null ? 'none' : input.valueLabels;
@@ -1471,7 +1443,7 @@ export function pointLabelSelection(input: Pick<LineDomain, 'cats' | 'labelOnly'
     const only = drawn.filter(ci => (ci !== withheld || keepAuthoredLast) && (ci !== first || !input.firstWithheld?.has(series.id))
       && (selected(ci) || ci === extra || flagged?.has(ci) || !textOnly && typeof series.vals[ci]?.labelOverride === 'string'
         || mode !== 'none' && input.pointHighlights?.has(input.cats[ci]!.id) && series.vals[ci]?.labelOverride !== false));
-    return only.length > 0 ? [{ series, dataIdx, row, content, only, ...(extra >= 0 ? { lastActual: extra } : {}) }] : [];
+    return only.length > 0 ? [{ series, dataIdx, row, content, drawn, min, max, only, ...(extra >= 0 ? { lastActual: extra } : {}) }] : [];
   });
 }
 
@@ -1506,31 +1478,34 @@ export function pointLabelEndRoom(input: Parameters<typeof pointLabelSelection>[
   shapeEnd: boolean;
   /** A continuous axis's last point stands at the plot end: its room counts the to-date words under the value. */
   endToDate?: ToDateWords;
-}): { left: number; right: number } {
+}) {
   const room = { left: 0, right: 0 };
+  const rooms = input.shapeSides ? [room, { ...room }] : [room];
   const last = input.cats.length - 1;
-  if (input.isStacked || last < 0) return room;
+  if (input.isStacked || last < 0) return rooms;
   for (const pick of pointLabelSelection(input)) {
-    const categoryIndices = pick.only.filter((ci) => ci === 0 || ci === last);
-    for (const seed of pointLabelSeeds({ ...input, series: pick.series, row: pick.row, content: pick.content, categoryIndices })) {
+    const only = pick.only.filter((ci) => ci === 0 || ci === last);
+    for (const seed of pointLabelSeeds({ ...input, ...pick, only })) {
       if (seed.suppressed) continue;
-      const shape = input.shapeSides && pick.row.filter(value => value !== null).length > 1;
       const sideGap = 7 + Math.max(0, (input.markerExtent(pick.series, pick.dataIdx, seed.ci)?.reach ?? 3) - 3);
-      if (seed.ci === 0) room.left = Math.max(room.left, (shape ? seed.w + sideGap : seed.w / 2) + PLOT_END_AIR);
       const words = seed.ci === last && input.endToDate?.ids.has(input.cats[last]!.id)
         ? toDateLabel(seed.text, input.labelFont, input.endToDate.words, input.endToDate.theme, input.endToDate.measure)?.size.width ?? seed.w : seed.w;
-      if (seed.ci === last) room.right = Math.max(room.right, (shape && input.shapeEnd ? words + sideGap : words / 2) + PLOT_END_AIR);
+      for (const edge of rooms) {
+        const shape = edge === room && input.shapeSides && pick.drawn.length > 1;
+        if (seed.ci === 0) edge.left = Math.max(edge.left, (shape ? seed.w + sideGap : seed.w / 2) + PLOT_END_AIR);
+        if (seed.ci === last) edge.right = Math.max(edge.right, (shape && input.shapeEnd ? words + sideGap : words / 2) + PLOT_END_AIR);
+      }
     }
   }
-  return room;
+  return rooms;
 }
 
 /** The width of each value the point pass prints, keyed `${seriesId}:${categoryIndex}`. */
 export function pointValueWidths(input: PointValueInput): Map<string, number> {
   const widths = new Map<string, number>();
-  for (const { series, row, content, only } of pointLabelSelection(input)) {
-    for (const seed of pointLabelSeeds({ ...input, composeShows: undefined, composeEndShows: undefined, series, row, content, categoryIndices: only })) {
-      if (!seed.suppressed) widths.set(`${series.id}:${seed.ci}`, seed.w);
+  for (const pick of pointLabelSelection(input)) {
+    for (const seed of pointLabelSeeds({ ...input, composeShows: undefined, composeEndShows: undefined, ...pick })) {
+      if (!seed.suppressed) widths.set(`${pick.series.id}:${seed.ci}`, seed.w);
     }
   }
   return widths;
@@ -1540,31 +1515,32 @@ export function placePointValueLabels(input: PointValueInput): void {
   const selected = pointLabelSelection(input);
   if (!selected.length) return;
   const lost = { sliver: [] as string[], thinned: [] as string[] };
-  const strokesOf = new Map(input.drawnSeries.map((series) => {
-    const row = input.pv[input.rowOf.get(series)!]!;
-    const runs = input.isStacked ? [] : input.drawnEdges?.get(series.id)?.runs ?? drawnRuns(row, series.interpolateGaps).map((run) =>
-      drawnStroke(run.map((ci) => ({ x: input.xOf(ci), y: input.y(row[ci]!) })), input.interpolationFor(series)));
+  const drawnEdges = input.rendered?.rangeEdges;
+  const strokesOf = new Map(input.drawnSeries.map((series, i) => {
+    // Only the trial before the marks needs to project the points here.
+    const runs = input.isStacked ? [] : drawnEdges?.get(series.id)?.runs ?? (input.rendered?.geometries[i]?.runs ?? lineRuns(input, series, i))
+      .map(run => drawnStroke(run, input.interpolationFor(series)));
     const stroke = { runs, queries: undefined as PolylineQueries[] | undefined };
     return [series.id, stroke] as const;
   }));
-  for (const { series, dataIdx, row, content, only, lastActual } of selected) {
+  for (const pick of selected) {
+    const { series, dataIdx, row, lastActual, drawn: indices } = pick;
+    const seriesFont = input.focusFont && input.highlights.has(series.id) ? input.focusFont : input.labelFont;
+    const candidates = buildPointCandidates({ ...input, labelFont: seriesFont, ...pick });
     const shapeSide = input.shapeSides ? new Map<number, string>() : undefined;
-    if (shapeSide) {
-      const runs = drawnRuns(row, series.interpolateGaps);
-      const first = runs[0]?.[0], last = runs.at(-1)?.at(-1);
-      if (first !== undefined && last !== undefined && first !== last) {
-        shapeSide.set(first, 'left');
-        shapeSide.set(last, 'right');
-        for (const run of runs) for (let i = 1; i < run.length - 1; i++) {
-          const ci = run[i]!, py = input.y(row[ci]!);
-          const before = input.y(row[run[i - 1]!]!), after = input.y(row[run[i + 1]!]!);
-          if (py < before && py < after) shapeSide.set(ci, 'above');
-          else if (py > before && py > after) shapeSide.set(ci, 'below');
-        }
+    if (shapeSide && indices.length > 1) {
+      const first = indices[0]!, last = indices.at(-1)!;
+      shapeSide.set(first, 'left');
+      shapeSide.set(last, 'right');
+      // A gap breaks the run unless the line bridges it.
+      if (pick.only.some(ci => ci !== first && ci !== last)) for (let i = 1; i < indices.length - 1; i++) {
+        const ci = indices[i]!, prev = indices[i - 1]!, next = indices[i + 1]!;
+        if (!series.interpolateGaps && (prev !== ci - 1 || next !== ci + 1)) continue;
+        const py = input.y(row[ci]!), before = input.y(row[prev]!), after = input.y(row[next]!);
+        if (py < before && py < after) shapeSide.set(ci, 'above');
+        else if (py > before && py > after) shapeSide.set(ci, 'below');
       }
     }
-    const seriesFont = input.focusFont && input.highlights.has(series.id) ? input.focusFont : input.labelFont;
-    const candidates = buildPointCandidates({ ...input, labelFont: seriesFont, series, dataIdx, row, content, categoryIndices: only });
     // A value near its forecast divider moves to the actual side,
     // clear of the divider claim and the solver's 2px pad.
     for (const candidate of candidates) {
@@ -1581,14 +1557,14 @@ export function placePointValueLabels(input: PointValueInput): void {
       for (const query of stroke.queries ??= stroke.runs.map(preparePolyline)) otherQueries.push(query);
     }
     const edge = (cum: number[][]) => drawnStroke(input.cats.map((_, ci) => ({ x: input.xOf(ci), y: input.y(cum[dataIdx]![ci]!) })), input.interpolationFor(series));
-    const drawn = input.drawnEdges?.get(series.id);
+    const drawn = drawnEdges?.get(series.id);
     const bandEdges = input.isStacked ? { top: drawn?.runs.flat() ?? edge(input.cumTop), bottom: drawn?.bottom ?? edge(input.cumBot) } : undefined;
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
     pushPointRequests({
       ...input, labelFont: seriesFont, shapeSide, candidates, series, row, ownQueries, others, otherQueries, bandEdges, namedEnd, lost,
-      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined,
+      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: drawnEdges !== undefined,
       highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked,
       besideLast: !input.endNamed.has(series.id), nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd',
       topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, painted: input.isStacked ? input.paintedAreaCats.get(series.id) : undefined,
