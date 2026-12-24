@@ -586,6 +586,20 @@ it('prints the value, not a bound behind a currency sign, in the card', () => {
   expect(labelCardContent(emea).rows.find(row => row.kind === 'comparison')?.text).toMatch(/^vs Prior year: \+\$0\.04m \(/);
 });
 
+// A plan series without role 'reference' was added to the actual: 20 against a plan of 22 printed +20.
+it.each(['absolute', 'relative', 'integrated'])('leaves the compared series out of the total of an %s variance, on the chart and in the card', (variant) => {
+  const draw = (role?: 'reference') => {
+    const { request, geometry } = build({ type: 'variance', options: { variant, variance: { vs: 'pl' }, size: { width: 640, height: 360 } }, data: {
+      categories: ['2021', '2022'],
+      series: [{ id: 'own', label: 'Own', values: [15, 14] }, { id: 'partner', label: 'Partner', values: [5, 10] },
+        { id: 'pl', label: 'Plan', values: [22, 23], ...(role && { role }) }] } });
+    return { scene: geometry.scene, warnings: geometry.warnings, delta: (geometry as any).derived.deltaAbs,
+      records: interactionRecords({ request, geometry, scope: request.scope, claims: [] }) };
+  };
+  expect(draw().delta).toEqual({ 2021: -2, 2022: 1 });
+  expect(draw()).toEqual(draw('reference'));
+});
+
 // A value its label prints as the example's zero (0.04 under '0.0%') printed that zero in its card too, so no surface stated the value.
 it('keeps the digits of a value its label prints as zero in the value, change and cell rows of its card', () => {
   const rows = (spec: object, raw: number) => {
