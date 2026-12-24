@@ -709,8 +709,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
       if (!tableRuns || next !== asked) return stepLayout(next);
       const run = tableClassRun(next, tableRuns);
       // A rejected smaller class is discarded. Its proposed repair cannot change acceptance here.
-      const options = { ...probeOptions(next.options), [WIDTH_PROBE]: TABLE_WIDTH_TEST };
-      return run(options);
+      return run(request.fixed.height ? probeOptions(next.options) : { ...probeOptions(next.options), [WIDTH_PROBE]: TABLE_WIDTH_TEST });
     };
     const drawn = afterFirstLayout(asked, first, stepLayout, stepLayout, plainStep);
     if (isRefused(drawn)) return read(first, false);
@@ -719,7 +718,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   };
   const any = cached(refusedAt(atWidth), known);
   const test = cached(refusedAt(width => atWidth(width, true)), table ? undefined : known, true);
-  const accepts = (width: number) => (table ? !tableRuns || steps || inMarginStepBand(width) || panelTypeClass(own) !== undefined : width === request.size.width)
+  const accepts = (width: number) => (table ? !tableRuns || request.fixed.height || steps || inMarginStepBand(width) || panelTypeClass(own) !== undefined : width === request.size.width)
     ? any(width).draws : known?.get(width)?.draws ?? test(width).draws;
   // Drawn compact: the full chart's need is the width a refusing full layout names.
   const full = cached(refusedAt((width) => {
@@ -832,7 +831,7 @@ const TYPE_CLASS_STEPS = [720, WIDE_CANVAS_MIN_WIDTH] as const;
  */
 function drawnAdvice(request: ResolvedChartRequest, result: LayoutResult, layoutAt: LayoutCall<any, any, any>): LayoutResult {
   if (!result.refused) return result;
-  const tableRuns = request.type === 'table' && !request.fixed.height ? new Map<string, LayoutCall<any, any, any>>() : undefined;
+  const tableRuns = request.type === 'table' ? new Map<string, LayoutCall<any, any, any>>() : undefined;
   let found: ReturnType<typeof advisedWidth>;
   let full: { [FULL_TYPE]?: Size | undefined } = {};
   try {
