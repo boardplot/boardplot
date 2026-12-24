@@ -1,5 +1,6 @@
 import type { ParetoDerived } from './charts/pareto/layout';
 import { PLAN_ONLY, requestMemo, UNPAINTED } from './layoutPlan';
+import { NO_SEAT } from './charts/band/seatTrial';
 import { categoryTitleDropped } from './label/categoryWarnings';
 import { defaultMeasurer } from './text';
 /**
@@ -303,7 +304,7 @@ const lacksRoom = (geo: Geometry<object, object>): boolean => geo.labels.some(la
  * Columns can also be too narrow for their values. A line thins its values where they fit.
  */
 const labelsBesidePlot = (geo: Geometry<object, object>, options: object, type: string): boolean =>
-  (lacksRoom(geo) || type !== 'line' && geo.labels.some(label => label.hidden === 'density' || label.owed && !label.printedIn)) && ((options as { anomaly?: unknown }).anomaly !== undefined
+  (lacksRoom(geo) || type !== 'line' && geo.labels.some(label => label.hidden === 'density' || label.owed && !label.printedIn && !(NO_SEAT in label))) && ((options as { anomaly?: unknown }).anomaly !== undefined
       || geo.labels.some(label => label.hidden === undefined && label.kind !== 'category' && label.rect.x + label.rect.w > geo.plot.x + geo.plot.w + 1));
 
 /** The chart types that draw their comparisons through the column, combo or line layout, by that layout. */

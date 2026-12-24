@@ -63,7 +63,7 @@ import { columnPaints } from './paints';
 import { columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
 import { keylessAreaFits } from '../band/keylessFit';
 import { leadShiftedTotals } from '../band/crowdedRow';
-import { drawnAlike, layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
+import { drawnAlike, layoutSeats, losesLabel, NO_SEAT, type SeatlessLabel, triesSeat } from '../band/seatTrial';
 import { disclosuresShown } from '../../notes';
 import { brokenAxisEnds, drawnExtent } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -1306,7 +1306,7 @@ function layoutColumnPass(
   }
   if (testingAxis) throw AXIS_PROBE_INCONCLUSIVE;
   if (scene.paintStack) scene.nodes = scene.paintStack(!measureSegments);
-  const digits: DigitSeats = { requests: [], slivers: [], warningAt: 0 };
+  const digits: DigitSeats = { requests: [], slivers: [], warningAt: 0, tooThin: new Set() };
   const labelWarnings: LintWarning[] = [];
   // At the smallest font one wide value hides the entire segment row. When
   // every drawn stack has multiple parts and no authored value label, no total can
@@ -1399,6 +1399,7 @@ function layoutColumnPass(
   const inPanel = panelTypeClass(options) !== undefined;
   const digitWarnings = seatDigits(digits, solved, occupied, solveCtx, warnings, (id) => !inPanel && !pointedAt.has(id),
     [...scene.nodes, ...annotated.nodes, ...(lane?.nodes ?? [])]);
+  for (const label of solved.placed) if (digits.tooThin.has(label.id)) (label as SeatlessLabel)[NO_SEAT] = true;
   if (domain.dataSeries.length > 1) leadShiftedTotals(solved, requests, occupied, solveCtx, domain.cats, area.band);
   const placed: PlacedLabel[] = [...solved.placed, ...annotated.labels];
   // Totals keep their outline also where every leader is cut away below.

@@ -162,6 +162,8 @@ export interface DigitSeats {
   slivers: (readonly [string, string])[];
   /** Where the sliver warning stands among the warnings. */
   warningAt: number;
+  /** Values too thin for any layout at this size: their digits do not fit even where the plot takes the whole canvas. */
+  tooThin: Set<string>;
 }
 
 /**
@@ -410,6 +412,14 @@ export function planColumnValueLabels(
     !base || !shares ? base
       : !only || only.has(categoryId) ? (base.includes('percent') ? base : [...base, 'percent'])
         : base.filter((part) => part !== 'percent');
+  const tallest = domain.size.height / Math.abs(area.y(domain.dLo) - area.y(domain.dHi));
+  let least: number | undefined;
+  const leastHeight = () => {
+    if (least !== undefined) return least;
+    let font = labelFont;
+    for (let next: FontSpec | undefined = font; next; next = stepDownFont(domain.theme, font, 'label', options.target, textScaleOf(options))) font = next;
+    return least = measure.capHeight?.(font) ?? 0;
+  };
   // One pass over the segments at one font. Where a value is wider than its
   // column, the whole row steps down a size and tries again, to the floor.
   const pass = (stepped?: FontSpec) => {
@@ -445,6 +455,7 @@ export function planColumnValueLabels(
       const sliver = !(v === 0 && typeof val.labelOverride === 'string')
         && segmentTooShort(domain.density, rect.h, tsize.height, options.labelPlacements?.[`segment:${s.id}:${c.id}`], STACK_ROOM);
       const hl = highlights.has(c.id) || highlights.has(s.id);
+      if (sliver && !hl && !domain.activeBreak && rect.h * tallest + 1 < leastHeight()) digits?.tooThin.add(`segment:${s.id}:${c.id}`);
       // A Rest series prints no value by default on the dashboard target (labels.restSeries); the note line owes it.
       const restHidden = val.labelOverride === undefined && !hl && restValuesHidden(options, s.colorRole);
       const owedHere = val.labelOverride !== false && !restHidden;
