@@ -2,7 +2,7 @@ import { PLAN_ONLY, RETAIN_TABLE_RESULT, isPlanned, materializeLayout, requestMe
 import { boundsOf, type Rect, type Size } from './geometry';
 import { NormalizeError, resolveSize, resolveSubtitle } from './normalize/shared';
 import { classStepWidth, dashboardCardTheme, DEFAULT_PRESET, layoutStepKey, panelTypeClass, resolveTargetTheme, WIDE_CANVAS_MIN_WIDTH } from './theme';
-import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, ownTheme, resolveTargetSize, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
+import { CARD_OWN_THEME, DEFAULT_TARGET, narrowDashboard, narrowType, laneGap, laneGaps, ownTheme, raiseLaneGap, resolveTargetSize, withLaneGap, withNarrow, TARGET_SIZE, typeClassCap, withTypeClassCap, type TargetSizeOptions } from './target';
 import { getChart, type ChartCore, type ChartOptions } from './registry';
 import { LOCALE_STRINGS, localeStrings, singleStops } from './strings';
 import type { FrameGeometry, Geometry, LayoutResult, PlacedLabel, RefusedLayout } from './types/scene';
@@ -860,7 +860,8 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
       ? 'width-repair' : `${targetSize?.sizePx.width}:${targetSize?.sizePx.height}`;
     const key = `${typeof size === 'object' ? `${size?.width}x${size?.height}:${size?.unit}` : String(size)}:${compact}:${forcedCompact(runOptions)}:${String(runOptions?.mode)}:${runOptions?.belowMinimum}:${fixed?.width}:${fixed?.height}:${targetFrame}:${isWidthProbe(definition.type, runOptions)}:${(runOptions as { [ACCEPTANCE_PROBE]?: boolean } | undefined)?.[ACCEPTANCE_PROBE]}:${(runOptions as { [HEIGHT_PROBE]?: boolean } | undefined)?.[HEIGHT_PROBE]}`;
     let result = probes.get(key);
-    if (result === undefined) {
+    if (result) raiseLaneGap(laneGaps.get(result));
+    else {
       // Percent Mekko has no hanging totals: its frame minimum is constant at this width.
       const fixedMekko = definition.type === 'mekko' && ((runOptions as { variant?: string } | undefined)?.variant ?? 'stacked100') === 'stacked100';
       const requested = fixedMekko ? resolveSize(size, runOptions?.target) : undefined;
@@ -880,6 +881,7 @@ export function prepareFitLayout<D, O extends ChartOptions, M extends object, DV
     // fitAt changes naturalHeight, but must not change the fixed frame.
     const copy = { ...result, ...(result.sizing ? { sizing: { ...result.sizing } } : {}) };
     carry(plotChromeFloor, result, copy);
+    carry(laneGaps, result, copy);
     const source = singleLineRefusals?.get(result);
     if (source && source.options === runOptions) singleLineRefusals!.set(copy, source);
     origins.set(copy, result);
@@ -1547,7 +1549,9 @@ function cardClassHeight<D, O extends ChartOptions, M extends object, DV extends
   let height: number | undefined;
   try {
     // The 480 px reference lays out in its own class, not in the class a flipped card is forced into.
+    const gap = laneGap.now;
     const wider = withNarrow(undefined, () => layout(data, raw as O));
+    laneGap.now = gap;
     height = wider.refused ? undefined : wider.size.height - laneRoomOf(wider.frame);
   } catch (error) {
     if (!(error instanceof NormalizeError)) throw error;
@@ -1806,6 +1810,13 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
         return best ?? at(width, high, undefined, true);
       };
       const search = (plotPx: number, startHeight: number): LayoutResult<M, DV> => {
+        // A dropped height only lends what it needs, and the rows a fuller event lane adds are no part of that.
+        const gap = laneGap.now;
+        const found = searchFrom(plotPx, startHeight);
+        laneGap.now = Math.max(gap, laneGaps.get(found) ?? laneGap.now);
+        return found;
+      };
+      const searchFrom = (plotPx: number, startHeight: number): LayoutResult<M, DV> => {
         let height = startHeight;
         // Grow the canvas until the plot keeps its floor. A chart whose plot does not take
         // the added height (variance tiers are rows) keeps the smaller canvas.
@@ -2131,6 +2142,7 @@ let memoKeyData: unknown;
 function memoCopy<M extends object, DV extends object>(result: LayoutResult<M, DV>): LayoutResult<M, DV> {
   const copy = { ...result, warnings: [...result.warnings], ...(result.sizing ? { sizing: { ...result.sizing } } : {}) } as LayoutResult<M, DV>;
   carry(plotChromeFloor, result, copy);
+  carry(laneGaps, result, copy);
   if (measuredColumnHeights.has(result)) measuredColumnHeights.add(copy);
   return copy;
 }
@@ -2179,10 +2191,10 @@ function fitSizeMemo<D, O extends ChartOptions, M extends object, DV extends obj
   const key = hard ? `${plainKey}|hard` : plainKey;
   const entry = memo.get(key) ?? {};
   if (entry.readsHard) hardRead = true;
-  if (entry.result) return memoCopy(entry.result as LayoutResult<M, DV>);
-  const shared = entry.byShare?.get(share);
+  const shared = entry.result ?? entry.byShare?.get(share);
   if (shared) {
-    shareRead = true;
+    if (!entry.result) shareRead = true;
+    raiseLaneGap(laneGaps.get(shared));
     return memoCopy(shared as LayoutResult<M, DV>);
   }
   const outer = shareRead;
@@ -2287,17 +2299,20 @@ function measuredFrameRefusal(type: string, title: string, size: Size, sizing: R
 function fitSize<D, O extends ChartOptions, M extends object, DV extends object>(
   definition: ChartCore<D, O, M, DV>, data: D, options: O | undefined, compactFallback: boolean, drawn?: LayoutResult<M, DV>,
 ): LayoutResult<M, DV> {
-  const requested = resolveSize(options?.size, options?.target);
-  const nested = panelTypeClass(options) !== undefined;
-  if (options?.target === 'dashboard' && (nested ? typeClassCap() === 'XS' && narrowType(definition.type) : narrowDashboard(options.target, requested.width, definition.type))) {
-    const ref = options.theme;
-    const theme = dashboardCardTheme(resolveTargetTheme(ref, 'dashboard'));
-    const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme }, [CARD_OWN_THEME]: ref };
-    return withTypeClassCap('XS', () => fitCanvas(definition, data, card, compactFallback, requested, drawn));
-  }
-  return typeClassCap() === 'XS'
-    ? withTypeClassCap(panelTypeClass(options), () => fitCanvas(definition, data, options, compactFallback, requested, drawn))
-    : fitCanvas(definition, data, options, compactFallback, requested, drawn);
+  return withLaneGap(() => {
+    raiseLaneGap(drawn && laneGaps.get(drawn));
+    const requested = resolveSize(options?.size, options?.target);
+    const nested = panelTypeClass(options) !== undefined;
+    if (options?.target === 'dashboard' && (nested ? typeClassCap() === 'XS' && narrowType(definition.type) : narrowDashboard(options.target, requested.width, definition.type))) {
+      const ref = options.theme;
+      const theme = dashboardCardTheme(resolveTargetTheme(ref, 'dashboard'));
+      const card = { ...options, theme: { preset: typeof ref === 'string' ? ref : ref?.preset ?? DEFAULT_PRESET, overrides: theme }, [CARD_OWN_THEME]: ref };
+      return withTypeClassCap('XS', () => fitCanvas(definition, data, card, compactFallback, requested, drawn));
+    }
+    return typeClassCap() === 'XS'
+      ? withTypeClassCap(panelTypeClass(options), () => fitCanvas(definition, data, options, compactFallback, requested, drawn))
+      : fitCanvas(definition, data, options, compactFallback, requested, drawn);
+  });
 }
 
 function fitCanvas<D, O extends ChartOptions, M extends object, DV extends object>(
@@ -2381,6 +2396,7 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   // The check below writes to the drawing. A refused one waits as it is now for the check at the hard minimum.
   const raw = hard || hardRead ? undefined
     : { ...memoCopy(geometry), ...(geometry.refused ? {} : { a11y: { ...geometry.a11y } }) } as LayoutResult<object, object>;
+  if (raw) laneGaps.set(raw, laneGap.now);
   if (geometry.refused) {
     if (raw) refusedDrawings.set(geometry, raw);
     return geometry;

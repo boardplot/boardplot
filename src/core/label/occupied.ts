@@ -30,7 +30,8 @@ export interface OccupiedIndex {
   some(rect: Rect, pad: number, test: (claim: OccupiedClaim) => boolean): boolean;
   /** Transfer claims in insertion order. The receiving index owns its copies. */
   copyTo?(target: OccupiedIndex, withPolygons?: boolean): void;
-  snapshot(keep?: (claim: OccupiedClaim) => boolean): OccupiedClaim[];
+  /** `seats`: the caller hands its copy the `seats` too, or reads no claim an event lane can hold. */
+  snapshot(keep?: (claim: OccupiedClaim) => boolean, seats?: true): OccupiedClaim[];
   /**
    * Takes back a claim that `hitsWhich` returned, for a layout that seats a
    * label and then moves it: no query meets it and `snapshot` leaves it out.
@@ -43,6 +44,8 @@ export interface OccupiedIndex {
    * annotations and leaders may still cross them.
    */
   tickColumns?: Rect[];
+  /** Seats that the layout holds in another form: they block nothing, and `met` runs when a query reaches one. */
+  seats?: { rects: Rect[]; met: () => void };
 }
 
 /**
@@ -117,6 +120,7 @@ function cellRange(rect: Rect, pad: number, cellW: number, cellH: number, range:
 export function commitClaims(occupied: OccupiedIndex, phase: OccupiedIndex, withPolygons = false): void {
   phase.copyTo!(occupied, withPolygons);
   if (phase.tickColumns) occupied.tickColumns = phase.tickColumns;
+  if (phase.seats) occupied.seats = phase.seats;
 }
 
 export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'scatter-label-pass' | 'gantt-label-pass'): OccupiedIndex {
@@ -175,6 +179,7 @@ export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'sca
   const visitNear = (rect: Rect, pad: number, visit: (i: number) => boolean): boolean => {
     // A query inside a query's callback would restamp `seen` and skip claims of the outer one.
     if (visiting) throw new Error('occupied index: a query ran inside another query\'s callback');
+    if (own.seats?.rects.some((seat) => rectsOverlap(seat, rect, pad))) own.seats.met();
     visiting = true;
     try { return query(rect, pad, visit); } finally { visiting = false; }
   };
@@ -215,7 +220,7 @@ export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'sca
     }
     return visitClaims(rect, pad, visit);
   } : visitClaims;
-  return {
+  const own: OccupiedIndex = {
     claim(rect, kind, owner, part, polygon) {
       const claimed: OccupiedClaim = part === undefined ? { rect: { ...rect }, kind, owner } : { rect: { ...rect }, kind, owner, part };
       if (polygon !== undefined) {
@@ -246,7 +251,8 @@ export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'sca
         target.claim(c.rect, c.kind, c.owner, c.part, withPolygons ? c.polygon : undefined);
       }
     },
-    snapshot(keep) {
+    snapshot(keep, seats) {
+      if (!seats && own.seats?.rects.length) own.seats.met();
       const copy = (entry: OccupiedClaim): OccupiedClaim => ({ ...entry, rect: { ...entry.rect } });
       // Most layouts release nothing: copy in one pass, as before release existed.
       if (!keep && released.size === 0) return rects.map(copy);
@@ -269,4 +275,5 @@ export function createOccupiedIndex(plot: Rect, mode?: 'short-label-pass' | 'sca
       };
     },
   };
+  return own;
 }

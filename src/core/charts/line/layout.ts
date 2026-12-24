@@ -477,7 +477,7 @@ function annotateLine({ env, domain, area, reserves, solveCtx }: LinePassHead, s
     ...(domain.x ? { resolvePeriodSlot } : {}),
     partialCategories: partialIds(cats),
     // A key beside the plot takes the margin the bracket stands in.
-    ...(env.isBump || cats.length === 0 || occupied.snapshot().some((claim) => claim.kind === 'legend' && claim.rect.x >= plot.x + plot.w) ? {} : { gapBracket: {
+    ...(env.isBump || cats.length === 0 || occupied.snapshot(undefined, true).some((claim) => claim.kind === 'legend' && claim.rect.x >= plot.x + plot.w) ? {} : { gapBracket: {
       engine: gapBracketEngine, categoryId: cats[cats.length - 1]!.id, spine: env.size.width - canvasMargin(env.theme, env.size.width).right, width: env.size.width,
       ...(options.gapFill ? { washed: options.gapFill.between } : {}),
       refused: (options as { [GAP_BRACKET_REFUSED]?: Id[] })[GAP_BRACKET_REFUSED],
