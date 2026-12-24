@@ -397,6 +397,7 @@ export function planColumnValueLabels(
   const { labelFont } = area;
   const stacked100 = domain.variant === 'stacked100';
   const segment = contentOf(options, 'segment', stacked100 ? ['percent'] : ['absolute']);
+  if (!segment && isCachedTextMeasurer(measure)) return labelFont;
   // shareLabels prints the value everywhere, adds the share in the columns it
   // names and takes it out of the others. A 100% chart's default content is
   // the share alone, so the value comes first.
@@ -414,7 +415,7 @@ export function planColumnValueLabels(
   const pass = (stepped?: FontSpec) => {
     const slivers: string[] = [];
     const tooWide: string[] = [];
-    const pending: { id: string; owed: boolean; authored: boolean }[] = [];
+    const pending = new Map<string, boolean>();
     const sliverOrder: string[] = [];
     const seats: LabelRequest[] = [];
     const noShare = new Set<string>();
@@ -440,14 +441,17 @@ export function planColumnValueLabels(
       // A total column prints its values bold (categories[].role 'total').
       const font = c.role === 'total' ? { ...labelFont, weight: emphasisWeight(domain.theme) } : (stepped ?? labelFont);
       const tsize = linesSize(lines, font, measure);
-      // An authored label on a zero cell has no segment to fit; it prints outside on a leader.
-      const sliver = !(v === 0 && typeof val.labelOverride === 'string')
-        && segmentTooShort(domain.density, rect.h, tsize.height, options.labelPlacements?.[`segment:${s.id}:${c.id}`], STACK_ROOM);
+      const id = `segment:${s.id}:${c.id}`;
+      const pin = options.labelPlacements?.[id];
       const hl = highlights.has(c.id) || highlights.has(s.id);
-      if (sliver && !hl && !domain.activeBreak && rect.h * tallest + 1 < leastHeight) digits?.tooThin.add(`segment:${s.id}:${c.id}`);
+      // An authored zero prints outside on a leader. A highlight goes directly to the solver.
+      const sliver = !hl && !(v === 0 && typeof val.labelOverride === 'string')
+        && segmentTooShort(domain.density, rect.h, tsize.height, pin, STACK_ROOM);
+      if (sliver && !domain.activeBreak && rect.h * tallest + 1 < leastHeight) digits?.tooThin.add(id);
       // A Rest series prints no value by default on the dashboard target (labels.restSeries); the note line owes it.
       const restHidden = val.labelOverride === undefined && !hl && restValuesHidden(options, s.colorRole);
       const owedHere = val.labelOverride !== false && !restHidden;
+      const owed = owedHere && domain.density !== 'minimal';
       // A withheld share does not print: only what prints counts.
       const printed = share === null ? content.filter((part) => part !== 'percent') : content;
       // A stack of one drawn part prints its number once, as the total, where the total prints.
@@ -459,7 +463,7 @@ export function planColumnValueLabels(
         && v !== 0 && onePartDrawn(domain.dataSeries.map((x) => x.vals[ci]!.v));
       // Its value prints in the total, so the warnings below do not name it as lost or too wide.
       const inTotal = onePart && domain.gtContent != null;
-      if (sliver && !hl && owedHere && !inTotal) { slivers.push(`${s.label} in ${c.label ?? c.id}`); sliverOrder.push(`segment:${s.id}:${c.id}`); }
+      if (sliver && owedHere && !inTotal) { slivers.push(`${s.label} in ${c.label ?? c.id}`); sliverOrder.push(id); }
       const note = `${s.label} ${text} (${noteName(c)})`;
       const priority =
         val.priority ??
@@ -469,16 +473,17 @@ export function planColumnValueLabels(
       // authored label on a zero cell keep the seat outside on a leader.
       const leader = domain.density === 'full' || (v === 0 && typeof val.labelOverride === 'string');
       // A column whose content the author set alone (shareLabels.only) is not held to the others' fit.
-      if (!leader && !inTotal && !only?.has(c.id) && typeof val.labelOverride !== 'string' && val.labelOverride !== false && !restHidden && !(sliver && !hl)
+      if (!leader && !inTotal && !only?.has(c.id) && typeof val.labelOverride !== 'string' && val.labelOverride !== false && !restHidden && !sliver
         && !fitsInside({ ...rect, h: Infinity }, tsize, 0)) {
         tooWide.push(c.label ?? c.id);
         // A wider value makes the whole row try the next font. Only the last font supplies labels or warnings.
         if (canStep) break;
         if (tooWide.length === 1) onHiddenRow?.();
       }
-      pending.push({ id: `segment:${s.id}:${c.id}`, owed: owedHere && domain.density !== 'minimal', authored: typeof val.labelOverride === 'string' });
+      if (typeof val.labelOverride !== 'string') pending.set(id, owed);
+      const insideFill = paints.inside(s, val, c, si), insidePaint = paints.cell(s, val, c, si), insidePattern = paints.pattern(s, val, c);
       const request: LabelRequest = {
-        id: `segment:${s.id}:${c.id}`,
+        id,
         kind: 'segment',
         owner: { seriesId: s.id, categoryId: c.id },
         ...(onePart ? { printedIn: `grandTotal:${c.id}` } : {}),
@@ -492,26 +497,26 @@ export function planColumnValueLabels(
         priority,
         ...(hl ? { protect: hl } : {}),
         // The sliver gate passes the highlighted value, which the solver drops last.
-        redundant: val.labelOverride === false || (sliver && !hl),
-        ...(sliver && !hl && owedHere && domain.density !== 'minimal' ? { owed: true } : {}),
+        redundant: val.labelOverride === false || sliver,
+        ...(sliver && owed ? { owed: true } : {}),
         ...(restHidden ? restValueHiding(note) : {}),
         candidates: seatsOrBox(acrossValueLines(segmentLabelCandidates(
           'vertical',
           rect,
           tsize,
-          paints.inside(s, val, c, si),
-          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader,
+          insideFill,
+          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint, insidePattern, insideOnly: !leader,
             parts: breakParts('vertical', rect, tsize, area.y.break?.position, () => scene.bars.filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) },
-        )), rect, tsize, val.labelOverride === false || (sliver && !hl)),
+        )), rect, tsize, val.labelOverride === false || sliver),
       };
       // A sliver the note would name keeps its value when the digits fit the segment.
       // 'minimal' drops it by the author's choice. A pin to the seat asks for it directly.
-      const pinnedDigits = options.labelPlacements?.[request.id] === 'insideDigits';
-      const seat = (pinnedDigits || (digits && sliver && !hl && owedHere && !inTotal && domain.density !== 'minimal')) && lines.length === 1
-        ? digitSeat(rect, text, tsize, measure.capHeight?.(font), font.size, digitSeatEdge(domain.theme, paints.pattern(s, val, c))) : undefined;
+      const pinnedDigits = pin === 'insideDigits';
+      const seat = (pinnedDigits || (digits && sliver && owed && !inTotal)) && lines.length === 1
+        ? digitSeat(rect, text, tsize, measure.capHeight?.(font), font.size, digitSeatEdge(domain.theme, insidePattern)) : undefined;
       const seatCandidate: SlotCandidate | undefined = seat && {
         slot: 'insideDigits', rect: seat, penalty: 0, pad: 0,
-        insideFill: paints.inside(s, val, c, si), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c),
+        insideFill, insidePaint, insidePattern,
       };
       if (pinnedDigits) out.push(seatCandidate ? { ...request, candidates: [...request.candidates, seatCandidate] } : request);
       else {
@@ -534,9 +539,8 @@ export function planColumnValueLabels(
   pushAll(requests, done.out);
   // Keep the segment label row consistent when a value is wider than its column.
   if (tooWide.length > 0) {
-    const hidden = new Map(pending.filter(entry => !entry.authored).map(entry => [entry.id, entry.owed]));
     for (const request of requests) {
-      const owed = hidden.get(request.id);
+      const owed = pending.get(request.id);
       if (owed === undefined) continue;
       request.redundant = true;
       if (owed) request.owed = true;
