@@ -529,8 +529,7 @@ function measuredWithClassStep(measured: () => ChartMeasurement): ChartMeasureme
 
 /** One layout of the request, without the size advice a refusal searches for. At a set height the search for the size it names is left out too. */
 function layoutPlain(request: ResolvedChartRequest): LayoutResult {
-  const run = preparedLayout(request, false, request.fixed.height);
-  try { return run(request.fixed.height ? { ...request.options, [FIXED_SIZE_PROBE]: true } as RequestOptions : request.options); } finally { run.finish(); }
+  return withLayouts(request, run => run(request.fixed.height ? { ...request.options, [FIXED_SIZE_PROBE]: true } as RequestOptions : request.options), false, request.fixed.height);
 }
 
 /**
@@ -601,15 +600,12 @@ function withClipWarnings(result: LayoutResult, measure: TextMeasurer): LayoutRe
 }
 
 function layoutOnce(request: ResolvedChartRequest, discardRepair?: (refusal: RefusedLayout) => boolean): LayoutResult {
-  const run = preparedLayout(request, false, discardRepair);
-  try { return drawnAdvice(request, run(request.options), run); } finally { run.finish(); }
+  return withLayouts(request, run => drawnAdvice(request, run(request.options), run), false, discardRepair);
 }
 
 /** Authored-width trials need acceptance only; the chosen result keeps full advice and drawing. */
 function layoutWidthProbe(request: ResolvedChartRequest): LayoutResult {
-  const run = preparedLayout(request);
-  try { return run({ ...request.options, [PLAN_ONLY]: true } as RequestOptions); }
-  finally { run.finish(); }
+  return withLayouts(request, run => run({ ...request.options, [PLAN_ONLY]: true } as RequestOptions));
 }
 
 /**
@@ -658,16 +654,10 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   const probeOptions = (options: RequestOptions) => request.type === 'table'
     ? { ...options, [PLAN_ONLY]: true, [ACCEPTANCE_PROBE]: true, ...(request.fixed.height ? { [FIXED_SIZE_PROBE]: true } : {}) } : table ? { ...options, [PLAN_ONLY]: true } : options;
   // Render's own steps lay out other requests (wider authored columns, stepped type, a smaller class): fresh calls.
-  const stepLayout = (asked: ResolvedChartRequest): LayoutResult => {
-    const run = preparedLayout(asked);
-    try { return run(probeOptions(asked.options) as RequestOptions); } finally { run.finish(); }
-  };
+  const stepLayout = (asked: ResolvedChartRequest): LayoutResult => withLayouts(asked, run => run(probeOptions(asked.options) as RequestOptions));
   // A width kept for later calls (`known`) is laid out as render lays it out alone, in a call of its own. A call keeps
   // memos for the request it was opened for, so a kept width must not depend on which call laid it out first.
-  const alone = (asked: ResolvedChartRequest, options: RequestOptions): LayoutResult => {
-    const run = preparedLayout(asked, verify);
-    try { return run(options); } finally { run.finish(); }
-  };
+  const alone = (asked: ResolvedChartRequest, options: RequestOptions): LayoutResult => withLayouts(asked, run => run(options), verify);
   // `shared` holds the widths of earlier calls; the asked width is this call's own layout and stays in it.
   const cached = (probe: (width: number) => WidthProbe, shared?: Map<number, WidthProbe>, drawsOnly?: true) => {
     const local = new Map<number, WidthProbe>();
@@ -1084,6 +1074,12 @@ function narrowSizesWarning(): LintWarning {
     suggest: 'Give the card more room to draw in the usual sizes.' };
 }
 
+/** Runs `use` on a prepared layout of its own. */
+function withLayouts<T>(request: ResolvedChartRequest, use: (run: LayoutCall<any, any, any>) => T, verifyAdvice = false, fitOnly: DiscardRepair = false): T {
+  const run = preparedLayout(request, verifyAdvice, fitOnly);
+  try { return use(run); } finally { run.finish(); }
+}
+
 /** Prepare the registry once for this call; probes change only its frame and mode markers. */
 function preparedLayout(request: ResolvedChartRequest, verifyAdvice = false, fitOnly: DiscardRepair = false): LayoutCall<any, any, any> {
   const def = getChart(request.type);
@@ -1210,8 +1206,7 @@ export function measuredRefusal(request: ResolvedChartRequest, result: RefusedLa
 }
 
 function measureMade(request: ResolvedChartRequest, result: LayoutResult): ChartMeasurement {
-  const run = preparedLayout(request);
-  try { return measureWithLayout(request, result, run); } finally { run.finish(); }
+  return withLayouts(request, run => measureWithLayout(request, result, run));
 }
 
 /** Exact plot repairs may spend layouts; rendering only reports its estimate. */
@@ -1282,8 +1277,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
   }
   if (step === 'narrowerForm' && !(request.options as { [NARROW_FORM]?: true })[NARROW_FORM]) {
     const narrow = { ...request, options: { ...request.options, [NARROW_FORM]: true } as RequestOptions };
-    const run = preparedLayout(narrow, verify);
-    try { return measureWithLayout(narrow, result, run, verify); } finally { run.finish(); }
+    return withLayouts(narrow, run => measureWithLayout(narrow, result, run, verify), verify);
   }
   measuredPlotAdvice(asked.request, result, asked.layoutAt);
   measuredTightAdvice(asked.request, result, asked.layoutAt);
@@ -1528,13 +1522,9 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
         if (result.refused && result.warnings[0]?.code !== 'size-below-floor') atHeight = floorHeight;
         else {
           // This read owns a fresh call. Only its numeric answer survives its exit.
-          const run = preparedLayout(request);
-          try {
-            atHeight = Math.min(floorHeight, minHeightAtWidth(request, atWidth, declaredMinHeight, 'refuse', size => {
-              const floorOptions = request.type === 'table' || request.type === 'dimswitch' ? {} : { belowMinimum: 'refuse' as const };
-              return run.probe({ ...floorOptions, ...request.options, size });
-            }));
-          } finally { run.finish(); }
+          const floorOptions = request.type === 'table' || request.type === 'dimswitch' ? {} : { belowMinimum: 'refuse' as const };
+          atHeight = withLayouts(request, run => Math.min(floorHeight, minHeightAtWidth(request, atWidth, declaredMinHeight, 'refuse',
+            size => run.probe({ ...floorOptions, ...request.options, size }))));
         }
       }
       return atHeight;
@@ -1544,8 +1534,7 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
       if (result.refused || isRefused(result)) return undefined;
       if (!request.fixed.height) return result.size.height;
       // A probe that draws the same chart at the same width is the answer; the floor bounds the search.
-      const run = preparedLayout(request);
-      try { return findDrawnHeight!(result, floorHeight, size => run({ ...request.options, size, [FIXED_SIZE_PROBE]: true } as RequestOptions), request.size.height); } finally { run.finish(); }
+      return withLayouts(request, run => findDrawnHeight!(result, floorHeight, size => run({ ...request.options, size, [FIXED_SIZE_PROBE]: true } as RequestOptions), request.size.height));
     },
     warnings,
     ...(result.refused ? { refused: { ...result, sizing, warnings } }
