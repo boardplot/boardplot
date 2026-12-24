@@ -139,6 +139,8 @@ const RAIL_WASH = 0.75;
  * never leaves a value beside the wrong line.
  */
 const SPREAD_GAP = 0;
+/** Air a compact name on two lines keeps to its neighbours, in px, where the rails have room. */
+const WRAP_AIR = 6;
 /**
  * spread boxes touch, and a float error of 1e-14 made the solver's
  * pad-0 test read touching as overlapping (a 1200 x 400 report slope hid one
@@ -542,7 +544,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     let text = composeEnd(s, end, cat, side, compact);
     const fit = typeof end.labelOverride === 'string'
       ? undefined
-      : fitEndLabel(text, baseFont, { maxSideW, wrapRoom, shrink: stepDownFont(theme, baseFont, 'label', options.target, textScaleOf(options)), target: options.target, measure });
+      : fitEndLabel(text, baseFont, { maxSideW, wrapRoom, even: compact, shrink: stepDownFont(theme, baseFont, 'label', options.target, textScaleOf(options)), target: options.target, measure });
     const font = fit?.font ?? baseFont;
     let lines = fit?.lines ?? [text];
     let tsize = fit?.size ?? measure(text || '0', font);
@@ -629,8 +631,8 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const tight = compactable && (frameResult.plot.w - colReserve - sideDemand('left') - sideDemand('right') - 2 * RAIL_GAP < COMPACT_GAP
     || [...fullLeftReqs, ...fullRightReqs].some((req) => req.title !== undefined));
   const compactLeftReqs = tight ? plottedSeries.map((s) => mkEndReq(s, s.a, c0, 'left', true)) : [];
-  const rightCap = Math.max(sideCap, frameResult.plot.w - colReserve - sideMax(compactLeftReqs) - 2 * RAIL_GAP - COMPACT_MIN_GAP);
-  const compactRightReqs = tight ? plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right', true, rightCap)) : [];
+  const compactRoom = frameResult.plot.w - colReserve - sideMax(compactLeftReqs) - 2 * RAIL_GAP;
+  const compactRight = (cap: number): EndReq[] => plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right', true, cap));
 
   // ---- plot rect: annotation/category headroom on top, label margins at sides ----
   const { catH, plotY, plotH, brackets } = plotVerticals();
@@ -736,11 +738,24 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   // Compact names a line on the second rail only, so it pays only when that
   // rail seats every label: a label dropped for density would leave its line
   // unnamed. The two-rail layout then names each line on the rail that keeps it.
-  const compact = tight && seatSide(compactRightReqs, 'right').dropped.length === 0;
+  const seatsAll = (reqs: EndReq[]): boolean => seatSide(reqs, 'right').dropped.length === 0;
+  // A long name wraps before the rails come closer than COMPACT_GAP; they come closer before a name is cut, smaller or dropped.
+  let compactRightReqs = tight ? compactRight(compactRoom - COMPACT_GAP) : [];
+  const roomy = tight && !compactRightReqs.some((req) => req.title !== undefined || req.fontStep) && seatsAll(compactRightReqs);
+  if (tight && !roomy) compactRightReqs = compactRight(Math.max(sideCap, compactRoom - COMPACT_MIN_GAP));
+  const compact = roomy || tight && seatsAll(compactRightReqs);
   const leftReqs = compact ? compactLeftReqs : fullLeftReqs;
   const rightReqs = compact ? compactRightReqs : fullRightReqs;
   const leftMax = endContent ? sideMax(leftReqs) : 0;
   const rightMax = endContent ? sideMax(rightReqs) : 0;
+  // Two wrapped names stand apart where both rails have room for it, so each reads as one name.
+  const seatSizes = (reqs: EndReq[], pitch: number): number[] => {
+    const heights = reqs.map((r) => Math.max(r.h, pitch));
+    const wrapped = roomy ? reqs.filter((r) => r.lines.length > 1).length : 0;
+    if (wrapped === 0) return heights;
+    const air = clamp((plotH - heights.reduce((a, h) => a + h, 0)) / wrapped, 0, WRAP_AIR);
+    return heights.map((h, i) => (reqs[i]!.lines.length > 1 ? h + air : h));
+  };
   // A label the spread moves far off its point needs a leader a reader can
   // follow: a 40 px shift over a short run draws a near-vertical hairline.
   // The run grows with the side's largest shift, up to 48 px, so a leader
@@ -749,7 +764,8 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     const active = reqs.filter((r) => !r.suppressed);
     if (!endContent || active.length === 0) return RAIL_GAP;
     const desired = active.map((r) => y(side === 'left' ? r.s.a.v! : r.s.b.v!));
-    const spread = spread1DResult(active.map((r, i) => ({ desired: desired[i]!, size: Math.max(r.h, minPitch) })), [plotY, plotY + plotH], SPREAD_GAP);
+    const sizes = seatSizes(active, minPitch);
+    const spread = spread1DResult(sizes.map((size, i) => ({ desired: desired[i]!, size })), [plotY, plotY + plotH], SPREAD_GAP);
     const shift = Math.max(0, maxOf(spread.positions.map((position, i) => Math.abs(position - desired[i]!))));
     // The leader stops 0.4 line heights short of the text (leaderTerminus).
     return Math.min(48, Math.max(RAIL_GAP, Math.ceil(shift + 0.4 * endLineH + 1)));
@@ -871,9 +887,9 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     const cat = side === 'left' ? c0 : c1;
     const desiredOf = (r: EndReq): number => y(side === 'left' ? r.s.a.v! : r.s.b.v!);
     const { kept, dropped, pitch } = seatSide(reqs, side, unnamed);
-    const effH = (r: EndReq): number => Math.max(r.h, pitch);
+    const sizes = seatSizes(kept, pitch);
     const spread = spread1DResult(
-      kept.map((r) => ({ desired: desiredOf(r), size: effH(r) })),
+      kept.map((r, i) => ({ desired: desiredOf(r), size: sizes[i]! })),
       [plot.y, plot.y + plot.h],
       SPREAD_GAP,
     );
@@ -951,12 +967,23 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   let catLabelsShown = false;
   if (labelOn(options, 'category')) {
     catLabelsShown = true;
-    railCats.forEach((c, k) => {
-      const rx = railXs[k]!;
+    const heads = railCats.map((c, k) => {
       const text = markedLabel(c.label ?? c.id, c.footnote, c.id, { count: authoredFootnoteCount(options), warnings });
       const tsize = measure(text, catFont);
+      return { text, tsize, x: clamp(railXs[k]! - tsize.width / 2, 2, size.width - tsize.width - 2) };
+    });
+    // The first head starts at the text edge. The second one gives way as long as it stands over its rail; where
+    // that is not enough, both keep their place.
+    const [first, second] = heads as [typeof heads[number], typeof heads[number]];
+    const clear = margin.left + first.tsize.width + 8;
+    if (first.x < margin.left && clear <= Math.max(second.x, Math.min(railXs[1], size.width - second.tsize.width - 2))) {
+      first.x = margin.left;
+      second.x = Math.max(second.x, clear);
+    }
+    railCats.forEach((c, k) => {
+      const rx = railXs[k]!;
+      const { text, tsize, x: centeredX } = heads[k]!;
       const cy = plot.y - catH - 6;
-      const centeredX = clamp(rx - tsize.width / 2, 2, size.width - tsize.width - 2);
       const inwardX = k === 0 ? rx + 4 : rx - tsize.width - 4;
       labelRequests.push({
         id: `category:${c.id}`,
@@ -1143,7 +1170,7 @@ interface EndReq {
 function fitEndLabel(
   text: string,
   font: FontSpec,
-  opts: { maxSideW: number; wrapRoom: boolean; shrink?: FontSpec; target?: RenderTarget; measure: TextMeasurer },
+  opts: { maxSideW: number; wrapRoom: boolean; /** Break two lines at the narrowest width that holds them, so neither is one short word. */ even?: boolean; shrink?: FontSpec; target?: RenderTarget; measure: TextMeasurer },
 ): { font: FontSpec; lines: string[]; size: { width: number; height: number } } {
   const { measure } = opts;
   const one = measure(text || '0', font);
@@ -1153,7 +1180,7 @@ function fitEndLabel(
     const single = measure(text || '0', candidate);
     if (single.width <= opts.maxSideW) return { font: candidate, lines: [text], size: single };
     if (!opts.wrapRoom) continue;
-    const wrapped = fitText(text, candidate, opts.maxSideW, 2, measure, { target: opts.target, typeRole: 'label' });
+    const wrapped = fitText(text, candidate, opts.even ? 0 : opts.maxSideW, 2, measure, { wider: opts.maxSideW, target: opts.target, typeRole: 'label' });
     if (wrapped.title === undefined) {
       const height = measure(wrapped.lines[0] ?? '0', candidate).height + (wrapped.lines.length - 1) * lineBox(candidate);
       return { font: candidate, lines: wrapped.lines, size: { width: wrapped.w, height } };
