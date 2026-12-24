@@ -267,7 +267,9 @@ function expandRepeatPanels(facet: RepeatGridData): GridPanelSpec[] {
       id: substitute(template.id ?? value, placeholder, value) as string,
       type: template.type,
       // A heading reads the facet's display label (AMER), never its id (amer).
-      ...(template.title ? { title: substitute(template.title, placeholder, facetLabel(template.data, by, value)) as string } : {}),
+      // A facet panel without a title is headed by that label alone: its line or its bars do not name it.
+      ...(template.title || by && existingOptions.title === undefined
+        ? { title: substitute(template.title ?? placeholder, placeholder, facetLabel(template.data, by, value)) as string } : {}),
       // A caption without the placeholder is the grid's row caption (rowCaption), printed once.
       ...(template.caption && template.caption.includes(placeholder) ? { caption: substitute(template.caption, placeholder, facetLabel(template.data, by, value)) as string } : {}),
       data,

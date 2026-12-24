@@ -595,6 +595,21 @@ it('keeps one scale for a unitless repeat.facet grid', () => {
   expect((geometry.derived as { sharedYDomains?: Record<string, unknown> }).sharedYDomains?.['grid:y']).toBeDefined();
 });
 
+// Small multiples without a template title printed no name, so nobody could tell the panels apart.
+it('heads a repeat.facet panel with its label unless the template sets a title', () => {
+  const heads = (template: object) => (getChart('grid')!.layout({
+    repeat: { dimension: 'region', values: ['amer', 'emea'], facet: 'series' },
+    template: { type: 'line', data: {
+      categories: ['H1', 'H2'],
+      series: [{ id: 'amer', label: 'Americas', values: [50, 60] }, { id: 'emea', values: [30, 25] }],
+    }, ...template },
+  }, { size: { width: 720 } }) as Geometry).scene.filter(node => node.part === 'panelTitle').map(node => node.t === 'text' ? node.lines.join(' ') : '');
+  expect(heads({})).toEqual(['Americas', 'emea']);
+  expect(heads({ title: 'In $region' })).toEqual(['In Americas', 'In emea']);
+  expect(heads({ options: { title: 'Own' } })).toEqual(['Own', 'Own']);
+  expect(heads({ options: { title: false } })).toEqual([]);
+});
+
 // Four KPI cards at 880 px hid every delta "+10.4% (+€1,720,000) vs PY" with
 // only an info line: the delta wraps before it
 // drops, and a pinned height too short for two lines still draws and warns.
