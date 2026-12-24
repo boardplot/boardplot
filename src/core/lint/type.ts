@@ -4,13 +4,11 @@ import { GRAMMAR_STROKE } from '../theme';
 import type { LintWarning, TypographyMetadata, TypographyRole } from '../types/scene';
 import type { RenderTarget } from '../types/options';
 import { DEFAULT_TARGET, narrowDashboard, targetFloorsPx, type TargetTypeClass } from '../target';
-import type { Size } from '../geometry';
+import { round2, type Size } from '../geometry';
 import { compareText, type FontSpec } from '../text';
 
 import { TABLE_HEAD_PARTS, tableHeadFloorPx, textScaleOf, textSizeOf } from '../typeFloors';
 import { maxOf, minOf, pushAll } from '../arrays';
-
-const displayPx = (value: number): string => String(Math.round(value * 100) / 100);
 
 /**
  * Effective mark floors. The stroke floor is a 1px visible core plus a
@@ -113,7 +111,7 @@ function targetTypeLints(
   }
   const entries = [...emitted.values()].sort((a, b) => compareText(a.role, b.role) || a.size - b.size || a.floor - b.floor);
   const details = (scale: number) => entries.filter(entry => entry.size * scale < entry.floor - 1e-9)
-    .map(({ role, size, floor, count }) => `${role} ${displayPx(size)}px → ${displayPx(size * scale)} effective px (floor ${displayPx(floor)}, ${count} node${count === 1 ? '' : 's'})`);
+    .map(({ role, size, floor, count }) => `${role} ${round2(size)}px → ${round2(size * scale)} effective px (floor ${round2(floor)}, ${count} node${count === 1 ? '' : 's'})`);
   const findings: LintWarning[] = [];
   const native = details(1);
   const textScale = textScaleOf(options);
@@ -129,8 +127,8 @@ function targetTypeLints(
     const neededSize = textSize === undefined ? undefined : Math.ceil(textSize * (worst.floor / worst.size) * 100 - 1e-6) / 100;
     findings.push({
       code: 'text-below-floor', severity: 'warn',
-      message: `'${type}' draws text below the ${target} floor at ${option} ${displayPx(textSize ?? textScale)}: the smallest is ${smallest.role} ${displayPx(smallest.size)}px (floor ${displayPx(smallest.floor)}px); ${native.join('; ')}.`,
-      suggest: textSize === undefined ? `Raise textScale to ${displayPx(needed)}.` : `Raise textSize to ${displayPx(neededSize!)}.`,
+      message: `'${type}' draws text below the ${target} floor at ${option} ${round2(textSize ?? textScale)}: the smallest is ${smallest.role} ${round2(smallest.size)}px (floor ${round2(smallest.floor)}px); ${native.join('; ')}.`,
+      suggest: textSize === undefined ? `Raise textScale to ${round2(needed)}.` : `Raise textSize to ${round2(neededSize!)}.`,
       field: ['options', textSize === undefined ? 'textScale' : 'textSize'],
     });
   } else if (native.length > 0) findings.push({
@@ -147,8 +145,8 @@ function targetTypeLints(
     const violations = details(scale);
     findings.push({
       code: 'type-below-effective-min', severity: 'warn',
-      message: `'${type}' has ${observedWidth === undefined ? 'declared' : 'observed'} display width ${displayPx(width)}px on a ${displayPx(geo.size.width)}px canvas ` +
-        `(scale ${displayPx(scale)}; minimum safe scale ${displayPx(minimumScale)}).` +
+      message: `'${type}' has ${observedWidth === undefined ? 'declared' : 'observed'} display width ${round2(width)}px on a ${round2(geo.size.width)}px canvas ` +
+        `(scale ${round2(scale)}; minimum safe scale ${round2(minimumScale)}).` +
         (violations.length ? ` ${violations.join('; ')}.` : ' Display shrink exceeds 10%.'),
       suggest: `Render for the actual slot, allow scrolling, or offer a full-size view at least ${Math.ceil(geo.size.width * minimumScale)}px wide.`,
       ...(observedWidth === undefined ? { field: ['options', 'embed', 'width'] as const } : {}),
@@ -215,7 +213,7 @@ function markDocLints(type: string, geo: TypographyGeometry, embedWidth: number,
       // it deliberately shares the registered severity.
       severity: 'warn',
       message:
-        `'${type}' has ${observed ? 'observed' : 'declared'} display width ${displayPx(embedWidth)} on a ${displayPx(canvasWidth)} canvas, so it is shown at ${s.toFixed(2)} of drawn size: ` +
+        `'${type}' has ${observed ? 'observed' : 'declared'} display width ${round2(embedWidth)} on a ${round2(canvasWidth)} canvas, so it is shown at ${s.toFixed(2)} of drawn size: ` +
         `${details.join('; ')}. At that scale the marks disappear.`,
       suggest: `Embed it at ${minEmbed}px or wider, or render a canvas the size of the slot.`,
       ...(observed ? {} : { field: ['options', 'embed', 'width'] as const }),
