@@ -8,7 +8,6 @@ export const SEAT_TRIAL = Symbol('seatTrial');
 
 /** Internal, on a hidden label that no layout at this size can print. */
 export const NO_SEAT = Symbol('noSeat');
-export type SeatlessLabel = PlacedLabel & { [NO_SEAT]?: true };
 
 interface SeatTrial {
   /** False in the second layout, which leaves those seats out. */

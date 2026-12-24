@@ -13,9 +13,9 @@ import { AUTHORED_EXAMPLES, currentSmallValues, formatScopeKey } from '../../for
 import { withLocaleStrings } from '../../strings';
 import { HOST_CLAIMS } from '../../claims/ids';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
-import { defaultMeasurer, type FontSpec } from '../../text';
+import { defaultMeasurer } from '../../text';
 import { canvasMargin, classStepWidth, layoutStepKey, panelTypeClass, WIDE_CANVAS_MIN_WIDTH } from '../../theme';
-import { stepDownFont } from '../../label/rowFit';
+import { smallestFont } from '../../label/rowFit';
 import { textScaleOf } from '../../typeFloors';
 import { chartTheme } from '../chartEnv';
 import { disclosuresShown } from '../../notes';
@@ -110,9 +110,7 @@ export const columnCore: ChartCore<
     // A plain stack takes at most this share of each category step. Gutters,
     // outer padding and category gaps can only narrow it at a taller height.
     const maxBand = Math.ceil(COLUMN_FRACTION_MAX * Math.max(10, width) / bars.length);
-    let font: FontSpec = { family: theme.type.family, ...theme.type.label };
-    let smaller;
-    while ((smaller = stepDownFont(theme, font, 'label', options.target, textScaleOf(options)))) font = smaller;
+    const font = smallestFont(theme, { family: theme.type.family, ...theme.type.label }, 'label', options.target, textScaleOf(options));
     // This upper bound gives the entire canvas to the marks. Test the
     // smallest possible label font against the tight inside and digit seats.
     const widest = { x: 0, y: 0, w: maxBand, h: Infinity };

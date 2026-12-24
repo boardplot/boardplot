@@ -51,6 +51,12 @@ export function stepDownFont(theme: Theme, font: FontSpec, role: TypeRoleName, t
   return undefined;
 }
 
+/** `font` at the last step that stepDownFont allows. */
+export function smallestFont(theme: Theme, font: FontSpec, role: TypeRoleName, target?: RenderTarget, textScale?: number): FontSpec {
+  const next = stepDownFont(theme, font, role, target, textScale);
+  return next ? smallestFont(theme, next, role, target, textScale) : font;
+}
+
 interface FittedBand {
   labels: FittedText[];
   /** Width of the shared column: the widest label, which the policy kept inside its budget. */
