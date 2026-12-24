@@ -338,6 +338,7 @@ Rounded one by one, the shares of a whole can print a sum such as 100.6 %. `opti
 - Bullet ranks by value divided by target when every row has a positive target, otherwise by raw value. `desc` means highest first, including on lower-is-better rows.
 - Likert ranks statements by net score. The response scale keeps its order. `sort.categories` overrides the direction or mode of `sortBy`.
 - Butterfly ranks by its `sortBy` measure (`a`, `b`, `sum` or `diff`), defaulting to `sum`. `sort.categories` sets direction or mode. A topN rest row stays last.
+- Table ranks by the column that `options.rankBy` names, for `sort.categories` and for `topN` with its `threshold`. Without `rankBy` it ranks by the sum of every additive value column, and it warns `table-rank-sum` when that adds up two or more columns.
 
 Dated variance, bullet and butterfly categories keep authored order when a growth or difference annotation spans periods. The chart warns when that replaces the requested order.
 

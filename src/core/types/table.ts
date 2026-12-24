@@ -416,7 +416,7 @@ type RowHighlightTone = Exclude<CellTone, 'neutral'> | 'highlight';
 
 /**
  * sort.categories reorders data rows within each sibling group (sheet default,
- * reverse, or by the additive value-column total). sort.segments is refused.
+ * reverse, or by the rankBy column). sort.segments is refused.
  * topN keeps n siblings per group and nests the rest under an Others parent
  * so resolveTable still derives totals and claims; it does not sum text,
  * status or non-aggregating columns.
@@ -499,6 +499,13 @@ export interface TableOptions extends BaseOptionsFor<'table'> {
     rootsHidden?: boolean;
   };
   columnVisibility?: Record<Id, boolean>;
+  /**
+   * The value or computed column that ranks the rows for `topN` (its threshold
+   * too) and for `sort.categories` 'asc' and 'desc'. It sorts nothing by itself.
+   * Absent, the sum of every additive value column ranks them, and a table with
+   * two or more such columns warns `table-rank-sum`.
+   */
+  rankBy?: Id;
   /**
    * false: no visible head row and no group heads, with their height, rule and
    * sticky reservation gone. The React grid keeps a visually hidden head for

@@ -106,6 +106,30 @@ it('keeps kind section and result rows out of top-N and the React sort', () => {
   expect(sortRows(resolveTable(withResult, {}).table, { column: 'v', direction: 'desc' }).map(row => row.id)).toEqual(core);
 });
 
+// The rank added revenue and orders, so the region with the highest revenue went into Others without a word.
+it('ranks top-N and the sort by the column rankBy names, and warns where several columns add up', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'rev', kind: 'value' }, { id: 'orders', kind: 'value' },
+      { id: 'each', kind: 'computed', calc: { op: 'div', a: { ref: 'rev' }, b: { ref: 'orders' } } }],
+    rows: [
+      { id: 'a', label: 'A', cells: { rev: 90, orders: 10 } },
+      { id: 'b', label: 'B', cells: { rev: 50, orders: 100 } },
+      { id: 'c', label: 'C', cells: { orders: 300 } },
+    ],
+  };
+  const roots = (options: TableOptions) => {
+    const { table, warnings } = resolveTable(data, options);
+    return [table.rows.filter((row) => !row.parentId).map((row) => row.id), warnings.filter((warning) => warning.code === 'table-rank-sum').map((warning) => warning.fix)];
+  };
+  const fix = [{ op: 'add', path: '/options/rankBy', value: 'rev' }];
+  expect(roots({ topN: { n: 1 } })).toEqual([['c', 'others'], [fix]]);
+  expect(roots({ topN: { n: 1 }, rankBy: 'rev' })).toEqual([['a', 'others'], []]);
+  expect(roots({ topN: { n: 3, threshold: 60 }, rankBy: 'rev' })).toEqual([['a', 'others'], []]);
+  expect(roots({ sort: { categories: 'desc' } })).toEqual([['c', 'b', 'a'], [fix]]);
+  expect(roots({ sort: { categories: 'asc' }, rankBy: 'each' })).toEqual([['b', 'a', 'c'], []]);
+  expect(() => resolveTable(data, { topN: { n: 1 }, rankBy: 'label' })).toThrow("the columns that can rank the rows are 'rev', 'orders', 'each'");
+});
+
 // Sorting categories must not move a driver or result row among the data rows it explains.
 it('keeps result and driver rows in their authored place under sort.categories', () => {
   const data: TableData = {
