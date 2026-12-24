@@ -20,7 +20,8 @@ import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchS
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierChromeFloor, varianceTierWeights } from './varianceTiers';
 import { boundsOf, sameRect, type Rect } from '../geometry';
 import { createOccupiedIndex } from '../label/occupied';
-import { PRIORITY, solveLabels, type LabelRequest } from '../label/solver';
+import { PRIORITY, solveLabels, translateLeaderPath, type LabelRequest } from '../label/solver';
+import type { OwnerRef } from '../types/cell';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
 import { mergeLocale } from '../normalize/optionShapes';
 import { HEIGHT_PROBE, plotForFloor } from '../sizing';
@@ -992,64 +993,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     const dy = panelY[i]!;
     const geo = child.geo;
 
-    appendPanelScene(scene, geo, panel.id, prefix, dx, dy);
-    const noteData = panelNoteData(panel.type, panel.data, (panel.options as { locale?: { language?: string } } | undefined)?.locale?.language);
-    const noteTexts = panelNoteTexts(geo, noteData, panel.options as Record<string, unknown> | undefined, (panel as { annotations?: unknown }).annotations);
-    for (const label of geo.labels) {
-      const noteText = noteTexts.texts.get(label.id);
-      labels.push({
-        ...label,
-        ...(noteText === undefined ? {} : { noteText }),
-        ...(noteTexts.leftOut.has(label.id) ? { [LEFT_OUT_OF_NOTE]: true as const } : {}),
-        id: prefix + label.id,
-        ...(label.claimIds ? { claimIds: label.claimIds.map((id) => prefix + id) } : {}),
-        nodeId: label.nodeId ? prefix + label.nodeId : undefined,
-        rect: { ...label.rect, x: label.rect.x + dx, y: label.rect.y + dy },
-        backing: label.backing ? { ...label.backing, x: label.backing.x + dx, y: label.backing.y + dy } : undefined,
-      });
-    }
-    for (const axis of geo.axes) {
-      axes.push({
-        ...axis,
-        baselineNodeId: axis.baselineNodeId ? prefix + axis.baselineNodeId : undefined,
-        ticks: axis.ticks.map((t) => ({
-          ...t,
-          pos: t.pos + (axis.axis === 'x' ? dx : dy),
-          labelId: t.labelId ? prefix + t.labelId : undefined,
-          gridNodeId: t.gridNodeId ? prefix + t.gridNodeId : undefined,
-        })),
-        scenarioBands: axis.scenarioBands?.map((b) => ({
-          ...b,
-          rect: { ...b.rect, x: b.rect.x + dx, y: b.rect.y + dy },
-        })),
-      });
-    }
-    for (const ann of geo.annotations) {
-      annotations.push({
-        ...ann,
-        id: prefix + ann.id,
-        // The event anchor is a child-scene rect: move it with the panel.
-        ...(ann.event?.anchor ? { event: { ...ann.event, anchor: { ...ann.event.anchor, x: ann.event.anchor.x + dx, y: ann.event.anchor.y + dy } } } : {}),
-        nodeIds: ann.nodeIds.map((id) => prefix + id),
-        labelId: ann.labelId ? prefix + ann.labelId : undefined,
-        // The label NODE is prefixed as a node (`<panel>/label:<id>`), not as a
-        // labelId — see PlacedAnnotation.labelNodeId. Concatenating `label:`
-        // onto the prefixed labelId names a node that does not exist.
-        labelNodeId: ann.labelId
-          ? prefix + (ann.labelNodeId ?? `label:${ann.labelId}`)
-          : undefined,
-      });
-    }
-    for (const occ of geo.debug.occupied) {
-      occupiedAll.push({ ...occ, rect: { ...occ.rect, x: occ.rect.x + dx, y: occ.rect.y + dy } });
-    }
-    for (const d of geo.debug.decisions) {
-      decisions.push({ ...d, labelId: prefix + d.labelId });
-    }
-    const warningOffset = warnings.length;
-    for (const w of geo.warnings) {
-      warnings.push({ ...w, message: `[${panel.id}] ${w.message}`, detail: { ...w.detail, panelId: panel.id } });
-    }
+    const warningOffset = appendPanel({ scene, labels, axes, annotations, occupied: occupiedAll, decisions, warnings }, panel, geo, dx, dy);
     const tier = tierLabels[i];
     let titleNodeId: string | undefined;
     let captionNodeId: string | undefined;
@@ -1142,28 +1086,101 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
 
 }
 
-function appendPanelScene(
-  scene: SceneNode[], geometry: Geometry, panelId: string, prefix: string, dx: number, dy: number,
-): void {
+type PlacedLabelCoordinateField = {
+  [K in keyof PlacedLabel]-?: NonNullable<PlacedLabel[K]> extends
+    | Rect
+    | NonNullable<PlacedLabel['leader']>
+    ? K
+    : never;
+}[keyof PlacedLabel];
+
+/** Fails to compile when a label gets a coordinate that appendPanel does not move. */
+const PLACED_LABEL_TRANSLATION_IS_EXHAUSTIVE:
+  Exclude<PlacedLabelCoordinateField, 'rect' | 'backing' | 'leader'> extends never ? true : never = true;
+
+/**
+ * Move a laid out panel to its place in the grid; every id takes the panel's prefix. `localOwner` gives it to the
+ * ids an owner holds too, and moves the leader paths. Returns the index of the panel's first warning.
+ */
+export function appendPanel(
+  into: Pick<Geometry, 'scene' | 'labels' | 'axes' | 'annotations' | 'warnings'> & Geometry['debug'],
+  panel: { id: string; type: string; data?: unknown; options?: object; annotations?: unknown },
+  geometry: Geometry, dx: number, dy: number, localOwner?: (owner: OwnerRef, prefix: string) => OwnerRef,
+): number {
+  void PLACED_LABEL_TRANSLATION_IS_EXHAUSTIVE;
+  const prefix = `${panel.id}/`;
+  const prefixed = (id: string | undefined) => id ? prefix + id : undefined;
+  const moved = (rect: Rect): Rect => ({ ...rect, x: rect.x + dx, y: rect.y + dy });
+  const owned = <T extends { owner?: OwnerRef }>(part: T): T => localOwner && part.owner ? { ...part, owner: localOwner(part.owner, prefix) } : part;
   const legendItems = new Map((geometry.legend?.items ?? []).flatMap(item => [
     [item.swatchNodeId, item.id] as const,
     [item.labelId, item.id] as const,
   ]));
   for (const node of geometry.scene) {
     const legendItem = node.origin?.legendItem ?? legendItems.get(node.id);
-    const moved = {
-      ...node,
+    into.scene.push({
+      ...owned(node),
       id: prefix + node.id,
       tx: (node.tx ?? 0) + dx,
       ty: (node.ty ?? 0) + dy,
       origin: {
         owner: node.origin?.owner ?? node.owner,
-        panels: [panelId, ...(node.origin?.panels ?? [])],
+        panels: [panel.id, ...(node.origin?.panels ?? [])],
         ...(legendItem === undefined ? {} : { legendItem }),
       },
-    };
-    scene.push(moved as SceneNode);
+    } as SceneNode);
   }
+  const noteData = panelNoteData(panel.type, panel.data, (panel.options as { locale?: { language?: string } } | undefined)?.locale?.language);
+  const noteTexts = panelNoteTexts(geometry, noteData, panel.options as Record<string, unknown> | undefined, panel.annotations);
+  for (const label of geometry.labels) {
+    const noteText = noteTexts.texts.get(label.id);
+    into.labels.push({
+      ...owned(label),
+      ...(noteText === undefined ? {} : { noteText }),
+      ...(noteTexts.leftOut.has(label.id) ? { [LEFT_OUT_OF_NOTE]: true as const } : {}),
+      id: prefix + label.id,
+      ...(label.claimIds ? { claimIds: label.claimIds.map((id) => prefix + id) } : {}),
+      nodeId: prefixed(label.nodeId),
+      rect: moved(label.rect),
+      backing: label.backing && moved(label.backing),
+      ...(localOwner && label.leader ? { leader: { ...label.leader, d: translateLeaderPath(label.leader.d, dx, dy) } } : {}),
+    });
+  }
+  for (const axis of geometry.axes) {
+    into.axes.push({
+      ...axis,
+      baselineNodeId: prefixed(axis.baselineNodeId),
+      ticks: axis.ticks.map((tick) => ({
+        ...tick,
+        pos: tick.pos + (axis.axis === 'x' ? dx : dy),
+        labelId: prefixed(tick.labelId),
+        gridNodeId: prefixed(tick.gridNodeId),
+      })),
+      scenarioBands: axis.scenarioBands?.map((band) => ({ ...band, rect: moved(band.rect) })),
+    });
+  }
+  for (const annotation of geometry.annotations) {
+    into.annotations.push({
+      ...annotation,
+      id: prefix + annotation.id,
+      // The event anchor is a child-scene rect: move it with the panel.
+      ...(annotation.event?.anchor ? { event: { ...annotation.event, anchor: moved(annotation.event.anchor) } } : {}),
+      nodeIds: annotation.nodeIds.map((id) => prefix + id),
+      labelId: prefixed(annotation.labelId),
+      // The label NODE is prefixed as a node (`<panel>/label:<id>`), not as a
+      // labelId — see PlacedAnnotation.labelNodeId. Concatenating `label:`
+      // onto the prefixed labelId names a node that does not exist.
+      labelNodeId: annotation.labelId && prefix + (annotation.labelNodeId ?? `label:${annotation.labelId}`),
+    });
+  }
+  for (const claim of geometry.debug.occupied) into.occupied.push({ ...owned(claim), rect: moved(claim.rect) });
+  for (const decision of geometry.debug.decisions) into.decisions.push({ ...decision, labelId: prefix + decision.labelId });
+  const warningOffset = into.warnings.length;
+  // A child's field and fix are relative to the panel: `authoredPanelWarnings` moves them into the authored panel.
+  for (const warning of geometry.warnings) {
+    into.warnings.push({ ...owned(warning), message: `[${panel.id}] ${warning.message}`, detail: { ...warning.detail, panelId: panel.id } });
+  }
+  return warningOffset;
 }
 
 export function withoutCategoryLabels(labels: unknown): unknown {

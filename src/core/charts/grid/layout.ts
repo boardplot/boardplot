@@ -18,6 +18,7 @@ import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchS
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierWeights } from '../../grid/varianceTiers';
 import { inferLinearYDomain, scalePanelSemantics } from '../../grid/panelScale';
 import {
+  appendPanel,
   layoutGrid as composeGrid,
   FACET_GAPS,
   PANEL_CHROMES,
@@ -44,17 +45,15 @@ import {
   solveLabels,
   type LabelRequest,
   type SolveCtx,
-  translateLeaderPath,
 } from '../../label/solver';
 import { NormalizeError, normalizeCategory, normalizeSeriesValues, resolveCanvasOptions, resolveHighlight, resolveSize } from '../../normalize/shared';
 import { mergeLocale } from '../../normalize/optionShapes';
 import { getChart } from '../../registry';
 import { requireChartCores } from '../../deferred';
-import { panelNoteData } from '../../panelNoteData';
 import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, panelInput, recordedPanelOptions, smallestKpiValueSize, takeRefusedPanel } from '../../grid/childLayout';
 import { rebaseRefusal, rebaseWarning, sameField, type Rebase } from '../../normalize/innerRefusal';
 import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../../typeFloors';
-import { HEAD_ROOM, LEFT_OUT_OF_NOTE, panelNoteTexts, stringsIn } from '../../frame';
+import { HEAD_ROOM, stringsIn } from '../../frame';
 import { allQuiet, AUTO_PANEL_HEIGHT, chartNotes, copyNote, footerParts, type ChartNote } from '../../notes';
 import { copyFrame, footerPlans, LIVE_NOTE_SHOW, PANEL_NOTES, staticFrame } from '../../footer';
 import { autoPlotPx, CARD_CLASS_WIDTH, CARD_HEIGHT_MEMO, CARD_MIN_WIDTH, chartSizing, DIGIT_SEAT, HEIGHT_PROBE, heightOmitted, type DigitSeated, LAYOUT_CALL, NARROW_FORM, NARROW_SHARE_WIDTH, stackedColumnPlotPx } from '../../sizing';
@@ -1803,7 +1802,18 @@ function layoutAuthoredGrid(
         message: `panel '${child.panel.id}' needs a larger fixed alignment size`,
       });
     }
-    appendAuthoredChild(child, scene, labels, axes, annotations, occupiedAll, decisions, warnings, marks);
+    const { panel, slot: { x: dx, y: dy }, placement, geometry } = child;
+    const warningOffset = appendPanel({ scene, labels, axes, annotations, occupied: occupiedAll, decisions, warnings }, panel, geometry, dx, dy, prefixPanelOwner);
+    const content = authoredOccupiedBounds(geometry);
+    marks.panels.push({
+      id: panel.id,
+      type: panel.type,
+      ...(child.recordOptions ? { chart: { options: child.recordOptions(), geometry, offset: { x: dx, y: dy }, warningOffset, warningOwnerPrefix: `${panel.id}/`, ...(panel.options?.theme ? { theme: panel.options.theme as ThemeRef } : {}) } } : {}),
+      plot: { x: geometry.plot.x + dx, y: geometry.plot.y + dy, w: geometry.plot.w, h: geometry.plot.h },
+      content: { x: content.x + dx, y: content.y + dy, w: content.w, h: content.h },
+      title: panel.title ?? geometry.a11y.title ?? panel.id,
+      ...placement,
+    });
   }
 
   const childById = new Map(children.map((child) => [child.panel.id, child]));
@@ -2717,162 +2727,6 @@ function guideRuns(
   return runs;
 }
 
-function appendAuthoredChild(
-  child: AuthoredChild,
-  scene: SceneNode[],
-  labels: PlacedLabel[],
-  axes: AxisGeometry[],
-  annotations: Geometry['annotations'],
-  occupied: Geometry['debug']['occupied'],
-  decisions: Geometry['debug']['decisions'],
-  warnings: LintWarning[],
-  marks: GridMarks,
-): void {
-  const prefix = `${child.panel.id}/`;
-  const dx = child.slot.x;
-  const dy = child.slot.y;
-  const legendItems = new Map((child.geometry.legend?.items ?? []).flatMap(item => [
-    [item.swatchNodeId, item.id] as const,
-    [item.labelId, item.id] as const,
-  ]));
-  for (const node of child.geometry.scene) {
-    const legendItem = node.origin?.legendItem ?? legendItems.get(node.id);
-    scene.push({
-      ...node,
-      id: prefix + node.id,
-      owner: prefixPanelOwner(node.owner, prefix),
-      tx: (node.tx ?? 0) + dx,
-      ty: (node.ty ?? 0) + dy,
-      origin: {
-        owner: node.origin?.owner ?? node.owner,
-        panels: [child.panel.id, ...(node.origin?.panels ?? [])],
-        ...(legendItem === undefined ? {} : { legendItem }),
-      },
-    } as SceneNode);
-  }
-  const noteData = panelNoteData(child.panel.type, child.panel.data,
-    (child.panel.options?.locale as { language?: string } | undefined)?.language);
-  const noteTexts = panelNoteTexts(child.geometry, noteData, child.panel.options, child.panel.annotations);
-  for (const label of child.geometry.labels) {
-    const noteText = noteTexts.texts.get(label.id);
-    const named = noteText === undefined ? label : { ...label, noteText };
-    labels.push(translatePlacedLabel(noteTexts.leftOut.has(label.id) ? { ...named, [LEFT_OUT_OF_NOTE]: true as const } as PlacedLabel : named, prefix, dx, dy));
-  }
-  for (const axis of child.geometry.axes) {
-    axes.push({
-      ...axis,
-      baselineNodeId: axis.baselineNodeId ? prefix + axis.baselineNodeId : undefined,
-      ticks: axis.ticks.map((tick) => ({
-        ...tick,
-        pos: tick.pos + (axis.axis === 'x' ? dx : dy),
-        labelId: tick.labelId ? prefix + tick.labelId : undefined,
-        gridNodeId: tick.gridNodeId ? prefix + tick.gridNodeId : undefined,
-      })),
-      scenarioBands: axis.scenarioBands?.map((band) => ({
-        ...band,
-        rect: { ...band.rect, x: band.rect.x + dx, y: band.rect.y + dy },
-      })),
-    });
-  }
-  for (const annotation of child.geometry.annotations) {
-    annotations.push({
-      ...annotation,
-      id: prefix + annotation.id,
-      // The event anchor is a child-scene rect: move it with the panel.
-      ...(annotation.event?.anchor ? { event: { ...annotation.event, anchor: translateRect(annotation.event.anchor, dx, dy) } } : {}),
-      nodeIds: annotation.nodeIds.map((id) => prefix + id),
-      labelId: annotation.labelId ? prefix + annotation.labelId : undefined,
-      labelNodeId: annotation.labelNodeId
-        ? prefix + annotation.labelNodeId
-        : annotation.labelId
-          ? prefix + `label:${annotation.labelId}`
-          : undefined,
-    });
-  }
-  for (const claim of child.geometry.debug.occupied) {
-    occupied.push({
-      ...claim,
-      owner: prefixPanelOwner(claim.owner, prefix),
-      rect: { ...claim.rect, x: claim.rect.x + dx, y: claim.rect.y + dy },
-    });
-  }
-  for (const decision of child.geometry.debug.decisions) {
-    decisions.push({ ...decision, labelId: prefix + decision.labelId });
-  }
-  const warningOffset = warnings.length;
-  // A child's field and fix are relative to the panel: `authoredPanelWarnings` moves them into the authored panel.
-  pushAll(
-    warnings,
-    child.geometry.warnings.map((warning) => ({
-      ...warning,
-      message: `[${child.panel.id}] ${warning.message}`,
-      detail: { ...warning.detail, panelId: child.panel.id },
-      owner: warning.owner ? prefixPanelOwner(warning.owner, prefix) : undefined,
-    })),
-  );
-  const content = authoredOccupiedBounds(child.geometry);
-  marks.panels.push({
-    id: child.panel.id,
-    type: child.panel.type,
-    ...(child.recordOptions ? { chart: { options: child.recordOptions(), geometry: child.geometry, offset: { x: dx, y: dy }, warningOffset, warningOwnerPrefix: prefix, ...(child.panel.options?.theme ? { theme: child.panel.options.theme as ThemeRef } : {}) } } : {}),
-    plot: {
-      x: child.geometry.plot.x + dx,
-      y: child.geometry.plot.y + dy,
-      w: child.geometry.plot.w,
-      h: child.geometry.plot.h,
-    },
-    content: { x: content.x + dx, y: content.y + dy, w: content.w, h: content.h },
-    title: child.panel.title ?? child.geometry.a11y.title ?? child.panel.id,
-    row: child.placement.row,
-    column: child.placement.column,
-    rowSpan: child.placement.rowSpan,
-    columnSpan: child.placement.columnSpan,
-  });
-}
-
-type PlacedLabelCoordinateField = {
-  [K in keyof PlacedLabel]-?: NonNullable<PlacedLabel[K]> extends
-    | Rect
-    | NonNullable<PlacedLabel['leader']>
-    ? K
-    : never;
-}[keyof PlacedLabel];
-
-const TRANSLATED_PLACED_LABEL_FIELDS = [
-  'rect',
-  'backing',
-  'leader',
-] as const satisfies readonly PlacedLabelCoordinateField[];
-
-type UntranslatedPlacedLabelField = Exclude<
-  PlacedLabelCoordinateField,
-  (typeof TRANSLATED_PLACED_LABEL_FIELDS)[number]
->;
-
-const PLACED_LABEL_TRANSLATION_IS_EXHAUSTIVE:
-  UntranslatedPlacedLabelField extends never ? true : never = true;
-
-function translatePlacedLabel(
-  label: PlacedLabel,
-  prefix: string,
-  dx: number,
-  dy: number,
-): PlacedLabel {
-  void PLACED_LABEL_TRANSLATION_IS_EXHAUSTIVE;
-  return {
-    ...label,
-    id: prefix + label.id,
-    ...(label.claimIds ? { claimIds: label.claimIds.map((id) => prefix + id) } : {}),
-    nodeId: label.nodeId ? prefix + label.nodeId : undefined,
-    owner: prefixPanelOwner(label.owner, prefix),
-    rect: translateRect(label.rect, dx, dy),
-    backing: label.backing ? translateRect(label.backing, dx, dy) : undefined,
-    leader: label.leader
-      ? { ...label.leader, d: translateLeaderPath(label.leader.d, dx, dy) }
-      : undefined,
-  };
-}
-
 const PANEL_LOCAL_OWNER_FIELDS = [
   'annotationId',
   'valueLineId',
@@ -2903,10 +2757,6 @@ function prefixPanelOwner(owner: OwnerRef, prefix: string): OwnerRef {
     if (id !== undefined) translated[field] = prefix + id;
   }
   return translated;
-}
-
-function translateRect(rect: Rect, dx: number, dy: number): Rect {
-  return { ...rect, x: rect.x + dx, y: rect.y + dy };
 }
 
 function authoredOccupiedBounds(geometry: Geometry): Rect {
