@@ -1115,14 +1115,16 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // The core's head text: a short last word stays on the line before it ("WEEK 1"), and a track
   // narrower than a glued word takes the head broken at its spaces, as the SVG table draws it.
   // A sort button shares the cell with its chevron, as the width solver reserves it.
-  const headTexts = useMemo(() => measured === undefined ? undefined : new Map(allColumns.map((column) => {
-    const glued = measured.columnHeaderText(column);
+  // Where even the longest word leaves no room for the chevron, the word stays whole and the chevron gives way.
+  const heads = useMemo(() => measured === undefined ? undefined : new Map(allColumns.map((column) => {
+    const glued = measured.columnHeaderText(column), sorts = sortableIds.has(column.id);
     const track = measured.widths.get(column.id);
-    if (track === undefined || !glued.includes('\u00a0')) return [column.id, glued] as const;
+    if (track === undefined || (!sorts && !glued.includes('\u00a0'))) return [column.id, { text: glued }] as const;
     const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
-      - (sortableIds.has(column.id) ? SORT_CHEVRON_RESERVE : 0);
-    const fits = glued.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
-    return [column.id, fits ? glued : glued.replace(/\u00a0/gu, ' ')] as const;
+      - (sorts ? SORT_CHEVRON_RESERVE : 0);
+    const fits = (text: string) => text.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
+    const text = fits(glued) ? glued : glued.replace(/\u00a0/gu, ' ');
+    return [column.id, { text, arrowless: sorts && !fits(text) }] as const;
   })), [measured, allColumns, padX, width.measure, sortableIds, tableOptions]);
   const headFonts = measured?.fonts;
   const frameRoom = !rowToFrame || tableOptions?.frameFill === 'none' ? undefined
@@ -1877,7 +1879,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       trackColumn={headTrackColumn}
       roomBefore={roomBefore}
       theme={theme}
-      headTexts={headTexts}
+      heads={heads}
       windowIds={windowIds}
       wideGroups={wideGroups}
       hidden={!headsShown}
@@ -2243,8 +2245,8 @@ interface TableHeadProps {
   roomBefore: Id | undefined;
   /** The head's case comes from `table.head.case`. */
   theme: Pick<Theme, 'table'> | undefined;
-  /** The head text of each column as the core draws it, once the tracks are measured. */
-  headTexts: ReadonlyMap<Id, string> | undefined;
+  /** The head text of each column as the core draws it, once the tracks are measured, and whether its track has no room for the chevron. */
+  heads: ReadonlyMap<Id, { text: string; arrowless?: boolean }> | undefined;
   /** The columns a windowed table builds; undefined builds every column. */
   windowIds: ReadonlySet<Id> | undefined;
   /** Groups wider than the scroll box beside the pinned columns. */
@@ -2275,7 +2277,7 @@ const TableHead = memo(function TableHead({
   trackColumn,
   roomBefore,
   theme,
-  headTexts,
+  heads,
   windowIds,
   wideGroups,
   hidden,
@@ -2406,7 +2408,7 @@ const TableHead = memo(function TableHead({
       {headed ? <div className="bp-groups" role="row" aria-rowindex={1}>{groupCells}</div> : null}
       <div className="bp-columns" role="row" aria-rowindex={headed ? 2 : 1}>
         {columns.map((column) => {
-          const text = headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {});
+          const text = heads?.get(column.id)?.text ?? columnHeadText(column, theme ?? {});
           if (windowIds !== undefined && !windowIds.has(column.id)) {
             return hiddenColumns.has(column.id) ? null : (
               <div key={column.id} role="columnheader" aria-colindex={columnIndices.get(column.id)} data-bp-lite="" style={{ gridColumn: trackColumn?.get(column.id), overflow: 'hidden', whiteSpace: 'nowrap' }}>{text}</div>
@@ -2446,7 +2448,7 @@ const TableHead = memo(function TableHead({
                   onClick={() => onToggleSort(column)}
                 >
                   <span className="bp-head-label">{text}</span>
-                  <OutlineGlyph d={(active ?? firstSortDirection(column)) === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'} hidden="true" join="round" />
+                  {heads?.get(column.id)?.arrowless ? null : <OutlineGlyph d={(active ?? firstSortDirection(column)) === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'} hidden="true" join="round" />}
                 </button>
               ) : (
                 <span className="bp-head-label">{text}</span>

@@ -1514,6 +1514,22 @@ describe('TableChart reads the footer rule notes model', () => {
     expect(getComputedStyle(container.querySelector('.bp-sort')!).alignContent).toBe('end');
   });
 
+  // A sortable head in a narrow column split its word ("DELIVE" over "RED"); the plain head keeps it whole.
+  it('leaves the sort arrow out where the longest head word and the arrow do not both fit', () => {
+    const warned: string[] = [];
+    const draw = (width?: number) => act(() => root.render(<TableChart sortable frameFill="none" onWarnings={(warnings) => warned.push(...warnings.map((warning) => warning.code))}
+      data={{ ...data, columns: [data.columns[0]!, { id: 'v', kind: 'value', label: 'Delivered', ...(width === undefined ? {} : { width }) }] }} />));
+    const button = () => container.querySelector<HTMLElement>('[data-bp-sort="v"]')!;
+    draw();
+    expect(button().querySelector('svg')).not.toBeNull();
+    draw(94);
+    expect(button().querySelector('svg')).toBeNull();
+    expect(getComputedStyle(button().querySelector('.bp-head-label')!).overflowWrap).not.toBe('break-word');
+    expect(warned).not.toContain('table-column-clipped');
+    act(() => button().click());
+    expect(button().closest('[role="columnheader"]')!.getAttribute('aria-sort')).toBe('descending');
+  });
+
   // The React source line doubled a bold source word ("Source: **Source:** …") and printed a bare colon under an empty source word.
   it('words the source line as the SVG frame does', () => {
     act(() => root.render(<TableChart data={data} target="report" source="**Source:** Example" />));
