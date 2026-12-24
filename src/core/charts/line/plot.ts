@@ -621,10 +621,8 @@ function lineDateTicks(cats: LineDomain['cats'], options: LineDomain['options'],
   if (options.categoryAxis?.dateTicks !== 'months' || (measure !== defaultMeasurer && measure !== measureText)) {
     return authoredDateTicks(cats, options, warnings);
   }
-  const key = JSON.stringify({
-    language: options.locale?.language, weekStartsOn: options.locale?.weekStartsOn,
-    categories: cats.map(c => ({ id: c.id, date: c.date })),
-  });
+  const dates = requestMemo(cats, 'line-dates', () => JSON.stringify(cats.map(c => [c.id, c.date])));
+  const key = JSON.stringify([options.locale?.language, options.locale?.weekStartsOn]) + dates;
   const saved = requestMemo(lineDateTicks, key, () => {
     const notes: LintWarning[] = [];
     return { ticks: authoredDateTicks(cats, options, notes), notes };
@@ -701,10 +699,7 @@ function categoryNameRow(env: LineEnv, domain: LineDomain, text: LineText, room:
   const limit = 28;
   let catPlan = !dateTicks && needsMonthTicks(input, limit) ? undefined : planRow(input);
   if (!dateTicks && (!catPlan || catPlan.stride > limit)) {
-    // The full-resolution line retains its ordered categories through height trials.
-    const dated = measure === defaultMeasurer && options.window?.decimate === 'none'
-      ? requestMemo(cats, 'line-month-categories', () => dayCategories(cats))
-      : dayCategories(cats);
+    const dated = measure === defaultMeasurer ? requestMemo(cats, 'line-month-categories', () => dayCategories(cats)) : dayCategories(cats);
     if (dated) {
       warnings.length = warningsBefore;
       const months = { ...options, categoryAxis: { ...options.categoryAxis, dateTicks: 'months' as const } };
