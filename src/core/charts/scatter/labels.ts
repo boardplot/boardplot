@@ -125,7 +125,9 @@ const allDirections: typeof directions = [
   ...fineDirections, ['aboveRightSteep', fineY, -fineX], ['aboveLeftSteep', -fineY, -fineX], ['belowRightSteep', fineY, fineX], ['belowLeftSteep', -fineY, fineX],
 ];
 const farRings: [string, number][] = [['Far', RING2_GAP], ['Far3', RING3_GAP], ['Far4', RING4_GAP]];
-const allRings: typeof farRings = [farRings[0]!, ['Far2Half', 23], farRings[1]!, ['Far3Half', 38], farRings[2]!];
+type Spiral = boolean | 'all' | 'short';
+const shortRings: typeof farRings = [farRings[0]!, ['Far2Half', 23], farRings[1]!];
+const allRings: typeof farRings = [...shortRings, ['Far3Half', 38], farRings[2]!];
 
 /**
  * Spiral point labeler: insideCenter for bubbles the
@@ -138,7 +140,7 @@ function spiralCandidates(
   r: number,
   tsize: { width: number; height: number },
   insideFill?: string,
-  fine: boolean | 'all' = false,
+  fine: Spiral = false,
   /** Offer the sideways-slid seats above and below (bubbles). */
   slide = false,
 ): SlotCandidate[] {
@@ -178,7 +180,7 @@ function spiralCandidates(
   }
   // A bubble's value has no adjacent seat to fall back on, so its far rings
   // add four directions 22.5 degrees off the sides.
-  for (const [ring, baseGap] of fine === 'all' ? allRings : farRings) {
+  for (const [ring, baseGap] of fine === 'all' ? allRings : fine === 'short' ? shortRings : farRings) {
     // Every far seat is a displaced name, so it stands to a side where its
     // leader can reach it from the marker's edge; the solver draws no
     // leader straight up or down.
@@ -575,15 +577,15 @@ function pointLabelRequests(
       return boxed;
     };
     const beside = (rect: Rect, led: boolean, bare?: (mark: NameMark) => boolean) => (led || !bubbleMode ? marksBeside(rect, led, ownMark, marks, area.fonts.label.size, bare) : []);
-    /** `fine: 'all'` offers only the seats that stand beside no other mark (clearOtherMarks in layout.ts). */
-    const seats = (text: string, insideFill: string | undefined, fine: boolean | 'all' = false, font = area.fonts.label, block?: { width: number; height: number }, name = false, raw?: SlotCandidate[]): SlotCandidate[] => {
+    /** A repair offers only the seats that stand beside no other mark (clearOtherMarks in layout.ts). */
+    const seats = (text: string, insideFill: string | undefined, fine: Spiral = false, font = area.fonts.label, block?: { width: number; height: number }, name = false, raw?: SlotCandidate[]): SlotCandidate[] => {
       const key = `${String(p.id)}\u0000${text}\u0000${insideFill}\u0000${fine}\u0000${font.size}/${font.weight}\u0000${block ? `${block.width}x${block.height}` : ''}\u0000${name}`;
       const known = seatMemo.get(key);
       if (known) return [...known];
       const built = (raw ?? buildSeats(text, insideFill, fine, font, block))
         // A name takes only seats where it reads as this point's
         // name (nameReading.ts); with none left, the note names the point.
-        .filter((c) => !name || (fine !== 'all' || (c.rect.y >= area.plot.y && beside(c.rect, !!c.leaderFrom).length === 0)) && nameReadsAsOwn(c.rect, c.leaderFrom, ownMark, marks, font.size, bubbleMode));
+        .filter((c) => !name || (typeof fine === 'boolean' || (c.rect.y >= area.plot.y && beside(c.rect, !!c.leaderFrom).length === 0)) && nameReadsAsOwn(c.rect, c.leaderFrom, ownMark, marks, font.size, bubbleMode));
       // A bubble name over, under or slanted off its bubble with its middle
       // nearer a neighbour stands between the two: such a seat comes after
       // every other seat, so the name takes it only where it would be hidden.
@@ -598,7 +600,7 @@ function pointLabelRequests(
       seatMemo.set(key, ordered);
       return [...ordered];
     };
-    const buildSeats = (text: string, insideFill: string | undefined, fine: boolean | 'all', font: typeof area.fonts.label, block?: { width: number; height: number }): SlotCandidate[] => {
+    const buildSeats = (text: string, insideFill: string | undefined, fine: Spiral, font: typeof area.fonts.label, block?: { width: number; height: number }): SlotCandidate[] => {
       // A name never sits in a tick row, under the plot or left of it.
       // A slid seat stops short of the plot's side (it moves at most half its width).
       const plotSlid = (c: SlotCandidate): SlotCandidate => c.slot.includes('Slide')
@@ -752,17 +754,21 @@ function pointLabelRequests(
           ? { width: Math.max(...lines.map((line) => env.measure(line, nameFont).width)), height: lines.length * lineH }
           : undefined;
       // For clearOtherMarks (layout.ts). A far seat whose leader is not drawn is astray too.
-      let allSeats: SlotCandidate[] | undefined, clearSeats: SlotCandidate[] | undefined;
-      const all = () => (allSeats ??= buildSeats(name, undefined, 'all', nameFont, block));
+      // A short move never takes a steep or distant leader. Other names may still need the full spiral.
+      let full: SlotCandidate[] | undefined, near: SlotCandidate[] | undefined, measured = block;
+      const all = (short = false) => {
+        measured ??= env.measure(name, nameFont);
+        return short ? near ??= buildSeats(name, undefined, 'short', nameFont, measured) : full ??= buildSeats(name, undefined, 'all', nameFont, measured);
+      };
       nameSeats?.set(p.id, {
         astray: ({ rect, slot, leader }, bare) => {
           const others = bare && bubbleMode && !leader && !/^(left|right)/.test(slot) ? marksAtMiddle(rect, ownMark, marks, nameFont.size).filter(bare) : beside(rect, !!leader, bare);
           return others.length || (!leader && slot.includes('Far')) ? others : undefined;
         },
         all,
-        clear: () => (clearSeats ??= seats(name, undefined, 'all', nameFont, block, true, all())
+        clear: (short) => seats(name, undefined, short ? 'short' : 'all', nameFont, block, true, all(short))
           .map((c) => (c.leaderFrom ? { ...c, leaderVertical: true } : c))
-          .filter((c) => c.penalty !== BETWEEN_TIER && (!c.leaderFrom || !!sideLeaderEnd(c.rect, c.leaderFrom) || !!leaderFor(c)))),
+          .filter((c) => c.penalty !== BETWEEN_TIER && (!c.leaderFrom || !!sideLeaderEnd(c.rect, c.leaderFrom) || !!leaderFor(c))),
         twoLine: () => {
           const width = twoLineWidth(name, nameFont, env.measure), two = wrapText(name, nameFont, width, 2, env.measure).lines;
           // Each line holds a word: a number or a letter alone on its line reads as a value.
