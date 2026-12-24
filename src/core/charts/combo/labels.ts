@@ -279,7 +279,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     ? planCrowdedRow(texts.map((text, ci) => text ? posTop[ci] : null), area.plot,
       ci => !skips(ci), protectedAt, idAt, domain.options.labelDensity) : undefined;
   const late = thinned && triesLateTotals(domain.options, !!domain.options.annotations?.length)
-    ? lateTotals(texts.map((text, ci) => text && !nets.has(ci) ? posTop[ci] : null)) : undefined;
+    ? lateTotals(texts.map((text, ci) => text && !nets.has(ci) ? posTop[ci] : null), posTop, band, idAt) : undefined;
   // Under a floated line the columns keep a short band and the value row is
   // their only scale reading: where neighbour totals crowd, the tallest and the
   // lowest stack keep their value before the others.
@@ -383,7 +383,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
       ...(insideTop ? { fontStep: insideFont } : rowFont ? { fontStep: rowFont } : {}),
       ...(skips(ci) ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
-      ...(above && late?.(ci, at('aboveStack', edgeY - tsize.height - 4, 0), { center: cx, width: band.bandwidth }, 4 * lineBox(outerFont) + 2 * 4)),
+      ...(above && late?.(ci, at('aboveStack', edgeY - tsize.height - 4, 0), 4 * lineBox(outerFont) + 2 * 4)),
       priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0) + (extremeTotals.has(ci) ? EXTREME_TOTAL_BONUS : 0),
       candidates: insideTop ? [{ ...at('insideTop', edgeY + 4, 0), ...paints.top(ci, true), overValueLines: true }] : nearestOwnMarkFirst([
         // An average marker across this seat does not move the total: it
