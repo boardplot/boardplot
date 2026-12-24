@@ -1506,7 +1506,9 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     }
   };
   const seated = seat((onHidden) => solve(plan.labelRequests, onHidden));
-  if (!draw.turned && options.seriesLabels === 'inline') {
+  // Before any series name has a seat, changing their seat order cannot free one for the first missing name.
+  if (!draw.turned && options.seriesLabels === 'inline' && (seated || joint || solveCtx.labelOffsets || solveCtx.valueRows
+    || occupied.snapshot(c => c.kind === 'label' && c.owner.seriesId !== undefined, true).length)) {
     const requests = seatsInTurn(plan.labelRequests, seated?.placed);
     const turned = requests && !joint ? seat((onHidden) => solveLabels(requests, freshIndex(), solveCtx, onHidden)) : seated;
     draw.turned = requests !== undefined && joint || turned?.placed.length !== seated?.placed.length

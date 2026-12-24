@@ -23,7 +23,7 @@ import type { LintWarning, Paint, PlacedLabel, SceneNode, ShownMark, ShownTexts 
 import type { EndLabel, EndLabelSeed, NormSer } from './context';
 import type { LineMarks } from './layout';
 import { planNearZeroTails, type NearZeroTail } from './nearZero';
-import type { LineInterpolation, LineOptions } from './types';
+import type { LineOptions } from './types';
 import { composedTextRole } from '../../textRole';
 import { restValueHiding } from '../../restLabels';
 import { noteName } from '../../calendarData';
@@ -86,7 +86,7 @@ export function seatsInTurn(requests: LabelRequest[], placed?: readonly PlacedLa
     if (placed && !taken) return request;
     const seats = request.candidates.filter((seat) => !taken || seat === taken || 'turn' in seat && !('turn' in taken) && seatTurn(seat) <= taken.penalty);
     any ||= seats.some((seat) => seat !== taken && 'turn' in seat);
-    return { ...request, candidates: seats.map((seat) => ({ ...seat, penalty: seatTurn(seat) })).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) };
+    return { ...request, candidates: seats.map((seat) => 'turn' in seat ? { ...seat, penalty: seatTurn(seat) } : seat).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) };
   });
   return any ? out : undefined;
 }
@@ -484,9 +484,8 @@ function containedRect(plot: Rect, centerX: number, y: number, width: number, he
  * no middle is clear, a quarter of the way along a stretch, and last the
  * points themselves. `tier` orders the three.
  */
-function inlineAnchors(series: NormSer, mark: LineMarks['series'][number], interpolation: LineInterpolation, categoryOrder: Map<Id, number>): { categoryId: Id; x: number; y: number; order: number; tier: number }[] {
+function inlineAnchors(series: NormSer, mark: LineMarks['series'][number], stroke: Point[], categoryOrder: Map<Id, number>) {
   const vertices = mark.points.map((point) => ({ ...point, order: categoryOrder.get(point.categoryId) ?? -1, tier: 2 }));
-  const stroke = drawnStroke(vertices, interpolation);
   const along = (share: number, tier: number, suffix: string) => vertices.flatMap((point, index) => {
     const next = vertices[index + 1];
     if (!next || (!series.interpolateGaps && next.order !== point.order + 1)) return [];
@@ -515,20 +514,19 @@ export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 
   input.drawnSeries.forEach((series) => {
     const mark = input.marks.series.find((entry) => entry.seriesId === series.id);
     if (!mark || mark.points.length === 0) return;
-    const anchors = inlineAnchors(series, mark, input.interpolationFor(series), input.categoryOrder);
-    const ordered = [...anchors].sort((a, b) => a.tier - b.tier || Math.abs(a.x - plotCenter) - Math.abs(b.x - plotCenter) || a.order - b.order);
+    const stroke = drawnStroke(mark.points, input.interpolationFor(series));
+    const ordered = inlineAnchors(series, mark, stroke, input.categoryOrder).sort((a, b) => a.tier - b.tier || Math.abs(a.x - plotCenter) - Math.abs(b.x - plotCenter) || a.order - b.order);
     const text = series.label;
     const nameFont = input.focusFont && input.highlights.has(series.id) ? input.focusFont : input.labelFont;
     const width = input.measure(text, nameFont).width;
-    const onLine: SlotCandidate[] = [];
-    const beside: SlotCandidate[] = [];
+    const candidates: SlotCandidate[] = [];
     // a fallback name never sits on a line: text stays in
     // front of every line, and a data line cannot break around it. With no
     // clear seat beside its line, the key row names the lines.
     const clear = (rect: Rect): boolean => !strokes.some((stroke) => stroke.hits(rect, 1));
     if (!input.beside) ordered.forEach((point, index) => {
       const rect = containedRect(input.plot, point.x, point.y - input.labelH / 2, width, input.labelH);
-      if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5)) onLine.push({ slot: `inline:${point.categoryId}`, rect, penalty: input.beside ? 2 * ordered.length + index : index, needsBacking: true });
+      if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5)) candidates.push({ slot: `inline:${point.categoryId}`, rect, penalty: index, needsBacking: true });
     });
     // Where no stretch of the line is clear, as between two close lines with
     // a gap wash, the name sits just over or under its line, as a name on a
@@ -553,32 +551,32 @@ export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 
       const edge = above ? rect.y - input.plot.y : input.plot.y + input.plot.h - rect.y - rect.h;
       return Math.min(edge, minOf(ys.filter((y) => above ? y < lineY : y > lineY).map((y) => above ? rect.y - y : y - rect.y - rect.h)));
     };
-    const roomy: { cand: SlotCandidate; room: number; index: number }[] = [];
+    const roomy: { cand: SlotCandidate; room: number }[] = [];
     // A sloped line can run through the seat over or under its own point: such a seat comes last, and the line breaks around the name there.
-    const ownLine = input.beside ? undefined : preparePolyline(drawnStroke(mark.points, input.interpolationFor(series)));
+    const ownLine = input.beside ? undefined : preparePolyline(stroke);
     const crossed: CrossedSeat[] = [];
     ordered.forEach((point, index) => {
       for (const [side, y] of [['over', point.y - input.labelH - 3], ['under', point.y + 3]] as const) {
         const rect = containedRect(input.plot, point.x, y, width, input.labelH);
         if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5) && (!input.beside || clear(rect))) {
           const cand = { slot: `inline:${side}:${point.categoryId}`, rect, penalty: input.beside ? index : ordered.length + index };
-          if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y), index: roomy.length });
-          else if (!ownLine!.hits(rect, 1)) beside.push(cand);
+          if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y) });
+          else if (!ownLine!.hits(rect, 1)) candidates.push(cand);
           else crossed.push({ ...cand, penalty: cand.penalty + ordered.length, needsBacking: true, turn: cand.penalty });
         }
       }
     });
-    pushAll(beside, crossed);
+    pushAll(candidates, crossed);
     // The fallback names stand where their line has the most room to its neighbours.
-    pushAll(beside, roomy.sort((a, b) => b.room - a.room || a.index - b.index).map(({ cand }, i) => ({ ...cand, penalty: i })));
-    const overSeats = beside.length;
+    if (input.beside) pushAll(candidates, roomy.sort((a, b) => b.room - a.room).map(({ cand }, i) => ({ ...cand, penalty: i })));
+    const overSeats = candidates.length;
     // A steep line leaves no room over or under it: its name stands beside it, level with a point.
     if (input.beside) ordered.forEach((point) => {
       for (const [side, x, y] of [['left', point.x - 4 - width, point.y - input.labelH], ['right', point.x + 4, point.y], ['left', point.x - 4 - width, point.y], ['right', point.x + 4, point.y - input.labelH], ['left', point.x - 6 - width, point.y - input.labelH / 2], ['right', point.x + 6, point.y - input.labelH / 2]] as const) {
         const rect = { x, y, w: width, h: input.labelH };
         if (rect.x < input.plot.x || rect.x + rect.w > input.plot.x + input.plot.w || rect.y < input.plot.y || rect.y + rect.h > input.plot.y + input.plot.h) continue;
         if (input.dividerXs.some((d) => d > rect.x - 3.5 && d < rect.x + rect.w + 3.5) || !clear(rect)) continue;
-        if (!beside.some((cand) => cand.rect.x === rect.x && cand.rect.y === rect.y)) beside.push({ slot: `inline:${side}:${point.categoryId}:${beside.length}`, rect, penalty: beside.length });
+        if (!candidates.some((cand) => cand.rect.x === rect.x && cand.rect.y === rect.y)) candidates.push({ slot: `inline:${side}:${point.categoryId}:${candidates.length}`, rect, penalty: candidates.length });
       }
     });
     // A seat beside a point with
@@ -589,12 +587,10 @@ export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 
         const y = yAt(entry.points, x);
         return y === undefined ? [] : [y < rect.y ? rect.y - y : y > rect.y + rect.h ? y - rect.y - rect.h : 0];
       }))));
-      const side = beside.splice(overSeats);
+      const side = candidates.splice(overSeats);
       const airy = side.filter((cand) => airOf(cand.rect) >= input.labelH);
-      pushAll(beside, [...airy, ...side.filter((cand) => !airy.includes(cand))].map((cand, i) => ({ ...cand, penalty: overSeats + i })));
+      pushAll(candidates, [...airy, ...side.filter((cand) => !airy.includes(cand))].map((cand, i) => ({ ...cand, penalty: overSeats + i })));
     }
-    // The solver takes the first free seat in this order.
-    const candidates = input.beside ? [...beside, ...onLine] : [...onLine, ...beside];
     input.labelRequests.push({
       id: `series:${series.id}`,
       kind: 'series',
