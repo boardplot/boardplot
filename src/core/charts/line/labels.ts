@@ -864,6 +864,7 @@ interface PointLabelSeed {
 
 interface PointLabelCandidate extends PointLabelSeed {
   x: number;
+  px: number;
   py: number;
   insideFill?: string;
   insidePaint?: Paint;
@@ -1017,12 +1018,11 @@ function buildPointCandidates(input: PointTextInput & PointPick & PointSeatInput
   const { series, dataIdx, row } = input;
   return pointLabelSeeds(input).map((seed) => {
     const { ci, w: width } = seed;
-    const value = row[ci]!;
-    const py = input.isStacked ? input.y(input.cumTop[dataIdx]![ci]!) : input.y(value!);
-    const center = width <= input.plot.w ? Math.max(input.plot.x + width / 2, Math.min(input.xOf(ci), input.plot.x + input.plot.w - width / 2)) : input.xOf(ci);
-    const candidate: PointLabelCandidate = { ...seed, x: center, py };
+    const px = input.xOf(ci), py = input.y(input.isStacked ? input.cumTop[dataIdx]![ci]! : row[ci]!);
+    const center = width <= input.plot.w ? Math.max(input.plot.x + width / 2, Math.min(px, input.plot.x + input.plot.w - width / 2)) : px;
+    const candidate: PointLabelCandidate = { ...seed, x: center, px, py };
     if (input.isStacked) {
-      candidate.bandTop = input.y(input.cumTop[dataIdx]![ci]!);
+      candidate.bandTop = py;
       candidate.bandBot = input.y(input.cumBot[dataIdx]![ci]!);
       if (input.paintedAreaCats.get(series.id)?.has(ci)) {
         candidate.insidePaint = input.areaFillPaint(series, dataIdx);
@@ -1149,28 +1149,28 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
   // The solver must try the whole row before it retries the alternate subset.
   // A high and a low value more than three lines apart sit in different rows, so a wide one
   // over a point never takes the room of one under another (the maximum and the minimum of a series).
-  const pys = input.candidates.map((candidate) => candidate.py);
+  const pys = input.regularRow || input.isStacked ? [] : input.candidates.map((candidate) => candidate.py);
   const low = minOf(pys), high = maxOf(pys);
   const split = !input.isStacked && high - low > 3 * input.labelH ? (low + high) / 2 : Infinity;
-  const keep = input.regularRow ? input.candidates.map(candidate => !candidate.suppressed)
+  const keep = input.regularRow ? undefined
     : sweepHide(input.candidates.map((candidate) => ({ start: candidate.x - candidate.w / 2, size: candidate.w, priority: candidate.suppressed ? -Infinity : candidate.priority, lane: candidate.py > split ? 1 : 0 })), 4);
   const lastDrawn = input.series.vals.reduce((last, cell, ci) => (cell.v === null ? last : ci), -1);
   const firstDrawn = input.series.vals.findIndex((cell) => cell.v !== null);
   const { ownQueries, otherQueries } = input;
   input.candidates.forEach((candidate, index) => {
-    const category = input.cats[candidate.ci]!;
-    const name = `${input.series.label} in ${category.label ?? category.id}`;
+    const { x, px, py, ci } = candidate;
+    const category = input.cats[ci]!;
     // A running category's value says so under it, in the secondary step and the muted ink.
     const words = !input.isStacked && input.toDate?.ids.has(category.id) ? toDateLabel(candidate.text, input.labelFont, input.toDate.words, input.toDate.theme, input.toDate.measure) : undefined;
     const labelH = words?.size.height ?? input.labelH;
     const w = words?.size.width ?? candidate.w;
-    const redundant = candidate.suppressed || !keep[index];
+    const redundant = candidate.suppressed || keep?.[index] === false;
     // An authored label string keeps every seat a computed value gives up.
-    const authored = typeof input.series.vals[candidate.ci]?.labelOverride === 'string';
-    const namedEnd = input.namedEnd && candidate.ci === lastDrawn;
+    const authored = typeof input.series.vals[ci]?.labelOverride === 'string';
+    const namedEnd = input.namedEnd && ci === lastDrawn;
     const computed = !namedEnd && !authored;
-    const continuedEnd = input.continued && (candidate.ci === firstDrawn || candidate.ci === lastDrawn);
-    const value = input.row?.[candidate.ci];
+    const continuedEnd = input.continued && (ci === firstDrawn || ci === lastDrawn);
+    const value = input.row?.[ci];
     const clipped = input.clamp && value != null && clipRecordFor(input.clamp, value);
     // A seat beside the point centres 4px + half the value off it: nearer the
     // neighbour's point where the step is narrower than the value plus 8px.
@@ -1182,7 +1182,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
     // A Rest series prints no value by default on the dashboard target (labels.restSeries); the note line owes it.
     const rest = input.restHidden === true && !candidate.suppressed;
     const restFields = rest ? restValueHiding(`${input.series.label} ${candidate.text} (${noteName(category)})`) : {};
-    const farSeats = continuedEnd || clipped || (input.loneInPanel && candidate.ci === lastDrawn);
+    const farSeats = continuedEnd || clipped || (input.loneInPanel && ci === lastDrawn);
     const nearOnly = computed && !farSeats;
     let sliver = false;
     let slots: SlotCandidate[];
@@ -1203,15 +1203,15 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       // A band also starts or ends next to a category it does not fill (n.m., n/a):
       // the box moves inward there too, so it never hangs half on the page.
       const painted = input.painted;
-      if (painted?.has(candidate.ci)) {
-        if (candidate.ci > 0 && !painted.has(candidate.ci - 1)) ends[0] = Math.max(ends[0]!, input.xOf(candidate.ci) + 5);
-        if (candidate.ci < input.cats.length - 1 && !painted.has(candidate.ci + 1)) ends[1] = Math.min(ends[1]!, input.xOf(candidate.ci) - 5);
+      if (painted?.has(ci)) {
+        if (ci > 0 && !painted.has(ci - 1)) ends[0] = Math.max(ends[0]!, px + 5);
+        if (ci < input.cats.length - 1 && !painted.has(ci + 1)) ends[1] = Math.min(ends[1]!, px - 5);
       }
       // A category with no drawn neighbour stands as a short column
       // centred on its point (marks.ts), so its value centres there too.
-      const lone = input.row !== undefined && (input.row[candidate.ci - 1] ?? null) === null && (input.row[candidate.ci + 1] ?? null) === null;
-      const x = lone ? candidate.x : Math.max(ends[0]! + candidate.w / 2, Math.min(candidate.x, ends[1]! - candidate.w / 2));
-      const centred = containedRect(input.plot, x, (candidate.bandTop! + candidate.bandBot!) / 2 - input.labelH / 2, candidate.w, input.labelH);
+      const lone = input.row !== undefined && (input.row[ci - 1] ?? null) === null && (input.row[ci + 1] ?? null) === null;
+      const bandX = lone ? x : Math.max(ends[0]! + candidate.w / 2, Math.min(x, ends[1]! - candidate.w / 2));
+      const centred = containedRect(input.plot, bandX, (candidate.bandTop! + candidate.bandBot!) / 2 - input.labelH / 2, candidate.w, input.labelH);
       // a value inside its band keeps off the band's own edges. A
       // box a steep edge crosses moves into the widest window the band keeps
       // open over the box's span; a band that keeps none drops the value as
@@ -1223,17 +1223,14 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       const aboveTop = input.topBand && authored
         // Right of the point, or where a forecast divider moved the value, on its actual side.
         ? containedRect({ ...input.plot, y: input.plot.y - input.labelH - 8, h: input.plot.h + input.labelH + 8 },
-          candidate.x !== input.xOf(candidate.ci) ? candidate.x : input.xOf(candidate.ci) + 8 + candidate.w / 2, candidate.bandTop! - input.labelH - 6, candidate.w, input.labelH)
+          x !== px ? x : px + 8 + candidate.w / 2, candidate.bandTop! - input.labelH - 6, candidate.w, input.labelH)
         : null;
+      const thin = !fits || !!centred && !rect || input.density !== 'full' && bandH < SLIVER_MIN_H;
       if (aboveTop) {
-        const leaderFrom = { x: input.xOf(candidate.ci), y: (candidate.bandTop! + candidate.bandBot!) / 2 };
-        if (!fits || (centred && !rect) || (input.density !== 'full' && bandH < SLIVER_MIN_H)) slots = [{ slot: 'aboveBand', rect: aboveTop, penalty: 0, leaderFrom }];
+        const leaderFrom = { x: px, y: (candidate.bandTop! + candidate.bandBot!) / 2 };
+        if (thin) slots = [{ slot: 'aboveBand', rect: aboveTop, penalty: 0, leaderFrom }];
         else if (rect) slots.push({ slot: 'aboveBand', rect: aboveTop, penalty: 1, leaderFrom });
-      }
-      if (!aboveTop && (!fits || (centred && !rect) || (input.density !== 'full' && bandH < SLIVER_MIN_H))) {
-        if (!candidate.suppressed && !rest) input.lost.sliver.push(name);
-        sliver = true;
-      }
+      } else sliver = thin;
     } else {
       // Where other lines pass, a value sits nearest its own point,
       // first on the side away from them, and never nearer another series'
@@ -1243,14 +1240,13 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       // two rank lines always belongs to the line under it; a side away from
       // the other lines would flip from point to point and leave the top
       // rank no seat at all.
-      const away = input.bump ? 'above' : sideAwayFrom({ x: input.xOf(candidate.ci), y: candidate.py }, input.others);
+      const away = input.bump ? 'above' : input.others.length ? sideAwayFrom({ x: px, y: py }, input.others) : undefined;
       // The fill of an area below zero lies over its edge, so its end values read under it.
-      const fillOver = input.zeroY !== undefined && candidate.py > input.zeroY && (candidate.ci === firstDrawn || candidate.ci === lastDrawn);
+      const fillOver = input.zeroY !== undefined && py > input.zeroY && (ci === firstDrawn || ci === lastDrawn);
       const order = away === 'below' || fillOver ? ['below', 'above', 'belowShifted', 'aboveShifted']
         : away === 'above' ? ['above', 'below', 'aboveShifted', 'belowShifted']
           : ['above', 'aboveShifted', 'below', 'belowShifted'];
-      const px = input.xOf(candidate.ci);
-      const markerExtra = Math.max(0, (input.markerRadiusOf?.(candidate.ci) ?? 3) - 3);
+      const markerExtra = Math.max(0, (input.markerRadiusOf?.(ci) ?? 3) - 3);
       // Own marks do not block their labels in the solver, so these seats keep the marker gap.
       const clearMarker = (slot: string, rect: Rect): Rect => markerExtra === 0 ? rect : {
         ...rect,
@@ -1260,11 +1256,10 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       };
       // A line through the point itself holds the same value there: the value
       // reads true for it too, so it rivals no seat (cohort curves meet).
-      const at = { x: px, y: candidate.py, w: 0, h: 0 };
+      const at = { x: px, y: py, w: 0, h: 0 };
       // Only a line through the same point is the same value (numeric tolerance).
       // At 1.5 px a neighbour one unit off (83 against 84 on a short plot) lost its rival seat check.
-      const rivals = otherQueries.filter(stroke => !stroke.closerThan(at, 1e-6));
-      const { x, py, ci } = candidate;
+      const rivals = otherQueries.length ? otherQueries.filter(stroke => !stroke.closerThan(at, 1e-6)) : otherQueries;
       const first = ci === firstDrawn, last = ci === lastDrawn;
       const early = last && ci < input.cats.length - 1;
       const lateFirst = first && firstDrawn > 0 && !input.bump;
@@ -1363,13 +1358,13 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
         return !rivals.some(stroke => stroke.closerThan(rect, own));
       }).sort((a, b) => a.penalty - b.penalty);
     }
-    const preferred = sliver || continuedEnd ? undefined : input.shapeSide?.get(candidate.ci);
+    const preferred = sliver || continuedEnd ? undefined : input.shapeSide?.get(ci);
     if (preferred) {
       const held = slots.filter(slot => slot.slot === preferred);
       // An anomaly corridor must also block a preferred endpoint seat.
       slots = [...held.map(slot => preferred === 'left' || preferred === 'right' ? { ...slot, overRules: false } : slot), ...slots.filter(slot => slot.slot !== preferred)];
     }
-    if (!sliver && !candidate.suppressed && !rest && !keep[index]) input.lost.thinned.push(name);
+    if ((sliver || redundant) && !candidate.suppressed && !rest) (sliver ? input.lost.sliver : input.lost.thinned).push(`${input.series.label} in ${category.label ?? category.id}`);
     const request: LabelRequest = { id: `point:${input.series.id}:${category.id}`, kind: 'point', role: composedTextRole(candidate.text), owner: { seriesId: input.series.id, categoryId: category.id }, text: candidate.text, ...(candidate.shows ? { shows: candidate.shows } : {}), lines: words?.lines ?? [candidate.text], ...words?.request, typeRole: 'label', font: input.labelFont, priority: candidate.priority, redundant: sliver || redundant, ...lost, ...restFields, candidates: slots };
     // A sliver has its own warning and never takes a density seat.
     if (sliver) request.quietWhenCrowded = true;
@@ -1378,7 +1373,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       if (candidate.highlighted) request.keepWhenDense = true;
       if (!input.isStacked) {
         if (!input.bump) {
-          request.anchor = { x: input.xOf(candidate.ci), y: candidate.py };
+          request.anchor = { x: px, y: py };
           if (computed) request.ownStrokeClear = true;
         }
         request.ownStroke = ownQueries;
