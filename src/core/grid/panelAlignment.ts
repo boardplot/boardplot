@@ -5,7 +5,7 @@ import type { Rect } from '../geometry';
 import type { Geometry } from '../types/scene';
 import { maxOf, minOf } from '../arrays';
 import { endsInKey } from './lineKeyTrial';
-import { VARIANCE_BAND_SHARE, type CategoryInset, type SharedNames } from './categoryInset';
+import { NO_CATEGORY_INSET, VARIANCE_BAND_SHARE, type CategoryInset, type SharedNames } from './categoryInset';
 import { valueFitOf, type ValueFit } from './valueFit';
 import { periodNames } from '../label/fitText';
 
@@ -58,6 +58,11 @@ export function moveChildPlot(child: GridPanelLayout, dl: number, dr: number, th
   child.geometry = child.relayout!(child.margin);
 }
 
+const xTicks = (geometry: Geometry) => geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
+const leftOf = (child: GridPanelLayout) => child.slot.x + child.geometry.plot.x;
+/** Where a category stands on the grid. */
+const posOf = (child: GridPanelLayout, at: unknown) => child.slot.x + xTicks(child.geometry).find((tick) => tick.at === at)!.pos;
+
 /** The texts a panel prints, per role (value label, end label, category name, tick, legend entry) and wording. */
 function printedTexts(geometry: Geometry): Map<string, number> {
   const counts = new Map<string, number>();
@@ -75,7 +80,7 @@ function printedTexts(geometry: Geometry): Map<string, number> {
  * series end name's box from the category of its last point. Keyed by kind, series and category.
  */
 function nameOffsets(geometry: Geometry): Map<string, number> {
-  const ticks = geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
+  const ticks = xTicks(geometry);
   const offsets = new Map<string, number>();
   for (const label of geometry.labels) {
     if ((label.kind !== 'category' && label.kind !== 'series') || !label.rect) continue;
@@ -137,7 +142,7 @@ export function alignCategoryPanels(
 /** A gap between two columns (gapAfter, a new group, an axis break) opens at the same place on every panel with the same categories. */
 function shareCategoryGaps(children: GridPanelLayout[]): void {
   const gapsOf = (child: GridPanelLayout) => {
-    const ticks = child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
+    const ticks = xTicks(child.geometry);
     const steps = ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos));
     const step = minOf(steps);
     return { ids: JSON.stringify(ticks.map((tick) => tick.at)), gaps: steps.map((own) => Math.round((own / step - 1) * 1e4) / 1e4) };
@@ -154,7 +159,6 @@ function shareCategoryGaps(children: GridPanelLayout[]): void {
   }
 }
 
-const xTicks = (geometry: Geometry) => geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
 const bandStep = (geometry: Geometry) => minOf(xTicks(geometry).slice(1).map((tick, index) => Math.abs(tick.pos - xTicks(geometry)[index]!.pos)));
 const barsOf = (geometry: Geometry) => (geometry.marks as { bars?: { categoryId: string; rect: Rect; cap?: object }[] }).bars ?? [];
 
@@ -255,8 +259,7 @@ export function shareCategoryNames(children: GridPanelLayout[]): void {
  */
 function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof resolveTheme>): boolean {
   // Category ticks carry the category id. Numeric ticks (a dot or scatter value axis) are no categories.
-  const ticksOf = (child: GridPanelLayout) =>
-    (child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? []).filter((tick) => typeof tick.at === 'string');
+  const ticksOf = (child: GridPanelLayout) => xTicks(child.geometry).filter((tick) => typeof tick.at === 'string');
   // The group qualifies only when every chart panel may take the inset and all hold the same categories, in order.
   const candidates = children.filter((child) => child.relayout !== undefined);
   if (candidates.length < 2 || !candidates.every((child) => child.anchored?.categoryInset !== undefined)) return false;
@@ -267,9 +270,6 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
     return own.length === ids.length && own.every((tick, index) => tick.at === ids[index]);
   })) return false;
   const [firstId, lastId] = [ids[0], ids.at(-1)];
-  const tickOf = (child: GridPanelLayout, at: unknown) => ticksOf(child).find((tick) => tick.at === at);
-  const posOf = (child: GridPanelLayout, at: unknown) => child.slot.x + tickOf(child, at)!.pos;
-  const leftOf = (child: GridPanelLayout) => child.slot.x + child.geometry.plot.x;
   const rightOf = (child: GridPanelLayout) => leftOf(child) + child.geometry.plot.w;
 
   // Every category sits at the same share of the span on each panel: a cheap test before any relayout.
@@ -282,32 +282,11 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
     if ((maxOf(shares) - minOf(shares)) * span > 1) return false;
   }
 
-  const alignCentres = () => {
-    for (let pass = 0; pass < 3; pass++) {
-      const first = maxOf(candidates.map((child) => posOf(child, firstId)));
-      const last = minOf(candidates.map((child) => posOf(child, lastId)));
-      if (!(last > first)) break;
-      const off = candidates.filter((child) => Math.abs(posOf(child, firstId) - first) > 0.01 || Math.abs(posOf(child, lastId) - last) > 0.01);
-      if (off.length === 0) break;
-      for (const child of off) {
-        const x = leftOf(child);
-        const w = child.geometry.plot.w;
-        const inset = child.anchored!.categoryInset!;
-        // The current category range: the plot less the inset already taken.
-        const x0 = x + inset.left;
-        const w0 = w - inset.left - inset.right;
-        if (!(w0 > 0)) continue;
-        const f = (posOf(child, firstId) - x0) / w0;
-        const l = (posOf(child, lastId) - x0) / w0;
-        if (!(l > f)) continue;
-        const w2 = (last - first) / (l - f);
-        const x2 = first - f * w2;
-        // A new object on each pass: the layout memo keeps the JSON of an option object by identity.
-        child.anchored!.categoryInset = { left: Math.max(0, x2 - x), right: Math.max(0, x + w - (x2 + w2)) };
-        child.geometry = child.relayout!(child.margin);
-      }
-    }
-  };
+  const alignCentres = () => moveToCentres(candidates, firstId, lastId, (child) => child.anchored!.categoryInset!, (child, left, right) => {
+    // A new object on each pass: the layout memo keeps the JSON of an option object by identity.
+    child.anchored!.categoryInset = { left: Math.max(0, left), right: Math.max(0, right) };
+    child.geometry = child.relayout!(child.margin);
+  });
   // Two lines with end labels settle their shared centres within a few hundredths of a pixel.
   const centred = () => {
     const first = posOf(candidates[0]!, firstId);
@@ -343,7 +322,7 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
   }
   // After the inset, every category centre sits at one x on all panels.
   const sharedCentres = () => ids.every((at) => {
-    const xs = candidates.map((child) => (tickOf(child, at) ? posOf(child, at) : Number.NaN));
+    const xs = candidates.map((child) => (ticksOf(child).some((tick) => tick.at === at) ? posOf(child, at) : Number.NaN));
     return xs.every(Number.isFinite) && maxOf(xs) - minOf(xs) <= 1;
   });
   if (centred() && sameEdges() && sharedCentres() && keepsLabels()) return true;
@@ -355,17 +334,12 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
   return false;
 }
 
-/** The older alignment: each panel moves its plot until its end categories sit on the shared centres. */
-function movePlotsToCentres(children: GridPanelLayout[], theme: ReturnType<typeof resolveTheme>): number {
-  const before = new Map(children.map((child) => [child, [child.slot.x + child.geometry.plot.x, child.geometry.plot.w]] as const));
-  const ticksOf = (child: GridPanelLayout) => child.geometry.axes.find((axis) => axis.axis === 'x')?.ticks ?? [];
-  const candidates = children.filter((child) => child.relayout !== undefined && ticksOf(child).length >= 2);
-  if (candidates.length < 2) return 0;
-  const shared = ticksOf(candidates[0]!).map((tick) => tick.at)
-    .filter((at) => candidates.every((child) => ticksOf(child).some((tick) => tick.at === at)));
-  if (shared.length < 2) return 0;
-  const [firstId, lastId] = [shared[0], shared.at(-1)];
-  const posOf = (child: GridPanelLayout, at: unknown) => child.slot.x + ticksOf(child).find((tick) => tick.at === at)!.pos;
+/**
+ * Bring the first and last shared category of every panel to the innermost pair. `place` hears how far the edges of
+ * a panel's category range, its plot less `insetOf`, go in from the plot.
+ */
+function moveToCentres(candidates: GridPanelLayout[], firstId: unknown, lastId: unknown, insetOf: (child: GridPanelLayout) => CategoryInset,
+  place: (child: GridPanelLayout, left: number, right: number) => void): void {
   for (let pass = 0; pass < 3; pass++) {
     const first = maxOf(candidates.map((child) => posOf(child, firstId)));
     const last = minOf(candidates.map((child) => posOf(child, lastId)));
@@ -373,20 +347,36 @@ function movePlotsToCentres(children: GridPanelLayout[], theme: ReturnType<typeo
     const off = candidates.filter((child) => Math.abs(posOf(child, firstId) - first) > 0.01 || Math.abs(posOf(child, lastId) - last) > 0.01);
     if (off.length === 0) break;
     for (const child of off) {
-      const x = child.slot.x + child.geometry.plot.x;
-      const w = child.geometry.plot.w;
-      const f = (posOf(child, firstId) - x) / w;
-      const l = (posOf(child, lastId) - x) / w;
+      const x = leftOf(child);
+      const { w } = child.geometry.plot;
+      const inset = insetOf(child);
+      const x0 = x + inset.left;
+      const w0 = w - inset.left - inset.right;
+      if (!(w0 > 0)) continue;
+      const f = (posOf(child, firstId) - x0) / w0;
+      const l = (posOf(child, lastId) - x0) / w0;
       if (!(l > f)) continue;
       const w2 = (last - first) / (l - f);
       const x2 = first - f * w2;
-      moveChildPlot(child, x2 - x, x + w - (x2 + w2), theme);
+      place(child, x2 - x, x + w - (x2 + w2));
     }
   }
+}
+
+/** The older alignment: each panel moves its plot until its end categories sit on the shared centres. */
+function movePlotsToCentres(children: GridPanelLayout[], theme: ReturnType<typeof resolveTheme>): number {
+  const before = new Map(children.map((child) => [child, [leftOf(child), child.geometry.plot.w]] as const));
+  const ticksOf = (child: GridPanelLayout) => xTicks(child.geometry);
+  const candidates = children.filter((child) => child.relayout !== undefined && ticksOf(child).length >= 2);
+  if (candidates.length < 2) return 0;
+  const shared = ticksOf(candidates[0]!).map((tick) => tick.at)
+    .filter((at) => candidates.every((child) => ticksOf(child).some((tick) => tick.at === at)));
+  if (shared.length < 2) return 0;
+  moveToCentres(candidates, shared[0], shared.at(-1), () => NO_CATEGORY_INSET, (child, left, right) => moveChildPlot(child, left, right, theme));
   // The largest edge move, so the caller can say what the centres cost.
   return Math.max(0, maxOf(children.map((child) => {
     const [x, w] = before.get(child)!;
-    const x2 = child.slot.x + child.geometry.plot.x;
+    const x2 = leftOf(child);
     return Math.max(Math.abs(x2 - x), Math.abs(x2 + child.geometry.plot.w - x - w));
   })));
 }
