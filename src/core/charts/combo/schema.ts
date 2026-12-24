@@ -140,7 +140,7 @@ export const comboOptionsSchema = z
     valueLabels: z
       .enum(['none', 'last', 'ends', 'extremes', 'all'])
       .optional()
-      .describe("Which line values print, each at its point; the key row names the series. 'none', 'last' (default; the dual-axis anatomy defaults to 'all' up to 8 categories, else 'ends', and a line floated over the columns to 'all' up to 8 categories, else 'extremes'), 'ends' (first and last), 'extremes' (ends plus low and high) or 'all'. Interior values sit on the side away from other lines, never nearer another line, or on the column with a backing; authored cell labels always print.").meta({ 'x-boardplot-defaultDependsOn': ['dualAxis.anatomy'] }),
+      .describe("Which line values print, each at its point; the key row names the series. 'none', 'last' (default; the dual-axis anatomy defaults to 'all' up to 8 categories, else 'ends', and a line floated over the columns to 'all' up to 8 categories, else 'extremes'), 'ends' (first and last), 'extremes' (ends plus low and high) or 'all'. Interior values sit on the side away from other lines, never nearer another line, or on the column with a backing; authored cell labels always print. Unless a mode short of 'all' is set, a line on the primary axis that carries the net of a stack with negative parts at each of its points prints it, and the chart leaves out its own net tick and 'Net' label there.").meta({ 'x-boardplot-defaultDependsOn': ['dualAxis.anatomy'] }),
     latestPoint: z
       .enum(['ring', 'none'])
       .optional()

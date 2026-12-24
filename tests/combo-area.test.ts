@@ -546,3 +546,22 @@ it('names each series beside its unit in one key when each axis carries one seri
   expect(key({ legend: 'none' })).toEqual([[], ['$m', '%']]);
   expect(key({}, [{ id: 's', label: 'Services', values: [20, 30] }])).toEqual([['r', 's'], ['Margin, %', '$m']]);
 });
+
+// A cash-flow line over income and costs printed "22" beside the chart's own "Net 22".
+it('prints a net once when a line carries it, and keeps its own net where the line has a gap', () => {
+  const nets = (line: (number | null)[]) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+      categories: ['a', 'b', 'c', 'd'].map((id) => ({ id })),
+      series: [
+        { id: 'in', label: 'Income', values: [38.1, 25, 40, 50] },
+        { id: 'out', label: 'Costs', values: [-20, -30, -32, -28] },
+        { id: 'flow', label: 'Cash flow', kind: 'line', values: line },
+      ],
+    }, options: { size: { width: 720 } } } as never)));
+    const printed = geometry.labels.filter((label) => !label.hidden && /^(grandTotal|point):/.test(label.id)).map((label) => label.text).sort();
+    return [printed, geometry.scene.flatMap((node) => /^netTotal:/.test(node.id ?? '') ? [node.id] : []).length];
+  };
+  expect(nets([18.1, -5, 8, 22])).toEqual([['18.1', '22.0', '8.0', '−5.0'], 0]);
+  expect(nets([18.1, null, 8, 22])[0]).toEqual(['18.1', '22.0', '8.0', 'Net −5.0']);
+  expect(nets([18.1, -6, 8, 22])[0]).toContain('Net 22.0');
+});

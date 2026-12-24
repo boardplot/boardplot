@@ -29,7 +29,7 @@ import { textScaleOf } from '../../typeFloors';
 import { anchorComboAxisTitles } from './axisTitles';
 import { clearLift, clearOfStrokes, comboEndpointRequest, comboValueLabels, drawsShares, markerGap, nearerOwnLine, withinOneFill } from './endpoints';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints } from './model';
-import { composeParts, composeWithShows, contentOf, growthLine, netInsideStack, toDateOnTotals } from './plot';
+import { composeParts, composeWithShows, contentOf, growthLine, lineOfNets, netInsideStack, toDateOnTotals } from './plot';
 import { NET_TICK_REACH } from '../column/netTick';
 import { netTotalCandidates } from '../band/netTotals';
 import { toDateLabel } from '../../partialPeriod';
@@ -256,6 +256,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
   if (!gtContent) return;
   const { posTop, negBot } = domain;
   const { y, band } = area;
+  const netLine = lineOfNets(domain);
   const { texts, stackEnd, totalShows, skips, nets, beside, authored, bare, wordsAt, insideFont, outerFont, rowFont, crowded, thinned, toDateIds } =
     grandTotalRow(env, domain, area, gtContent);
   // A one-part stack's segment names its total (printedIn). A total that prints the value alone
@@ -310,7 +311,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const text = texts[ci];
     if (text === null || text === undefined) return;
     if (nets.has(ci)) {
-      netTotalRequest(env, domain, area, requests, ci, text, totalShows[ci], beside(ci));
+      netTotalRequest(env, domain, area, requests, ci, text, totalShows[ci], beside(ci), netLine?.at.has(ci) ? netLine.id : undefined);
       return;
     }
     const words = wordsAt(ci, text, outerFont);
@@ -400,7 +401,7 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
 }
 
 /** A net total beside its tick, with the column family's seats: right of the tick, then above or below it, then over the stack. */
-function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, requests: LabelRequest[], ci: number, text: string, shows: ShownTexts | undefined, beside: readonly Rect[]): void {
+function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, requests: LabelRequest[], ci: number, text: string, shows: ShownTexts | undefined, beside: readonly Rect[], line: string | undefined): void {
   const { y, band, strongFont } = area;
   const c = domain.cats[ci]!;
   requests.push({
@@ -414,9 +415,12 @@ function netTotalRequest(env: ComboEnv, domain: ComboDomain, area: ComboArea, re
     ...(shows ? { shows } : {}),
     lines: [text],
     typeRole: 'label', font: strongFont,
-    priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0),
+    // A line that carries the net prints it. Only where that value finds no seat does the net take its own, so it ranks after it, also as the highest value of a dense row.
+    ...(line === undefined ? {} : { printedIn: `point:${line}:${c.id}` }),
+    priority: PRIORITY.grandTotal - (line === undefined ? 0 : 50) + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0),
     candidates: netTotalCandidates(domain.options, env.measure(text, strongFont), band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(domain.stackTotals[c.id]!),
-      { center: band.center(ci), top: y(domain.posTop[ci]!) }, ci + 1 < domain.cats.length ? band.position(ci + 1) : undefined, beside),
+      { center: band.center(ci), top: y(domain.posTop[ci]!) }, ci + 1 < domain.cats.length ? band.position(ci + 1) : undefined, beside)
+      .filter(({ slot }) => line === undefined || slot !== 'aboveNetRaised'),
   });
 }
 
@@ -567,20 +571,22 @@ function appendEndpointRequests(
   env: ComboEnv, domain: ComboDomain, area: ComboArea, plans: ComboMarkGeometry['plans'], requests: LabelRequest[],
   strokes: readonly PolylineQueries[], fills: readonly Rect[], segmentSeats: readonly Rect[], totalSeats: readonly Rect[],
 ): void {
-  const { frame, labelFont, band } = area;
+  const { frame, labelFont, strongFont, band } = area;
   const rightAxisActive = domain.rightTicks.length > 0;
   const shares = drawsShares(domain.options);
+  const netLine = lineOfNets(domain);
   for (const { s, pts } of plans) {
     for (const endpoint of [
       { point: pts[pts.length - 1]!, end: area.last.get(s.id), first: false },
       { point: pts[0]!, end: area.first.get(s.id), first: true },
     ]) {
       if (endpoint.end === undefined) continue;
-      requests.push(comboEndpointRequest({ s, last: endpoint.point, lastCat: domain.cats[endpoint.point.ci]!,
-        text: endpoint.end.text, ...(endpoint.end.shows ? { shows: endpoint.end.shows } : {}), labelFont, measure: env.measure, MARKER_R, hasColumns: domain.columns.length > 0, band,
+      const net = netLine?.id === s.id && netLine.at.has(endpoint.point.ci);
+      requests.push({ ...(net ? { fontStep: strongFont } : {}), ...comboEndpointRequest({ s, last: endpoint.point, lastCat: domain.cats[endpoint.point.ci]!,
+        text: endpoint.end.text, ...(endpoint.end.shows ? { shows: endpoint.end.shows } : {}), labelFont: net ? strongFont : labelFont, measure: env.measure, MARKER_R, hasColumns: domain.columns.length > 0, band,
         adjacentAxisActive: endpoint.first ? domain.showPrimaryAxis : rightAxisActive, highlights: env.highlights, first: endpoint.first, shares,
         allowOnColumn: !domain.lineBand,
-        bounds: s.kind === 'line' && !shares ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }));
+        bounds: s.kind === 'line' && !shares ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }) });
     }
   }
 }
@@ -612,6 +618,7 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
   const content = mode === 'all' || mode === 'extremes' ? contentOf(domain, 'point', ['absolute']) : null;
   // A point options.anomaly flagged prints its value in every mode, as a flagged column does.
   const flaggedContent = contentOf(domain, 'point', ['absolute']);
+  const netLine = lineOfNets(domain);
   const anomaly = domain.anomaly;
   const flaggedAt = (s: { id: string }, ci: number) => anomaly?.seriesId === s.id && anomaly.model.flagByCategory.has(domain.cats[ci]!.id);
   // A one-point run stays: its point is the distance an isolated value keeps to its own series.
@@ -631,7 +638,8 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
       const override = cell.labelOverride;
       const extreme = cell.v === min || cell.v === max;
       const flagged = flaggedContent !== null && override === undefined && flaggedAt(s, point.ci);
-      const engine = (content !== null && override === undefined && (mode === 'all' || extreme)) || flagged;
+      const net = netLine?.id === s.id && netLine.at.has(point.ci);
+      const engine = (content !== null && override === undefined && (mode === 'all' || extreme)) || flagged || net;
       if (typeof override !== 'string' && !engine) continue;
       const category = domain.cats[point.ci]!;
       const valueFmt = domain.valueFmtOf(s, cell);
@@ -640,7 +648,9 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
         : composeWithShows(override, domain, (content ?? flaggedContent)!, { abs: cell.v, isPct: cell.isPct }, category.label ?? category.id, s.label, valueFmt);
       const text = typeof override === 'string' ? override.replace(/\$\{value\}/g, composed) : composed;
       if (!text) continue;
-      const size = env.measure(text, labelFont);
+      // A net keeps the weight of a total, so it stands apart from the values of the parts around it.
+      const font = net ? area.strongFont : labelFont;
+      const size = env.measure(text, font);
       const below = sideAwayFrom(point, others) === 'below';
       const centeredX = Math.max(frame.plot.x, Math.min(point.x - size.width / 2, frame.plot.x + frame.plot.w - size.width));
       const aboveY = point.y - labelH - ABOVE_POINT_GAP;
@@ -677,8 +687,8 @@ function linePointLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, ge
         text,
         ...(shows ? { shows } : {}),
         lines: [text],
-        typeRole: 'label', font: labelFont,
-        priority: cell.priority ?? (engine && extreme ? PRIORITY.extreme : PRIORITY.interior) + (env.highlights.has(s.id) || env.highlights.has(category.id) ? PRIORITY.highlightBonus : 0),
+        typeRole: 'label', font, ...(net ? { fontStep: font } : {}),
+        priority: cell.priority ?? (net ? PRIORITY.grandTotal : engine && extreme ? PRIORITY.extreme : PRIORITY.interior) + (env.highlights.has(s.id) || env.highlights.has(category.id) ? PRIORITY.highlightBonus : 0),
         ...(env.highlights.has(s.id) || env.highlights.has(category.id) ? { keepWhenDense: true as const } : {}),
         candidates: withinOneFill(slots, fills),
       });

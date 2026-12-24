@@ -15,7 +15,7 @@ import { resolveSubtitle } from '../../normalize/shared';
 import { measureValueAxisWidth, planCategoryTitle } from '../../axis';
 import { bandedCrossesBetween } from '../../intervalTicks';
 import { authoredDateTicks, longDayMonths, type dateTickRow } from '../../calendarLabels';
-import { cleanDiff, type Rect } from '../../geometry';
+import { cleanDiff, cleanSum, type Rect } from '../../geometry';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, plotHeightAfter, recordFreedChrome, solveFrame, textCarriesUnit, type FrameWidthMeasurements, type FrameBand, type FrameInput, type FrameResult, type LegendItemInput, authoredFootnoteCount, noRowUnderPlot } from '../../frame';
 import { notePlotFloor, PLOT_FLOOR_PX, sameContent } from '../../sizing';
 import { DEFAULT_TARGET } from '../../target';
@@ -69,7 +69,7 @@ import { comboValueLabels, endpointGutters, drawsShares, INSIDE_ENDPOINT_IDS, in
 import type { ForecastBoundary } from '../line/forecast';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboPaints, type GrowthItem, type NormSer, type NormVal } from './model';
 import { formatShare, PERCENTAGE_POINTS } from '../../format';
-import { comboBandFraction, secondaryPrimaryRange } from './domain';
+import { comboBandFraction, OWN_NETS, secondaryPrimaryRange } from './domain';
 import { valueShareLines } from '../band/labels';
 import { categoryLabelsAndMarks, withCategoryNoteNames } from '../../footnoteMark';
 import { anomalyLegendItems, anomalyRuleLines, anomalyRuleReserve, columnCorridorPaint } from '../column/anomaly';
@@ -574,6 +574,20 @@ export function netInsideStack(domain: ComboDomain, ci: number): boolean {
     && contentOf(domain, 'grandTotal', ['absolute']) !== null;
 }
 
+/**
+ * A line on the primary axis that carries the stack's net at every point it has, and the categories where it prints that net in the
+ * chart's place. An authored text, a mode that leaves line values out, or a net that prints more than its value keeps the chart's own net.
+ */
+export function lineOfNets(domain: ComboDomain): { id: Id; at: Set<number> } | undefined {
+  const { options, posTop, negBot } = domain;
+  if (OWN_NETS in options || (options.valueLabels ?? 'all') !== 'all' || !contentOf(domain, 'point', ['absolute'])?.includes('absolute')
+    || contentOf(domain, 'grandTotal', ['absolute'])?.join() !== 'absolute') return undefined;
+  const nets = domain.cats.flatMap((_, ci) => netInsideStack(domain, ci) ? [ci] : []);
+  const line = nets.length === 0 ? undefined : domain.lines.find((s) => s.kind === 'line' && s.axis === 'primary'
+    && s.vals.every(({ v }, ci) => v === null || cleanSum([posTop[ci]!, negBot[ci]!, -v]) === 0));
+  return line && { id: line.id, at: new Set(nets.filter((ci) => line.vals[ci]!.v !== null && line.vals[ci]!.labelOverride === undefined)) };
+}
+
 /** The partial categories whose column total prints the to-date words under it, so that the value itself says the period runs. */
 export function toDateOnTotals(env: ComboEnv, domain: ComboDomain): Set<Id> {
   const ids = new Set<Id>();
@@ -715,6 +729,7 @@ export function comboPlotArea(
   // End-label text is measured before the plot is final, so a gutter can be reserved beside it. The series name is the author's to add.
   const pointContent = contentOf(domain, 'point', ['absolute']);
   const valueLabels = comboValueLabels(options, domain.anatomy, domain.cats.length, domain.lineFloat !== undefined);
+  const netLine = lineOfNets(domain);
   const texts = prepareComboEndpointTexts(
     lines,
     (series, ci) => {
@@ -723,7 +738,7 @@ export function comboPlotArea(
       return composeWithShows(undefined, domain, pointContent ?? ['absolute'], { abs: value.v, isPct: value.isPct }, cats[ci]!.label ?? cats[ci]!.id,
         series.label, domain.valueFmtOf(series, value));
     },
-    { first: s => pointContent !== null && (['ends', 'extremes', 'all'].includes(valueLabels)
+    { first: (s, ci) => pointContent !== null && (['ends', 'extremes', 'all'].includes(valueLabels) || (netLine?.id === s.id && netLine.at.has(ci))
       || (options.valueLabels === undefined && domain.secondaryActive && s.axis === 'secondary')),
       last: pointContent !== null && valueLabels !== 'none' },
   );
