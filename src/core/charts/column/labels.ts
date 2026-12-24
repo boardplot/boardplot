@@ -269,12 +269,8 @@ function pointRequests(
     compactLabelFont.size,
   );
   // Neighbours closer than the gap at their natural seats step the row down too.
-  const crowded = valueRowCrowded(pendingPoints.map(({ place }, i) => {
-    const size = normalSizes[i]!;
-    const above = place.v >= 0;
-    return { x: place.rect.x + place.rect.w / 2 - size.width / 2, y: above ? place.rect.y - size.height - 4 : place.rect.y + place.rect.h + 4, w: size.width, h: size.height };
-  }), domain.size.width, labelFont.size);
-  const steppedForGap = !groupedPolicy.compact && crowded && compactLabelFont.size < labelFont.size;
+  const steppedForGap = !groupedPolicy.compact && compactLabelFont.size < labelFont.size
+    && valueRowCrowded(pendingPoints.map(({ place }, i) => outsidePoint(place.rect, normalSizes[i]!, place.v < 0, 0)), domain.size.width, labelFont.size);
   const pointFont = groupedPolicy.compact || steppedForGap ? compactLabelFont : labelFont;
   if (groupedPolicy.compact || steppedForGap) {
     warnings.push({
@@ -337,7 +333,7 @@ function pointRequests(
     const tsize = words?.size ?? measure(point.text || '0', point.hl ? boldFont : pointFont);
     const flag = scene.flagMarkers.get(c.id);
     const outset = flag && flag.outside ? ANOMALY_FLAG_GAP + ANOMALY_FLAG_H : 0;
-    const natural = rangeOf(s, ci) ? undefined : pointCandidates(rect, tsize, v < 0, '', y, undefined, outset)[0]!.rect;
+    const natural = rangeOf(s, ci) ? undefined : outsidePoint(rect, tsize, v < 0, outset);
     return { ...point, words, tsize, outset, natural: natural && clampX(natural, rect) };
   });
   const rows = valueSeatRows(seated.map(({ natural, place }) => natural && { rect: natural, negative: place.v < 0 }), scene.bars.map(({ rect }) => rect));
@@ -1241,6 +1237,11 @@ export function coversTaller(label: Rect, own: Rect, bars: readonly { rect: Rect
 
 const overlapsAcross = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x;
 
+/** The first outside position is all the row spacing needs. */
+function outsidePoint(rect: Rect, size: { width: number; height: number }, negative: boolean, outset: number): Rect {
+  return box(rect.x + rect.w / 2 - size.width / 2, negative ? rect.y + rect.h + outset + 4 : rect.y - outset - size.height - 4, size);
+}
+
 /** Grouped bars: one consistent reading line — above the top (below for
  *  negatives), lifted clear of taller neighbours, a second staggered row,
  *  then inside the bar end as last resort. */
@@ -1250,86 +1251,52 @@ function pointCandidates(
   negative: boolean,
   insideFill: string,
   y: (value: number) => number,
-  range?: DataRange,
+  range: DataRange | undefined,
   /** Extra clearance outside the column end (anomaly flag marker). */
-  outset = 0,
-  rows?: SeatRows,
+  outset: number,
+  rows: SeatRows | undefined,
   /** The y of each reference tick across this category (a plan tick). */
   tickYs: readonly number[] = [],
   /** The y of each plan tick drawn behind this category's columns. */
   behindYs: readonly number[] = [],
-  options: ColumnDomain['options'] = {},
-  highlighted = false,
+  options: ColumnDomain['options'],
+  highlighted: boolean,
 ): SlotCandidate[] {
   const cx = rect.x + rect.w / 2;
-  const markTop = rect.y;
-  const markBot = rect.y + rect.h;
-  // A column with an interval keeps its value at its own top,
-  // beside the whisker (its claim reaches 6 px out), before the seats past the caps.
-  const beside: SlotCandidate[] = range
-    ? [
-      { slot: 'besideWhiskerRight', rect: { x: cx + 9, y: negative ? markBot + 3 : markTop - tsize.height - 3, w: tsize.width, h: tsize.height }, penalty: 0 },
-      { slot: 'besideWhiskerLeft', rect: { x: cx - 9 - tsize.width, y: negative ? markBot + 3 : markTop - tsize.height - 3, w: tsize.width, h: tsize.height }, penalty: 0.5 },
-    ]
-    : [];
-  const yTop = (range ? Math.min(markTop, y(range.low), y(range.high)) : markTop) - outset;
-  const yBot = (range ? Math.max(markBot, y(range.low), y(range.high)) : markBot) + outset;
-  const w = tsize.width;
-  const h = tsize.height;
-  // The inside end, the last resort, is offered only where the glyphs lie
-  // on the column: the measured advance may pass each edge by its
-  // side bearing (1 px), and the box stays clear of the column end. The
-  // 28 px floor is for a label along a bar; a column value reads across.
-  const inside = tsize.width <= rect.w && tsize.height + 4 <= rect.h;
-  // A reference tick over the column's end, too close for the value to stand between them, keeps the
-  // value on its own column: inside the end comes before the rows above the tick, where it would read as the tick's.
-  const tickBlocks = (from: number, to: number) => tickYs.some((ty) => ty > from && ty < to);
-  const underTick = (penalty: number, slotY: number): SlotCandidate[] => inside ? [{ slot: 'insideEnd', rect: { x: cx - w / 2, y: slotY, w, h }, penalty, insideFill }] : [];
-  // A column short of a plan tick drawn behind it prints its value inside its end, whatever the
-  // distance to the tick: every column short of plan keeps one seat, at every width. The other
-  // seats follow, so a pin (labelPlacements) still finds them.
-  const shortOfPlan = inside && !range && behindYs.some((ty) => (negative ? ty > yBot + 0.5 : ty < yTop - 0.5));
-  // A highlighted value beside a much taller column rises clear of it on a leader, as far as a total may: four lines and two seat gaps.
-  const clear = (slot: string): SlotCandidate[] => highlighted && rows?.clear !== undefined
-    && triesSeat(options, !!(options.labelOffsets || options.labelPlacements || hasLabelPosition(options) || options.measure && !isCachedTextMeasurer(options.measure)))
-    ? rows.clear.map((edge) => ({ slot, rect: { x: cx - w / 2, y: edge, w, h }, penalty: 0.5, reach: 4 * h + 2 * 4, leaderFrom: { x: cx, y: negative ? yBot : yTop }, leaderVertical: true as const })) : [];
-  const insideFirst = (seats: SlotCandidate[]): SlotCandidate[] => !shortOfPlan ? seats : [
-    // A tick just past the end claims 2 px on each side of its line, behind the column. The 2 px from the end already keep the value clear of it.
-    { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, ...(behindYs.some((ty) => Math.abs(ty - (negative ? markBot : markTop)) < 2 + LABEL_PAD) && triesSeat(options) ? { pad: 0 } : {}), insideFill },
-    ...seats.filter((seat) => seat.slot !== 'insideEnd').map((seat) => ({ ...seat, penalty: seat.penalty + 1 })),
-  ];
-  if (!negative) {
-    const blocked = !range && tickBlocks(yTop - h - 6, yTop - 0.5);
-    return insideFirst([
-      ...beside,
-      // A reference line across this seat (an average marker) does not move
-      // the value: it crosses the line on a halo, level with its neighbours.
-      { slot: 'outsideTop', rect: { x: cx - w / 2, y: yTop - h - 4, w, h }, penalty: 0, overRules: true },
-      ...(blocked ? underTick(0.25, markTop + 2) : []),
-      ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideTopLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
-      ...clear('outsideTopLifted'),
-      {
-        slot: 'outsideTopShifted',
-        rect: { x: cx - w / 2, y: rows?.stagger ?? yTop - 2 * h - 8, w, h },
-        penalty: 1,
-      },
-      ...(inside && !blocked ? [{ slot: 'insideEnd', rect: { x: cx - w / 2, y: markTop + 2, w, h }, penalty: 2, insideFill }] : []),
-    ]);
+  const { width: w, height: h } = tsize;
+  const x = cx - w / 2;
+  const end = negative ? rect.y + rect.h : rect.y;
+  const edge = range ? (negative ? Math.max : Math.min)(end, y(range.low), y(range.high)) : end;
+  const outer = negative ? edge + outset : edge - outset;
+  const slot = negative ? 'outsideBottom' : 'outsideTop';
+  const seats: SlotCandidate[] = [];
+  if (range) {
+    const beside = negative ? end + 3 : end - h - 3;
+    seats.push({ slot: 'besideWhiskerRight', rect: box(cx + 9, beside, tsize), penalty: 0 },
+      { slot: 'besideWhiskerLeft', rect: box(cx - 9 - w, beside, tsize), penalty: 0.5 });
   }
-  const blocked = !range && tickBlocks(yBot + 0.5, yBot + h + 6);
-  return insideFirst([
-    ...beside,
-    { slot: 'outsideBottom', rect: { x: cx - w / 2, y: yBot + 4, w, h }, penalty: 0, overRules: true },
-    ...(blocked ? underTick(0.25, markBot - h - 2) : []),
-    ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideBottomLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
-    ...clear('outsideBottomLifted'),
-    {
-      slot: 'outsideBottomShifted',
-      rect: { x: cx - w / 2, y: rows?.stagger ?? yBot + h + 8, w, h },
-      penalty: 1,
-    },
-    ...(inside && !blocked ? [{ slot: 'insideEnd', rect: { x: cx - w / 2, y: markBot - h - 2, w, h }, penalty: 2, insideFill }] : []),
-  ]);
+  // A column short of a plan behind it keeps the inside seat first. A close tick in front
+  // offers that seat before the raised ones. All positions stay available to a pin.
+  const inside = w <= rect.w && h + 4 <= rect.h;
+  const short = inside && !range && behindYs.some(ty => negative ? ty > outer + 0.5 : ty < outer - 0.5);
+  const blocked = inside && !range && tickYs.some(ty => negative ? ty > outer + 0.5 && ty < outer + h + 6 : ty > outer - h - 6 && ty < outer - 0.5);
+  const insideEnd = (penalty: number): SlotCandidate => ({ slot: 'insideEnd', rect: box(x, negative ? end - h - 2 : end + 2, tsize), penalty, insideFill });
+  if (short) {
+    const close = behindYs.some(ty => Math.abs(ty - end) < 2 + LABEL_PAD);
+    seats.push(close && triesSeat(options) ? { ...insideEnd(0), pad: 0 } : insideEnd(0));
+  }
+  const penalty = short ? 1 : 0;
+  seats.push({ slot, rect: box(x, negative ? outer + 4 : outer - h - 4, tsize), penalty, overRules: true });
+  if (blocked && !short) seats.push(insideEnd(0.25));
+  const lifted = slot + 'Lifted';
+  if (rows?.lifted !== undefined) seats.push({ slot: lifted, rect: box(x, rows.lifted, tsize), penalty: penalty + 0.5 });
+  // An unpinned highlight asks for a comparison only if the solver reaches these extra positions.
+  if (highlighted && rows?.clear && triesSeat(options, !!(options.labelOffsets || options.labelPlacements || hasLabelPosition(options) || options.measure && !isCachedTextMeasurer(options.measure)))) {
+    for (const at of rows.clear) seats.push({ slot: lifted, rect: box(x, at, tsize), penalty: penalty + 0.5, reach: 4 * h + 8, leaderFrom: { x: cx, y: outer }, leaderVertical: true });
+  }
+  seats.push({ slot: slot + 'Shifted', rect: box(x, rows?.stagger ?? (negative ? outer + h + 8 : outer - 2 * h - 8), tsize), penalty: penalty + 1 });
+  if (inside && !short && !blocked) seats.push(insideEnd(2));
+  return seats;
 }
 
 /** Position only bar values; multi-part totals and all other labels keep their seats. */
