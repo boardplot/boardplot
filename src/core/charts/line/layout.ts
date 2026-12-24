@@ -34,7 +34,7 @@ import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
-import { rectsOverlap, type Rect } from '../../geometry';
+import { rectContains, rectsOverlap, type Rect } from '../../geometry';
 import { requestMemo } from '../../layoutPlan';
 import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotFloorOf, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
@@ -1129,22 +1129,20 @@ function withLabelRoom(options: LineOptions, geometry: LineGeometry, layoutWith:
     if (KEY_FIRST in now) Object.assign(next, { [KEY_FIRST]: true });
     [now, at] = [next, nextOptions];
   };
-  if (options.variant !== 'bump') {
-    const ids = () => new Set(now.labels.filter(label => label.kind === 'point' && label.hidden).map(label => label.id));
-    let hidden = ids();
-    if (hidden.size && (options.valueLabels === 'extremes' || options.valueLabels === 'all')) {
-      const inner = now.marks.series.some(({ seriesId, points }) => {
-        const ys = points.map(point => point.y), top = minOf(ys), bottom = maxOf(ys);
-        return points.some(p => (p.y === top || p.y === bottom) && hidden.has(`point:${seriesId}:${p.categoryId}`));
-      });
-      if (inner && (options.valueLabels === 'extremes' || moves(now, { inner: true }))) more({ [POINT_ROOM]: { inner: true } });
-      if (geometry !== now) hidden = ids();
-    }
-    if (hidden.size) {
-      const ends = new Set(now.marks.series.flatMap(({ seriesId, points }) => points.length ? [points[0]!, points.at(-1)!]
-        .map(p => `point:${seriesId}:${p.categoryId}`).filter(id => hidden.has(id)) : []));
-      if (ends.size && moves(now, { ends })) more({ [POINT_ROOM]: { ...pointRoomOf(at), ends } }, true);
-    }
+  const ids = () => new Set(now.labels.filter(label => label.kind === 'point' && label.hidden).map(label => label.id));
+  let hidden = ids();
+  if (hidden.size && (options.valueLabels === 'extremes' || options.valueLabels === 'all')) {
+    const inner = now.marks.series.some(({ seriesId, points }) => {
+      const ys = points.map(point => point.y), top = minOf(ys), bottom = maxOf(ys);
+      return points.some(p => (p.y === top || p.y === bottom) && hidden.has(`point:${seriesId}:${p.categoryId}`));
+    });
+    if (inner && (options.valueLabels === 'extremes' || moves(now, { inner: true }))) more({ [POINT_ROOM]: { inner: true } });
+    if (geometry !== now) hidden = ids();
+  }
+  if (hidden.size) {
+    const ends = new Set(now.marks.series.flatMap(({ seriesId, points }) => points.length ? [points[0]!, points.at(-1)!]
+      .map(p => `point:${seriesId}:${p.categoryId}`).filter(id => hidden.has(id)) : []));
+    if (ends.size && moves(now, { ends })) more({ [POINT_ROOM]: { ...pointRoomOf(at), ends } }, true);
   }
   if (now.labels.some((label) => label.hidden && label.id.startsWith('target-label:'))) more({ [GOAL_SEATS]: true });
   return now;
@@ -1380,6 +1378,23 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   if (separate) commitClaims(occupied, scene.claims, true);
   const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings, names);
+  // A lone last value with a clear first seat beyond the last point has no rival to its right.
+  // Only category names remain. They cannot change the margin comparison when the same value still fits.
+  const end = plan.labelRequests[0], seat = end?.candidates[0];
+  if (!draw.movedBy.size && draw.moved.length === 1 && !gridKey && !draw.scaled && !area.sideEndRoom && !keepsRightMargin(options)
+    && !separate && reserves.centredEndRoom && domain.labelModes.values === 'last' && domain.labelModes.series === 'none'
+    && !domain.running.size && !domain.anomaly && scene.marks.series.length === 1 && !options.events && !options.labelOffsets && !options.labelPlacements
+    && measure === defaultMeasurer && env.density !== 'minimal' && end?.kind === 'point' && end.noLeader && !end.redundant
+    && end.owner.categoryId === domain.cats.at(-1)?.id && seat?.slot === 'right' && !seat.leaderFrom) {
+    const { rect } = seat, right = canvasMargin(theme, size.width).right;
+    const past = rect.x + rect.w - size.width + right;
+    if (past > 1 && rectContains({ x: 0, y: 0, w: size.width, h: size.height }, rect, 0) && !occupied.hits(rect, 2)
+      && !occupied.tickColumns?.some(column => rectsOverlap(column, rect))
+      && plan.labelRequests.every(l => l === end || l.kind === 'category' && l.candidates.every(c => !rectsOverlap(c.rect, rect, 2)))) {
+      const next = layoutLinePass(draw, { ...options, [END_VALUE_ROOM]: Math.ceil(past) } as LineOptions);
+      if (next.labels.some(l => l.id === end.id && !l.hidden && !l.leader && l.rect.x + l.rect.w - size.width + right <= 1)) return next;
+    }
+  }
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
   if (pointLabelsFollowShape(env, domain) && reserves.annList.some(ann => ann.kind === 'band' && ann.style === 'corridor')) {
