@@ -397,7 +397,7 @@ function seatLostNames(requests: LabelRequest[], occupied: OccupiedIndex, ctx: S
     const failed: [LabelRequest, LabelRequest['candidates']][][] | undefined = isCachedTextMeasurer(ctx.measure) ? [] : undefined;
     for (const seat of request.candidates) {
       // Only seats that nothing but names blocks: marks, axes and frame stay.
-      const hard = occupied.hitsWhich(seat.rect, seat.pad ?? pad).some((o) => !(seat.overRules && o.part === 'referenceLine')
+      const hard = occupied.some(seat.rect, seat.pad ?? pad, (o) => !(seat.overRules && o.part === 'referenceLine')
         && !(o.kind === 'mark' && o.owner.pointId === request.owner.pointId));
       if (hard) continue;
       const blockers = all.filter((l) => !l.hidden && names.has(l.id) && l.id !== lost.id && rectsOverlap(l.rect, seat.rect, pad));
@@ -406,7 +406,7 @@ function seatLostNames(requests: LabelRequest[], occupied: OccupiedIndex, ctx: S
       for (const [other] of saved) other.candidates = other.candidates.filter((c) => !rectsOverlap(c.rect, seat.rect, pad));
       // A dot chart probes only where each displaced name has a free seat to move to: in a dense lattice
       // (dense-40-thinning) the displaced name had none, and the probe was a full solve that seated nobody.
-      const free = (other: LabelRequest) => other.candidates.some((c) => !occupied.hitsWhich(c.rect, c.pad ?? pad).some((o) => !(o.kind === 'mark' && o.owner.pointId === other.owner.pointId))
+      const free = (other: LabelRequest) => other.candidates.some((c) => !occupied.some(c.rect, c.pad ?? pad, (o) => !(o.kind === 'mark' && o.owner.pointId === other.owner.pointId))
         && !all.some((l) => !l.hidden && names.has(l.id) && l.id !== other.id && rectsOverlap(l.rect, c.rect, pad)));
       if (saved.every(([other]) => other.candidates.length > 0 && (!dots || free(other)))) {
         if (seatProbe.left <= 0) {
