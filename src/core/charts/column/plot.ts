@@ -32,7 +32,8 @@ import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { columnHeightSearch, measureColumnHeight, NARROW_SHARE_WIDTH, notePlotFloor, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, plotFloorRows, plotFloorShare, sameContent, type ColumnHeightTrial } from '../../sizing';
 import type { Rect } from '../../geometry';
-import { bandedCategoryStyle, calendarLike, categoryHeightLimit, categoryRowTop, hangingLabelReserve, measuredRotatedNames, openingRotatedNames, planCategoryRow, withCategoryTitle, yieldToRotatedName } from '../../label/categoryRow';
+import { bandedCategoryStyle, categoryHeightLimit, categoryRowTop, hangingLabelReserve, measuredRotatedNames, openingRotatedNames, planCategoryRow, withCategoryTitle, yieldToRotatedName } from '../../label/categoryRow';
+import { calendarLike } from '../../label/tickRow';
 import { categoryGapAfter, columnGroupRow } from '../../label/categoryGroups';
 import { fitText } from '../../label/fitText';
 import { createOccupiedIndex, type OccupiedClaim, type OccupiedIndex } from '../../label/occupied';
@@ -65,7 +66,7 @@ import { compactValueLabelFont } from '../band/labels';
 import { groupedOffsets } from '../band/groups';
 import { stackTotalText } from './labels';
 import { maxOf, minOf, pushAll } from '../../arrays';
-import { categoryInsetOf, insetRange, categoryGapsOf, COLUMN_TOP_PAD, columnNameBand } from '../../grid/categoryInset';
+import { categoryInsetOf, insetRange, categoryGapsOf, COLUMN_TOP_PAD, columnNameBand, sharedNamesOf } from '../../grid/categoryInset';
 import { inLegendOrder } from '../../legendOrder';
 
 /** Internal layout marker (histogram): the bands tile the plot with no outer padding. Authored JSON cannot set it. */
@@ -707,6 +708,7 @@ function columnBand(
     ticked?.name(row);
     const input: Parameters<typeof planCategoryRow>[0] = {
       ...bandedCategoryStyle(options, theme, tickFont),
+      ...sharedNamesOf(options),
       ...row,
       // A histogram names the edges of its bins itself, in one flat row, so its range names take no room here.
       ...(TILED_BANDS in options ? { labels: cats.map((_, ci) => String(ci)) } : {}),

@@ -37,11 +37,12 @@ import { defaultMeasurer, layoutText, measureText, twoLineWidth, type FontSpec, 
 import { hasCompleteTableWidths } from '../fontMetrics/injected';
 import { categoryCutLint } from './categoryWarnings';
 import type { CategoryTitle } from '../axis';
+import type { SharedNames } from '../grid/categoryInset';
 import { cutWithTitle, distinctCut, fitText, type FittedText } from './fitText';
 import { footnoteMark } from '../footnoteMark';
 import type { LintWarning } from '../types/scene';
 import { PRIORITY, type LabelRequest } from './solver';
-import { isDateNumericTickSequence, isNumericRangeSequence, startsWithMonth, PROSE_TICK_MAX_LINES, tickLabelX } from './tickRow';
+import { calendarLike, isDateNumericTickSequence, isNumericRangeSequence, startsWithMonth, PROSE_TICK_MAX_LINES, tickLabelX, YEAR_LABEL } from './tickRow';
 import { disclosureNote } from '../notes';
 import { spread1DResult } from '../collide';
 import { maxOf, minOf } from '../arrays';
@@ -143,6 +144,11 @@ export interface CategoryRowInput {
    * type that passes dates gets the same ticks.
    */
   dates?: readonly (string | undefined)[];
+  /**
+   * The names the grid gives every panel with these categories: those with room in the panel that has the least.
+   * The row draws them and the names it must keep (a note mark, words under the name), and reports them as that panel does.
+   */
+  shared?: SharedNames;
   /**
    * The room the chart's frame gives the plot before value-axis and end-label
    * reserves. A calendar row never thins less than this room needs, so panels
@@ -392,15 +398,6 @@ function stackedName(label: string, font: FontSpec, room: number, lines: number,
 const ROTATED_MIN_WIDTH = 110;
 /** The most names a date row keeps once it has to thin its interval ticks. */
 const DATE_ROW_LABELS = 8;
-const YEAR_LABEL = /^(?:FY\s?)?\d{4}$|^(?:FY\s?)?'?\d{2}$/;
-
-/** Every label names a calendar period: a month, an ISO month, a week, a quarter or a year. */
-export function calendarLike(labels: readonly string[]): boolean {
-  return labels.length > 1 && labels.every((l) => {
-    const t = l.trim();
-    return startsWithMonth(t) || /^\d{4}-(0[1-9]|1[0-2])$/.test(t) || /^W\d{1,2}\b/i.test(t) || /\bQ[1-4]\b/.test(t) || YEAR_LABEL.test(t);
-  });
-}
 
 /**
  * Every label is one fixed prefix and suffix around consecutive integers
@@ -1272,6 +1269,11 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     under = input.under,
   ): CategoryRowPlan => {
     const rotation = extra.rotation ?? 0;
+    if (input.shared?.keep.length === n) {
+      keep = input.shared.keep.map((kept, i) => kept || (keep[i]! && (suffixAt(i) !== '' || Boolean(under?.[i]) || input.pinned?.[i] === true)));
+      if (rotation === 0) stepName = 'stride';
+      extra = { ...extra, warnings: [...(extra.warnings ?? []).filter(warning => warning.code !== 'category-stride'), ...input.shared.warnings] };
+    }
     // A rotated name has room along its slant, so its `under` words follow it there.
     if (rotation !== 0 && input.under?.some(Boolean)) {
       infos = infos.map((info, i) => {

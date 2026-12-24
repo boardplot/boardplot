@@ -595,6 +595,36 @@ it('keeps one scale for a unitless repeat.facet grid', () => {
   expect((geometry.derived as { sharedYDomains?: Record<string, unknown> }).sharedYDomains?.['grid:y']).toBeDefined();
 });
 
+// Small multiples without a template title printed no name, so nobody could tell the panels apart.
+it('heads a repeat.facet panel with its label unless the template sets a title', () => {
+  const heads = (template: object) => (getChart('grid')!.layout({
+    repeat: { dimension: 'region', values: ['amer', 'emea'], facet: 'series' },
+    template: { type: 'line', data: {
+      categories: ['H1', 'H2'],
+      series: [{ id: 'amer', label: 'Americas', values: [50, 60] }, { id: 'emea', values: [30, 25] }],
+    }, ...template },
+  }, { size: { width: 720 } }) as Geometry).scene.filter(node => node.part === 'panelTitle').map(node => node.t === 'text' ? node.lines.join(' ') : '');
+  expect(heads({})).toEqual(['Americas', 'emea']);
+  expect(heads({ title: 'In $region' })).toEqual(['In Americas', 'In emea']);
+  expect(heads({ options: { title: 'Own' } })).toEqual(['Own', 'Own']);
+  expect(heads({ options: { title: false } })).toEqual([]);
+});
+
+// Side by side, one panel named a month that its neighbour left out, so the two rows read as different periods.
+it('prints the same month names in panels with the same months', () => {
+  const categories = Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2024, i, 1)))
+    .map((day, i) => ({ id: `m${i}`, label: `${day.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${day.getUTCFullYear() % 100}` }));
+  const panel = (id: string, type: string, scale: number) => ({ id, type, title: id, data: { categories,
+    series: [{ id: 's', label: id, values: categories.map((_, i) => Math.round(scale * (20 + i + i % 5))) }] } });
+  const geometry = getChart('grid')!.layout({ panels: [panel('Orders', 'column', 1), panel('Revenue', 'line', 1000), panel('Share', 'line', 0.1)] },
+    { columns: 2, size: { width: 720 } }) as Geometry;
+  const names = (geometry.marks as unknown as { panels: { chart: { geometry: Geometry } }[] }).panels
+    .map(({ chart }) => chart.geometry.labels.filter((label) => label.kind === 'category' && !label.hidden).map((label) => label.text));
+  expect(names[0]!.length).toBeGreaterThan(2);
+  expect(names[1]).toEqual(names[0]);
+  expect(names[2]).toEqual(names[0]);
+});
+
 // Four KPI cards at 880 px hid every delta "+10.4% (+€1,720,000) vs PY" with
 // only an info line: the delta wraps before it
 // drops, and a pinned height too short for two lines still draws and warns.

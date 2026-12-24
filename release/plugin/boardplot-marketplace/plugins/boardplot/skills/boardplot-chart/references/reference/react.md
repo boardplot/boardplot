@@ -654,7 +654,7 @@ A static output (SVG, PNG, the CLI and `export`) draws one step without buttons:
 
 ## Shared value scale
 
-`ScaleGroup` from `boardplot/react/theme` gives separately mounted charts one value domain. Declare every member, then set `scaleGroup={{ y: <group>, id: <member id> }}` on each chart. The group resolves during render, so server markup carries the same domain as the browser. `useScaleGroupPlan(group)` returns the plan with the members it refused and why.
+`ScaleGroup` from `boardplot/react/theme` gives separately mounted charts one value domain. Declare every member, then set `scaleGroup={{ y: <group>, id: <member id> }}` on each chart. The group resolves during render, so server markup carries the same domain as the browser. The group shares the axis range, not the plot height: give the cards titles, category names and sources of equal height where readers compare lengths, or draw them as panels of one grid. `useScaleGroupPlan(group)` returns the plan with the members it refused and why.
 
 ## Export
 

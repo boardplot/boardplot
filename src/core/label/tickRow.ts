@@ -101,6 +101,16 @@ const TICK_PATTERNS: readonly RegExp[] = [
   /^FY[ ']?\d{2,4}$/i,
 ];
 
+export const YEAR_LABEL = /^(?:FY\s?)?\d{4}$|^(?:FY\s?)?'?\d{2}$/;
+
+/** Every label names a calendar period: a month, an ISO month, a week, a quarter or a year. */
+export function calendarLike(labels: readonly string[]): boolean {
+  return labels.length > 1 && labels.every((l) => {
+    const t = l.trim();
+    return startsWithMonth(t) || /^\d{4}-(0[1-9]|1[0-2])$/.test(t) || /^W\d{1,2}\b/i.test(t) || /\bQ[1-4]\b/.test(t) || YEAR_LABEL.test(t);
+  });
+}
+
 /** Does ONE label belong to the date/numeric tick class? */
 function isDateNumericTickLabel(label: string): boolean {
   const text = label.trim();

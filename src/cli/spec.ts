@@ -9,7 +9,7 @@ import { isatty } from 'node:tty';
 import { isDeepStrictEqual } from 'node:util';
 import '../core/charts';
 import { requireGeometry, VERIFY_ADVICE } from '../core/sizing';
-import { layoutResolvedRequest, measureLayout, resolveChartRequest, type ChartMeasurement } from '../core/request';
+import { layoutResolvedRequest, measureLayout, resolveChartRequest, type ChartMeasurement, type ResolvedChartRequest } from '../core/request';
 import { completeChartDiagnostic, completeDiagnostic, completeDocumentDiagnostic, type DocumentFinding } from '../core/doc/diagnostics';
 import { bareFinding } from '../core/doc/documentRefusal';
 import {
@@ -18,8 +18,12 @@ import {
 } from '../core/doc/document';
 import { gridPanelOptionTargets, validateChartInput } from '../core/doc/chartValidation';
 import { resolveSharedScale } from '../core/grid/sharedScale';
+import { scaleRect } from '../core/grid/panelAlignment';
+import { END_LABEL_KEY, endsInKey } from '../core/grid/lineKeyTrial';
+import { valueFitOf } from '../core/grid/valueFit';
+import { themeForDensity } from '../core/themeDensity';
 import { ownedDocumentCopy } from '../core/doc/ownedDocumentCopy';
-import { drawsStackRamp, resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
+import { canvasMargin, drawsStackRamp, resolveTheme, resolvedPaintToken, seriesColorIndex } from '../core/theme';
 import { sceneThemeBindings } from '../core/repaintGeometry';
 import type { GridMarks } from '../core/grid/layoutGrid';
 import { MUTED_TABLE_INKS, validateTheme, type ThemeUsage } from '../core/themeRules';
@@ -34,7 +38,7 @@ import { aspectDocLints, type HeightVerifier } from '../core/lint/aspect';
 import { spaceDocLints } from '../core/lint/space';
 import { typeDocLints } from '../core/lint/type';
 import { lineIntegrityDocLints } from '../core/lint/lineIntegrity';
-import { axisTitleLints, shareUnitLints, unitInFormatLints, unitNotShownLints } from '../core/frame';
+import { axisTitleLints, HEAD_ROOM, shareUnitLints, unitInFormatLints, unitNotShownLints } from '../core/frame';
 import { drawsZeroNumber, unscaledFormatLint, type FormatLintContext, type FormatPatchCheck } from '../core/formatSpec';
 import { chartRecords } from '../core/reading';
 import type { InteractionRecord } from '../core/a11y/types';
@@ -47,7 +51,7 @@ import { parseJsonPointer, type JsonPatchOperation } from '../core/diagnostics/j
 import { InputError } from './result';
 import { withSize, type Length } from './size';
 import { assertSpecObject } from '../core/inputError';
-import { pushAll } from '../core/arrays';
+import { maxOf, minOf, pushAll } from '../core/arrays';
 import { themeShape } from '../core/normalize/optionShapes';
 
 interface LoadedSpec {
@@ -336,15 +340,90 @@ function scaleGroupsOf(doc: BoardplotDoc): Map<string, DocChart[]> {
   return groups;
 }
 
+/** The options that move the plot of a drawn chart inside its canvas: a fixed size, room under the heading, and room under the plot. */
+export interface PlotPlace { [HEAD_ROOM]?: number; [END_LABEL_KEY]?: true; margin?: object; size: Geometry['size'] }
+
+const placed = (request: ResolvedChartRequest, place: PlotPlace): ResolvedChartRequest =>
+  ({ ...request, size: place.size, fixed: { width: true, height: true }, options: { ...request.options, ...place } });
+
+/** Whether a word the first drawing prints is missing in the second, or moved into its notes. A shorter axis may print fewer scale numbers. */
+function losesWords(before: Geometry, after: Geometry): boolean {
+  const words = (geometry: Geometry, notes: boolean) => geometry.scene.flatMap((node) => node.t === 'text' && node.part !== 'tick' && (node.part === 'footnote') === notes
+    ? node.lines.join(' ').split(/\s+/) : []);
+  return [false, true].some((notes) => {
+    const left = words(after, notes);
+    return words(before, notes).some((word) => {
+      const at = left.indexOf(word);
+      if (at >= 0) left.splice(at, 1);
+      return at < 0;
+    });
+  });
+}
+
 /**
- * A scale group shares the axis range. Each chart fits its own title, names and source, so charts of one
- * height can still draw one value at two lengths: say so, because the reader compares the lengths.
+ * Charts of one scale group and one height draw one value at one length: each plot takes the height of the lowest
+ * one. Their baselines stand at one height too, wherever the text around every plot leaves the room. A chart with
+ * less text keeps the difference as space under its heading and under its plot. Only a chart whose plot changes is
+ * drawn again.
+ */
+export function levelScaleGroups(doc: BoardplotDoc, drawn: readonly { name: string; chart: DrawnChart; redraw: (place: PlotPlace) => void }[]): void {
+  for (const charts of scaleGroupsOf(doc).values()) {
+    const rows = new Map<number, typeof drawn[number][]>();
+    for (const entry of drawn) {
+      const { geo, geo: { size } } = entry.chart;
+      // Bars and dots run along the width: their plot height is no length.
+      if (!valueFitOf(geo) && charts.some(({ name }) => name === entry.name)) rows.set(size.height, [...(rows.get(size.height) ?? []), entry]);
+    }
+    for (const row of rows.values()) {
+      const members = row.map((entry) => ({ entry, geometry: entry.chart.geo, room: 0, cut: 0, place: undefined as PlotPlace | undefined }));
+      const uneven = () => {
+        const heights = members.map(({ geometry }) => scaleRect(geometry).h);
+        return maxOf(heights) - minOf(heights) > 0.01;
+      };
+      if (!uneven()) continue;
+      try {
+        // A chart can answer the new room with a key row or another gap under its heading: place the plots again then.
+        for (let pass = 0, moved = true; pass < 4 && moved; pass++) {
+          moved = false;
+          // The rows each plot can stand in: its own and those it gave up before.
+          const spans = members.map(({ geometry, room, cut }) => {
+            const { y, h } = scaleRect(geometry);
+            return { top: y - room, bottom: y + h + cut };
+          });
+          const height = minOf(spans.map(({ top, bottom }) => bottom - top));
+          const base = maxOf(spans.map(({ top }) => top + height));
+          members.forEach((member, i) => {
+            const { top, bottom } = spans[i]!;
+            const foot = Math.min(bottom, base);
+            const { y, h } = scaleRect(member.geometry);
+            if (Math.abs(foot - y - h) < 0.01 && Math.abs(height - h) < 0.01) return;
+            moved = true;
+            const { request, geo: { size, mode } } = member.entry.chart;
+            const theme = mode === 'compact' ? themeForDensity(request.theme, 'compact', size.width) : request.theme;
+            const margin = request.options.margin as { bottom?: number } | undefined;
+            Object.assign(member, { cut: bottom - foot, room: foot - height - top });
+            member.place = { size, [HEAD_ROOM]: member.room, margin: { ...margin, bottom: (margin?.bottom ?? canvasMargin(theme, size.width).bottom) + member.cut },
+              ...(endsInKey(member.geometry) ? { [END_LABEL_KEY]: true } : {}) };
+            member.geometry = requireGeometry(layoutResolvedRequest(placed(request, member.place))) as Geometry;
+          });
+        }
+      } catch { continue; }
+      // A chart that has no room for the shared height, or would lose a label at it, keeps the group as it was drawn.
+      if (uneven() || members.some(({ entry, geometry }) => losesWords(entry.chart.geo, geometry))) continue;
+      for (const { place, entry } of members) if (place) entry.redraw(place);
+    }
+  }
+}
+
+/**
+ * Charts of one height that levelScaleGroups could not give one plot height draw one value at two lengths:
+ * say so, because the reader compares the lengths.
  */
 export function warnUnequalScaleGroups(doc: BoardplotDoc, envelope: DocumentEnvelope, drawn: readonly { name: string; chart: DrawnChart }[]): void {
   for (const [group, charts] of scaleGroupsOf(doc)) {
     const members = charts.flatMap((chart) => drawn.filter((entry) => entry.name === chart.name).map((entry) => ({ chart, geo: entry.chart.geo })));
     const first = members[0];
-    const other = members.find(({ geo }) => geo.size.height === first!.geo.size.height && Math.abs(geo.plot.h - first!.geo.plot.h) > 1);
+    const other = members.find(({ geo }) => geo.size.height === first!.geo.size.height && Math.abs(scaleRect(geo).h - scaleRect(first!.geo).h) > 1);
     if (!first || !other) continue;
     envelope.warnings.push(completeChartDiagnostic(doc, other.chart, {
       code: 'scale-group-plot-height',
@@ -553,7 +632,7 @@ function layoutFailure(chart: DocChart, error: unknown): DocumentFinding {
 }
 
 /** `target` is the caller's argument: it beats the chart's options.target. */
-function resolveRequest(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEnvelope, target?: RenderTarget) {
+function resolveRequest(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEnvelope, target?: RenderTarget, place?: PlotPlace) {
   const validated = validateChartInput(doc, chart, envelope);
   if (!validated) return null;
   const request = resolveChartRequest({
@@ -561,7 +640,7 @@ function resolveRequest(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEn
     annotations: validated.chart.annotations as Annotation[] | undefined,
     ...(target === undefined ? {} : { target }),
   }, { theme: doc.theme, locale: doc.locale });
-  return { validated, request };
+  return { validated, request: place ? placed(request, place) : request };
 }
 
 /** What the CLI render adds to the serializer: the id scope and a transparent canvas. */
@@ -570,8 +649,8 @@ interface SvgWriteOptions { idScope?: string; background?: false }
 /** The warnings that name a height. A render gives them no patch: only a drawn height is a patch, and `measure` draws it. */
 const SIZE_PATCH_CODES: ReadonlySet<string> = new Set(['aspect-cap', 'height-off-ladder', 'plot-under-floor', 'plot-under-min']);
 
-function drawn(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEnvelope, write: SvgWriteOptions = {}, target?: RenderTarget, verify?: HeightVerifier, proveFormat?: FormatPatchCheck) {
-  const resolved = resolveRequest(doc, chart, envelope, target);
+function drawn(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEnvelope, write: SvgWriteOptions = {}, target?: RenderTarget, verify?: HeightVerifier, proveFormat?: FormatPatchCheck, place?: PlotPlace) {
+  const resolved = resolveRequest(doc, chart, envelope, target, place);
   if (!resolved) return null;
   return judged(chart, resolved, requireGeometry(layoutResolvedRequest(resolved.request)) as Geometry, envelope, true, write, verify, proveFormat);
 }
@@ -703,8 +782,8 @@ export function drawsWithOptions(
 }
 
 /** Lay one chart out and run the norm lints; null when it is refused. `proveFormats`: a format-hides-values patch is offered only where the chart drawn with it no longer warns. */
-export function layoutChart(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEnvelope, write: SvgWriteOptions = {}, target?: RenderTarget, proveFormats = true): DrawnChart | null {
-  return completing(doc, chart, envelope, () => drawn(doc, chart, envelope, write, target, undefined, proveFormats ? formatPatchCheck(doc, chart, target) : undefined));
+export function layoutChart(doc: BoardplotDoc, chart: DocChart, envelope: DocumentEnvelope, write: SvgWriteOptions = {}, target?: RenderTarget, proveFormats = true, place?: PlotPlace): DrawnChart | null {
+  return completing(doc, chart, envelope, () => drawn(doc, chart, envelope, write, target, undefined, proveFormats ? formatPatchCheck(doc, chart, target) : undefined, place));
 }
 
 /**

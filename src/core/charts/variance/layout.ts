@@ -110,7 +110,7 @@ import { textScaleOf } from '../../typeFloors';
 import { disclosureNote } from '../../notes';
 import { maxOf, pushAll } from '../../arrays';
 import { emptyIdRecord } from '../../idRecords';
-import { categoryInsetOf, insetRange, categoryGapsOf, columnShareOf, VARIANCE_BAND_SHARE } from '../../grid/categoryInset';
+import { categoryInsetOf, insetRange, categoryGapsOf, columnShareOf, sharedNamesOf, VARIANCE_BAND_SHARE } from '../../grid/categoryInset';
 import { labelOn } from '../labelOn';
 import { semanticPalettePaint } from '../../palettePaint';
 
@@ -788,6 +788,7 @@ export function layoutVariance(
   const planRow = (b: typeof band, rotate?: false) =>
     planCategoryRow({
       ...categoryLabelsAndMarks(cats, { count: authoredFootnoteCount(options), warnings }, partialAxisWords(options.strings, options, legendInput?.items.some(item => item.id === RUNNING_PERIOD_LEGEND_ID) || partialNamed), running),
+      ...sharedNamesOf(options),
       centers: cats.map((_, ci) => b.center(ci)),
       step: b.step,
       fonts: [tickFont, { family: theme.type.family, ...theme.type.footnote }],

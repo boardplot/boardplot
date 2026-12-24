@@ -107,7 +107,7 @@ const repeatTemplateSchema = z
       .optional()
       .describe('Panel id template; defaults to the slice value and may contain the dimension placeholder.'),
     type: z.string().min(1).describe('Registered chart type repeated for every slice.'),
-    title: z.string().min(1).optional().describe('Panel title template; may contain the dimension placeholder.'),
+    title: z.string().min(1).optional().describe('Panel title template; may contain the dimension placeholder. Default with repeat.facet: the label of the series or category of the panel, or its id where it has no label; a title in the template options, also false, keeps its place.'),
     caption: z.string().min(1).optional().describe('Panel caption template; may contain the dimension placeholder.'),
     data: z
       .union([
