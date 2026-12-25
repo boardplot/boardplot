@@ -60,28 +60,10 @@ const ID_SCOPE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
  * token or coordinate, and a chart whose category label is not expressible is
  * exactly as unrenderable as one whose fill is not a color.
  *
- * Returns the index and UTF-16 code unit of the first offending unit.
+ * In Unicode mode a surrogate matches only when unpaired. The match
+ * index still counts UTF-16 units, as the error message does.
  */
-function xmlCharFault(value: string): { index: number; unit: number } | undefined {
-  for (let i = 0; i < value.length; i += 1) {
-    const unit = value.charCodeAt(i);
-    if (unit >= 0x20 && unit <= 0xd7ff) continue;
-    if (unit === 0x09 || unit === 0x0a || unit === 0x0d) continue;
-    if (unit >= 0xe000 && unit <= 0xfffd) continue;
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      // High surrogate: legal only as the first half of a pair. Reading past
-      // the end yields NaN, which fails the range test — a trailing high
-      // surrogate is a fault, as it must be.
-      const low = value.charCodeAt(i + 1);
-      if (low >= 0xdc00 && low <= 0xdfff) {
-        i += 1;
-        continue;
-      }
-    }
-    return { index: i, unit };
-  }
-  return undefined;
-}
+const XML_FAULT = /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/u;
 
 const codePointName = (unit: number) => `U+${unit.toString(16).toUpperCase().padStart(4, '0')}`;
 
@@ -104,16 +86,17 @@ function printable(value: string): string {
 export class XmlCharError extends Error {}
 
 function assertXmlText(value: string, channel: string): string {
-  const fault = xmlCharFault(value);
-  if (!fault) return value;
+  const index = value.search(XML_FAULT);
+  if (index < 0) return value;
+  const unit = value.charCodeAt(index);
   const kind =
-    fault.unit >= 0xd800 && fault.unit <= 0xdfff
+    unit >= 0xd800 && unit <= 0xdfff
       ? 'unpaired surrogate'
-      : fault.unit === 0xfffe || fault.unit === 0xffff
+      : unit === 0xfffe || unit === 0xffff
         ? 'non-character'
         : 'control character';
   throw new XmlCharError(
-    `invalid XML character ${codePointName(fault.unit)} (${kind}) at index ${fault.index} ` +
+    `invalid XML character ${codePointName(unit)} (${kind}) at index ${index} ` +
       `of ${channel} '${printable(value)}': XML 1.0 cannot represent it, ` +
       `not even as a character reference — remove it from the source string`,
   );
@@ -128,12 +111,10 @@ function assertXmlText(value: string, channel: string): string {
  * content, they are emitted as character references: identical meaning in
  * content, and the only way an attribute keeps them.
  */
-const ESCAPABLE = /[&<>"\t\n\r]/;
+// One scan rules out escaping and every possible XML fault, including a lone surrogate.
+const NEEDS_CHECK = /[&<>"\x00-\x1f\ud800-\udfff\ufffe\uffff]/;
 const esc = (s: string, channel = 'text') => {
-  // Most channels (numbers, ids, colors) carry none of the seven escapable
-  // characters; one combined test skips the replace chain for them. The
-  // fault scan still runs on every path, so refusals are unchanged.
-  if (!ESCAPABLE.test(s)) return assertXmlText(s, channel);
+  if (!NEEDS_CHECK.test(s)) return s;
   return assertXmlText(s, channel)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
