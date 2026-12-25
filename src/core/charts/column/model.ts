@@ -279,8 +279,10 @@ export interface BarPlace {
 
 /** Phase 2 output. */
 export interface ColumnMarkGeometry {
+  /** Builds the bar records after the staircase has accepted its padding. */
+  prepareStack?: () => void;
   /** Inserts the already positioned stack segments in their original paint order. */
-  paintStack?: (draw?: boolean) => SceneNode[];
+  paintStack?: () => SceneNode[];
   /** In paint order, from the frame's own nodes on. */
   nodes: SceneNode[];
   axes: AxisGeometry[];

@@ -144,7 +144,8 @@ function flagMarkerAt(
 
 type BarGeometry = Pick<ColumnMarkGeometry, 'rangeMarks' | 'bars' | 'subCenters' | 'segEdges' | 'flagMarkers'> & {
   rangeNodes: SceneNode[];
-  paintSegments?: (draw: boolean) => SceneNode[];
+  prepareStack?: () => void;
+  paintSegments?: () => SceneNode[];
 };
 
 export function stackSegmentRect(x: number, w: number, y: ColumnArea['y'], start: number, end: number): Rect {
@@ -210,7 +211,7 @@ function columnBars(
   marks: ColumnMarks,
   nodes: SceneNode[],
   claims: OccupiedIndex,
-  deferSegments: boolean,
+  deferBars: boolean,
 ): BarGeometry {
   const { cats, dataSeries, variant, plottedOf, rangeOf, absOf, valueSpec, anomaly, stacks } = domain;
   const { band, y, y0 } = area;
@@ -249,6 +250,8 @@ function columnBars(
       shows: { value: texts.shown },
     });
   };
+  // Labels use the claimed rectangles. Only a break can add strokes or split a rectangle.
+  const deferSegments = variant !== 'grouped' && !domain.activeBreak;
   let rectIndex = 0;
   const buildBars = (claimed?: Rect[]) => cats.forEach((c, ci) => {
     const bx = band.position(ci);
@@ -304,7 +307,7 @@ function columnBars(
       const rect = claimed ? claimed[rectIndex++]! : stackSegmentRect(bx, bw, y, v0, v1);
       const bar = { s, si, c, ci, v, rect };
       if (!deferSegments) paintSegment(bar, nodes, claims);
-      else if (!claimed) claims.claim(rect, 'mark', owner, 'segment');
+      else if (!claimed && (deferBars || v0 !== v1)) claims.claim(rect, 'mark', owner, 'segment');
       segs.push({ seriesId: s.id, rect, nodeId });
       bars.push(bar);
     });
@@ -319,29 +322,22 @@ function columnBars(
   });
   // Staircase padding consumes only the obstacles. Keep bar records and label lookups
   // for the selected pass. Whiskers and anomaly furniture need the ordinary preparation.
-  let claimed: Rect[] | undefined;
-  if (deferSegments && !anomaly && domain.annList.length === 0 && !cats.some(c => c.partial)
+  let prepareStack;
+  if (deferSegments && deferBars && !anomaly && domain.annList.length === 0 && !cats.some(c => c.partial)
     && isCachedTextMeasurer(domain.measure) && dataSeries.every(s => s.vals.every(val => !val.range))) {
-    claimed = [];
-    for (let ci = 0; ci < stacks.length; ci++) {
-      const x = band.position(ci);
-      const segments = stacks[ci]!.segments;
-      for (let si = 0; si < segments.length; si++) {
-        const seg = segments[si];
-        if (!seg || seg.value === 0) continue;
-        const rect = stackSegmentRect(x, band.bandwidth, y, seg.start, seg.end);
-        claimed.push(rect);
-        claims.claim(rect, 'mark', { seriesId: dataSeries[si]!.id, categoryId: cats[ci]!.id }, 'segment');
-      }
-    }
+    const claimed: Rect[] = [];
+    eachStackRect(domain, area, (rect, categoryId, seriesId) => {
+      claimed.push(rect);
+      claims.claim(rect, 'mark', { seriesId, categoryId }, 'segment');
+    }, false);
+    prepareStack = () => buildBars(claimed);
   } else buildBars();
-  const paintSegments = deferSegments ? (draw: boolean) => {
-    if (claimed) buildBars(claimed);
+  const paintSegments = deferSegments ? () => {
     const segments: SceneNode[] = [];
-    if (draw) for (const bar of bars) if (bar.v !== 0) paintSegment(bar, segments);
+    for (const bar of bars) if (bar.v !== 0) paintSegment(bar, segments);
     return segments;
   } : undefined;
-  return { rangeMarks, rangeNodes, bars, subCenters, segEdges, flagMarkers, paintSegments };
+  return { rangeMarks, rangeNodes, bars, subCenters, segEdges, flagMarkers, prepareStack, paintSegments };
 }
 
 /**
@@ -682,9 +678,8 @@ export function layoutColumnMarks(
   if (domain.connectorsOn && domain.variant !== 'grouped') stackConnectors({ ...domain, axis: 'y', scale: area.y, band: area.band }, nodes, claims);
   const marks: ColumnMarks = { bars: [], referenceTicks: [], ...(ribbons.length > 0 ? { ribbons } : {}) };
   const barsAt = nodes.length;
-  // A staircase retry needs the rectangles of ordinary segments before it needs their ink or value strings.
-  const deferSegments = (measureSegments || area.stairTop !== undefined && !paintStaircase) && domain.variant !== 'grouped' && !domain.activeBreak;
-  const { rangeNodes, paintSegments, ...bars } = columnBars(domain, paints, area, marks, nodes, claims, deferSegments);
+  const deferBars = measureSegments || area.stairTop !== undefined && !paintStaircase;
+  const { rangeNodes, paintSegments, ...bars } = columnBars(domain, paints, area, marks, nodes, claims, deferBars);
   if (rangeNodes.length > 0) {
     pushAll(nodes, rangeNodes);
     marks.ranges = bars.rangeMarks;
@@ -738,7 +733,7 @@ export function layoutColumnMarks(
   const scene = { nodes, axes, marks, ...bars, refTickYs, behindTickYs, planEnds, netLineEnd };
   if (!paintSegments) return scene;
   const at = barsAt + behindTicks.length;
-  return { ...scene, paintStack: (draw = true) => nodes.slice(0, at).concat(paintSegments(draw), nodes.slice(at)) };
+  return { ...scene, paintStack: () => nodes.slice(0, at).concat(paintSegments(), nodes.slice(at)) };
 }
 
 

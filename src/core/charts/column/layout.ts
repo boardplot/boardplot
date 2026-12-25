@@ -1301,7 +1301,7 @@ function layoutColumnPass(
     if (stair.deficit > 0.5) return { retry: { deficit: stair.deficit } };
   }
   if (testingAxis) throw AXIS_PROBE_INCONCLUSIVE;
-  if (scene.paintStack) scene.nodes = scene.paintStack(!measureSegments);
+  scene.prepareStack?.();
   const digits: DigitSeats = { requests: [], slivers: [], warningAt: 0, tooThin: new Set() };
   const labelWarnings: LintWarning[] = [];
   // At the smallest font one wide value hides the entire segment row. When
@@ -1436,6 +1436,7 @@ function layoutColumnPass(
     valueLineReserve, tickReserve: tickReserve <= size.width / 3 ? tickReserve : 0, tickSeated: !lastTick, edgeAir,
     unseated: unseatedLabels.length, seatNeed, ...(staircase ? { staircase } : {}),
     finish: () => {
+      if (scene.paintStack && !measureSegments) scene.nodes = scene.paintStack();
       const paintWarningRules: PaintWarningRule[] = [];
       if (!measuring) warnings.splice(colorWarningsAt + digitWarnings, 0, ...rectSeriesAdjacentWarnings(scene.nodes, paints.css, 'vertical', domain.highlights, theme, { rules: paintWarningRules, before: colorRulesAfter + digitWarnings }));
       const geometry = assembleColumnGeometry(domain, area, scene, solved, annotated, tierState, pointFont, growthPoints, ratioTierResult, occupied, warnings, paintWarningRules, lane, measuring, placed, pass.floorPlot);
