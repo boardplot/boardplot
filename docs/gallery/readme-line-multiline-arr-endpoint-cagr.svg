@@ -24,10 +24,14 @@
 <text data-id="axis:y:tick:8" data-part="tick" data-bp-role="axis" x="28" y="142.93" text-anchor="start" font-size="12" font-weight="400" fill="#5B6B86" style="font-variant-numeric: tabular-nums"><tspan x="28" dy="0">200</tspan></text>
 <line data-id="axis:y:baseline-disclosure:1" data-part="baselineDisclosure" x1="52.27" y1="384.43" x2="57.27" y2="375.77" stroke="#0B1B3A" stroke-width="1"/>
 <line data-id="axis:y:baseline-disclosure:2" data-part="baselineDisclosure" x1="55.73" y1="386.43" x2="60.73" y2="377.77" stroke="#0B1B3A" stroke-width="1"/>
-<line data-id="axis:baseline" data-part="baseline" x1="56.50" y1="388.10" x2="755.25" y2="388.10" stroke="#0B1B3A" stroke-width="1"/>
 <path data-id="casing:mark:line:license:0" data-part="lineCasing" d="M114.73 257.65L231.19 266.96L347.65 280.94L464.10 299.58L580.56 313.56" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
-<path data-id="mark:line:license:0" data-part="line" d="M114.73 257.65L231.19 266.96L347.65 280.94L464.10 299.58L580.56 313.56" fill="none" stroke="#4e5b74" stroke-width="2" stroke-linejoin="round"/>
 <path data-id="casing:mark:line:license:0:fc" data-part="lineCasing" d="M580.56 313.56L697.02 339.96" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<path data-id="casing:mark:line:maintenance:0" data-part="lineCasing" d="M114.73 301.13L231.19 304.24L347.65 307.34L464.10 313.56L580.56 325.98" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<path data-id="casing:mark:line:maintenance:0:fc" data-part="lineCasing" d="M580.56 325.98L697.02 329.09" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<path data-id="casing:mark:line:cloud:0" data-part="lineCasing" d="M114.73 375.68L231.19 347.72L347.65 316.66L464.10 266.96L580.56 214.16" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<path data-id="casing:mark:line:cloud:0:fc" data-part="lineCasing" d="M580.56 214.16L697.02 156.70" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<line data-id="axis:baseline" data-part="baseline" x1="56.50" y1="388.10" x2="755.25" y2="388.10" stroke="#0B1B3A" stroke-width="1"/>
+<path data-id="mark:line:license:0" data-part="line" d="M114.73 257.65L231.19 266.96L347.65 280.94L464.10 299.58L580.56 313.56" fill="none" stroke="#4e5b74" stroke-width="2" stroke-linejoin="round"/>
 <path data-id="mark:line:license:0:fc" data-part="line" d="M580.56 313.56L697.02 339.96" fill="none" stroke="#4e5b74" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="butt" stroke-linejoin="round"/>
 <rect data-id="marker:license:fy20" data-part="marker" x="111.73" y="254.65" width="6" height="6" fill="#4e5b74"/>
 <rect data-id="marker:license:fy21" data-part="marker" x="228.19" y="263.96" width="6" height="6" fill="#4e5b74"/>
@@ -35,9 +39,7 @@
 <rect data-id="marker:license:fy23" data-part="marker" x="461.10" y="296.58" width="6" height="6" fill="#4e5b74"/>
 <rect data-id="marker:license:fy24" data-part="marker" x="577.56" y="310.56" width="6" height="6" fill="#4e5b74"/>
 <rect data-id="marker:license:fy25" data-part="marker" x="694.02" y="336.96" width="6" height="6" fill="#FFFFFF" stroke="#4e5b74" stroke-width="1.5"/>
-<path data-id="casing:mark:line:maintenance:0" data-part="lineCasing" d="M114.73 301.13L231.19 304.24L347.65 307.34L464.10 313.56L580.56 325.98" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
 <path data-id="mark:line:maintenance:0" data-part="line" d="M114.73 301.13L231.19 304.24L347.65 307.34L464.10 313.56L580.56 325.98" fill="none" stroke="#7d899e" stroke-width="2" stroke-linejoin="round"/>
-<path data-id="casing:mark:line:maintenance:0:fc" data-part="lineCasing" d="M580.56 325.98L697.02 329.09" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
 <path data-id="mark:line:maintenance:0:fc" data-part="line" d="M580.56 325.98L697.02 329.09" fill="none" stroke="#7d899e" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="butt" stroke-linejoin="round"/>
 <path data-id="marker:maintenance:fy20" data-part="marker" d="M114.73 297.13L118.73 301.13L114.73 305.13L110.73 301.13Z" fill="#7d899e" stroke-linejoin="round"/>
 <path data-id="marker:maintenance:fy21" data-part="marker" d="M231.19 300.24L235.19 304.24L231.19 308.24L227.19 304.24Z" fill="#7d899e" stroke-linejoin="round"/>
@@ -45,9 +47,8 @@
 <path data-id="marker:maintenance:fy23" data-part="marker" d="M464.10 309.56L468.10 313.56L464.10 317.56L460.10 313.56Z" fill="#7d899e" stroke-linejoin="round"/>
 <path data-id="marker:maintenance:fy24" data-part="marker" d="M580.56 321.98L584.56 325.98L580.56 329.98L576.56 325.98Z" fill="#7d899e" stroke-linejoin="round"/>
 <path data-id="marker:maintenance:fy25" data-part="marker" d="M697.02 325.09L701.02 329.09L697.02 333.09L693.02 329.09Z" fill="#FFFFFF" stroke="#7d899e" stroke-width="1.5" stroke-linejoin="round"/>
-<path data-id="casing:mark:line:cloud:0" data-part="lineCasing" d="M114.73 375.68L231.19 347.72L347.65 316.66L464.10 266.96L580.56 214.16" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<path data-id="casing:cross:cloud" data-part="lineCasing" d="M402.08 293.43L408.52 290.68L414.96 287.94M359.70 311.52L367.06 308.38L374.41 305.24" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
 <path data-id="mark:line:cloud:0" data-part="line" d="M114.73 375.68L231.19 347.72L347.65 316.66L464.10 266.96L580.56 214.16" fill="none" stroke="#1E4FD8" stroke-width="2.5" stroke-linejoin="round"/>
-<path data-id="casing:mark:line:cloud:0:fc" data-part="lineCasing" d="M580.56 214.16L697.02 156.70" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
 <path data-id="mark:line:cloud:0:fc" data-part="line" d="M580.56 214.16L697.02 156.70" fill="none" stroke="#1E4FD8" stroke-width="2.5" stroke-dasharray="4 3" stroke-linecap="butt" stroke-linejoin="round"/>
 <circle data-id="marker:cloud:fy20" data-part="marker" cx="114.73" cy="375.68" r="3" fill="#1E4FD8"/>
 <circle data-id="marker:cloud:fy21" data-part="marker" cx="231.19" cy="347.72" r="3" fill="#1E4FD8"/>
