@@ -15,7 +15,7 @@ import { labelCtx, leaderFor, sideLeaderEnd, leaderPieces, PRIORITY, type LabelR
 import { circleGap, type NameMark } from '../../label/ownership';
 import { marksAtMiddle, marksBeside, middleNearerOther, nameReadsAsOwn } from './nameReading';
 import type { Id } from '../../types/cell';
-import type { LintWarning, Paint, ShownTexts } from '../../types/scene';
+import type { LintWarning, Paint, PlacedLabel, ShownTexts } from '../../types/scene';
 import { HIGHLIGHT_RING_GAP, quadrantBoxRect, type PlacedPoint, type ScatterMarkGeometry } from './marks';
 import {
   QUADRANT_BOXES,
@@ -837,6 +837,20 @@ function pointLabelRequests(
       ...(bubbleMode ? { anchor: { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r }, leaderClear: true } : {}),
     });
   }
+}
+
+/** A seat between bubbles is safe when each nearer bubble prints its name or has no name to print. */
+export function misplacedBubbleNames(requests: LabelRequest[], labels: PlacedLabel[], points: ScatterMarkGeometry['marks']['points'], ctx: SolveCtx) {
+  const hidden = new Set(labels.filter(l => l.hidden && l.id.startsWith('point:')).map(l => l.owner.pointId));
+  const missing = points.filter(p => hidden.has(p.id));
+  if (!missing.length) return [];
+  return requests.flatMap(request => {
+    if (request.candidates.at(-1)?.penalty !== BETWEEN_TIER || !request.id.startsWith('point:') || ctx.labelOffsets?.[request.id]) return [];
+    const label = labels.find(l => l.id === request.id)!;
+    if (label.hidden || label.pinned || label.leader || !request.candidates.some(c => c.penalty === BETWEEN_TIER && c.rect === label.rect)) return [];
+    const own = points.find(p => p.id === request.owner.pointId)!;
+    return middleNearerOther(label.rect, own, missing, request.font.size) ? [{ request, label }] : [];
+  });
 }
 
 /** Phase 3: every label request, in the order the solver takes them. */

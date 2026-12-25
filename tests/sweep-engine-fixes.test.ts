@@ -56,7 +56,8 @@ describe('chart layout edge cases', () => {
 
   // A point name that found no clear seat kept the places it had tried, and those blocked the free seats of other names.
   it('a scatter name takes no place beyond its own when it finds no clear seat (story-use-case-matrix)', () => {
-    const geometry = layoutFixture('scatter', 'story-use-case-matrix', { labels: { value: true }, trend: { label: 'Trend' }, size: { width: 318 } });
+    // Keep the original height. On a shorter card the name needs a leader whose segments also take space.
+    const geometry = layoutFixture('scatter', 'story-use-case-matrix', { labels: { value: true }, trend: { label: 'Trend' }, size: { width: 318, height: 1148.1 } });
     // The name and the value.
     expect(geometry.debug.occupied.filter((claim: any) => claim.kind === 'label' && claim.owner.pointId === 'code-review')).toHaveLength(2);
   });
@@ -71,6 +72,15 @@ describe('chart layout edge cases', () => {
     expect(gap('score-vs-cost-frontier', 'f', 'g')).toBeGreaterThan(14);
     expect(gap('story-use-case-matrix', 'payment-reminders', 'expense-audit')).toBeGreaterThan(14);
     expect(gap('story-use-case-matrix', 'route-planning', 'ticket-triage')).toBeGreaterThan(14);
+  });
+
+  // A long name took the space above a smaller bubble and left that bubble without its own name.
+  it('a bubble keeps its own name before a neighbour can take the same place', () => {
+    const { labels, marks } = layoutFixture('scatter', 'story-use-case-matrix', { size: { width: 340 } });
+    const bubble = marks.points.find((p: { id: string }) => p.id === 'expense-audit');
+    const name = labels.find((l: { id: string }) => l.id === `point:${bubble.id}`);
+    expect(name.hidden).toBeUndefined();
+    expect(name.rect.x + name.rect.w / 2).toBeCloseTo(bubble.cx);
   });
 
   // A dot scatter lost two names with free room: a seat across the 2x2 divider was dropped

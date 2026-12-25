@@ -106,6 +106,21 @@ it('grows an automatic height inside the ladder until the furniture budget holds
   expect(measure({ type: 'mekko', data: fixture.data, options: { ...fixture.options, size: { width: 720 } } } as never).naturalHeight).toBe(body.size.height);
 });
 
+// A 340 px card with a long event key or many point names was more than three times as high as wide, most of it stretched plot.
+it('stops the plot of a card at 1.5 times its width, and leaves rows their height', () => {
+  const ratio = (type: string, id: string) => {
+    const fixture = getFixtures(type).find(f => f.id === id)!;
+    const spec = { type, data: fixture.data, annotations: fixture.annotations, options: { ...fixture.options, size: { width: 340 } } };
+    const { plot } = layoutResolvedRequest(resolveChartRequest(spec as never)) as Geometry;
+    return plot.h / plot.w;
+  };
+  for (const [type, id] of [['combo', 'events-key-only'], ['scatter', 'story-use-case-matrix']] as const) {
+    expect(ratio(type, id), id).toBeLessThanOrEqual(1.51);
+    expect(ratio(type, id), id).toBeGreaterThan(1.45);
+  }
+  expect(ratio('dot', 'long-labels-lollipop')).toBeGreaterThan(3);
+});
+
 // Prevents the narrow last column of a percent mekko from losing every share: the plot gave up a gutter for them and drew nothing in it.
 it('prints the shares of a narrow last mekko column in the gutter at 375 px', () => {
   const fixture = getFixtures('mekko').find(f => f.id === 'stacked100-market-map')!;
@@ -1158,7 +1173,8 @@ it('keeps the plot share of an automatic Pareto card whose rotated names grow wi
   for (const width of [320, 400]) {
     const geo = measure({ type: 'pareto', data: { items: names.map((label, i) => ({ id: `c${i}`, label, value: values[i] })) },
       options: { title: 'Minutes of downtime by root cause', subtitle: { measure: 'Downtime', period: 'FY25' }, unit: 'minutes', threshold: 95, size: { width } } } as never).geometry as Geometry;
-    expect(geo.plot.h / geo.size.height).toBeGreaterThanOrEqual(0.4);
+    // The plot of a card also stops at 1.5 times its width.
+    expect(Math.max(geo.plot.h / geo.size.height / 0.4, geo.plot.h / geo.plot.w / 1.49)).toBeGreaterThanOrEqual(1);
   }
 });
 
@@ -2093,12 +2109,12 @@ it('drops the category title when it would hide a label, and keeps an empty titl
 });
 
 // The height of a narrow card with an event lane came from wider cards without the title, so the title took its row from the plot.
-it('gives a category title the same height on a narrow card as on a wide one', () => {
+it('gives a category title its own row on a narrow card and leaves the plot its height', () => {
   const { data, options, annotations } = getFixtures('combo').find(f => f.id === 'weekly-events-lane')!;
-  const height = (width: number, categoryAxis?: { title: string }) => layoutResolvedRequest(resolveChartRequest({
-    type: 'combo', data, annotations, options: { ...options, size: { width }, ...(categoryAxis ? { categoryAxis } : {}) },
-  } as never)).size.height;
-  expect(height(320, { title: 'Week' }) - height(320)).toBeCloseTo(height(480, { title: 'Week' }) - height(480));
+  const plot = (categoryAxis?: { title: string }) => (layoutResolvedRequest(resolveChartRequest({
+    type: 'combo', data, annotations, options: { ...options, size: { width: 320 }, ...(categoryAxis ? { categoryAxis } : {}) },
+  } as never)) as Geometry).plot.h;
+  expect(plot({ title: 'Week' })).toBeGreaterThan(plot() - 1);
 });
 
 // Four groups of three labelled bars were refused on the slide-16x9 preset while the space between the groups stood empty.
