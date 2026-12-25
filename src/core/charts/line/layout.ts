@@ -1411,39 +1411,40 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
         || !edges.some(edge => rectsOverlap(candidate.rect, edge, 2)));
     }
   }
-  // a value folded into its name prints there, not at its point,
-  // when the name's fitted lines hold it; otherwise it stays owed.
+  const { labelRequests } = plan;
+  // A rank name takes the value's printed texts only if its fitted lines still hold the value.
   const folded = (options as { [BUMP_FOLDED]?: ReadonlyMap<string, string> })[BUMP_FOLDED];
   const hosts = new Map<Id, Id>();
-  for (const name of folded ? [...reserves.endpoint.endLabels, ...reserves.startLabels] : []) {
+  if (folded) for (const name of [...reserves.endpoint.endLabels, ...reserves.startLabels]) {
     const id = `point:${name.s.id}:${domain.cats[name.ci]!.id}`;
-    if (folded!.has(id) && name.lines.join(' ').includes(`· ${folded!.get(id)}`)) hosts.set(id, name.id);
+    if (folded.has(id) && name.lines.join(' ').includes(`· ${folded.get(id)}`)) hosts.set(id, name.id);
   }
-  for (const request of plan.labelRequests) if (hosts.has(request.id)) {
+  if (hosts.size) for (const request of labelRequests) if (hosts.has(request.id)) {
     Object.assign(request, { redundant: true, suppressedAs: 'redundant' });
-    // The name prints the value after its '·': it states the value's texts.
-    const host = request.shows && plan.labelRequests.find((name) => name.id === hosts.get(request.id));
+    const host = request.shows && labelRequests.find(name => name.id === hosts.get(request.id));
     if (host) host.shows = request.shows;
   }
-  const solveCtx: SolveCtx = labelCtx(theme, size, domain.options, {
-    density: env.density,
-    measure,
-    plot: area.plot,
-    labelPad: 2,
-    ...(domain.labelModes.values === 'all' && !domain.isStacked ? { valueRows: domain.drawnSeries.map(series => ({
-      ids: domain.cats.flatMap((category, ci) => typeof series.vals[ci]?.labelOverride === 'string' ? [] : [`point:${series.id}:${category.id}`]),
-      alternate: true,
-      // A rank chart folds a value that finds no seat into the name instead (below).
-      keepEnds: !env.isBump,
-    })), rowsFill: !env.isBump && !(VALUES_LAST in options) } : {}),
-    // A value reads as its own point's (label/ownership.ts); stacked values sit in their bands.
-    ...(domain.isStacked || (!reserves.annList.length && !plan.labelRequests.some(request => request.kind === 'point')) ? {} : {
-      pointOwnership: {
-        points: scene.marks.series.flatMap((series) => series.points.map((p) => ({ seriesId: series.seriesId, categoryId: p.categoryId, x: p.x, y: p.y }))),
-        categoryX: new Map(domain.cats.map((c, ci) => [c.id, area.xOf(ci)])),
-      },
-    }),
-  });
+  const rows = domain.labelModes.values === 'all' && !domain.isStacked;
+  const rowsFill = rows && !env.isBump && !(VALUES_LAST in options);
+  // When even the alternate row has an impossible seat, only the ends remain.
+  // If the ends and categories go first, removing interiors cannot free any of their seats.
+  const last = domain.cats.length - 1;
+  const free = rowsFill && domain.drawnSeries.length === 1 && !domain.fan && !reserves.annList.length && !options.events
+    && !options.labelPlacements && !options.labelOffsets && !options.focus && env.density !== 'minimal'
+    && area.categoryOrder.size === domain.cats.length && labelRequests[last]?.kind === 'point'
+    && labelRequests.some((r, i) => i <= last && (last - i) % 2 === 0 && !r.candidates.length)
+    && labelRequests.every((r, i) => i > last ? r.kind === 'category' && r.priority >= PRIORITY.endpoint
+      : r.kind === 'point' && !r.redundant && r.owner.categoryId === domain.cats[i]!.id && typeof domain.drawnSeries[0]!.vals[i]?.labelOverride !== 'string'
+        && (i === 0 || i === last ? r.priority >= PRIORITY.endpoint : r.priority < PRIORITY.endpoint));
+  const solveCtx = labelCtx(theme, size, domain.options, { density: env.density, measure, plot: area.plot, labelPad: 2, rowsFill });
+  if (rows && !free) solveCtx.valueRows = domain.drawnSeries.map(series => ({
+    ids: domain.cats.flatMap((category, ci) => typeof series.vals[ci]?.labelOverride === 'string' ? [] : [`point:${series.id}:${category.id}`]),
+    alternate: true, keepEnds: !env.isBump,
+  }));
+  if (!domain.isStacked && (reserves.annList.length || labelRequests.some(r => r.kind === 'point'))) solveCtx.pointOwnership = {
+    points: scene.marks.series.flatMap(s => s.points.map(p => ({ seriesId: s.seriesId, categoryId: p.categoryId, x: p.x, y: p.y }))),
+    categoryX: new Map(domain.cats.map((c, ci) => [c.id, area.xOf(ci)])),
+  };
   return seatLinePass(draw, options, { legend, env, domain, paints, text, reserves, framed, area, lane: settled.lane, scene, plan, hosts, solveCtx, warnings }, occupied, gridKey);
 }
 
@@ -1502,7 +1503,8 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   const inlineFalls = (options as { [INLINE_FALLBACK]?: boolean })[INLINE_FALLBACK] === true || (options.seriesLabels === 'inline' && !legendShown);
   const nameLost = (label: PlacedLabel) => endNames.has(label.id) && label.hidden === 'collision' || inlineFalls && label.kind === 'series' && label.hidden !== undefined;
   /** The labels, or undefined where a name is lost: the solve stops there. */
-  const seat = (run: (onHidden: (label: PlacedLabel) => void) => SolveResult): SolveResult | undefined => {
+  const seat = (run: (onHidden?: (label: PlacedLabel) => void) => SolveResult): SolveResult | undefined => {
+    if (!inlineFalls && !endNames.size) return run();
     try {
       const result = run((label) => { if (nameLost(label)) throw NAME_LOST; });
       return result.placed.some(nameLost) ? undefined : result;
@@ -1550,9 +1552,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   }
   // Words under a running reading that the tick and day rows push out get a row of their own.
   const droppedWords = solved.placed.filter((l) => l.id.startsWith('xpartial:') && l.hidden !== undefined);
-  if (domain.x && droppedWords.length && !(options as { [X_PARTIAL_ROW]?: true })[X_PARTIAL_ROW]) {
-    return layoutLinePass(draw, { ...options, [X_PARTIAL_ROW]: true } as LineOptions);
-  }
+  if (domain.x && droppedWords.length && !(options as { [X_PARTIAL_ROW]?: true })[X_PARTIAL_ROW]) return layoutLinePass(draw, { ...options, [X_PARTIAL_ROW]: true } as LineOptions);
   // Words that find no seat in their own row either are named, so they never vanish without a trace.
   for (const label of droppedWords) {
     const names = plan.xPartialGroups[Number(label.id.slice('xpartial:'.length))] ?? [];
@@ -1577,7 +1577,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   }
   keepEndValueOrder(solved.placed, plan.labelRequests, solveCtx.pins, solveCtx.labelOffsets);
   applyValueAxisTitleInk(solved.placed);
-  for (const label of solved.placed) if (hosts.has(label.id)) label.printedIn = hosts.get(label.id)!;
+  if (hosts.size) for (const label of solved.placed) if (hosts.has(label.id)) label.printedIn = hosts.get(label.id)!;
   pushAll(warnings, solved.warnings);
   const drawn = { ...head, scene, plan, solved, occupied, warnings };
   const ratioTierResult = settleLineLabels(drawn);
