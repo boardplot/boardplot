@@ -422,18 +422,7 @@ function eventLegendItems(events: readonly LaneEvent[], glyphs: boolean, languag
 type Fonts = ReturnType<typeof eventFonts>;
 
 /** A measured block: header (glyph, group, date), title lines, detail lines. */
-interface Block {
-  ev: LaneEvent;
-  w: number;
-  h: number;
-  headerW: number;
-  /** Room for the glyph before the title when there is no header to carry it. */
-  lead: number;
-  title: string[];
-  titleW: number;
-  detail: string[];
-  detailW: number;
-}
+type Block = NonNullable<ReturnType<typeof wrapEventBlock>>;
 
 /** Holds the words of a bracketed group together through a wrap; measured as a space. */
 const JOIN = '\u2060';
@@ -465,17 +454,6 @@ function balancedWrap(text: string, font: FontSpec, maxW: number, maxLines: numb
 
 const width = (lines: string[], font: FontSpec, measure: TextMeasurer) => Math.max(0, ...lines.map((l) => measure(l, font).width));
 
-/** The header runs: the group, then the date. */
-function headerRuns({ group, date }: LaneEvent): { text: string }[] {
-  return [...(group ? [{ text: group }] : []), ...(date ? [{ text: group ? ` · ${date}` : date }] : [])];
-}
-
-function measureHeader(ev: LaneEvent, f: Fonts, measure: TextMeasurer): number {
-  const runs = headerRuns(ev);
-  if (runs.length === 0) return 0;
-  return (ev.glyph ? 11 * f.glyphS : 0) + runs.reduce((w, r) => w + measure(r.text, f.note).width, 0);
-}
-
 /** Title at most two lines, detail at most three, both never cut; null when the block cannot be set inline. */
 function measureBlock(ev: LaneEvent, maxW: number, f: Fonts, measure: TextMeasurer): Block | null {
   if (!hasCompleteTextWidths(measure)) return wrapEventBlock(ev, maxW, f, measure);
@@ -484,25 +462,28 @@ function measureBlock(ev: LaneEvent, maxW: number, f: Fonts, measure: TextMeasur
   return block && { ...block, ev };
 }
 
-function wrapEventBlock(ev: LaneEvent, maxW: number, f: Fonts, measure: TextMeasurer): Block | null {
-  const title: string[] = [];
-  for (const line of ev.title.split('\n')) {
-    const r = balancedWrap(line, f.title, maxW, 2 - title.length, measure);
-    if (r.truncated) return null;
-    title.push(...r.lines);
-  }
-  const detail: string[] = [];
-  for (const line of ev.detail) {
-    const r = balancedWrap(line, f.note, maxW, 3 - detail.length, measure);
-    if (r.truncated) return null;
-    detail.push(...r.lines);
-  }
-  const headerW = measureHeader(ev, f, measure);
+function wrapEventBlock(ev: LaneEvent, maxW: number, f: Fonts, measure: TextMeasurer) {
+  const wrap = (source: string[], font: FontSpec, limit: number) => {
+    const lines: string[] = [];
+    for (const line of source) {
+      const r = balancedWrap(line, font, maxW, limit - lines.length, measure);
+      if (r.truncated) return null;
+      lines.push(...r.lines);
+    }
+    return lines;
+  };
+  const title = wrap(ev.title.split('\n'), f.title, 2);
+  const detail = title && wrap(ev.detail, f.note, 3);
+  if (!title || !detail) return null;
+  const { group, date } = ev;
+  const runs = group ? [{ text: group }] : [];
+  if (date) runs.push({ text: group ? ` · ${date}` : date });
+  const headerW = runs.length ? (ev.glyph ? 11 * f.glyphS : 0) + runs.reduce((w, r) => w + measure(r.text, f.note).width, 0) : 0;
   const lead = headerW === 0 && ev.glyph ? 11 * f.glyphS : 0;
   const titleW = width(title, f.title, measure) + lead;
   const detailW = width(detail, f.note, measure);
   return {
-    ev, headerW, lead, title, titleW, detail, detailW,
+    ev, runs, headerW, lead, title, titleW, detail, detailW,
     w: Math.ceil(Math.max(headerW, titleW, detailW)),
     h: (headerW > 0 ? f.noteLH : 0) + title.length * f.titleLH + detail.length * f.noteLH,
   };
@@ -755,9 +736,18 @@ function laneRows(plan: LanePlan, top: number, axis: LaneAxis) {
   const r = plan.fonts.ringR;
   const stripY = tracksTop + (plan.tracks ? plan.tracks * TRACK + 2 : 0) + r + 1;
   const markerY = (index: number) => stripY + (index % plan.strip.rows) * (2 * r + MARKER_ROW_GAP);
+  const blocks = plan.placed.map(({ block, row, side }) => {
+    const x = axis.x(block.ev.ci), y = top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP);
+    return { ev: block.ev, x, y, row, side, lines: blockLines(block, x, y, side, plan.fonts) };
+  });
+  const periods = plan.events.flatMap((ev) => {
+    const track = plan.trackOf.get(ev.id);
+    if (track === undefined) return [];
+    const x = xAt(axis, ev.period!.from, plan.count), end = xAt(axis, ev.period!.to, plan.count);
+    return [{ ev, end, rect: { x, y: tracksTop + track * TRACK, w: Math.max(1, end - x), h: 6 } }];
+  });
   return {
-    rowTop: (row: number) => top + (plan.rows - 1 - row) * (plan.rowH + ROW_GAP),
-    tracksTop,
+    blocks, periods,
     markerY,
     /** The number and the centre of each ring. */
     rings: new Map(plan.keyed.map((ev, i) => [ev.id, { n: i + 1, x: axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, y: markerY(i) }] as const)),
@@ -772,11 +762,9 @@ const SEAT = 'eventSeat';
  */
 function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis: LaneAxis, measure: TextMeasurer): void {
   const f = plan.fonts;
-  const { rowTop, tracksTop, rings } = laneRows(plan, top, axis);
+  const { blocks, periods, rings } = laneRows(plan, top, axis);
   const hold = (ev: LaneEvent, rect: Rect, outline?: Point[]) => claims.claim(rect, 'annotation', { annotationId: ev.id }, SEAT, outline);
-  for (const { block, row, side } of plan.placed) {
-    for (const line of blockLines(block, axis.x(block.ev.ci), rowTop(row), side, f)) hold(block.ev, line.rect);
-  }
+  for (const { ev, lines } of blocks) for (const line of lines) hold(ev, line.rect);
   // The number's seat and the round of the ring, less the 2px the label solver adds: a value may stand close under a ring.
   const r = f.ringR - 3.5;
   for (const ev of plan.keyed) {
@@ -785,16 +773,7 @@ function holdLaneSeats(claims: OccupiedIndex, plan: LanePlan, top: number, axis:
     hold(ev, { x: x - w / 2, y: y - r - 2, w, h: 2 * r + 2 });
     hold(ev, { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, Array.from({ length: 16 }, (_, k) => ({ x: x + r * Math.sin(k * Math.PI / 8), y: y - r * Math.cos(k * Math.PI / 8) })));
   }
-  for (const ev of plan.events) {
-    const track = plan.trackOf.get(ev.id);
-    if (track !== undefined) hold(ev, periodRect(plan, ev, axis, tracksTop, track));
-  }
-}
-
-/** A period bar with its end ticks. */
-function periodRect(plan: LanePlan, ev: LaneEvent, axis: LaneAxis, tracksTop: number, track: number): Rect {
-  const x = xAt(axis, ev.period!.from, plan.count);
-  return { x, y: tracksTop + track * TRACK, w: Math.max(1, xAt(axis, ev.period!.to, plan.count) - x), h: 6 };
+  for (const { ev, rect } of periods) hold(ev, rect);
 }
 
 /**
@@ -1049,7 +1028,7 @@ export function emitEventLane(theme: Theme, input: {
   const { plan, top, axis, occupied } = input;
   const f = plan.fonts;
   const laneBottom = top + plan.height;
-  const { rowTop, tracksTop, markerY, rings } = laneRows(plan, top, axis);
+  const { blocks, periods, markerY, rings } = laneRows(plan, top, axis);
   const form = laneForm();
   if (!form) occupied.eventBottom = undefined;
   else if (form !== 'spare') for (const seat of occupied.hitsWhich({ x: -1e6, y: top, w: 2e6, h: plan.height })) if (seat.part === SEAT) occupied.release!(seat);
@@ -1073,11 +1052,9 @@ export function emitEventLane(theme: Theme, input: {
   const requests: LabelRequest[] = [];
   const fixed = (id: string, evId: Id, text: string, lines: string[], font: FontSpec, rect: Rect, slot: string, role: 'note' | 'value' = 'note') =>
     requests.push({ id, kind: 'annotation', owner: { annotationId: evId }, text, lines, typeRole: font === f.num ? 'micro' : font === f.title ? 'axis' : 'footnote', font, priority: PRIORITY.valueLine, pad: 0, candidates: [{ slot, rect, penalty: 0 }], role });
-  for (const p of plan.placed) {
-    const slot = `lane-${p.row}-${p.side}`;
-    for (const line of blockLines(p.block, axis.x(p.block.ev.ci), rowTop(p.row), p.side, f)) {
-      fixed(line.id, p.block.ev.id, line.text, line.lines, line.font, line.rect, slot);
-    }
+  for (const { ev, lines, row, side } of blocks) {
+    const slot = `lane-${row}-${side}`;
+    for (const line of lines) fixed(line.id, ev.id, line.text, line.lines, line.font, line.rect, slot);
   }
   // The keyed events' markers: side by side on their category's pole.
   const byCat = new Map<number, LaneEvent[]>();
@@ -1151,13 +1128,11 @@ export function emitEventLane(theme: Theme, input: {
 
   // Blocks in the lane: poles first, then the lines the solver kept.
   const polesAt = new Set<number>();
-  for (const p of plan.placed) {
-    const ev = p.block.ev;
+  for (const { ev, lines, x, y } of blocks) {
     if (!shown(ev)) continue;
     polesAt.add(ev.ci);
-    const x = axis.x(ev.ci);
-    pole(ev, x, rowTop(p.row) + 1);
-    for (const line of blockLines(p.block, x, rowTop(p.row), p.side, f)) {
+    pole(ev, x, y + 1);
+    for (const line of lines) {
       const label = labelById.get(line.id)!;
       if (label.hidden) continue;
       label.nodeId = `label:${line.id}`;
@@ -1219,17 +1194,13 @@ export function emitEventLane(theme: Theme, input: {
     }
   }
   // Period bars: 2px in the tone, a small tick at each end the chart shows.
-  for (const ev of plan.events) {
-    const t = plan.trackOf.get(ev.id);
-    if (t === undefined) continue;
-    const y = tracksTop + t * TRACK + 3;
-    const x0 = xAt(axis, ev.period!.from, plan.count);
-    const x1 = xAt(axis, ev.period!.to, plan.count);
+  for (const { ev, rect, end: x1 } of periods) {
+    const x0 = rect.x, y = rect.y + 3;
     const bar = (id: string, at: [number, number, number, number]) => own(ev.id, rule(ev.id, id, at, 'eventPeriod', ev.paint));
     bar('period', [x0, y, x1, y]);
     bar('period:start', [x0, y - 3, x0, y + 3]);
     if (!ev.period!.open) bar('period:end', [x1, y - 3, x1, y + 3]);
-    occupied.claim(periodRect(plan, ev, axis, tracksTop, t), 'annotation', { annotationId: ev.id }, 'eventPeriod');
+    occupied.claim(rect, 'annotation', { annotationId: ev.id }, 'eventPeriod');
   }
   const placed: PlacedAnnotation[] = [...plan.events].sort(byTime).map((ev) => {
     const n = rings.get(ev.id)?.n;
@@ -1266,20 +1237,20 @@ interface BlockLine {
 function blockLines(block: Block, pole: number, top: number, side: 'right' | 'left', f: Fonts): BlockLine[] {
   const x = side === 'right' ? pole + TEXT_GAP : pole - TEXT_GAP;
   const align = side === 'right' ? 'start' : 'end';
-  const rect = (y: number, w: number, h: number): Rect => ({ x: side === 'right' ? x : x - w, y, w, h });
-  const ev = block.ev;
+  const { ev, runs } = block;
   const out: BlockLine[] = [];
   let y = top;
-  if (block.headerW > 0) {
-    const runs = headerRuns(ev);
-    const header = runs.map((r) => r.text).join('');
-    out.push({ id: `event:${ev.id}:header`, text: header, lines: [header], font: f.note, ink: { token: 'inkMuted' }, x, align, rect: rect(y, block.headerW, f.noteLH), runs, ...(ev.glyph ? { glyph: ev } : {}) });
-    y += f.noteLH;
-  }
-  out.push({ id: `event:${ev.id}`, text: ev.title, lines: block.title, font: f.title, ink: { token: 'ink' }, x, align, rect: rect(y, block.titleW, block.title.length * f.titleLH), ...(block.lead ? { glyph: ev } : {}) });
-  y += block.title.length * f.titleLH;
-  if (block.detail.length) {
-    out.push({ id: `event:${ev.id}:detail`, text: block.detail.join(' '), lines: block.detail, font: f.note, ink: { token: 'inkMuted' }, x, align, rect: rect(y, block.detailW, block.detail.length * f.noteLH) });
-  }
+  const add = (suffix: string, lines: string[], w: number, glyph?: LaneEvent) => {
+    const h = lines.length * (suffix ? f.noteLH : f.titleLH);
+    out.push({
+      id: `event:${ev.id}${suffix}`, text: suffix ? lines.join(' ') : ev.title, lines,
+      font: suffix ? f.note : f.title, ink: { token: suffix ? 'inkMuted' : 'ink' }, x, align,
+      rect: { x: side === 'right' ? x : x - w, y, w, h }, runs: suffix === ':header' ? runs : undefined, glyph,
+    });
+    y += h;
+  };
+  if (block.headerW > 0) add(':header', [runs.map((r) => r.text).join('')], block.headerW, ev.glyph ? ev : undefined);
+  add('', block.title, block.titleW, block.lead ? ev : undefined);
+  if (block.detail.length) add(':detail', block.detail, block.detailW);
   return out;
 }
