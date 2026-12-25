@@ -538,7 +538,7 @@ interface LanePlan {
   placed: Placed[];
   /** Numbered markers with key entries, in time order. */
   keyed: LaneEvent[];
-  strip: MarkerStrip;
+  strip: ReturnType<typeof markerStrip>;
   /** Under `footnotes: false`: the events that needed the key, left off the canvas. */
   keyOff: LaneEvent[];
   inline: Block[];
@@ -548,18 +548,6 @@ interface LanePlan {
   fonts: Fonts;
 }
 
-/** Where the numbered rings stand: how far each is off its pole, in one row or alternating between two. */
-interface MarkerStrip {
-  dx: Map<Id, number>;
-  rows: number;
-  /** A ring gave way to the ring of another period: every ring then has a leader down to its own pole. */
-  fan: boolean;
-  /** The strip with the air under it, down to the lane's bottom edge. */
-  h: number;
-  /** Height after spreading the rings, if any ring moves. */
-  heldH?: number;
-}
-
 /** Vertical air between two rows of rings. */
 const MARKER_ROW_GAP = 3;
 
@@ -567,43 +555,38 @@ const MARKER_ROW_GAP = 3;
  * Rings in time order, each as near its pole as a clear gap to the next ring allows, and clear of the
  * poles of the text blocks where they leave room. More rings than one row holds stand in two rows.
  */
-function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean): MarkerStrip {
-  if (!keyed.length) return { dx: new Map(), rows: 1, fan: false, h: 0 };
+function markerStrip(keyed: LaneEvent[], placed: Placed[], axis: LaneAxis, bounds: [number, number], f: Fonts, leaderRoom: boolean) {
+  if (!keyed.length) return { dx: [], rows: 1, fan: false, h: 0 };
   const d = 2 * f.ringR;
-  const spread = (list: LaneEvent[], lo: number, hi: number, gap = MARKER_GAP) => {
-    const { positions, fits } = spread1DResult(list.map((ev) => ({ desired: axis.x(ev.ci), size: d })), [lo, hi], gap);
+  const rings = keyed.map((ev) => ({ desired: axis.x(ev.ci), size: d }));
+  const spread = (list: typeof rings, lo: number, hi: number, gap = MARKER_GAP) => {
+    const { positions, fits } = spread1DResult(list, [lo, hi], gap);
     // A ring a hair off its pole stays on it: its leader would only look bent.
-    return { fits, positions: positions.map((x, i) => (Math.abs(x - axis.x(list[i]!.ci)) < 0.3 * gap ? axis.x(list[i]!.ci) : x)) };
+    return { fits, positions: positions.map((x, i) => (Math.abs(x - list[i]!.desired) < 0.3 * gap ? list[i]!.desired : x)) };
   };
   // A ring may stand on the plot's edge, half outside it.
   const ends: [number, number] = [Math.min(bounds[0], axis.plot.x - f.ringR), Math.max(bounds[1], axis.plot.x + axis.plot.w + f.ringR)];
   const poles = placed.map((p) => p.block.ev.ci).filter((ci) => !keyed.some((ev) => ev.ci === ci)).map(axis.x).sort((a, b) => a - b);
-  const parts = [...poles, Infinity].map((pole, i) => spread(keyed.filter((ev) => axis.x(ev.ci) < pole && !(axis.x(ev.ci) < poles[i - 1]!)),
+  const parts = [...poles, Infinity].map((pole, i) => spread(rings.filter(({ desired }) => desired < pole && !(desired < poles[i - 1]!)),
     i > 0 ? poles[i - 1]! + 2 : ends[0], pole < Infinity ? pole - 2 : ends[1]));
-  let rows = 1;
-  let xs = parts.flatMap((part) => part.positions);
-  if (!parts.every((part) => part.fits)) {
-    // A full row first tightens its gaps, then the rings alternate between two rows.
-    let whole = spread(keyed, ...ends);
-    if (!whole.fits) whole = spread(keyed, ...ends, 2);
-    if (!whole.fits) {
-      rows = 2;
-      whole = spread(keyed, ...ends, (MARKER_GAP - d) / 2);
-    }
-    xs = whole.positions;
-  }
+  // Without a dividing pole the first spread already used the full width.
+  let whole = !poles.length && parts[0]!.positions.length === rings.length ? parts[0]!
+    : parts.every((part) => part.fits) ? { fits: true, positions: parts.flatMap((part) => part.positions) } : spread(rings, ...ends);
+  if (!whole.fits) whole = spread(rings, ...ends, 2);
+  const rows = whole.fits ? 1 : 2;
+  const xs = whole.fits ? whole.positions : spread(rings, ...ends, (MARKER_GAP - d) / 2).positions;
   // The key is in time order. Each period has one pole and a single run of rings.
   const form = laneForm(), own: number[] = [];
   let fan = rows > 1;
   for (let i = 0; i < keyed.length;) {
-    const start = i, ci = keyed[i]!.ci, x = axis.x(ci);
+    const start = i, ci = keyed[i]!.ci, x = rings[i]!.desired;
     let sum = 0;
     do { sum += xs[i++]!; } while (keyed[i]?.ci === ci);
     fan ||= Math.abs(sum / (i - start) - x) > 0.5;
     if (!form) for (let j = start; j < i; j++) own.push(x + (j - (start + i - 1) / 2) * (d + MARKER_GAP));
   }
   const h = rows * d + (rows - 1) * MARKER_ROW_GAP + 5 + (Number(fan && (leaderRoom || !form)) + Number(form === 'air')) * f.ringR;
-  const dx = (at: number[]) => new Map(keyed.map((ev, i) => [ev.id, at[i]! - axis.x(ev.ci)]));
+  const dx = (at: number[]) => rings.map(({ desired }, i) => at[i]! - desired);
   return !form && (fan || own.some((x, i) => Math.abs(x - xs[i]!) > 1e-6))
     ? { dx: dx(own), rows: 1, fan: false, h: d + 5, heldH: h } : { dx: dx(xs), rows, fan, h };
 }
@@ -750,7 +733,7 @@ function laneRows(plan: LanePlan, top: number, axis: LaneAxis) {
     blocks, periods,
     markerY,
     /** The number and the centre of each ring. */
-    rings: new Map(plan.keyed.map((ev, i) => [ev.id, { n: i + 1, x: axis.x(ev.ci) + plan.strip.dx.get(ev.id)!, y: markerY(i) }] as const)),
+    rings: new Map(plan.keyed.map((ev, i) => [ev.id, { n: i + 1, x: axis.x(ev.ci) + plan.strip.dx[i]!, y: markerY(i) }] as const)),
   };
 }
 
@@ -1058,8 +1041,10 @@ export function emitEventLane(theme: Theme, input: {
   }
   // The keyed events' markers: side by side on their category's pole.
   const byCat = new Map<number, LaneEvent[]>();
-  for (const ev of plan.keyed) byCat.set(ev.ci, [...(byCat.get(ev.ci) ?? []), ev]);
   for (const ev of plan.keyed) {
+    const group = byCat.get(ev.ci);
+    if (group) group.push(ev);
+    else byCat.set(ev.ci, [ev]);
     const ring = rings.get(ev.id)!;
     const text = String(ring.n);
     const w = input.solveCtx.measure(text, f.num).width;
