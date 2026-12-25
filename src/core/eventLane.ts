@@ -321,7 +321,7 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
         }
         const restLines = rest ? wrapFootnote(rest, f.note, textW, measure) : [];
         const h = firstH + (titleLines.length - 1) * f.titleLH + restLines.length * f.noteLH;
-        const row = { e, y, titleW, titleLines, first, restLines, h };
+        const row = { e, y, titleW, titleLines, first, restLines };
         y += h + KEY_ENTRY_GAP;
         return row;
       });
@@ -345,35 +345,31 @@ function keyBand(key: EventKeyInput, x0: number, width: number, theme: Theme, me
     .reduce<ReturnType<typeof build> | undefined>((best, layout) => (best === undefined || layout.h < best.h ? layout : best), key.dense === 1 ? plain() : undefined) ?? plain();
   const draw = (top: number, nid: (part: string) => Id): SceneNode[] => {
     const nodes: SceneNode[] = [];
-    const text = (x: number, y: number, lines: string[], font: FontSpec, ink: Paint, owner: OwnerRef, align: 'start' | 'middle' | 'end' = 'start', role: 'note' | 'value' = 'note', title?: string) =>
-      nodes.push({ t: 'text', id: nid('eventKey'), x: r2(x), y: r2(y), lines, align, typeRole: font === f.num ? 'micro' : font === f.title ? 'axis' : 'footnote', font, ink, ...(title ? { title } : {}), owner, part: 'eventKey', role });
-    if (key.title) text(x0, top, [key.title], f.note, { token: 'inkMuted' }, {});
+    const text = (x: number, y: number, lines: string[], font: FontSpec, owner: OwnerRef, align: 'start' | 'middle' | 'end' = 'start', title?: string) =>
+      nodes.push({ t: 'text', id: nid('eventKey'), x: r2(x), y: r2(y), lines, align, typeRole: font === f.num ? 'micro' : font === f.title ? 'axis' : 'footnote', font, ink: { token: font === f.note ? 'inkMuted' : 'ink' }, ...(title ? { title } : {}), owner, part: 'eventKey', role: font === f.num ? 'value' : 'note' });
+    if (key.title) text(x0, top, [key.title], f.note, {});
     columns.forEach((column) => {
-      const cx0 = x0 + column.x;
-      for (const row of column.rows) {
-        const owner = { annotationId: row.e.id };
-        const rowTop = top + titleH + row.y;
+      const cx0 = x0 + column.x, tx = cx0 + column.textX;
+      for (const { e, y, titleLines, titleW, first, restLines } of column.rows) {
+        const owner = { annotationId: e.id };
+        const rowTop = top + titleH + y;
         const titleTop = rowTop + (firstH - f.titleLH) / 2;
         const base = titleTop + f.title.size * EVENT_TEXT_ASCENT;
-        const at = (font: FontSpec) => base - font.size * EVENT_TEXT_ASCENT;
+        const noteY = base - f.note.size * EVENT_TEXT_ASCENT;
         const midY = base - 0.35 * f.title.size;
-        nodes.push(eventRingNode(theme, cx0 + f.ringR, midY, f.ringR, row.e.paint, nid('eventKey'), owner, 'eventKey'));
-        text(cx0 + f.ringR, midY - 0.53 * f.num.size, [String(row.e.n)], f.num, { token: 'ink' }, owner, 'middle', 'value');
-        if (row.e.date) text(cx0 + column.dateX + column.dateW, at(f.note), [row.e.date], f.note, { token: 'inkMuted' }, owner, 'end');
+        nodes.push(eventRingNode(theme, cx0 + f.ringR, midY, f.ringR, e.paint, nid('eventKey'), owner, 'eventKey'));
+        text(cx0 + f.ringR, midY - 0.53 * f.num.size, [String(e.n)], f.num, owner, 'middle');
+        if (e.date) text(cx0 + column.dateX + column.dateW, noteY, [e.date], f.note, owner, 'end');
         // Without its kind label an entry keeps the glyph, ahead of the title: the key row names the shape.
-        if (row.e.glyph || row.e.group) {
-          let gx = cx0 + column.groupX;
-          if (row.e.glyph) {
-            nodes.push(eventGlyphNode(row.e.glyph, gx + 3.6 * f.glyphS, base - 0.35 * f.note.size, f.glyphS, row.e.paint, nid('eventKey'), owner, 'eventKey'));
-            gx += 11 * f.glyphS;
-          }
-          if (row.e.group) text(gx, at(f.note), [row.e.group], f.note, { token: 'inkMuted' }, owner);
+        let gx = cx0 + column.groupX;
+        if (e.glyph) {
+          nodes.push(eventGlyphNode(e.glyph, gx + 3.6 * f.glyphS, base - 0.35 * f.note.size, f.glyphS, e.paint, nid('eventKey'), owner, 'eventKey'));
+          gx += 11 * f.glyphS;
         }
-        text(cx0 + column.textX, titleTop, row.titleLines, f.title, { token: 'ink' }, owner, 'start', 'note', row.e.description);
-        if (row.first) text(cx0 + column.textX + row.titleW + 6, at(f.note), [row.first], f.note, { token: 'inkMuted' }, owner);
-        if (row.restLines.length) {
-          text(cx0 + column.textX, rowTop + firstH + (row.titleLines.length - 1) * f.titleLH, row.restLines, f.note, { token: 'inkMuted' }, owner);
-        }
+        if (e.group) text(gx, noteY, [e.group], f.note, owner);
+        text(tx, titleTop, titleLines, f.title, owner, 'start', e.description);
+        if (first) text(tx + titleW + 6, noteY, [first], f.note, owner);
+        if (restLines.length) text(tx, rowTop + firstH + (titleLines.length - 1) * f.titleLH, restLines, f.note, owner);
       }
     });
     return nodes;
