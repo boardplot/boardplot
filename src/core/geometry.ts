@@ -69,7 +69,7 @@ export function pointRectDistance(p: Point, rect: Rect): number {
 }
 
 /** Distance from a point to the segment a-b. */
-function pointSegmentDistance(x: number, y: number, a: Point, dx: number, dy: number, squared: number): number {
+export function pointSegmentDistance(x: number, y: number, a: Point, dx: number, dy: number, squared: number): number {
   const t = dx === 0 && dy === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / squared));
   return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
 }

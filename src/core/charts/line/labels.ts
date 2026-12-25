@@ -1502,13 +1502,11 @@ export function placePointValueLabels(input: PointValueInput): void {
   const selected = pointLabelSelection(input);
   if (!selected.length) return;
   const lost = { sliver: [] as string[], thinned: [] as string[] };
-  const drawnEdges = input.rendered?.rangeEdges;
+  const drawnEdges = input.rendered?.strokes;
   const strokesOf = new Map(input.drawnSeries.map((series, i) => {
     // Only the trial before the marks needs to project the points here.
-    const runs = input.isStacked ? [] : drawnEdges?.get(series.id)?.runs ?? (input.rendered?.geometries[i]?.runs ?? lineRuns(input, series, i))
-      .map(run => drawnStroke(run, input.interpolationFor(series)));
-    const stroke = { runs, queries: undefined as PolylineQueries[] | undefined };
-    return [series.id, stroke] as const;
+    const runs = input.isStacked ? [] : drawnEdges?.get(series.id)?.runs ?? lineRuns(input, series, i).map(run => drawnStroke(run, input.interpolationFor(series)));
+    return [series.id, { runs, queries: runs.map(preparePolyline) }];
   }));
   for (const pick of selected) {
     const { series, dataIdx, row, lastActual, drawn: indices } = pick;
@@ -1534,14 +1532,12 @@ export function placePointValueLabels(input: PointValueInput): void {
       const divider = input.dividers.find((split) => split.ci === candidate.ci && Math.abs(split.x - candidate.x) < candidate.w / 2 + 3);
       if (divider !== undefined) candidate.x = divider.x - 3 - candidate.w / 2;
     }
-    const own = strokesOf.get(series.id)!;
-    const ownQueries = own.queries ??= own.runs.map(preparePolyline);
+    const ownQueries = strokesOf.get(series.id)!.queries;
     const others: Point[][] = [];
     const otherQueries: PolylineQueries[] = [];
-    for (const [id, stroke] of strokesOf) {
-      if (id === series.id) continue;
-      for (const run of stroke.runs) others.push(run);
-      for (const query of stroke.queries ??= stroke.runs.map(preparePolyline)) otherQueries.push(query);
+    for (const [id, stroke] of strokesOf) if (id !== series.id) {
+      pushAll(others, stroke.runs);
+      pushAll(otherQueries, stroke.queries);
     }
     const edge = (cum: number[][]) => drawnStroke(input.cats.map((_, ci) => ({ x: input.xOf(ci), y: input.y(cum[dataIdx]![ci]!) })), input.interpolationFor(series));
     const drawn = drawnEdges?.get(series.id);
@@ -1551,7 +1547,7 @@ export function placePointValueLabels(input: PointValueInput): void {
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
     pushPointRequests({
       ...input, labelFont: seriesFont, shapeSide, candidates, series, row, ownQueries, others, otherQueries, bandEdges, namedEnd, lost,
-      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: drawnEdges !== undefined,
+      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: input.rendered?.continued ?? false,
       highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked,
       besideLast: !input.endNamed.has(series.id), nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd',
       topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, painted: input.isStacked ? input.paintedAreaCats.get(series.id) : undefined,

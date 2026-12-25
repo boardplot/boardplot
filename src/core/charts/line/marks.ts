@@ -1,7 +1,7 @@
 import { chartString as lineString } from '../../strings/line';
 import { NOT_AVAILABLE, NOT_MEANINGFUL } from '../../format';
 import { gapMarkerNode } from '../../dataGaps';
-import { cubicPoint, curvePathFromSegments, fmtPathNumber as fmtN, monotoneSegments, monotoneYAt, splitCurve, splitCurveSegmentsAtX, type CurveSegment } from '../../curve';
+import { cubicPoint, curvePathFromSegments, drawnStroke, fmtPathNumber as fmtN, monotoneSegments, monotoneYAt, splitCurve, splitCurveSegmentsAtX, type CurveSegment } from '../../curve';
 import type { Point, Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { AREA_FILL_PART, PRIORITY, type LabelRequest } from '../../label/solver';
@@ -23,6 +23,7 @@ import type { BumpDerived, LineMarks, PhaseDerived } from './layout';
 import type { LineInterpolation, LinePhase } from './types';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { cutEdge, edgePath, mapEdge, rangeRuns, type LineRange, type RangeEdge } from './range';
+import { type LineStroke, lineCasing, lineLayers } from './crossings';
 import { type AreaEdge, type AreaOutline, bandHatchPath, edgePolyline, forecastBoundaryX, forecastStart, lastActualIndex, layerWashes, markerPath, pathFor } from './shared';
 
 interface Pt extends Point {
@@ -44,8 +45,8 @@ export interface RenderedLineMarks {
   baselineId: Id;
   analyticalSceneStart: number;
   paintedAreaCats: Map<Id, Set<number>>;
-  geometries: SeriesGeometry[];
-  rangeEdges?: Map<Id, { runs: Point[][]; bottom?: Point[] }>;
+  strokes?: Map<Id, LineStroke & { bottom?: Point[] }>;
+  continued: boolean;
   /** The area fills as drawn, their edges flattened, for the shadings drawn over them. */
   areaOutlines: AreaOutline[];
 }
@@ -55,15 +56,7 @@ export function reversePathTail(points: readonly Point[], mode: LineInterpolatio
   if (mode === 'monotone') {
     return [...monotoneSegments(points)].reverse().map((segment) => `C${fmtN(segment.c2.x)} ${fmtN(segment.c2.y)} ${fmtN(segment.c1.x)} ${fmtN(segment.c1.y)} ${fmtN(segment.from.x)} ${fmtN(segment.from.y)}`).join('');
   }
-  const expanded: Point[] = [points[0]!];
-  for (let index = 1; index < points.length; index++) {
-    const previous = points[index - 1]!;
-    const point = points[index]!;
-    if (mode === 'step-after') expanded.push({ x: point.x, y: previous.y });
-    if (mode === 'step-before') expanded.push({ x: previous.x, y: point.y });
-    expanded.push(point);
-  }
-  return [...expanded].reverse().slice(1).map((point) => `L${fmtN(point.x)} ${fmtN(point.y)}`).join('');
+  return drawnStroke(points, mode).reverse().slice(1).map((point) => `L${fmtN(point.x)} ${fmtN(point.y)}`).join('');
 }
 
 interface ClaimContext {
@@ -301,7 +294,7 @@ function renderArea(input: RenderLineMarksInput, series: NormSer, dataIdx: numbe
 }
 
 /** Beside an area's lead fill, the casing of a line stays over the fill: it keeps the line apart whatever the two colours. */
-const overLead = (input: RenderLineMarksInput): { overFills?: true } => (input.drawnSeries.some(input.areaFilled) ? { overFills: true } : {});
+const overLead = (input: RenderLineMarksInput) => input.drawnSeries.some(input.areaFilled);
 
 function emitLinePath(input: RenderLineMarksInput, series: NormSer, dataIdx: number, entry: LineMarks['series'][number], geometry: SeriesGeometry, claims: ClaimContext, run: Pt[], runIndex: number, points: Pt[], curve: readonly CurveSegment[], dashed: boolean, solidHasPath: boolean): void {
   if (geometry.monotoneByRun ? curve.length === 0 : points.length < 2) return;
@@ -313,7 +306,7 @@ function emitLinePath(input: RenderLineMarksInput, series: NormSer, dataIdx: num
   const path = geometry.monotoneByRun ? curvePathFromSegments(curve) : pathFor(points, geometry.interpolation);
   // A series an unstacked area draws as a line is a line: casing, claims and bridged gaps.
   const filled = input.areaFilled(series);
-  if (!filled) input.nodes.push({ t: 'path', id: `casing:${id}`, d: path, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing', ...overLead(input) });
+  if (!filled) input.nodes.push(lineCasing(`casing:${id}`, path, strokeToken(input.theme, 'casing'), series.id, overLead(input)));
   input.nodes.push({ t: 'path', id, d: path, stroke: separator ? { token: 'background' } : dashed ? input.forecastLinePaint(series, dataIdx) : input.seriesPaint(series, dataIdx), width: separator ? strokeToken(input.theme, 'rule') : input.lineWidthOf(series), ...(dash ? { dash, lineCap: dash.join(',') === dashToken(input.theme, 'dotted').join(',') ? 'round' as const : 'butt' as const } : {}), owner: { seriesId: series.id }, part: 'line' });
   if (input.lineHollowOf(series)) input.nodes.push({
     t: 'path', id: `${id}:inner`, d: path, stroke: { token: 'background' },
@@ -409,7 +402,7 @@ function markBridgedGaps(input: RenderLineMarksInput, series: NormSer, dataIdx: 
     const segment = curve?.[k];
     const d = segment ? curvePathFromSegments([segment]) : pathFor([a, b], geometry.interpolation);
     const id = `bridge:${series.id}:${runIndex}:${a.ci}`;
-    input.nodes.push({ t: 'path', id: `${id}:erase`, d, stroke: { token: 'background' }, width: strokeToken(input.theme, 'casing'), owner: { seriesId: series.id }, part: 'lineCasing', ...overLead(input) });
+    input.nodes.push(lineCasing(`${id}:erase`, d, width + strokeToken(input.theme, 'rule'), series.id, overLead(input)));
     input.nodes.push({ t: 'path', id, d, stroke: paint, width, dash: dashToken(input.theme, 'reference'), owner: { seriesId: series.id }, part: 'gapBridge' });
     for (let ci = a.ci + 1; ci < b.ci; ci++) {
       const x = input.xOf(ci);
@@ -641,14 +634,16 @@ export function renderLineMarks(input: RenderLineMarksInput): RenderedLineMarks 
   const geometries = input.drawnSeries.map((series, dataIdx) => renderSeries(input, series, dataIdx, marks, paintedAreaCats, claims, areaOutlines));
   if (!input.isStacked) {
     const highlight = new Set(input.drawnSeries.filter(series => series.colorRole === 'highlight' || input.highlights.has(series.id)).map(series => series.id));
-    const ink = input.nodes.splice(seriesStart);
-    // Every area fill sits under every series stroke and marker, so the lead fill
-    // hides no earlier line. Keep markers above their own stroke and casing.
-    const fill = (node: SceneNode) => node.part === 'area' || node.part === 'forecastHatch';
-    const raised = (node: SceneNode) => highlight.has(node.owner.seriesId!) && !fill(node);
-    pushAll(input.nodes, ink.filter(fill));
-    pushAll(input.nodes, ink.filter(node => !fill(node) && !raised(node)));
-    pushAll(input.nodes, ink.filter(raised));
+    // Every fill sits below the strokes. Highlighted lines and their markers draw last.
+    const fills: SceneNode[] = [], lines: SceneNode[] = [], raised: SceneNode[] = [];
+    for (const node of input.nodes.splice(seriesStart)) {
+      if (node.part === 'area' || node.part === 'forecastHatch') fills.push(node);
+      else (highlight.has(node.owner.seriesId!) ? raised : lines).push(node);
+    }
+    pushAll(input.nodes, fills);
+    // A line's page-colour edge does not cut the axis. The axis stays under an area's fill.
+    const axis = fills.length > 0 ? [] : input.nodes.splice(analyticalSceneStart, 1);
+    pushAll(input.nodes, lineLayers([...lines, ...raised], axis));
   }
   renderAreaSeparators(input, geometries, paintedAreaCats);
   renderBumpTies(input, marks);
@@ -660,14 +655,15 @@ export function renderLineMarks(input: RenderLineMarksInput): RenderedLineMarks 
   }
   renderInvalidComposition(input);
   const referenceEnds = input.refSeries.length ? renderReferences(input, claims) : undefined;
-  const rangeEdges = input.range ? new Map(input.drawnSeries.map((series, i) => {
+  const strokes = input.range || !input.isStacked ? new Map(input.drawnSeries.map((series, i) => {
     const geometry = geometries[i]!;
     return [series.id, {
+      width: input.lineWidthOf(series), edged: !input.areaFilled(series),
       runs: geometry.runs.map(run => edgePolyline({ points: run, mode: geometry.interpolation, curve: geometry.monotoneByRun?.get(run) })),
       ...(geometry.bottomByRun ? { bottom: geometry.runs.flatMap(run => edgePolyline(geometry.bottomByRun!.get(run)!)) } : {}),
     }];
   })) : undefined;
-  return { marks, geometries, baselineId, analyticalSceneStart, paintedAreaCats, areaOutlines, referenceEnds, ...(rangeEdges ? { rangeEdges } : {}) };
+  return { marks, strokes, continued: !!input.range, baselineId, analyticalSceneStart, paintedAreaCats, areaOutlines, referenceEnds };
 }
 
 function linearYAt(points: readonly Point[], x: number): number {

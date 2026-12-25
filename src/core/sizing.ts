@@ -2427,7 +2427,7 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
         return mapRefusal;
       }
     }
-    return definition.layout(data, definition.type === 'table' || definition.type === 'dimswitch' ? { ...clean, [PLAN_ONLY]: true } as unknown as O : definition.type === 'gantt' ? { ...clean, ...(memo ? { [CARD_HEIGHT_MEMO]: memo } : {}),
+    return definition.layout(data, definition.type === 'line' || definition.type === 'table' || definition.type === 'dimswitch' ? { ...clean, [PLAN_ONLY]: true } as unknown as O : definition.type === 'gantt' ? { ...clean, ...(memo ? { [CARD_HEIGHT_MEMO]: memo } : {}),
       ...((runOptions as { [ACCEPTANCE_PROBE]?: boolean } | undefined)?.[ACCEPTANCE_PROBE] ? { [ACCEPTANCE_PROBE]: true } : {}),
     } as unknown as O : probeFrame ? { ...clean, [FRAME_FIT_PROBE]: probeFrame } as unknown as O : clean);
   };
