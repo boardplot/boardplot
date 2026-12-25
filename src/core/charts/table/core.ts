@@ -1,4 +1,4 @@
-import { chartSizing } from '../../sizing';
+import { chartSizing, TABLE_WIDTH_TEST, WIDTH_PROBE } from '../../sizing';
 /** Zod-free table chart registration. */
 
 import type { ChartCore } from '../../registry';
@@ -15,6 +15,7 @@ import { tableRecipes } from '../../paints/table';
 /** A computed cell's claim prints only where its number is the cell's figure and the layout prints that cell. */
 function withUnprintedCells(geometry: Geometry<TableMarks, TableDerived>, options: TableOptions = {}): Geometry<TableMarks, TableDerived> {
   const { table, computedCells } = geometry.derived;
+  if (!computedCells.length || (options as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] === TABLE_WIDTH_TEST) return geometry;
   const printed = cellPrinted(table, geometry.marks, options);
   return withUnprintedClaims(geometry, computedCells
     .filter((c) => !printsInCell(c) || !printed(c.rowId, c.colId))

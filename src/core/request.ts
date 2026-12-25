@@ -652,7 +652,7 @@ function widthProbers(request: ResolvedChartRequest, layoutAt: LayoutCall<any, a
   const read = (probe: LayoutResult, draws: boolean): WidthProbe => ({ draws, floor: draws ? probe.sizing?.minWidth : sizeNeed(probe), result: probe });
   // At a pinned height a refused width needs no search for the height it would take.
   const probeOptions = (options: RequestOptions) => request.type === 'table'
-    ? { ...options, [PLAN_ONLY]: true, [ACCEPTANCE_PROBE]: true, ...(request.fixed.height ? { [FIXED_SIZE_PROBE]: true } : {}) } : table ? { ...options, [PLAN_ONLY]: true } : options;
+    ? { ...options, [PLAN_ONLY]: true, [ACCEPTANCE_PROBE]: true, ...(request.fixed.height ? { [FIXED_SIZE_PROBE]: true, ...(tableRuns && { [WIDTH_PROBE]: TABLE_WIDTH_TEST }) } : {}) } : table ? { ...options, [PLAN_ONLY]: true } : options;
   // Render's own steps lay out other requests (wider authored columns, stepped type, a smaller class): fresh calls.
   const stepLayout = (asked: ResolvedChartRequest): LayoutResult => withLayouts(asked, run => run(probeOptions(asked.options) as RequestOptions));
   // A width kept for later calls (`known`) is laid out as render lays it out alone, in a call of its own. A call keeps
@@ -1011,7 +1011,7 @@ function advisedWidth(request: ResolvedChartRequest, result: LayoutResult, probe
   const table = request.type === 'table';
   if (!result.refused || !need || (request.fixed.height && !table) || need.width <= result.size.width) return undefined;
   // Drawn in the next smaller type class at the asked width: there is nothing to advise.
-  // The quick width trials read no height, so at a pinned one every trial is a whole layout.
+  // A pinned trial still measures rows. A smaller class at the original size can supply the actual drawing.
   const tryClass = (asked: ResolvedChartRequest) => {
     const run = tableClassRun(asked, tableRuns);
     try {

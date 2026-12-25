@@ -528,7 +528,7 @@ export type TableWidthRung = ReturnType<typeof prepareTableWidthRung>;
  */
 export function solveTableWidthRung(rung: TableWidthRung, available: number, options: WidthOptions = rung.options, probe?: TableWidthProbe) {
   const { table, theme, measure, view } = rung;
-  const { cols, columnIds, columnIndex, membersOf, indices, labelIndices, textIndices, compactIndices, growingIndices, widthRows, spacerBefore, spacerTotal, prints, isFixed, wideTable, cellPadX, labelIndex, labelColumn, labelLead, groupCell, headingFaces, regularFonts, indentStep, childCount, indents, operatorSlot, rowIndent, cellFont, columnHeaderText, chipSpan, sumOf, hasChanges, uncutLabelWidth, regular, dense, minimumW, wrapMinimumWidth, regularHeadsFit } = rung.measured;
+  const { cols, columnIds, columnIndex, membersOf, indices, labelIndices, textIndices, compactIndices, growingIndices, widthRows, spacerBefore, spacerTotal, prints, wideTable, cellPadX, labelIndex, labelColumn, labelLead, groupCell, headingFaces, regularFonts, indentStep, childCount, indents, operatorSlot, rowIndent, cellFont, columnHeaderText, chipSpan, sumOf, hasChanges, uncutLabelWidth, regular, dense, minimumW, wrapMinimumWidth, regularHeadsFit } = rung.measured;
   const warnings: LintWarning[] = [];
   const denseHeads = dense !== undefined && (!regularHeadsFit || (!view.scroll && sumOf(regular.widths) > available));
   const chosen = denseHeads ? dense : regular;
@@ -747,13 +747,14 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
         suggest: 'Shorten the heading or its note, widen a column of the group, or give the table a wider frame.' });
     }
   }
-  for (const [index, col] of cols.entries()) if (prints(index)) {
+  for (const [index, col] of cols.entries()) if (col.width !== undefined && prints(index)) {
     // A head that took free width is not cut: only a figure the authored width could not hold still warns.
     const grown = grownFrom[index];
     // A label cut is measured as the labels wrap, not on one line; labels that fit on one line are not cut.
     const track = grown ?? widths[index]!;
-    const minimum = col.kind === 'rowLabel' && col.width !== undefined && minimumWidths[index]! > track
+    const minimum = col.kind === 'rowLabel' && minimumWidths[index]! > track
       ? intrinsicColumnWidth(col, widthRows, { ...chosen.context, labelLines: options.rowLabelLines ?? 2 }) : minimumWidths[index]!;
+    if (track <= col.width && track >= minimum) continue;
     const found = authoredWidthWarnings(col, table.columns.findIndex(authored => authored.id === col.id), track, minimum, widthRows, chosen.context);
     warnings.push(...(grown === undefined ? found : found.filter(warning => warning.code === 'table-column-widened' || widths[index]! < minimumWidths[index]!)));
   }
@@ -820,32 +821,33 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     }
   }
 
-  const tracks = columnTracks((view.allColumns ?? cols).map(col => ({ id: col.id, natural: widths[columnIndex.get(col.id)!] ?? 0 })), {
+  const hangs = new Map<Id, number>();
+  for (const { index, need, mark } of chosen.partialRooms) if (need <= widths[index]!) hangs.set(cols[index]!.id, mark);
+  const labelsWrap = labelNeed !== undefined && widths[labelIndex]! < labelNeed;
+  return { hangs, rung, available, rowToFrame, maxGrowth: options.maxGrowth, spacerBefore, spacerTotal, labelNeed, labelBeforeFill: beforeFill[labelIndex], labelsWrap, columnIndex, widths, minimumWidths, sizingMinimums, totalW, minimumW, fonts, regularFonts,
+    context: chosen.context.theme === theme ? chosen.context : { ...chosen.context, theme }, wouldWrap: (dense ?? regular).wouldWrap, wrapMinimumWidth, warnings, cellPadX,
+    rowIndent, cellFont, indentStep, columnHeaderText, indents, operatorSlot, childCount, hasChanges };
+}
+
+/** Only the scrolling grid needs column tracks and ordered maps. */
+export function materializeTableWidthPlan(plan: TableWidthRungPlan) {
+  const { rung, available, rowToFrame, maxGrowth, columnIndex, hangs, ...rest } = plan;
+  const { view, measured: { cols, columnIds, isFixed, spacerTotal, spacerBefore } } = rung;
+  const tracks = columnTracks((view.allColumns ?? cols).map(col => ({ id: col.id, natural: plan.widths[columnIndex.get(col.id)!] ?? 0 })), {
     fit: !rowToFrame ? view.fit : 'content',
     available: Number.isFinite(available) && (!view.scroll || view.fit !== undefined) ? Math.max(0, available - spacerTotal) : undefined,
     anchorId: (view.allColumns ?? cols)[0]?.id,
     hidden: view.allColumns === undefined ? undefined : new Set(view.allColumns.filter(col => !columnIndex.has(col.id)).map(col => col.id)),
     fixed: new Set(columnIds.filter((_id, index) => isFixed(index))),
-    ...(options.maxGrowth === false ? {} : { maxGrowth: options.maxGrowth ?? DEFAULT_TRACK_GROWTH }),
+    ...(maxGrowth === false ? {} : { maxGrowth: maxGrowth ?? DEFAULT_TRACK_GROWTH }),
   });
-  const hangs = new Map<Id, number>();
-  for (const { index, need, mark } of chosen.partialRooms) if (need <= widths[index]!) hangs.set(cols[index]!.id, mark);
-  const labelsWrap = labelNeed !== undefined && widths[labelIndex]! < labelNeed;
   const gridTracks = tracks.flatMap((track, index) => {
     const spacer = spacerBefore.get(track.id);
     const drawn = index === 0 && (view.frameStart ?? 0) > 0 ? { ...track, width: track.width + view.frameStart! } : track;
     return spacer === undefined ? [drawn] : [{ id: `bp-spacer:${track.id}`, natural: spacer, width: spacer }, drawn];
   });
-  return { hangs, tracks, gridTracks, spacerBefore, spacerTotal, labelNeed, labelBeforeFill: beforeFill[labelIndex], labelsWrap, columnIndex, widths, minimumWidths, sizingMinimums, totalW, minimumW, fonts, regularFonts,
-    context: chosen.context.theme === theme ? chosen.context : { ...chosen.context, theme }, wouldWrap: (dense ?? regular).wouldWrap, wrapMinimumWidth, warnings, cellPadX,
-    rowIndent, cellFont, indentStep, columnHeaderText, indents, operatorSlot, childCount, hasChanges };
-}
-
-/** Public callers retain ordered Maps; discarded numeric candidates never allocate them. */
-export function materializeTableWidthPlan(plan: TableWidthRungPlan) {
-  const { columnIndex, ...rest } = plan;
   const map = (values: readonly number[]) => new Map([...columnIndex].map(([id, index]) => [id, values[index]!]));
-  return { ...rest, widths: map(plan.widths), minimumWidths: map(plan.minimumWidths), sizingMinimums: map(plan.sizingMinimums) };
+  return { hangs, tracks, gridTracks, ...rest, widths: map(plan.widths), minimumWidths: map(plan.minimumWidths), sizingMinimums: map(plan.sizingMinimums) };
 }
 
 /** Rungs share measured tracks across widths. Only the chosen tracks need the public column maps. */

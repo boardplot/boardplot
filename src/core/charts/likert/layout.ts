@@ -1,5 +1,5 @@
 import { a11yDescription } from '../../a11yDescription';
-import { staticFrame } from '../../footer';
+import { liveFooterExtra, staticFrame } from '../../footer';
 import { alignedRight, authoredTrackWidth, columnOverrideWarnings, narrowColumn, orderedBlocks, trackPlotFloor } from '../columnOverrides';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { chartString } from '../../strings/likert';
@@ -63,7 +63,7 @@ import { labelsToNodes } from '../../label/emit';
 import { PRIORITY } from '../../label/solver';
 import { COLUMN_GAP, COLUMN_MIN_WIDTH, columnWidth } from '../diffColumn';
 import type { Theme, ThemeRef } from '../../types/theme';
-import { layoutBarRows, stackedBarPlotHeight, type BarDerived, type BarMarks, type BarNaturalMinimum, type BarRowsForFrame } from '../bar/rows';
+import { barSizing, naturalCategoryHeights, layoutBarRows, stackedBarPlotHeight, type BarDerived, type BarMarks, type BarNaturalMinimum, type BarRowsForFrame } from '../bar/rows';
 import { rowLabelX, type Rect } from '../../geometry';
 import type { OccupiedIndex } from '../../label/occupied';
 import { drawBarIndicator, fixedRowWithFraction, positionBarLabels } from '../bar/rowOptions';
@@ -72,7 +72,8 @@ import { DEFER_ADJACENT, EXACT_DOMAIN, INSIDE_ENDS, LEFT_ROOM, NAME_TRACK, NO_NA
 import { labelOn as chartLabelOn } from '../labelOn';
 import { authoredNotes, withAuthoredFootnotes } from '../../frame';
 import { repaintSeparation } from '../../markVisibility';
-import { rowSizing, sameContent } from '../../sizing';
+import { atHardMinimum, fitsSize, HARD_MINIMUM, rowSizing, sameContent } from '../../sizing';
+import { textScaleOf } from '../../typeFloors';
 import { requestMemo } from '../../layoutPlan';
 import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -931,7 +932,11 @@ export function layoutLikert(
   annotationPass.skipWhenEmpty = !opts.annotations?.length;
   annotationPass.starts = new Map();
   if (!ownTracks && !comparing && !fixedRows && annotationPass.skipWhenEmpty && isCachedTextMeasurer(measure)) {
-    annotationPass.footnoteRows = surveyFootnoteRows();
+    // A hard minimum changes the row floor. The same rows still put every label in the same place.
+    const { [HARD_MINIMUM]: _hard, ...settings } = opts as LikertOptions & { [HARD_MINIMUM]?: boolean };
+    const key = JSON.stringify(['likert-rows', canvas.width, canvas.height, staticFrame.pinned, staticFrame.live, layoutStepKey(), currentSmallValues(), formatScopeKey(opts)]);
+    const saved = requestMemo(data, key, () => ({ settings, rows: surveyFootnoteRows() }));
+    annotationPass.footnoteRows = sameContent(saved.settings, settings) ? saved.rows : surveyFootnoteRows();
   }
   const layoutWith = (rows: Rows) => {
     const check = reuseNaturalMinimum && rows.bandFraction === defaultFraction && !rows.bandPad
@@ -1054,6 +1059,29 @@ export function layoutLikert(
       }
     }
   }
+  // Stacked rows are measured here: bar measured bars without names. A row
+  // holds its statement, the gap, a bar that holds a share, and air.
+  const chromeH = geo.size.height - geo.plot.h - (rows.bandPad ?? 0);
+  const rowsOf = (bar: number, air: number) => ordered.length * (statementH + STATEMENT_GAP + bar + air) + headH;
+  // Bar's own row floors are taken at the thin band this layout asked for, so they do not apply.
+  const stackedMin = stacked ? chromeH + rowsOf(Math.ceil(statementLineH + 4), ROW_GAP_MIN) : 0;
+  const stackedNatural = stacked ? Math.max(stackedMin, chromeH + rowsOf(Math.ceil(statementLineH + 8), 2 * ROW_GAP_MIN + 4)) : 0;
+
+  const sizing = geo.sizing && rowSizing('likert', geo.size, {
+    chromeH: 0,
+    // Rounded to 0.01 px: the float noise of a band step broke the natural-height round trip.
+    minimumRowsH: round2(stacked ? stackedMin : geo.sizing.minHeight),
+    naturalRowsH: round2(stacked ? stackedNatural : geo.sizing.naturalHeight),
+    minWidth: geo.sizing.measuredMinWidth,
+    naturalWidth: geo.sizing.naturalWidth,
+  });
+  const derived = { base, shares, ...(percentInput ? {} : { counts }), pctNegative, pctNeutral, pctPositive, net, topBox, bottomBox, neutralMode, order };
+  // The standalone size check refuses these rows before it reads their colours, printed shares or net column.
+  if (sizing && (opts as TargetSizeOptions)[TARGET_SIZE]?.fixed.height && panelTypeClass(opts) === undefined
+    && !liveFooterExtra.has(geo.frame) && !fitsSize(geo.size, sizing) && isCachedTextMeasurer(measure)
+    && !geo.warnings.some(w => w.code === 'invalid-options') && !warnings.some(w => w.code === 'invalid-options')) {
+    return { ...geo, type: 'likert', sizing, derived };
+  }
   // Likert passes each formatted share as the segment's label text, so the label
   // prints the value it names (bar reads a plain authored label as a name only).
   for (const label of geo.labels) {
@@ -1099,14 +1127,6 @@ export function layoutLikert(
   if (keptShown.length + shownHalves.length > 0) (geo.marks as LikertMarks).shown = [...keptShown, ...shownHalves];
   const reboundPaintWarningRules = restoreLikertPaints(geo, ramp, scale, seriesIdOf, paintWarningRules, theme);
   columnsAndStatements(geo);
-  // Stacked rows are measured here: bar measured bars without names. A row
-  // holds its statement, the gap, a bar that holds a share, and air.
-  const chromeH = geo.size.height - geo.plot.h - (rows.bandPad ?? 0);
-  const rowsOf = (bar: number, air: number) => ordered.length * (statementH + STATEMENT_GAP + bar + air) + headH;
-  // Bar's own row floors are taken at the thin band this layout asked for, so they do not apply.
-  const stackedMin = stacked ? chromeH + rowsOf(Math.ceil(statementLineH + 4), ROW_GAP_MIN) : 0;
-  const stackedNatural = stacked ? Math.max(stackedMin, chromeH + rowsOf(Math.ceil(statementLineH + 8), 2 * ROW_GAP_MIN + 4)) : 0;
-
   // Shares the chart does not print: a neutral left out of the bars, a share that rounds to zero, every share when
   // labels turn segments off. Nets print only under summary 'net', and only while labels leave grand totals on.
   const drawnOptions = new Set([...negativeIndices, ...positiveIndices, ...(oddScale && neutralMode !== 'exclude' ? [neutralIndex] : [])]);
@@ -1119,27 +1139,8 @@ export function layoutLikert(
   return withUnprintedClaims({
     ...geo,
     type: 'likert',
-    ...(geo.sizing ? { sizing: rowSizing('likert', geo.size, {
-      chromeH: 0,
-      // Rounded to 0.01 px: the float noise of a band step broke the natural-height round trip.
-      minimumRowsH: round2(stacked ? stackedMin : geo.sizing.minHeight),
-      naturalRowsH: round2(stacked ? stackedNatural : geo.sizing.naturalHeight),
-      minWidth: geo.sizing.measuredMinWidth,
-      naturalWidth: geo.sizing.naturalWidth,
-    }) } : {}),
-    derived: {
-      base,
-      shares,
-      ...(percentInput ? {} : { counts }),
-      pctNegative,
-      pctNeutral,
-      pctPositive,
-      net,
-      topBox,
-      bottomBox,
-      neutralMode,
-      order,
-    },
+    ...(sizing ? { sizing } : {}),
+    derived,
     a11y: a11yDescription(opts, ['Likert chart', 'Likert-Diagramm'], [structureCount('statements', items.length, undefined, opts), structureCount('scale-points', scale.length, undefined, opts)], {
       counts: [structureCount('statements', items.length, chartString(opts, 'statementsCount', { v1: items.length, v2: items.length === 1 ? '' : 's' })), structureCount('scale-points', scale.length, chartString(opts, 'scalePointsCount', { v1: scale.length }))],
     }),
@@ -1607,14 +1608,17 @@ function surveyFootnoteRows(): BarRowsForFrame {
   const byBand = new Map<string, Entry>();
   return (domain, area, occupied, warnings) => {
     const { options, size } = domain;
-    const band = JSON.stringify([size.width, size.height, area.availH, options.bandFraction, (options as { [BAND_PAD]?: number })[BAND_PAD], (options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.size]);
+    const band = JSON.stringify([size.width, size.height, area.plot.x, area.plot.w, area.availH, options.bandFraction, (options as { [BAND_PAD]?: number })[BAND_PAD], (options as { [INSIDE_ENDS]?: ReadonlySet<string> })[INSIDE_ENDS]?.size]);
     const old = byBand.get(band);
     const claims = occupied.snapshot();
     const frame = area.frame;
-    if (old && sameContent(old.plot, area.plot) && sameContent(old.rows, area.catLines)
+    if (old && !domain.incompleteRows.size && sameContent(old.plot, area.plot) && sameContent(old.rows, area.catLines)
       && sameContent(old.frame.plot, frame.plot) && sameContent(old.frame.legend, frame.legend)
       && sameContent(old.before, warnings) && sameContent(old.claims, claims) && sameContent(old.frame.nodes, frame.nodes)) {
-      return { result: { ...old.geometry, frame: frame.frame, legend: frame.legend,
+      const natural = area.namesAbove ? area.catLines : naturalCategoryHeights(domain.cats, area.tickFont, area.capW, domain.measure);
+      const sizing = barSizing(size, area, area.band.step, area.catLines, natural, area.fixedRowsH, area.segmentStep,
+        !atHardMinimum(options), textScaleOf(options), area.segmentMinStep);
+      return { result: { ...old.geometry, sizing, frame: frame.frame, legend: frame.legend,
         labels: old.geometry.labels.map(label => ({ ...label })), warnings: [...warnings, ...old.warnings] } };
     }
     const start = warnings.length;

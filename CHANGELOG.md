@@ -553,6 +553,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Charts with numbered events draw faster. The second drawing, with more room for the rings and the event texts, is left out where it would look the same.
 - All charts: titles, notes and number formats are read once per drawing, and the SVG text is checked for special characters in one pass.
 - Maps with many region names, tile maps and dense scatterplots draw faster. The label search skips places that cannot work, and a list beside the map is measured once.
+- Likert charts and dimension switchers with a set size draw faster. A try that does not fit stops before its colours and values are prepared.
 
 ### Python
 
