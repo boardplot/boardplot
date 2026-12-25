@@ -557,6 +557,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Grouped columns with value labels, stacked columns with net totals, and bridges with a broken axis draw faster.
 - Line charts with daily dates draw faster. The dates are worked out once per drawing.
 - Line charts with a value at every point and slope charts draw faster. A label search whose result is already known is left out.
+- Stacked columns that try several layouts draw their bars only for the chosen one.
 
 ### Python
 

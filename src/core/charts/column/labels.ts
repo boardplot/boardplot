@@ -19,7 +19,7 @@ import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { isCachedTextMeasurer, type FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, PlacedLabel, ShownTexts } from '../../types/scene';
-import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
+import { breakParts, compactValueLabelFont, fitsInside, INSIDE_MIN_W, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
 import { smallestFont, stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
@@ -31,7 +31,7 @@ import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../b
 import { netLineName, onePartDrawn, printsValue } from '../band/stacks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
 import { emphasisWeight } from '../../theme';
-import { netInsideStack, outsideTickReach } from './marks';
+import { netInsideStack, outsideTickReach, stackSegmentRect } from './marks';
 import { NET_TICK_REACH } from './netTick';
 import type { IntegratedVariancePoint } from './layout';
 import { kindContent as contentOf, kindSetting } from '../labelOn';
@@ -192,19 +192,23 @@ function valueLines(domain: ColumnDomain, place: BarPlace, content: LabelContent
   return !text && val.labelOverride !== false ? null : { text, lines, ...(shows ? { shows } : {}) };
 }
 
-/** A single ordinary segment can prove the entire value row too wide before the marks draw. */
-export function firstSegmentHidesRow(domain: ColumnDomain, area: ColumnArea, place: BarPlace): boolean {
+/** Any part of the first stack can make the whole row too wide at its smallest font. */
+export function hiddenSegmentRow(domain: ColumnDomain, area: ColumnArea): boolean {
   const { options, measure } = domain;
-  const content = contentOf(options, 'segment', ['absolute']);
-  if (!content || content.join() !== 'absolute' || options.shareLabels || domain.density !== 'smart' || domain.highlights.size
-    || place.c.role === 'total' || restValuesHidden(options, place.s.colorRole)) return false;
-  // The row can still fit at a smaller font. Leave that trial to the ordinary planner.
-  if (stepDownFont(domain.theme, area.labelFont, 'label', options.target, textScaleOf(options))) return false;
-  const label = valueLines(domain, place, content, null);
-  if (!label) return false;
-  const ink = linesSize(label.lines, area.labelFont, measure);
-  return !segmentTooShort(domain.density, place.rect.h, ink.height, undefined, STACK_ROOM)
-    && !fitsInside({ ...place.rect, h: Infinity }, ink, 0);
+  const content = kindSetting(options, 'segment');
+  if (content === false) return true;
+  if (area.band.bandwidth >= INSIDE_MIN_W || options.categoryLabels === 'staircase' || content !== true && content.join() !== 'absolute'
+    || domain.density !== 'smart' || domain.highlights.size || domain.cats[0]!.role === 'total'
+    || stepDownFont(domain.theme, area.labelFont, 'label', options.target, textScaleOf(options))) return false;
+  return domain.stacks[0]!.segments.some((part, si) => {
+    const s = domain.dataSeries[si]!;
+    if (!part?.value || restValuesHidden(options, s.colorRole)) return false;
+    const text = cellValueText(domain, s, 0);
+    if (!text) return false;
+    const rect = stackSegmentRect(0, area.band.bandwidth, area.y, part.start, part.end);
+    const ink = measure(text, area.labelFont);
+    return !segmentTooShort(domain.density, rect.h, ink.height, undefined, STACK_ROOM) && !fitsInside({ ...rect, h: Infinity }, ink, 0);
+  });
 }
 
 /** A cell's value as its label prints it: the cell or series format, an authored percent cell's '%' and the `${value}` override. */
@@ -695,7 +699,7 @@ const box = (x: number, yy: number, size: { width: number; height: number }): Re
 export function planColumnTotals(
   domain: ColumnDomain,
   area: ColumnArea,
-  scene: Pick<ColumnMarkGeometry, 'bars'>,
+  scene: Pick<ColumnMarkGeometry, 'bars'> | undefined,
   requests: LabelRequest[],
   onOmittedTotal?: () => void,
 ) {
@@ -741,6 +745,9 @@ export function planColumnTotals(
   const thinned = domain.dataSeries.length > 1 && (row === first ? crowded : valueRowCrowded(row, domain.size.width, totalFont.size));
   const skips = (ci: number) => thinned && !totals[ci]?.net && ci % 2 !== (cats.length - 1) % 2 && !highlights.has(cats[ci]!.id);
   const idAt = (ci: number) => `grandTotal:${cats[ci]!.id}`;
+  // A probe without marks has already checked that every stack has several parts.
+  if (onOmittedTotal && thinned && totals.some((total, ci) => total && skips(ci) && !linked.has(idAt(ci))
+    && (!scene || scene.bars.some(bar => bar.c.id === cats[ci]!.id)))) onOmittedTotal();
   const latest = thinned ? totals.reduce((last, total, ci) => total === null ? last : ci, -1) : -1;
   const protectedAt = (ci: number) => {
     const c = cats[ci]!;
@@ -802,7 +809,6 @@ export function planColumnTotals(
       }
     }
     const skipped = skips(ci);
-    if (skipped && onOmittedTotal && !linked.has(`grandTotal:${c.id}`) && scene.bars.some(bar => bar.c.id === c.id)) onOmittedTotal();
     requests.push({
       id: `grandTotal:${c.id}`,
       kind: 'grandTotal',
@@ -871,11 +877,14 @@ export function planColumnLabels(
   requests: LabelRequest[],
   warnings: LintWarning[],
   onOmittedTotal?: () => void,
+  totals?: LabelRequest[],
 ) {
   const { measure, cats, stackTotals, variant } = domain;
   const { strongFont, tickFont, band, y } = area;
   emptyCategoryMarkers(domain, area, requests);
-  const growthPoints = planColumnTotals(domain, area, scene, requests, onOmittedTotal);
+  // Only stacks without references can plan their totals early. Keep the totals after the segments.
+  if (totals) pushAll(requests, totals);
+  const growthPoints = totals ? [] : planColumnTotals(domain, area, scene, requests, onOmittedTotal);
   anomalyRuleRequest(domain, area, requests, warnings);
   const tickContent = contentOf(domain.options, 'tick', ['absolute', 'series']);
   const pyKeyed = pyTickKeyed(domain, area.frame.legend);
