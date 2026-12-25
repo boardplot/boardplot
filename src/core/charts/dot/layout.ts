@@ -499,13 +499,14 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   let maxLeftW = 0;
   /**
    * A dot on a range is the own value against a benchmark, and a dumbbell's
-   * lead dot is the actual or later value: their labels are bold, while the bounds
-   * and the earlier value recede.
+   * lead dot is the actual, highlighted or later value: their labels are bold, while the bounds
+   * and the other value recede.
    */
   const leadIndex = dataSeries.findIndex((series) => series.scenario === 'AC');
   const referenceIndex = dataSeries.findIndex((series) => series.scenario === 'PY' || series.scenario === 'PL' || series.scenario === 'FC');
-  /** The dumbbell's lead end: its actuals, else the end that is not a prior year, plan or forecast, else the later (second) series. */
-  const leadSi = leadIndex >= 0 ? leadIndex : referenceIndex >= 0 ? 1 - referenceIndex : 1;
+  /** The dumbbell's lead end: its actuals, else the end that is not a prior year, plan or forecast, else the one highlighted series, else the later (second) one. */
+  const [firstLit, secondLit] = dataSeries.map((s) => (s.colorRole ? s.colorRole === 'highlight' : highlights.has(s.id)));
+  const leadSi = leadIndex >= 0 ? leadIndex : referenceIndex >= 0 ? 1 - referenceIndex : firstLit && !secondLit ? 0 : 1;
   const pointFont = (cell: { range?: DataRange }, si: number): FontSpec => (cell.range || (variant === 'dumbbell' && si === leadSi) ? strongFont : labelFont);
   const boldLabelIds = new Set<Id>();
   const mutedLabelIds = new Set<Id>();
