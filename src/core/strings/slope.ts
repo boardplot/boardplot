@@ -12,6 +12,7 @@ export const EN = {
   "slopeFoldHead": "{v1}: the {v2} series below {v3} of the endpoint total at both ends ",
   "slopeFoldSum": "summed to {v1} at {v2} and ",
   "slopeFoldEnd": "{v1} at {v2}.",
+  "slopeSeriesNotShown": "{v1} not shown: no value in {v2}",
   "positiveName": "Positive",
   "negativeName": "Negative",
 } as const;
@@ -27,6 +28,7 @@ const DE: { [K in keyof typeof EN]: string } = {
   "slopeFoldHead": "{v1}: die {v2} {v2|Reihe|Reihen} unter {v3} der Endpunktsumme an beiden Enden ",
   "slopeFoldSum": "zusammen {v1} bei {v2} und ",
   "slopeFoldEnd": "{v1} bei {v2}.",
+  "slopeSeriesNotShown": "{v1} nicht gezeigt: kein Wert in {v2}",
   "positiveName": "Positiv",
   "negativeName": "Negativ",
 };

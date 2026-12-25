@@ -1602,3 +1602,12 @@ it('wraps the long names of a narrow slope before its rails come close, and star
   expect(geometry.labels.filter((label) => label.hidden || label.title)).toEqual([]);
   expect(geometry.labels.find((label) => label.id === 'category:x')!.rect.x).toBe(16);
 });
+
+// A series with a value in one period only left the slope without a word on the chart.
+it('names a series without one endpoint in the key of a slope, with the period', () => {
+  const key = (extra: object) => (slope('2023', '2025', [['North', 42, 45], ['South', 58, 30], ['New market', null as never, 25]], extra).legend?.items ?? []).map(({ id }) => id);
+  expect(key({})).toEqual(['New market']);
+  expect(key({ legend: 'top' })).toEqual(['North', 'South', 'New market']);
+  // Low chart: the end labels keep their seats and the key gives way.
+  expect(key({ title: 'Share by region', source: 'Survey', target: 'dashboard', size: { width: 480, height: 200 } })).toEqual([]);
+});
