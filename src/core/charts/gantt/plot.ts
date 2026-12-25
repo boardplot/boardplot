@@ -21,7 +21,7 @@ import type { Id } from '../../types/cell';
 import type { GanttCell } from '../../types/data';
 import type { LintWarning, Paint } from '../../types/scene';
 import { GANTT_ROW_PITCH, MAX_COLS, ganttItemPrintsName } from './domain';
-import { barSurfaces, cadenceRowPaint, milestonePaints } from './marks';
+import { barSurfaces, cadenceRowPaint, drawsWeekends, milestonePaints } from './marks';
 import { badgeStrip, markerBand } from './events';
 import { LABEL_PAD, laneTop, MIN_ROW_H, NO_LANE, rowTextFloor, RULE_LABEL_GAP, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv, type GanttPaints, type MetadataColumns, type NormItem, type NormRow, type RowLabel, type RowNames } from './model';
 import { maxOf, minOf, pushAll } from '../../arrays';
@@ -165,11 +165,11 @@ function colorKey(env: GanttEnv, domain: GanttDomain, paints: GanttPaints, warni
       ...(colourKeyed ? entries.filter((entry) => entry.label).sort((a, b) => rankOf(a.ids) - rankOf(b.ids) || outlineRank(a) - outlineRank(b))
         .map((entry) => {
           // The swatch takes its bars' fill, which separates without an outline (marks.ts barSurfaces).
-          const paint = surfaceFloorPaint(entry.paint, barSurfaces(env));
+          const paint = surfaceFloorPaint(entry.paint, barSurfaces(env, domain));
           const stroke = outline(paint);
           // The swatch carries its bars' separation rule, so it takes their edge with them.
           const backing: Paint = env.options.rowTint ? ganttRowPaint() : { token: 'background' };
-          return { id: entry.first.id, label: entry.label!, paint, ...(stroke ? { stroke } : {}), separation: { fill: paint, backing, surface: true as const, grounds: barSurfaces(env) } };
+          return { id: entry.first.id, label: entry.label!, paint, ...(stroke ? { stroke } : {}), separation: { fill: paint, backing, surface: true as const, grounds: barSurfaces(env, domain) } };
         }) : []),
       ...encodings,
     ],
@@ -220,8 +220,8 @@ function encodingKey(env: GanttEnv, domain: GanttDomain, paints: GanttPaints): L
     keyed.push({ id: 'key:bracket', label: chartString(env.options, 'overallSpan'), paint: { token: 'markInk' }, key: 'bracket', width: strokeToken(env.theme, 'rule') });
   }
   // A wash at its plot tint vanishes in a 12 px swatch and the key reads as empty: the swatch takes a stronger tint of the same hue.
-  if (env.options.weekends && domain.granularity === 'weeks') {
-    keyed.push({ id: 'key:weekend', label: chartString(env.options, 'weekend'), paint: ganttRowPaint(true) });
+  if (drawsWeekends(env, domain)) {
+    keyed.push({ id: 'key:weekend', label: chartString(env.options, 'weekend'), paint: ganttRowPaint('key') });
   }
   // The today line prints its date, which says what the wash before it means.
   if (domain.todayDay !== null && env.options.elapsed !== false && !(autoKey && env.labelOn('valueLine'))) {

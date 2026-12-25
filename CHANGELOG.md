@@ -320,6 +320,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Gantt: a bar name wider than its bar stands left of the bar when the right side has no room. The today line or event line breaks around the name.
 - Gantt: a bar name of a narrow plan stands in the timeline where a place is free, not beside the row name.
 - Gantt: the calendar head prints every second, third or later week name where the cells are too narrow for every name. The printed names keep equal steps over the whole span of the plan. Before, a plan from November to January could name only W1, W2 and W3 and leave the other nine weeks blank.
+- With `rowTint`, a weekend also shows on the shaded rows, one step stronger than the row. Before, it had the colour of the shaded row and vanished there. A pale bar can be a little darker, so that it stays apart from the weekend. No option brings the old look back.
 
 ### Diagram
 
