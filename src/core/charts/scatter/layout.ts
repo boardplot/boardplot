@@ -47,7 +47,7 @@ import type { ScatterData } from '../../types/data';
 import type { Geometry, LintWarning, Paint, PlacedLabel, SceneNode } from '../../types/scene';
 import { pointCountText } from '../clamp';
 import { inView, resolveScatterDomain, resolveScatterEnv } from './domain';
-import { NAME_GAP, planScatterLabels, scatterSolveCtx } from './labels';
+import { NAME_GAP, misplacedBubbleNames, planScatterLabels, scatterSolveCtx } from './labels';
 import type { NameMark } from '../../label/ownership';
 import { DENSE_POINTS, layoutScatterMarks, quadrantBoxRect, sizeMarkerOf, type ScatterMarkGeometry } from './marks';
 import { plotSizeKey, sizeKeyForm, sizeKeyTitleExceedsPlot, sizeKeyItems, type PlotSizeKey } from './sizeKey';
@@ -1012,6 +1012,23 @@ function layoutScatterRun(
     solved = seated.result;
     occupied = seated.index;
   }
+  // Give a name between bubbles its usual chance to move clear. If it still
+  // takes a missing name's place, release that seat before counting omissions.
+  const clearNames = () => clearOtherMarks(solved, occupied, requests, geometry.nameSeats, domain.bubbleMode, solveCtx, plotKey?.rects ?? []);
+  let namesCleared = false;
+  if (domain.bubbleMode && lostPoints > 0) {
+    const taken = () => misplacedBubbleNames(requests, solved.placed, geometry.marks.points, solveCtx);
+    while (taken().length) {
+      solved = clearNames();
+      const blocked = taken();
+      if (!blocked.length) { namesCleared = true; break; }
+      for (const { request, label } of blocked) request.candidates = request.candidates.filter(c => c.rect !== label.rect);
+      const retry = probeSolveOn(requests, before, solveCtx, env.size);
+      const next = keepNamesApart(requests, before, solveCtx, env.size, retry);
+      solved = next.result;
+      occupied = next.index;
+    }
+  }
   // A plot key that crowds a point name (closer than
   // KEY_LABEL_GAP) reads as part of the plot and goes to the key row
   // (seen on a quadrant chart at 400 px).
@@ -1045,9 +1062,10 @@ function layoutScatterRun(
   const parts = { env, domain, frame, area, geometry, solved, annotated, occupied, warnings };
   const drawn = withUnprintedClaims(assembleScatterGeometry(parts),
     unprintedScatterClaims(env, domain, named, new Set(frame.legend?.items.map((item) => item.id))));
-  // The last step moves names and hides none, so only the size the search picks runs it.
+  if (namesCleared) return pick(drawn);
+  // Otherwise only the size the search picks needs the move off other marks.
   return pick(deferLayout(drawn, () => withLeaderPathNumbers(() => {
-    const cleared = clearOtherMarks(solved, occupied, requests, geometry.nameSeats, domain.bubbleMode, solveCtx, plotKey?.rects ?? []);
+    const cleared = clearNames();
     return { ...(cleared === solved ? drawn : assembleScatterGeometry({ ...parts, solved: cleared })), warnings: [] };
   }), 0));
 }
