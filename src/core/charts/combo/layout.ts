@@ -54,6 +54,7 @@ import { commitClaims, createOccupiedIndex, type OccupiedIndex } from '../../lab
 import { leadShiftedTotals } from '../band/crowdedRow';
 import { layoutSeats, losesLabel } from '../band/seatTrial';
 import { missesLabel } from '../../label/lost';
+import { LATE_SEAT, type LateSeated } from '../../label/lateSeat';
 import { DENSE_CATEGORY_COUNT } from '../../denseCharts';
 import { PRIORITY, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/ids';
@@ -422,8 +423,10 @@ export function layoutCombo(
 
 type ComboGeometry = Geometry<ComboMarks, ComboDerived>;
 
-/** A value that only `reseat` seats counts as hidden here, so it does not decide how the reference values print. */
-const seated = (label: PlacedLabel): boolean => label.hidden === undefined && (label as DigitSeated)[DIGIT_SEAT] === undefined;
+/** A column value that a reference mark moved off the column top (grandTotalLabels). */
+const offReference = (label: PlacedLabel): boolean => LATE_SEAT in label && label.slot.endsWith('Reference');
+/** A value that only `reseat` or a reference mark seats counts as hidden here, so it does not decide how the reference values print. */
+const seated = (label: PlacedLabel): boolean => label.hidden === undefined && (label as DigitSeated)[DIGIT_SEAT] === undefined && !offReference(label);
 const hidesLabels = (geometry: ComboGeometry): boolean => geometry.labels.some((label) => !seated(label) && label.hidden !== 'redundant');
 
 /** Whether `geometry` prints every label that `other` prints. */
@@ -765,9 +768,13 @@ function layoutComboFramePass(
     const yields = new Set(ticks.filter((tick) => wanted.some((seat) => boxGap(seat.rect, tick.rect) < 2)).map((tick) => tick.id));
     if (yields.size > 0) return redo({ [REFERENCE_YIELDS]: yields });
   }
-  if (solved.placed.some((l) => standsIn(l) && l.hidden !== undefined && l.hidden !== 'redundant')) {
+  // Column values that a reference mark moved stand in for the axis, and let the chart be shorter, only where every other number prints too.
+  const moved = solved.placed.filter(offReference);
+  const missing = moved.length > 0 && solved.placed.some((l) => ['grandTotal', 'point', 'tick'].includes(l.kind) && l.hidden !== undefined && l.hidden !== 'redundant');
+  if (solved.placed.some((l) => standsIn(l) && (missing || l.hidden !== undefined && l.hidden !== 'redundant'))) {
     return redo({ [TOTALS_AXIS]: true });
   }
+  if (!missing) for (const label of moved) delete (label as LateSeated)[LATE_SEAT];
   const retry = tryInside ? failedEndpointGutters(solved.placed, ends ?? comboEndpointIds(area, domain), area, domain, env) : undefined;
   if (retry?.resize) return again({ [INSIDE_ENDPOINT_IDS]: retry.ids });
   if (retry) {

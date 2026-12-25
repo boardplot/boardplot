@@ -195,7 +195,7 @@ function grandTotalRow(env: ComboEnv, domain: ComboDomain, area: ComboArea, gtCo
     return nets.has(ci) ? `${chartString(domain.options, 'net')} ${text}` : text;
   });
   // The anatomy's column value sits inside the column top at the label size,
-  // bold in the on-fill ink. It has no other seat: a value the
+  // bold in the on-fill ink. Only a reference mark moves it: a value the
   // line covers is dropped.
   // A stack keeps its segment values, so its total keeps the seats above it.
   const anatomyFont = domain.anatomy && domain.columns.length === 1 ? { ...strongFont } : undefined;
@@ -251,7 +251,7 @@ export function stackNeedsTotalsAxis(env: ComboEnv, domain: ComboDomain, area: C
 }
 
 /** Grand totals, signed: above a positive top, below a negative bottom. */
-function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, paints: ComboPaints, requests: LabelRequest[], lineYs: (ci: number) => number[], strokes: readonly PolylineQueries[] = []): void {
+function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, paints: ComboPaints, requests: LabelRequest[], lineYs: (ci: number) => number[], strokes: readonly PolylineQueries[], referenceTicks: ComboMarkGeometry['marks']['referenceTicks']): void {
   const gtContent = domain.columns.length > 0 && domain.columnsAdd ? contentOf(domain, 'grandTotal', ['absolute']) : null;
   if (!gtContent) return;
   const { posTop, negBot } = domain;
@@ -365,6 +365,10 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
     const liftedSeats: SlotCandidate[] = [];
     if (lift !== undefined && lift >= MARKER_R) for (let dy = lift + 2; dy === lift + 2 || dy < tsize.height + 4; dy += 2) liftedSeats.push({ ...at('aboveStackLifted', edgeY - tsize.height - 4 - dy, 1), pad: 0 });
     const insideTop = insideFont && above && edgeY + 4 + tsize.height <= y(0);
+    // A reference mark across the column top takes that seat: once every other label has its seat, the value stands under the mark, or over its column.
+    let under = edgeY + 4;
+    if (insideTop) for (const { rect } of referenceTicks.filter((mark) => mark.categoryId === c.id).sort((a, b) => a.rect.y - b.rect.y))
+      if (rect.y < under + tsize.height + 2 && rect.y + rect.h > under - 2) under = rect.y + rect.h + 3;
     requests.push({
       id: idAt(ci),
       noteText: `${domain.columns.length === 1 ? noteName(domain.columns[0]!) : chartString(domain.options, 'total')} ${text}${words ? ` ${words.lines[1]}` : ''} (${noteName(c)})`,
@@ -384,6 +388,10 @@ function grandTotalLabels(env: ComboEnv, domain: ComboDomain, area: ComboArea, p
       ...(skips(ci) ? { redundant: true, suppressedAs: 'density' as const, owed: true as const } : {}),
       ...(peak?.index === ci ? { rowPeak: peak.seat } : {}),
       ...(above && late?.(ci, at('aboveStack', edgeY - tsize.height - 4, 0), 4 * lineBox(outerFont) + 2 * 4)),
+      ...(under > edgeY + 4 ? { late: { rank: ci, over: [], seats: [
+        ...(under + tsize.height <= y(0) ? [{ ...at('insideUnderReference', under, 1), ...paints.top(ci, true), overValueLines: true }] : []),
+        at('aboveReference', edgeY - tsize.height - 4, 2),
+      ] } } : {}),
       priority: PRIORITY.grandTotal + (env.highlights.has(c.id) ? PRIORITY.highlightBonus : 0) + (extremeTotals.has(ci) ? EXTREME_TOTAL_BONUS : 0),
       candidates: insideTop ? [{ ...at('insideTop', edgeY + 4, 0), ...paints.top(ci, true), overValueLines: true }] : nearestOwnMarkFirst([
         // An average marker across this seat does not move the total: it
@@ -907,7 +915,7 @@ export function planComboLabels(
     }
     return lineYsByCat[ci]!;
   };
-  grandTotalLabels(env, domain, area, paints, requests, lineYsAt, strokes);
+  grandTotalLabels(env, domain, area, paints, requests, lineYsAt, strokes, geometry.marks.referenceTicks);
   // A total omitted by the row cannot state the scale. Select the visible axis
   // before planning line labels, unless an earlier staircase or period retry can win.
   if (!domain.showPrimaryAxis && domain.options.valueAxis?.show === undefined

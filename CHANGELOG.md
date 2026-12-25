@@ -80,6 +80,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Combo: `dualAxis.growth` states the change of a percent series in percentage points. A margin from 10% to 15% prints `+5pp`. Before, it printed `+50%`. The reading lists both growth statements among its derived values.
 - Combo: with `dualAxis.anatomy`, a chart with one series on each axis has one key, such as "Revenue, $m" and "Margin, %". Before, the names and the units stood in two keys. No setting brings the two keys back. `legend: 'none'` keeps the units alone.
 - Combo: a line that carries the net of a stack with negative parts prints each net once, at its points and in bold. The chart leaves out its own net tick and "Net" label there, and keeps them where the line has a gap. `valueLabels: 'last'` keeps the net ticks and the "Net" labels as before.
+- With `dualAxis.anatomy`, a column value prints under a reference mark that crosses its column top, or over the column. Where every number then prints, the two value axes go. Before, the value was hidden and both value axes stayed. No setting brings the old look back. `valueAxis.show: true` keeps the value axis.
 
 ### Line and area
 

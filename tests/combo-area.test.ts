@@ -533,6 +533,23 @@ it('prints a column value in its column when a reference mark stands above it', 
   }
 });
 
+// With the dual-axis anatomy, a last-year mark across the column top hid the column's own value.
+it('prints a column value of the anatomy under a reference mark on its top', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id })), series: [
+      { id: 'spend', label: 'Spend', values: [96, 101, 99, 110] },
+      { id: 'before', label: 'Last year', role: 'reference', values: [95, 97, 98, 100] },
+      { id: 'rate', label: 'Rate', kind: 'line', axis: 'secondary', values: [4.1, 4.3, 3.9, 4.5] },
+    ] },
+    options: { size: { width: 720 }, dualAxis: { anatomy: true } },
+  } as never)));
+  const texts = (kind: string) => geometry.labels.filter((label) => label.kind === kind && label.hidden === undefined).map((label) => label.text).sort();
+  expect(texts('grandTotal')).toEqual(['101', '110', '96', '99']);
+  expect(texts('tick')).toEqual(['100', '95', '97', '98']);
+  expect(geometry.axes.some((axis) => axis.axis !== 'x' && axis.ticks.length > 0)).toBe(false);
+});
+
 // The dual-axis anatomy drew two keys: "Revenue, Margin" and under it "$m, %".
 it('names each series beside its unit in one key when each axis carries one series', () => {
   const key = (options: Partial<ComboOptions>, extra: ChartData['series'] = []) => {
