@@ -81,7 +81,7 @@ const byTime = (a: LaneEvent, b: LaneEvent) => a.pos - b.pos || a.order - b.orde
 const detailLines = (detail: string | string[] | undefined): string[] => (detail === undefined ? [] : Array.isArray(detail) ? detail : [detail]);
 
 /** The events of an annotation list, placed on the categories; everything else stays with the annotation pass. */
-function resolveEvents(input: LaneSettleInput<unknown, unknown>): LaneEvent[] {
+function resolveEvents<F, A>(input: LaneSettleInput<F, A>): LaneEvent[] {
   const { categories: cats, warnings } = input;
   const n = cats.length;
   const catIndex = new Map(cats.map((c, i) => [c.id, i] as const));
