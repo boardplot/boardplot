@@ -7,7 +7,7 @@
     "react/spec initial": 219909,
     "react/spec validation": 55695,
     "react/theme + react/column": 334595,
-    "rows": 12303,
+    "rows": 12302,
     "theme": 14721
   },
   "esbuild": "0.28.2",

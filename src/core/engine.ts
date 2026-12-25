@@ -1,6 +1,6 @@
 import { BOARDPLOT_VERSION } from '../version';
 export const CLAIMS_SCHEMA = 2;
 /** Bump on ANY semantic change to layout/calc output. */
-export const ENGINE_REV = 140;
+export const ENGINE_REV = 141;
 export const CANONICALIZER = 1;
 export const ENGINE_VERSION = BOARDPLOT_VERSION;

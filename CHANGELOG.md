@@ -2,7 +2,43 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
-## Unreleased
+## 0.71.0
+
+This release corrects numbers, dates and labels on almost every chart type. No option is removed or renamed, and existing specs keep working. Many pictures change, so look at the charts that you publish or compare. Where an entry below names no setting, no setting brings the old look back.
+
+**Numbers that can change**
+
+- Variance: the series in `variance.vs` no longer counts in the total. An actual of 20 against a plan of 22 prints −2 instead of +20.
+- Combo: `dualAxis.growth` gives the growth of a percent series in points, such as `+5pp` instead of `+50%`. A mean line skips categories without a value.
+- Line and area: on a time axis, the value of 31 March 2024 stands at Q1 2024 instead of Q2.
+- Slope: a percent change from zero or below prints `n.m.`
+- Dates: a pattern with a week and a year prints the year of the ISO week. German and American dates follow the order of their language.
+- Column: where the axis leaves out the name of the largest column, that name stands with the total. Before, it could stand with the value of one part.
+
+**Looks that change on many charts**
+
+- Titles, keys, notes and end labels share one side margin per chart width. `options.margin` sets another one.
+- `legend: 'auto'` no longer repeats names that stand on the chart. `legend: 'top'` lists all of them.
+- Two or more highlighted series take different steps of the accent colour. The same `fill` on each brings back one colour.
+- On a card under 600 px wide without a set height, the plot is at most 1.5 times as high as it is wide. `size.height` sets a taller card.
+- A Total row of a table no longer sets the scale of heat colours and in-cell bars, and it has no bar of its own.
+- Lines that run close together stay complete. A line leaves a gap only where it clearly crosses another line.
+
+**For code that reads the output**
+
+- More warnings name a setting without an effect, a missing unit or a label that is not drawn. A check that fails on every warning can fail now.
+- `measure` can return a lower height. Take the minimum width from `measure`, because `sizing.minWidth` of a drawing can be too low.
+- React: a diagram that is too small calls `onRefused`. A missing annotation file calls `onSpecError`.
+
+**New**
+
+- `rankBy` names the table column that ranks the rows.
+- React grids have one button that opens the notes of all panels.
+- The Python package takes pandas `Period` columns.
+
+**Speed**
+
+- Drawing takes 8% less time on average. Line charts are slower and take 16% longer on average.
 
 ### Column
 
@@ -120,11 +156,10 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Waterfall: the net value of a step with positive and negative segments reads in the chart's language, such as "netto −8" in German. `strings.net` sets the word.
 - Waterfall: a stacked segment too short to print its value warns `sliver-labels-hidden` and names the segment, as column and bar do.
 - Waterfall: a narrow bridge, or a short card with a broken axis, keeps its step values where the chart can make room. Before, one value without a place could remove every step value, or every second one.
-- PVM: a net change too wide for its column stays over the closing bar, on two lines, and inside the margin. Where two lines would cost a label, it keeps one line. Before, it could run over the bar beside it and into the page margin.
+- PVM: a net change too wide for its column stays over the closing bar, on two lines, and inside the margin. Where two lines would cost a label, it keeps one line. The two lines are centred. Before, the percent stood at the left edge of the longer line, and the label could run over the bar beside it and into the page margin.
 - Waterfall: the zero line stays whole under the digits of a thin segment at the bottom.
 - Waterfall, price-volume and variance: step names at 45° stand as far under the baseline as on a column chart. Before, the baseline broke into a dash at each name.
 - Waterfall: a narrow chart keeps every step name that fits upright. Before, at some widths it printed every second name and left the closing total without one.
-- PVM: the net change over the closing bar is centred when it takes two lines. Before, the percent stood at the left edge of the longer line.
 
 ### Variance
 
@@ -232,7 +267,6 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table and DimSwitch: a shaded row no longer breaks the divider beside the labels, and the rule over a shaded row keeps its weight.
 - React: a column with `pin: 'end'` stays in view in a table with more than 40 columns.
 - React: a page can pass `sort` or `collapsed` as an inline value and store `onScrollChange` in state. Before, the table then rendered without end.
-- React: rows that the reader folded stay folded when new values change the ranking. The header sort, the column toggles and the change lines keep their state too.
 - React: a table draws its new column widths at once when its card changes width. Columns slide only while one opens or closes. Before, a narrower card cut off the last columns for a moment and showed a scrollbar.
 - React: a table reports its scroll state after a column has opened or closed. Before, a table that no longer scrolled kept its scroll region, its tab stop and its old scroll width.
 - React: a table with a sparkline logs no key errors in the console.
@@ -313,13 +347,13 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Grid: a table panel keeps its own column positions. A grid that sets `anchors.plotEdges` or `anchors.categories` to `column` or `all` over a table now warns `grid-anchor-incompatible`.
 - Grid: a bar panel in a row with a height from `options.rows` fills that row, as a bar chart alone fills its canvas. KPI and table panels keep their content height.
 - Grid: in the stacked card form, a legend panel is as tall as its key. Before, it took an equal share of the card and left an empty block.
-- Grid: a grid made with `repeat.facet` heads each panel with the label of its series or category. Before, the panels had no heading unless the template set a title. `template.options.title: false` leaves the panels without a heading, as before.
+- Grid: a grid made with `repeat.facet` heads each panel with the label of its series or category. Before, the panels had no heading unless the template set a title. `data.template.options.title: false` leaves the panels without a heading, as before.
 - Grid: panels over the same periods print the same period names, namely those that fit the panel with the least room. Before, each panel chose for itself. A panel keeps its own names where a value label would get lost.
 
 ### Gantt
 
 - Gantt: the today label stands centred over its line. It moves beside the line only where another label needs the room. Before, near a week or month boundary it moved to the side with a short slanted stroke. There is no option to bring back the stroke.
-- Gantt: a milestone name stands at its diamond, and the bar under it keeps its name. Where one of the two names finds no clear place, the row grows by a text line and the milestone name prints above or below its diamond.
+- Gantt: a milestone name stands at its diamond, and the bar under it keeps its name. Where one of the two names finds no clear place, the row grows by a text line and the milestone name prints above or below its diamond. Names above and below a bar stand closer to it, so such a chart can be lower than before.
 - Gantt: a row with crowded milestones grows into the free height of a chart with a fixed height, so their names print. Where the room is missing, `boardplot check` and the reading name each milestone label that is not drawn. Before, a label could be missing without a message.
 - Gantt: a milestone paints above the bars and arrows of its row. Before, a bar listed after the milestone covered half of its diamond.
 - Gantt: a bar name wider than its bar stands left of the bar when the right side has no room. The today line or event line breaks around the name.
@@ -369,8 +403,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Scatter: the key draws each marker like the marker in the plot. A group of hollow circles, triangles or diamonds, such as a plan group, has a hollow key mark. The four marker shapes have about the same weight. There is no option to bring back the old key marks.
 - Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
 - Scatter: a difference arrow keeps clear of bubbles that are not part of the comparison when a value line lies between the two levels.
-- Scatter: a point name that stood beside the mark of another point moves to a free place, with a leader where needed. The name of a bubble takes two lines next to its bubble where one line fits nowhere. A name also leaves the mark of a point whose own name has no room. No name is lost for this, and the chart keeps its height.
-- Bubble chart: a bubble's name no longer stands over a neighbour whose own name is missing. It takes another free place, and the neighbour's name prints again. Before, this happened on cards about 340 px wide.
+- Scatter: a point name that stood beside the mark of another point moves to a free place, with a leader where needed. The name of a bubble takes two lines next to its bubble where one line fits nowhere. A name also leaves the mark of a point whose own name has no room, so on a narrow card that name can print again. No name is lost for this, and the chart keeps its height.
 - A point outside the drawn range prints its name and true value also where the names around it took every place. It then goes before the other names, on a longer line if needed, so in a crowded chart another name can lose its place. A chart with an automatic height can get taller for it. Before, the point was an empty ring at the edge. No setting brings the old look back.
 - The lines of `quadrants` run under the dots. Before, each line cut through every dot on it. Bubbles keep the line on top. No setting brings the old look back.
 
@@ -434,12 +467,12 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column, combo and line: where a growth rate, difference or value finds no place, the chart draws its comparisons in a tighter form. A growth rate stays on its bracket even when the bracket is short. Brackets follow the order of the annotation list, and a combo difference is an arrow between its columns. The chart takes this form only when it prints a label that the other form loses. This also lets some charts with a fixed height draw that were refused. A Pareto keeps the difference between two far columns.
 - Column, combo and line: a `diff` between two neighbouring periods is drawn when its arrow has no room. On a column or combo chart it runs as the bracket over the two columns, unless the bracket costs another label. On a line chart the number can stand under the lower point. `placement: "label"` keeps the arrow.
 - Line and combo: a growth bracket that lacks room on a narrow card gets a higher band above the plot. Before, the bracket disappeared.
-- Column, line and combo: a longer bracket stands over a shorter one, whatever their order in `annotations`. Before, a growth bracket over the whole period could disappear.
+- Column, line and combo: a longer bracket stands over a shorter one, whatever their order in `annotations`. Only the tighter form of a crowded chart keeps the order of the list. Before, a growth bracket over the whole period could disappear.
 - Line and combo: in a card with a set height, a growth bracket no longer pushes out a difference or a value label. Two brackets from one column share their first leg.
 - Bar, column and combo: on a chart with one bar or column series, an anchor with only a category now draws like an anchor that also names the series. A difference on a bar chart then stands in the row of the shorter bar, and a delta or callout stands over the value of its column.
 - Column, bar, line and combo: a period shade paints under a tolerance band, whatever the order of the annotation list. Before, a shade listed after the value line or the plan corridor hid the band.
 - Column, bar, line, combo, waterfall and bullet: a corner of a `box` annotation that names a category and no `value` now reaches past the marks and value labels. It clears those of all categories in the box. Before, a box between two categories could be a thin strip between the bar tops, and a box on one category could be missing. A corner with a `value` stays at that value.
-- Column and combo: a target tolerance band that ends above the value axis is drawn whole. The plot gets lower where the space over it is too small. The band still ends at the top of the plot where it needs more than 40% of the plot height. It also ends there where the extra room would cost a label, and on a `stacked100` chart. An authored axis maximum also still ends the band.
+- Column and combo: a target tolerance band that ends above the value axis is drawn whole, also on a chart with an anomaly rule. The plot gets lower where the space over it is too small. The band still ends at the top of the plot where it needs more than 40% of the plot height. It also ends there where the extra room would cost a label, and on a `stacked100` chart. An authored axis maximum also still ends the band.
 - Waterfall, pvm, variance, scatter, mekko and slope: a target tolerance band draws behind the marks. Before, it covered bars, points, lines and the target line. On a mekko chart the segments fill the plot, so only the target line shows.
 - Column, bar and dot: a target tolerance band shows on a highlighted category. Before, the highlight covered it.
 - Bar: the name and bounds of a corridor or tolerance band keep clear of the subtitle. On a narrow band the name moves to the foot of the band, so both bounds print.
@@ -452,7 +485,6 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - The icon of a callout stands at the end of the text that faces its mark, so the leader does not run back behind the text.
 - A note beside its value draws no short dash between the two. Before, the dash could read as a minus sign.
 - Column and combo: both bounds of a low corridor stand beside its right end where the page has room. Before, one bound could print inside the plot and the other outside.
-- Column: a tolerance band on a chart with an anomaly rule keeps its full height. Before, a band that ends over the plot was cut at the top of the plot.
 
 ### Event lane
 
@@ -470,11 +502,12 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Every chart type starts the title, subtitle, key, notes and source at one inset per width. The inset is 16 px under 600 px, 24 px from 600, 28 px from 840 and 32 px from 1080. A narrow dashboard card has 12 px sides. In a table these texts start at the edge of its rows, which tight columns move towards the canvas edge. The plot keeps its own gutter. A KPI card on a fixed height that is too short takes 12 px sides before it is refused, and a KPI panel in a grid keeps 12 px. Before, several charts, such as bullet, KPI and creative cards and metric stacks, had side margins of their own. To bring them back, set `options.margin`. On a KPI card use `{ left: 12, right: 12 }`, and on a bullet chart `{ left: 20, right: 20 }`. On a wide metric stack use `{ left: 24, right: 24 }`.
 - Bar, box, bullet, butterfly, column, combo, dot, line, scatter and variance: labels right of the plot end at the same inset as the title, and the plot gives way. This covers line names, end values, reference and target values and the last axis tick. Where a label would lose its place for that, the labels keep a smaller distance to the edge. Before, they ended 1 to 8 px from the canvas edge. To keep the old distances, set `options.margin.right`.
-- `legend: 'auto'` lists only the keys that no label on the chart names. Before, a key for a shaded band, a trend line or an event could bring back the series names that already stand at the line ends.
+- `legend: 'auto'` lists only the keys that no label on the chart names. Before, a key for a shaded band, a trend line or an event could bring back the series names that already stand at the line ends. `legend: 'top'` lists every name.
 - Column, line, combo, Pareto, histogram, mekko and variance: a chart with nothing under its plot keeps the side margin below it. This applies without category names, such as with `labels: { category: false }`, and without a source. Before, such a chart ended 10 px from the canvas edge. The margin gives way where it would hide a label or take the plot under 160 px. To bring back the old look, set `options.margin.bottom: 10`.
 - A theme override of `type.secondary`, or of its step in `type.scale`, also sets the key text of a compact chart and of a narrow card.
 - On a narrow card, the caption of a size key stays on the row with its circles.
 - The plot of a card under 600 px wide with an automatic height is at most 1.5 times as high as it is wide. A label that finds no seat at the lower height is listed as an omission. No option brings the old height back. `size.height` pins a taller card.
+- In 14 of 17,472 sample drawings, the chart does not draw at the `sizing.minWidth` that its own drawing gives. `measure` gives the exact minimum width.
 
 ### Themes and colours
 
@@ -497,7 +530,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - `BoardplotChart`: the placeholder of a line, column, combo or other 16:9 chart without a height reserves nearly the height that the chart draws at, so the page below moves less. Before, it reserved only the smallest height of the chart.
 - React: a card refused for wrong data says that the chart cannot be shown, in every chart component. Before, it asked the reader for more room. Such a card now takes its words from `strings.failureMessage` and `strings.failureHint`. The refusal code, the details and `onRefused` stay the same.
 - A chart with its own hover card content no longer logs a React style error in development.
-- React: a table keeps the rows that the reader folded, the header sort, the column toggles and the change lines when new data adds or drops a row. Before, one added row opened every folded row and reset the sort. A table with other columns, or without a row in common, still starts from its defaults.
+- React: a table keeps the rows that the reader folded, the header sort, the column toggles and the change lines when new data adds or drops a row and when new values change the ranking. Before, one added row opened every folded row and reset the sort. A table with other columns, or without a row in common, still starts from its defaults.
 - React: a sortable head in a narrow column keeps its words whole. Where the longest word and the sort arrow do not both fit, the head leaves the arrow out and still sorts. Before, the word broke, such as DELIVE over RED. A wider column shows the arrow again.
 
 ### Hover
@@ -533,7 +566,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - `measure` leaves out the minimum and comfortable sizes of a chart that is refused for another reason than size and draws at no size it tried. The library result sets `floorUnverified` for such a chart. Before, the answer named a minimum size at which the chart was refused too.
 - `measure`: the drawn height is the least height that draws the same chart. Before, it was up to 18 px taller for some Gantt charts, bullets, diagrams and waffles.
 - The MCP server names a newer `boardplot` on the path also when that command starts slowly. Before, the server gave up after one second and never asked again.
-- CLI and MCP: charts of one document that share a value scale and have equal heights draw one value at one length. Before, a longer title or source made the plot of one chart lower, and only a warning said so. The same `valueAxis.min` and `valueAxis.max` on each chart, without a scale group, keep the range and leave each chart its own plot height.
+- CLI and MCP: charts of one document that share a value scale and have equal heights draw one value at one length where the shorter plot has room for each of them. Else the warning `scale-group-plot-height` names the charts. Before, a longer title or source made the plot of one chart lower, and only a warning said so. The same `valueAxis.min` and `valueAxis.max` on each chart, without a scale group, keep the range and leave each chart its own plot height.
 
 ### Warnings
 
@@ -552,15 +585,14 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column and bar: `options.labels.point` on a stacked chart and `options.labels.segment` on a grouped one warn `option-ignored`, with a fix that moves the value to the other name. Before, they changed nothing without a warning.
 - Line, slope, funnel, waffle, combo line and tornado: a `fill` on a single value warns `option-ignored`. These marks take one colour per series. The picture does not change. Before, the `fill` had no effect and no warning.
 - `valueAxis.percent` now warns `option-ignored` on bar, bullet, combo, dot, Pareto, scatter and variance charts, where it never had an effect.
-- Table and KPI: the new warning `spark-columns-thin` reports sparkline columns under 1 px wide. Its fix sets `kind` to `'line'`. In React, `onWarnings` of a table receives it too. Before, only the command line reported it on a table. The drawing does not change.
+- Table and KPI: the new warning `spark-columns-thin` reports sparkline columns under 1 px wide. Its fix sets `kind` to `'line'`. In React, `onWarnings` of a table receives it too. The drawing does not change.
 - `unit-not-shown` also warns when a unit is set only on data series and no text prints it. This covers a single chart whose series all share one `data.series[].unit` and the data series of a grid panel. The fix sets `options.unit`. The picture does not change.
 - `options.axisTitles.primary` on a chart without a value axis warns `option-ignored`. Where the chart can draw the axis, the fix sets `valueAxis.show: true`. Before, the title disappeared without a warning.
 - A scatter chart whose `options.axisFormat` is set no longer warns `unlabeled-units`.
-- `render` warns `scale-group-plot-height` when charts of one `scaleGroup.y` have the same height but different plot heights, so one value has two lengths. Unequal titles, category names or sources cause this.
+- `render` warns `scale-group-plot-height` when charts of one `scaleGroup.y` have the same height but still have different plot heights, so one value has two lengths. Unequal titles, category names or sources cause this.
 - Bar: a stacked bar that ignores a new `color.series` says so with the warning `stack-palette-used`. Stacked bars take their plain colours from `color.stack`, as stacked columns do.
 - Sparkline: a `reference` written as a fraction beside fraction data warns `percent-scale-suspect` with a fix. Before, the line drew at the foot of the chart without a warning.
 - Butterfly: a series that neither `options.a` nor `options.b` names now gives the info warning `butterfly-extra-series`.
-- The `vs-not-reference` warning now says that the values of the `variance.vs` series also count in the total that is compared with it. This applies with `variance.of: 'total'`, the default. The warning carries a `fix` that adds `role: 'reference'`.
 - Butterfly, slope, dumbbell and Likert: a chart under 576 px wide gives the warning `column-needs-width` when you ask for a difference, change, gap or base column. The warning names the option and the width. A chart on its default settings stays silent.
 - Funnel and slope: a series with `role: 'reference'` that the chart does not draw gives the info warning `reference-ignored`, which names the series.
 - Table: the new warning `sparkline-source-unknown` reports a sparkline whose `sourceColumns` name no column. A typo carries a fix. Before, the chart drew a gap without a message.
@@ -568,23 +600,11 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 ### Package size and speed
 
-- Smaller first loads in React. The first chart through `BoardplotChart` is 1% (grid) to 11% (waffle) smaller, 6.5% on average, and `boardplot/react/spec` validates a spec with 56 kB gzip instead of 74 kB. Every other entry is smaller too.
-- `measure` takes about 11% less time over all sample charts, and a chart that is refused at a small set size about 24% less. Diagrams draw in half the time. A circle of 12 steps draws in about 60 ms instead of 1.2 s and measures in about 60 ms instead of 9 s. Some dense charts take longer, because they now print more: a line with thousands of daily values prints its last values, and a combo or a Pareto prints a difference over many columns.
-- Column charts with hidden value labels, and stacked columns with very thin segments, draw faster. A second drawing that would look the same is left out.
-- Line charts with many points and value labels draw faster. The names at the line ends are placed before the lines are drawn, so a name that does not fit no longer costs a second drawing.
-- Tables with a set height, and tables that are too narrow for their columns, draw faster. Each text size is prepared once for all the widths that are tried.
-- A grid whose panels keep their own scales draws faster, and the React entry of the grid is smaller.
-- Charts with numbered events draw faster. The second drawing, with more room for the rings and the event texts, is left out where it would look the same.
-- All charts: titles, notes and number formats are read once per drawing, and the SVG text is checked for special characters in one pass.
-- Maps with many region names, tile maps and dense scatterplots draw faster. The label search skips places that cannot work, and a list beside the map is measured once.
-- Likert charts and dimension switchers with a set size draw faster. A try that does not fit stops before its colours and values are prepared.
-- Grouped columns with value labels, stacked columns with net totals, and bridges with a broken axis draw faster.
-- Line charts with daily dates draw faster. The dates are worked out once per drawing.
-- Line charts with a value at every point and slope charts draw faster. A label search whose result is already known is left out.
-- Stacked columns that try several layouts draw their bars only for the chosen one.
-- Maps that name every region repeat fewer label searches, and dense scatterplots compare only the names that stand close together.
-- A metric stack on a card draws faster. It prepares its values once for every period that the reader can point at. A table no longer works out a width that cannot fit.
-- A chart needs about a third fewer trial layouts before it draws. The timed samples draw in 14.5% less time, diagrams and heatmaps in about a quarter of the time and bar charts in about half. In 26 of 17,472 sample drawings, the drawing's own `sizing.minWidth` is now lower than before, and in 14 of them the chart does not draw at that width. `measure` still returns the exact width.
+- Drawing takes 8% less time than in 0.70.2 on average over 3,174 sample drawings: 3.02 ms instead of 3.28 ms.
+- Diagrams, butterfly charts and heatmaps gain most and take about half the time. Slope charts, funnels, status boards and bar tables take about 30% less, bar charts 22% less, grids 14% less and tables 10% less.
+- Line charts take 16% longer on average, price-volume-mix charts 11%, combo and scatter charts 5% and column charts 3%. A dense line now prints more of its values, and a combo or a Pareto prints a difference over many columns. A line chart with an event key can take several times as long, such as 24 ms instead of 4 ms.
+- The first chart through `BoardplotChart` loads about 6% fewer bytes on average. The saving goes from none (Pareto) to 10% (waffle).
+- `boardplot/react/spec` validates a spec with 56 kB gzip instead of 74 kB.
 
 ### Python
 
