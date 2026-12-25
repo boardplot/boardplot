@@ -464,3 +464,9 @@ it('names both lines of a rank chart that tie on the last rank', () => {
     { variant: 'bump', size: { width: 340 } });
   expect(texts).toEqual(expect.arrayContaining(['North', 'South', 'East']));
 });
+
+// Years at uneven distances thinned to every second one from the last, and the axis then began without its first year.
+it('names the first year of a thinned axis with uneven years', () => {
+  const { geometry } = endNames([[43, 47, 49, 52, 54, 56, 57, 58], [57, 53, 51, 48, 46, 44, 43, 42]], { size: { width: 480, unit: 'px' } });
+  expect(geometry.labels.filter((l) => l.kind === 'category' && !l.hidden).map((l) => l.text)).toEqual(['1990', '2000', '2010', '2020', '2024']);
+});

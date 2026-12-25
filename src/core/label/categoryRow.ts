@@ -51,6 +51,8 @@ import { maxOf, minOf } from '../arrays';
 export const CATEGORY_ROW_FROM_END = Symbol('categoryRowFromEnd');
 /** Internal adapter override: a row that must rotate turns its names -90° (CategoryRowInput.rotate90). */
 export const CATEGORY_ROW_VERTICAL = Symbol('categoryRowVertical');
+/** Periods count as uneven when their longest gap is more than this many times the shortest. */
+export const UNEVEN_GAPS = 1.5;
 
 export interface CategoryRowInput {
   /** Pass the layout target to bound the axis font ladder. */
@@ -469,6 +471,7 @@ function strideAfterFontLadder<T>(
   fromEnd = false,
   /** A calendar row thins by at least this step (the reference room's answer), in dateStride ordinals. */
   minStride = 0,
+  centers: readonly number[] = [],
 ): T {
   const n = labels.length;
   // Only the two kept entries: fits() skips every hole, and a row of 100,000 dates no longer allocates one per check.
@@ -527,6 +530,11 @@ function strideAfterFontLadder<T>(
     }
     if (!fromEnd) yieldToPins(keep);
     if (stay) yieldToPins(keep, stay);
+    else if (!dateStride && !keep[0] && (requested?.[0] ?? true)) {
+      // Periods at uneven distances keep no even step, so the first one prints where it fits. Months of 28 to 31 days are even.
+      const gaps = centers.slice(1).map((x, i) => x - centers[i]!);
+      if (gaps.length > 1 && maxOf(gaps) > UNEVEN_GAPS * minOf(gaps) && fits(infos, pair(0, keep.indexOf(true)))) keep[0] = true;
+    }
     const shown = keep.filter(Boolean).length;
     if (stay && shown < ticks - 2) return undefined;
     if (fromEnd && typeClassCap() === 'XS' && requested === undefined && shown < 2) return undefined;
@@ -1453,7 +1461,7 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
     }
     if (dateNumeric) {
       const font = fonts.at(-1)!;
-      return strideAfterFontLadder(labels, measureAll(font, 1), font, requested, pinned, input.dateStride, fits, plan, yearPins, input.strideFromEnd && !calendarRule, referenceStride());
+      return strideAfterFontLadder(labels, measureAll(font, 1), font, requested, pinned, input.dateStride, fits, plan, yearPins, input.strideFromEnd && !calendarRule, referenceStride(), input.centers);
     }
   }
 
@@ -1540,7 +1548,7 @@ function planRow(input: CategoryRowInput, sourceMeasure: TextMeasurer, remember?
   if (orderedProse) {
     // Thin interior names after the font ladder; pinned periods keep their seats.
     const font = fonts.at(-1)!;
-    const thinned = strideAfterFontLadder(labels, measureAll(font, 1, true), font, calendarRule && input.keep === undefined ? undefined : all, pinned, calendarRule ? input.dateStride : undefined, fits, plan, [], input.strideFromEnd && !calendarRule, referenceStride());
+    const thinned = strideAfterFontLadder(labels, measureAll(font, 1, true), font, calendarRule && input.keep === undefined ? undefined : all, pinned, calendarRule ? input.dateStride : undefined, fits, plan, [], input.strideFromEnd && !calendarRule, referenceStride(), input.centers);
     // A row that names only its first period of several turns 45° instead.
     if ((input.strideFromEnd || thinned.keep.filter(Boolean).length > 1) && fits(thinned.infos, thinned.keep) && thinned.infos.every((info, i) => !thinned.keep[i] || info.w <= rowEnd - rowStart)) return thinned;
   }
