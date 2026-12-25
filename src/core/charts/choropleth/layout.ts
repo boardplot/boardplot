@@ -604,8 +604,8 @@ function layoutMapPass(
   const keyMaxW = Math.max(1, plot0.w - MAP_GAP - widthFloor);
   const drawnWidth = ({ w, h }: { w: number; h: number }) => Math.min(w, h / packAspect);
   const mapWidthFor = (w: number, h: number) => Math.min(w - 2 * MAP_PAD, (Math.min(h, sideCapH) - 2 * yPad) / packAspect);
-  /** The width of the drawn map beside a key column and under a key row that hold these regions; 0 where the key does not fit. */
-  const mapWidths = (ids: ReadonlySet<string>, more?: number) => {
+  // Without a width floor the side column must beat the row. With one, either form can qualify.
+  const keyFits = (ids: ReadonlySet<string>, more?: number, floor?: number) => {
     const list = ids !== baseSmallIds;
     const keys = { ...keyBase, more, ...(list ? { keyMaxW } : {}), smallIds: new Set([...ids].filter((id) => valuesById.has(id))) };
     const widthAt = (position: 'right' | 'top') => {
@@ -621,14 +621,16 @@ function layoutMapPass(
         return 0;
       }
     };
-    return { beside: widthAt('right'), under: widthAt('top') };
+    const beside = widthAt('right');
+    if (measure === defaultMeasurer && floor !== undefined && beside >= floor) return true;
+    const under = widthAt('top');
+    return floor === undefined ? beside > Math.max(0, KEY_BESIDE_GAIN * under) : Math.max(beside, under) >= floor;
   };
-  if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h
-    && [baseSmallIds, ...(pass >= ROOMY_PASS ? [smallIds] : [])].some((ids) => {
-      const { beside, under } = mapWidths(ids, ids === smallIds ? keyBase.more : undefined);
-      // On a very low plot `under` is negative; a key that does not fit beside the map (0) must not win against it.
-      return beside > Math.max(0, KEY_BESIDE_GAIN * under);
-    })) position = 'right';
+  if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h) {
+    // All lists of this frame first ask the same question about its original key.
+    const beside = measure === defaultMeasurer ? requestMemo(inputs, 'baseKey', () => keyFits(baseSmallIds)) : keyFits(baseSmallIds);
+    if (beside || pass >= ROOMY_PASS && keyFits(smallIds, keyBase.more)) position = 'right';
+  }
   // A key the spec put beside the map stays there while the map keeps its share of the width; else it stands in the row above.
   if (named && (position === 'right' || position === 'left')) {
     let columnW = Infinity;
@@ -1317,10 +1319,8 @@ function layoutMapPass(
     /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
     const listOf = (must: readonly string[], count?: number) =>
       [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
-    const leavesWidth = (floor: number, ids: readonly string[], count?: number) => {
-      const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
-      return Math.max(beside, under) >= floor;
-    };
+    const leavesWidth = (floor: number, ids: readonly string[], count?: number) =>
+      keyFits(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length, floor);
     const roomy = (floor: number, must: readonly string[], count?: number) => {
       for (;;) {
         const ids = listOf(must, count);
@@ -2049,7 +2049,7 @@ function leaderLayoutCache(pack: GeoPack, measure: typeof defaultMeasurer) {
   return layouts;
 }
 
-function markerLeaders(pack: GeoPack, eligible: Set<string>) {
+function markerLeaders(pack: GeoPack, eligible: ReadonlySet<string>) {
   return new Set(pack.regions.filter(r => r.marker && !r.polygons.length && eligible.has(r.id)
     && (pack.id !== 'world' || r.microState)).map(r => r.id));
 }
@@ -2103,10 +2103,37 @@ function resolveRegionLabelLayout(
     const mapFit = fitMap(mapFrame);
     const { fitted, outsideFits } = mapFit;
     const lanes = buildLeaderLanes(mapFit, leaderIds, lanePlot, theme, measure, valueTexts);
-    const probeOccupied = createOccupiedIndex(solveCtx.canvas ?? plot);
-    for (const claim of frameClaims) {
-      probeOccupied.claim(claim.rect, claim.kind, claim.owner, claim.part);
+    const regionsById = new Map(fitted.regions.map(region => [region.id, region]));
+    const eligible = (id: string) => leaderEligibleIds.has(id) && (pack.id !== 'world' || regionsById.get(id)?.microState);
+    const safe = (id: string, rect: Rect) => {
+      const { anchor } = regionsById.get(id)!;
+      const from: GeoPoint = [anchor.x, anchor.y];
+      return outsideFits(id, rect, from, leaderTarget(from, rect));
+    };
+    // When the marker column overflows, each row starts immediately below the last.
+    // Check the backward limit at every row. Adding entries only lowers that limit.
+    const first = lanes.values().next().value?.rect;
+    if (measure === defaultMeasurer && pack.id === 'world' && first && first.h * lanes.size > lanePlot.h) {
+      let limit = lanePlot.y + lanePlot.h - first.h;
+      if ([...lanes.values()].reverse().every(({ rect }) => {
+        const fixed = rect.y > limit;
+        limit -= first.h;
+        return fixed;
+      })) {
+        const ids = [...labelIds].filter(eligible);
+        const all = buildLeaderLanes(mapFit, new Set([...leaderIds, ...ids]), lanePlot, theme, measure, valueTexts);
+        // Same x at either extreme. Each earlier optional region can shift a name by one row.
+        const rows = [...all.values()];
+        let required = 0;
+        if (rows[0]!.rect.x === first.x && ![...all].some(([id, { index, rect }]) => {
+          if (leaderIds.has(id)) { required++; return false; }
+          for (let i = required; i <= index; i++) if (safe(id, { ...rect, y: rows[i]!.rect.y })) return true;
+          return false;
+        })) return finish();
+      }
     }
+    const probeOccupied = createOccupiedIndex(solveCtx.canvas ?? plot);
+    for (const claim of frameClaims) probeOccupied.claim(claim.rect, claim.kind, claim.owner, claim.part);
     // Listed regions on a hatch or state pattern, whose labels take a halo as in the drawn map.
     const hatchedIds = new Set<string>();
     for (const region of fitted.regions) {
@@ -2124,47 +2151,19 @@ function resolveRegionLabelLayout(
     // Other gutter probes retain only the decisions they need.
     const drawHere = fills && cache && !leaderIds.size && labelIds.size === leaderEligibleIds.size
       && [...labelIds].every(id => leaderEligibleIds.has(id)) && !frameClaims.some(claim => 'polygon' in claim);
-    const plans = fitted.regions
-      .filter((region) => labelIds.has(region.id))
-      .map((region) =>
-        labelPlanForRegion(
-          region,
-          lanes.get(region.id),
-          theme,
-          measure,
-          drawHere ? fills.get(region.id)! : { token: 'background' },
-          inlineMarkerIds.has(region.id),
-          valueTexts,
-          ranks.get(region.id) ?? ranks.size,
-          outsideFits,
-          undefined,
-          withTable?.emphasis.has(region.id) ?? false,
-          withTable !== undefined,
-          hatchedIds.has(region.id),
-        )
-      );
+    const plans = fitted.regions.filter(region => labelIds.has(region.id)).map(region =>
+      labelPlanForRegion(region, lanes.get(region.id), theme, measure,
+        drawHere ? fills.get(region.id)! : { token: 'background' }, inlineMarkerIds.has(region.id),
+        valueTexts, ranks.get(region.id) ?? ranks.size, outsideFits, undefined,
+        withTable?.emphasis.has(region.id) ?? false, withTable !== undefined, hatchedIds.has(region.id)));
     // Only a region not yet on a leader can add one.
     const solved = solveRegionLabels(plans, probeOccupied, solveCtx, outsideFits, drawHere ? undefined : (id) => leaderEligibleIds.has(id) && !leaderIds.has(id));
-    const regionsById = new Map(fitted.regions.map((region) => [region.id, region]));
-    const hiddenIds = solved.placed.flatMap((label) => {
+    const hiddenIds = solved.placed.flatMap(label => {
       const id = label.owner.categoryId;
-      const region = id ? regionsById.get(id) : undefined;
-      return label.hidden === 'collision' &&
-          id &&
-          region &&
-          leaderEligibleIds.has(id) &&
-          (pack.id !== 'world' || region.microState)
-        ? [id]
-        : [];
+      return label.hidden === 'collision' && id && eligible(id) ? [id] : [];
     });
     const candidateLanes = buildLeaderLanes(mapFit, new Set([...leaderIds, ...hiddenIds]), lanePlot, theme, measure, valueTexts);
-    // Reserve a gutter only for regions that can use it without a misleading leader.
-    const safeIds = hiddenIds.filter(id => {
-      const region = regionsById.get(id)!;
-      const rect = candidateLanes.get(id)!.rect;
-      const from: GeoPoint = [region.anchor.x, region.anchor.y];
-      return outsideFits(id, rect, from, leaderTarget(from, rect));
-    });
+    const safeIds = hiddenIds.filter(id => safe(id, candidateLanes.get(id)!.rect));
     const nextLeaderIds = new Set([...leaderIds, ...safeIds]);
     if (nextLeaderIds.size === leaderIds.size) {
       if (drawHere) mapFit.drawnLabels = { solved, occupied: probeOccupied };
@@ -2201,18 +2200,11 @@ function visibleOccupiedSnapshot(
   claims: OccupiedRect[],
   labels: ReturnType<typeof solveLabels>['placed'],
 ): OccupiedRect[] {
-  const backings = labels.flatMap((label) =>
-    !label.hidden && label.backing
-      ? [{ rect: label.backing, ownerId: label.owner.categoryId }]
-      : []
-  );
+  const backings = labels.flatMap(label => !label.hidden && label.backing
+    ? [{ rect: label.backing, ownerId: label.owner.categoryId }] : []);
+  if (!backings.length) return claims;
   return claims.flatMap((claim) => {
-    if (
-      claim.kind !== 'mark' ||
-      (claim.part !== 'region' && claim.part !== 'noDataHatch')
-    ) {
-      return [claim];
-    }
+    if (claim.kind !== 'mark' || (claim.part !== 'region' && claim.part !== 'noDataHatch')) return [claim];
     let visible = [claim.rect];
     for (const backing of backings) {
       if (backing.ownerId === claim.owner.categoryId) continue;
@@ -2240,21 +2232,22 @@ function subtractRect(rect: Rect, cut: Rect): Rect[] {
   return pieces;
 }
 
-// The solver starts at zero. Each nonzero gutter comes from the widest member of
-// a subset of the eligible leaders, so one of their individual widths produces it.
+// The widest mandatory marker sets the minimum. Only an eligible wider name can increase it.
 function possibleLeaderGutters(pack: GeoPack, width: number, ids: ReadonlySet<string>, theme: Theme,
   measure: typeof defaultMeasurer, valueTexts: ReadonlyMap<string, string>): number[] | undefined {
   if (measure !== defaultMeasurer && !hasCompleteTableWidths(measure)) return undefined;
-  const [minX, minY, maxX, maxY] = pack.bounds;
-  if (!(maxX > minX && maxY > minY)) return undefined;
+  if (!(pack.bounds[2] > pack.bounds[0] && pack.bounds[3] > pack.bounds[1])) return undefined;
   const font = geoLabelFont(theme);
-  const gutters = new Set([0]);
+  const mandatory = markerLeaders(pack, ids);
+  const gutters = new Set<number>();
+  let minimum = 0;
   for (const region of decodeGeoPack(pack).regions) {
-    if (!ids.has(region.id)) continue;
-    const text = regionLabelText(region, font, measure, valueTexts);
-    gutters.add(leaderGutterForWidth(width, measure(text, font).width));
+    if (!ids.has(region.id) || pack.id === 'world' && !region.microState && !mandatory.has(region.id)) continue;
+    const gutter = leaderGutterForWidth(width, measure(regionLabelText(region, font, measure, valueTexts), font).width);
+    if (mandatory.has(region.id)) minimum = Math.max(minimum, gutter);
+    else gutters.add(gutter);
   }
-  return [...gutters].sort((a, b) => a - b);
+  return [minimum, ...[...gutters].filter(gutter => gutter > minimum)];
 }
 
 // Use the same point transform and inclusive key rectangle as the final overlap

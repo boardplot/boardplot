@@ -458,10 +458,7 @@ function seatLostNames(requests: LabelRequest[], occupied: OccupiedIndex, ctx: S
 }
 
 /** A seat where a name stands clear of other marks, and the claims in its way. */
-interface ClearSeat {
-  seat: SlotCandidate;
-  hits: () => OccupiedClaim[];
-}
+type ClearSeat = { seat: SlotCandidate; hits: () => OccupiedClaim[] };
 
 /**
  * The last step on a finished plot: a name that stands beside another point's mark moves to a free seat that
@@ -471,7 +468,9 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
   const byId = new Map(requests.map((request) => [request.id, request]));
   const seatsOf = (label: PlacedLabel) => nameSeats?.get(label.owner.pointId!);
   const isName = (label: PlacedLabel) => !label.hidden && String(label.id).startsWith('point:');
-  const movable = (label: PlacedLabel) => isName(label) && !ctx.pins[label.id] && !ctx.labelOffsets?.[label.id];
+  const names = new Map<NameMark['id'], PlacedLabel>(result.placed.filter(isName).map(label => [label.owner.pointId!, label]));
+  const updated = new Map<Id, SolveResult['decisions'][number]>();
+  const movable = (label: PlacedLabel) => !ctx.pins[label.id] && !ctx.labelOffsets?.[label.id];
   const pad = ctx.labelPad ?? 2;
   const own = (label: PlacedLabel, seat: SlotCandidate) => (claim: OccupiedClaim) => claim.owner === label.owner || (claim.kind === 'mark' && claim.owner.pointId === label.owner.pointId)
     || (seat.overRules === true && claim.part === 'referenceLine');
@@ -496,11 +495,15 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
     const owners = new Set([...moves.keys()].map((label) => label.owner));
     // A name whose every seat meets a claim that stays finds none, so nothing is solved. The solver may cross a trend or zero line.
     const open = ({ hits }: ClearSeat) => hits().every((claim) => (claim.kind === 'label' && owners.has(claim.owner)) || claim.part === 'trendLine' || claim.part === 'zeroLine');
-    const others = result.placed.filter((label) => isName(label) && !moves.has(label));
     const moving: LabelRequest[] = [];
     for (const [label, seats] of moves) {
       if (!seats.some(open)) return false;
-      const apart = seats.filter(({ seat: { rect } }) => !keys.some((key) => rectGap(rect, key) < KEY_LABEL_GAP) && !others.some((other) => readsAsOne(rect, other.rect)));
+      // A name that could read as part of this one lies within two heights of its box.
+      const apart = seats.filter(({ seat: { rect } }) => !keys.some((key) => rectGap(rect, key) < KEY_LABEL_GAP)
+        && !index.some(rect, 2 * rect.h + pad, claim => {
+          const other = claim.kind === 'label' && names.get(claim.owner.pointId!);
+          return !!other && !moves.has(other) && readsAsOne(rect, other.rect);
+        }));
       if (!apart.some(open)) return false;
       // The drawn label can come from another solve with its own owner objects: one object per name, so that a failed try gives back its claims.
       moving.push({ ...byId.get(label.id)!, owner: label.owner, candidates: apart.map(({ seat }) => seat) });
@@ -513,24 +516,21 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
       for (const claimAgain of restore) claimAgain();
       return false;
     }
-    const label = new Map(placed.map((entry) => [entry.id, entry])), decision = new Map(decisions.map((entry) => [entry.labelId, entry]));
-    result = { ...result, placed: result.placed.map((entry) => label.get(entry.id) ?? entry), decisions: result.decisions.map((entry) => decision.get(entry.labelId) ?? entry) };
+    for (const label of placed) names.set(label.owner.pointId!, label);
+    for (const decision of decisions) updated.set(decision.labelId, decision);
     looked.clear();
     return true;
   };
-  /** Whether the mark's own name is on the plot; with `led` false, only a name that stands at the mark counts. */
-  const printed = (mark: NameMark, led = true) => result.placed.some((other) => isName(other) && other.owner.pointId === mark.id && (led || !other.leader));
-  const bare = (mark: NameMark) => !printed(mark, false);
-  // A move replaces a name in place and leaves every other index unchanged.
-  for (let i = 0; i < result.placed.length; i++) {
-    const label = result.placed[i]!;
+  const bare = ({ id }: NameMark) => !names.has(id) || !!names.get(id)!.leader;
+  // Replacing a name preserves its turn. A later name can already have moved to make room.
+  for (const label of names.values()) {
     if (!movable(label)) continue;
     const away = seatsOf(label)?.astray(label), beside = away ?? (label.leader ? undefined : seatsOf(label)?.astray(label, bare));
     if (!beside) continue;
     // Beside a point that prints no name of its own, the name is read as that point's: then any leader is better, and
     // up to two other names make room. Beside a named point it is only hard to pair, and so is a name that stands next to
     // its own mark too: no other name moves for it, and it takes no long leader, except a dot's name that already has one.
-    const wrong = !!away && (!away.length || away.some((mark) => !printed(mark)));
+    const wrong = !!away && (!away.length || away.some((mark) => !names.has(mark.id)));
     const short = !wrong && (!label.leader || bubbles);
     const allowed = ({ rect, slot, leaderFrom }: SlotCandidate) => !!leaderFrom || !seatsOf(label)!.astray({ ...label, rect, slot, leader: undefined }, bare);
     const seats = !wrong && !anyFree(label, false, allowed, short) ? []
@@ -538,18 +538,20 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
     if (seats.some(({ hits }) => !hits().length) && reseat(new Map([[label, seats]]))) continue;
     if (away && !wrong) continue;
     // Where one line fits nowhere, a bubble's name may take two. Close over or under another name they read as one text.
-    const twoLine = seatsOf(label)!.twoLine().filter((seat) => allowed(seat) && !result.placed.some((other) => other !== label && isName(other)
-      && rectsOverlap({ ...seat.rect, y: seat.rect.y - NAME_GAP, h: seat.rect.h + 2 * NAME_GAP }, other.rect)));
-    if (reseat(new Map([[label, withHits(label, twoLine)]]))) continue;
+    const others = [...names.values()].filter(other => other !== label);
+    const twoLine = seatsOf(label)!.twoLine().filter(seat => allowed(seat) && !others.some(other =>
+      rectsOverlap({ ...seat.rect, y: seat.rect.y - NAME_GAP, h: seat.rect.h + 2 * NAME_GAP }, other.rect)));
+    if (twoLine.length && reseat(new Map([[label, withHits(label, twoLine)]]))) continue;
     if (wrong) for (const at of seats) {
       const { seat } = at, hits = at.hits();
-      const blockers = result.placed.filter((other) => other !== label && movable(other) && hits.some((claim) => claim.kind === 'label' && claim.owner === other.owner));
+      const blockers = others.filter((other) => movable(other) && hits.some((claim) => claim.kind === 'label' && claim.owner === other.owner));
       if (blockers.length > 2 || hits.some((claim) => !blockers.some((other) => other.owner === claim.owner))) continue;
       if (reseat(new Map([[label, [at]], ...blockers.map((other) => [other, clearSeats(other)
         .filter((c) => !rectsOverlap(c.seat.rect, seat.rect, pad))] as [PlacedLabel, ClearSeat[]])]))) break;
     }
   }
-  return result;
+  return updated.size ? { ...result, placed: result.placed.map(label => isName(label) ? names.get(label.owner.pointId!)! : label),
+    decisions: result.decisions.map(entry => updated.get(entry.labelId) ?? entry) } : result;
 }
 
 /** The shared commitClaims without the tick columns: the solver keeps point names out of them. */
