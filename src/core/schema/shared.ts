@@ -1199,8 +1199,8 @@ export function primaryAxisTitleSchema(/** @schemaText */ where: string) {
 export const valueAxisSchema = z
   .object({
     show: z.boolean().optional().describe('Draw the value axis with its ticks. Default: shown unless every value is labelled; true keeps it beside the labels, false hides it.'),
-    min: z.number().optional().describe('Requested lower domain bound; chart data can widen it to avoid clipping values.'),
-    max: z.number().optional().describe('Requested upper domain bound; chart data can widen it to avoid clipping values.'),
+    min: z.number().optional().describe('Requested lower domain bound; chart data can widen it to avoid clipping values. A combo or pareto with two value axes ignores a bound that its data passes.'),
+    max: z.number().optional().describe('Requested upper domain bound; chart data can widen it to avoid clipping values. A combo or pareto with two value axes ignores a bound that its data passes.'),
     tickStep: z.number().positive().optional().describe('Positive linear value-axis tick step. Ticks stand at multiples of the step and the domain extends to the next multiples without cutting data. Dot keeps its domain ends when at least two multiples fit inside. Steps giving fewer than 1 or more than 20 intervals use nice ticks and warn tick-step-ignored. Scatter applies it to Y only and warns on a log Y axis. Box ignores it with a warning; pareto and types without independent value-axis ticks refuse it.'),
     includeZero: z.boolean().optional().describe('Include zero in the value domain; zero-based marks can require it even when false.'),
     percent: z.boolean().optional().describe('Request the chart percent-axis or percentage presentation where supported; meanings and support follow the chart-specific schema.'),

@@ -66,7 +66,7 @@ import type { Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, ShownMark, ShownTexts } from '../../types/scene';
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
-import { resolveComboDomain, resolveComboEnv, OWN_NETS, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
+import { BOUNDS_AS_GIVEN, resolveComboDomain, resolveComboEnv, OWN_NETS, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
 import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatLineValuesOverSegments, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
@@ -407,14 +407,22 @@ export function layoutCombo(
     delete (result as { [BAND_PAD]?: number })[BAND_PAD];
     return result;
   });
-  const drawn = () => data.series.some(series => series.role === 'reference') ? seatReferences(draw) : draw();
-  let geometry: ComboGeometry;
-  try {
-    geometry = drawn();
-  } catch (error) {
-    if (error !== NET_UNSEATED) throw error;
-    base = { ...base, [OWN_NETS]: true } as ComboOptions;
-    geometry = drawn();
+  const seatedDraw = () => data.series.some(series => series.role === 'reference') ? seatReferences(draw) : draw();
+  const drawn = (): ComboGeometry => {
+    try {
+      return seatedDraw();
+    } catch (error) {
+      if (error !== NET_UNSEATED) throw error;
+      base = { ...base, [OWN_NETS]: true } as ComboOptions;
+      return seatedDraw();
+    }
+  };
+  let geometry = drawn();
+  // Without a bound that the data passes, the scale can cost a label. The axis then runs over its bound to the data.
+  if (hidesLabels(geometry) && geometry.warnings.some(({ code, fix }) => /^value-axis-(min|max)-ignored$/.test(code) && fix?.[0]?.op === 'remove')) {
+    base = { ...base, [BOUNDS_AS_GIVEN]: true } as ComboOptions;
+    const given = drawn();
+    if (losesLabel(given.labels, geometry.labels)) geometry = given;
   }
   // On a narrow canvas a note states the growth, and no label does.
   return withUnprintedClaims(Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true }), (geometry.derived.growth ?? []).map(({ seriesId }) => `growth:${seriesId}`)

@@ -564,6 +564,23 @@ it('prints a line value on a stack when the segment value there has another seat
   expect(['point:ratio:Feb', 'segment:b:Feb', 'point:ratio:Apr', 'segment:b:Apr'].filter((id) => !printed(id))).toEqual([]);
 });
 
+// A maximum that the data passed ended the axis at the data, with ticks such as 226.00, 100.67 and −24.67.
+it('draws a dual axis as without the bound when the data passes valueAxis.max', () => {
+  const draw = (valueAxis?: { max: number }) => requireGeometry(layoutResolvedRequest(resolveChartRequest({
+    type: 'combo',
+    data: { categories: ['Jan', 'Feb', 'Mar'].map((id) => ({ id, label: id })), series: [
+      { id: 'sales', label: 'Sales', values: [150, -63, 226] },
+      { id: 'visits', label: 'Visits', kind: 'line', axis: 'secondary', values: [88, 80, 141] },
+    ] },
+    options: { size: { width: 480 }, ...(valueAxis ? { valueAxis } : {}) },
+  } as never)));
+  const ticks = (geometry: ReturnType<typeof draw>) => geometry.scene.flatMap((node) => node.t === 'text' && /^axis:y2?:tick:/.test(node.id) ? node.lines : []);
+  const passed = draw({ max: 200 });
+  expect(ticks(passed).length).toBeGreaterThan(6);
+  expect(ticks(passed)).toEqual(ticks(draw()));
+  expect(passed.warnings.find(({ code }) => code === 'value-axis-max-ignored')?.message).toContain('valueAxis.max 200');
+});
+
 // The dual-axis anatomy drew two keys: "Revenue, Margin" and under it "$m, %".
 it('names each series beside its unit in one key when each axis carries one series', () => {
   const key = (options: Partial<ComboOptions>, extra: ChartData['series'] = []) => {

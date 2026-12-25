@@ -47,9 +47,10 @@ describe('engine fix patches', () => {
         const first = render({ spec, format: 'svg' }).body as any;
         const code = `value-axis-${bound}-ignored`;
         const warning = first.warnings?.find((item: any) => item.code === code);
-        expect(warning, `${type}.${bound}`).toMatchObject({ severity: 'warn', fix: [
-          { op: 'replace', path: `/options/valueAxis/${bound}`, value: expect.any(Number) },
-        ] });
+        // A dual axis ignores the bound, so the fix removes it: an end at the data has no round ticks.
+        expect(warning, `${type}.${bound}`).toMatchObject({ severity: 'warn', fix: [type === 'combo' || type === 'pareto'
+          ? { op: 'remove', path: `/options/valueAxis/${bound}` }
+          : { op: 'replace', path: `/options/valueAxis/${bound}`, value: expect.any(Number) }] });
         const fixed = render({ spec: applyPatch(spec, warning.fix), format: 'svg' }).body as any;
         expect(fixed.ok, `${type}.${bound}`).toBe(true);
         expect(fixed.warnings.map((item: any) => item.code), `${type}.${bound}`).not.toContain(code);
