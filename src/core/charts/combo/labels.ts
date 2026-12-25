@@ -11,7 +11,7 @@ import { drawnStroke } from '../../curve';
 import { linePlans } from './marks';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { HOST_CLAIMS } from '../../claims/ids';
-import { rectContains, sideAwayFrom, type Rect } from '../../geometry';
+import { rectContains, rectsOverlap, sideAwayFrom, type Rect } from '../../geometry';
 import { preparePolyline, type PolylineQueries } from '../../polyline';
 import { categoryLineAlign, placeCategoryTitle, rotatedNameRect, verticalNameRect, yearRowRequests } from '../../label/categoryRow';
 import { seatValuesOnGround } from '../../label/areaGround';
@@ -578,6 +578,7 @@ function categoryLabels(domain: ComboDomain, area: ComboArea, requests: LabelReq
 function appendEndpointRequests(
   env: ComboEnv, domain: ComboDomain, area: ComboArea, plans: ComboMarkGeometry['plans'], requests: LabelRequest[],
   strokes: readonly PolylineQueries[], fills: readonly Rect[], segmentSeats: readonly Rect[], totalSeats: readonly Rect[],
+  yields?: ComboMarkGeometry['segmentYields'],
 ): void {
   const { frame, labelFont, strongFont, band } = area;
   const rightAxisActive = domain.rightTicks.length > 0;
@@ -590,11 +591,14 @@ function appendEndpointRequests(
     ]) {
       if (endpoint.end === undefined) continue;
       const net = netLine?.id === s.id && netLine.at.has(endpoint.point.ci);
-      requests.push({ ...(net ? { fontStep: strongFont } : {}), ...comboEndpointRequest({ s, last: endpoint.point, lastCat: domain.cats[endpoint.point.ci]!,
+      const input = { s, last: endpoint.point, lastCat: domain.cats[endpoint.point.ci]!,
         text: endpoint.end.text, ...(endpoint.end.shows ? { shows: endpoint.end.shows } : {}), labelFont: net ? strongFont : labelFont, measure: env.measure, MARKER_R, hasColumns: domain.columns.length > 0, band,
         adjacentAxisActive: endpoint.first ? domain.showPrimaryAxis : rightAxisActive, highlights: env.highlights, first: endpoint.first, shares,
         allowOnColumn: !domain.lineBand,
-        bounds: s.kind === 'line' && !shares ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy }) });
+        bounds: s.kind === 'line' && !shares ? { x0: area.plot.x, x1: area.plot.x + area.plot.w, y0: area.plot.y, y1: area.plot.y + area.plot.h } : { x0: frame.plot.x, x1: frame.plot.x + frame.plot.w, y1: area.plot.y + area.plot.h }, strokes, fills, segmentSeats, totalSeats, anatomy: domain.anatomy };
+      const request = { ...(net ? { fontStep: strongFont } : {}), ...comboEndpointRequest(input) };
+      requests.push(request);
+      if (segmentSeats.length > 0) yields?.set(request.id, () => comboEndpointRequest({ ...input, segmentSeats: [] }).candidates);
     }
   }
 }
@@ -741,8 +745,8 @@ function moveLabel(occupied: OccupiedIndex, label: PlacedLabel, rect: Rect, held
   delete label.leader;
 }
 
-/** Seats a few labels again among the labels already placed. It keeps the new seats only when none of the labels is lost. */
-function reseat(solved: SolveResult, requests: LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx): boolean {
+/** Seats a few labels again among the labels already placed. It keeps the new seats only when none of the labels is lost, and `wanted` prints. */
+function reseat(solved: SolveResult, requests: LabelRequest[], occupied: OccupiedIndex, ctx: SolveCtx, wanted?: string): boolean {
   const ids = new Set(requests.map((request) => request.id));
   const before = solved.placed.filter((label) => ids.has(label.id));
   const printed = before.filter((label) => label.hidden === undefined);
@@ -750,18 +754,35 @@ function reseat(solved: SolveResult, requests: LabelRequest[], occupied: Occupie
   for (const label of printed) releaseLabel(occupied, label);
   const again = solveLabels(requests, occupied, ctx);
   const after = new Map(again.placed.map((label) => [label.id, label] as const));
-  if (printed.some((label) => after.get(label.id)?.hidden !== undefined)) {
+  if (printed.some((label) => after.get(label.id)?.hidden !== undefined) || (wanted !== undefined && after.get(wanted)?.hidden !== undefined)) {
     for (const label of again.placed) if (label.hidden === undefined) releaseLabel(occupied, label);
     for (const label of printed) occupied.claim(label.rect, 'label', label.owner);
     return false;
   }
   // The height searches still see a value gained here as hidden, so it never makes the chart shorter.
   for (const label of before) if (label.hidden !== undefined && after.get(label.id)!.hidden === undefined)
-    (after.get(label.id) as DigitSeated)[DIGIT_SEAT] = { noted: label.hidden !== 'redundant' || label.owed === true, lineH: label.rect.h };
+    (after.get(label.id) as DigitSeated)[DIGIT_SEAT] = { ...(label.kind === 'point' ? { noted: false, hidden: true } : { noted: label.hidden !== 'redundant' || label.owed === true }), lineH: label.rect.h };
   solved.placed = solved.placed.map((label) => after.get(label.id) ?? label);
   solved.decisions = [...solved.decisions.filter((decision) => !ids.has(decision.labelId)), ...again.decisions];
   solved.warnings = solved.warnings.filter((warning) => warning.code !== 'label-hidden' || after.get(String(warning.detail?.labelId))?.hidden !== undefined || !after.has(String(warning.detail?.labelId)));
   return true;
+}
+
+/**
+ * A line value without a seat takes the seat of a segment value in its column when that value fits elsewhere in its
+ * segment. It moves after every label has its seat, so no other value is lost.
+ */
+export function seatLineValuesOverSegments(solved: SolveResult, requests: LabelRequest[], geometry: ComboMarkGeometry, occupied: OccupiedIndex, ctx: SolveCtx): void {
+  const placed = new Map(solved.placed.map((label) => [label.id, label] as const));
+  for (const request of requests) {
+    if (request.kind !== 'point' || placed.get(request.id)?.hidden !== 'collision' || ctx.labelOffsets?.[request.id] !== undefined) continue;
+    const values = requests.filter((other) => other.kind === 'segment' && !other.redundant && other.owner.categoryId === request.owner.categoryId);
+    if (values.length === 0) continue;
+    const candidates = geometry.segmentYields.get(request.id)?.() ?? request.candidates;
+    if (!values.some((value) => value.candidates.length > 1 && candidates.some((seat) => rectsOverlap(seat.rect, placed.get(value.id)!.rect, 2)))) continue;
+    const first = { ...request, candidates, priority: maxOf(values.map((value) => value.priority)) + 1 };
+    if (reseat(solved, [first, ...values], occupied, ctx, request.id)) solved.placed.find((label) => label.id === request.id)!.priority = request.priority;
+  }
 }
 
 /** The least air between the figures of a stack total and its column, a line or a line point. */
@@ -952,7 +973,7 @@ export function planComboLabels(
   // End labels leave the total's first seat clear before the solver ranks them.
   const totalSeats = requests.flatMap((r) =>
     r.kind === 'grandTotal' && !r.redundant && r.candidates[0] ? [r.candidates[0].rect] : []);
-  appendEndpointRequests(env, domain, area, geometry.plans, requests, strokes, fills, segmentSeats, totalSeats);
+  appendEndpointRequests(env, domain, area, geometry.plans, requests, strokes, fills, segmentSeats, totalSeats, geometry.segmentYields);
   const interiorAt = requests.length;
   // Only points in the latest category get the compact priority bonus. When
   // the endpoint pass owns all such points, interiors cannot change this probe.

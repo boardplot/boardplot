@@ -68,7 +68,7 @@ import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, S
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { resolveComboDomain, resolveComboEnv, OWN_NETS, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
-import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
+import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatLineValuesOverSegments, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints, type GrowthItem } from './model';
 import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, growthItems, lineOfNets, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
@@ -797,10 +797,11 @@ function layoutComboFramePass(
     const reserve = hiddenValueLineReserve(annotatedFirst.labels.filter((l) => l.slots.includes('insideStart')), (text) => env.measure(text, { ...area.labelFont, weight: emphasisWeight(env.theme) }).width, size.width);
     if (reserve > 0) return redo({ [VALUE_LINE_RESERVE]: reserve });
   }
-  flagDroppedEndpointLabels(solved);
   lowerLiftedValues(solved, geometry, occupied, solveCtx, area.labelFont.size);
   raiseStackTotals(solved, requests, domain, area, geometry, occupied, solveCtx);
   seatColumnValuesUnderReferences(solved, requests, domain, area, geometry, occupied, solveCtx);
+  seatLineValuesOverSegments(solved, requests, geometry, occupied, solveCtx);
+  flagDroppedEndpointLabels(solved);
   // A reference value is furniture beside its mark, in the muted ink (as on bar and column). On a column it keeps the ink of that fill.
   for (const label of solved.placed) if (label.id.startsWith('tick:') && !label.hidden && !('theme' in label.ink)) label.ink = { token: 'inkMuted' };
   const crossed = haloOverRules(solved.placed, occupied, new Set(['referenceLine', 'valueLine']));
@@ -821,7 +822,8 @@ function layoutComboFramePass(
       if (hidden(reserved.labels) <= hidden(here) && !missesLabel(here, reserved.labels, (label) => label.hidden === undefined && label.kind !== 'category')) return reserved;
     }
   }
-  pushAll(warnings, annotated.warnings);
+  const drawn = annotatedFirst && new Set(solved.placed.flatMap((label) => label.hidden === undefined ? [label.id] : []));
+  pushAll(warnings, drawn ? annotated.warnings.filter((warning) => warning.code !== 'label-hidden' || !drawn.has(String(warning.detail?.labelId))) : annotated.warnings);
   // A tick gives way to the value-line label drawn on it, and only then.
   for (const tick of geometry.yieldingTicks) {
     const label = annotated.labels.find((l) => l.id === `valueLine:${tick.annotationId}` && !l.hidden);
