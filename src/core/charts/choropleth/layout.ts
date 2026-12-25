@@ -2049,7 +2049,7 @@ function leaderLayoutCache(pack: GeoPack, measure: typeof defaultMeasurer) {
   return layouts;
 }
 
-function markerLeaders(pack: GeoPack, eligible: Set<string>) {
+function markerLeaders(pack: GeoPack, eligible: ReadonlySet<string>) {
   return new Set(pack.regions.filter(r => r.marker && !r.polygons.length && eligible.has(r.id)
     && (pack.id !== 'world' || r.microState)).map(r => r.id));
 }
@@ -2239,21 +2239,22 @@ function subtractRect(rect: Rect, cut: Rect): Rect[] {
   return pieces;
 }
 
-// The solver starts at zero. Each nonzero gutter comes from the widest member of
-// a subset of the eligible leaders, so one of their individual widths produces it.
+// The widest mandatory marker sets the minimum. Only an eligible wider name can increase it.
 function possibleLeaderGutters(pack: GeoPack, width: number, ids: ReadonlySet<string>, theme: Theme,
   measure: typeof defaultMeasurer, valueTexts: ReadonlyMap<string, string>): number[] | undefined {
   if (measure !== defaultMeasurer && !hasCompleteTableWidths(measure)) return undefined;
-  const [minX, minY, maxX, maxY] = pack.bounds;
-  if (!(maxX > minX && maxY > minY)) return undefined;
+  if (!(pack.bounds[2] > pack.bounds[0] && pack.bounds[3] > pack.bounds[1])) return undefined;
   const font = geoLabelFont(theme);
-  const gutters = new Set([0]);
+  const mandatory = markerLeaders(pack, ids);
+  const gutters = new Set<number>();
+  let minimum = 0;
   for (const region of decodeGeoPack(pack).regions) {
-    if (!ids.has(region.id)) continue;
-    const text = regionLabelText(region, font, measure, valueTexts);
-    gutters.add(leaderGutterForWidth(width, measure(text, font).width));
+    if (!ids.has(region.id) || pack.id === 'world' && !region.microState && !mandatory.has(region.id)) continue;
+    const gutter = leaderGutterForWidth(width, measure(regionLabelText(region, font, measure, valueTexts), font).width);
+    if (mandatory.has(region.id)) minimum = Math.max(minimum, gutter);
+    else gutters.add(gutter);
   }
-  return [...gutters].sort((a, b) => a - b);
+  return [minimum, ...[...gutters].filter(gutter => gutter > minimum)];
 }
 
 // Use the same point transform and inclusive key rectangle as the final overlap
