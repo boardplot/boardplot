@@ -103,14 +103,19 @@ export function ganttPaints(env: GanttEnv, rows: NormRow[]): GanttPaints {
   };
 }
 
+/** The Gantt washes in the picture: alternate rows and weekend bands in one paint, and a weekend on a shaded row one step stronger. */
+function washes({ options }: GanttEnv): Paint[] {
+  if (!options.rowTint && !options.weekends) return [];
+  return [ganttRowPaint(), ...(options.rowTint && options.weekends ? [ganttRowPaint('crossing')] : [])];
+}
+
 /**
- * The page-like surfaces a bar may lie on: the Gantt wash (alternate rows and
- * weekend bands, one paint) and the elapsed band. A bar's fill separates from them and from the page by itself
+ * The page-like surfaces a bar may lie on: the Gantt washes and the elapsed band. A bar's fill separates from them and from the page by itself
  * (surfaceFloorPaint), so no status bar needs an outline.
  */
 export function barSurfaces(env: GanttEnv): Paint[] {
   return [
-    ...(env.options.rowTint || env.options.weekends ? [ganttRowPaint()] : []),
+    ...washes(env),
     ...(env.options.elapsed !== false ? [{ token: 'focus', tint: env.surface.elapsedTint } as Paint] : []),
   ];
 }
@@ -122,8 +127,7 @@ function separatedFill(ctx: MarkCtx, authored: Paint, rowId: Id) {
   const fallback = { stroke: fill, strokeWidth: theme.pattern.outlineStrokeWidth };
   // A fill outlined on a tinted row is outlined on every row, so the outline
   // never reads as a second kind of bar (fixture dense-14-rows).
-  const tinted = ganttRowPaint();
-  const alternateBackings = ctx.env.options.rowTint || ctx.env.options.weekends ? [tinted] : [];
+  const alternateBackings = washes(ctx.env);
   const css = ctx.paints.css(fill);
   const backing = [ctx.paints.rowBackingPaint(rowId), ...alternateBackings].map((paint) => ctx.paints.css(paint))
     .reduce((nearest, candidate) => (contrastRatio(css, candidate) < contrastRatio(css, nearest) ? candidate : nearest));
@@ -151,19 +155,15 @@ function backgroundLayers(ctx: MarkCtx, domain: GanttDomain): { elapsed: PlacedA
   const { x, bodyX } = body;
   const elapsed: PlacedAnnotation[] = [];
   // Gantt row shading uses its own wash and leaves table zebra shading unchanged.
+  const shaded: Rect[] = [];
   if (options.rowTint) {
     // The wash starts 8 px before the row names, so no name touches its edge.
     const left = Math.max(0, body.inner.x - 8);
     rows.forEach((r, i) => {
       if (i % 2 !== 1) return;
-      nodes.push({
-        t: 'rect',
-        id: `rowTint:${r.id}`,
-        rect: { x: left, y: band.rowY[i]!, w: body.rowsRight - left, h: band.stacked ? band.rowY[i + 1]! - band.rowY[i]! : band.rowHs[i]! },
-        fill: ganttRowPaint(),
-        owner: { categoryId: r.id },
-        part: 'rowTint',
-      });
+      const rect: Rect = { x: left, y: band.rowY[i]!, w: body.rowsRight - left, h: band.stacked ? band.rowY[i + 1]! - band.rowY[i]! : band.rowHs[i]! };
+      shaded.push(rect);
+      nodes.push({ t: 'rect', id: `rowTint:${r.id}`, rect, fill: ganttRowPaint(), owner: { categoryId: r.id }, part: 'rowTint' });
     });
   }
   // Weekend bands use the row wash at week granularity, starting on Saturday.
@@ -173,14 +173,11 @@ function backgroundLayers(ctx: MarkCtx, domain: GanttDomain): { elapsed: PlacedA
       const day = Math.max(saturday, body.dayFrom);
       const to = Math.min(saturday + 2, body.dayTo);
       if (to <= day) continue;
-      nodes.push({
-        t: 'rect',
-        id: `weekend:${wk++}`,
-        rect: { x: x(day), y: rowsTop, w: x(to) - x(day), h: rowsBottom - rowsTop },
-        fill: ganttRowPaint(),
-        owner: {},
-        part: 'weekend',
-      });
+      const weekend = { t: 'rect', owner: {}, part: 'weekend' } as const;
+      const id = `weekend:${wk++}`;
+      nodes.push({ ...weekend, id, rect: { x: x(day), y: rowsTop, w: x(to) - x(day), h: rowsBottom - rowsTop }, fill: ganttRowPaint() });
+      // On a shaded row the same wash would vanish.
+      shaded.forEach(({ y, h }, i) => nodes.push({ ...weekend, id: `${id}:shaded:${i}`, rect: { x: x(day), y, w: x(to) - x(day), h }, fill: ganttRowPaint('crossing') }));
     }
   }
   // The elapsed wash covers row and weekend shading, so the past stays continuous.

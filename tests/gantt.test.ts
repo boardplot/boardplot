@@ -29,13 +29,16 @@ it('gantt paints visible row and weekend shading below the elapsed band', () => 
   const bands = geometry.scene.flatMap((node, index) => node.t === 'rect' && (node.part === 'rowTint' || node.part === 'weekend')
     ? [{ node, index }] : []);
   expect(bands.some(({ node }) => node.part === 'rowTint')).toBe(true);
+  expect(bands.filter(({ node }) => node.id.includes(':shaded:')).length).toBe(bands.filter(({ node }) => /^weekend:\d+$/.test(node.id)).length);
   expect(bands.some(({ node }) => node.part === 'weekend')).toBe(true);
   const key = geometry.scene.find(node => node.t === 'rect' && node.part === 'swatch' && node.owner.seriesId === 'key:weekend');
   if (key?.t !== 'rect' || !key.fill) throw new Error('missing weekend key');
   for (const { node, index } of bands) {
     expect(contrastRatio(resolvePaint(node.fill!, request.theme), request.theme.color.background)).toBeGreaterThanOrEqual(1.08);
     expect(index).toBeLessThan(elapsed);
-    expect(resolvePaint(node.fill!, request.theme)).toBe(resolvePaint(key.fill, request.theme));
+    // A weekend took the paint of the shaded row it crosses and vanished there: it draws darker than that row, and elsewhere as the key.
+    if (node.id.includes(':shaded:')) expect(contrastRatio(resolvePaint(node.fill!, request.theme), resolvePaint(key.fill, request.theme))).toBeGreaterThanOrEqual(1.08);
+    else expect(resolvePaint(node.fill!, request.theme)).toBe(resolvePaint(key.fill, request.theme));
   }
   for (const preset of ['boardroom', 'standard-dark']) {
     const themeRef = { preset, overrides: { color: { others: '#60748A' }, surface: { ganttRowTint: 0.6, rowTint: 0.98 } } };

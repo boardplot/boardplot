@@ -221,7 +221,7 @@ function encodingKey(env: GanttEnv, domain: GanttDomain, paints: GanttPaints): L
   }
   // A wash at its plot tint vanishes in a 12 px swatch and the key reads as empty: the swatch takes a stronger tint of the same hue.
   if (env.options.weekends && domain.granularity === 'weeks') {
-    keyed.push({ id: 'key:weekend', label: chartString(env.options, 'weekend'), paint: ganttRowPaint(true) });
+    keyed.push({ id: 'key:weekend', label: chartString(env.options, 'weekend'), paint: ganttRowPaint('key') });
   }
   // The today line prints its date, which says what the wash before it means.
   if (domain.todayDay !== null && env.options.elapsed !== false && !(autoKey && env.labelOn('valueLine'))) {

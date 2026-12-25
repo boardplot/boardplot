@@ -27,14 +27,25 @@ function surfaceFloorColor(theme: Theme, base: string, surfaces: string[]): stri
   return markInk;
 }
 
-/** Gantt row and weekend shading resolves its tint in the active theme. */
-export function ganttRowPaint(key?: true): Paint {
-  return { token: 'others', theme: { kind: 'gantt-row-tint', ...(key ? { key } : {}) } };
+/** Gantt row and weekend shading resolves its tint in the active theme; 'crossing' is a weekend on a shaded row. */
+export function ganttRowPaint(look?: 'key' | 'crossing'): Paint {
+  return { token: 'others', theme: { kind: 'gantt-row-tint', ...(look ? { look } : {}) } };
+}
+
+function ganttRowColor(theme: Theme, look?: 'key' | 'crossing'): string {
+  const { background, ink } = theme.color;
+  const wash = tint(paintTokenColor(theme, 'others'), Math.min(resolveSurface(theme).ganttRowTint, look === 'key' ? 0.8 : 1), background);
+  if (look !== 'crossing') return wash;
+  // As far from the shaded row as that row is from the page. A strong authored wash takes a small step, so the band stays a surface.
+  const step = Math.min(contrastRatio(wash, background), 1.25);
+  let share = 0;
+  while (share < 1 && contrastRatio(mixColors(ink, wash, share), wash) < step) share += 0.01;
+  return mixColors(ink, wash, share);
 }
 
 export const surfaceRecipes: PaintRecipes = {
   colors: {
     'surface-floor': (theme, source) => surfaceFloorColor(theme, paintColor(theme, source.base), source.surfaces.map((paint) => paintColor(theme, paint))),
-    'gantt-row-tint': (theme, source) => tint(paintTokenColor(theme, 'others'), Math.min(resolveSurface(theme).ganttRowTint, source.key ? 0.8 : 1), theme.color.background),
+    'gantt-row-tint': (theme, source) => ganttRowColor(theme, source.look),
   },
 };

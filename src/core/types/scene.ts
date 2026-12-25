@@ -101,8 +101,8 @@ export type ThemePaintSource =
   | { kind: 'line-forecast'; base: Paint; crossesBand: boolean }
   | { kind: 'line-band'; base: Paint; seriesId: string }
   | { kind: 'line-context'; rank: number; rungCount: number; seriesId: string }
-  /** Gantt row and weekend wash, using the active theme's surface.ganttRowTint. */
-  | { kind: 'gantt-row-tint'; key?: true }
+  /** Gantt row and weekend wash, using the active theme's surface.ganttRowTint; 'crossing' draws a weekend on a shaded row one step stronger. */
+  | { kind: 'gantt-row-tint'; look?: 'key' | 'crossing' }
   /**
    * A context stroke that crosses other context strokes: the ladder share
    * `share`, raised in the active theme until the stroke is a palette step
