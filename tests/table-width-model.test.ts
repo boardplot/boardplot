@@ -20,6 +20,16 @@ const data: TableData = {
 };
 const options: TableOptions = { cellPadX: 3, frameFill: 'none', size: { width: 360, height: 400 } };
 
+// A container kept the wrapped text at its narrowest and gave the spare width to the short columns, so rows grew to many lines.
+it('gives the spare width of a container to wrapped text first, up to one line', () => {
+  const free = { ...data, columns: data.columns.map(({ width: _width, ...column }) => column) } as TableData;
+  const table = resolveTable(free, {}).table;
+  const wide = tableWidths(table, resolveTheme('bridge'), defaultMeasurer, {}, { scroll: true, fit: 'content', available: 700 });
+  const oneLine = defaultMeasurer('Signed in the second quarter and closing next year', wide.fonts.body).width;
+  expect(wide.widths.get('detail')).toBeGreaterThanOrEqual(oneLine);
+  expect(wide.widths.get('detail')).toBeLessThan(oneLine + 40);
+});
+
 // Settlement changes the frame, never a measured track. A caller-owned result cannot poison the next solve.
 it('isolates numeric scratch tracks and preserves the ordered public Maps and current height advice', () => {
   const table = resolveTable(data, options).table;
