@@ -372,6 +372,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Dot: a dumbbell chart of 480 px or less keeps its row names where a zero line or a target line crosses them. Before, all names could disappear.
 - On a dumbbell chart with one highlighted series, the values of that series print bold and the other values print grey. Before, the values of the second series were always bold, also when the first one was highlighted. A `scenario` still goes first: actuals print bold. No setting brings the old look back.
+- The head of a gap column stands on its own line above the plot. Before, it stood directly over the first number. A chart with an automatic height can get one line taller. Where the rows of a chart with a set height need that line, the head keeps its old place. No setting brings the old place back.
 
 ### Histogram
 

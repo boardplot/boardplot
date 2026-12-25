@@ -104,3 +104,22 @@ it('names the width that keeps an asked-for column off, and stays silent on a de
   expect(fields('likert', survey, { values: 'counts', base: 'column' })).toEqual(off('base'));
   expect(fields('likert', survey, { values: 'counts' })).toEqual([]);
 });
+
+// The head of the gap column stood on the first gap and read as part of it; its own line may not cost a tight chart its values.
+it('sets the head of the dumbbell gap column on its own line above the plot, where the rows leave room', () => {
+  const names = ['Ash', 'Birch', 'Cedar', 'Elm', 'Fir', 'Hazel', 'Larch', 'Maple', 'Oak', 'Pine'];
+  const draw = (height: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'dot', data: {
+      categories: names.map((label) => ({ id: label, label })),
+      series: [{ id: 'p', label: '2019', values: names.map((_, i) => 10 + (i * 7) % 15) }, { id: 'q', label: '2024', values: names.map((_, i) => 27.9 - (i * 5) % 13) }],
+    }, options: { variant: 'dumbbell', gapColumn: true, title: 'Shares', target: 'dashboard', size: { width: 720, height } } } as never));
+    if (geometry.refused) throw new Error('refused');
+    return geometry.labels;
+  };
+  const label = (labels: ReturnType<typeof draw>, id: string) => labels.find((l) => l.id === id)!;
+  const tall = draw(500);
+  const head = label(tall, 'header:0:gap');
+  expect(head.hidden).toBeUndefined();
+  expect(label(tall, 'gap:Ash').rect.y - head.rect.y - head.rect.h).toBeGreaterThan(head.rect.h / 2);
+  expect(draw(300).filter((l) => l.kind === 'point' && l.hidden)).toEqual([]);
+});

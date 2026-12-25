@@ -588,16 +588,18 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   const axisTitle = axisShown && labelOn('axisTitle')
     ? planValueAxisTitle(options.axisTitles?.primary, theme, measure, plot0.w)
     : undefined;
-  const annPad = localAnns.length > 0 || passAnns.some(valueLineHasTargetExtras) ? 26 : 8;
+  const openHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
+  let annPad = localAnns.length > 0 || passAnns.some(valueLineHasTargetExtras) ? 26 : 8;
+  // The head of the gap column stands on the line of a value-line label above the plot.
+  // Under a pinned height the rows come first: the head takes its line only where they still fit (below).
+  const gapHeadH = gapHead === undefined ? 0 : measure(gapHead, gapHeadFont).height;
+  const headRoom = gapHead === undefined ? 0 : Math.max(0, gapHeadH + 8 - annPad);
+  if (openHeight) annPad += headRoom;
   const axisH = axisShown ? measure('0', tickFont).height + 8 + (axisTitle ? axisTitle.height + 2 : 0) : 0;
   fixedPlotChrome(frameResult, annPad + axisH);
-  const availH = plotHeightAfter(frameResult, size.height, plot0.h - annPad - axisH);
+  let availH = plotHeightAfter(frameResult, size.height, plot0.h - annPad - axisH);
   const lineH = tickFont.size * 1.2;
   const stepEst = availH / cats.length;
-  // A chart that takes its height wraps a category name to the lines it needs
-  // and its rows grow; a pinned height cuts with an
-  // ellipsis, the full name in the label's title.
-  const openHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
   // On a card the names sit as headers above
   // their pairs, so the pairs take the full width; a row too short for a
   // header and a pair keeps the side column, as does an authored rowLabels.
@@ -607,6 +609,9 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
     && size.width <= HEADER_ROWS_MAX_WIDTH && (openHeight || stepEst >= 2 * lineH + 8);
   const headerH = rowHeaders ? lineH + 3 : 0;
   const air = atHardMinimum(options) ? 1 : 4;
+  // A chart that takes its height wraps a category name to the lines it needs
+  // and its rows grow; a pinned height cuts with an
+  // ellipsis, the full name in the label's title.
   const catMaxLines = rowHeaders ? 1 : openHeight ? Infinity : stepEst >= 2 * lineH + 4 ? 2 : 1;
   // An authored column keeps its width; the plot gives way first, down to its floor.
   const gapW = gapHead === undefined ? 0 : gapOverride?.width === undefined ? gapNaturalW
@@ -639,6 +644,10 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   // each category keeps one measured value row before automatic sizing.
   // Refuse-less: at the hard minimum (the last fixed-slot step) a row keeps 1 px of air, not 4.
   const rowHeight = rowHeaders ? measure('0', labelFont).height + headerH + air : Math.max(measure('0', labelFont).height, maxOf(catLines.map(label => label.h))) + air;
+  if (!openHeight && !atHardMinimum(options) && availH - headRoom >= cats.length * rowHeight) {
+    annPad += headRoom;
+    availH -= headRoom;
+  }
   frameResult.frame.plotMinHeight = Math.max(frameResult.frame.plotMinHeight ?? 0,
     size.height + (frameResult.deficit ?? 0) + cats.length * rowHeight - (plot0.h - annPad - axisH));
   const fit = valueFitOf(options);
@@ -1275,9 +1284,15 @@ export function layoutDot(data: ChartData, options: DotOptions = {}): Geometry<D
   for (const seat of pointSeats) seat();
   if (gapHead) {
     const head = fitHead(gapHead, gapHeadFont, gapW, measure, { target: options.target ?? DEFAULT_TARGET, textScale: textScaleOf(options) });
-    const first = band.position(0) + band.bandwidth / 2;
-    const headH = measure(head.lines[0]!, gapHeadFont).height;
-    labelRequests.push(headRequest('gap', 0, head, alignedRight(plot0.x + plot0.w, gapW, head.w, gapOverride?.headAlign ?? gapOverride?.align ?? 'right'), Math.min(valueBody.y - 2, first - labelFont.size * 0.6 - headH - 2), headH, false));
+    const right = alignedRight(plot0.x + plot0.w, gapW, head.w, gapOverride?.headAlign ?? gapOverride?.align ?? 'right');
+    // A value-line label on the same line can also end before a wide head.
+    for (const request of labelRequests) if (request.kind === 'valueLine') {
+      const { rect } = request.candidates[0]!;
+      request.candidates.push({ slot: 'aboveLineLeft', rect: { ...rect, x: right - head.w - 8 - rect.w }, penalty: 3 });
+    }
+    const y = annPad >= gapHeadH + 8 ? plot.y - gapHeadH - 6
+      : Math.min(valueBody.y - 2, band.position(0) + band.bandwidth / 2 - labelFont.size * 0.6 - gapHeadH - 2);
+    labelRequests.push(headRequest('gap', 0, head, right, y, gapHeadH, false));
   }
 
   // ---- solve labels ----
