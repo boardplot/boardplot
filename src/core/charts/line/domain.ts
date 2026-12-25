@@ -27,6 +27,7 @@ import {
   resolveHighlight,
   resolveSize,
 } from '../../normalize/shared';
+import { UNEVEN_GAPS } from '../../label/categoryRow';
 import { applyAxisBounds, applyTickStep, axisGrid, niceDomain } from '../../scale';
 import { annotationRef } from '../../types/annotations';
 import { valueLineHasTargetExtras } from '../../annotateFields';
@@ -136,7 +137,7 @@ function categoryTimeline(cats: Category[]): { positions: number[]; span: number
   const gaps = times.slice(1).map((t, i) => t! - times[i]!);
   if (gaps.some((gap) => gap <= 0)) return undefined;
   const unit = minOf(gaps);
-  if (maxOf(gaps) / unit <= 1.5) return undefined;
+  if (maxOf(gaps) / unit <= UNEVEN_GAPS) return undefined;
   const positions = times.map((t) => (t! - times[0]!) / unit);
   return { positions, span: positions[positions.length - 1]! + 1 };
 }
