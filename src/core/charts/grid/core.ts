@@ -1,5 +1,6 @@
 import { CARD_MIN_WIDTH, chartSizing } from '../../sizing';
-import { isMetricStackData, normalizeMetricStack, type MetricStackData } from './metricStack';
+import { preparedMetricStack } from './metricStackLayout';
+import { isMetricStackData, type MetricStackData } from './metricStack';
 /** Zod-free grid chart registration. */
 
 import type { ChartCore } from '../../registry';
@@ -19,7 +20,7 @@ import { comboInputWarnings, lineInputWarnings } from '../line/inputWarnings';
 
 // Keep stack preparation in the lazy grid core, outside shared a11y imports.
 function normalizeGridInput(raw: unknown, options?: GridLayoutOptions): ExplicitGridData | MetricStackData {
-  return isMetricStackData(raw) ? normalizeMetricStack(raw) : normalizeGridWithTheme(raw, options ?? {});
+  return isMetricStackData(raw) ? preparedMetricStack(raw) : normalizeGridWithTheme(raw, options ?? {});
 }
 
 export const gridCore: ChartCore<GridInput, GridLayoutOptions, GridMarks, GridDerived> = {

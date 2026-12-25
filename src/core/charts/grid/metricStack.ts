@@ -260,13 +260,13 @@ export function normalizeMetricStack(raw: MetricStackData): MetricStackData {
   return data;
 }
 
-/** The stack with `window` as its compare window: the focus look's drawing of one focus. */
-export function withCompareWindow(data: MetricStackData, window: StackRange): MetricStackData {
-  return { ...data, windows: { ...data.windows!, compare: window } };
-}
-
 /** `shares`: the focus look, which keys each measure of a stacked panel with its share of the compare window. */
 export function computeMetricStack(data: MetricStackData, locale?: string, na = NOT_AVAILABLE, shares = false): ComputedMetricStack {
+  return metricStackWindows(data, locale, na, shares)();
+}
+
+/** The values and number formats of the marks stay the same as the comparison moves. Only its readouts and shares change. */
+export function metricStackWindows(data: MetricStackData, locale: string | undefined, na: string, shares: boolean) {
   const grain = metricStackGrain(data);
   const measures = new Map(data.measures.map(m => [m.id, m]));
   const maturing = data.states?.maturing ? stackRange(data, data.states.maturing) : [];
@@ -286,7 +286,7 @@ export function computeMetricStack(data: MetricStackData, locale?: string, na = 
     text: (n: number, suffix = '') => formatWithSpec(n, { ...weightedSpec, suffix }),
     rule: weightedSpec[RULE_SET]!,
   };
-  const panels = data.panels.map(panel => {
+  const series = data.panels.map(panel => {
     const expr = panel.measure;
     const fields = addedMeasures(expr);
     const sources = fields.map(id => measures.get(id)!.values);
@@ -297,7 +297,12 @@ export function computeMetricStack(data: MetricStackData, locale?: string, na = 
     const parts = 'per' in expr ? [] : sources;
     const states: StackState[] = data.categories.map((c,i) => c.partial ? 'partial' : maturing.includes(i) && data.states!.maturing!.panels.includes(panel.id) ? 'maturing' : 'mature');
     if (data.states?.partial?.panels.includes(panel.id)) partial.forEach(i => { values[i] = null; });
-    const print = panelPrint(panel, values, parts, locale);
+    return { panel, expr, fields, values, parts, states, print: panelPrint(panel, values, parts, locale) };
+  });
+  const changing = data.panels.some(panel => panel.readout === 'change');
+  const baseIndexes = changing ? stackRange(data, data.windows!.base) : [];
+  const compare = changing ? stackRange(data, data.windows!.compare) : [];
+  const read = ({ panel, expr, fields, values, parts, states, print }: typeof series[number], compareIndexes: number[]) => {
     const claims: ClaimRecordV1[] = [];
     const make = (key: string, op: string, inputs: ClaimRecordV1['inputs'], raw: number | null, displayed = '') => {
       const claim: ClaimRecordV1 = { id: `stack:${panel.id}:${key}`, kind: 'derived', op, inputs, output: { raw, state: raw === null ? 'missing' : 'value', displayed } };
@@ -324,7 +329,6 @@ export function computeMetricStack(data: MetricStackData, locale?: string, na = 
     let shareTexts: ComputedStackPanel['shares'];
     let segmentTexts: ComputedStackPanel['segmentShares'];
     if (panel.readout === 'change') {
-      const baseIndexes = stackRange(data, data.windows!.base), compareIndexes = stackRange(data, data.windows!.compare);
       const base = aggregate('base', baseIndexes), compare = aggregate('compare', compareIndexes);
       const isRate = 'denominator' in expr;
       // A rate's span and change read the received window rates (the `:raw` shares), not their one-decimal roundings.
@@ -423,6 +427,6 @@ export function computeMetricStack(data: MetricStackData, locale?: string, na = 
       readout = { panelId: panel.id, method: 'weighted-rate', grain, categoryIds: { mature: mature.map(i=>data.categories[i]!.id) }, headline, before: start.raw, after: end.raw, headlineText, spanText: `${start.displayed} → ${end.displayed}`, claims };
     }
     return { panel, values, parts, states, readout, format: print.mark, ...(shareTexts ? { shares: shareTexts } : {}), ...(segmentTexts ? { segmentShares: segmentTexts } : {}) };
-  });
-  return { panels, maturing, mature, partial };
+  };
+  return (indexes = compare): ComputedMetricStack => ({ panels: series.map(panel => read(panel, indexes)), maturing, mature, partial });
 }
