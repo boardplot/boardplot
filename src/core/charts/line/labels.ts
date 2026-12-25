@@ -73,11 +73,8 @@ export const CROSSED_IN_TURN = Symbol('lineCrossedInTurn');
 type CrossedSeat = SlotCandidate & { turn: number };
 const seatTurn = (seat: SlotCandidate): number => (seat as CrossedSeat).turn ?? seat.penalty;
 
-/**
- * The requests with the crossed seats of each inline name in their turn; undefined where that changes none.
- * With `placed`, only the crossed seats that come before the seat each name took: the solve has refused the others.
- */
-export function seatsInTurn(requests: LabelRequest[], placed?: readonly PlacedLabel[]): LabelRequest[] | undefined {
+/** Try crossed seats in their original order, up to the seat the name took. */
+export function seatsInTurn(requests: LabelRequest[], placed?: readonly PlacedLabel[], blocked?: (seat: SlotCandidate, name: LabelRequest) => boolean): LabelRequest[] | undefined {
   let any = false;
   const out = requests.map((request) => {
     if (request.kind !== 'series') return request;
@@ -85,7 +82,7 @@ export function seatsInTurn(requests: LabelRequest[], placed?: readonly PlacedLa
     const taken = request.candidates.find((seat) => seat.slot === slot);
     if (placed && !taken) return request;
     const seats = request.candidates.filter((seat) => !taken || seat === taken || 'turn' in seat && !('turn' in taken) && seatTurn(seat) <= taken.penalty);
-    any ||= seats.some((seat) => seat !== taken && 'turn' in seat);
+    any ||= seats.some(seat => seat !== taken && 'turn' in seat && !blocked?.(seat, request));
     return { ...request, candidates: seats.map((seat) => 'turn' in seat ? { ...seat, penalty: seatTurn(seat) } : seat).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) };
   });
   return any ? out : undefined;

@@ -1514,7 +1514,10 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   // Before any series name has a seat, changing their seat order cannot free one for the first missing name.
   if (!draw.turned && options.seriesLabels === 'inline' && (seated || joint || solveCtx.labelOffsets || solveCtx.valueRows
     || occupied.snapshot(c => c.kind === 'label' && c.owner.seriesId !== undefined, true).length)) {
-    const requests = seatsInTurn(plan.labelRequests, seated?.placed);
+    // A name can cross its own line. No change of order clears another line or the fill between them.
+    const requests = seatsInTurn(plan.labelRequests, seated?.placed, seated && !joint && !solveCtx.labelOffsets && !options.labelPlacements && !solveCtx.valueRows
+      ? (seat, name) => scene.claims.some(seat.rect, solveCtx.labelPad! - 1e-6, c => c.kind === 'mark'
+        && (c.part === undefined || c.part === 'gapFill') && c.owner.seriesId !== name.owner.seriesId) : undefined);
     const turned = requests && !joint ? seat((onHidden) => solveLabels(requests, freshIndex(), solveCtx, onHidden)) : seated;
     draw.turned = requests !== undefined && joint || turned?.placed.length !== seated?.placed.length
       || turned?.placed.some((label, i) => label.slot !== seated!.placed[i]!.slot || label.hidden !== seated!.placed[i]!.hidden);
