@@ -28,6 +28,7 @@ import type {
   NormItem,
   NormRow,
 } from './model';
+import { NO_YEARS, YEAR_DAYS } from './model';
 import { maxOf, minOf, pushAll } from '../../arrays';
 import { dayText } from '../../dayText';
 
@@ -344,11 +345,11 @@ const itemLabelParts = (item: NormItem, env: GanttEnv) => {
 export const ganttItemPrintsName = (item: NormItem, env: GanttEnv): boolean =>
   env.labelOn('item') && itemLabelParts(item, env).includes('category') && !!item.label?.trim();
 
-/** Category is the authored name; absolute/value is the resolved date or date range. */
-export function ganttItemLabel(item: NormItem, env: GanttEnv): { text: string; missing: string[] } {
+/** Category is the authored name; absolute/value is the resolved date or date range, with its year on a calendar longer than one. */
+export function ganttItemLabel(item: NormItem, env: GanttEnv, span: { d0Day: number; d1Day: number }): { text: string; missing: string[] } {
   const parts = itemLabelParts(item, env);
   const selected = Array.isArray(env.options.labels === false ? undefined : env.options.labels?.item);
-  const date = (day: number) => dayText(dateFromDay(day), env.options.locale?.language, false);
+  const date = (day: number) => dayText(dateFromDay(day), env.options.locale?.language, span.d1Day - span.d0Day > YEAR_DAYS && !(env.options as { [NO_YEARS]?: true })[NO_YEARS]);
   const missing: string[] = [];
   const texts = parts.map(part => {
     const text = part === 'category' ? item.label
@@ -368,7 +369,7 @@ function planMilestones(rows: NormRow[], env: GanttEnv, d0Day: number, d1Day: nu
         row.items
           .filter((item) => item.kind === 'milestone')
           .map((item) => {
-            const text = ganttItemLabel(item, env).text;
+            const text = ganttItemLabel(item, env, { d0Day, d1Day }).text;
             return { item, rowIndex, text, size: env.measure(text, env.fonts.label) };
           }).filter(entry => entry.text),
       )
@@ -505,7 +506,7 @@ export function resolveGanttDomain(data: GanttData, env: GanttEnv, warnings: Lin
     eventBadgeMode: events.filter((event) => !event.badge).length > 3,
     eventFootnotes: events.filter((event) => !event.badge).length > 3 ? events.filter((event) => !event.badge).map((event) => event.label) : [],
     itemLabelNotes: env.labelOn('item') ? rows.flatMap(row => row.items.flatMap(item =>
-      ganttItemLabel(item, env).missing.map(part => `${item.id} (${row.label}): requested ${part} label is empty.`))) : [],
+      ganttItemLabel(item, env, calendar).missing.map(part => `${item.id} (${row.label}): requested ${part} label is empty.`))) : [],
     milestones: planMilestones(rows, env, calendar.d0Day, calendar.d1Day),
   };
 }

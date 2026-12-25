@@ -272,6 +272,10 @@ export function laneTop(band: GanttBand, rows: readonly NormRow[], index: number
 
 /** Internal option: lay the chart out without the milestone lane (layout.ts gives an unused lane back to the timeline). */
 export const NO_LANE = Symbol('ganttNoLane');
+/** Internal option: item dates leave out the year a long calendar gives them (layout.ts, where the year would cost a label). */
+export const NO_YEARS = Symbol('ganttNoYears');
+/** Beyond this calendar length a day and month alone name two dates. */
+export const YEAR_DAYS = 366;
 /** The label solver keeps this gap between labels; rows touch, so a row name needs its height plus this gap. */
 export const LABEL_PAD = 2;
 /** The least height of a table row; a row whose text needs less keeps it. */

@@ -62,7 +62,7 @@ import { badgeFill, badgeLevels, layoutGanttAnnotations, ruleNodes, type GanttAn
 import { flagRowPitch, ganttSpanBlockers, planGanttLabels, planRowFlags, runsAlongBar } from './labels';
 import { flagRowItems, ganttPaints, layoutGanttMarks, type GanttMarkGeometry } from './marks';
 import { COLUMN_PLAN, columnPlan, ganttColumnWarnings, resolveGanttColumns, type GanttColumnOverride, type GanttColumnPlan } from './columns';
-import { BADGE_LEVELS, LABEL_PAD, MIN_ROW_H, NO_LANE, rowTextFloor, RULE_LABEL_GAP, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv } from './model';
+import { BADGE_LEVELS, LABEL_PAD, MIN_ROW_H, NO_LANE, NO_YEARS, rowTextFloor, RULE_LABEL_GAP, YEAR_DAYS, type GanttBand, type GanttBody, type GanttDomain, type GanttEnv } from './model';
 import { ganttBody, ganttFrame, type GanttFrameMeasurements, MINIMUM_TIMELINE, STACKED_LANE_FLOOR } from './plot';
 import { maxOf, pushAll } from '../../arrays';
 
@@ -596,8 +596,71 @@ function unreadItems(geo: Pick<Geometry<GanttMarks, GanttDerived>, 'labels' | 'm
   }).map(mark => mark.id)));
 }
 
+const layoutGanttForm = (data: GanttData, options: GanttOptions): Geometry<GanttMarks, GanttDerived> =>
+  (columnPlan(options) === undefined && resolveGanttColumns(options).layoutAuthored ? layoutAuthoredColumns : layoutGanttLabelled)(data, options);
+
+const inLane = (geo: Geometry<GanttMarks, GanttDerived>) => geo.labels.some(label => !label.hidden && label.slot?.endsWith('Lane'));
+
+/** What the item names lose for room: a hidden or unread item, and a bar name across its bar's edge, left of the timeline, or outside a bar that `more` px of timeline would let hold it. */
+function crampedNames(geo: Geometry<GanttMarks, GanttDerived>, options: GanttOptions, more: number): Set<string> {
+  const cramped = new Set<string>(unreadItems(geo, options));
+  const spans = new Map(geo.marks.rows.flatMap((row) => row.itemNodes.filter((mark) => mark.kind === 'bar' || mark.kind === 'chevron').map((mark) => [mark.id, mark.rect])));
+  for (const label of geo.labels) {
+    const id = label.owner.segmentId ?? '';
+    const span = spans.get(id);
+    if (label.hidden) cramped.add(`hidden:${id}`);
+    else if (span && !rectContains(span, label.rect)) {
+      if (label.rect.w <= span.w * (1 + more / geo.plot.w)) cramped.add(`outside:${id}`);
+      if (rectsOverlap(label.rect, span)) cramped.add(`across:${id}`);
+      if (label.rect.x < geo.plot.x) cramped.add(`left:${id}`);
+    }
+  }
+  return cramped;
+}
+
+/** On a calendar longer than a year the item dates print their year, unless that costs an item name its place or the chart its width. */
+function yearsOrNames(data: GanttData, options: GanttOptions): Geometry<GanttMarks, GanttDerived> {
+  const open = heightOmitted(options.size) || (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
+  const plainOptions = { ...options, [NO_YEARS]: true } as GanttOptions;
+  // Every start height of one call takes the same choice.
+  const { size, [CARD_HEIGHT_MEMO]: scope, ...settings } = options as GanttOptions & { [CARD_HEIGHT_MEMO]?: object };
+  const choices = scope && open ? requestMemo(scope, `gantt-years:${resolveSize(size).width}`, () => [] as { data: GanttData; settings: typeof settings; years: boolean }[]) : undefined;
+  const known = choices?.find((choice) => choice.data === data && sameContent(choice.settings, settings));
+  const geo = layoutGanttForm(data, known?.years === false ? plainOptions : options);
+  if (known) return geo;
+  if (geo.refused || (Date.parse(geo.derived.span.end) - Date.parse(geo.derived.span.start)) / 86_400_000 < YEAR_DAYS) return geo;
+  // Only a milestone and a selected label part print a date.
+  if (!(options.labels && Array.isArray(options.labels.item)) && !geo.marks.rows.some((row) => row.itemNodes.some((mark) => mark.kind === 'milestone'))) return geo;
+  const narrow = (form: typeof geo): boolean => form.size.width < form.sizing!.minWidth;
+  // The year widens the milestone lane by less than 40 px.
+  const cramped = (form: typeof geo): boolean => narrow(form) || (!(options as { [ACCEPTANCE_PROBE]?: boolean })[ACCEPTANCE_PROBE]
+    && crampedNames(form, options, inLane(form) ? 40 : 0).size > 0);
+  if (!cramped(geo)) return geo;
+  // The draws that compare leave no context behind.
+  const full = fullCardOptions.get(data);
+  const { countable } = staticFrame;
+  const keep = (): typeof geo => {
+    if (full) fullCardOptions.set(data, full);
+    staticFrame.countable = countable;
+    return geo;
+  };
+  // An open height is judged at the height each form asks for.
+  const settled = (form: typeof geo, own: GanttOptions): typeof geo => {
+    const drawn = open && form.sizing!.naturalHeight > form.size.height + 0.5 ? layoutGanttForm(data, { ...own, size: { width: form.size.width, height: form.sizing!.naturalHeight } }) : form;
+    return drawn.refused ? form : drawn;
+  };
+  const dated = settled(geo, options);
+  if (!cramped(dated)) return keep();
+  const plain = layoutGanttForm(data, plainOptions);
+  if (plain.refused) return keep();
+  const before = crampedNames(settled(plain, plainOptions), options, Infinity);
+  const years = !(narrow(geo) && !narrow(plain)) && [...crampedNames(dated, options, Infinity)].every((name) => before.has(name));
+  choices?.push({ data, settings, years });
+  return years ? keep() : plain;
+}
+
 export function layoutGantt(data: GanttData, options: GanttOptions = {}): Geometry<GanttMarks, GanttDerived> {
-  const plain = columnPlan(options) === undefined && resolveGanttColumns(options).layoutAuthored ? layoutAuthoredColumns(data, options) : layoutGanttLabelled(data, options);
+  const plain = yearsOrNames(data, options);
   const geo = unlistedNames.get(plain)?.() ?? plain;
   if (geo !== plain) geo.sizing!.naturalHeight = Math.max(geo.sizing!.naturalHeight, plain.sizing!.naturalHeight);
   const chosen = sideKeyGivesWay(options, geo, (keyAbove) => layoutGantt(data, keyAbove));
@@ -664,7 +727,6 @@ function layoutGanttLabelled(data: GanttData, options: GanttOptions = {}): Geome
   // Every start height of one call that settles at the same height takes the same choice.
   type Trial = { data: GanttData; options: GanttOptions; flags?: FlagPass; natural: number; full?: GanttOptions; countable: boolean };
   const scope = (options as { [CARD_HEIGHT_MEMO]?: object })[CARD_HEIGHT_MEMO];
-  const inLane = (geo: Geometry<GanttMarks, GanttDerived>) => geo.labels.some(label => !label.hidden && label.slot?.endsWith('Lane'));
   const laned = inLane(first);
   const settledOptions = { ...options, size: base.size };
   const trials = scope && openHeight && !base.refused && env.measure === defaultMeasurer

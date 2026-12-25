@@ -75,7 +75,7 @@ function spanLabel(ctx: LabelCtx, row: RowPlace, place: ItemPlace): void {
   const { it, rect, owner } = place;
   const { measure, fonts } = ctx.env;
   const fillCss = ctx.paints.css(ctx.paints.item(it));
-  const text = ganttItemLabel(it, ctx.env).text;
+  const text = ganttItemLabel(it, ctx.env, ctx.domain).text;
   const tsize = measure(text, fonts.label);
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
@@ -241,7 +241,7 @@ function crossingRules(rules: GanttBody['ruleClaims'], candidates: SlotCandidate
  */
 function ruleLabel(ctx: LabelCtx, place: ItemPlace): void {
   const { it, rect, owner } = place;
-  const text = ganttItemLabel(it, ctx.env).text;
+  const text = ganttItemLabel(it, ctx.env, ctx.domain).text;
   const tsize = ctx.env.measure(text, ctx.env.fonts.label);
   ctx.requests.push({
     id: `item:${it.rowId}:${it.id}`,
@@ -419,7 +419,7 @@ export function planRowFlags(env: GanttEnv, domain: GanttDomain, body: GanttBody
   const blockers = [...ruleClaims.map((rule) => ({ x: rule.x, halfWidth: rule.halfWidth })), ...milestones.map((item) => ({ x: item.cx, halfWidth: 8 }))];
   const bars = row.items.filter(({ it }) => it.kind === 'bar' || it.kind === 'chevron').map(({ it }) => ({ it, x: body.x(it.startDay), end: body.x(it.endDay) }));
   const names = bars.flatMap(({ it, x, end }) => {
-    const w = env.measure(ganttItemLabel(it, env).text, env.fonts.label).width;
+    const w = env.measure(ganttItemLabel(it, env, domain).text, env.fonts.label).width;
     const others = bars.filter((bar) => bar.it !== it).map((bar) => ({ x: (bar.x + bar.end) / 2, halfWidth: (bar.end - bar.x) / 2 }));
     const beside = (at: number) => at >= left && at + w <= right && spanFreeRuns({ x: at, y: 0, w, h: 0 }, [...blockers, ...others]).some((run) => run.start === at && run.end === at + w);
     return w && spanFreeRuns({ x, y: 0, w: end - x, h: 0 }, blockers.slice(ruleClaims.length)).every((run) => run.end - run.start < w + 6) && !beside(end + 5) && !beside(x - 5 - w)
@@ -453,7 +453,7 @@ export function flagRowPitch(plan: ReturnType<typeof planRowFlags>, ids: Iterabl
 /** A bracket label, in its own row: under the arm, centred, then beside its end, then under its start. */
 function bracketLabel(ctx: LabelCtx, rowId: string, place: ItemPlace): void {
   const { it, owner, xs, xe, yT, armH } = place;
-  const label = ganttItemLabel(it, ctx.env).text;
+  const label = ganttItemLabel(it, ctx.env, ctx.domain).text;
   const tsize = ctx.env.measure(label, ctx.env.fonts.label);
   const mid = (xs + xe) / 2;
   // Centred on the band under the arm (a shade ends 4 px above the row's
@@ -609,7 +609,7 @@ export function planGanttLabels(
       if (repairItems && !repairItems.has(`item:${it.rowId}:${it.id}`)) continue;
       if (it.kind === 'milestone') {
         if (itemsOn && domain.milestones.byId.has(it.id)) milestoneLabel(ctx, place, item);
-      } else if (itemsOn && ganttItemLabel(it, env).text) {
+      } else if (itemsOn && ganttItemLabel(it, env, domain).text) {
         if (it.kind === 'bracket') bracketLabel(ctx, place.row.id, item);
         else if (it.kind === 'rule') ruleLabel(ctx, item);
         else spanLabel(ctx, place, item);

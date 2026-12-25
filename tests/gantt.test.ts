@@ -708,6 +708,23 @@ it('gantt keeps a bar name in the timeline and names the weeks in equal steps', 
   expect(new Set(weeks.slice(1).map((week, i) => week - weeks[i]!)).size).toBe(1);
 });
 
+// A gate read "14 Aug" on a three-year calendar, where that day comes twice. A year that costs a name its place stays out.
+it('gantt prints the year of an item date on a calendar longer than a year', () => {
+  const plan = (end: string, width: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: { rows: [
+      { id: 'a', label: 'Phase A', items: [{ id: 'a1', kind: 'bar', start: '2025-01-15', end, label: 'Build' }] },
+      { id: 'b', label: 'Phase B', items: [{ id: 'b1', kind: 'milestone', start: '2025-08-14', label: 'Supplier gate' }] },
+    ] }, options: { size: { width } } }));
+    if (geometry.refused) throw new Error('gantt refused');
+    return geometry.labels.find(label => label.id === 'item:b:b1' && !label.hidden)?.text;
+  };
+  expect(plan('2027-03-20', 640)).toBe('Supplier gate · 14 Aug 2025');
+  expect(plan('2025-12-20', 640)).toBe('Supplier gate · 14 Aug');
+  const { data, options } = getFixtures('gantt').find(fixture => fixture.id === 'two-year-span')!;
+  const card = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data, options: { ...options, size: { width: 340 } } }));
+  expect(!card.refused && card.labels.map(label => label.text)).toContain('Gate · 14 Aug');
+});
+
 // A last week name clamped into the tier landed on the name before it (wide glyphs, a 280 px chart) instead of staying unprinted.
 it('gantt keeps spanning week names apart when the last one is clamped into the tier', () => {
   const data = { rows: [{ id: 'build', label: 'Build', items: [{ id: 'core', kind: 'bar', label: 'Core', start: '2026-04-13', end: '2026-05-18' }] }] };
