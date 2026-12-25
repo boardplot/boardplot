@@ -38,7 +38,7 @@ import { hasCompleteTableWidths } from '../fontMetrics/injected';
 import { categoryCutLint } from './categoryWarnings';
 import type { CategoryTitle } from '../axis';
 import type { SharedNames } from '../grid/categoryInset';
-import { cutWithTitle, distinctCut, fitText, type FittedText } from './fitText';
+import { cutWithTitle, distinctCut, fitText, periodNames, type FittedText } from './fitText';
 import { footnoteMark } from '../footnoteMark';
 import type { LintWarning } from '../types/scene';
 import { PRIORITY, type LabelRequest } from './solver';
@@ -267,6 +267,8 @@ export interface CategoryRowPlan {
    */
   tell?(words: readonly (string | undefined)[], stays: (index: number) => boolean): Pick<CategoryRowPlan, 'keep' | 'maxLines' | 'rowHeight' | 'yearRow' | 'underRow' | 'warnings'>;
 }
+
+periodNames.test = (names) => calendarLike(names) || isDateNumericTickSequence(names);
 
 /** Gap between the category labels and the year row under them. */
 const YEAR_ROW_GAP = 2;

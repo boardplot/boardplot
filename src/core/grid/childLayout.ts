@@ -5,9 +5,20 @@ import { chartSizing, panelMinHeight, resolveSizing, sizeRefusal } from '../sizi
 import { maxOf, minOf } from '../arrays';
 import { unitMagnitude } from '../formatSpec';
 import { NormalizeError } from '../normalize/shared';
+import { HEAD_ROOM, stringsIn } from '../frame';
+import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../typeFloors';
+import type { GridOptions } from '../types/options';
+import { categoryAnchorOptions } from './categoryInset';
+import { END_LABEL_KEY } from './lineKeyTrial';
+import type { PanelAnchoring } from './panelAlignment';
+import { VALUE_FIT } from './valueFit';
 import { withAnnotationOrigins, withoutAnnotationOrigins } from '../types/annotations';
 
 type ChildChartLayout = (data: unknown, options: unknown) => LayoutResult;
+
+/** The sizing of a grid or a panel that is as tall as its content. */
+export const contentSizing = (width: number, minHeight: number, naturalHeight = minHeight, minWidth = 0): NonNullable<Geometry['sizing']> => ({ aspect: 'content', fit: 'content',
+  minWidth, minHeight, measuredMinWidth: minWidth, measuredMinHeight: minHeight, naturalWidth: width, naturalHeight, comfortableWidth: width, comfortableHeight: naturalHeight });
 
 /** Panel types that print a big figure in the kpi role and take part in one common figure size. */
 export const hasKpiFigure = (type: string): boolean => type === 'kpi' || type === 'waffle';
@@ -54,6 +65,18 @@ export function panelAnnotations(panel: { annotations?: unknown[]; options?: obj
   if (panel.annotations) return { annotations: withAnnotationOrigins(panel.annotations, ['annotations']) };
   const own = (panel.options as { annotations?: unknown } | undefined)?.annotations;
   return Array.isArray(own) ? { annotations: withAnnotationOrigins(own, ['options', 'annotations']) } : {};
+}
+
+/** The internal options of a grid panel: what the alignment settled for it, and for a kpi card the text around it. */
+export function settledOptions(panel: { type: string; title?: unknown; caption?: unknown }, grid: Omit<GridOptions, 'columns'>, anchored: PanelAnchoring | undefined, kpiValueSize: number | undefined): object {
+  return {
+    ...(hasKpiFigure(panel.type) && kpiValueSize !== undefined ? { [KPI_VALUE_SIZE]: kpiValueSize } : {}),
+    ...(panel.type === 'kpi' ? { [KPI_HOST_TEXT]: stringsIn([panel.title, panel.caption, grid.title, grid.subtitle, grid.footnotes, grid.source]) } : {}),
+    ...categoryAnchorOptions(anchored),
+    ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
+    ...(anchored?.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
+    ...(anchored?.endKey ? { [END_LABEL_KEY]: true } : {}),
+  };
 }
 
 /** A panel's options as the geometry records them for a caller: no measurer, and annotations without their origin. */

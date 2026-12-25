@@ -18,7 +18,7 @@ import { collectSeriesIdentities, identityAppearance, needsSeriesKey } from '../
 import { CARD_CLASS_WIDTH, prepareFitLayout, type FitLayout } from '../sizing';
 import { authoredStrings } from '../strings';
 import { mergeLocale } from '../normalize/optionShapes';
-import { canvasMargin, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass } from '../theme';
+import { canvasMargin, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
 import { defaultMeasurer, type TextMeasurer } from '../text';
 import { gridShare } from './varianceTiers';
 import type { ChartCore, ChartOptions } from '../registry';
@@ -42,10 +42,23 @@ function gridKeyItems<T extends { id: string }>(items: T[], options: object): T[
   return only ? items.filter((item) => only.has(item.id)) : items;
 }
 
+/** The width class every panel inherits: a slot-sized panel is not a canvas (the boundary the aspect lints draw for the same reason). */
+export const gridTypeClass = (options: Pick<GridOptions, 'size'>): TypeWidthClass => panelTypeClass(options) ?? typeWidthClass(resolveSize(options.size).width);
+
 /** A panel draws its hatches at its own hatchStrength, else at the grid's. */
 export function hatchStrengthFor(panel: Record<string, unknown>, grid: { hatchStrength?: number }): { hatchStrength?: number } {
   const strength = (panel.hatchStrength as number | undefined) ?? grid.hatchStrength;
   return strength === undefined ? {} : { hatchStrength: strength };
+}
+
+/** What a panel takes from the options of its grid. Its own theme, locale, hatchStrength and words win. */
+export function handedDown(panel: Record<string, unknown>, grid: LegendGridOptions, theme: unknown): object {
+  return {
+    target: grid.target, theme: panel.theme ?? theme,
+    locale: mergeLocale(grid.locale, (panel.locale ?? undefined) as LocaleSpec | string | undefined),
+    ...hatchStrengthFor(panel, grid),
+    ...(grid.strings ? { strings: { ...authoredStrings(grid), ...(panel.strings as object) } } : {}),
+  };
 }
 
 type LegendPanel = { type: string; title?: string; data: unknown; options?: object; annotations?: unknown[] };
@@ -58,7 +71,7 @@ export function collectGridLegendItems(panels: LegendPanel[], options: LegendGri
   let titlesCoverItems = true;
   const appearances = new Set<string>();
   const theme = resolveTheme(options.theme);
-  const typeClass = panelTypeClass(options) ?? typeWidthClass(resolveSize(options.size).width);
+  const typeClass = gridTypeClass(options);
   const partialKeyOff = (options as { [GRID_PARTIAL_KEY_OFF]?: true })[GRID_PARTIAL_KEY_OFF];
   for (const panel of panels) {
     if (panel.type === 'text' || panel.type === 'legend') continue;
@@ -69,10 +82,7 @@ export function collectGridLegendItems(panels: LegendPanel[], options: LegendGri
       ...definition.defaults, ...panelOptions,
       ...(panel.annotations ? { annotations: panel.annotations } : {}),
       ...(options.palette !== undefined && panelOptions.palette === undefined ? { palette: options.palette } : {}),
-      target: options.target, theme: panelOptions.theme ?? options.theme,
-      locale: mergeLocale(options.locale, (panelOptions.locale ?? undefined) as LocaleSpec | string | undefined),
-      ...hatchStrengthFor(panelOptions, options),
-      ...(options.strings ? { strings: { ...authoredStrings(options), ...(panelOptions.strings as object) } } : {}),
+      ...handedDown(panelOptions, options, options.theme),
       size: options.size, measure, typeClass,
     });
     const identities = partialKeyOff ? panelIdentities.filter(item => item.id !== EARLIER_PARTIAL_LEGEND_ID) : panelIdentities;

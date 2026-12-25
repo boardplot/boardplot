@@ -1,10 +1,10 @@
 import { ownTheme } from '../target';
 import { a11yDescription } from '../a11yDescription';
 import { structureCount } from '../structureCounts';
-import { VALUE_FIT, valueFitOf } from './valueFit';
-import { alignCategoryPanels, alignValueLengths, alignValuePanels, dropHeadRoomFloors, expectedColumnShare, fitVarianceBars, floorIsPlotFloor, shareCategoryNames, type PanelAnchoring } from './panelAlignment';
-import { END_LABEL_KEY, endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
-import { categoryAnchorOptions, COLUMN_TOP_PAD, columnNameBand, panelAnchoring } from './categoryInset';
+import { valueFitOf } from './valueFit';
+import { alignCategoryPanels, alignValueLengths, alignValuePanels, dropHeadRoomFloors, expectedColumnShare, fitVarianceBars, floorIsPlotFloor, movedMargin, shareCategoryNames, type PanelAnchoring } from './panelAlignment';
+import { endsInKey, GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from './lineKeyTrial';
+import { COLUMN_TOP_PAD, columnNameBand, panelAnchoring } from './categoryInset';
 import { chartString } from '../strings/layoutGrid';
 /**
  * Grid — facets AND variance tiers, one primitive.
@@ -15,28 +15,25 @@ import { chartString } from '../strings/layoutGrid';
  * stays paint-ready; renderers still add nothing.
  */
 
-import { HEAD_ROOM, LEFT_OUT_OF_NOTE, panelNoteTexts, MIN_PLOT_H, slotDemandHeight, type FrameInput } from '../frame';
-import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, hatchStrengthFor, solveGridFrame } from './gridKey';
+import { LEFT_OUT_OF_NOTE, panelNoteTexts, MIN_PLOT_H, slotDemandHeight, type FrameInput } from '../frame';
+import { collectGridLegendItems, gridLegendInput, gridPanelsKeepEndNames, gridTypeClass, handedDown, solveGridFrame } from './gridKey';
 import { balanceVarianceTierPlots, gridShare, VARIANCE_TIER, varianceTierChromeFloor, varianceTierWeights } from './varianceTiers';
 import { boundsOf, sameRect, type Rect } from '../geometry';
 import { createOccupiedIndex } from '../label/occupied';
-import { PRIORITY, solveLabels, type LabelRequest } from '../label/solver';
+import { PRIORITY, solveLabels, translateLeaderPath, type LabelRequest } from '../label/solver';
+import type { OwnerRef } from '../types/cell';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from '../normalize/shared';
-import { mergeLocale } from '../normalize/optionShapes';
 import { HEIGHT_PROBE, plotForFloor } from '../sizing';
 import { captionSizedPanelLayouts, getChart } from '../registry';
 import { panelNoteData } from '../panelNoteData';
-import { GridChildRefusal, gridRowHeights, gridSizing, hasKpiFigure, inheritedScaleUnit, layoutChildChart, panelAnnotations, recordedPanelOptions, smallestKpiValueSize } from './childLayout';
-import { KPI_HOST_TEXT, KPI_VALUE_SIZE } from '../typeFloors';
-import { stringsIn } from '../frame';
-import { authoredStrings } from '../strings';
+import { GridChildRefusal, gridRowHeights, gridSizing, inheritedScaleUnit, layoutChildChart, panelAnnotations, settledOptions, recordedPanelOptions, smallestKpiValueSize } from './childLayout';
 import { defaultMeasurer, isCachedTextMeasurer, wrapText, type FontSpec, type TextMeasurer } from '../text';
 import { lineBoxes } from '../textClip';
 import { optionKey, PLAN_ONLY, UNPAINTED } from '../layoutPlan';
-import { layoutStepKey, panelTypeClass, resolveTheme, themeForWidth, typeWidthClass, type TypeWidthClass } from '../theme';
+import { layoutStepKey, resolveTheme, themeForWidth } from '../theme';
 import type { GridData, GridPanel } from '../types/data';
 import type { ThemeRef } from '../types/theme';
-import type { GridOptions, LegendOptions, LocaleSpec } from '../types/options';
+import type { GridOptions, LegendOptions } from '../types/options';
 import type { AxisGeometry, Geometry, LayoutResult, LintWarning, PlacedLabel, SceneNode } from '../types/scene';
 import { isRecord } from '../lint/shared';
 import { maxOf, minOf } from '../arrays';
@@ -209,15 +206,17 @@ type GridChild = {
   anchored?: PanelAnchoring;
 };
 
+/** A line panel whose end names gave way to a key: then every line panel of the grid is keyed. */
+export const namesEndsInKey = (type: string, geometry: Geometry): boolean => type === 'line'
+  && (geometry.derived as { endpointLabelEconomy?: { strategy?: unknown } }).endpointLabelEconomy?.strategy === 'legend';
+
 export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutResult<GridMarks, GridDerived> {
   options = resolveCanvasOptions(options);
   if (!data || !Array.isArray(data.panels) || data.panels.length === 0) {
     throw new NormalizeError('empty-data', 'panels', 'grid requires at least one panel');
   }
   const size = resolveSize(options.size);
-  // Panels inherit the GRID canvas's width class (a panel is not a canvas).
-  const gridClass: TypeWidthClass = panelTypeClass(options) ?? typeWidthClass(size.width);
-  const theme = themeForWidth(resolveTheme(options.theme), gridClass);
+  const theme = themeForWidth(resolveTheme(options.theme), gridTypeClass(options));
   const measure = options.measure ?? defaultMeasurer;
   const share = gridShare(data.panels, options.sharedAxis);
   const compactTiers = share === 'category' && data.panels.length > 1;
@@ -344,16 +343,10 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     const opts = {
       ...def.defaults,
       ...panelOpts,
-      ...(options.colorblindSafe !== undefined && panelOpts.colorblindSafe === undefined ? { colorblindSafe: options.colorblindSafe } : {}),
-      ...(hasKpiFigure(def.type) && kpiValueSize !== undefined ? { [KPI_VALUE_SIZE]: kpiValueSize } : {}),
-      ...(def.type === 'kpi' ? { [KPI_HOST_TEXT]: stringsIn([panelCaption, (panel as { title?: unknown }).title, options.title, options.subtitle, options.footnotes, options.source]) } : {}),
       // The value is the panel count, so a tier knows whether it is the only one (isSingleVarianceTier).
       ...(varianceTiers && def.type === 'variance' ? { [VARIANCE_TIER]: data.panels.length } : {}),
-      // The categories move inside the plot, so stacked panels keep one plot rectangle.
-      ...categoryAnchorOptions(anchored),
-      ...(anchored?.headRoom ? { [HEAD_ROOM]: anchored.headRoom } : {}),
-      ...(anchored?.valueFit ? { [VALUE_FIT]: anchored.valueFit } : {}),
-      ...(anchored?.endKey ? { [END_LABEL_KEY]: true } : {}),
+      ...(options.colorblindSafe !== undefined && panelOpts.colorblindSafe === undefined ? { colorblindSafe: options.colorblindSafe } : {}),
+      ...settledOptions({ ...panel, type: def.type }, options, anchored, kpiValueSize),
       ...(compactTiers
         ? { ...(suppressTitle ? { title: '' } : {}), ...(labels !== undefined ? { labels } : {}) }
         : {}),
@@ -363,16 +356,13 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         ? { gridEndpointIdentity: 'legend' as const }
         : {}),
       ...inheritedScaleUnit(panelOpts, panel.data, options.unit),
-      target: options.target, theme: panelOpts.theme ?? ownTheme(options),
-      locale: mergeLocale(options.locale, (panelOpts.locale ?? undefined) as LocaleSpec | string | undefined),
-      ...hatchStrengthFor(panelOpts as Record<string, unknown>, options),
-      ...(options.strings ? { strings: { ...authoredStrings(options), ...(panelOpts.strings as object) } } : {}),
+      ...handedDown(panelOpts, options, ownTheme(options)),
       size: { width: slot.w, height: slot.h },
       ...(marginLR
         ? { margin: { ...(panelOpts.margin as object | undefined), ...marginLR } }
         : {}),
       measure,
-      typeClass: panelTypeClass(options) ?? typeWidthClass(resolveSize(options.size).width),
+      typeClass: gridTypeClass(options),
       ...(PLAN_ONLY in options || UNPAINTED in options ? { [UNPAINTED]: true } : {}),
     };
     if (keyTrial && keyTrial !== 'check') {
@@ -448,13 +438,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
 
   let sharedX: number | undefined;
   let sharedW: number | undefined;
-  const landsOnEndpointLegend = (children: GridChild[]): boolean =>
-    children.some(
-      (child) =>
-        child.def.type === 'line' &&
-        (child.geo.derived as { endpointLabelEconomy?: { strategy?: unknown } })
-          .endpointLabelEconomy?.strategy === 'legend',
-    );
+  const landsOnEndpointLegend = (children: GridChild[]): boolean => children.some(({ def, geo }) => namesEndsInKey(def.type, geo));
   const alignedPanels = (children: GridChild[]) => children.map((child, i) => {
     const anchored = child.anchored ??= panelAnchoring(child.def.type, data.panels[i]!.options);
     const columnOptions = child.recordOptions as { annotations?: unknown[]; ratioTier?: unknown; labels?: { category?: boolean; point?: boolean; segment?: boolean } };
@@ -601,16 +585,8 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         // applied, not the one we requested: charts that widen their margin for
         // label reserves (line's endpoint names, derived.rightInset) would
         // otherwise clamp our request and overshoot sharedR — misaligned tiers.
-        const effRight =
-          typeof (c1.geo.derived as { rightInset?: unknown }).rightInset === 'number'
-            ? (c1.geo.derived as { rightInset: number }).rightInset
-            : baseMargins[i]!.right;
-        const effLeft =
-          typeof (c1.geo.derived as { leftInset?: unknown }).leftInset === 'number'
-            ? (c1.geo.derived as { leftInset: number }).leftInset
-            : baseMargins[i]!.left;
-        const left = effLeft + (sharedX! - c1.geo.plot.x);
-        const right = effRight + (c1.geo.plot.x + c1.geo.plot.w - sharedR);
+        const { left, right } = movedMargin({ geometry: c1.geo, slot: slots[i]!, margin: baseMargins[i]! },
+          sharedX! - c1.geo.plot.x, c1.geo.plot.x + c1.geo.plot.w - sharedR, theme);
         if (reusePanels && left === baseMargins[i]!.left && right === baseMargins[i]!.right) return c1;
         return layoutPanel(p, i, slots[i]!, { left, right }, anchored);
       });
@@ -805,6 +781,13 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     hidden.length > 0 && children[i]!.def.type === 'variance' && children[i]!.geo.plot.h <= TIER_PLOT_FLOOR);
   let tierRepaired = false;
   let plainFits = () => true;
+  const state = () => ({ slots: slots.map((slot) => ({ ...slot })), children, tierContents, sharedX, sharedW, effectiveTierGap, tierAir, warnings: warnings.slice() });
+  const restore = (saved: ReturnType<typeof state>) => {
+    saved.slots.forEach((slot, i) => { slots[i] = slot; });
+    ({ children, tierContents, sharedX, sharedW, effectiveTierGap, tierAir } = saved);
+    warnings.length = 0;
+    warnings.push(...saved.warnings);
+  };
   const packTiers = (repair: boolean) => {
     const weights = tierWeights(data.panels);
     const wSum = weights.reduce((sum, weight) => sum + weight, 0);
@@ -833,13 +816,13 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
       const give = children.map((child, i) => child.geo.plot.h > TIER_PLOT_FLOOR ? weights[i]! : 0);
       const giveSum = give.reduce((a, b) => a + b, 0);
       if (giveSum === 0) return false;
-      const before = { slots: slots.map((slot) => ({ ...slot })), children, tierContents, total: contentTotal(), sharedX, sharedW };
+      const before = state();
+      const total = contentTotal();
       tierRepaired = true;
       const floors = tierMinimums();
       settle(slots.map((slot, i) => Math.max(Math.min(slot.h, floors[i]!), slot.h - deficit * give[i]! / giveSum)));
-      if (contentTotal() < before.total - 0.5) return true;
-      before.slots.forEach((slot, i) => { slots[i] = slot; });
-      ({ children, tierContents, sharedX, sharedW } = before);
+      if (contentTotal() < total - 0.5) return true;
+      restore(before);
       return false;
     };
     const slackNow = () => area.h - packReserve - theme.space.tierGap * (n - 1) - airTotal() - contentTotal();
@@ -858,29 +841,15 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         continue;
       }
       if (slack <= theme.space.tierGap) break;
-      const previousSlots = slots.map((slot) => ({ ...slot }));
-      const previousChildren = children;
-      const previousTierContents = tierContents;
-      const previousSharedX = sharedX;
-      const previousSharedW = sharedW;
+      const previous = state();
       const growth = Math.max(slack, wSum * theme.space.tierGap);
       let accepted = false;
       for (let backoff = 0; backoff < TIER_SLACK_BACKOFFS; backoff++) {
-        previousSlots.forEach((slot, index) => {
-          slots[index] = { ...slot };
-        });
         const fraction = 2 ** -backoff;
-        for (let i = 0; i < n; i++) {
-          slots[i] = { ...slots[i]!, h: slots[i]!.h + (growth * fraction * weights[i]!) / wSum };
-        }
+        previous.slots.forEach((slot, i) => { slots[i] = { ...slot, h: slot.h + (growth * fraction * weights[i]!) / wSum }; });
         children = balance(drawChildren());
         tierContents = measureTierContents(children);
-        const remaining =
-          area.h -
-          packReserve -
-          theme.space.tierGap * (n - 1) -
-          airTotal() -
-          tierContents.localContent.reduce((sum, bounds) => sum + bounds.h, 0);
+        const remaining = slackNow();
         // Growth never takes the heading air: a taller plot is not worth a heading that loses its panel.
         if (remaining >= -gapCapacity) {
           absorb(remaining);
@@ -889,13 +858,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
         }
       }
       if (!accepted) {
-        previousSlots.forEach((slot, index) => {
-          slots[index] = slot;
-        });
-        children = previousChildren;
-        tierContents = previousTierContents;
-        sharedX = previousSharedX;
-        sharedW = previousSharedW;
+        restore(previous);
         break;
       }
     }
@@ -908,15 +871,6 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   // A short probe already needs a larger canvas. Packing slack there cannot
   // make it renderable and can repeatedly cross label-wrapping thresholds.
   if (packedTiers && requirements().minHeight <= size.height) {
-    const state = () => ({ slots: slots.map((slot) => ({ ...slot })), children, tierContents, sharedX, sharedW, gap: effectiveTierGap, air: tierAir, warnings: warnings.slice() });
-    const restore = (saved: ReturnType<typeof state>) => {
-      saved.slots.forEach((slot, i) => { slots[i] = slot; });
-      ({ children, tierContents, sharedX, sharedW } = saved);
-      effectiveTierGap = saved.gap;
-      tierAir = saved.air;
-      warnings.length = 0;
-      warnings.push(...saved.warnings);
-    };
     const start = state();
     tierRepaired = false;
     packTiers(true);
@@ -992,64 +946,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
     const dy = panelY[i]!;
     const geo = child.geo;
 
-    appendPanelScene(scene, geo, panel.id, prefix, dx, dy);
-    const noteData = panelNoteData(panel.type, panel.data, (panel.options as { locale?: { language?: string } } | undefined)?.locale?.language);
-    const noteTexts = panelNoteTexts(geo, noteData, panel.options as Record<string, unknown> | undefined, (panel as { annotations?: unknown }).annotations);
-    for (const label of geo.labels) {
-      const noteText = noteTexts.texts.get(label.id);
-      labels.push({
-        ...label,
-        ...(noteText === undefined ? {} : { noteText }),
-        ...(noteTexts.leftOut.has(label.id) ? { [LEFT_OUT_OF_NOTE]: true as const } : {}),
-        id: prefix + label.id,
-        ...(label.claimIds ? { claimIds: label.claimIds.map((id) => prefix + id) } : {}),
-        nodeId: label.nodeId ? prefix + label.nodeId : undefined,
-        rect: { ...label.rect, x: label.rect.x + dx, y: label.rect.y + dy },
-        backing: label.backing ? { ...label.backing, x: label.backing.x + dx, y: label.backing.y + dy } : undefined,
-      });
-    }
-    for (const axis of geo.axes) {
-      axes.push({
-        ...axis,
-        baselineNodeId: axis.baselineNodeId ? prefix + axis.baselineNodeId : undefined,
-        ticks: axis.ticks.map((t) => ({
-          ...t,
-          pos: t.pos + (axis.axis === 'x' ? dx : dy),
-          labelId: t.labelId ? prefix + t.labelId : undefined,
-          gridNodeId: t.gridNodeId ? prefix + t.gridNodeId : undefined,
-        })),
-        scenarioBands: axis.scenarioBands?.map((b) => ({
-          ...b,
-          rect: { ...b.rect, x: b.rect.x + dx, y: b.rect.y + dy },
-        })),
-      });
-    }
-    for (const ann of geo.annotations) {
-      annotations.push({
-        ...ann,
-        id: prefix + ann.id,
-        // The event anchor is a child-scene rect: move it with the panel.
-        ...(ann.event?.anchor ? { event: { ...ann.event, anchor: { ...ann.event.anchor, x: ann.event.anchor.x + dx, y: ann.event.anchor.y + dy } } } : {}),
-        nodeIds: ann.nodeIds.map((id) => prefix + id),
-        labelId: ann.labelId ? prefix + ann.labelId : undefined,
-        // The label NODE is prefixed as a node (`<panel>/label:<id>`), not as a
-        // labelId — see PlacedAnnotation.labelNodeId. Concatenating `label:`
-        // onto the prefixed labelId names a node that does not exist.
-        labelNodeId: ann.labelId
-          ? prefix + (ann.labelNodeId ?? `label:${ann.labelId}`)
-          : undefined,
-      });
-    }
-    for (const occ of geo.debug.occupied) {
-      occupiedAll.push({ ...occ, rect: { ...occ.rect, x: occ.rect.x + dx, y: occ.rect.y + dy } });
-    }
-    for (const d of geo.debug.decisions) {
-      decisions.push({ ...d, labelId: prefix + d.labelId });
-    }
-    const warningOffset = warnings.length;
-    for (const w of geo.warnings) {
-      warnings.push({ ...w, message: `[${panel.id}] ${w.message}`, detail: { ...w.detail, panelId: panel.id } });
-    }
+    const warningOffset = appendPanel({ scene, labels, axes, annotations, occupied: occupiedAll, decisions, warnings }, panel, geo, dx, dy);
     const tier = tierLabels[i];
     let titleNodeId: string | undefined;
     let captionNodeId: string | undefined;
@@ -1142,28 +1039,101 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
 
 }
 
-function appendPanelScene(
-  scene: SceneNode[], geometry: Geometry, panelId: string, prefix: string, dx: number, dy: number,
-): void {
+type PlacedLabelCoordinateField = {
+  [K in keyof PlacedLabel]-?: NonNullable<PlacedLabel[K]> extends
+    | Rect
+    | NonNullable<PlacedLabel['leader']>
+    ? K
+    : never;
+}[keyof PlacedLabel];
+
+/** Fails to compile when a label gets a coordinate that appendPanel does not move. */
+const PLACED_LABEL_TRANSLATION_IS_EXHAUSTIVE:
+  Exclude<PlacedLabelCoordinateField, 'rect' | 'backing' | 'leader'> extends never ? true : never = true;
+
+/**
+ * Move a laid out panel to its place in the grid; every id takes the panel's prefix. `localOwner` gives it to the
+ * ids an owner holds too, and moves the leader paths. Returns the index of the panel's first warning.
+ */
+export function appendPanel(
+  into: Pick<Geometry, 'scene' | 'labels' | 'axes' | 'annotations' | 'warnings'> & Geometry['debug'],
+  panel: { id: string; type: string; data?: unknown; options?: object; annotations?: unknown },
+  geometry: Geometry, dx: number, dy: number, localOwner?: (owner: OwnerRef, prefix: string) => OwnerRef,
+): number {
+  void PLACED_LABEL_TRANSLATION_IS_EXHAUSTIVE;
+  const prefix = `${panel.id}/`;
+  const prefixed = (id: string | undefined) => id ? prefix + id : undefined;
+  const moved = (rect: Rect): Rect => ({ ...rect, x: rect.x + dx, y: rect.y + dy });
+  const owned = <T extends { owner?: OwnerRef }>(part: T): T => localOwner && part.owner ? { ...part, owner: localOwner(part.owner, prefix) } : part;
   const legendItems = new Map((geometry.legend?.items ?? []).flatMap(item => [
     [item.swatchNodeId, item.id] as const,
     [item.labelId, item.id] as const,
   ]));
   for (const node of geometry.scene) {
     const legendItem = node.origin?.legendItem ?? legendItems.get(node.id);
-    const moved = {
-      ...node,
+    into.scene.push({
+      ...owned(node),
       id: prefix + node.id,
       tx: (node.tx ?? 0) + dx,
       ty: (node.ty ?? 0) + dy,
       origin: {
         owner: node.origin?.owner ?? node.owner,
-        panels: [panelId, ...(node.origin?.panels ?? [])],
+        panels: [panel.id, ...(node.origin?.panels ?? [])],
         ...(legendItem === undefined ? {} : { legendItem }),
       },
-    };
-    scene.push(moved as SceneNode);
+    } as SceneNode);
   }
+  const noteData = panelNoteData(panel.type, panel.data, (panel.options as { locale?: { language?: string } } | undefined)?.locale?.language);
+  const noteTexts = panelNoteTexts(geometry, noteData, panel.options as Record<string, unknown> | undefined, panel.annotations);
+  for (const label of geometry.labels) {
+    const noteText = noteTexts.texts.get(label.id);
+    into.labels.push({
+      ...owned(label),
+      ...(noteText === undefined ? {} : { noteText }),
+      ...(noteTexts.leftOut.has(label.id) ? { [LEFT_OUT_OF_NOTE]: true as const } : {}),
+      id: prefix + label.id,
+      ...(label.claimIds ? { claimIds: label.claimIds.map((id) => prefix + id) } : {}),
+      nodeId: prefixed(label.nodeId),
+      rect: moved(label.rect),
+      backing: label.backing && moved(label.backing),
+      ...(localOwner && label.leader ? { leader: { ...label.leader, d: translateLeaderPath(label.leader.d, dx, dy) } } : {}),
+    });
+  }
+  for (const axis of geometry.axes) {
+    into.axes.push({
+      ...axis,
+      baselineNodeId: prefixed(axis.baselineNodeId),
+      ticks: axis.ticks.map((tick) => ({
+        ...tick,
+        pos: tick.pos + (axis.axis === 'x' ? dx : dy),
+        labelId: prefixed(tick.labelId),
+        gridNodeId: prefixed(tick.gridNodeId),
+      })),
+      scenarioBands: axis.scenarioBands?.map((band) => ({ ...band, rect: moved(band.rect) })),
+    });
+  }
+  for (const annotation of geometry.annotations) {
+    into.annotations.push({
+      ...annotation,
+      id: prefix + annotation.id,
+      // The event anchor is a child-scene rect: move it with the panel.
+      ...(annotation.event?.anchor ? { event: { ...annotation.event, anchor: moved(annotation.event.anchor) } } : {}),
+      nodeIds: annotation.nodeIds.map((id) => prefix + id),
+      labelId: prefixed(annotation.labelId),
+      // The label NODE is prefixed as a node (`<panel>/label:<id>`), not as a
+      // labelId — see PlacedAnnotation.labelNodeId. Concatenating `label:`
+      // onto the prefixed labelId names a node that does not exist.
+      labelNodeId: annotation.labelId && prefix + (annotation.labelNodeId ?? `label:${annotation.labelId}`),
+    });
+  }
+  for (const claim of geometry.debug.occupied) into.occupied.push({ ...owned(claim), rect: moved(claim.rect) });
+  for (const decision of geometry.debug.decisions) into.decisions.push({ ...decision, labelId: prefix + decision.labelId });
+  const warningOffset = into.warnings.length;
+  // A child's field and fix are relative to the panel: `authoredPanelWarnings` moves them into the authored panel.
+  for (const warning of geometry.warnings) {
+    into.warnings.push({ ...owned(warning), message: `[${panel.id}] ${warning.message}`, detail: { ...warning.detail, panelId: panel.id } });
+  }
+  return warningOffset;
 }
 
 export function withoutCategoryLabels(labels: unknown): unknown {

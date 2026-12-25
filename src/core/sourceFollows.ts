@@ -8,7 +8,7 @@
  * every byte, because nothing moves unless the empty band is larger than LIFT_OVER.
  * The theme patch `space: { footerFollows: false }` keeps the footer at the canvas bottom.
  */
-import type { Rect } from './geometry';
+import { round2, type Rect } from './geometry';
 import type { ChartOptions } from './registry';
 import { defaultMeasurer } from './text';
 import { cubicPoint } from './curve';
@@ -23,7 +23,6 @@ const LIFT_OVER = 8;
 const ASCENT = 0.88;
 
 const clear = (paint: unknown): boolean => !paint || paint === 'none' || (paint as { css?: string }).css === 'transparent' || (paint as { css?: string }).css === 'none';
-const r2 = (value: number): number => Math.round(value * 100) / 100;
 
 interface Pt { x: number; y: number }
 
@@ -169,15 +168,15 @@ function drawn(node: SceneNode, canvas: { width: number; height: number }): bool
 
 function moved(node: SceneNode, dy: number): SceneNode {
   switch (node.t) {
-    case 'text': return { ...node, y: r2(node.y - dy), ...(node.backing ? { backing: { ...node.backing, y: r2(node.backing.y - dy) } } : {}) };
-    case 'rect': case 'image': return { ...node, rect: { ...node.rect, y: r2(node.rect.y - dy) } };
-    case 'line': return { ...node, y1: r2(node.y1 - dy), y2: r2(node.y2 - dy) };
-    case 'circle': return { ...node, cy: r2(node.cy - dy) };
-    default: return { ...node, ty: r2((node.ty ?? 0) - dy) };
+    case 'text': return { ...node, y: round2(node.y - dy), ...(node.backing ? { backing: { ...node.backing, y: round2(node.backing.y - dy) } } : {}) };
+    case 'rect': case 'image': return { ...node, rect: { ...node.rect, y: round2(node.rect.y - dy) } };
+    case 'line': return { ...node, y1: round2(node.y1 - dy), y2: round2(node.y2 - dy) };
+    case 'circle': return { ...node, cy: round2(node.cy - dy) };
+    default: return { ...node, ty: round2((node.ty ?? 0) - dy) };
   }
 }
 
-const up = (rect: Rect, dy: number): Rect => ({ ...rect, y: r2(rect.y - dy) });
+const up = (rect: Rect, dy: number): Rect => ({ ...rect, y: round2(rect.y - dy) });
 
 /**
  * Lifts the footer block of a fresh copy of a layout (never of a memoised one) under the lowest mark.
@@ -217,7 +216,7 @@ export function sourceFollowsContent(geometry: Geometry<object, object>, options
   const spare = blockTop - ink - gap;
   if (spare <= LIFT_OVER) return;
   if (resolveTheme((options as { theme?: ThemeRef } | undefined)?.theme).space.footerFollows === false) return;
-  const dy = r2(spare);
+  const dy = round2(spare);
   geometry.scene = geometry.scene.map((node, i) => {
     const box = node.t === 'path' ? boxes[i] ?? extent(node, inBlock) : boxes[i];
     return box && box[0] >= inBlock ? moved(node, dy) : node;
@@ -225,7 +224,7 @@ export function sourceFollowsContent(geometry: Geometry<object, object>, options
   const shifted: Partial<typeof frame> = {};
   if (frame.footerRect) shifted.footerRect = up(frame.footerRect, dy);
   if (frame.eventKeyRect) shifted.eventKeyRect = up(frame.eventKeyRect, dy);
-  if (frame.notesButton?.y !== undefined) shifted.notesButton = { ...frame.notesButton, y: r2(frame.notesButton.y - dy) };
+  if (frame.notesButton?.y !== undefined) shifted.notesButton = { ...frame.notesButton, y: round2(frame.notesButton.y - dy) };
   Object.assign(frame, shifted);
   if (geometry.legend && geometry.legend.rect.y >= blockTop - 0.01) geometry.legend = { ...geometry.legend, rect: up(geometry.legend.rect, dy) };
   geometry.debug = { ...geometry.debug, occupied: geometry.debug.occupied.map(claim =>

@@ -25,6 +25,9 @@ import { DEFAULT_TARGET, targetFloorsPx } from '../target';
 import type { RenderTarget } from '../types/options';
 import type { TypographyMetadata } from '../types/scene';
 
+/** Whether names are periods, dates or numbers. The category row hands it over: a grid on its own links no date names. */
+export const periodNames: { test?: (names: readonly string[]) => boolean } = {};
+
 export interface FittedText extends TypographyMetadata {
   lines: string[];
   /** Widest drawn line. */
@@ -105,12 +108,10 @@ export function fitText(
   const fits = (candidateFont: FontSpec, lines: number) => {
     for (const width of widths) {
       for (const candidate of texts) {
-        const tried = attempt(candidate, candidateFont, width, lines, measure, options.typeRole, options.breakAfter);
         let breakFlag = options.breakAfter;
-        let ok = tried;
-        if (ok.cut && options.hyphenRetry && !options.breakAfter) {
-          ok = attempt(candidate, candidateFont, width, lines, measure, options.typeRole, true);
-          breakFlag = true;
+        let ok = attempt(candidate, candidateFont, width, lines, measure, options.typeRole, breakFlag);
+        if (ok.cut && options.hyphenRetry && !breakFlag) {
+          ok = attempt(candidate, candidateFont, width, lines, measure, options.typeRole, breakFlag = true);
         }
         if (ok.cut) continue;
         if (width === maxWidth) return ok.fitted;

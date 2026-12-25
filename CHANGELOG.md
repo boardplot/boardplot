@@ -549,6 +549,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column charts with hidden value labels, and stacked columns with very thin segments, draw faster. A second drawing that would look the same is left out.
 - Line charts with many points and value labels draw faster. The names at the line ends are placed before the lines are drawn, so a name that does not fit no longer costs a second drawing.
 - Tables with a set height, and tables that are too narrow for their columns, draw faster. Each text size is prepared once for all the widths that are tried.
+- A grid whose panels keep their own scales draws faster, and the React entry of the grid is smaller.
 
 ### Python
 

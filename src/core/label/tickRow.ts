@@ -111,9 +111,8 @@ export function calendarLike(labels: readonly string[]): boolean {
   });
 }
 
-/** Does ONE label belong to the date/numeric tick class? */
-function isDateNumericTickLabel(label: string): boolean {
-  const text = label.trim();
+/** Does ONE trimmed label belong to the date/numeric tick class? */
+function isDateNumericTickLabel(text: string): boolean {
   // Every numeric and date format below contains an ASCII digit.
   if (!/\d/.test(text)) return false;
   return TICK_PATTERNS.some((pattern) => pattern.test(text));
@@ -142,13 +141,7 @@ export function isDateNumericTickSequence(labels: readonly string[]): boolean {
     const pairs = nonEmpty.map((label) => label.split('-').map(Number) as [number, number]);
     if (pairs.slice(1).every((pair, index) => pair[0] > pairs[index]![1])) return false;
   }
-  let seen = 0;
-  for (const label of labels) {
-    if (label.trim().length === 0) continue;
-    if (!isDateNumericTickLabel(label)) return false;
-    seen++;
-  }
-  return seen > 0;
+  return nonEmpty.length > 0 && nonEmpty.every(isDateNumericTickLabel);
 }
 
 const RANGE_NUMBER = '([+\\-\u2212]?\\d+(?:[,. \\u202F\\u00A0]\\d+)*)';

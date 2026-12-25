@@ -3,7 +3,7 @@ import { tint } from './color';
 import { fitText } from './label/fitText';
 import { NOT_AVAILABLE, NOT_MEANINGFUL } from './format';
 import { formatterFromExample, parseFormatExample, specUnitKind } from './formatSpec';
-import type { Rect } from './geometry';
+import { round2, type Rect } from './geometry';
 import type { OccupiedIndex } from './label/occupied';
 import { PRIORITY, type LabelRequest } from './label/solver';
 import { caretBox, caretPath } from './svgPath';
@@ -151,7 +151,7 @@ export function ratioTierSpacingWarnings(
   const categoryBottom = maxOf(categories.map((label) => label.rect.y + label.rect.h));
   const gap = caption.rect.y - categoryBottom;
   if (gap >= minimum && gap <= maximum) return [];
-  const measured = Math.round(gap * 100) / 100;
+  const measured = round2(gap);
   return [{
     code: 'ratio-tier-spacing-degraded',
     severity: 'warn',
