@@ -303,6 +303,8 @@ describe('continuous axis layout', () => {
     // Eight years of 31 March repeat "Q1": on a narrow chart ticks give way before a year does.
     const years = Array.from({ length: 8 }, (_, i) => `${2017 + i}-03-31`);
     expect(axisOf(years, {}, 320)).toEqual({ ticks: ['Q1', 'Q1', 'Q1', 'Q1'], years: ['2017', '2019', '2021', '2023'] });
+    // Four long quarter names do not fit on a small card: the axis printed "Quarter 4 2022" alone, the one year end.
+    expect(axisOf(['2022-03-31', '2022-06-30', '2022-09-30', '2022-12-31'], { format: 'QQQ yyyy' }, 360).ticks).toEqual(['Quarter 1 2022', 'Quarter 3 2022']);
   });
 
   // Epoch anchors must place and describe the same reading as ISO anchors, including a measured mean's period.
