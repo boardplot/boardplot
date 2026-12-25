@@ -505,6 +505,7 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
     segEdges: new Map(),
     yieldingTicks: [],
     valueLifts: new Map(),
+    segmentYields: new Map(),
     areaGrounds: [],
     segments: [],
     plans: [],

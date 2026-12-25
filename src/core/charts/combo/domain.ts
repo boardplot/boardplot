@@ -331,6 +331,29 @@ function primaryDomain(options: ComboOptions, gate: Gate, extent: { lo: number; 
   return { dLo, dHi, pticks, stepTicks: stepped.ticks };
 }
 
+/**
+ * A dual-axis combo without the value-axis bounds that its data passes. Such a bound pins nothing, and a scale that ends
+ * at the data maximum has no round ticks and no shared zero row, so the axis draws as without the bound.
+ */
+function withoutPassedBounds(options: ComboOptions, gate: Gate, extent: { lo: number; hi: number }, warnings: LintWarning[]): ComboOptions {
+  if (!gate.secondaryActive || BOUNDS_AS_GIVEN in options || (options as { [SECONDARY_FULL_DOMAIN]?: unknown })[SECONDARY_FULL_DOMAIN]) return options;
+  const axis = { ...options.valueAxis };
+  let kept = options;
+  for (const [bound, end] of [['min', Math.min(extent.lo, 0)], ['max', Math.max(extent.hi, 0)]] as const) {
+    if (axis[bound] === undefined || (bound === 'min' ? axis[bound] <= end : axis[bound] >= end)) continue;
+    warnings.push({
+      code: `value-axis-${bound}-ignored`, severity: 'warn',
+      message: `valueAxis.${bound} ${axis[bound]} cannot contain the plotted values; the axis ignores it`,
+      suggest: `Remove valueAxis.${bound}, or set it to ${end} or ${bound === 'min' ? 'less' : 'more'}.`,
+      field: ['options', 'valueAxis', bound],
+      fix: [{ op: 'remove', path: `/options/valueAxis/${bound}` }],
+    });
+    delete axis[bound];
+    kept = { ...options, valueAxis: axis };
+  }
+  return kept;
+}
+
 /** The step of a pinned range: a ladder step that divides it, in the count nearest `rows`, more rows on a tie; else an even division. */
 function pinnedStep(lo: number, hi: number, rows: number): number {
   return dividingStep(lo, hi, rows) ?? ((hi - lo) / rows || 1);
@@ -762,6 +785,8 @@ export type ReferenceSeats = 'yield' | 'named';
 export const REFERENCE_SEATS = Symbol('boardplot.comboReferenceSeats');
 /** Internal: the ids of the reference values that rank after the column values in the second run. */
 export const REFERENCE_YIELDS = Symbol('boardplot.comboReferenceYields');
+/** Internal: the axis runs from a bound that the data passes to the data (layoutCombo). */
+export const BOUNDS_AS_GIVEN = Symbol('boardplot.comboBoundsAsGiven');
 /** Pareto's 100% maps to the grand total, including a non-tick domain end. */
 export const SECONDARY_FULL_DOMAIN = Symbol('boardplot.secondaryFullDomain');
 /** Measured column-label clearance, as a share of the drawn scale height. */
@@ -889,7 +914,7 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
     : { ...averageMarkerLine(shown ?? [], averageRun.mean!, (v) => formatStatWithSpec(v, valueSpec.spec), averageMarkerSpan(averageRun, meanSpan), options.strings?.average), side: 'right' as const };
   const averageMarkerId = marker?.id;
   const annotations = marker ? [...(shown ?? []), marker] : shown;
-  const effective = population
+  let effective = population
     ? liveWindowOptions({ ...options, annotations }, population.sampling)
     : marker ? { ...options, annotations } : options;
 
@@ -955,13 +980,17 @@ export function resolveComboDomain(data: ChartData, options: ComboOptions, warni
     lo = Math.min(lo, mapped[0]);
     hi = Math.max(hi, mapped[1]);
   }
-  let primary = primaryDomain(effective, gate, { lo, hi, dataHi }, fmt, warnings);
+  const free = withoutPassedBounds(effective, gate, { lo, hi }, warnings);
+  const { min, max, ...unbounded } = free.valueAxis ?? {};
+  // The scale ends at zero without a bound there, so beside a passed bound it keeps its round ticks.
+  let primary = primaryDomain(free !== effective && (min ?? max) === 0 ? { ...free, valueAxis: unbounded } : free, gate, { lo, hi, dataHi }, fmt, warnings);
+  effective = free;
   // the anatomy is drawn whole or not at all. Authored primary
   // bounds pin the scale its solver would choose, and a negative value keeps
   // a scale from starting at zero; either way the plain dual axis stays and
   // an info lint says why.
   const anatomyRequested = dualAxisAnatomy(options, secondaryActive, theme);
-  const pinnedBy = [options.valueAxis?.min !== undefined ? 'valueAxis.min' : '', options.valueAxis?.max !== undefined ? 'valueAxis.max' : '', primary.stepTicks ? 'valueAxis.tickStep' : ''].filter(Boolean);
+  const pinnedBy = [min !== undefined ? 'valueAxis.min' : '', max !== undefined ? 'valueAxis.max' : '', primary.stepTicks ? 'valueAxis.tickStep' : ''].filter(Boolean);
   const negative = lo < 0 || sLoRaw < 0;
   const anatomy = anatomyRequested && pinnedBy.length === 0 && !negative;
   if (anatomyRequested && !anatomy) {

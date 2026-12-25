@@ -1002,8 +1002,8 @@ Every code a render, a measure or a React chart can return, read from the source
 | `unsupported-shape` | error |  | core/live/window.ts, react/prepareEngine.ts |
 | `value-axis-bounds-expanded` | warn |  | core/charts/logAxis.ts |
 | `value-axis-dropped` | warn |  | butterfly |
-| `value-axis-max-ignored` | warn | yes | core/scale.ts |
-| `value-axis-min-ignored` | warn | yes | core/scale.ts |
+| `value-axis-max-ignored` | warn | yes | combo, core/scale.ts |
+| `value-axis-min-ignored` | warn | yes | combo, core/scale.ts |
 | `value-axis-row-scale` | warn |  | bullet |
 | `value-axis-target-scale` | warn |  | bullet |
 | `value-cell-not-numeric` | warn |  | table |

@@ -272,5 +272,7 @@ export interface ComboMarkGeometry {
   areaGrounds: AreaGround[];
   /** Per line value: the seats close over its point, lowest first (lowerLiftedValues). */
   valueLifts: Map<Id, () => SlotCandidate[]>;
+  /** Per line end: its seats when a segment value may give up its centre (seatLineValuesOverSegments). */
+  segmentYields: Map<Id, () => SlotCandidate[]>;
 }
 
