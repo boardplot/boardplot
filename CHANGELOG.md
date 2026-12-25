@@ -359,6 +359,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Scatter: the two values of a bubble size key no longer print over each other on a short card. Where moving them apart would cost the chart other text, the key stays as before.
 - Scatter: a difference arrow keeps clear of bubbles that are not part of the comparison when a value line lies between the two levels.
 - Scatter: a point name that stood beside the mark of another point moves to a free place, with a leader where needed. The name of a bubble takes two lines next to its bubble where one line fits nowhere. A name also leaves the mark of a point whose own name has no room. No name is lost for this, and the chart keeps its height.
+- Bubble chart: a bubble's name no longer stands over a neighbour whose own name is missing. It takes another free place, and the neighbour's name prints again. Before, this happened on cards about 340 px wide.
 
 ### Dot
 
@@ -454,6 +455,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Column, line, combo, Pareto, histogram, mekko and variance: a chart with nothing under its plot keeps the side margin below it. This applies without category names, such as with `labels: { category: false }`, and without a source. Before, such a chart ended 10 px from the canvas edge. The margin gives way where it would hide a label or take the plot under 160 px. To bring back the old look, set `options.margin.bottom: 10`.
 - A theme override of `type.secondary`, or of its step in `type.scale`, also sets the key text of a compact chart and of a narrow card.
 - On a narrow card, the caption of a size key stays on the row with its circles.
+- The plot of a card under 600 px wide with an automatic height is at most 1.5 times as high as it is wide. A label that finds no seat at the lower height is listed as an omission. No option brings the old height back. `size.height` pins a taller card.
 
 ### Themes and colours
 
