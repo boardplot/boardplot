@@ -484,13 +484,14 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   if (ctx.labelOffsets && !ctx.naturalSeats && Object.keys(ctx.labelOffsets).length > 0) {
     const probe = createOccupiedIndex(ctx.plot);
     probe.tickColumns = occupied.tickColumns;
-    for (const claim of occupied.snapshot()) probe.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+    probe.eventBottom = occupied.eventBottom;
+    for (const claim of occupied.snapshot(undefined, true)) probe.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
     const natural = solveLabels(requests, probe, { ...ctx, labelOffsets: undefined });
     ctx = { ...ctx, naturalSeats: new Map(natural.placed.flatMap((label) => label.hidden ? [] : [[label.id, label.rect] as const])) };
   }
   const seats = ownedSeats(requests, ctx);
   if (!ctx.valueRows?.length) return solveLabelPass(seats, occupied, ctx, onSinglePassHidden);
-  const initial = occupied.snapshot();
+  const initial = occupied.snapshot(undefined, true);
   const pinned = new Set(requests.filter(req => req.pinnedSlot ?? ctx.pins[req.id]).map(req => req.id));
   // A row that gives up its full set keeps a pinned label, and under minimal density a label that density keeps (a highlighted value).
   const held = ctx.density === 'minimal' ? new Set([...pinned, ...requests.filter(req => req.keepWhenDense).map(req => req.id)]) : pinned;
@@ -536,12 +537,13 @@ export function solveLabels(requests: LabelRequest[], occupied: OccupiedIndex, c
   const freshIndex = (): OccupiedIndex => {
     const index = createOccupiedIndex(ctx.plot, 'short-label-pass');
     index.tickColumns = occupied.tickColumns;
+    index.eventBottom = occupied.eventBottom;
     for (const claim of initial) index.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
     return index;
   };
   const finish = (index: OccupiedIndex, result: SolveResult): SolveResult => {
     if (takeRowIndex) takeRowIndex(index);
-    else for (const claim of index.snapshot().slice(initial.length)) occupied.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
+    else for (const claim of index.snapshot(undefined, true).slice(initial.length)) occupied.claim(claim.rect, claim.kind, claim.owner, claim.part, claim.polygon);
     return result;
   };
   /** Steps the rows on without a pass while the outcome is certain. Returns whether the free placement then holds every label of the thinned rows. */

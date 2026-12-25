@@ -32,7 +32,7 @@ import { groundEdges } from './label/emit';
 import { withoutRepeatedAxisBreaks } from './axisBreakRepeats';
 import { classStepWidth, colorblindRoles, DEFAULT_PRESET, keepsRightMargin, marginAir, OWN_EDGE_AIR, panelTypeClass, SAME_EDGE_AIR, REMOVED_NAMES, removedNameWarnings, resolveTargetTheme, stampHatchLook } from './theme';
 import { textScaleOf, textSizeOf } from './typeFloors';
-import { DEFAULT_TARGET, laneForm, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm } from './target';
+import { DEFAULT_TARGET, laneForm, laneGaps, resolveTargetSize, TARGET_SIZE, withDefaultTarget, withLaneForm, withLaneGap } from './target';
 import type { Category } from './types/data';
 import { presentationInfo } from './themeGeometry';
 import { chartRefusals, isRefused } from './schema/refusals';
@@ -910,9 +910,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       return geo;
     };
     return withLayoutMemo(() => {
-      let geo = laneForm() === undefined ? withLaneForm(null, chooseForm) : chooseForm();
+      let geo = laneForm() === undefined ? withLaneGap(() => withLaneForm(null, chooseForm)) : chooseForm();
       // A chart with a numbered event key draws its fuller lane where that costs no text of the plain one. A grid chooses for all its panels.
-      if (laneForm() === undefined && !geo.refused && !isRefused(geo) && geo.scene.some((node) => node.part === 'eventKey')) {
+      if (laneForm() === undefined && !geo.refused && !isRefused(geo) && laneGaps.get(geo) && geo.scene.some((node) => node.part === 'eventKey')) {
         // The prepared call holds the results of the plain lane.
         const { [LAYOUT_CALL]: _call, ...own } = { ...authored, ...card } as unknown as O & { [LAYOUT_CALL]?: unknown };
         // A refused form is dropped, so no search for the size to name.
