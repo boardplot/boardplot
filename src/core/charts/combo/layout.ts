@@ -43,7 +43,7 @@ import { partialIds } from '../../partialPeriod';
 import { NO_STACK_MEAN, noTotal } from '../../stackAdds';
 import { emitForecastDividers, placeForecastHeaders } from '../line/forecast';
 import { haloOverRules, raiseOverRules } from '../band/labels';
-import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
+import type { AnnotatePassResult } from '../../annotate';
 import { BAND_PAD, HEAD_ROOM, keepsLabels, LEG_ROOM, lostBracketRoom, TOLERANCE_NEED, VALUE_LINE_RESERVE, withBracketRoom } from '../../annotateParts';
 import { emptyAnnotatePass, emitEventLane, percentLevels, runAnnotatePass, settleEventLane, bracketsOverColumns, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryTargetFields } from '../../annotateFields';
@@ -60,7 +60,7 @@ import { HOST_CLAIMS, withUnprintedClaims, type HostClaims } from '../../claims/
 import { COLLECT_IDENTITIES } from '../../seriesIdentity';
 import type { TickBandDerived } from '../../label/tickRow';
 import { bandSizing, DIGIT_SEAT, type DigitSeated, PLOT_FLOOR_RECT, plotForFloor } from '../../sizing';
-import type { AnchorRef } from '../../types/annotations';
+import { categoryAnchors } from '../band/categoryAnchor';
 import type { Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, ShownMark, ShownTexts } from '../../types/scene';
@@ -161,14 +161,8 @@ function annotateCombo(
   const { cats, columns, secondaryActive, secondaryDomain } = domain;
   const secondarySeries = domain.lines.filter(series => series.axis === 'secondary');
   const { band, y, y0, y2, plot } = area;
-  const catIndex = new Map(cats.map((c, i) => [c.id, i] as const));
   const lineById = new Map(domain.lines.map((s) => [s.id, s] as const));
-  const resolveAnchor = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
-    const ci = catIndex.get(norm.categoryId);
-    if (ci === undefined) return null;
-    const c = cats[ci]!;
+  const resolveAnchor = categoryAnchors(cats, (norm, ci, c) => {
     if (norm.seriesId) {
       const owner = { categoryId: c.id, seriesId: norm.seriesId };
       const named = [...columns, ...domain.lines, ...domain.refs].find((s) => s.id === norm.seriesId);
@@ -200,7 +194,7 @@ function annotateCombo(
     if (columns.length === 0) return null;
     const topPlotted = domain.posTop[ci]! > 0 ? domain.posTop[ci]! : domain.negBot[ci]!;
     return { x: band.center(ci), y: norm.edge === 'start' ? y0 : y(topPlotted), value: domain.stackTotals[c.id]!, format: columns.length === 1 ? columns[0]!.format : undefined, percentLevel: percentLevels(columns), underLines: true, ...noTotal(domain.columnsAdd, domain.anyByCat[ci]! && !domain.incompleteCats.has(c.id)), date: c.date, label: c.label, owner: { categoryId: c.id } };
-  };
+  });
   // extend the rect liftArm sees upward into the reserved headroom
   const lift = area.topPad - area.axisTitles.height - 8;
   const annPlot: Rect = { x: plot.x, y: plot.y - lift, w: plot.w, h: plot.h + lift };

@@ -397,8 +397,7 @@ export function mekkoPlotArea(env: MekkoEnv, domain: MekkoDomain, frame: FrameRe
   // with the columns, so their headroom counts toward the plot floor, not the
   // chrome, where the half-canvas share would double it. A narrow card keeps
   // the 0.4 share and the full plot its values need.
-  const halfShare = plotFloorShare(env.size.width, options) >= 0.5;
-  const headroom = halfShare && mode === 'unit' && !catsOnTop && showTotals ? totalH + 6 : 0;
+  const headroom = mode === 'unit' && !catsOnTop && showTotals && plotFloorShare(env.size.width, options) >= 0.5 ? totalH + 6 : 0;
   // The category plan does not rotate; solve the negative total's shrinking reserve at the floor.
   fixedPlotChrome(frame, catBandH + topPad - headroom);
   const chrome = plotChromeFloor.get(frame.frame);

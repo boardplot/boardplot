@@ -12,7 +12,7 @@ import { AUTHORED_EXAMPLES, currentSmallValues, formatScopeKey } from '../../for
 import { LOCALE_STRINGS, localeStrings, withLocaleStrings } from '../../strings';
 import { defaultMeasurer } from '../../text';
 import { layoutStepKey, REMOVED_NAMES } from '../../theme';
-import { stepDownFont } from '../../label/rowFit';
+import { smallestFont } from '../../label/rowFit';
 import { textScaleOf } from '../../typeFloors';
 import { withValueLabelDefaults } from '../band/valueSelection';
 import { fitsInside, linesSize } from '../band/labels';
@@ -129,8 +129,7 @@ export function stackedNoteCount(data: ChartData, options: ColumnOptions, fixed:
       const row = area.catPlan();
       if (!row.dateNumeric || row.cutNotes.length || area.ruleH || area.tier) return false;
 
-      let font = area.labelFont, next;
-      while ((next = stepDownFont(domain.theme, font, 'label', domain.options.target, textScaleOf(domain.options)))) font = next;
+      const font = smallestFont(domain.theme, area.labelFont, 'label', domain.options.target, textScaleOf(domain.options));
       const widest = { x: 0, y: 0, w: area.band.bandwidth, h: Infinity };
       const tooWide = domain.dataSeries.some((series, si) => series.vals.some((_, ci) => {
         const part = domain.stacks[ci]?.segments[si];

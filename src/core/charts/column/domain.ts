@@ -1038,16 +1038,8 @@ function buildColumnDomain(data: ChartData, options: AnomalyColumnOptions, warni
   const corridor = anomalyCorridor(anomaly, dLo, dHi, statFmt, warnings, options.strings, ruleStatistics(valueSpec.spec, fmt));
   // No total on a 100 % stack unless authored, and none on grouped
   // columns, where the bars stand side by side and add to nothing.
-  const grandTotalsRequested = grandTotalRequested(options.grandTotalLabels, variant, warnings, partsAdd);
+  const grandTotalsRequested = grandTotalRequested(options, variant, warnings, partsAdd);
   const gtContent = grandTotalsRequested ? contentOf(options, 'grandTotal', ['absolute']) : null;
-  if (options.grandTotalLabels === true && options.labels === false && grandTotalsRequested) {
-    warnings.push({
-      code: 'grand-total-labels-off',
-      severity: 'warn',
-      message: 'grandTotalLabels is true, but labels: false turns the grand totals off. Use a labels setting that leaves grand totals on: omit labels, or set labels to an object that does not set grandTotal to false.',
-      suggest: 'Omit labels, or set labels.grandTotal to true and turn other label kinds off by name.',
-    });
-  }
   const segmentContent = contentOf(options, 'segment', variant === 'stacked100' ? ['percent'] : ['absolute']);
   const sharesOn = variant === 'stacked100' ? segmentContent?.includes('percent') === true
     : variant === 'stacked' && segmentContent !== null && (options.shareLabels !== undefined || segmentContent.includes('percent'));

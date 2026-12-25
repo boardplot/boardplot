@@ -1,7 +1,7 @@
 import type { ChartOptions } from '../../registry';
 import { PLAN_ONLY } from '../../layoutPlan';
 import type { PlacedLabel } from '../../types';
-import { missesLabel } from '../../label/lost';
+import { missesLabel, NO_SEAT } from '../../label/lost';
 
 /** Set for a layout that may offer a seat that can cost another label its own. */
 export const SEAT_TRIAL = Symbol('seatTrial');
@@ -49,7 +49,7 @@ export const losesLabel = (before: readonly PlacedLabel[], after: readonly Place
 export function layoutSeats<O extends ChartOptions, T extends { labels: PlacedLabel[] }>(options: O, layout: (options: O) => T): T {
   const trial: SeatTrial = { offers: true, used: false };
   const result = layout({ ...options, [SEAT_TRIAL]: trial });
-  if (!trial.used || PLAN_ONLY in options || !result.labels.some(({ hidden, printedIn }) => hidden !== undefined && printedIn === undefined)) return result;
+  if (!trial.used || PLAN_ONLY in options || !result.labels.some((label) => label.hidden !== undefined && label.printedIn === undefined && !(NO_SEAT in label))) return result;
   trial.offers = false;
   const plain = layout(trial.alike ? { ...options, [SEAT_TRIAL]: trial } : options);
   return losesLabel(plain.labels, result.labels) ? plain : result;

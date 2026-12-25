@@ -633,16 +633,8 @@ function resolveBarDomain(data: ChartData, options: DomainOptions, size: BarDoma
       message: 'averageMarker scope has no plotted values; marker omitted',
     });
   }
-  const grandTotalsRequested = grandTotalRequested(options.grandTotalLabels, variant, warnings, partsAdd);
+  const grandTotalsRequested = grandTotalRequested(options, variant, warnings, partsAdd);
   const grandTotalsOn = grandTotalsRequested && labelOn(options, 'grandTotal');
-  if (options.grandTotalLabels === true && options.labels === false && grandTotalsRequested) {
-    warnings.push({
-      code: 'grand-total-labels-off',
-      severity: 'warn',
-      message: 'grandTotalLabels is true, but labels: false turns the grand totals off. Use a labels setting that leaves grand totals on: omit labels, or set labels to an object that does not set grandTotal to false.',
-      suggest: 'Omit labels, or set labels.grandTotal to true and turn other label kinds off by name.',
-    });
-  }
   const listed = listedParts({ options, variant });
   const sharesOn = variant === 'stacked100' && labelOn(options, 'segment');
   // Column's rule: the shares of a plain stack print where labels.segment lists 'percent'.

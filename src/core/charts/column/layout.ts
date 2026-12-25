@@ -45,12 +45,13 @@ import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type
 import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { TEXT_ASCENT, isCachedTextMeasurer, type FontSpec } from '../../text';
-import { colorblindPaint, joinHatchPeers, keepsRightMargin, labelEdgeAir, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
+import { colorblindPaint, joinHatchPeers, keepsRightMargin, labelEdgeAir, marginAir, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
 import type { AnchorRef } from '../../types/annotations';
 import { cellMeta, type Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { FrameGeometry, Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode } from '../../types/scene';
 import { bandValueLabelUniformity, compactValueLabelFont, INSIDE_MIN_W, groupedValueLabelPolicy, haloOverRules, keepValuesWithoutAxis, raiseOverRules, warnSliverLabels } from '../band/labels';
+import { categoryAnchors } from '../band/categoryAnchor';
 import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
@@ -64,6 +65,7 @@ import { columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares
 import { keylessAreaFits } from '../band/keylessFit';
 import { leadShiftedTotals } from '../band/crowdedRow';
 import { drawnAlike, layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
+import { NO_SEAT } from '../../label/lost';
 import { disclosuresShown } from '../../notes';
 import { brokenAxisEnds, drawnExtent } from '../../scale';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -280,13 +282,7 @@ function annotateColumn(
   if (!annotations.length && isCachedTextMeasurer(domain.measure)) return emptyAnnotatePass();
   const { cats, dataSeries, variant, plottedOf, absOf, posTopP, negBotP, stackTotals } = domain;
   const { plot, band, y, y0, topPad } = area;
-  const catIndex = new Map(cats.map((c, i) => [c.id, i] as const));
-  const resolveAnchor = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
-    const ci = catIndex.get(norm.categoryId);
-    if (ci === undefined) return null;
-    const c = cats[ci]!;
+  const resolveAnchor: (ref: AnchorRef) => AnchorResolution | null = categoryAnchors(cats, (norm, ci, c) => {
     const edge = norm.edge ?? (norm.seriesId ? 'end' : 'total');
     if (norm.seriesId) {
       const reference = domain.refSeries.find((s) => s.id === norm.seriesId);
@@ -345,7 +341,7 @@ function annotateColumn(
       // One series: its category names its column, so both ways to write the anchor draw alike.
       owner: { categoryId: c.id, ...(dataSeries.length === 1 ? { seriesId: dataSeries[0]!.id } : {}) },
     };
-  };
+  });
   // liftArm clamps arms to plot.y + labelHeight; extend the rect it sees
   // upward into our reserved grand-total/cagr headroom so lifted arms may
   // actually use it (annotate.ts itself is shared and unchanged).
@@ -364,7 +360,7 @@ function annotateColumn(
   }
   return runAnnotatePass({
     calloutColumnStack: true,
-    labelEnd: domain.size.width - labelEdgeAir(domain.theme, domain.options, domain.size.width, 0),
+    ...(annotations.some(({ kind }) => kind === 'valueLine') ? { labelEnd: domain.size.width - labelEdgeAir(domain.theme, domain.options, domain.size.width, 0) } : {}),
     spanBracket: (annotation) => bracketsOverColumns(annotation, domain),
     target: domain.options.target,
     // The growth bracket seats its label on its run.
@@ -1306,7 +1302,7 @@ function layoutColumnPass(
   }
   if (testingAxis) throw AXIS_PROBE_INCONCLUSIVE;
   if (scene.paintStack) scene.nodes = scene.paintStack(!measureSegments);
-  const digits: DigitSeats = { requests: [], slivers: [], warningAt: 0 };
+  const digits: DigitSeats = { requests: [], slivers: [], warningAt: 0, tooThin: new Set() };
   const labelWarnings: LintWarning[] = [];
   // At the smallest font one wide value hides the entire segment row. When
   // every drawn stack has multiple parts and no authored value label, no total can
@@ -1399,6 +1395,7 @@ function layoutColumnPass(
   const inPanel = panelTypeClass(options) !== undefined;
   const digitWarnings = seatDigits(digits, solved, occupied, solveCtx, warnings, (id) => !inPanel && !pointedAt.has(id),
     [...scene.nodes, ...annotated.nodes, ...(lane?.nodes ?? [])]);
+  for (const label of solved.placed) if (digits.tooThin.has(label.id)) Object.assign(label, { [NO_SEAT]: true });
   if (domain.dataSeries.length > 1) leadShiftedTotals(solved, requests, occupied, solveCtx, domain.cats, area.band);
   const placed: PlacedLabel[] = [...solved.placed, ...annotated.labels];
   // Totals keep their outline also where every leader is cut away below.
@@ -1409,17 +1406,20 @@ function layoutColumnPass(
   const labels = lane ? [...placed, ...lane.labels] : placed;
   const categoryNotes = !area.showCatRow || (options as { [CATEGORY_NOTES]?: string[] })[CATEGORY_NOTES] ? [] : area.catPlan().cutNotes;
   // measured in the bold label font the valueLine text is drawn in.
-  const valueLineReserve = hiddenValueLineReserve(labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width, labelEdgeAir(domain.theme, options, size.width, 4));
+  const valueLineReserve = !labels.some((label) => label.kind === 'valueLine') ? 0 : hiddenValueLineReserve(labels, (text) => domain.measure(text, { ...area.labelFont, weight: emphasisWeight(domain.theme) }).width, size.width, labelEdgeAir(domain.theme, options, size.width, 4));
   const lastCategory = domain.cats.at(-1);
   const keepsRight = keepsRightMargin(options);
   const lastTick = labels.find((label) => label.kind === 'tick' && !partRows.has(label) && label.owner.categoryId === lastCategory?.id && (!keepsRight || label.owner.seriesId === domain.pyRef?.id) && (label.hidden === 'collision' || label.hidden === 'note'));
   // How far the label, right of its tick, reaches past the frame margin (past the canvas less 2 px
   // where the margin is authored), never more than a third of the canvas.
   const lastBar = area.band.position(domain.cats.length - 1) + area.band.bandwidth + (lastTick?.owner.seriesId === domain.pyRef?.id ? PY_TICK_LEAD : PLAN_TICK_REACH + 3);
+  const { times } = marginAir;
   const edgeAir = labelEdgeAir(domain.theme, options, size.width, 2);
   const tickEnd = size.width - edgeAir;
   const tickReserve = lastTick ? Math.max(0, Math.ceil(lastBar + domain.measure(lastTick.text, area.tickFont).width - tickEnd))
     : keepsRight ? 0 : lastTickOverflow(labels, lastCategory?.id, tickEnd);
+  // The margin counts only where a value passes it.
+  if (!(tickReserve > 0)) marginAir.times = times;
   // An authored callout or note that found no seat on a stacked100 chart, whose plot ends at 100% with nothing above it.
   const unseatedLabels = domain.variant === 'stacked100'
     ? annotated.placed.flatMap((entry) => (entry.kind === 'callout' || entry.kind === 'note') && entry.labelId !== undefined

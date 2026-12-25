@@ -21,7 +21,7 @@ import type { LabelContent } from '../../types/options';
 import type { LintWarning, PlacedLabel, ShownTexts } from '../../types/scene';
 import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
 import { STACK_ROOM } from '../band/insideMin';
-import { stepDownFont } from '../../label/rowFit';
+import { smallestFont, stepDownFont } from '../../label/rowFit';
 import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
 import { netTotalCandidates } from '../band/netTotals';
@@ -162,6 +162,8 @@ export interface DigitSeats {
   slivers: (readonly [string, string])[];
   /** Where the sliver warning stands among the warnings. */
   warningAt: number;
+  /** Values too thin for any layout at this size: their digits do not fit even where the plot takes the whole canvas. */
+  tooThin: Set<string>;
 }
 
 /**
@@ -410,6 +412,8 @@ export function planColumnValueLabels(
     !base || !shares ? base
       : !only || only.has(categoryId) ? (base.includes('percent') ? base : [...base, 'percent'])
         : base.filter((part) => part !== 'percent');
+  const tallest = domain.size.height / Math.abs(area.y(domain.dLo) - area.y(domain.dHi));
+  const leastHeight = measure.capHeight?.(smallestFont(domain.theme, labelFont, 'label', options.target, textScaleOf(options))) ?? 0;
   // One pass over the segments at one font. Where a value is wider than its
   // column, the whole row steps down a size and tries again, to the floor.
   const pass = (stepped?: FontSpec) => {
@@ -445,6 +449,7 @@ export function planColumnValueLabels(
       const sliver = !(v === 0 && typeof val.labelOverride === 'string')
         && segmentTooShort(domain.density, rect.h, tsize.height, options.labelPlacements?.[`segment:${s.id}:${c.id}`], STACK_ROOM);
       const hl = highlights.has(c.id) || highlights.has(s.id);
+      if (sliver && !hl && !domain.activeBreak && rect.h * tallest + 1 < leastHeight) digits?.tooThin.add(`segment:${s.id}:${c.id}`);
       // A Rest series prints no value by default on the dashboard target (labels.restSeries); the note line owes it.
       const restHidden = val.labelOverride === undefined && !hl && restValuesHidden(options, s.colorRole);
       const owedHere = val.labelOverride !== false && !restHidden;

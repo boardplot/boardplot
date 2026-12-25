@@ -3,6 +3,7 @@ import { hasLabelPosition, positionBarLabel } from '../band/labelPosition';
 import { generatedIdWarnings } from '../../schema/generatedColumns';
 import { chartString } from '../../strings/waterfall';
 import { chartPalette, chartTheme } from '../chartEnv';
+import { categoryAnchors } from '../band/categoryAnchor';
 import { breakStyleRefusal } from '../band/breakOrder';
 import { localeStrings } from '../../strings/waterfall';
 import { structureCount } from '../../structureCounts';
@@ -15,7 +16,7 @@ import { distinguishSeries } from '../../seriesIdentity';
 
 import { highlightPaintWarnings } from '../../paintWarnings';
 import type { PaintWarningRule } from '../../types/scene';
-import type { AnchorResolution, BracketSpanError } from '../../annotate';
+import type { BracketSpanError } from '../../annotate';
 import { runAnnotatePass, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters } from '../../annotateFields';
 import { BRACKET_GAP, BRACKET_TICK } from '../../annotateParts';
@@ -79,7 +80,7 @@ import {
   strokeToken,
   secondaryType,
 } from '../../theme';
-import type { AnchorRef, Annotation } from '../../types/annotations';
+import type { Annotation } from '../../types/annotations';
 import { cellMeta, cellValue, isPctCell, type Direction, type Id } from '../../types/cell';
 import type { WaterfallData, WaterfallItem } from '../../types/data';
 import type { WaterfallOptions } from '../../types/options';
@@ -2632,15 +2633,10 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
 
   // ---- annotations ----
   const totalsOrder = items.filter((it) => it.type !== 'delta');
-  const resolve = (ref: AnchorRef): AnchorResolution | null => {
-    const norm = typeof ref === 'string' ? { categoryId: ref, edge: 'total' as const } : ref;
-    if (!('categoryId' in norm)) return null;
+  const resolve = categoryAnchors(items, (norm, i, step) => {
     // Under cases an anchor names its case: { categoryId, seriesId: '<case>' }.
-    const k = cases.findIndex((c) => c.id === (norm as { seriesId?: Id }).seriesId);
+    const k = cases.findIndex((c) => c.id === norm.seriesId);
     if (cases.length > 0 && k < 0) return null;
-    const step = items.find((x) => x.id === norm.categoryId);
-    if (!step) return null;
-    const i = items.indexOf(step);
     const it = k < 0 ? step : caseItems[k]![i]!;
     const lvl = levels[it.id]!;
     const edge = norm.edge ?? 'total';
@@ -2657,7 +2653,7 @@ function prepareWaterfallData(data: WaterfallData, options: WaterfallOptions, ca
       label: it.label,
       owner: k < 0 ? { categoryId: it.id } : { categoryId: step.id, seriesId: cases[k]!.id },
     };
-  };
+  });
   const annotations = options.annotations ?? [];
   const annPlot: Rect = {
     x: plot.x,
