@@ -39,6 +39,7 @@ export interface GanttMarkGeometry {
 
 interface MarkCtx {
   env: GanttEnv;
+  domain: GanttDomain;
   band: GanttBand;
   body: GanttBody;
   paints: GanttPaints;
@@ -103,19 +104,23 @@ export function ganttPaints(env: GanttEnv, rows: NormRow[]): GanttPaints {
   };
 }
 
+/** Weekend bands draw at week granularity only. */
+export const drawsWeekends = ({ options }: GanttEnv, { granularity }: GanttDomain): boolean => !!options.weekends && granularity === 'weeks';
+
 /** The Gantt washes in the picture: alternate rows and weekend bands in one paint, and a weekend on a shaded row one step stronger. */
-function washes({ options }: GanttEnv): Paint[] {
-  if (!options.rowTint && !options.weekends) return [];
-  return [ganttRowPaint(), ...(options.rowTint && options.weekends ? [ganttRowPaint('crossing')] : [])];
+function washes(env: GanttEnv, domain: GanttDomain): Paint[] {
+  const { rowTint } = env.options, weekends = drawsWeekends(env, domain);
+  if (!rowTint && !weekends) return [];
+  return [ganttRowPaint(), ...(rowTint && weekends ? [ganttRowPaint('crossing')] : [])];
 }
 
 /**
  * The page-like surfaces a bar may lie on: the Gantt washes and the elapsed band. A bar's fill separates from them and from the page by itself
  * (surfaceFloorPaint), so no status bar needs an outline.
  */
-export function barSurfaces(env: GanttEnv): Paint[] {
+export function barSurfaces(env: GanttEnv, domain: GanttDomain): Paint[] {
   return [
-    ...washes(env),
+    ...washes(env, domain),
     ...(env.options.elapsed !== false ? [{ token: 'focus', tint: env.surface.elapsedTint } as Paint] : []),
   ];
 }
@@ -123,11 +128,11 @@ export function barSurfaces(env: GanttEnv): Paint[] {
 /** A filled mark with the separation outline it needs against its row backing. */
 function separatedFill(ctx: MarkCtx, authored: Paint, rowId: Id) {
   const { theme } = ctx.env;
-  const fill = surfaceFloorPaint(authored, barSurfaces(ctx.env));
+  const fill = surfaceFloorPaint(authored, barSurfaces(ctx.env, ctx.domain));
   const fallback = { stroke: fill, strokeWidth: theme.pattern.outlineStrokeWidth };
   // A fill outlined on a tinted row is outlined on every row, so the outline
   // never reads as a second kind of bar (fixture dense-14-rows).
-  const alternateBackings = washes(ctx.env);
+  const alternateBackings = washes(ctx.env, ctx.domain);
   const css = ctx.paints.css(fill);
   const backing = [ctx.paints.rowBackingPaint(rowId), ...alternateBackings].map((paint) => ctx.paints.css(paint))
     .reduce((nearest, candidate) => (contrastRatio(css, candidate) < contrastRatio(css, nearest) ? candidate : nearest));
@@ -137,7 +142,7 @@ function separatedFill(ctx: MarkCtx, authored: Paint, rowId: Id) {
   return {
     fill,
     // A pale bar's timing is in no text, so its 3:1 edge must clear every surface it lies on.
-    separation: { fill, backing: ctx.paints.rowBackingPaint(rowId), ...(alternateBackings.length ? { alternateBackings } : {}), fallback, surface: true as const, grounds: barSurfaces(ctx.env) },
+    separation: { fill, backing: ctx.paints.rowBackingPaint(rowId), ...(alternateBackings.length ? { alternateBackings } : {}), fallback, surface: true as const, grounds: barSurfaces(ctx.env, ctx.domain) },
     stroke: sep.stroke,
     strokeWidth: sep.strokeWidth,
   };
@@ -167,7 +172,7 @@ function backgroundLayers(ctx: MarkCtx, domain: GanttDomain): { elapsed: PlacedA
     });
   }
   // Weekend bands use the row wash at week granularity, starting on Saturday.
-  if (options.weekends && domain.granularity === 'weeks') {
+  if (drawsWeekends(ctx.env, domain)) {
     let wk = 0;
     for (let saturday = dayNum(floorTo('week', dateFromDay(d0Day))) + 5; saturday < body.dayTo; saturday += 7) {
       const day = Math.max(saturday, body.dayFrom);
@@ -495,13 +500,13 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
     if (it.kind === 'rule') {
       // A 2 px line on the bar box's bottom edge; hover and focus keep the whole box.
       const y = place.rect.y + place.rect.h - 1;
-      nodes.push({ t: 'line', id: nodeId, x1: xs, y1: y, x2: xs + place.rect.w, y2: y, stroke: surfaceFloorPaint(markRolePaint('neutralLight', true), barSurfaces(ctx.env)), width: 2, owner, part: 'ganttRule', display });
+      nodes.push({ t: 'line', id: nodeId, x1: xs, y1: y, x2: xs + place.rect.w, y2: y, stroke: surfaceFloorPaint(markRolePaint('neutralLight', true), barSurfaces(ctx.env, ctx.domain)), width: 2, owner, part: 'ganttRule', display });
     } else if (it.kind === 'bar') {
-      const fill = surfaceFloorPaint(ctx.paints.item(it), barSurfaces(ctx.env));
+      const fill = surfaceFloorPaint(ctx.paints.item(it), barSurfaces(ctx.env, ctx.domain));
       const seam = { stroke: { token: 'background' as const }, strokeWidth: strokeToken(env.theme, 'hair') };
       // Touching bars keep their page seam; the separation rule lets a pale one take its edge.
       const paint = touching.has(it.id)
-        ? { fill, ...seam, separation: { fill, backing: ctx.paints.rowBackingPaint(r.id), fallback: seam, surface: true as const, grounds: barSurfaces(ctx.env) } }
+        ? { fill, ...seam, separation: { fill, backing: ctx.paints.rowBackingPaint(r.id), fallback: seam, surface: true as const, grounds: barSurfaces(ctx.env, ctx.domain) } }
         : separatedFill(ctx, ctx.paints.item(it), r.id);
       nodes.push({ t: 'rect', id: nodeId, rect: place.rect, ...paint, owner, part: 'bar', display });
     } else if (it.kind === 'chevron') {
@@ -510,8 +515,8 @@ function rowMarks(ctx: MarkCtx, r: NormRow, i: number, shades: Map<Id, { nodeId:
       const d =
         `M${f2(xs)} ${f2(barY)}L${f2(xs + w - tip)} ${f2(barY)}L${f2(xs + w)} ${f2(cy)}` +
         `L${f2(xs + w - tip)} ${f2(barY + barH)}L${f2(xs)} ${f2(barY + barH)}Z`;
-      const fill = surfaceFloorPaint(ctx.paints.item(it), barSurfaces(ctx.env));
-      nodes.push({ t: 'path', id: nodeId, d, fill, separation: { fill, backing: ctx.paints.rowBackingPaint(r.id), surface: true, grounds: barSurfaces(ctx.env) }, owner, part: 'chevron', display });
+      const fill = surfaceFloorPaint(ctx.paints.item(it), barSurfaces(ctx.env, ctx.domain));
+      nodes.push({ t: 'path', id: nodeId, d, fill, separation: { fill, backing: ctx.paints.rowBackingPaint(r.id), surface: true, grounds: barSurfaces(ctx.env, ctx.domain) }, owner, part: 'chevron', display });
     } else if (it.kind === 'milestone') {
       place.cx = x(it.startDay + 0.5);
       place.rr = diamondRadius(rowH);
@@ -544,6 +549,7 @@ export function layoutGanttMarks(
 ): GanttMarkGeometry {
   const ctx: MarkCtx = {
     env,
+    domain,
     band,
     body,
     paints,

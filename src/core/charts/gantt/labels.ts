@@ -543,7 +543,7 @@ function activityLabels(ctx: LabelCtx, place: RowPlace): void {
       lines: [text],
       ...(cell.title ? { title: cell.title } : {}),
       // The status square takes its bars' fill (marks.ts barSurfaces).
-      ...(cell.tone ? { swatch: surfaceFloorPaint(markRolePaint(cell.tone, true), barSurfaces(env)) } : {}),
+      ...(cell.tone ? { swatch: surfaceFloorPaint(markRolePaint(cell.tone, true), barSurfaces(env, ctx.domain)) } : {}),
       font: label,
       priority: PRIORITY.extreme,
       candidates: [{
@@ -574,7 +574,7 @@ function stackedCellLabels(ctx: LabelCtx, place: RowPlace, nameCy: number): void
       owner: { categoryId: place.row.id },
       text: cell.text,
       lines: [cell.line],
-      ...(cell.tone ? { swatch: surfaceFloorPaint(markRolePaint(cell.tone, true), barSurfaces(env)) } : {}),
+      ...(cell.tone ? { swatch: surfaceFloorPaint(markRolePaint(cell.tone, true), barSurfaces(env, ctx.domain)) } : {}),
       font: label,
       priority: PRIORITY.extreme,
       candidates: [{ slot: 'left', rect, penalty: 0 }],

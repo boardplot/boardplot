@@ -56,6 +56,22 @@ it('gantt paints visible row and weekend shading below the elapsed band', () => 
   }
 });
 
+// Weekends draw only on a plan shorter than 90 days, but on a longer one the ignored option still darkened pale bars and their key.
+it('gantt keeps bar and key colours when a long plan ignores weekends', () => {
+  const fills = (options: object) => {
+    const request = resolveChartRequest({ type: 'gantt', data: { rows: [
+      { id: 'plan', label: 'Plan', cols: [{ text: 'Open', tone: 'neutral' }], items: [{ id: 'a', kind: 'bar', start: '2026-01-05', end: '2026-03-10', label: 'Draft', colorRole: 'neutralLight', colorLabel: 'Draft' }] },
+      { id: 'ship', label: 'Ship', cols: [{ text: 'Open', tone: 'neutral' }], items: [{ id: 'b', kind: 'bar', start: '2026-03-10', end: '2026-05-29', label: 'Release', colorRole: 'highlight', colorLabel: 'Release' }] },
+    ] }, options: { theme: 'standard', colHeaders: ['Status'], size: { width: 720 }, ...options } });
+    const geometry = layoutResolvedRequest(request);
+    if (geometry.refused) throw new Error('gantt refused');
+    expect(geometry.scene.some(node => node.part === 'weekend')).toBe(false);
+    return geometry.scene.flatMap(node => node.t === 'rect' && node.fill ? [`${node.id} ${resolvePaint(node.fill, request.theme)}`] : []);
+  };
+  expect(fills({ rowTint: true }).filter(fill => /^(mark:|\S*swatch)/.test(fill)).length).toBeGreaterThanOrEqual(4);
+  for (const rowTint of [true, false]) expect(fills({ rowTint, weekends: true })).toEqual(fills({ rowTint }));
+});
+
 // A detail bar must keep the 3:1 floor against the weekend wash, which is drawn without rowTint too.
 it('gantt holds a bar to the 3:1 floor against the weekend wash', () => {
   const request = resolveChartRequest({ type: 'gantt', data: { rows: [
