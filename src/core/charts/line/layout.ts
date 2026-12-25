@@ -1356,16 +1356,30 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   commitClaims(occupied, framed.claims, true);
   const area = settled.area;
   draw.moved.push(area.movedBy);
-  // A plain line's endpoint seats depend on its sampled stroke, before any mark is painted.
-  // Try them only when the right seat can leave the canvas. Other seats may still fit.
-  if (reserves.centredEndRoom && area.xOf(domain.cats.length - 1) + reserves.categoryEndRoom.right - PLOT_END_AIR > size.width
-    && domain.variant === 'line' && !env.isBump && !domain.fan && !domain.phases && !domain.targets.length
+  // A plain line's last value reads its sampled stroke before any marks are drawn.
+  if (reserves.centredEndRoom && domain.variant === 'line' && !env.isBump && !domain.fan && !domain.phases && !domain.targets.length
     && !area.axisTitle && !area.ratioTier && !area.forecast.length && !domain.x && !domain.anomaly && !reserves.annList.length
     && domain.drawnSeries.length === 1 && domain.labelModes.series === 'none' && domain.labelModes.values === 'last'
     && !reserves.endpoint.endLabels.length && !reserves.endpoint.inlineNamesEnabled && !reserves.startLabels.length
-    && !usesEndLabelKey(options) && !options.labelOffsets && !options.labelPlacements && measure === defaultMeasurer
-    && planLineLabels(env, domain, area, paints, text, reserves, undefined, []).endpointFallback) {
-    return layoutLinePass(draw, namedInKey(options));
+    && !usesEndLabelKey(options) && !options.labelOffsets && !options.labelPlacements && measure === defaultMeasurer) {
+    const right = canvasMargin(theme, size.width).right, lastX = area.xOf(domain.cats.length - 1);
+    const reach = lastX + reserves.categoryEndRoom.right - PLOT_END_AIR;
+    const trial = draw.initial?.options === options && !gridKey && !area.sideEndRoom && !keepsRightMargin(options)
+      && !domain.running.size && !options.events && !options.latestPoint && !env.pointHighlights.size && env.density !== 'minimal'
+      && !domain.refSeries.length && !domain.trends.length && !reserves.referenceBands && !area.catPlan.title
+      && !area.discloseNonzeroBaseline && !area.y.break && !area.catPlan.rotation && domain.labelPv === domain.pv;
+    const probe = reach > size.width || trial && reach - size.width + right > 1 ? planLineLabels(env, domain, area, paints, text, reserves, undefined, []) : undefined;
+    if (probe?.endpointFallback && reach > size.width) return layoutLinePass(draw, namedInKey(options));
+    const end = probe?.labelRequests.length === 1 ? probe.labelRequests[0] : undefined, seat = end?.candidates[0];
+    // The right seat clears the last marker. Above the baseline and ticks only the frame can block it.
+    if (trial && end?.kind === 'point' && end.noLeader && !end.redundant && end.owner.categoryId === domain.cats.at(-1)?.id && seat?.slot === 'right' && !seat.leaderFrom) {
+      const { rect } = seat, past = rect.x + rect.w - size.width + right;
+      if (past > 1 && rect.x >= lastX + 7 && rect.y + rect.h + 3 <= area.plot.y + area.plot.h && (domain.dLo > 0 || rect.y + rect.h + 3 <= area.y(0))
+        && rectContains({ x: 0, y: 0, w: size.width, h: size.height }, rect, 0) && !occupied.hits(rect, 2)) {
+        const next = layoutLinePass(draw, { ...options, [END_VALUE_ROOM]: Math.ceil(past) } as LineOptions);
+        if (next.labels.some(l => l.id === end.id && !l.hidden && !l.leader && l.rect.x + l.rect.w - size.width + right <= 1)) return next;
+      }
+    }
   }
   // The names beside plain line ends read only the ends of the marks, so a pass that starts again for them draws no marks.
   const names = !env.isBump && !domain.isArea && !domain.fan && reserves.endpoint.endLabels.length ? placeEndNames(env, domain, area, paints, text, reserves, lineEnds(domain, area)) : undefined;
@@ -1384,23 +1398,6 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   if (separate) commitClaims(occupied, scene.claims, true);
   const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings, names);
-  // A lone last value with a clear first seat beyond the last point has no rival to its right.
-  // Only category names remain. They cannot change the margin comparison when the same value still fits.
-  const end = plan.labelRequests[0], seat = end?.candidates[0];
-  if (draw.initial?.options === options && !gridKey && !area.sideEndRoom && !keepsRightMargin(options)
-    && !separate && reserves.centredEndRoom && domain.labelModes.values === 'last' && domain.labelModes.series === 'none'
-    && !domain.running.size && !domain.anomaly && scene.marks.series.length === 1 && !options.events && !options.labelOffsets && !options.labelPlacements
-    && measure === defaultMeasurer && env.density !== 'minimal' && end?.kind === 'point' && end.noLeader && !end.redundant
-    && end.owner.categoryId === domain.cats.at(-1)?.id && seat?.slot === 'right' && !seat.leaderFrom) {
-    const { rect } = seat, right = canvasMargin(theme, size.width).right;
-    const past = rect.x + rect.w - size.width + right;
-    if (past > 1 && rectContains({ x: 0, y: 0, w: size.width, h: size.height }, rect, 0) && !occupied.hits(rect, 2)
-      && !occupied.tickColumns?.some(column => rectsOverlap(column, rect))
-      && plan.labelRequests.every(l => l === end || l.kind === 'category' && l.candidates.every(c => !rectsOverlap(c.rect, rect, 2)))) {
-      const next = layoutLinePass(draw, { ...options, [END_VALUE_ROOM]: Math.ceil(past) } as LineOptions);
-      if (next.labels.some(l => l.id === end.id && !l.hidden && !l.leader && l.rect.x + l.rect.w - size.width + right <= 1)) return next;
-    }
-  }
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
   if (pointLabelsFollowShape(env, domain) && reserves.annList.some(ann => ann.kind === 'band' && ann.style === 'corridor')) {
