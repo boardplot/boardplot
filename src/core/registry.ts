@@ -20,7 +20,7 @@ import { AUTHORED_EXAMPLES, withChartFormats, withUnitStandIns, writtenExamples 
 import { hasFormatRecord } from './formatPrecision';
 import type { Geometry, LayoutResult, LintWarning, RefusedLayout } from './types/scene';
 import type { ChartSizing } from './types/sizing';
-import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, tightAsked, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
+import { autoPlotPx, CARD_MIN_WIDTH, chartSizing, declaredSizing, fitsSize, compactFallbackApplies, heightOmitted, FORCE_COMPACT, LAYOUT_CALL, ONE_FORM, FULL_LAYOUT_PROBE, VERIFY_ADVICE, type LayoutCall, panelMinHeight, plotForFloor, plotRepairHeight, WIDTH_PROBE, MAP_WIDTH_BOUND, FIXED_SIZE_PROBE, ACCEPTANCE_PROBE, CARD_HEIGHT_MEMO, tightAsked, type CardHeightMemo, type FitLayout, isWidthProbe, compactReplacesRefusal, sizeRefusal, sizeSearchLimit, withoutForcedCompact, hiddenForSpace, narrowShareApplies, PLOT_SHARE, PLOT_FLOOR_PX, PLOT_FLOOR_SHARE, withLayoutMemo, SIZE_TOLERANCE, lostCategoryNames } from './sizing';
 import { NormalizeError, resolveCanvasOptions, resolveSize } from './normalize/shared';
 import { checkItemBudget } from './itemBudget';
 import { footnoteSwitch, NO_BARE_ROOM, noRowUnderPlot, owedHiddenLabels, withDensitySelection } from './frame';
@@ -373,6 +373,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
   const canDiscardSize = builtIn && !def.finishLayout && def.type !== 'gantt' && def.type !== 'grid';
   // These charts validate their data and options before choosing a height-dependent drawing.
   const canTryClassBeforeRepair = canDiscardSize && ['cohort', 'combo', 'column', 'likert', 'line', 'scatter'].includes(def.type);
+  const table = def.type === 'table';
+  const probePlan = table || def.type === 'dimswitch' ? { [PLAN_ONLY]: true } : {};
   const hasDefaultCaveats = builtIn && ['bar', 'column', 'combo', 'line', 'scatter'].includes(def.type);
   const prepareLayout = (data: D, authored?: O, fitOnly: DiscardRepair = false): RegistryFitLayout<O, M, DV> => {
     const annotations = prepareFractionAnnotations(authored?.annotations);
@@ -414,31 +416,22 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     const layoutOptions = dropped.length === 0 ? options : { ...(options as O), annotations: anns!.filter((a) => supported.has(a.kind)) };
     const pins = options?.labelPlacements;
     const nested = panelTypeClass(options) !== undefined;
-    // Type steps: S (under 720 px) and M type differ, so a content minimum under
-    // 720 px measured with M type can refuse at that width. One run at the minimum, in S type, tells:
-    // refused on width, the chart reports the width that refusal names (at most 720).
-    const sClassMinimum = <S extends NonNullable<typeof geo.sizing>>(minimum: S, size: { width: number; height: number }): S => {
+    const geo = legendLayout(layoutOptions);
+    // Small type can need more width. A chart with a lower floor reports its content width at the card width.
+    const sClassMinimum = (minimum: NonNullable<typeof geo.sizing>) => {
       if (nested || isWidthProbe(def.type, options) || minimum.aspect !== 'content'
-        || classStepWidth(size.width) < 720 || minimum.minWidth >= 720) return minimum;
-      // A type whose floor is under the card width (a KPI, a pie, a map) probes at the card width: a layout at a floor
-      // of 160 px that refuses costs several times a layout at 280 px. A probe that draws there still reports the width
-      // its own content needs (a map lists its small regions beside it).
+        || classStepWidth(geo.size.width) < 720 || minimum.minWidth >= 720) return minimum;
       const at = Math.max(Math.ceil(minimum.minWidth), CARD_MIN_WIDTH);
-      const mapBound = def.type === 'choropleth' && at === minimum.minWidth
-        ? { width: at } : undefined;
+      const mapBound = def.type === 'choropleth' && at === minimum.minWidth ? { width: at } : undefined;
       let probe: LayoutResult<M, DV>;
-      // A chart whose text cannot wrap at the probe width throws (creative-text-overflow in German).
-      // The probe only refines the reported minimum, so the chart that drew keeps it.
-      // Only a width refusal counts here. The hidden-label note rounds add note lines, which take
-      // height and never width, so the probe skips them; the notes the spec asks for stay in it.
-      try { probe = legendLayout(withoutForcedCompact({ ...layoutOptions, [FIXED_SIZE_PROBE]: true, ...(mapBound ? { [MAP_WIDTH_BOUND]: mapBound } : {}), ...((def.type === 'table' || def.type === 'dimswitch') ? { [PLAN_ONLY]: true } : {}),
+      // Hidden-label notes add height only. Text that cannot wrap here leaves the original width intact.
+      try { probe = legendLayout(withoutForcedCompact({ ...layoutOptions, [FIXED_SIZE_PROBE]: true, ...(mapBound ? { [MAP_WIDTH_BOUND]: mapBound } : {}), ...probePlan,
         ...(def.type === 'gantt' && !resolved.fixed.height ? { [ACCEPTANCE_PROBE]: true } : {}),
-        size: resolved.fixed.height ? { width: at, height: Math.max(size.height, minimum.minHeight) } : { width: at } } as O)); }
+        size: resolved.fixed.height ? { width: at, height: Math.max(geo.size.height, minimum.minHeight) } : { width: at } } as O)); }
       catch (error) { if ((mapBound && error === mapBound) || error instanceof NormalizeError) return minimum; throw error; }
       return (probe.refused ? probe.warnings[0]?.code === 'size-below-floor' : at > minimum.minWidth) && probe.sizing && probe.sizing.minWidth > minimum.minWidth
         ? { ...minimum, minWidth: Math.min(720, probe.sizing.minWidth) } : minimum;
     };
-    const geo = legendLayout(layoutOptions);
     if (geo.refused) {
       // This search discards refusal details. Every branch below still returns
       // a refusal, so verifying its repair would not change the search result.
@@ -473,9 +466,8 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
           const full = legendLayout(withoutForcedCompact(runOptions));
           return isRefused(full) && compact.warnings[0]?.code === 'size-below-floor' ? compact : full;
         };
-        const table = def.type === 'table';
         const probeAt = (width: number, height: number, search?: object) =>
-          hostView({ ...layoutOptions, size: { width, height }, ...search, ...(table || def.type === 'dimswitch' ? { [PLAN_ONLY]: true } : {}) } as O);
+          hostView({ ...layoutOptions, size: { width, height }, ...search, ...probePlan } as O);
         // A hidden-label note stays on a compact canvas, so each taller probe can add a note line; six passes reach it.
         for (let pass = 0; pass < 6; pass++) {
           const width = Math.max(geo.size.width, floor.minWidth);
@@ -490,7 +482,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
               // The smaller class uses the refused frame. If it draws, this height advice has no reader.
               if (typeof fitOnly === 'function' && width === geo.size.width && floor.minHeight > geo.size.height && fitOnly(geo)) return geo;
             }
-            if (floor.minHeight <= geo.size.height) return sizeRefusal(def.type, def.title, geo.size, sClassMinimum(floor, geo.size));
+            if (floor.minHeight <= geo.size.height) return sizeRefusal(def.type, def.title, geo.size, sClassMinimum(floor));
             // This larger size drew. The remaining search only refines the size refusal.
             // The counted or compact form can replace it before anyone reads its advice.
             const repair = (frame as { [FALLBACK_REPAIR]?: FallbackRepair } | undefined)?.[FALLBACK_REPAIR];
@@ -522,7 +514,7 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
               if (mid <= low || mid >= high) break;
               if (accepts(mid)) high = mid; else low = mid;
             }
-            return sizeRefusal(def.type, def.title, geo.size, sClassMinimum({ ...floor, minHeight: high, measuredMinHeight: Math.min(floor.measuredMinHeight, high) }, geo.size));
+            return sizeRefusal(def.type, def.title, geo.size, sClassMinimum({ ...floor, minHeight: high, measuredMinHeight: Math.min(floor.measuredMinHeight, high) }));
           }
           if (probe.warnings.some(w => w.severity === 'error' && w.code !== 'size-below-floor')) {
             // A measured floor can sit a few px under the height a label needs; an open height
@@ -550,7 +542,6 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
       }
       return geo;
     }
-    if (geo.sizing) geo.sizing = sClassMinimum(geo.sizing, geo.size);
     if (!(options as { [PLAN_ONLY]?: boolean })[PLAN_ONLY]) {
       if (geo.labels.some(label => label.hidden && !label.noteText)) {
         const namedData = def.categoryLabels ? withCalendarLabels(data, options?.locale?.language, def.categoryLabels) : data;
@@ -626,6 +617,9 @@ export function registerChart<D, O extends ChartOptions, M extends object, DV ex
     pushAll(geo.warnings, unmatchedIdWarnings(geo, data, def.type === 'sankey' ? undefined : options?.highlight, pins, options?.labelOffsets, nested));
     if (!(options as { [PLAN_ONLY]?: boolean })[PLAN_ONLY]) geo.presentation = presentationInfo(geo, target, panelTypeClass(options), textScale);
     pushAll(geo.warnings, removedNames);
+    // Only measurement, story placement and refusals read the minimum below the current width class.
+    if (geo.sizing?.aspect === 'content' && (VERIFY_ADVICE in options || options.story || isRefused(geo)
+      || (def.namesMustPrint && geo.mode !== 'compact' && lostCategoryNames(geo).length))) geo.sizing = sClassMinimum(geo.sizing);
     return geo;
     });
     // Every number this layout formats follows the chart's smallValues mode and unit-only formats.

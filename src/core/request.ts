@@ -1207,7 +1207,10 @@ let findDrawnHeight: typeof drawnHeight | undefined;
 /** The measurement of a layout already made; the CLI judges the geometry it measured. */
 export function measureLayout(request: ResolvedChartRequest, result: LayoutResult): ChartMeasurement {
   findDrawnHeight = drawnHeight;
-  return measureMade(request, result);
+  // The CLI already asked for the trial. A drawing measured later needs it with its original table spacing.
+  const refine = !(VERIFY_ADVICE in request.options) && !request.options.story && !isRefused(result)
+    && result.sizing?.aspect === 'content' && result.size.width >= 720 && result.sizing.minWidth < 720;
+  return measureMade(request, refine ? layoutResolvedRequest({ ...request, options: { ...request.options, [VERIFY_ADVICE]: false } as RequestOptions }) : result);
 }
 
 /** A refused layout with the size that `measure` names. */
