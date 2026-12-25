@@ -749,3 +749,14 @@ it('keeps the same room under bins with a currency as under plain ones', () => {
   };
   expect(card('€1,234')).toEqual({ ...card(), turned: false });
 });
+
+// Thinned edge names counted from the first bin, so an axis read 30, 80, 130 and a scale around zero never named 0.
+it('names round edges when the edge names thin out', () => {
+  const named = (low: number, high: number) => {
+    const observations = Array.from({ length: 400 }, (_, i) => low + (i / 399) * (high - low));
+    const geometry = layoutHistogram({ observations }, { size: { width: 480, height: 320 }, bins: { width: 10 } });
+    return geometry.labels.filter((label) => label.id.startsWith('edge:') && !label.hidden).map((label) => Number(label.text)).sort((a, b) => a - b);
+  };
+  expect(named(32, 545)).toEqual([40, 80, 120, 160, 200, 240, 280, 320, 360, 400, 440, 480, 550]);
+  expect(named(-145, 145)).toContain(0);
+});

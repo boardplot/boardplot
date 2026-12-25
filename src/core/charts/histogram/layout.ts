@@ -673,7 +673,14 @@ export function layoutHistogram(
   const lastLabel = labelValues.length - 1;
   // The maximum edge is always drawn and the inner label next to it gives way, so that pair does not widen the stride.
   const lastPairEnd = !perValue && !open ? lastLabel - 1 : lastLabel;
-  while (stride < lastLabel && edgeLabels.some((_, i) => i % stride === 0 && i + stride <= lastPairEnd && lefts[i + stride]! - lefts[i]! - widths[i]! < EDGE_GAP)) stride++;
+  const crowded = (named: (i: number) => boolean) => stride < lastLabel
+    && edgeLabels.some((_, i) => named(i) && i + stride <= lastPairEnd && lefts[i + stride]! - lefts[i]! - widths[i]! < EDGE_GAP);
+  while (crowded((i) => i % stride === 0)) stride++;
+  // Thinned edge names count from zero, so they stand on multiples of stride x width; without two such names they count from the first edge.
+  const firstInWidths = binning.edges[0]! / binning.width;
+  const countFromZero = !perValue && Math.abs(firstInWidths - Math.round(firstInWidths)) < 1e-6 ? Math.round(firstInWidths) : 0;
+  const onStride = (i: number) => (i + (2 * stride <= lastLabel ? countFromZero : 0)) % stride === 0;
+  while (crowded(onStride)) stride++;
   const requests: LabelRequest[] = [];
   const ticks = labelValues.map((value, i) => {
     // A value sits under its bar centre; an edge sits on the seam between two bars.
@@ -685,7 +692,7 @@ export function layoutHistogram(
     const openEdge = open && !perValue && i === closedCount;
     // The maximum edge keeps its label when the stride does not land on it.
     const crowdedByLast = !perValue && !open && i > 0 && i < k && left + w + EDGE_GAP > lefts[k]!;
-    const labelled = labelsOn && (i % stride === 0 || !perValue && i === k) && !crowdedByLast && !openEdge && left + w <= openLeft;
+    const labelled = labelsOn && (onStride(i) || !perValue && i === k) && !crowdedByLast && !openEdge && left + w <= openLeft;
     if (labelled) {
       requests.push({ id, kind: 'category', owner: { categoryId: binId(Math.min(i, k - 1)) }, text: edgeLabels[i]!, lines: [edgeLabels[i]!], font, typeRole: 'axis', priority: PRIORITY.reference, candidates: [{ slot: 'main', rect: { x: left, y, w, h }, penalty: 0 }] });
     }
