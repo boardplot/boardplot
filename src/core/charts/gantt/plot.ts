@@ -89,7 +89,7 @@ function stackedLineWidth(env: GanttEnv, domain: GanttDomain, plotW: number): nu
   if (lineW > plotW) return undefined;
   if (columnPlan(options)?.stacked) return lineW;
   // Compact mode still counts the 30 px cap here: a plot that cuts a column stacks the cells on the name lines.
-  const columns = planMetadataColumns(domain.rows, env.columns.headers, 0, options.mode === 'compact' ? COMPACT_COLUMN_CAP : COLUMN_CAP, 0, 0, fonts.label, fonts.headerMajor, measure, options.target);
+  const columns = planMetadataColumns(domain.rows, env.columns.headers, 0, options.mode === 'compact' ? COMPACT_COLUMN_CAP : fullColumnCap(env), 0, 0, fonts.label, fonts.headerMajor, measure, options.target);
   const count = Math.min(MAX_COLS, Math.max(0, maxOf(domain.rows.map((row) => row.cols.length))));
   const tableTimeline = plotW - Math.max(0, maxOf(rows.map(nameW))) - 12
     - columns.colWs.reduce((sum, width) => sum + width, 0) - (columns.colWs.length ? 4 : 0);
@@ -530,8 +530,10 @@ function nameHeadRequest(env: GanttEnv, text: string, band: { x: number; w: numb
   };
 }
 
-/** The widest a metadata cell draws before it is cut. */
-const COLUMN_CAP = 90;
+/** The widest a metadata cell draws before it is cut, at the 13 px label. */
+export const COLUMN_CAP = 90;
+/** The cap grows with the larger type of a slide. */
+const fullColumnCap = (env: GanttEnv) => (columnPlan(env.options)?.smallCap ? COLUMN_CAP : COLUMN_CAP * Math.max(1, env.fonts.label.size / 13));
 /** The cap of compact mode on a plot too narrow to give the timeline half its width. */
 const COMPACT_COLUMN_CAP = 30;
 /** Past any cell: a column with an authored width is never cut. */
@@ -652,10 +654,13 @@ function authoredPlan(env: GanttEnv, widths: AuthoredWidths, flushEnd: boolean) 
 function columnCap(env: GanttEnv, rows: readonly NormRow[], plotW: number): number {
   return perRows(env, rows, `cap:${plotW}`, () => {
     const { fonts, measure } = env;
-    const colWs = planMetadataColumns(rows, env.columns.headers, 0, COLUMN_CAP, 0, 0, fonts.label, fonts.headerMajor, measure, env.options.target).colWs;
-    if (colWs.length === 0) return COLUMN_CAP;
-    const timeline = plotW - defaultNameBudget(env, rows, plotW, Infinity) - 12 - colWs.reduce((sum, width) => sum + width, 0) - 4;
-    return timeline >= STACKED_TIMELINE_SHARE * plotW ? COLUMN_CAP : COMPACT_COLUMN_CAP;
+    // A cap that leaves too little timeline steps down.
+    for (const cap of new Set([fullColumnCap(env), COLUMN_CAP])) {
+      const colWs = planMetadataColumns(rows, env.columns.headers, 0, cap, 0, 0, fonts.label, fonts.headerMajor, measure, env.options.target).colWs;
+      const timeline = plotW - defaultNameBudget(env, rows, plotW, Infinity) - 12 - colWs.reduce((sum, width) => sum + width, 0) - 4;
+      if (colWs.length === 0 || timeline >= STACKED_TIMELINE_SHARE * plotW) return cap;
+    }
+    return COMPACT_COLUMN_CAP;
   });
 }
 

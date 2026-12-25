@@ -656,6 +656,22 @@ it('gantt drops owner and status columns on a 432 pt wide slide instead of squee
   expect(body.svg).not.toContain('>Owner<');
 });
 
+// "Not started" is a few pixels wider than the column cap in slide type, so a full slide drew the phone form. The columns still give way where they would cost an item its name.
+it('gantt keeps owner and status as columns on a slide unless they cost an item its name', () => {
+  const cols = ['Site team', { text: 'Not started', tone: 'good' }];
+  const draw = (items: object[]) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: { rows: [
+      { id: 'site', label: 'Site one', cols, items },
+      { id: 'platform', label: 'Technology platform', cols, items: [{ id: 'pilot', kind: 'bar', start: '2026-01-15', end: '2026-05-06', label: 'Pilot' }] },
+    ] }, options: { target: 'slide', colHeaders: ['Owner', 'Status'], size: { width: 960, height: 540 } } }));
+    if (geometry.refused) throw new Error('gantt refused');
+    return { columns: geometry.labels.find(label => label.id === 'col:site:1')!.rect.x < geometry.plot.x, hidden: geometry.labels.filter(label => label.hidden).map(label => label.text) };
+  };
+  expect(draw([{ id: 'build', kind: 'bar', start: '2026-01-25', end: '2026-03-20', label: 'Build' }])).toEqual({ columns: true, hidden: [] });
+  expect(draw([{ id: 'select', kind: 'bar', start: '2026-01-15', end: '2026-02-28', label: 'Vendor selection' },
+    { id: 'works', kind: 'bar', start: '2026-02-28', end: '2026-03-23', label: 'Site works' }])).toEqual({ columns: false, hidden: [] });
+});
+
 // On a 358 px phone a bar name wider than its bar spilled over it on a halo or floated away from it, and the week row printed no name at all.
 it('gantt seats phone bar names beside their bars and still names some weeks', () => {
   const fixture = getFixtures('gantt').find(f => f.id === 'product-launch')!;
