@@ -252,6 +252,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Bar table: the rule under the Total of a narrow table is one unbroken line. Before, it broke into dashes around the figures. A table with a fixed height that has no room for the line draws as before. There is no option to bring back the old position.
 - Bar table: a narrow table with several panels names the measure of each total, each on its own line under Total. Before, the row read, for example, "Total 245 84". A table with a fixed height that has no room for the lines keeps the totals on one line. There is no option to bring back the single line.
 - Bar table: a segment prints its value when the number has a thousands comma or a dollar sign. Every value whose digits fit the bar prints, all on one line. Before, `9,400` was missing while `800` beside it printed, and a `$1,234` panel printed no segment value.
+- A narrow bar table with three or more panels starts every bar line with the name and unit of its panel, and all bars have one height. Before, the names stood only in a key above the table. Where the units do not fit on the lines, the heads with the units stay above the rows. Where a line has no room for a name and its bar, the key stays. No setting brings the key back elsewhere.
 
 ### Status board
 

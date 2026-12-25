@@ -582,6 +582,20 @@ describe('bartable Total row', () => {
     expect(lineOf(pinned, 'total:margin')?.lines).toEqual(['84']);
   });
 
+  // Three panels stood as three unnamed lines per row, and two of the three key marks were the same.
+  it('names each bar line of a narrow table with three panels', () => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'bartable', data: {
+      categories: [{ id: 'n', label: 'North' }], series: [{ id: 's' }],
+      panels: [['a', 'Revenue', 65], ['b', 'Orders', 13], ['c', 'Members', 33]].map(([id, label, value]) => ({ id, label, unit: 'k', values: { s: [value] } })),
+    }, options: { size: { width: 320 } } } as never)));
+    for (const [id, name] of [['a', 'Revenue, k'], ['b', 'Orders, k'], ['c', 'Members, k']]) {
+      const line = geometry.labels.find((label) => label.id === `line:${id}:n`)!;
+      const value = geometry.labels.find((label) => label.id === `end:${id}:n`)!;
+      expect(line.lines).toEqual([name]);
+      expect(line.rect.y + line.rect.h / 2).toBeCloseTo(value.rect.y + value.rect.h / 2, 1);
+    }
+  });
+
   // An explicit rounding policy must disclose when there is no share calculation that can use it.
   it('warns when rounding nearest has no share calculation', () => {
     const bartable = getChart('bartable')!;

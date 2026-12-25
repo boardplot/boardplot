@@ -832,11 +832,21 @@ export function layoutBarTable(
   // A name wider than a third of the plot is cut, so one long name cannot squeeze the tracks of every panel.
   const periodNameFull = interleaved && cascade && headsDrawn ? maxOf(panels.map((entry) => width(entry.head, headFont))) : 0;
   const periodNameW = interleaved && cascade && headsDrawn ? Math.min(periodNameFull, plot.w / 3) + END_GAP : 0;
-  const interleavedRun = (p: number) => Math.max(0, cascade ? plot.w - growthW - shareColW - periodNameW : plot.w - endReserves[p]!);
+  // Three or more panels without cascade: two bar heights cannot key them, so each bar line starts with its panel's name.
+  // The names take up to two fifths of the plot; a plot too narrow for a name and a bar keeps the key.
+  const lineNameRoom = interleaved && !cascade && panels.length > 2 ? Math.min(plot.w * 0.4, plot.w - CELL_AIR - MIN_RUN - maxOf(endReserves)) : 0;
+  const linesNamed = lineNameRoom >= MIN_COMPACT_LABEL;
+  const panelNames = panels.map((entry) => overrides[entry.panel.id]?.label ?? entry.panel.label ?? entry.panel.id);
+  // The names carry the units where all of them fit; else the heads stay above the rows and print them.
+  const linesHeaded = linesNamed && panels.every((entry) => width(entry.head, cellFont) <= lineNameRoom);
+  const lineFits = linesNamed ? panels.map((entry, p) => fitText(linesHeaded ? entry.head : panelNames[p]!, cellFont, lineNameRoom, 1, measure, { target: options.target, typeRole: 'label' })) : [];
+  const lineNameW = linesNamed ? maxOf(lineFits.map((fit) => fit.w)) + CELL_AIR : 0;
+  const interleavedRun = (p: number) => Math.max(0, cascade ? plot.w - growthW - shareColW - periodNameW : plot.w - lineNameW - endReserves[p]!);
   const interleavedK = minOf(spans.map((span, p) => (span > 0 ? interleavedRun(p) / span : Infinity)));
   const commonShareRight = plot.x + plot.w - growthW;
   // The key of the interleaved form names each panel beside a bar glyph; the heads on the right keep their room.
-  const keyTextW = Math.max(1, plot.w - KEY_W - KEY_GAP - CELL_AIR - (cascade
+  const keyIndent = linesNamed ? 0 : KEY_W + KEY_GAP;
+  const keyTextW = Math.max(1, plot.w - keyIndent - CELL_AIR - (cascade
     ? plot.x + plot.w - commonShareRight + (showShare ? width(shareHead, fieldFont) : 0)
     : sideW));
   // The number block keeps its widths; it moves past the panels when they come first.
@@ -847,7 +857,7 @@ export function layoutBarTable(
     if (interleaved) {
       const scale = sharedScale ? (Number.isFinite(interleavedK) ? interleavedK : 0) : spans[p]! > 0 ? interleavedRun(p) / spans[p]! : 0;
       const headFit = cascade ? fitText(head, face, Math.max(1, periodNameW - END_GAP), 1, measure, { target: options.target, typeRole: 'axis' }) : fitText(head, face, keyTextW, 2, measure, { target: options.target, typeRole: 'axis' });
-      return { ...entry, head, face, origin: plot.x, scale, trackW: spans[p]! * scale, shareRight: commonShareRight, headFit, headW: keyTextW };
+      return { ...entry, head, face, origin: plot.x + lineNameW, scale, trackW: spans[p]! * scale, shareRight: commonShareRight, headFit, headW: keyTextW };
     }
     const w = compact ? compactW + PANEL_GAP : sharedScale ? extras[p]! + spans[p]! * sharedK : cascade ? (restW * weights[p]!) / weightSum : PANEL_GAP + endReserves[p]! + ownRuns[p]!;
     const origin = compact ? plot.x : x + PANEL_GAP;
@@ -913,8 +923,8 @@ export function layoutBarTable(
   // ---- rows ----
   const heads: FittedText[] = [...numberTracks, ...(interleaved ? [] : panelTracks), ...(growthTrack ? [growthTrack] : [])].map((track) => track.headFit);
   // Interleaved: the panel key stacks one line (or two) per panel.
-  const keyH = interleaved && !cascade ? panelTracks.reduce((sum, track) => sum + track.headFit.h + 2, 0) - 2 : 0;
-  const headH = !headsDrawn ? 0 : Math.max(lineBox(headFont), keyH, maxOf(heads.map((head) => head.h)), shareHeadH, (growthTrack?.headFit.h ?? 0) + growthLift);
+  const keyH = interleaved && !cascade && !linesHeaded ? panelTracks.reduce((sum, track) => sum + track.headFit.h + 2, 0) - 2 : 0;
+  const headH = !headsDrawn || (linesHeaded && heads.length === 0) ? 0 : Math.max(lineBox(headFont), keyH, maxOf(heads.map((head) => head.h)), shareHeadH, (growthTrack?.headFit.h ?? 0) + growthLift);
   const headGap = headsDrawn ? HEAD_GAP : 0;
   // Rows take their natural pitch; a canvas the author sized shorter
   // tightens them down to the bar and the label plus a little air.
@@ -937,7 +947,7 @@ export function layoutBarTable(
   // Compact: a row is its name line(s) and a bar line; the Total likewise.
   // Each line keeps 2 px of air over the solver's label padding.
   // Interleaved: each bar line keeps just the value text's height; a later
-  // panel of a non-cascade table draws a thin bar, so the first reads as the main measure.
+  // panel of a non-cascade table draws a thin bar, so the first reads as the main measure (named lines need no such key).
   // The interleaved form without cascade boxes its one-line names and its end values at the glyph
   // height (line height 1), not the 1.2 line box. The text stays where the 1.2 box puts its baseline
   // relative to the box top, and two boxes still keep the solver's pad apart, so no value hides.
@@ -945,7 +955,7 @@ export function layoutBarTable(
   const tightFont: FontSpec = { ...cellFont, lineHeight: 1 };
   const valueFont = tight ? tightFont : cellFont;
   const barLineH = Math.max(barH, measure('0', valueFont).height) + (interleaved ? 2 : 6);
-  const panelBarH = (p: number) => (interleaved && !cascade && p > 0 ? THIN_BAR : barH);
+  const panelBarH = (p: number) => (interleaved && !cascade && !linesNamed && p > 0 ? THIN_BAR : barH);
   const totalLineH = Math.max(lineBox(totalFont), measure(totalLabel, totalFont).height) + 2;
   const nameBoxH = (r: number) => (tight && rowText[r]!.lines.length === 1 ? measure(rowText[r]!.lines[0]!, tightFont).height : rowText[r]!.h);
   const nameH = (r: number) => nameBoxH(r) + 2;
@@ -954,8 +964,7 @@ export function layoutBarTable(
   for (let r = 0; r < rows.length; r++) unitTops.push(unitTops[r]! + nameH(r) + (interleaved ? panels.length * barLineH + ROW_GAP : barLineH));
   // Interleaved cascade: the bracket becomes a combined row after its last row, its share per panel on its own line.
   const comboAfter = interleaved && cascade && bracketRows && bracketLabel !== undefined && cascade.panels.some((c) => c.combined) ? bracketRows.at(-1)! : -1;
-  const periodTexts = panels.map((entry) => overrides[entry.panel.id]?.label ?? entry.panel.label ?? entry.panel.id);
-  const periodW = Math.max(0, maxOf(periodTexts.map((text) => width(text, cellFont))));
+  const periodW = Math.max(0, maxOf(panelNames.map((text) => width(text, cellFont))));
   const comboShareW = Math.max(0, maxOf((cascade?.panels ?? []).map((c) => (c.combined ? width(c.combined.text, totalFont) : 0))));
   const comboFit = comboAfter >= 0
     ? fitText(comboRowLabel!, totalFont, Math.max(MIN_COMPACT_LABEL, commonShareRight - comboShareW - periodW - 2 * CELL_AIR - plot.x), 3, measure, { target: options.target, typeRole: 'label' })
@@ -1030,6 +1039,11 @@ export function layoutBarTable(
     const box = measure(text, font);
     return { x: 'left' in at ? at.left : at.right - box.width, y: top + (bandH - box.height) / 2, w: box.width, h: box.height };
   };
+  /** The panel's name at the start of one of its lines in the interleaved form. */
+  const lineName = (id: Id, owner: OwnerRef, fit: FittedText, boxFont: FontSpec, top: number, bandH: number) => {
+    mutedInk.add(id);
+    label(id, 'category', owner, fit.title ?? fit.lines[0]!, cellFont, { ...rowText1(fit.lines[0]!, boxFont, top, { left: plot.x }, bandH), w: fit.w }, fit);
+  };
   /**
    * Where panel p draws row r (r = rows.length is the Total): the top of its
    * name line, that line's height, and the top of its bar line. Outside the
@@ -1081,13 +1095,13 @@ export function layoutBarTable(
       if (cascade) {
         label(`head:${track.panel.id}`, 'axisTitle', { colId: track.panel.id }, track.head, track.face,
           { ...rowText1(track.headFit.lines[0] ?? track.head, track.face, top, { left: track.origin + track.trackW + END_GAP }), w: track.headFit.w }, track.headFit);
-      } else {
+      } else if (!linesHeaded) {
         const h = Math.max(3, Math.round(panelBarH(p) * 0.7));
-        scene.push({ t: 'rect', id: `panel-key:${track.panel.id}`, rect: { x: plot.x, y: top + lineBox(headFont) / 2 - h / 2, w: KEY_W, h }, fill: { token: 'inkMuted' }, owner: {}, part: 'panelKey' });
+        if (!linesNamed) scene.push({ t: 'rect', id: `panel-key:${track.panel.id}`, rect: { x: plot.x, y: top + lineBox(headFont) / 2 - h / 2, w: KEY_W, h }, fill: { token: 'inkMuted' }, owner: {}, part: 'panelKey' });
         label(`head:${track.panel.id}`, 'axisTitle', { colId: track.panel.id }, track.head, track.face,
-          { x: plot.x + KEY_W + KEY_GAP, y: top, w: track.headFit.w, h: track.headFit.h }, track.headFit);
+          { x: plot.x + keyIndent, y: top, w: track.headFit.w, h: track.headFit.h }, track.headFit);
       }
-      if (isNumberAlone(track.head)) requests[requests.length - 1]!.role = 'axis';
+      if (!linesHeaded && isNumberAlone(track.head)) requests[requests.length - 1]!.role = 'axis';
       if (p > 0 || !showShare) return;
       const id = `head:share:${track.panel.id}`;
       const box = measure(shareHead, fieldFont);
@@ -1208,6 +1222,7 @@ export function layoutBarTable(
         marks.cells.push({ rowId: row.id, colId: `share:${track.panel.id}`, kind: 'share', value: c.shares[r]!, text: c.shareTexts[r]!, rect: shareRect });
         return;
       }
+      if (linesNamed) lineName(`line:${track.panel.id}:${row.id}`, { categoryId: row.id, colId: track.panel.id }, lineFits[p]!, valueFont, top, rowH);
       const pBarH = panelBarH(p);
       const barY = top + (rowH - pBarH) / 2;
       const range = track.ranges[r];
@@ -1300,7 +1315,7 @@ export function layoutBarTable(
       const periodId = `combined:period:${track.panel.id}`;
       mutedInk.add(periodId);
       rightAligned.add(periodId);
-      label(periodId, 'category', { colId: track.panel.id }, periodTexts[p]!, cellFont, rowText1(periodTexts[p]!, cellFont, lineTop, { right: rect.x - CELL_AIR }, lineBox(cellFont)));
+      label(periodId, 'category', { colId: track.panel.id }, panelNames[p]!, cellFont, rowText1(panelNames[p]!, cellFont, lineTop, { right: rect.x - CELL_AIR }, lineBox(cellFont)));
       return;
     }
     // The bracket over the combined rows, beside the share column, with their share in bold.
@@ -1342,13 +1357,10 @@ export function layoutBarTable(
       }
     });
     const side = place(0, rows.length);
-    // Each named total line: the panel's head, or its label alone where the head does not fit beside the totals; the totals start at one x.
+    // Each named total line: the panel's head, or its name alone where the head does not fit beside the totals; the totals start at one x.
     const totalNameRoom = Math.max(1, plot.w - maxOf(totalWidths) - CELL_AIR);
-    const totalNames = panels.map((entry, p) => {
-      const text = width(entry.head, cellFont) <= totalNameRoom ? entry.head : periodTexts[p]!;
-      return { text, fit: fitText(text, cellFont, totalNameRoom, 1, measure, { target: options.target, typeRole: 'label' }) };
-    });
-    let totalX = plot.x + (namedTotals ? maxOf(totalRows.map((p) => totalNames[p]!.fit.w)) : width(totalLabel, totalFont)) + CELL_AIR;
+    const totalNames = linesHeaded ? lineFits : panels.map((entry, p) => fitText(width(entry.head, cellFont) <= totalNameRoom ? entry.head : panelNames[p]!, cellFont, totalNameRoom, 1, measure, { target: options.target, typeRole: 'label' }));
+    let totalX = plot.x + (!namedTotals ? width(totalLabel, totalFont) + CELL_AIR : linesHeaded ? lineNameW : maxOf(totalRows.map((p) => totalNames[p]!.w)) + CELL_AIR);
     numberTracks.forEach((track) => {
       if (track.totalText === undefined) return;
       const id = `total:${track.column.id}`;
@@ -1371,11 +1383,7 @@ export function layoutBarTable(
         marks.cells.push({ colId: track.panel.id, kind: 'total', value: track.stackTotal, text: track.totalText, rect: bar });
         return;
       }
-      if (namedTotals) {
-        const name = totalNames[p]!;
-        mutedInk.add(`total:name:${track.panel.id}`);
-        label(`total:name:${track.panel.id}`, 'category', { colId: track.panel.id }, name.text, cellFont, { ...rowText1(name.fit.lines[0]!, cellFont, totalTop, { left: plot.x }, totalLineH), w: name.fit.w }, name.fit);
-      }
+      if (namedTotals) lineName(`total:name:${track.panel.id}`, { colId: track.panel.id }, totalNames[p]!, cellFont, totalTop, totalLineH);
       const rect = interleaved
         ? rowText1(track.totalText, totalFont, totalTop, { left: totalX }, totalLineH)
         : rowText1(track.totalText, totalFont, totalTop, { left: track.origin });
