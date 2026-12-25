@@ -44,6 +44,7 @@ export interface RenderedLineMarks {
   baselineId: Id;
   analyticalSceneStart: number;
   paintedAreaCats: Map<Id, Set<number>>;
+  geometries: SeriesGeometry[];
   rangeEdges?: Map<Id, { runs: Point[][]; bottom?: Point[] }>;
   /** The area fills as drawn, their edges flattened, for the shadings drawn over them. */
   areaOutlines: AreaOutline[];
@@ -150,7 +151,7 @@ interface SeriesGeometry {
   forecastX?: number;
 }
 
-function buildSeriesGeometry(input: RenderLineMarksInput, series: NormSer, dataIdx: number): SeriesGeometry {
+export function lineRuns(input: Pick<RenderLineMarksInput, 'pv' | 'rowOf' | 'cats' | 'compositionInvalidAt' | 'isStacked' | 'cumTop' | 'clamp' | 'xOf' | 'y'>, series: NormSer, dataIdx: number): Pt[][] {
   const row = input.pv[input.rowOf.get(series)!]!;
   const runs: Pt[][] = [];
   let current: Pt[] = [];
@@ -175,6 +176,12 @@ function buildSeriesGeometry(input: RenderLineMarksInput, series: NormSer, dataI
     }
   });
   if (current.length > 0) runs.push(current);
+  return runs;
+}
+
+function buildSeriesGeometry(input: RenderLineMarksInput, series: NormSer, dataIdx: number): SeriesGeometry {
+  const row = input.pv[input.rowOf.get(series)!]!;
+  const runs = lineRuns(input, series, dataIdx);
   const interpolation = input.interpolationFor(series);
   const allPoints = runs.flat();
   if (input.range && input.xOfValue) {
@@ -660,7 +667,7 @@ export function renderLineMarks(input: RenderLineMarksInput): RenderedLineMarks 
       ...(geometry.bottomByRun ? { bottom: geometry.runs.flatMap(run => edgePolyline(geometry.bottomByRun!.get(run)!)) } : {}),
     }];
   })) : undefined;
-  return { marks, baselineId, analyticalSceneStart, paintedAreaCats, areaOutlines, referenceEnds, ...(rangeEdges ? { rangeEdges } : {}) };
+  return { marks, geometries, baselineId, analyticalSceneStart, paintedAreaCats, areaOutlines, referenceEnds, ...(rangeEdges ? { rangeEdges } : {}) };
 }
 
 function linearYAt(points: readonly Point[], x: number): number {

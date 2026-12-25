@@ -4,8 +4,7 @@ import { notApplicableGlyph } from '../../format';
  * Line phase 2: the scales in, scene nodes out. The value axis with
  * its baseline disclosure, the forecast headers, the line and area marks, the
  * gap fill, the fan washes, the phase fills and the targets, in paint order.
- * Everything the phase claims goes into an OccupiedIndex of its own, in claim
- * order. The helpers that raise labels as they draw (forecast headers, phase
+ * The helpers that raise labels as they draw (forecast headers, phase
  * names, target values) push into arrays of their own, which the label phase
  * puts in solver order.
  */
@@ -44,6 +43,7 @@ export function layoutLineMarks(
   text: LineText,
   reserves: LineReserves,
   warnings: LintWarning[],
+  claims = createOccupiedIndex({ x: 0, y: 0, w: env.size.width, h: env.size.height }),
 ): LineMarkGeometry {
   const { theme, measure, highlights } = env;
   const { options, drawnSeries, pv, rowOf, cats, isStacked, isArea, cumTop, cumBot, dLo, dHi } = domain;
@@ -65,7 +65,6 @@ export function layoutLineMarks(
         : [(drawnSeries.find((s) => s.id === paints.heroId)
           ?? domain.dataSeries.find((s) => s.scenario === undefined || s.scenario === 'AC')
           ?? domain.dataSeries[0])?.id].filter((id) => id !== undefined));
-  const claims = createOccupiedIndex({ x: 0, y: 0, w: env.size.width, h: env.size.height });
   const axes: AxisGeometry[] = [];
   if (area.axisShown || area.disclosedTicks) {
     const logTicks = y.log && area.axisShown ? fitLogTicks(y, 'y', area.axisFmt, tickFont, measure) : undefined;

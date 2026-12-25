@@ -1,3 +1,4 @@
+import { lineRuns } from './marks';
 import { spread1D, spread1DResult, sweepHide, warnSpreadOverflow } from '../../collide';
 import { warnSliverLabels } from '../band/sliverLabels';
 import { fitText } from '../../label/fitText';
@@ -22,7 +23,7 @@ import type { LintWarning, Paint, PlacedLabel, SceneNode, ShownMark, ShownTexts 
 import type { EndLabel, EndLabelSeed, NormSer } from './context';
 import type { LineMarks } from './layout';
 import { planNearZeroTails, type NearZeroTail } from './nearZero';
-import type { LineInterpolation, LineOptions } from './types';
+import type { LineOptions } from './types';
 import { composedTextRole } from '../../textRole';
 import { restValueHiding } from '../../restLabels';
 import { noteName } from '../../calendarData';
@@ -85,7 +86,7 @@ export function seatsInTurn(requests: LabelRequest[], placed?: readonly PlacedLa
     if (placed && !taken) return request;
     const seats = request.candidates.filter((seat) => !taken || seat === taken || 'turn' in seat && !('turn' in taken) && seatTurn(seat) <= taken.penalty);
     any ||= seats.some((seat) => seat !== taken && 'turn' in seat);
-    return { ...request, candidates: seats.map((seat) => ({ ...seat, penalty: seatTurn(seat) })).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) };
+    return { ...request, candidates: seats.map((seat) => 'turn' in seat ? { ...seat, penalty: seatTurn(seat) } : seat).sort((a, b) => a.penalty - b.penalty || (a.slot < b.slot ? -1 : 1)) };
   });
   return any ? out : undefined;
 }
@@ -483,9 +484,8 @@ function containedRect(plot: Rect, centerX: number, y: number, width: number, he
  * no middle is clear, a quarter of the way along a stretch, and last the
  * points themselves. `tier` orders the three.
  */
-function inlineAnchors(series: NormSer, mark: LineMarks['series'][number], interpolation: LineInterpolation, categoryOrder: Map<Id, number>): { categoryId: Id; x: number; y: number; order: number; tier: number }[] {
+function inlineAnchors(series: NormSer, mark: LineMarks['series'][number], stroke: Point[], categoryOrder: Map<Id, number>) {
   const vertices = mark.points.map((point) => ({ ...point, order: categoryOrder.get(point.categoryId) ?? -1, tier: 2 }));
-  const stroke = drawnStroke(vertices, interpolation);
   const along = (share: number, tier: number, suffix: string) => vertices.flatMap((point, index) => {
     const next = vertices[index + 1];
     if (!next || (!series.interpolateGaps && next.order !== point.order + 1)) return [];
@@ -514,20 +514,19 @@ export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 
   input.drawnSeries.forEach((series) => {
     const mark = input.marks.series.find((entry) => entry.seriesId === series.id);
     if (!mark || mark.points.length === 0) return;
-    const anchors = inlineAnchors(series, mark, input.interpolationFor(series), input.categoryOrder);
-    const ordered = [...anchors].sort((a, b) => a.tier - b.tier || Math.abs(a.x - plotCenter) - Math.abs(b.x - plotCenter) || a.order - b.order);
+    const stroke = drawnStroke(mark.points, input.interpolationFor(series));
+    const ordered = inlineAnchors(series, mark, stroke, input.categoryOrder).sort((a, b) => a.tier - b.tier || Math.abs(a.x - plotCenter) - Math.abs(b.x - plotCenter) || a.order - b.order);
     const text = series.label;
     const nameFont = input.focusFont && input.highlights.has(series.id) ? input.focusFont : input.labelFont;
     const width = input.measure(text, nameFont).width;
-    const onLine: SlotCandidate[] = [];
-    const beside: SlotCandidate[] = [];
+    const candidates: SlotCandidate[] = [];
     // a fallback name never sits on a line: text stays in
     // front of every line, and a data line cannot break around it. With no
     // clear seat beside its line, the key row names the lines.
     const clear = (rect: Rect): boolean => !strokes.some((stroke) => stroke.hits(rect, 1));
     if (!input.beside) ordered.forEach((point, index) => {
       const rect = containedRect(input.plot, point.x, point.y - input.labelH / 2, width, input.labelH);
-      if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5)) onLine.push({ slot: `inline:${point.categoryId}`, rect, penalty: input.beside ? 2 * ordered.length + index : index, needsBacking: true });
+      if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5)) candidates.push({ slot: `inline:${point.categoryId}`, rect, penalty: index, needsBacking: true });
     });
     // Where no stretch of the line is clear, as between two close lines with
     // a gap wash, the name sits just over or under its line, as a name on a
@@ -552,32 +551,32 @@ export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 
       const edge = above ? rect.y - input.plot.y : input.plot.y + input.plot.h - rect.y - rect.h;
       return Math.min(edge, minOf(ys.filter((y) => above ? y < lineY : y > lineY).map((y) => above ? rect.y - y : y - rect.y - rect.h)));
     };
-    const roomy: { cand: SlotCandidate; room: number; index: number }[] = [];
+    const roomy: { cand: SlotCandidate; room: number }[] = [];
     // A sloped line can run through the seat over or under its own point: such a seat comes last, and the line breaks around the name there.
-    const ownLine = input.beside ? undefined : preparePolyline(drawnStroke(mark.points, input.interpolationFor(series)));
+    const ownLine = input.beside ? undefined : preparePolyline(stroke);
     const crossed: CrossedSeat[] = [];
     ordered.forEach((point, index) => {
       for (const [side, y] of [['over', point.y - input.labelH - 3], ['under', point.y + 3]] as const) {
         const rect = containedRect(input.plot, point.x, y, width, input.labelH);
         if (rect && !input.dividerXs.some((x) => x > rect.x - 3.5 && x < rect.x + rect.w + 3.5) && (!input.beside || clear(rect))) {
           const cand = { slot: `inline:${side}:${point.categoryId}`, rect, penalty: input.beside ? index : ordered.length + index };
-          if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y), index: roomy.length });
-          else if (!ownLine!.hits(rect, 1)) beside.push(cand);
+          if (input.beside) roomy.push({ cand, room: roomOf(rect, side === 'over', point.y) });
+          else if (!ownLine!.hits(rect, 1)) candidates.push(cand);
           else crossed.push({ ...cand, penalty: cand.penalty + ordered.length, needsBacking: true, turn: cand.penalty });
         }
       }
     });
-    pushAll(beside, crossed);
+    pushAll(candidates, crossed);
     // The fallback names stand where their line has the most room to its neighbours.
-    pushAll(beside, roomy.sort((a, b) => b.room - a.room || a.index - b.index).map(({ cand }, i) => ({ ...cand, penalty: i })));
-    const overSeats = beside.length;
+    if (input.beside) pushAll(candidates, roomy.sort((a, b) => b.room - a.room).map(({ cand }, i) => ({ ...cand, penalty: i })));
+    const overSeats = candidates.length;
     // A steep line leaves no room over or under it: its name stands beside it, level with a point.
     if (input.beside) ordered.forEach((point) => {
       for (const [side, x, y] of [['left', point.x - 4 - width, point.y - input.labelH], ['right', point.x + 4, point.y], ['left', point.x - 4 - width, point.y], ['right', point.x + 4, point.y - input.labelH], ['left', point.x - 6 - width, point.y - input.labelH / 2], ['right', point.x + 6, point.y - input.labelH / 2]] as const) {
         const rect = { x, y, w: width, h: input.labelH };
         if (rect.x < input.plot.x || rect.x + rect.w > input.plot.x + input.plot.w || rect.y < input.plot.y || rect.y + rect.h > input.plot.y + input.plot.h) continue;
         if (input.dividerXs.some((d) => d > rect.x - 3.5 && d < rect.x + rect.w + 3.5) || !clear(rect)) continue;
-        if (!beside.some((cand) => cand.rect.x === rect.x && cand.rect.y === rect.y)) beside.push({ slot: `inline:${side}:${point.categoryId}:${beside.length}`, rect, penalty: beside.length });
+        if (!candidates.some((cand) => cand.rect.x === rect.x && cand.rect.y === rect.y)) candidates.push({ slot: `inline:${side}:${point.categoryId}:${candidates.length}`, rect, penalty: candidates.length });
       }
     });
     // A seat beside a point with
@@ -588,12 +587,10 @@ export function placeInlineSeriesLabels(input: Pick<LineDomain, 'drawnSeries' | 
         const y = yAt(entry.points, x);
         return y === undefined ? [] : [y < rect.y ? rect.y - y : y > rect.y + rect.h ? y - rect.y - rect.h : 0];
       }))));
-      const side = beside.splice(overSeats);
+      const side = candidates.splice(overSeats);
       const airy = side.filter((cand) => airOf(cand.rect) >= input.labelH);
-      pushAll(beside, [...airy, ...side.filter((cand) => !airy.includes(cand))].map((cand, i) => ({ ...cand, penalty: overSeats + i })));
+      pushAll(candidates, [...airy, ...side.filter((cand) => !airy.includes(cand))].map((cand, i) => ({ ...cand, penalty: overSeats + i })));
     }
-    // The solver takes the first free seat in this order.
-    const candidates = input.beside ? [...beside, ...onLine] : [...onLine, ...beside];
     input.labelRequests.push({
       id: `series:${series.id}`,
       kind: 'series',
@@ -867,6 +864,7 @@ interface PointLabelSeed {
 
 interface PointLabelCandidate extends PointLabelSeed {
   x: number;
+  px: number;
   py: number;
   insideFill?: string;
   insidePaint?: Paint;
@@ -878,13 +876,6 @@ interface PointLabelCandidate extends PointLabelSeed {
 type PointTextInput = Pick<LineDomain, 'cats' | 'variant' | 'rebased' | 'absOf' | 'sharesWithheld'>
   & Pick<LineText, 'composeText' | 'composeEndText' | 'labelFont'> & Partial<Pick<LineText, 'composeShows' | 'composeEndShows'>>
   & Pick<LineEnv, 'measure' | 'highlights'> & Partial<Pick<LineEnv, 'pointHighlights'>> & ReturnType<typeof valueUnit>;
-
-interface PointLabelInput extends PointTextInput {
-  series: NormSer;
-  row: (number | null)[];
-  content: LabelContent;
-  categoryIndices?: number[];
-}
 
 /** The drawn point indexes and their extrema, in category order. */
 function drawnPointRange(row: (number | null)[]) {
@@ -900,29 +891,29 @@ function drawnPointRange(row: (number | null)[]) {
   return { drawn, min, max };
 }
 
-function pointLabelSeeds(input: PointLabelInput): PointLabelSeed[] {
-  const { series, row, cats } = input;
-  const { drawn, min, max } = drawnPointRange(row);
+type PointPick = ReturnType<typeof pointLabelSelection>[number];
+
+function pointLabelSeeds(input: PointTextInput & PointPick): PointLabelSeed[] {
+  const { series, row, cats, drawn, min, max } = input;
+  const single = input.content.length === 1 ? input.content[0] : undefined;
   const last = drawn[drawn.length - 1];
   const seeds: PointLabelSeed[] = [];
-  for (const ci of input.categoryIndices ?? drawn) {
+  for (const ci of input.only) {
     const category = cats[ci]!;
     const value = row[ci]!;
     if (value === null) continue;
     const cell = series.vals[ci]!;
     const args = pointValueArgs(input, ci, last);
-    let text = args.composeText(input.content, ...args.values);
-    if (typeof cell.labelOverride === 'string') {
-      text = authoredCellText(cell.labelOverride, {
-        composeText: args.composeText, variant: input.variant, abs: args.values[0], pct: args.values[1],
-        isPct: cell.isPct, unitSuffix: args.values[4], source: args.values[6], categoryId: category.id,
-      });
-    }
-    if (!text && cell.labelOverride !== false) continue;
     // An authored text prints the value where it says `${value}`; `label: false` prints none.
     const shows = typeof cell.labelOverride === 'string'
       ? cell.labelOverride.includes('${value}') ? args.composeShows?.(input.variant === 'stacked100-area' ? ['percent'] : ['absolute'], ...args.values) : undefined
       : cell.labelOverride === false ? undefined : args.composeShows?.(input.content, ...args.values);
+    // A single number already has its complete printed text in the record.
+    const text = typeof cell.labelOverride === 'string' ? authoredCellText(cell.labelOverride, {
+      composeText: args.composeText, variant: input.variant, abs: args.values[0], pct: args.values[1],
+      isPct: cell.isPct, unitSuffix: args.values[4], source: args.values[6], categoryId: category.id,
+    }) : (single === 'absolute' ? shows?.value : single === 'percent' ? shows?.['share.percent'] : undefined) ?? args.composeText(input.content, ...args.values);
+    if (!text && cell.labelOverride !== false) continue;
     const endpoint = ci === drawn[0] || ci === last;
     const extreme = value === min || value === max;
     const highlighted = input.highlights.has(series.id) || input.highlights.has(category.id) || input.pointHighlights?.has(category.id);
@@ -938,7 +929,7 @@ function pointLabelSeeds(input: PointLabelInput): PointLabelSeed[] {
  * (an area's first value takes that unit too);
  * a rebased index has no source. The arguments after the content.
  */
-function pointValueArgs(input: PointLabelInput, ci: number, last: number | undefined): {
+function pointValueArgs(input: PointTextInput & Pick<PointPick, 'series' | 'row' | 'content'>, ci: number, last: number | undefined): {
   composeText: ComposeText;
   composeShows: ComposeShows | undefined;
   values: [abs: number | null, pct: number | null, catLabel: string, serLabel: string, unitSuffix: string, authoredPct: boolean, source: NormSer | undefined, categoryId: Id];
@@ -1023,20 +1014,15 @@ type PointSeatInput = Pick<LineDomain, 'cats' | 'variant' | 'isStacked' | 'cumTo
   paintCss: LinePaints['css'];
 };
 
-function buildPointCandidates(input: PointLabelInput & PointSeatInput & {
-  dataIdx: number;
-  /** The points to label, chosen by the caller. */
-  categoryIndices: number[];
-}): PointLabelCandidate[] {
+function buildPointCandidates(input: PointTextInput & PointPick & PointSeatInput): PointLabelCandidate[] {
   const { series, dataIdx, row } = input;
   return pointLabelSeeds(input).map((seed) => {
     const { ci, w: width } = seed;
-    const value = row[ci]!;
-    const py = input.isStacked ? input.y(input.cumTop[dataIdx]![ci]!) : input.y(value!);
-    const center = width <= input.plot.w ? Math.max(input.plot.x + width / 2, Math.min(input.xOf(ci), input.plot.x + input.plot.w - width / 2)) : input.xOf(ci);
-    const candidate: PointLabelCandidate = { ...seed, x: center, py };
+    const px = input.xOf(ci), py = input.y(input.isStacked ? input.cumTop[dataIdx]![ci]! : row[ci]!);
+    const center = width <= input.plot.w ? Math.max(input.plot.x + width / 2, Math.min(px, input.plot.x + input.plot.w - width / 2)) : px;
+    const candidate: PointLabelCandidate = { ...seed, x: center, px, py };
     if (input.isStacked) {
-      candidate.bandTop = input.y(input.cumTop[dataIdx]![ci]!);
+      candidate.bandTop = py;
       candidate.bandBot = input.y(input.cumBot[dataIdx]![ci]!);
       if (input.paintedAreaCats.get(series.id)?.has(ci)) {
         candidate.insidePaint = input.areaFillPaint(series, dataIdx);
@@ -1066,25 +1052,6 @@ function insideBandEdges(rect: Rect, edges: { top: readonly Point[]; bottom: rea
   return { ...rect, y: (top + bottom) / 2 - labelH / 2 };
 }
 
-/**
- * The category indices of each drawn run of a row: one run over every
- * value when the line bridges its gaps, split at each null when it does
- * not (`interpolateGaps: false`), so no phantom segment spans a gap.
- */
-function drawnRuns(row: readonly (number | null)[], interpolateGaps: boolean): number[][] {
-  const runs: number[][] = [];
-  let run: number[] = [];
-  row.forEach((value, ci) => {
-    if (value !== null) run.push(ci);
-    else if (!interpolateGaps && run.length > 0) {
-      runs.push(run);
-      run = [];
-    }
-  });
-  if (run.length > 0) runs.push(run);
-  return runs;
-}
-
 /** The to-date words and where they print. */
 export interface ToDateWords { ids: ReadonlySet<Id>; words: string; theme: Theme; measure: TextMeasurer }
 
@@ -1112,11 +1079,11 @@ export function lineToDateIds(env: LineEnv, domain: LineDomain, text: Pick<LineT
 }
 
 type PointValueInput = Parameters<typeof pointLabelSelection>[0] & PointTextInput & PointSeatInput
-  & Pick<LineEnv, 'density'> & Pick<LineDomain, 'clamp' | 'interpolationFor'> & Pick<LineArea, 'step'> & Pick<LineText, 'labelH'> & Pick<LinePaints, 'markerExtent'> & {
+  & Pick<LineEnv, 'density'> & Pick<LineDomain, 'clamp' | 'interpolationFor' | 'compositionInvalidAt'> & Pick<LineArea, 'step'> & Pick<LineText, 'labelH'> & Pick<LinePaints, 'markerExtent'> & {
     /** The only line of a grid panel: its last value may stand up to one line off its point before a key row takes it. */
     loneInPanel: boolean;
     shapeSides: boolean;
-    drawnEdges: ReadonlyMap<Id, { runs: Point[][]; bottom?: Point[] }> | undefined;
+    rendered: LineMarkGeometry['rendered'] | undefined;
     labelRequests: LabelRequest[];
     /** A series whose values the chart hides and names in the note line (a Rest series, labels.restSeries). */
     restHidden: (series: NormSer) => boolean;
@@ -1182,28 +1149,28 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
   // The solver must try the whole row before it retries the alternate subset.
   // A high and a low value more than three lines apart sit in different rows, so a wide one
   // over a point never takes the room of one under another (the maximum and the minimum of a series).
-  const pys = input.candidates.map((candidate) => candidate.py);
+  const pys = input.regularRow || input.isStacked ? [] : input.candidates.map((candidate) => candidate.py);
   const low = minOf(pys), high = maxOf(pys);
   const split = !input.isStacked && high - low > 3 * input.labelH ? (low + high) / 2 : Infinity;
-  const keep = input.regularRow ? input.candidates.map(candidate => !candidate.suppressed)
+  const keep = input.regularRow ? undefined
     : sweepHide(input.candidates.map((candidate) => ({ start: candidate.x - candidate.w / 2, size: candidate.w, priority: candidate.suppressed ? -Infinity : candidate.priority, lane: candidate.py > split ? 1 : 0 })), 4);
   const lastDrawn = input.series.vals.reduce((last, cell, ci) => (cell.v === null ? last : ci), -1);
   const firstDrawn = input.series.vals.findIndex((cell) => cell.v !== null);
   const { ownQueries, otherQueries } = input;
   input.candidates.forEach((candidate, index) => {
-    const category = input.cats[candidate.ci]!;
-    const name = `${input.series.label} in ${category.label ?? category.id}`;
+    const { x, px, py, ci } = candidate;
+    const category = input.cats[ci]!;
     // A running category's value says so under it, in the secondary step and the muted ink.
     const words = !input.isStacked && input.toDate?.ids.has(category.id) ? toDateLabel(candidate.text, input.labelFont, input.toDate.words, input.toDate.theme, input.toDate.measure) : undefined;
     const labelH = words?.size.height ?? input.labelH;
     const w = words?.size.width ?? candidate.w;
-    const redundant = candidate.suppressed || !keep[index];
+    const redundant = candidate.suppressed || keep?.[index] === false;
     // An authored label string keeps every seat a computed value gives up.
-    const authored = typeof input.series.vals[candidate.ci]?.labelOverride === 'string';
-    const namedEnd = input.namedEnd && candidate.ci === lastDrawn;
+    const authored = typeof input.series.vals[ci]?.labelOverride === 'string';
+    const namedEnd = input.namedEnd && ci === lastDrawn;
     const computed = !namedEnd && !authored;
-    const continuedEnd = input.continued && (candidate.ci === firstDrawn || candidate.ci === lastDrawn);
-    const value = input.row?.[candidate.ci];
+    const continuedEnd = input.continued && (ci === firstDrawn || ci === lastDrawn);
+    const value = input.row?.[ci];
     const clipped = input.clamp && value != null && clipRecordFor(input.clamp, value);
     // A seat beside the point centres 4px + half the value off it: nearer the
     // neighbour's point where the step is narrower than the value plus 8px.
@@ -1215,7 +1182,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
     // A Rest series prints no value by default on the dashboard target (labels.restSeries); the note line owes it.
     const rest = input.restHidden === true && !candidate.suppressed;
     const restFields = rest ? restValueHiding(`${input.series.label} ${candidate.text} (${noteName(category)})`) : {};
-    const farSeats = continuedEnd || clipped || (input.loneInPanel && candidate.ci === lastDrawn);
+    const farSeats = continuedEnd || clipped || (input.loneInPanel && ci === lastDrawn);
     const nearOnly = computed && !farSeats;
     let sliver = false;
     let slots: SlotCandidate[];
@@ -1236,15 +1203,15 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       // A band also starts or ends next to a category it does not fill (n.m., n/a):
       // the box moves inward there too, so it never hangs half on the page.
       const painted = input.painted;
-      if (painted?.has(candidate.ci)) {
-        if (candidate.ci > 0 && !painted.has(candidate.ci - 1)) ends[0] = Math.max(ends[0]!, input.xOf(candidate.ci) + 5);
-        if (candidate.ci < input.cats.length - 1 && !painted.has(candidate.ci + 1)) ends[1] = Math.min(ends[1]!, input.xOf(candidate.ci) - 5);
+      if (painted?.has(ci)) {
+        if (ci > 0 && !painted.has(ci - 1)) ends[0] = Math.max(ends[0]!, px + 5);
+        if (ci < input.cats.length - 1 && !painted.has(ci + 1)) ends[1] = Math.min(ends[1]!, px - 5);
       }
       // A category with no drawn neighbour stands as a short column
       // centred on its point (marks.ts), so its value centres there too.
-      const lone = input.row !== undefined && (input.row[candidate.ci - 1] ?? null) === null && (input.row[candidate.ci + 1] ?? null) === null;
-      const x = lone ? candidate.x : Math.max(ends[0]! + candidate.w / 2, Math.min(candidate.x, ends[1]! - candidate.w / 2));
-      const centred = containedRect(input.plot, x, (candidate.bandTop! + candidate.bandBot!) / 2 - input.labelH / 2, candidate.w, input.labelH);
+      const lone = input.row !== undefined && (input.row[ci - 1] ?? null) === null && (input.row[ci + 1] ?? null) === null;
+      const bandX = lone ? x : Math.max(ends[0]! + candidate.w / 2, Math.min(x, ends[1]! - candidate.w / 2));
+      const centred = containedRect(input.plot, bandX, (candidate.bandTop! + candidate.bandBot!) / 2 - input.labelH / 2, candidate.w, input.labelH);
       // a value inside its band keeps off the band's own edges. A
       // box a steep edge crosses moves into the widest window the band keeps
       // open over the box's span; a band that keeps none drops the value as
@@ -1256,17 +1223,14 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       const aboveTop = input.topBand && authored
         // Right of the point, or where a forecast divider moved the value, on its actual side.
         ? containedRect({ ...input.plot, y: input.plot.y - input.labelH - 8, h: input.plot.h + input.labelH + 8 },
-          candidate.x !== input.xOf(candidate.ci) ? candidate.x : input.xOf(candidate.ci) + 8 + candidate.w / 2, candidate.bandTop! - input.labelH - 6, candidate.w, input.labelH)
+          x !== px ? x : px + 8 + candidate.w / 2, candidate.bandTop! - input.labelH - 6, candidate.w, input.labelH)
         : null;
+      const thin = !fits || !!centred && !rect || input.density !== 'full' && bandH < SLIVER_MIN_H;
       if (aboveTop) {
-        const leaderFrom = { x: input.xOf(candidate.ci), y: (candidate.bandTop! + candidate.bandBot!) / 2 };
-        if (!fits || (centred && !rect) || (input.density !== 'full' && bandH < SLIVER_MIN_H)) slots = [{ slot: 'aboveBand', rect: aboveTop, penalty: 0, leaderFrom }];
+        const leaderFrom = { x: px, y: (candidate.bandTop! + candidate.bandBot!) / 2 };
+        if (thin) slots = [{ slot: 'aboveBand', rect: aboveTop, penalty: 0, leaderFrom }];
         else if (rect) slots.push({ slot: 'aboveBand', rect: aboveTop, penalty: 1, leaderFrom });
-      }
-      if (!aboveTop && (!fits || (centred && !rect) || (input.density !== 'full' && bandH < SLIVER_MIN_H))) {
-        if (!candidate.suppressed && !rest) input.lost.sliver.push(name);
-        sliver = true;
-      }
+      } else sliver = thin;
     } else {
       // Where other lines pass, a value sits nearest its own point,
       // first on the side away from them, and never nearer another series'
@@ -1276,14 +1240,13 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       // two rank lines always belongs to the line under it; a side away from
       // the other lines would flip from point to point and leave the top
       // rank no seat at all.
-      const away = input.bump ? 'above' : sideAwayFrom({ x: input.xOf(candidate.ci), y: candidate.py }, input.others);
+      const away = input.bump ? 'above' : input.others.length ? sideAwayFrom({ x: px, y: py }, input.others) : undefined;
       // The fill of an area below zero lies over its edge, so its end values read under it.
-      const fillOver = input.zeroY !== undefined && candidate.py > input.zeroY && (candidate.ci === firstDrawn || candidate.ci === lastDrawn);
+      const fillOver = input.zeroY !== undefined && py > input.zeroY && (ci === firstDrawn || ci === lastDrawn);
       const order = away === 'below' || fillOver ? ['below', 'above', 'belowShifted', 'aboveShifted']
         : away === 'above' ? ['above', 'below', 'aboveShifted', 'belowShifted']
           : ['above', 'aboveShifted', 'below', 'belowShifted'];
-      const px = input.xOf(candidate.ci);
-      const markerExtra = Math.max(0, (input.markerRadiusOf?.(candidate.ci) ?? 3) - 3);
+      const markerExtra = Math.max(0, (input.markerRadiusOf?.(ci) ?? 3) - 3);
       // Own marks do not block their labels in the solver, so these seats keep the marker gap.
       const clearMarker = (slot: string, rect: Rect): Rect => markerExtra === 0 ? rect : {
         ...rect,
@@ -1293,11 +1256,10 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       };
       // A line through the point itself holds the same value there: the value
       // reads true for it too, so it rivals no seat (cohort curves meet).
-      const at = { x: px, y: candidate.py, w: 0, h: 0 };
+      const at = { x: px, y: py, w: 0, h: 0 };
       // Only a line through the same point is the same value (numeric tolerance).
       // At 1.5 px a neighbour one unit off (83 against 84 on a short plot) lost its rival seat check.
-      const rivals = otherQueries.filter(stroke => !stroke.closerThan(at, 1e-6));
-      const { x, py, ci } = candidate;
+      const rivals = otherQueries.length ? otherQueries.filter(stroke => !stroke.closerThan(at, 1e-6)) : otherQueries;
       const first = ci === firstDrawn, last = ci === lastDrawn;
       const early = last && ci < input.cats.length - 1;
       const lateFirst = first && firstDrawn > 0 && !input.bump;
@@ -1396,13 +1358,13 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
         return !rivals.some(stroke => stroke.closerThan(rect, own));
       }).sort((a, b) => a.penalty - b.penalty);
     }
-    const preferred = sliver || continuedEnd ? undefined : input.shapeSide?.get(candidate.ci);
+    const preferred = sliver || continuedEnd ? undefined : input.shapeSide?.get(ci);
     if (preferred) {
       const held = slots.filter(slot => slot.slot === preferred);
       // An anomaly corridor must also block a preferred endpoint seat.
       slots = [...held.map(slot => preferred === 'left' || preferred === 'right' ? { ...slot, overRules: false } : slot), ...slots.filter(slot => slot.slot !== preferred)];
     }
-    if (!sliver && !candidate.suppressed && !rest && !keep[index]) input.lost.thinned.push(name);
+    if ((sliver || redundant) && !candidate.suppressed && !rest) (sliver ? input.lost.sliver : input.lost.thinned).push(`${input.series.label} in ${category.label ?? category.id}`);
     const request: LabelRequest = { id: `point:${input.series.id}:${category.id}`, kind: 'point', role: composedTextRole(candidate.text), owner: { seriesId: input.series.id, categoryId: category.id }, text: candidate.text, ...(candidate.shows ? { shows: candidate.shows } : {}), lines: words?.lines ?? [candidate.text], ...words?.request, typeRole: 'label', font: input.labelFont, priority: candidate.priority, redundant: sliver || redundant, ...lost, ...restFields, candidates: slots };
     // A sliver has its own warning and never takes a density seat.
     if (sliver) request.quietWhenCrowded = true;
@@ -1411,7 +1373,7 @@ function pushPointRequests(input: Omit<PointValueInput, 'restHidden'> & {
       if (candidate.highlighted) request.keepWhenDense = true;
       if (!input.isStacked) {
         if (!input.bump) {
-          request.anchor = { x: input.xOf(candidate.ci), y: candidate.py };
+          request.anchor = { x: px, y: py };
           if (computed) request.ownStrokeClear = true;
         }
         request.ownStroke = ownQueries;
@@ -1442,7 +1404,7 @@ export function pointLabelSelection(input: Pick<LineDomain, 'cats' | 'labelOnly'
   valueContent: LabelContent;
   /** The points options.anomaly flagged: each prints its value in every mode, as a flagged column does. */
   flagged?: { seriesId: Id; at: ReadonlySet<number> };
-}): { series: NormSer; dataIdx: number; row: (number | null)[]; content: LabelContent; only: number[]; lastActual?: number }[] {
+}) {
   const pointContent = input.contentOf('point', input.valueContent);
   const content = pointContent ?? input.valueContent;
   const mode = pointContent === null ? 'none' : input.valueLabels;
@@ -1471,7 +1433,7 @@ export function pointLabelSelection(input: Pick<LineDomain, 'cats' | 'labelOnly'
     const only = drawn.filter(ci => (ci !== withheld || keepAuthoredLast) && (ci !== first || !input.firstWithheld?.has(series.id))
       && (selected(ci) || ci === extra || flagged?.has(ci) || !textOnly && typeof series.vals[ci]?.labelOverride === 'string'
         || mode !== 'none' && input.pointHighlights?.has(input.cats[ci]!.id) && series.vals[ci]?.labelOverride !== false));
-    return only.length > 0 ? [{ series, dataIdx, row, content, only, ...(extra >= 0 ? { lastActual: extra } : {}) }] : [];
+    return only.length > 0 ? [{ series, dataIdx, row, content, drawn, min, max, only, ...(extra >= 0 ? { lastActual: extra } : {}) }] : [];
   });
 }
 
@@ -1506,31 +1468,34 @@ export function pointLabelEndRoom(input: Parameters<typeof pointLabelSelection>[
   shapeEnd: boolean;
   /** A continuous axis's last point stands at the plot end: its room counts the to-date words under the value. */
   endToDate?: ToDateWords;
-}): { left: number; right: number } {
+}) {
   const room = { left: 0, right: 0 };
+  const rooms = input.shapeSides ? [room, { ...room }] : [room];
   const last = input.cats.length - 1;
-  if (input.isStacked || last < 0) return room;
+  if (input.isStacked || last < 0) return rooms;
   for (const pick of pointLabelSelection(input)) {
-    const categoryIndices = pick.only.filter((ci) => ci === 0 || ci === last);
-    for (const seed of pointLabelSeeds({ ...input, series: pick.series, row: pick.row, content: pick.content, categoryIndices })) {
+    const only = pick.only.filter((ci) => ci === 0 || ci === last);
+    for (const seed of pointLabelSeeds({ ...input, ...pick, only })) {
       if (seed.suppressed) continue;
-      const shape = input.shapeSides && pick.row.filter(value => value !== null).length > 1;
       const sideGap = 7 + Math.max(0, (input.markerExtent(pick.series, pick.dataIdx, seed.ci)?.reach ?? 3) - 3);
-      if (seed.ci === 0) room.left = Math.max(room.left, (shape ? seed.w + sideGap : seed.w / 2) + PLOT_END_AIR);
       const words = seed.ci === last && input.endToDate?.ids.has(input.cats[last]!.id)
         ? toDateLabel(seed.text, input.labelFont, input.endToDate.words, input.endToDate.theme, input.endToDate.measure)?.size.width ?? seed.w : seed.w;
-      if (seed.ci === last) room.right = Math.max(room.right, (shape && input.shapeEnd ? words + sideGap : words / 2) + PLOT_END_AIR);
+      for (const edge of rooms) {
+        const shape = edge === room && input.shapeSides && pick.drawn.length > 1;
+        if (seed.ci === 0) edge.left = Math.max(edge.left, (shape ? seed.w + sideGap : seed.w / 2) + PLOT_END_AIR);
+        if (seed.ci === last) edge.right = Math.max(edge.right, (shape && input.shapeEnd ? words + sideGap : words / 2) + PLOT_END_AIR);
+      }
     }
   }
-  return room;
+  return rooms;
 }
 
 /** The width of each value the point pass prints, keyed `${seriesId}:${categoryIndex}`. */
 export function pointValueWidths(input: PointValueInput): Map<string, number> {
   const widths = new Map<string, number>();
-  for (const { series, row, content, only } of pointLabelSelection(input)) {
-    for (const seed of pointLabelSeeds({ ...input, composeShows: undefined, composeEndShows: undefined, series, row, content, categoryIndices: only })) {
-      if (!seed.suppressed) widths.set(`${series.id}:${seed.ci}`, seed.w);
+  for (const pick of pointLabelSelection(input)) {
+    for (const seed of pointLabelSeeds({ ...input, composeShows: undefined, composeEndShows: undefined, ...pick })) {
+      if (!seed.suppressed) widths.set(`${pick.series.id}:${seed.ci}`, seed.w);
     }
   }
   return widths;
@@ -1540,31 +1505,32 @@ export function placePointValueLabels(input: PointValueInput): void {
   const selected = pointLabelSelection(input);
   if (!selected.length) return;
   const lost = { sliver: [] as string[], thinned: [] as string[] };
-  const strokesOf = new Map(input.drawnSeries.map((series) => {
-    const row = input.pv[input.rowOf.get(series)!]!;
-    const runs = input.isStacked ? [] : input.drawnEdges?.get(series.id)?.runs ?? drawnRuns(row, series.interpolateGaps).map((run) =>
-      drawnStroke(run.map((ci) => ({ x: input.xOf(ci), y: input.y(row[ci]!) })), input.interpolationFor(series)));
+  const drawnEdges = input.rendered?.rangeEdges;
+  const strokesOf = new Map(input.drawnSeries.map((series, i) => {
+    // Only the trial before the marks needs to project the points here.
+    const runs = input.isStacked ? [] : drawnEdges?.get(series.id)?.runs ?? (input.rendered?.geometries[i]?.runs ?? lineRuns(input, series, i))
+      .map(run => drawnStroke(run, input.interpolationFor(series)));
     const stroke = { runs, queries: undefined as PolylineQueries[] | undefined };
     return [series.id, stroke] as const;
   }));
-  for (const { series, dataIdx, row, content, only, lastActual } of selected) {
+  for (const pick of selected) {
+    const { series, dataIdx, row, lastActual, drawn: indices } = pick;
+    const seriesFont = input.focusFont && input.highlights.has(series.id) ? input.focusFont : input.labelFont;
+    const candidates = buildPointCandidates({ ...input, labelFont: seriesFont, ...pick });
     const shapeSide = input.shapeSides ? new Map<number, string>() : undefined;
-    if (shapeSide) {
-      const runs = drawnRuns(row, series.interpolateGaps);
-      const first = runs[0]?.[0], last = runs.at(-1)?.at(-1);
-      if (first !== undefined && last !== undefined && first !== last) {
-        shapeSide.set(first, 'left');
-        shapeSide.set(last, 'right');
-        for (const run of runs) for (let i = 1; i < run.length - 1; i++) {
-          const ci = run[i]!, py = input.y(row[ci]!);
-          const before = input.y(row[run[i - 1]!]!), after = input.y(row[run[i + 1]!]!);
-          if (py < before && py < after) shapeSide.set(ci, 'above');
-          else if (py > before && py > after) shapeSide.set(ci, 'below');
-        }
+    if (shapeSide && indices.length > 1) {
+      const first = indices[0]!, last = indices.at(-1)!;
+      shapeSide.set(first, 'left');
+      shapeSide.set(last, 'right');
+      // A gap breaks the run unless the line bridges it.
+      if (pick.only.some(ci => ci !== first && ci !== last)) for (let i = 1; i < indices.length - 1; i++) {
+        const ci = indices[i]!, prev = indices[i - 1]!, next = indices[i + 1]!;
+        if (!series.interpolateGaps && (prev !== ci - 1 || next !== ci + 1)) continue;
+        const py = input.y(row[ci]!), before = input.y(row[prev]!), after = input.y(row[next]!);
+        if (py < before && py < after) shapeSide.set(ci, 'above');
+        else if (py > before && py > after) shapeSide.set(ci, 'below');
       }
     }
-    const seriesFont = input.focusFont && input.highlights.has(series.id) ? input.focusFont : input.labelFont;
-    const candidates = buildPointCandidates({ ...input, labelFont: seriesFont, series, dataIdx, row, content, categoryIndices: only });
     // A value near its forecast divider moves to the actual side,
     // clear of the divider claim and the solver's 2px pad.
     for (const candidate of candidates) {
@@ -1581,14 +1547,14 @@ export function placePointValueLabels(input: PointValueInput): void {
       for (const query of stroke.queries ??= stroke.runs.map(preparePolyline)) otherQueries.push(query);
     }
     const edge = (cum: number[][]) => drawnStroke(input.cats.map((_, ci) => ({ x: input.xOf(ci), y: input.y(cum[dataIdx]![ci]!) })), input.interpolationFor(series));
-    const drawn = input.drawnEdges?.get(series.id);
+    const drawn = drawnEdges?.get(series.id);
     const bandEdges = input.isStacked ? { top: drawn?.runs.flat() ?? edge(input.cumTop), bottom: drawn?.bottom ?? edge(input.cumBot) } : undefined;
     const namedEnd = input.valueLabels !== 'all' && !input.isStacked && !input.bump && (input.endNamed.has(series.id)
       || input.labelRequests.some(request => request.kind === 'series' && request.owner.seriesId === series.id));
     // Every highlight mode, fade included: fade has no focus font, but its focus value needs the seat too.
     pushPointRequests({
       ...input, labelFont: seriesFont, shapeSide, candidates, series, row, ownQueries, others, otherQueries, bandEdges, namedEnd, lost,
-      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: input.drawnEdges !== undefined,
+      markerRadiusOf: (ci) => input.markerExtent(series, dataIdx, ci)?.reach, continued: drawnEdges !== undefined,
       highlighted: input.highlights.has(series.id) && !input.bump && input.variant === 'line', regularRow: input.valueLabels === 'all' && !input.isStacked,
       besideLast: !input.endNamed.has(series.id), nameBeside: input.pins?.[`series:${series.id}`] === 'besideEnd',
       topBand: input.isStacked && dataIdx === input.drawnSeries.length - 1, painted: input.isStacked ? input.paintedAreaCats.get(series.id) : undefined,

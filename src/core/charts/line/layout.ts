@@ -19,8 +19,7 @@ import { seriesTextPaint, emphasisWeight, dashToken, secondaryFont, strokeToken 
  * `layoutLine` runs five phases: domain and scales (domain.ts,
  * paints.ts, plot.ts), mark geometry (scene.ts), label planning (labelPlan.ts)
  * with the solver, annotations through the `runAnnotatePass` call,
- * and the geometry assembly below. The frame and the marks claim into
- * indexes of their own, which this function commits in claim order.
+ * and the geometry assembly below. The marks claim after the frame.
  */
 
 import { maxOf, minOf } from '../../arrays';
@@ -35,7 +34,7 @@ import type { AnchorResolution, AnnotatePassResult } from '../../annotate';
 import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
-import { rectsOverlap, type Rect } from '../../geometry';
+import { rectContains, rectsOverlap, type Rect } from '../../geometry';
 import { requestMemo } from '../../layoutPlan';
 import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotFloorOf, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
@@ -949,6 +948,8 @@ interface LineDraw {
   /** LineArea.movedBy of every pass since the last top-level one. */
   moved: LineArea['movedBy'][];
   movedBy: Map<LineGeometry, LineArea['movedBy'][]>;
+  initial?: { options: LineOptions; air: number };
+  firstLoss?: { movedBy: LineArea['movedBy']; air: number };
   /** In some pass the seats that a name's own line crosses would move a label in their turn: only then is the drawing with them another one. */
   turned?: boolean;
   prepared?: { domain: LineDomain; warnings: LintWarning[] };
@@ -991,7 +992,11 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   let options = withLocaleStrings(authoredOptions as LineOptions);
   const { times: before } = marginAir;
   draw.scaled = false;
-  let geometry = layoutWith(options, gridKey);
+  draw.initial ??= { options, air: before };
+  const miss = KEY_FIRST in options && draw.firstLoss;
+  if (miss) marginAir.times += miss.air;
+  let geometry = layoutWith(miss ? namedInKey(options) : options, gridKey);
+  if (miss) draw.moved.unshift(miss.movedBy);
   if (draw.scaled) options = withValueAxis(options);
   const env = resolveLineEnv(options, []);
   const plain = shorterMeans(draw.data, options, geometry);
@@ -1130,22 +1135,20 @@ function withLabelRoom(options: LineOptions, geometry: LineGeometry, layoutWith:
     if (KEY_FIRST in now) Object.assign(next, { [KEY_FIRST]: true });
     [now, at] = [next, nextOptions];
   };
-  if (options.variant !== 'bump') {
-    const ids = () => new Set(now.labels.filter(label => label.kind === 'point' && label.hidden).map(label => label.id));
-    let hidden = ids();
-    if (hidden.size && (options.valueLabels === 'extremes' || options.valueLabels === 'all')) {
-      const inner = now.marks.series.some(({ seriesId, points }) => {
-        const ys = points.map(point => point.y), top = minOf(ys), bottom = maxOf(ys);
-        return points.some(p => (p.y === top || p.y === bottom) && hidden.has(`point:${seriesId}:${p.categoryId}`));
-      });
-      if (inner && (options.valueLabels === 'extremes' || moves(now, { inner: true }))) more({ [POINT_ROOM]: { inner: true } });
-      if (geometry !== now) hidden = ids();
-    }
-    if (hidden.size) {
-      const ends = new Set(now.marks.series.flatMap(({ seriesId, points }) => points.length ? [points[0]!, points.at(-1)!]
-        .map(p => `point:${seriesId}:${p.categoryId}`).filter(id => hidden.has(id)) : []));
-      if (ends.size && moves(now, { ends })) more({ [POINT_ROOM]: { ...pointRoomOf(at), ends } }, true);
-    }
+  const ids = () => new Set(now.labels.filter(label => label.kind === 'point' && label.hidden).map(label => label.id));
+  let hidden = ids();
+  if (hidden.size && (options.valueLabels === 'extremes' || options.valueLabels === 'all')) {
+    const inner = now.marks.series.some(({ seriesId, points }) => {
+      const ys = points.map(point => point.y), top = minOf(ys), bottom = maxOf(ys);
+      return points.some(p => (p.y === top || p.y === bottom) && hidden.has(`point:${seriesId}:${p.categoryId}`));
+    });
+    if (inner && (options.valueLabels === 'extremes' || moves(now, { inner: true }))) more({ [POINT_ROOM]: { inner: true } });
+    if (geometry !== now) hidden = ids();
+  }
+  if (hidden.size) {
+    const ends = new Set(now.marks.series.flatMap(({ seriesId, points }) => points.length ? [points[0]!, points.at(-1)!]
+      .map(p => `point:${seriesId}:${p.categoryId}`).filter(id => hidden.has(id)) : []));
+    if (ends.size && moves(now, { ends })) more({ [POINT_ROOM]: { ...pointRoomOf(at), ends } }, true);
   }
   if (now.labels.some((label) => label.hidden && label.id.startsWith('target-label:'))) more({ [GOAL_SEATS]: true });
   return now;
@@ -1368,7 +1371,9 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   const names = !env.isBump && !domain.isArea && !domain.fan && reserves.endpoint.endLabels.length ? placeEndNames(env, domain, area, paints, text, reserves, lineEnds(domain, area)) : undefined;
   if (names?.bounded?.widen) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
   if (names?.bounded?.fallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
-  const scene = layoutLineMarks(env, domain, area, paints, text, reserves, warnings);
+  // Retries need the original marks. Time ticks and targets query them without the frame.
+  const separate = options.seriesLabels === 'inline' || domain.labelModes.values === 'extremes' || reserves.annList.length || domain.x || domain.targets.length;
+  const scene = layoutLineMarks(env, domain, area, paints, text, reserves, warnings, separate ? undefined : occupied);
   // Every inline name must fit entirely inside the plot. When even one line of type is
   // taller, the fallback cannot name a drawn series and the key will carry the names.
   if (usesInlineFallback(options) && reserves.endpoint.inlineNamesEnabled && measure === defaultMeasurer
@@ -1377,8 +1382,25 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     return layoutLinePass(draw, namedInKey(options));
   }
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
-  commitClaims(occupied, scene.claims, true);
+  if (separate) commitClaims(occupied, scene.claims, true);
   const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings, names);
+  // A lone last value with a clear first seat beyond the last point has no rival to its right.
+  // Only category names remain. They cannot change the margin comparison when the same value still fits.
+  const end = plan.labelRequests[0], seat = end?.candidates[0];
+  if (draw.initial?.options === options && !gridKey && !area.sideEndRoom && !keepsRightMargin(options)
+    && !separate && reserves.centredEndRoom && domain.labelModes.values === 'last' && domain.labelModes.series === 'none'
+    && !domain.running.size && !domain.anomaly && scene.marks.series.length === 1 && !options.events && !options.labelOffsets && !options.labelPlacements
+    && measure === defaultMeasurer && env.density !== 'minimal' && end?.kind === 'point' && end.noLeader && !end.redundant
+    && end.owner.categoryId === domain.cats.at(-1)?.id && seat?.slot === 'right' && !seat.leaderFrom) {
+    const { rect } = seat, right = canvasMargin(theme, size.width).right;
+    const past = rect.x + rect.w - size.width + right;
+    if (past > 1 && rectContains({ x: 0, y: 0, w: size.width, h: size.height }, rect, 0) && !occupied.hits(rect, 2)
+      && !occupied.tickColumns?.some(column => rectsOverlap(column, rect))
+      && plan.labelRequests.every(l => l === end || l.kind === 'category' && l.candidates.every(c => !rectsOverlap(c.rect, rect, 2)))) {
+      const next = layoutLinePass(draw, { ...options, [END_VALUE_ROOM]: Math.ceil(past) } as LineOptions);
+      if (next.labels.some(l => l.id === end.id && !l.hidden && !l.leader && l.rect.x + l.rect.w - size.width + right <= 1)) return next;
+    }
+  }
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
   if (pointLabelsFollowShape(env, domain) && reserves.annList.some(ann => ann.kind === 'band' && ann.style === 'corridor')) {
@@ -1465,7 +1487,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   const joint = (options as { [DIFF_FIRST]?: boolean })[DIFF_FIRST] === true;
   let annResult: AnnotatePassResult | undefined;
   const solve = (requests: LabelRequest[], onHidden?: (label: PlacedLabel) => void): SolveResult => {
-    if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden);
+    if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden, index => { occupied = index; });
     annResult = annotateLine(head, scene, occupied, requests);
     const ids = new Set(requests.map((request) => request.id));
     const placed = annResult.labels.filter((label) => ids.has(label.id));
@@ -1490,7 +1512,9 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     }
   };
   const seated = seat((onHidden) => solve(plan.labelRequests, onHidden));
-  if (!draw.turned && options.seriesLabels === 'inline') {
+  // Before any series name has a seat, changing their seat order cannot free one for the first missing name.
+  if (!draw.turned && options.seriesLabels === 'inline' && (seated || joint || solveCtx.labelOffsets || solveCtx.valueRows
+    || occupied.snapshot(c => c.kind === 'label' && c.owner.seriesId !== undefined, true).length)) {
     const requests = seatsInTurn(plan.labelRequests, seated?.placed);
     const turned = requests && !joint ? seat((onHidden) => solveLabels(requests, freshIndex(), solveCtx, onHidden)) : seated;
     draw.turned = requests !== undefined && joint || turned?.placed.length !== seated?.placed.length
@@ -1542,7 +1566,14 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     const lost = solved.placed.flatMap(label => label.kind === 'point' && label.hidden === 'collision' &&
       (label.owner.categoryId === domain.cats[domain.lastIdxOf.get(label.owner.seriesId ?? '') ?? -1]?.id
         || domain.x?.range && domain.isArea && label.owner.categoryId === domain.cats[0]?.id) ? [label.id] : []);
-    if (lost.length) return { lost, movedBy: area.movedBy };
+    if (lost.length) {
+      // KEY_FIRST changes only leaders at tied ends before this point. Without a tie it repeats the same loss.
+      if (draw.initial?.options === options && !gridKey && !joint && measure === defaultMeasurer) {
+        const ends = [...plan.endpointLeaderAnchors.values()];
+        if (!ends.some((a, i) => ends.some((b, k) => k < i && Math.abs(a.y - b.y) < 1e-6))) draw.firstLoss = { movedBy: area.movedBy, air: marginAir.times - draw.initial.air };
+      }
+      return { lost, movedBy: area.movedBy };
+    }
   }
   keepEndValueOrder(solved.placed, plan.labelRequests, solveCtx.pins, solveCtx.labelOffsets);
   applyValueAxisTitleInk(solved.placed);
