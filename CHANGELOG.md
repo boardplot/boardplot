@@ -106,6 +106,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Area: the first and last value of an area below zero print under its edge, or inside the fill in a text colour that contrasts with it. Before, they could be unreadable or missing.
 - Area: other lines stand apart from a filled first series, also when their colour is close to the fill.
 - A line leaves a gap in another line only where the two clearly cross, on line and combo charts. Lines that run close together stay complete. Before, the page-coloured edge of each line cut into its neighbours and into the category axis. No setting brings the old look back.
+- When only some names of an axis with uneven periods have room, the first period prints where it fits beside the next name. Uneven means that the widest distance between two periods is more than 1.5 times the narrowest. Before, the axis could start without a name. No setting brings the old look back.
 
 ### Waterfall and bridges
 
