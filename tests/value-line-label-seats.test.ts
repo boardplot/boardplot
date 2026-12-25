@@ -205,6 +205,15 @@ it('keeps the average label off the edge of a phone card', () => {
   }
 });
 
+// Two lines pushed single values past their bars, so 42, 28 and 8 stood inside and 34 and 19 outside in one series.
+it('sets every value of a bar chart past its bar when a line takes one inside seat, unless a value is pinned', () => {
+  const slots = (options: object) => new Set(layout('bar', 'margin-by-brand', { size: { width: 480, unit: 'px' }, ...options }).labels.filter((l) => l.kind === 'point').map((l) => l.hidden ?? l.slot));
+  expect([...slots({})]).toEqual(['outsideEnd']);
+  const fixture = getFixtures('bar').find((f) => f.id === 'margin-by-brand')!.data as { categories: { id: string }[]; series: { id: string }[] };
+  const pin = `point:${fixture.series[0]!.id}:${fixture.categories[0]!.id}`;
+  expect(layout('bar', 'margin-by-brand', { size: { width: 480, unit: 'px' }, labelPlacements: { [pin]: 'insideEnd' } }).labels.find((l) => l.id === pin)!.slot).toBe('insideEnd');
+});
+
 // Asking for the 100% mark removed it: its default side is the left, and the column chart kept room for it on the right only.
 it('draws an authored 100% mark at its default side', () => {
   const data = { categories: ['2024', '2025'], series: [{ id: 'a', label: 'A', values: [36, 46] }, { id: 'b', label: 'B', values: [60, 61] }] };

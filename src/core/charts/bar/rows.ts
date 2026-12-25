@@ -29,7 +29,7 @@ import { stackParts, withoutShareAnnotations } from '../band/stacks';
 import { labelsToNodes } from '../../label/emit';
 import { inlineCategoryGroups } from '../../label/categoryGroups';
 import { createOccupiedIndex, type OccupiedIndex } from '../../label/occupied';
-import { labelCtx, solveLabels, type SolveCtx, type SolveResult } from '../../label/solver';
+import { labelCtx, solveLabels, type LabelRequest, type SolveCtx, type SolveResult } from '../../label/solver';
 import { NormalizeError } from '../../normalize/shared';
 import type { RangeMark } from '../../rangeRules';
 import { atHardMinimum, fitsSize, rowSizing, SIZE_TOLERANCE } from '../../sizing';
@@ -47,7 +47,7 @@ import { displayFor, listedParts, prepareBar, toDateOnValues } from './domain';
 import { labelOn, valueLineLabelsOn } from '../labelOn';
 import { namesNet, planBarLabels } from './labels';
 import { layoutBarMarks } from './marks';
-import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, NUMBER_ALONE, numberAlone, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL, TICK_VALUE_ONLY } from './model';
+import { type BarArea, type BarDomain, barHalves, type BarMarkGeometry, BarTooTall, CAGR_INSET_ROOM, CAGR_ROOM, CAGR_TRIES, cagrInset, CAT_MAX_LINES, CUT_NOTES, DEFER_ADJACENT, LABEL_PAD, NO_NAME_COLUMN, NUMBER_ALONE, numberAlone, OWN_SIDES, PLAIN_FORM, RIGHT_ROOM, STOP_IF_TOO_TALL, TICK_VALUE_ONLY } from './model';
 import { VALUE_FIT, type ValueFit } from '../../grid/valueFit';
 import { barPassText, barPlotArea, rangeKeyed, solveBarFrame } from './plot';
 import { toleranceKeyed } from '../../valueLineDomain';
@@ -597,6 +597,16 @@ function layoutStandardBar(
   const stated = new Map<Id, Omit<ShownMark, 'drawn'>>();
   const requested = planBarLabels(domain, paints, area, scene, warnings, stated, features.alignRow);
   if (features.positionLabels && hasLabelPosition(options)) features.positionLabels(requested, domain, paints, scene);
+  // A line or a tick that takes the inside seat of one value moves every value past its bar.
+  const twoSided = domain.variant !== 'grouped' || domain.localAnns.length + domain.refSeries.length === 0 || OWN_SIDES in options || hasLabelPosition(options)
+    || Object.keys(options.labelPlacements ?? {}).some((pin) => pin.startsWith('point:'))
+    ? [] : requested.filter(({ kind, candidates }) => kind === 'point' && candidates.length > 1);
+  const ruled = ({ candidates, pad = LABEL_PAD }: LabelRequest, seat: 0 | 1) => occupied.some(candidates[seat]!.rect, pad, ({ kind, owner }) =>
+    seat === 0 && kind === 'annotation' || domain.refSeries.some(({ id }) => id === owner.seriesId));
+  // The second check is only a shortcut: a value without a free seat past its bar brings the own sides back below, with the same picture
+  // and about a third more trial layouts.
+  const outside = twoSided.some((request) => ruled(request, 0)) && !twoSided.some((request) => ruled(request, 1));
+  if (outside) for (const request of twoSided) request.candidates = [{ ...request.candidates[1]!, penalty: 0 }];
   const values = keepValuesWithoutAxis(requested, solveCtx.density, options.valueAxis?.show === true);
   const solved = solveLabels([...titleRequests, ...values, ...local.requests], occupied, solveCtx);
   // A running period keeps a cue: a to-date value without a seat, or a value and words taller than the drawn row, bring the hatch key back.
@@ -655,6 +665,11 @@ function layoutStandardBar(
     if (tooTall || losesLabel(plain, result)) return plain;
   }
   if (refused) return result;
+  // Past the bars a value can cost another label its seat, never a line its name: then each value keeps its own side.
+  if (outside && result.labels.some(({ hidden, kind }) => hidden && kind !== 'valueLine')) {
+    const mixed = again({ [OWN_SIDES]: true }, start);
+    if (losesLabel(mixed, result)) return mixed;
+  }
   // Where the key names the only reference and a named value ("117 Prior year") has no seat, every value of it drops the name, as on column.
   const [reference, second] = domain.refSeries;
   if (reference && !second && !(TICK_VALUE_ONLY in options) && (numberAlone(options) === 'all' || !listedParts(domain)) && !(options.labels && Array.isArray(options.labels.tick))

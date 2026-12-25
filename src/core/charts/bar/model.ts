@@ -68,6 +68,8 @@ export const INSIDE_ENDS = Symbol('insideEnds');
 export const TOTAL_COLUMN = Symbol('totalColumn');
 /** Marks the layout without the word before a net total and without the key a range brings, for a canvas where they would cost a label. */
 export const PLAIN_FORM = Symbol('plainForm');
+/** Each value of grouped bars takes the free side of its own bar's end. */
+export const OWN_SIDES = Symbol('ownSides');
 /** The reference values print without the reference's name, which the key prints. */
 export const TICK_VALUE_ONLY = Symbol('tickValueOnly');
 /** The value labels that print their number alone, where the parts the spec lists beside it would cost the chart a label. */
