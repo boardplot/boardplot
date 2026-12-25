@@ -125,9 +125,14 @@ const allDirections: typeof directions = [
   ...fineDirections, ['aboveRightSteep', fineY, -fineX], ['aboveLeftSteep', -fineY, -fineX], ['belowRightSteep', fineY, fineX], ['belowLeftSteep', -fineY, fineX],
 ];
 const farRings: [string, number][] = [['Far', RING2_GAP], ['Far3', RING3_GAP], ['Far4', RING4_GAP]];
-type Spiral = boolean | 'all' | 'short';
+type Spiral = boolean | 'all' | 'short' | 'long';
 const shortRings: typeof farRings = [farRings[0]!, ['Far2Half', 23], farRings[1]!];
 const allRings: typeof farRings = [...shortRings, ['Far3Half', 38], farRings[2]!];
+// The longer leaders of a clipped point's name: at the edge of the range the names of its neighbours close the near seats.
+const longDirections: typeof directions = [
+  ...allDirections.slice(-4), ['aboveRightUpright', 0.2, -0.98], ['aboveLeftUpright', -0.2, -0.98], ['belowRightUpright', 0.2, 0.98], ['belowLeftUpright', -0.2, 0.98],
+];
+const longRings: typeof farRings = [...farRings, ['Far5', 62], ['Far6', 78], ['Far7', 94], ['Far8', 110], ['Far9', 126]];
 
 /**
  * Spiral point labeler: insideCenter for bubbles the
@@ -180,11 +185,11 @@ function spiralCandidates(
   }
   // A bubble's value has no adjacent seat to fall back on, so its far rings
   // add four directions 22.5 degrees off the sides.
-  for (const [ring, baseGap] of fine === 'all' ? allRings : fine === 'short' ? shortRings : farRings) {
+  for (const [ring, baseGap] of fine === 'long' ? longRings : fine === 'all' ? allRings : fine === 'short' ? shortRings : farRings) {
     // Every far seat is a displaced name, so it stands to a side where its
     // leader can reach it from the marker's edge; the solver draws no
     // leader straight up or down.
-    for (const [slot, ux, uy] of fine === 'all' ? allDirections : fine ? fineDirections : farDirections) {
+    for (const [slot, ux, uy] of fine === 'long' ? longDirections : fine === 'all' ? allDirections : fine ? fineDirections : farDirections) {
       // the leader's gutter and minimum drawn length total one text height.
       const gap = Math.max(baseGap, (h + 1) / Math.abs(ux));
       out.push({
@@ -766,7 +771,7 @@ function pointLabelRequests(
           return others.length || (!leader && slot.includes('Far')) ? others : undefined;
         },
         all,
-        clear: (short) => seats(name, undefined, short ? 'short' : 'all', nameFont, block, true, all(short))
+        clear: (reach) => seats(name, undefined, reach ?? 'all', nameFont, block, true, reach === 'long' ? undefined : all(!!reach))
           .map((c) => (c.leaderFrom ? { ...c, leaderVertical: true } : c))
           .filter((c) => c.penalty !== BETWEEN_TIER && (!c.leaderFrom || !!sideLeaderEnd(c.rect, c.leaderFrom) || !!leaderFor(c))),
         twoLine: () => {
