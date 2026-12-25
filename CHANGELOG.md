@@ -377,6 +377,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Histogram: a chart whose bins carry a currency or a unit has no empty strip under its bin numbers. Before, the card kept about 55 px for turned range names that it never printed, and a warning said that the names were turned.
 - Histogram: at a low set height the chart draws down to the same smallest plot as a column chart. Before, it was refused up to 10 px too early.
+- Where only every few bin edges have room for a name, the axis names multiples of that step, such as 40, 80, 120. Before, it counted from the first bin and named 30, 70, 110. An axis with room for fewer than two such names still counts from the first bin. No setting brings the old names back.
 
 ### Box
 
