@@ -364,6 +364,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Scatter: a difference arrow keeps clear of bubbles that are not part of the comparison when a value line lies between the two levels.
 - Scatter: a point name that stood beside the mark of another point moves to a free place, with a leader where needed. The name of a bubble takes two lines next to its bubble where one line fits nowhere. A name also leaves the mark of a point whose own name has no room. No name is lost for this, and the chart keeps its height.
 - Bubble chart: a bubble's name no longer stands over a neighbour whose own name is missing. It takes another free place, and the neighbour's name prints again. Before, this happened on cards about 340 px wide.
+- A point outside the drawn range prints its name and true value also where the names around it took every place. It then goes before the other names, on a longer line if needed, so in a crowded chart another name can lose its place. A chart with an automatic height can get taller for it. Before, the point was an empty ring at the edge. No setting brings the old look back.
+- The lines of `quadrants` run under the dots. Before, each line cut through every dot on it. Bubbles keep the line on top. No setting brings the old look back.
 
 ### Dot
 
