@@ -656,6 +656,22 @@ it('gantt drops owner and status columns on a 432 pt wide slide instead of squee
   expect(body.svg).not.toContain('>Owner<');
 });
 
+// "Not started" is a few pixels wider than the column cap in slide type, so a full slide drew the phone form. The columns still give way where they would cost an item its name.
+it('gantt keeps owner and status as columns on a slide unless they cost an item its name', () => {
+  const cols = ['Site team', { text: 'Not started', tone: 'good' }];
+  const draw = (items: object[]) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: { rows: [
+      { id: 'site', label: 'Site one', cols, items },
+      { id: 'platform', label: 'Technology platform', cols, items: [{ id: 'pilot', kind: 'bar', start: '2026-01-15', end: '2026-05-06', label: 'Pilot' }] },
+    ] }, options: { target: 'slide', colHeaders: ['Owner', 'Status'], size: { width: 960, height: 540 } } }));
+    if (geometry.refused) throw new Error('gantt refused');
+    return { columns: geometry.labels.find(label => label.id === 'col:site:1')!.rect.x < geometry.plot.x, hidden: geometry.labels.filter(label => label.hidden).map(label => label.text) };
+  };
+  expect(draw([{ id: 'build', kind: 'bar', start: '2026-01-25', end: '2026-03-20', label: 'Build' }])).toEqual({ columns: true, hidden: [] });
+  expect(draw([{ id: 'select', kind: 'bar', start: '2026-01-15', end: '2026-02-28', label: 'Vendor selection' },
+    { id: 'works', kind: 'bar', start: '2026-02-28', end: '2026-03-23', label: 'Site works' }])).toEqual({ columns: false, hidden: [] });
+});
+
 // On a 358 px phone a bar name wider than its bar spilled over it on a halo or floated away from it, and the week row printed no name at all.
 it('gantt seats phone bar names beside their bars and still names some weeks', () => {
   const fixture = getFixtures('gantt').find(f => f.id === 'product-launch')!;
@@ -706,6 +722,23 @@ it('gantt keeps a bar name in the timeline and names the weeks in equal steps', 
   const weeks = geometry.scene.flatMap(node => node.t === 'text' && node.id.startsWith('header:minor:') ? [Number(node.lines[0]!.slice(1))] : []);
   expect(weeks.length).toBeGreaterThan(2);
   expect(new Set(weeks.slice(1).map((week, i) => week - weeks[i]!)).size).toBe(1);
+});
+
+// A gate read "14 Aug" on a three-year calendar, where that day comes twice. A year that costs a name its place stays out.
+it('gantt prints the year of an item date on a calendar longer than a year', () => {
+  const plan = (end: string, width: number) => {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data: { rows: [
+      { id: 'a', label: 'Phase A', items: [{ id: 'a1', kind: 'bar', start: '2025-01-15', end, label: 'Build' }] },
+      { id: 'b', label: 'Phase B', items: [{ id: 'b1', kind: 'milestone', start: '2025-08-14', label: 'Supplier gate' }] },
+    ] }, options: { size: { width } } }));
+    if (geometry.refused) throw new Error('gantt refused');
+    return geometry.labels.find(label => label.id === 'item:b:b1' && !label.hidden)?.text;
+  };
+  expect(plan('2027-03-20', 640)).toBe('Supplier gate · 14 Aug 2025');
+  expect(plan('2025-12-20', 640)).toBe('Supplier gate · 14 Aug');
+  const { data, options } = getFixtures('gantt').find(fixture => fixture.id === 'two-year-span')!;
+  const card = layoutResolvedRequest(resolveChartRequest({ type: 'gantt', data, options: { ...options, size: { width: 340 } } }));
+  expect(!card.refused && card.labels.map(label => label.text)).toContain('Gate · 14 Aug');
 });
 
 // A last week name clamped into the tier landed on the name before it (wide glyphs, a 280 px chart) instead of staying unprinted.

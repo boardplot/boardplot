@@ -38,6 +38,8 @@ export interface GanttColumnPlan {
   plain?: true;
   /** Draw the stacked form wherever a name line fits. */
   stacked?: true;
+  /** Cut the cells at the width small type takes, also in large type. */
+  smallCap?: true;
   /** The least timeline the columns must leave. */
   minimumTimeline?: number;
   /** Which of the name widths that unwrap a row to draw, narrowest first, in place of a width whose rows miss a fixed height. */

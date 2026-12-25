@@ -326,6 +326,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Gantt: a bar name of a narrow plan stands in the timeline where a place is free, not beside the row name.
 - Gantt: the calendar head prints every second, third or later week name where the cells are too narrow for every name. The printed names keep equal steps over the whole span of the plan. Before, a plan from November to January could name only W1, W2 and W3 and leave the other nine weeks blank.
 - With `rowTint`, a weekend also shows on the shaded rows, one step stronger than the row. Before, it had the colour of the shaded row and vanished there. A pale bar can be a little darker, so that it stays apart from the weekend. No option brings the old look back.
+- On a calendar longer than a year, an item date names its year, such as "Gate · 14 Aug 2026". Before, it printed "Gate · 14 Aug". Where the longer text would cost an item name its place, the dates stay short. No option brings the old look back.
+- A slide keeps the owner and status columns beside the names, because the widest column grows with the slide type. Before, a value such as "Not started" sent a full slide to the narrow form with a text line above each bar. That form still draws where the columns would cost an item its name. No option brings the old look back.
 
 ### Diagram
 
