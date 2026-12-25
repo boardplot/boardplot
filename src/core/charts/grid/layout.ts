@@ -746,10 +746,14 @@ function panelCaptionBand(panel: GridPanelSpec, theme: ReturnType<typeof resolve
     const { lines, title } = text;
     const id = `panel:${panel.id}:${part === 'panelCaption' ? 'caption' : 'title'}`;
     const rect = { x, y, w: text.width, h: text.height };
-    // Each caption owns its entire box. There is one position and no other label in it.
-    if (measure !== defaultMeasurer) measure.capHeight?.(font);
-    nodes.push({ t: 'text', id: `label:${id}`, x, y, lines, ...(title ? { title } : {}), align: 'start',
-      font, ink, halo: false, backing: undefined, owner: {}, part, typeRole: 'axis', role: 'note' });
+    const occupied = createOccupiedIndex(rect);
+    const solved = solveLabels([{ id, kind: 'annotation', typeRole: 'axis', owner: {}, text: value, lines, ...(title ? { title } : {}), font,
+      priority: PRIORITY.total, candidates: [{ slot: 'panelCaption', rect, penalty: 0 }], role: 'note' }], occupied, {
+      density: 'full', pins: {}, measure, plot: rect, canvas: rect,
+      darkInk: theme.color.ink, lightInk: theme.color.inkInverse, labelPad: 0,
+    });
+    // Caption bands reserve the full line box, so text uses its top edge.
+    pushAll(nodes, labelsToNodes(theme, solved.placed.map(label => ({ ...label, capHeight: undefined })), () => font).map(node => node.t === 'text' ? { ...node, ink, part } : node));
     claims.push({ rect, kind: 'frame', owner: {} });
     y += text.height + 2;
   }
