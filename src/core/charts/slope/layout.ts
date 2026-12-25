@@ -617,22 +617,19 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     const width = measure(text, endFontOf(s)).width;
     return Math.max(max, typeof end.labelOverride === 'string' ? width : Math.min(sideCap, width));
   }, 0);
-  // Compact end labels: when names and values on both
-  // rails leave the slopes less than COMPACT_GAP px, the first rail prints the
-  // values only and the second rail keeps 'value name', with the room the
-  // first rail gave up. Only the default label content compacts; an authored
-  // labels.series list is drawn as written.
-  const fullLeftReqs = plottedSeries.map((s) => mkEndReq(s, s.a, c0, 'left'));
-  const fullRightReqs = plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right'));
+  // Fit the full names only up to the first cut. If compact names miss a seat, finish the full columns.
+  const fullLeft: EndReq[] = [], fullRight: EndReq[] = [];
+  const leftOf = (s: NormSer, i: number) => fullLeft[i] ??= mkEndReq(s, s.a, c0, 'left');
+  const rightOf = (s: NormSer, i: number) => fullRight[i] ??= mkEndReq(s, s.b, c1, 'right');
   const compactable = endContent !== null && options.labels !== false && !Array.isArray(options.labels?.series)
     && plottedSeries.length > 1 && endContent.includes('series') && endContent.length > 1;
   // Capped demands can fit even though their names do not. Keep the wider
   // name column until both full columns print without a cut.
   const tight = compactable && (frameResult.plot.w - colReserve - sideDemand('left') - sideDemand('right') - 2 * RAIL_GAP < COMPACT_GAP
-    || [...fullLeftReqs, ...fullRightReqs].some((req) => req.title !== undefined));
+    || plottedSeries.some((s, i) => leftOf(s, i).title !== undefined || rightOf(s, i).title !== undefined));
   const compactLeftReqs = tight ? plottedSeries.map((s) => mkEndReq(s, s.a, c0, 'left', true)) : [];
   const compactRoom = frameResult.plot.w - colReserve - sideMax(compactLeftReqs) - 2 * RAIL_GAP;
-  const compactRight = (cap: number): EndReq[] => plottedSeries.map((s) => mkEndReq(s, s.b, c1, 'right', true, cap));
+  const compactRight = (s: NormSer, cap: number) => mkEndReq(s, s.b, c1, 'right', true, cap);
 
   // ---- plot rect: annotation/category headroom on top, label margins at sides ----
   const { catH, plotY, plotH, brackets } = plotVerticals();
@@ -735,17 +732,21 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
     }
     return { kept, dropped, pitch };
   };
-  // Compact names a line on the second rail only, so it pays only when that
-  // rail seats every label: a label dropped for density would leave its line
-  // unnamed. The two-rail layout then names each line on the rail that keeps it.
+  // Compact names a line on the right only, so every label must fit. One cut or smaller font already rules out the wider gap.
   const seatsAll = (reqs: EndReq[]): boolean => seatSide(reqs, 'right').dropped.length === 0;
-  // A long name wraps before the rails come closer than COMPACT_GAP; they come closer before a name is cut, smaller or dropped.
-  let compactRightReqs = tight ? compactRight(compactRoom - COMPACT_GAP) : [];
-  const roomy = tight && !compactRightReqs.some((req) => req.title !== undefined || req.fontStep) && seatsAll(compactRightReqs);
-  if (tight && !roomy) compactRightReqs = compactRight(Math.max(sideCap, compactRoom - COMPACT_MIN_GAP));
+  let compactRightReqs: EndReq[] = [];
+  const roomy = tight && plottedSeries.every(s => {
+    const req = compactRight(s, compactRoom - COMPACT_GAP);
+    compactRightReqs.push(req);
+    return req.title === undefined && !req.fontStep;
+  }) && seatsAll(compactRightReqs);
+  if (tight && !roomy) {
+    const cap = Math.max(sideCap, compactRoom - COMPACT_MIN_GAP);
+    compactRightReqs = plottedSeries.map(s => compactRight(s, cap));
+  }
   const compact = roomy || tight && seatsAll(compactRightReqs);
-  const leftReqs = compact ? compactLeftReqs : fullLeftReqs;
-  const rightReqs = compact ? compactRightReqs : fullRightReqs;
+  const leftReqs = compact ? compactLeftReqs : plottedSeries.map(leftOf);
+  const rightReqs = compact ? compactRightReqs : plottedSeries.map(rightOf);
   const leftMax = endContent ? sideMax(leftReqs) : 0;
   const rightMax = endContent ? sideMax(rightReqs) : 0;
   // Two wrapped names stand apart where both rails have room for it, so each reads as one name.
@@ -1173,20 +1174,18 @@ function fitEndLabel(
   opts: { maxSideW: number; wrapRoom: boolean; /** Break two lines at the narrowest width that holds them, so neither is one short word. */ even?: boolean; shrink?: FontSpec; target?: RenderTarget; measure: TextMeasurer },
 ): { font: FontSpec; lines: string[]; size: { width: number; height: number } } {
   const { measure } = opts;
-  const one = measure(text || '0', font);
-  if (one.width <= opts.maxSideW) return { font, lines: [text], size: one };
-  const fonts = opts.shrink && opts.shrink.size < font.size ? [font, opts.shrink] : [font];
-  for (const candidate of fonts) {
+  let candidate = font;
+  for (;;) {
     const single = measure(text || '0', candidate);
     if (single.width <= opts.maxSideW) return { font: candidate, lines: [text], size: single };
-    if (!opts.wrapRoom) continue;
-    const wrapped = fitText(text, candidate, opts.even ? 0 : opts.maxSideW, 2, measure, { wider: opts.maxSideW, target: opts.target, typeRole: 'label' });
-    if (wrapped.title === undefined) {
-      const height = measure(wrapped.lines[0] ?? '0', candidate).height + (wrapped.lines.length - 1) * lineBox(candidate);
-      return { font: candidate, lines: wrapped.lines, size: { width: wrapped.w, height } };
+    if (opts.wrapRoom) {
+      const wrapped = fitText(text, candidate, opts.even ? 0 : opts.maxSideW, 2, measure, { wider: opts.maxSideW, target: opts.target, typeRole: 'label' });
+      if (wrapped.title === undefined) {
+        const height = measure(wrapped.lines[0] ?? '0', candidate).height + (wrapped.lines.length - 1) * lineBox(candidate);
+        return { font: candidate, lines: wrapped.lines, size: { width: wrapped.w, height } };
+      }
     }
+    if (!opts.shrink || !(opts.shrink.size < candidate.size)) return { font: candidate, lines: [text], size: single };
+    candidate = opts.shrink;
   }
-  // The name is cut next; at the smaller step, when allowed, more of it stays.
-  const cutFont = fonts[fonts.length - 1]!;
-  return { font: cutFont, lines: [text], size: cutFont === font ? one : measure(text || '0', cutFont) };
 }

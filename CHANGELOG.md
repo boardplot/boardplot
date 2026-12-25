@@ -556,6 +556,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Likert charts and dimension switchers with a set size draw faster. A try that does not fit stops before its colours and values are prepared.
 - Grouped columns with value labels, stacked columns with net totals, and bridges with a broken axis draw faster.
 - Line charts with daily dates draw faster. The dates are worked out once per drawing.
+- Line charts with a value at every point and slope charts draw faster. A label search whose result is already known is left out.
 
 ### Python
 
