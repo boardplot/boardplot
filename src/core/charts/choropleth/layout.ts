@@ -604,8 +604,8 @@ function layoutMapPass(
   const keyMaxW = Math.max(1, plot0.w - MAP_GAP - widthFloor);
   const drawnWidth = ({ w, h }: { w: number; h: number }) => Math.min(w, h / packAspect);
   const mapWidthFor = (w: number, h: number) => Math.min(w - 2 * MAP_PAD, (Math.min(h, sideCapH) - 2 * yPad) / packAspect);
-  /** The width of the drawn map beside a key column and under a key row that hold these regions; 0 where the key does not fit. */
-  const mapWidths = (ids: ReadonlySet<string>, more?: number) => {
+  // Without a width floor the side column must beat the row. With one, either form can qualify.
+  const keyFits = (ids: ReadonlySet<string>, more?: number, floor?: number) => {
     const list = ids !== baseSmallIds;
     const keys = { ...keyBase, more, ...(list ? { keyMaxW } : {}), smallIds: new Set([...ids].filter((id) => valuesById.has(id))) };
     const widthAt = (position: 'right' | 'top') => {
@@ -621,14 +621,16 @@ function layoutMapPass(
         return 0;
       }
     };
-    return { beside: widthAt('right'), under: widthAt('top') };
+    const beside = widthAt('right');
+    if (measure === defaultMeasurer && floor !== undefined && beside >= floor) return true;
+    const under = widthAt('top');
+    return floor === undefined ? beside > Math.max(0, KEY_BESIDE_GAIN * under) : Math.max(beside, under) >= floor;
   };
-  if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h
-    && [baseSmallIds, ...(pass >= ROOMY_PASS ? [smallIds] : [])].some((ids) => {
-      const { beside, under } = mapWidths(ids, ids === smallIds ? keyBase.more : undefined);
-      // On a very low plot `under` is negative; a key that does not fit beside the map (0) must not win against it.
-      return beside > Math.max(0, KEY_BESIDE_GAIN * under);
-    })) position = 'right';
+  if (!named && !table && pinnedHeight && plot0.w >= WIDE_SLOT * plot0.h) {
+    // All lists of this frame first ask the same question about its original key.
+    const beside = measure === defaultMeasurer ? requestMemo(inputs, 'baseKey', () => keyFits(baseSmallIds)) : keyFits(baseSmallIds);
+    if (beside || pass >= ROOMY_PASS && keyFits(smallIds, keyBase.more)) position = 'right';
+  }
   // A key the spec put beside the map stays there while the map keeps its share of the width; else it stands in the row above.
   if (named && (position === 'right' || position === 'left')) {
     let columnW = Infinity;
@@ -1317,10 +1319,8 @@ function layoutMapPass(
     /** The map, at least `floor` wide, with a list of these regions and of each region it then loses. A list with a `count` fills up to it, and its last row counts the rest. */
     const listOf = (must: readonly string[], count?: number) =>
       [...new Set([...must, ...(count === undefined ? [] : left)])].slice(0, Math.max(must.length, count ?? 0));
-    const leavesWidth = (floor: number, ids: readonly string[], count?: number) => {
-      const { beside, under } = mapWidths(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length);
-      return Math.max(beside, under) >= floor;
-    };
+    const leavesWidth = (floor: number, ids: readonly string[], count?: number) =>
+      keyFits(new Set([...baseSmallIds, ...ids]), count === undefined ? undefined : left.length, floor);
     const roomy = (floor: number, must: readonly string[], count?: number) => {
       for (;;) {
         const ids = listOf(must, count);
