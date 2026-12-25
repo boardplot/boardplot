@@ -42,7 +42,6 @@ import { ColumnHeightTrial, COLUMN_MIDPOINT_SHORT, columnHeightSearch, columnMid
 import type { TickBandDerived } from '../../label/tickRow';
 import type { RangeMark } from '../../rangeRules';
 import { addRatioTierRequests, finalizeRatioTier, ratioTierSpacingWarnings, type FinalizedRatioTier, type RatioTierGeometry, type RatioTierRequestState } from '../../ratioTier';
-import { zeroLifts } from '../../formatPrecision';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
 import { TEXT_ASCENT, isCachedTextMeasurer, type FontSpec } from '../../text';
 import { colorblindPaint, joinHatchPeers, keepsRightMargin, labelEdgeAir, marginAir, panelTypeClass, emphasisWeight, strokeToken } from '../../theme';
@@ -50,19 +49,19 @@ import type { AnchorRef } from '../../types/annotations';
 import { cellMeta, type Id } from '../../types/cell';
 import type { ChartData } from '../../types/data';
 import type { FrameGeometry, Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode } from '../../types/scene';
-import { bandValueLabelUniformity, compactValueLabelFont, INSIDE_MIN_W, groupedValueLabelPolicy, haloOverRules, keepValuesWithoutAxis, raiseOverRules, warnSliverLabels } from '../band/labels';
+import { bandValueLabelUniformity, compactValueLabelFont, groupedValueLabelPolicy, haloOverRules, keepValuesWithoutAxis, raiseOverRules, warnSliverLabels } from '../band/labels';
 import { categoryAnchors } from '../band/categoryAnchor';
 import { groupedOffsets } from '../band/groups';
 import { textScaleOf } from '../../typeFloors';
 import { anomalyReceipt } from './anomaly';
 import { edgeNameFont, KEY_EDGE_SERIES, resolveColumnDomain, toDateOnValues } from './domain';
-import { COLUMN_LABEL_PAD, coversTaller, dropPartReferences, type DigitSeats, firstSegmentHidesRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns } from './labels';
-import { layoutColumnMarks, stackSegmentRect, stackPaddingProbe } from './marks';
+import { COLUMN_LABEL_PAD, coversTaller, dropPartReferences, type DigitSeats, hiddenSegmentRow, planColumnLabels, planColumnTotals, planColumnValueLabels, planTickEnds, positionColumnLabels, seatNamedColumns } from './labels';
+import { layoutColumnMarks, stackPaddingProbe } from './marks';
 import { compactStaircaseNamesFit, stackedStaircaseSeatsFit } from './staircaseSeats';
 import { CAGR_PAD, CATEGORY_NOTES, type ColumnArea, type ColumnDomain, type ColumnMarkGeometry, type ComputedTotal, EDGE_IN_MARGIN, lastTickOverflow, PARTIAL_NAMES, PLAN_TICK_REACH, PY_TICK_LEAD, RULE_TEXT_ONLY, TALLER_FIRST, TICK_LABEL_RESERVE } from './model';
 import { columnPaints } from './paints';
 import { columnPassAnnotations, columnPassText, columnPlotArea, knownPartsShares, solveColumnFrame, type ColumnStaircaseMemo } from './plot';
-import { keylessAreaFits } from '../band/keylessFit';
+import { keylessAreaFits, speculate } from '../band/keylessFit';
 import { leadShiftedTotals } from '../band/crowdedRow';
 import { drawnAlike, layoutSeats, losesLabel, triesSeat } from '../band/seatTrial';
 import { NO_SEAT } from '../../label/lost';
@@ -1219,13 +1218,13 @@ function layoutColumnPass(
     area = columnPlotArea(domain, framed.frame, warnings);
     warnings.push(axisBreakHeightOrderWarning());
   }
+  const plainStack = domain.variant === 'stacked' && !domain.refSeries.length && !domain.annList.length && !domain.anomaly;
+  const plainBars = plainStack && !domain.activeBreak && !domain.ribbonsOn && !domain.netLineOn
+    && !domain.connectorsOn && !options.seriesLabels && !options.window && !options.viewDomain;
   // The opening plain stack has the same data domain and colours whichever axis the
   // value labels choose. If its gutters are already narrow, adding the value axis cannot
   // narrow them again. The axis still gets its own column bands, wrapping and scale.
-  if (axisProbe && staircaseMemo?.heightAxes === 'auto' && !domain.va.show
-    && domain.variant === 'stacked' && !domain.activeBreak && !domain.pyRef && !domain.refSeries.length
-    && !domain.annList.length && !domain.anomaly && !domain.ribbonsOn && !domain.netLineOn
-    && !domain.connectorsOn && !options.seriesLabels && !options.window && !options.viewDomain
+  if (axisProbe && staircaseMemo?.heightAxes === 'auto' && !domain.va.show && plainBars
     && !domain.cats.some(c => c.partial || c.footnote !== undefined)) {
     axisProbe.otherAxis = staircaseMemo.narrowGutters && staircaseMemo.plotHeightAt ? { frame: staircaseMemo.frame, plotHeightAt: staircaseMemo.plotHeightAt } : {};
   }
@@ -1234,9 +1233,11 @@ function layoutColumnPass(
   if (testingAxis && area.stairTop === undefined) throw AXIS_PROBE_INCONCLUSIVE;
   const measuring = typeof options.size === 'object' && measureColumnHeight.has(options.size)
     && !area.tier && !domain.annList.length && isCachedTextMeasurer(domain.measure);
+  const plainCells = (beforeMarks: boolean) => domain.dataSeries.every(s =>
+    s.vals.every(cell => cell.labelOverride === undefined && (!beforeMarks || !cell.range)));
   const measureSegments = measuring && !domain.activeBreak && !domain.anomaly && !domain.averageMarker
     && !domain.refSeries.length && kindSetting(options, 'segment') === false
-    && !domain.cats.some(c => c.partial) && domain.dataSeries.every(s => s.vals.every(cell => cell.labelOverride === undefined && !cell.range));
+    && !domain.cats.some(c => c.partial) && plainCells(true);
   const stairInput = staircaseInput(domain, area);
   // The staircase already measured every padding round. Only its accepted state on
   // this same band and frame can paint in one pass; the real label solver still runs.
@@ -1252,32 +1253,22 @@ function layoutColumnPass(
   if (measuring && options.mode === 'compact') measureCompactTrial(domain, area, occupied, staircaseMemo, stairInput);
   // When every segment is suppressed, an omitted total leaves that column with no number.
   // Digit seats, replacement values and annotations can still give a suppressed segment a number.
-  const probeStack = probeAxis && domain.variant === 'stacked' && hasCompleteTextWidths(domain.measure) && !(HOST_CLAIMS in options)
-    && !area.tier && !domain.annList.length && !domain.refSeries.length && !domain.anomaly
+  const probeStack = probeAxis && plainStack && hasCompleteTextWidths(domain.measure) && !(HOST_CLAIMS in options) && !area.tier
     && (options.categoryLabels !== 'staircase' || area.showCatRow) && !domain.cats.some(c => c.partial)
     && !options.labelPlacements && !options.labelOffsets;
   const needAxis = () => { throw AXIS_FALLBACK; };
-  // A missing part cannot link its segment to the total when every stack has
-  // two drawn parts. One too-wide segment and one omitted total then require the axis.
-  if (probeStack && area.band.bandwidth < INSIDE_MIN_W && options.categoryLabels !== 'staircase' && !domain.activeBreak
-    && !domain.netLineOn && !domain.ribbonsOn && !domain.connectorsOn && !domain.pyRef
-    && !options.shareLabels && !options.window && !options.viewDomain && !options.seriesLabels && !domain.averageMarker
-    && domain.cats.length % 2 === 0 && domain.stacks[0]?.segments[0]?.value
-    && domain.dataSeries.every(s => s.vals.every(cell => cell.labelOverride === undefined && !cell.range))
-    && domain.stacks.every(stack => stack.segments.filter(part => part && part.value !== 0).length > 1)) {
-    const part = domain.stacks[0]!.segments[0]!;
-    const first = { s: domain.dataSeries[0]!, si: 0, c: domain.cats[0]!, ci: 0, v: part.value,
-      rect: stackSegmentRect(area.band.position(0), area.band.bandwidth, area.y, part.start, part.end) };
-    // An optional probe must not add a rounding warning for a label it tried.
-    const before = zeroLifts.count;
-    try {
-      if (firstSegmentHidesRow(domain, area, first)) {
-        planColumnTotals(domain, area, { bars: [first] }, [], () => {
-          if (zeroLifts.count === before) needAxis();
-        });
-      }
-    } finally { zeroLifts.count = before; }
-  }
+  // With several drawn parts and no authored text, no segment can take the place of an omitted total.
+  let totals: LabelRequest[] | undefined;
+  const testTotals = probeStack && domain.gtContent && domain.stacks.length ? (beforeMarks = false) => {
+    if (!totals && domain.stacks.every(stack => stack.segments.filter(part => part?.value).length > 1)
+      && (measureSegments || plainCells(beforeMarks))) {
+      totals = [];
+      planColumnTotals(domain, area, undefined, totals, needAxis);
+    }
+  } : undefined;
+  // Test before the marks when the segment row is off or already too wide at its smallest font.
+  if (testTotals && plainBars && !options.shareLabels && !domain.averageMarker
+    && speculate(() => hiddenSegmentRow(domain, area), false)) testTotals(true);
   const scene = layoutColumnMarks(domain, paints, area, occupied, planTickEnds(domain, area), measureSegments, ready);
   // the value-axis title is a label in the head band, solved first.
   const requests: LabelRequest[] = area.axisTitle && domain.va.show
@@ -1304,19 +1295,10 @@ function layoutColumnPass(
   scene.prepareStack?.();
   const digits: DigitSeats = { requests: [], slivers: [], warningAt: 0, tooThin: new Set() };
   const labelWarnings: LintWarning[] = [];
-  // At the smallest font one wide value hides the entire segment row. When
-  // every drawn stack has multiple parts and no authored value label, no total can
-  // inherit a segment and no digit seat survives. Test the totals immediately.
-  const testTotals = probeStack ? () => {
-    if (scene.marks.bars.every(bar => (bar.segments?.length ?? 0) > 1)
-      && domain.dataSeries.every(series => series.vals.every(cell => cell.labelOverride === undefined))) {
-      planColumnTotals(domain, area, scene, [], needAxis);
-    }
-  } : undefined;
   const pointFont = planColumnValueLabels(domain, paints, area, scene, requests, warnings, digits, testTotals);
   const checkOmitted = probeStack && !digits.requests.length
     && requests.every(req => req.kind !== 'segment' || (req.redundant && !req.printedIn && req.pinnedSlot === undefined));
-  const { growthPoints, named } = planColumnLabels(domain, area, scene, requests, labelWarnings, checkOmitted ? needAxis : undefined);
+  const { growthPoints, named } = planColumnLabels(domain, area, scene, requests, labelWarnings, checkOmitted ? needAxis : undefined, totals);
   const solveCtx: SolveCtx = labelCtx(theme, size, options, {
     density: domain.density,
     measure: domain.measure,
