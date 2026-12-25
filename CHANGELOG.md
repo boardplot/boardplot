@@ -381,6 +381,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 
 - Box with `options.format`: each axis tick prints as its own value. Before, a format without decimals could print the ticks as 1, 1, 1, 2, 2, 2.
 - Box with `boxValues: 'all'`: a quartile or whisker end without room is left out on its own row only. Before, it disappeared from every row. A value that ran past the edge of the chart moves back inside where that place is free.
+- With `boxValues: 'all'`, the value scale leaves room for the low whisker ends as well as the high ones, so both print beside their caps. Before, a low end could stand under its box or have no number at all. Where a dot lies beside the cap, the number still stands under the box, and a very narrow plot keeps the old scale. No setting brings the old scale back.
 
 ### Bullet
 

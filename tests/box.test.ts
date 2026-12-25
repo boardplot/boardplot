@@ -589,6 +589,17 @@ describe('box readability', () => {
     expect(Math.max(...ends('outliers-withheld-method-note', 720).map(({ rect }) => rect.x + rect.w))).toBeLessThanOrEqual(720 - 24);
   });
 
+  // A cap at the left end of the scale had no room for its value, which stood under the box or was left out.
+  it("boxValues 'all' prints both whisker ends of every row beside their caps", () => {
+    const group = (id: string, from: number, by: number) => ({ id, label: `Team ${id}`, observations: [...ONE_TO_TEN, 60].map((value) => from + value * by) });
+    for (const width of [480, 720]) {
+      const geometry = lay({ groups: [group('a', 8, 0.4), group('b', 12, 1), group('c', 8, 0.2)] }, { boxValues: 'all', showOutliers: false, size: { width, height: 400 } });
+      const ends = geometry.labels.filter((label) => /^stat:.*:whisker/.test(label.id));
+      expect(ends).toHaveLength(6);
+      expect(ends.filter((label) => label.hidden || label.slot !== 'beyondCap').map((label) => label.id)).toEqual([]);
+    }
+  });
+
   it('a group too small for a box prints each observation', () => {
     const geometry = lay({ groups: [{ id: 'big', observations: ONE_TO_TEN }, { id: 'small', observations: [4, 9, 21] }] });
     expect(geometry.labels.filter((label) => label.id.startsWith('obs:small:') && !label.hidden).map((label) => label.text).sort()).toEqual(['21', '4', '9']); // Default number rule: before "21.0 · 4.0 · 9.0".

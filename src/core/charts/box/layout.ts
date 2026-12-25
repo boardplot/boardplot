@@ -618,17 +618,55 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
   const scaleEnd = plot.x + plot.w - parkRoom - capRoom;
   const range: [number, number] = [plot.x + POINT_R, scaleEnd - (parked === undefined ? POINT_R : 0)];
   const activeBreak = boxAxisBreak(va.break, domain, drawnValues, rows, axisShown, log, warnings);
-  const x = activeBreak ? brokenLinearScale(domain, range, activeBreak) : (log ? logScale : linearScale)(domain, range);
+  const scaleOn = (run: [number, number]) => activeBreak ? brokenLinearScale(domain, run, activeBreak) : (log ? logScale : linearScale)(domain, run);
+  let x = scaleOn(range);
   const parkX = scaleEnd + PARK_GAP;
   /** Painted x of a dot: the parked value sits in its strip, every other value on the scale. */
   const xp = (value: number): number => (parked !== undefined && value === parked ? parkX : x(value));
+  // 'all' prints a line of statistics under each box, so the gap also holds that line.
+  const allValues = options.boxValues === 'all' && labelOn('point');
+  /** The left edge of a whisker end's value beyond its cap; undefined where a dot of the row lies, since the solver lets a label sit on its own row's small marks. */
+  const beyondCap = (index: number, stat: 'whiskerLow' | 'whiskerHigh', width: number): number | undefined => {
+    const cap = x(rows[index]![stat]!);
+    const left = stat === 'whiskerLow' ? cap - 4 - width : cap + 4;
+    return [...drawnObservations[index]!, ...drawnBeyond[index]!].some((point) => {
+      const dotX = xp(point.value);
+      return dotX + POINT_R + 2 > left && dotX - POINT_R - 2 < left + width;
+    }) ? undefined : left;
+  };
+  if (allValues) {
+    // A low whisker end needs its room left of the cap, so the scale starts later. A shorter scale moves the caps, so the
+    // room settles over a few rounds.
+    const boxes = rows.flatMap((row, index) => row.state === 'box' ? [{ row, index }] : []);
+    /** What a row's own name leaves free of the name column: a value may stand there while the scale is as it was. */
+    const free = (index: number) => CAT_BAND_GAP - 2 + ((options.rowLabels?.align ?? 'left') !== 'left' || !labelOn('category') ? 0
+      : catBandW - Math.max(catLines[index]!.w, nUnder ? maxOf(nLines[index]!.map((line) => measure(line, nFont).width)) : 0));
+    const run: [number, number] = [...range];
+    for (let round = 0; round < 8; round++) {
+      let low = 0, high = 0;
+      for (const { row, index } of boxes) for (const [stat, quartile] of [['whiskerLow', row.q1], ['whiskerHigh', row.q3]] as const) {
+        if (row[stat] === quartile) continue; // prints as the quartile
+        const width = measure(statText(row, stat), labelFont).width;
+        const left = beyondCap(index, stat, width);
+        if (left === undefined) continue;
+        low = Math.max(low, plot.x - left - (round ? 0 : free(index)));
+        high = Math.max(high, left + width - scaleEnd - capRoom);
+      }
+      if (low < 0.25 && high < 1e-6) break;
+      run[0] += low;
+      run[1] -= high && high + 0.5;
+      if (run[1] - run[0] < MIN_VALUE_RUN) {
+        x = scaleOn(range);
+        break;
+      }
+      x = scaleOn(run);
+    }
+  }
 
   // Row height is DERIVED from the furniture it must carry, which is the one
   // structural deviation from football-field's authored `bandFraction`: the
   // median value label needs guaranteed clearance above every box.
   const step = plot.h / rows.length;
-  // 'all' prints a line of statistics under each box, so the gap also holds that line.
-  const allValues = options.boxValues === 'all' && labelOn('point');
   // A median label sits 1 px over its own box and keeps MEDIAN_CLEAR px to the box above,
   // so it reads as its own box's figure.
   const wantedGap = labelOn('point') ? valueLabelH + (MEDIAN_OFFSET + MEDIAN_CLEAR) + (allValues ? valueLabelH + 4 : 0) : Math.max(6, step * 0.3);
@@ -1082,22 +1120,12 @@ export function layoutBox(data: BoxData, options: BoxOptions = {}, bracketRoom =
         const onRow = rowCenter - size.height / 2;
         const inside = stat === 'q1' ? statX + 3 : statX - 3 - size.width;
         const insideFits = quartilesInside && size.height <= boxH && (stat === 'q1' ? inside + size.width < medianX - 3 : inside > medianX + 3);
+        const cap = stat === 'whiskerLow' || stat === 'whiskerHigh' ? beyondCap(index, stat, size.width) : undefined;
         const candidates: SlotCandidate[] = [
           ...(stat.startsWith('q') && insideFits
             ? [{ slot: 'insideBox', rect: { x: inside, y: onRow, w: size.width, h: size.height }, penalty: 0, insideFill: paintColor(theme, boxFill), insidePaint: boxFill }]
             : []),
-          // Beyond the cap only where no dot of the row lies, since the
-          // solver lets a label sit on its own row's small marks.
-          ...(() => {
-            const beyond = outward < 0 ? statX - 4 - size.width : statX + 4;
-            const clear = !sortedPoints.some((entry) => {
-              const dotX = xp(entry.point.value);
-              return dotX + POINT_R + 2 > beyond && dotX - POINT_R - 2 < beyond + size.width;
-            });
-            return stat.startsWith('whisker') && clear
-              ? [{ slot: 'beyondCap', rect: { x: beyond, y: onRow, w: size.width, h: size.height }, penalty: 0 }]
-              : [];
-          })(),
+          ...(cap === undefined ? [] : [{ slot: 'beyondCap', rect: { x: cap, y: onRow, w: size.width, h: size.height }, penalty: 0 }]),
           { slot: 'under', rect: { x: statX - size.width / 2, y: under, w: size.width, h: size.height }, penalty: 1 },
           { slot: 'underOutward', rect: { x: outward < 0 ? statX - size.width : statX, y: under, w: size.width, h: size.height }, penalty: 2 },
         ];
