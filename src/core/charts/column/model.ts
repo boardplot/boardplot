@@ -5,7 +5,6 @@
  * draw order. Label planning reads the phase 2 struct and no index.
  */
 
-import { maxOf } from '../../arrays';
 import type { ValueAxisTitle } from '../../axis';
 import type { NumberFormatSpec } from '../../formatSpec';
 import type { FrameResult } from '../../frame';
@@ -335,9 +334,12 @@ export const PARTIAL_NAMES = Symbol('partialNames');
 const LAST_KINDS: ReadonlySet<PlacedLabel['kind']> = new Set(['tick', 'grandTotal', 'annotation']);
 
 /** How far the last category's drawn reference values, totals and ranges pass `end`, the frame margin; negative where they end before it. */
-export const lastTickOverflow = (labels: readonly PlacedLabel[], lastId: Id | undefined, end: number): number =>
-  Math.ceil(maxOf(labels.flatMap((label) =>
-    LAST_KINDS.has(label.kind) && (label.hidden === undefined || label.printedIn !== undefined) && label.owner.categoryId === lastId ? [label.rect.x + label.rect.w - end] : [])));
+export function lastTickOverflow(labels: readonly PlacedLabel[], lastId: Id | undefined, end: number): number {
+  let overflow = -Infinity;
+  for (const label of labels) if (label.owner.categoryId === lastId && LAST_KINDS.has(label.kind)
+    && (label.hidden === undefined || label.printedIn !== undefined)) overflow = Math.max(overflow, label.rect.x + label.rect.w - end);
+  return Math.ceil(overflow);
+}
 
 /** Most a plan tick behind its column reaches past each side. */
 export const PLAN_TICK_REACH = 4;

@@ -16,7 +16,7 @@ import { ownReferenceFirst, REFERENCE_MARKER_R } from '../band/ticks';
 import { leaderFor, PRIORITY, sameOwner, SERIES_VALUE_GAP, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import type { DataRange } from '../../rangeRules';
 import { hasCompleteTextWidths } from '../../fontMetrics/injected';
-import type { FontSpec } from '../../text';
+import { isCachedTextMeasurer, type FontSpec } from '../../text';
 import type { LabelContent } from '../../types/options';
 import type { LintWarning, PlacedLabel, ShownTexts } from '../../types/scene';
 import { breakParts, compactValueLabelFont, fitsInside, groupedValueLabelPolicy, linesSize, digitSeat, acrossValueLines, digitSeatEdge, segmentLabelCandidates, segmentTooShort, shownParts, valueRowCrowded, valueShareLines, warnGroupedShare, warnShareParts, warnSliverLabels } from '../band/labels';
@@ -26,7 +26,6 @@ import { lineBox } from '../../label/fitText';
 import { groupedOffsets } from '../band/groups';
 import { netTotalCandidates } from '../band/netTotals';
 import { triesSeat } from '../band/seatTrial';
-import { totalLabelCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { canTryRowPeak, lateTotals, planCrowdedRow, triesLateTotals } from '../band/crowdedRow';
 import { netLineName, onePartDrawn, printsValue } from '../band/stacks';
@@ -270,12 +269,8 @@ function pointRequests(
     compactLabelFont.size,
   );
   // Neighbours closer than the gap at their natural seats step the row down too.
-  const crowded = valueRowCrowded(pendingPoints.map(({ place }, i) => {
-    const size = normalSizes[i]!;
-    const above = place.v >= 0;
-    return { x: place.rect.x + place.rect.w / 2 - size.width / 2, y: above ? place.rect.y - size.height - 4 : place.rect.y + place.rect.h + 4, w: size.width, h: size.height };
-  }), domain.size.width, labelFont.size);
-  const steppedForGap = !groupedPolicy.compact && crowded && compactLabelFont.size < labelFont.size;
+  const steppedForGap = !groupedPolicy.compact && compactLabelFont.size < labelFont.size
+    && valueRowCrowded(pendingPoints.map(({ place }, i) => outsidePoint(place.rect, normalSizes[i]!, place.v < 0, 0)), domain.size.width, labelFont.size);
   const pointFont = groupedPolicy.compact || steppedForGap ? compactLabelFont : labelFont;
   if (groupedPolicy.compact || steppedForGap) {
     warnings.push({
@@ -338,7 +333,7 @@ function pointRequests(
     const tsize = words?.size ?? measure(point.text || '0', point.hl ? boldFont : pointFont);
     const flag = scene.flagMarkers.get(c.id);
     const outset = flag && flag.outside ? ANOMALY_FLAG_GAP + ANOMALY_FLAG_H : 0;
-    const natural = rangeOf(s, ci) ? undefined : pointCandidates(rect, tsize, v < 0, '', y, undefined, outset)[0]!.rect;
+    const natural = rangeOf(s, ci) ? undefined : outsidePoint(rect, tsize, v < 0, outset);
     return { ...point, words, tsize, outset, natural: natural && clampX(natural, rect) };
   });
   const rows = valueSeatRows(seated.map(({ natural, place }) => natural && { rect: natural, negative: place.v < 0 }), scene.bars.map(({ rect }) => rect));
@@ -402,6 +397,7 @@ export function planColumnValueLabels(
   const { labelFont } = area;
   const stacked100 = domain.variant === 'stacked100';
   const segment = contentOf(options, 'segment', stacked100 ? ['percent'] : ['absolute']);
+  if (!segment && isCachedTextMeasurer(measure)) return labelFont;
   // shareLabels prints the value everywhere, adds the share in the columns it
   // names and takes it out of the others. A 100% chart's default content is
   // the share alone, so the value comes first.
@@ -419,7 +415,7 @@ export function planColumnValueLabels(
   const pass = (stepped?: FontSpec) => {
     const slivers: string[] = [];
     const tooWide: string[] = [];
-    const pending: { id: string; owed: boolean; authored: boolean }[] = [];
+    const pending = new Map<string, boolean>();
     const sliverOrder: string[] = [];
     const seats: LabelRequest[] = [];
     const noShare = new Set<string>();
@@ -445,14 +441,17 @@ export function planColumnValueLabels(
       // A total column prints its values bold (categories[].role 'total').
       const font = c.role === 'total' ? { ...labelFont, weight: emphasisWeight(domain.theme) } : (stepped ?? labelFont);
       const tsize = linesSize(lines, font, measure);
-      // An authored label on a zero cell has no segment to fit; it prints outside on a leader.
-      const sliver = !(v === 0 && typeof val.labelOverride === 'string')
-        && segmentTooShort(domain.density, rect.h, tsize.height, options.labelPlacements?.[`segment:${s.id}:${c.id}`], STACK_ROOM);
+      const id = `segment:${s.id}:${c.id}`;
+      const pin = options.labelPlacements?.[id];
       const hl = highlights.has(c.id) || highlights.has(s.id);
-      if (sliver && !hl && !domain.activeBreak && rect.h * tallest + 1 < leastHeight) digits?.tooThin.add(`segment:${s.id}:${c.id}`);
+      // An authored zero prints outside on a leader. A highlight goes directly to the solver.
+      const sliver = !hl && !(v === 0 && typeof val.labelOverride === 'string')
+        && segmentTooShort(domain.density, rect.h, tsize.height, pin, STACK_ROOM);
+      if (sliver && !domain.activeBreak && rect.h * tallest + 1 < leastHeight) digits?.tooThin.add(id);
       // A Rest series prints no value by default on the dashboard target (labels.restSeries); the note line owes it.
       const restHidden = val.labelOverride === undefined && !hl && restValuesHidden(options, s.colorRole);
       const owedHere = val.labelOverride !== false && !restHidden;
+      const owed = owedHere && domain.density !== 'minimal';
       // A withheld share does not print: only what prints counts.
       const printed = share === null ? content.filter((part) => part !== 'percent') : content;
       // A stack of one drawn part prints its number once, as the total, where the total prints.
@@ -464,7 +463,7 @@ export function planColumnValueLabels(
         && v !== 0 && onePartDrawn(domain.dataSeries.map((x) => x.vals[ci]!.v));
       // Its value prints in the total, so the warnings below do not name it as lost or too wide.
       const inTotal = onePart && domain.gtContent != null;
-      if (sliver && !hl && owedHere && !inTotal) { slivers.push(`${s.label} in ${c.label ?? c.id}`); sliverOrder.push(`segment:${s.id}:${c.id}`); }
+      if (sliver && owedHere && !inTotal) { slivers.push(`${s.label} in ${c.label ?? c.id}`); sliverOrder.push(id); }
       const note = `${s.label} ${text} (${noteName(c)})`;
       const priority =
         val.priority ??
@@ -474,16 +473,17 @@ export function planColumnValueLabels(
       // authored label on a zero cell keep the seat outside on a leader.
       const leader = domain.density === 'full' || (v === 0 && typeof val.labelOverride === 'string');
       // A column whose content the author set alone (shareLabels.only) is not held to the others' fit.
-      if (!leader && !inTotal && !only?.has(c.id) && typeof val.labelOverride !== 'string' && val.labelOverride !== false && !restHidden && !(sliver && !hl)
+      if (!leader && !inTotal && !only?.has(c.id) && typeof val.labelOverride !== 'string' && val.labelOverride !== false && !restHidden && !sliver
         && !fitsInside({ ...rect, h: Infinity }, tsize, 0)) {
         tooWide.push(c.label ?? c.id);
         // A wider value makes the whole row try the next font. Only the last font supplies labels or warnings.
         if (canStep) break;
         if (tooWide.length === 1) onHiddenRow?.();
       }
-      pending.push({ id: `segment:${s.id}:${c.id}`, owed: owedHere && domain.density !== 'minimal', authored: typeof val.labelOverride === 'string' });
+      if (typeof val.labelOverride !== 'string') pending.set(id, owed);
+      const insideFill = paints.inside(s, val, c, si), insidePaint = paints.cell(s, val, c, si), insidePattern = paints.pattern(s, val, c);
       const request: LabelRequest = {
-        id: `segment:${s.id}:${c.id}`,
+        id,
         kind: 'segment',
         owner: { seriesId: s.id, categoryId: c.id },
         ...(onePart ? { printedIn: `grandTotal:${c.id}` } : {}),
@@ -497,26 +497,26 @@ export function planColumnValueLabels(
         priority,
         ...(hl ? { protect: hl } : {}),
         // The sliver gate passes the highlighted value, which the solver drops last.
-        redundant: val.labelOverride === false || (sliver && !hl),
-        ...(sliver && !hl && owedHere && domain.density !== 'minimal' ? { owed: true } : {}),
+        redundant: val.labelOverride === false || sliver,
+        ...(sliver && owed ? { owed: true } : {}),
         ...(restHidden ? restValueHiding(note) : {}),
         candidates: seatsOrBox(acrossValueLines(segmentLabelCandidates(
           'vertical',
           rect,
           tsize,
-          paints.inside(s, val, c, si),
-          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c), insideOnly: !leader,
+          insideFill,
+          { baseline: area.y0, leaderObstacles: scene.refTickYs.get(c.id), insidePaint, insidePattern, insideOnly: !leader,
             parts: breakParts('vertical', rect, tsize, area.y.break?.position, () => scene.bars.filter((bar) => bar.s === s && bar.v !== 0 && bar.v < 0 === v < 0).map((bar) => bar.rect), v < 0) },
-        )), rect, tsize, val.labelOverride === false || (sliver && !hl)),
+        )), rect, tsize, val.labelOverride === false || sliver),
       };
       // A sliver the note would name keeps its value when the digits fit the segment.
       // 'minimal' drops it by the author's choice. A pin to the seat asks for it directly.
-      const pinnedDigits = options.labelPlacements?.[request.id] === 'insideDigits';
-      const seat = (pinnedDigits || (digits && sliver && !hl && owedHere && !inTotal && domain.density !== 'minimal')) && lines.length === 1
-        ? digitSeat(rect, text, tsize, measure.capHeight?.(font), font.size, digitSeatEdge(domain.theme, paints.pattern(s, val, c))) : undefined;
+      const pinnedDigits = pin === 'insideDigits';
+      const seat = (pinnedDigits || (digits && sliver && owed && !inTotal)) && lines.length === 1
+        ? digitSeat(rect, text, tsize, measure.capHeight?.(font), font.size, digitSeatEdge(domain.theme, insidePattern)) : undefined;
       const seatCandidate: SlotCandidate | undefined = seat && {
         slot: 'insideDigits', rect: seat, penalty: 0, pad: 0,
-        insideFill: paints.inside(s, val, c, si), insidePaint: paints.cell(s, val, c, si), insidePattern: paints.pattern(s, val, c),
+        insideFill, insidePaint, insidePattern,
       };
       if (pinnedDigits) out.push(seatCandidate ? { ...request, candidates: [...request.candidates, seatCandidate] } : request);
       else {
@@ -539,9 +539,8 @@ export function planColumnValueLabels(
   pushAll(requests, done.out);
   // Keep the segment label row consistent when a value is wider than its column.
   if (tooWide.length > 0) {
-    const hidden = new Map(pending.filter(entry => !entry.authored).map(entry => [entry.id, entry.owed]));
     for (const request of requests) {
-      const owed = hidden.get(request.id);
+      const owed = pending.get(request.id);
       if (owed === undefined) continue;
       request.redundant = true;
       if (owed) request.owed = true;
@@ -703,12 +702,9 @@ export function planColumnTotals(
   const { measure, highlights, cats, gtContent, stackTotals, variant, posTopP, negBotP, pyGrowth, totalFmt } = domain;
   const { strongFont, band, y } = area;
   const growthPoints: IntegratedVariancePoint[] = [];
+  const reuse = isCachedTextMeasurer(measure);
+  if (!gtContent && reuse) return growthPoints;
   const growthOn = kindSetting(domain.options, 'growth') !== false;
-  const totalAt = (ci: number) => stackTotalText(domain, ci, totalFmt);
-  // Totals that would stand closer than the neighbour gap over their
-  // stacks take one font step down, as a row.
-  // A total prints its full text at every size. One with no room goes to the note with that text.
-  const fullTotals = cats.map((_, ci) => totalAt(ci));
   // A one-part stack's segment names its total (printedIn). A total that prints the value alone
   // names the segment back, so a pinned segment placed first takes the value whatever its format.
   const linked = new Map(requests.flatMap((req) => req.printedIn ? [[req.printedIn, req.id] as const] : []));
@@ -718,25 +714,31 @@ export function planColumnTotals(
     const series = id && domain.dataSeries.find((s) => id === `segment:${s.id}:${cats[ci]!.id}`);
     return series && printsValue(series.vals[ci]!.labelOverride) ? requests.find((req) => req.id === id)?.text : undefined;
   };
-  const totals = fullTotals
-    .map((total, ci) => { const text = total && !total.net ? authoredPart(ci) : undefined; return text ? { ...total!, text } : total; });
+  const totals = cats.map((_, ci) => {
+    const total = stackTotalText(domain, ci, totalFmt);
+    const text = total && !total.net ? authoredPart(ci) : undefined;
+    return text ? { ...total!, text } : total;
+  });
   // A running category's total says "to date" under the value.
   const toDateIds = toDateOnValues(domain);
   const toDate = domain.options.strings?.toDate ?? chartString(domain.options, 'toDate');
   const wordsAt = (ci: number, text: string, font: FontSpec) => toDate && toDateIds.has(cats[ci]!.id)
     ? toDateLabel(text, font, toDate, domain.theme, measure) : undefined;
-  const seats = (font: FontSpec) => totals.map((total, ci) => {
-    if (!total || total.net) return null;
-    const size = wordsAt(ci, total.text, font)?.size ?? measure(total.text, font);
+  const seat = (ci: number, size: { width: number; height: number }): Rect => {
     const above = posTopP[ci]! > 0 || negBotP[ci]! === 0;
     const edgeY = above ? y(posTopP[ci]!) : y(negBotP[ci]!);
     return { x: band.center(ci) - size.width / 2, y: above ? edgeY - size.height - 4 : edgeY + 4, w: size.width, h: size.height };
-  });
-  const rowFont = valueRowCrowded(seats(strongFont), domain.size.width, strongFont.size) ? stepDownFont(domain.theme, strongFont, 'label', domain.options.target, textScaleOf(domain.options)) : undefined;
+  };
+  const seats = (font: FontSpec) => totals.map((total, ci) => !total || total.net ? null
+    : seat(ci, wordsAt(ci, total.text, font)?.size ?? measure(total.text, font)));
+  // Only a font change moves the row. A custom measurer still sees each measurement in order.
+  const first = seats(strongFont);
+  const crowded = valueRowCrowded(first, domain.size.width, strongFont.size);
+  const rowFont = crowded ? stepDownFont(domain.theme, strongFont, 'label', domain.options.target, textScaleOf(domain.options)) : undefined;
   const totalFont = rowFont ?? strongFont;
-  // A stack still crowded at the step: every second total prints, counted back from
-  // the latest column; the notes list names the others.
-  const thinned = domain.dataSeries.length > 1 && valueRowCrowded(seats(totalFont), domain.size.width, totalFont.size);
+  const row = (reuse ? rowFont : domain.dataSeries.length > 1) ? seats(totalFont) : first;
+  // A stack still crowded at the step prints every second total, counted back from the latest column.
+  const thinned = domain.dataSeries.length > 1 && (row === first ? crowded : valueRowCrowded(row, domain.size.width, totalFont.size));
   const skips = (ci: number) => thinned && !totals[ci]?.net && ci % 2 !== (cats.length - 1) % 2 && !highlights.has(cats[ci]!.id);
   const idAt = (ci: number) => `grandTotal:${cats[ci]!.id}`;
   const latest = thinned ? totals.reduce((last, total, ci) => total === null ? last : ci, -1) : -1;
@@ -758,11 +760,17 @@ export function planColumnTotals(
   const late = thinned && variant !== 'stacked100' && triesLateTotals(domain.options, domain.annList.some(annotation => annotation.kind === 'valueLine'))
     ? lateTotals(totals.map((total, ci) => total && !total.net ? posTopP[ci] : null), posTopP, band, idAt) : undefined;
   const valueAlone = gtContent?.join() === 'absolute';
-  const row = totals.some((total) => total?.net) ? seats(totalFont) : [];
-  const besideNet = (ci: number): Rect[] => cats.flatMap((_, n) => n === ci ? [] : [
-    { x: band.position(n), y: y(posTopP[n]!), w: band.bandwidth, h: y(negBotP[n]!) - y(posTopP[n]!) },
-    ...(row[n] && !skips(n) ? [{ ...row[n]!, x: row[n]!.x - 4, w: row[n]!.w + 8 }] : []),
-  ]);
+  // Every net starts four pixels above its own column and only moves up. The same obstacles serve all nets.
+  const obstacles: Rect[] = [];
+  if (totals.some(total => total?.net)) {
+    const beside = reuse ? row : seats(totalFont);
+    if (triesSeat(domain.options, false)) cats.forEach((_, ci) => {
+      const top = y(posTopP[ci]!);
+      obstacles.push({ x: band.position(ci), y: top, w: band.bandwidth, h: y(negBotP[ci]!) - top });
+      const rect = beside[ci];
+      if (rect && !skips(ci)) obstacles.push({ ...rect, x: rect.x - 4, w: rect.w + 8 });
+    });
+  }
   // Below this line a net beside its column would take the seats of the next names (6 px down, 2 px of air).
   const namesFrom = domain.connectorsOn && area.showCatRow ? area.catRowY + 4 : 0;
   cats.forEach((c, ci) => {
@@ -770,32 +778,29 @@ export function planColumnTotals(
     if (!total) return;
     const { text, net } = total;
     const words = net ? undefined : wordsAt(ci, text, totalFont);
-    const tsize = words?.size ?? measure(text, net ? strongFont : totalFont);
     const above = posTopP[ci]! > 0 || negBotP[ci]! === 0;
     const cx = band.center(ci);
-    // A total stands at its column's top, no higher and never inside the
-    // column, where it would read as a part.
-    const totalCandidates = net
-      ? netTotalCandidates(domain.options, tsize, band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
-        ci + 1 < cats.length ? band.position(ci + 1) : undefined, besideNet(ci)).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom)
-      : totalLabelCandidates('vertical', { x: cx, y: above ? y(posTopP[ci]!) : y(negBotP[ci]!) }, tsize, above ? 'positive' : 'negative').slice(0, 1)
-        // An edge column's total stays on the plot, as a grouped value does. A
-        // reference line across the seat does not move it: it crosses the line on a halo.
-        .map(candidate => ({ ...candidate, overRules: true, rect: { ...candidate.rect, x: Math.max(area.plot.x, Math.min(candidate.rect.x, area.plot.x + area.plot.w - candidate.rect.w)) } }))
-        // In a thinned row the neighbours print no total: a total wider than its
-        // column that would cut into a taller neighbour rises just clear of it,
-        // still centred on its own column. On a leader it would read as the neighbour's total: only a
-        // total that the plot edge moves beside its column takes one, up to four lines of its font and two seat gaps.
-        .flatMap(candidate => {
-          if (!thinned || !above) return [candidate];
-          const { x, w } = candidate.rect;
-          const clear = Math.min(...[ci - 1, ci + 1]
-            .filter(n => n >= 0 && n < cats.length && band.position(n) < x + w + 2 && band.position(n) + band.bandwidth > x - 2)
-            .map(n => y(posTopP[n]!) - tsize.height - 4));
-          const lifted = { ...candidate, slot: 'aboveNeighbours', rect: { ...candidate.rect, y: clear }, penalty: candidate.penalty + 1, reach: 4 * lineBox(totalFont) + 2 * 4 };
-          return clear < candidate.rect.y - 0.5 && (domain.options.labelPlacements?.[idAt(ci)] || Math.abs(x + w / 2 - cx) > band.bandwidth / 2
-            || !leaderFor({ ...lifted, leaderFrom: { x: cx, y: candidate.rect.y + tsize.height + 4 }, leaderVertical: true })) ? [candidate, lifted] : [candidate];
-        });
+    let totalCandidates: SlotCandidate[];
+    if (net) {
+      totalCandidates = netTotalCandidates(domain.options, measure(text, strongFont), band.position(ci) + band.bandwidth + NET_TICK_REACH + 3, y(stackTotals[c.id]!), { center: cx, top: y(posTopP[ci]!) },
+        ci + 1 < cats.length ? band.position(ci + 1) : undefined, obstacles).filter(({ rect }) => !namesFrom || rect.y + rect.h <= namesFrom);
+    } else {
+      // The row already measured the total at its stack end. Clamp it to the plot without moving the neighbours' seats.
+      const natural = reuse ? row[ci]! : seat(ci, words?.size ?? measure(text, totalFont));
+      const { w, h } = natural;
+      const x = Math.max(area.plot.x, Math.min(natural.x, area.plot.x + area.plot.w - w));
+      const candidate = { slot: above ? 'aboveStack' : 'belowStack', rect: { x, y: natural.y, w, h }, penalty: 0, overRules: true };
+      totalCandidates = [candidate];
+      // A wide total in a thinned row can rise over its neighbours. Only one displaced sideways takes a leader.
+      if (thinned && above) {
+        const clear = Math.min(...[ci - 1, ci + 1]
+          .filter(n => n >= 0 && n < cats.length && band.position(n) < x + w + 2 && band.position(n) + band.bandwidth > x - 2)
+          .map(n => y(posTopP[n]!) - h - 4));
+        const lifted = { ...candidate, slot: 'aboveNeighbours', rect: { ...candidate.rect, y: clear }, penalty: 1, reach: 4 * lineBox(totalFont) + 2 * 4 };
+        if (clear < candidate.rect.y - 0.5 && (domain.options.labelPlacements?.[idAt(ci)] || Math.abs(x + w / 2 - cx) > band.bandwidth / 2
+          || !leaderFor({ ...lifted, leaderFrom: { x: cx, y: candidate.rect.y + h + 4 }, leaderVertical: true }))) totalCandidates.push(lifted);
+      }
+    }
     const skipped = skips(ci);
     if (skipped && onOmittedTotal && !linked.has(`grandTotal:${c.id}`) && scene.bars.some(bar => bar.c.id === c.id)) onOmittedTotal();
     requests.push({
@@ -827,8 +832,8 @@ export function planColumnTotals(
     const annotationId = `integratedVariance:${integrated.referenceSeriesId}:${c.id}`;
     const growthLabelId = `annotation:${annotationId}`;
     const growthSize = measure(integrated.text, strongFont);
-    const yy = totalCandidates[0]!.rect.y;
-    const growthAt = box(cx - growthSize.width / 2, above ? yy - growthSize.height - 4 : yy + tsize.height + 4, growthSize);
+    const { y: yy, h } = totalCandidates[0]!.rect;
+    const growthAt = box(cx - growthSize.width / 2, above ? yy - growthSize.height - 4 : yy + h + 4, growthSize);
     requests.push({
       id: growthLabelId,
       kind: 'annotation', role: composedTextRole(integrated.text, 'note'),
@@ -1236,6 +1241,11 @@ export function coversTaller(label: Rect, own: Rect, bars: readonly { rect: Rect
 
 const overlapsAcross = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x;
 
+/** The first outside position is all the row spacing needs. */
+function outsidePoint(rect: Rect, size: { width: number; height: number }, negative: boolean, outset: number): Rect {
+  return box(rect.x + rect.w / 2 - size.width / 2, negative ? rect.y + rect.h + outset + 4 : rect.y - outset - size.height - 4, size);
+}
+
 /** Grouped bars: one consistent reading line — above the top (below for
  *  negatives), lifted clear of taller neighbours, a second staggered row,
  *  then inside the bar end as last resort. */
@@ -1245,85 +1255,52 @@ function pointCandidates(
   negative: boolean,
   insideFill: string,
   y: (value: number) => number,
-  range?: DataRange,
+  range: DataRange | undefined,
   /** Extra clearance outside the column end (anomaly flag marker). */
-  outset = 0,
-  rows?: SeatRows,
+  outset: number,
+  rows: SeatRows | undefined,
   /** The y of each reference tick across this category (a plan tick). */
   tickYs: readonly number[] = [],
   /** The y of each plan tick drawn behind this category's columns. */
   behindYs: readonly number[] = [],
-  options: ColumnDomain['options'] = {},
-  highlighted = false,
+  options: ColumnDomain['options'],
+  highlighted: boolean,
 ): SlotCandidate[] {
   const cx = rect.x + rect.w / 2;
-  const markTop = rect.y;
-  const markBot = rect.y + rect.h;
-  // A column with an interval keeps its value at its own top,
-  // beside the whisker (its claim reaches 6 px out), before the seats past the caps.
-  const beside: SlotCandidate[] = range
-    ? [
-      { slot: 'besideWhiskerRight', rect: { x: cx + 9, y: negative ? markBot + 3 : markTop - tsize.height - 3, w: tsize.width, h: tsize.height }, penalty: 0 },
-      { slot: 'besideWhiskerLeft', rect: { x: cx - 9 - tsize.width, y: negative ? markBot + 3 : markTop - tsize.height - 3, w: tsize.width, h: tsize.height }, penalty: 0.5 },
-    ]
-    : [];
-  const yTop = (range ? Math.min(markTop, y(range.low), y(range.high)) : markTop) - outset;
-  const yBot = (range ? Math.max(markBot, y(range.low), y(range.high)) : markBot) + outset;
-  const w = tsize.width;
-  const h = tsize.height;
-  // The inside end, the last resort, is offered only where the glyphs lie
-  // on the column: the measured advance may pass each edge by its
-  // side bearing (1 px), and the box stays clear of the column end. The
-  // 28 px floor is for a label along a bar; a column value reads across.
-  const inside = tsize.width <= rect.w && tsize.height + 4 <= rect.h;
-  // A reference tick over the column's end, too close for the value to stand between them, keeps the
-  // value on its own column: inside the end comes before the rows above the tick, where it would read as the tick's.
-  const tickBlocks = (from: number, to: number) => tickYs.some((ty) => ty > from && ty < to);
-  const underTick = (penalty: number, slotY: number): SlotCandidate[] => inside ? [{ slot: 'insideEnd', rect: { x: cx - w / 2, y: slotY, w, h }, penalty, insideFill }] : [];
-  // A column short of a plan tick drawn behind it prints its value inside its end, whatever the
-  // distance to the tick: every column short of plan keeps one seat, at every width. The other
-  // seats follow, so a pin (labelPlacements) still finds them.
-  const shortOfPlan = inside && !range && behindYs.some((ty) => (negative ? ty > yBot + 0.5 : ty < yTop - 0.5));
-  // A highlighted value beside a much taller column rises clear of it on a leader, as far as a total may: four lines and two seat gaps.
-  const clear = (slot: string): SlotCandidate[] => highlighted && rows?.clear !== undefined && triesSeat(options)
-    ? rows.clear.map((edge) => ({ slot, rect: { x: cx - w / 2, y: edge, w, h }, penalty: 0.5, reach: 4 * h + 2 * 4, leaderFrom: { x: cx, y: negative ? yBot : yTop }, leaderVertical: true as const })) : [];
-  const insideFirst = (seats: SlotCandidate[]): SlotCandidate[] => !shortOfPlan ? seats : [
-    // A tick just past the end claims 2 px on each side of its line, behind the column. The 2 px from the end already keep the value clear of it.
-    { slot: 'insideEnd', rect: { x: cx - w / 2, y: negative ? markBot - h - 2 : markTop + 2, w, h }, penalty: 0, ...(behindYs.some((ty) => Math.abs(ty - (negative ? markBot : markTop)) < 2 + LABEL_PAD) && triesSeat(options) ? { pad: 0 } : {}), insideFill },
-    ...seats.filter((seat) => seat.slot !== 'insideEnd').map((seat) => ({ ...seat, penalty: seat.penalty + 1 })),
-  ];
-  if (!negative) {
-    const blocked = !range && tickBlocks(yTop - h - 6, yTop - 0.5);
-    return insideFirst([
-      ...beside,
-      // A reference line across this seat (an average marker) does not move
-      // the value: it crosses the line on a halo, level with its neighbours.
-      { slot: 'outsideTop', rect: { x: cx - w / 2, y: yTop - h - 4, w, h }, penalty: 0, overRules: true },
-      ...(blocked ? underTick(0.25, markTop + 2) : []),
-      ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideTopLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
-      ...clear('outsideTopLifted'),
-      {
-        slot: 'outsideTopShifted',
-        rect: { x: cx - w / 2, y: rows?.stagger ?? yTop - 2 * h - 8, w, h },
-        penalty: 1,
-      },
-      ...(inside && !blocked ? [{ slot: 'insideEnd', rect: { x: cx - w / 2, y: markTop + 2, w, h }, penalty: 2, insideFill }] : []),
-    ]);
+  const { width: w, height: h } = tsize;
+  const x = cx - w / 2;
+  const end = negative ? rect.y + rect.h : rect.y;
+  const edge = range ? (negative ? Math.max : Math.min)(end, y(range.low), y(range.high)) : end;
+  const outer = negative ? edge + outset : edge - outset;
+  const slot = negative ? 'outsideBottom' : 'outsideTop';
+  const seats: SlotCandidate[] = [];
+  if (range) {
+    const beside = negative ? end + 3 : end - h - 3;
+    seats.push({ slot: 'besideWhiskerRight', rect: box(cx + 9, beside, tsize), penalty: 0 },
+      { slot: 'besideWhiskerLeft', rect: box(cx - 9 - w, beside, tsize), penalty: 0.5 });
   }
-  const blocked = !range && tickBlocks(yBot + 0.5, yBot + h + 6);
-  return insideFirst([
-    ...beside,
-    { slot: 'outsideBottom', rect: { x: cx - w / 2, y: yBot + 4, w, h }, penalty: 0, overRules: true },
-    ...(blocked ? underTick(0.25, markBot - h - 2) : []),
-    ...(rows?.lifted === undefined ? [] : [{ slot: 'outsideBottomLifted', rect: { x: cx - w / 2, y: rows.lifted, w, h }, penalty: 0.5 }]),
-    ...clear('outsideBottomLifted'),
-    {
-      slot: 'outsideBottomShifted',
-      rect: { x: cx - w / 2, y: rows?.stagger ?? yBot + h + 8, w, h },
-      penalty: 1,
-    },
-    ...(inside && !blocked ? [{ slot: 'insideEnd', rect: { x: cx - w / 2, y: markBot - h - 2, w, h }, penalty: 2, insideFill }] : []),
-  ]);
+  // A column short of a plan behind it keeps the inside seat first. A close tick in front
+  // offers that seat before the raised ones. All positions stay available to a pin.
+  const inside = w <= rect.w && h + 4 <= rect.h;
+  const short = inside && !range && behindYs.some(ty => negative ? ty > outer + 0.5 : ty < outer - 0.5);
+  const blocked = inside && !range && tickYs.some(ty => negative ? ty > outer + 0.5 && ty < outer + h + 6 : ty > outer - h - 6 && ty < outer - 0.5);
+  const insideEnd = (penalty: number): SlotCandidate => ({ slot: 'insideEnd', rect: box(x, negative ? end - h - 2 : end + 2, tsize), penalty, insideFill });
+  if (short) {
+    const close = behindYs.some(ty => Math.abs(ty - end) < 2 + LABEL_PAD);
+    seats.push(close && triesSeat(options) ? { ...insideEnd(0), pad: 0 } : insideEnd(0));
+  }
+  const penalty = short ? 1 : 0;
+  seats.push({ slot, rect: box(x, negative ? outer + 4 : outer - h - 4, tsize), penalty, overRules: true });
+  if (blocked && !short) seats.push(insideEnd(0.25));
+  const lifted = slot + 'Lifted';
+  if (rows?.lifted !== undefined) seats.push({ slot: lifted, rect: box(x, rows.lifted, tsize), penalty: penalty + 0.5 });
+  // An unpinned highlight asks for a comparison only if the solver reaches these extra positions.
+  if (highlighted && rows?.clear && triesSeat(options, !!(options.labelOffsets || options.labelPlacements || hasLabelPosition(options) || options.measure && !isCachedTextMeasurer(options.measure)))) {
+    for (const at of rows.clear) seats.push({ slot: lifted, rect: box(x, at, tsize), penalty: penalty + 0.5, reach: 4 * h + 8, leaderFrom: { x: cx, y: outer }, leaderVertical: true });
+  }
+  seats.push({ slot: slot + 'Shifted', rect: box(x, rows?.stagger ?? (negative ? outer + h + 8 : outer - 2 * h - 8), tsize), penalty: penalty + 1 });
+  if (inside && !short && !blocked) seats.push(insideEnd(2));
+  return seats;
 }
 
 /** Position only bar values; multi-part totals and all other labels keep their seats. */

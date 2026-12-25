@@ -18,7 +18,7 @@ import type { LabelContent } from '../../types/options';
 import type { FontSpec, TextMeasurer } from '../../text';
 import { SWATCH_RESERVE } from '../../label/emit';
 import { breakParts, compactValueTextSize, acrossValueLines, fitsInside, overValueLines, segmentLabelCandidates, segmentTooShort, steppedInsideSeat, warnSliverLabels } from '../band/labels';
-import { totalLabelCandidates } from '../band/totals';
+import { barTotalCandidates } from '../band/totals';
 import { rankValueLabels } from '../band/valueDensity';
 import { REFERENCE_MARKER_R } from '../band/ticks';
 import { restValueHiding, restValuesHidden } from '../../restLabels';
@@ -338,7 +338,7 @@ export function planBarLabels(domain: BarDomain, paints: BarPaints, area: BarAre
       const column = columnRoom === undefined ? undefined : area.frame.plot.x + area.frame.plot.w - columnRoom;
       const candidates = [
         ...(column === undefined || words ? [] : [{ slot: 'column', rect: { x: column - tsize.width, y: rowCenter - tsize.height / 2, w: tsize.width, h: tsize.height }, penalty: 0 }]),
-        ...overValueLines(totalLabelCandidates('horizontal', { x: area.x(domain.rowEnds[ci]!.pos), y: rowCenter }, tsize))
+        ...overValueLines(barTotalCandidates({ x: area.x(domain.rowEnds[ci]!.pos), y: rowCenter }, tsize))
           .map((candidate) => column === undefined || words ? candidate : { ...candidate, penalty: candidate.penalty + 1 }),
       ];
       const end = [...scene.bars[ci]!].reverse().find(bar => bar.v > 0);

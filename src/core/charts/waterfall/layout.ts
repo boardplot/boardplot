@@ -440,6 +440,7 @@ function oneLineNetHelps({ labels, marks, plot, size }: Geometry<WaterfallMarks,
 function canGain(pass: BridgePass, options: WaterfallOptions, stands: BridgeStand[], seek?: Id[]): boolean {
   // An annotation takes its seat after the values. A pinned or a moved label has its own rules.
   if (options.labelPlacements || options.labelOffsets || !seek && pass.labels.some((label) => label.id.startsWith('annotation:') && lost(label))) return true;
+  if (seek && !seek.length) return false;
   const { requests, claims, width, breakTo } = stands[0]!;
   const range = stands.length > 1;
   if (range && !stands.every((stand) => stand.straight && stand.breakTo === breakTo && stand.claims.length === claims.length && stand.requests.length === requests.length)) return true;
@@ -624,17 +625,21 @@ function layoutVerticalSeats(
   // - A broken axis keeps little headroom over the top bar: the bars stand lower by the few pixels the value lacks.
   // - A value too close to its neighbour's stands just clear of it, further out from its own bar (clearNeighbourValues).
   if (pass.labels.some((label) => isStepValue(label) && (label.hidden === 'collision' || label.hidden === 'density'))) {
-    const stands = new Map<number, BridgeStand>();
-    const at = (room: number) => {
-      const made = stands.get(room) ?? stand(pad + room, true);
-      stands.set(room, made);
-      return made;
-    };
-    // The rooms in steps of 2 px, found by halves: a part where no value can gain a seat is left out whole.
-    const roomsIn = (least: number, most: number): number[] => !canGain(pass, options, [at(least), at(most)]) ? []
-      : most - least > 2 ? [...roomsIn(least, (least + most) / 2), ...roomsIn((least + most) / 2, most)] : [most];
-    for (const room of [...(options.valueAxis?.break ? roomsIn(0, 16) : []), 0]) {
-      const trial = at(room);
+    // Visit the smaller rooms first. The first gain ends the search before the other intervals need their bars.
+    function* roomsIn(least: number, most: number, left: BridgeStand, right: BridgeStand): Generator<[number, BridgeStand]> {
+      if (!canGain(pass, options, [left, right])) return;
+      if (most - least <= 2) return yield [most, right];
+      const mid = (least + most) / 2, middle = stand(pad + mid, true);
+      yield* roomsIn(least, mid, left, middle);
+      yield* roomsIn(mid, most, middle, right);
+    }
+    function* rooms(): Generator<[number, BridgeStand]> {
+      const base = stand(pad, true);
+      if (options.valueAxis?.break) yield* roomsIn(0, 16, base, stand(pad + 16, true));
+      yield [0, base];
+    }
+    // A caller's measurer still sees every stand before the first label solve.
+    for (const [room, trial] of (options.measure ?? defaultMeasurer) === defaultMeasurer ? rooms() : [...rooms()]) {
       const moved = room === 0 ? clearNeighbourValues(trial.requests) : [];
       // The bars stand as they do in `pass`: only a moved value that prints makes a difference.
       const seek = room === 0 && pass.pad === pad && !pass.labels.some((label) => label.hidden === undefined && moved.includes(label.id)) ? moved : undefined;
