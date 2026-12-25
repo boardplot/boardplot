@@ -165,3 +165,13 @@ it('a point name moves off the mark of an unnamed point, and no name is lost for
     unnamed.includes(id) && Math.hypot(Math.max(rect.x - cx, 0, cx - rect.x - rect.w), Math.max(rect.y - cy, 0, cy - rect.y - rect.h)) - r < 14).map(({ id }) => `${owner.pointId} beside ${id}`));
   expect(beside).toEqual([]);
 });
+
+// The line on a cut point struck through every dot that lies on it; on a bubble it stays, so the bubble's side can be read.
+it.each([false, true])('draws the quadrant lines under the dots and over the bubbles (bubbles: %s)', (bubbles) => {
+  const points = [[1, 2], [3, 4], [5, 4], [3, 7]].map(([x, y], i) => ({ id: `dot${i}`, x, y, ...(bubbles ? { size: 10 + i } : {}) }));
+  const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: { points }, options: { quadrants: { x: { stat: 'median' }, y: { stat: 'median' } } } } as never)) as never as { scene: { id: string }[] };
+  const at = (prefix: string) => geometry.scene.flatMap(({ id }, i) => (id.startsWith(prefix) ? [i] : []));
+  const [lines, dots] = [at('quadrant:divider:'), at('mark:dot')];
+  expect([lines.length, dots.length]).toEqual([2, 4]);
+  expect(bubbles ? Math.min(...lines) > Math.max(...dots) : Math.max(...lines) < Math.min(...dots)).toBe(true);
+});

@@ -604,9 +604,10 @@ function pointMarks(
 }
 
 /**
- * Quadrant dividers paint AFTER the marks: on a 2x2 the boundary is the
+ * Quadrant dividers paint after bubbles: on a 2x2 the boundary is the
  * argument, and a bubble sitting on a line the reader cannot see makes its own
- * side unfalsifiable.
+ * side unfalsifiable. They paint before dots: a dot is so small that the line
+ * shows on both sides of it, and a line over it strikes it through.
  */
 function quadrantDividers(
   theme: Theme,
@@ -669,8 +670,10 @@ export function layoutScatterMarks(
   zeroLines(env.theme, domain, area, nodes, claims);
   const trendLines = drawScatterTrends(env.theme, domain.trends, domain, area, paints, nodes, claims);
   drawFrontier(domain.frontier, env, domain.pts, domain.clamp, area, nodes, claims);
+  const dividers = () => { if (q) quadrantDividers(env.theme, q, domain.quadrants, area, nodes, claims); };
+  if (!domain.bubbleMode) dividers();
   const { placed, nodeIdOf, densePoints } = pointMarks(env, domain, area, paints, nodes, claims);
-  if (q) quadrantDividers(env.theme, q, domain.quadrants, area, nodes, claims);
+  if (domain.bubbleMode) dividers();
   const valueLineYs = claimValueLines(domain, area, claims);
   // Every straight rule across the plot, so a point's labels can keep to its side.
   const rules = { x: [] as number[], y: valueLineYs };
