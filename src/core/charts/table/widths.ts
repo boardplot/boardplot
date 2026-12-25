@@ -235,7 +235,7 @@ function measureTableTracks(table: ResolvedTable, theme: Theme, measure: TextMea
       widths[index] = showsContent ? authored ?? (wrapped ? minimumWidth : intrinsicWidth) : intrinsicWidth;
       const partialRoom = showsContent ? partialMarkRoom(col, widthRows, context) : undefined;
       if (partialRoom !== undefined) partialRooms.push({ index, need: partialRoom.bare + partialRoom.mark, mark: partialRoom.mark });
-      if (wrapped) wrappedOneLines.push({ index, width: intrinsicWidth });
+      if (wrapped) wrappedOneLines.push({ index, width: intrinsicWidth + endRule });
       const extra = (col.kind === 'rowLabel' ? labelLead : 0) + endRule;
       // The faces a theme gives the row-label head and the note lines are measured apart: the room they need beyond the
       // engine's faces is taken where the frame has it, and never raises the least width of the table.
@@ -539,16 +539,6 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
   const groupFaces = headingFaces(fonts);
   const widthOf = (group: ResolvedTable['columnGroups'][number]) => membersOf(group).reduce((sum, index) => sum + widths[index]!, 0);
   const sizingMinimums = (dense ?? regular).minimumWidths;
-  // An authored frame lets wrapped prose use spare room up to its one-line width. Containers start at the wrap floor.
-  if (view.scroll && view.fit === undefined && Number.isFinite(available) && chosen.wrappedOneLines.length > 0) {
-    const want = chosen.wrappedOneLines.reduce((sum, entry) => sum + Math.max(0, entry.width - widths[entry.index]!), 0);
-    const share = Math.max(0, Math.min(want, available - sumOf(widths)));
-    if (share > 0) for (const { index, width: oneLine } of chosen.wrappedOneLines) {
-      const natural = widths[index]!;
-      widths[index] = Math.floor(natural + share * Math.max(0, oneLine - natural) / want);
-    }
-  }
-
   // The word of an incomplete total hangs right of the figures only where the frame has the room:
   // it never narrows another column.
   for (const { index, need } of chosen.partialRooms) {
@@ -757,6 +747,16 @@ export function solveTableWidthRung(rung: TableWidthRung, available: number, opt
     if (track <= col.width && track >= minimum) continue;
     const found = authoredWidthWarnings(col, table.columns.findIndex(authored => authored.id === col.id), track, minimum, widthRows, chosen.context);
     warnings.push(...(grown === undefined ? found : found.filter(warning => warning.code === 'table-column-widened' || widths[index]! < minimumWidths[index]!)));
+  }
+
+  // Wrapped prose uses spare room before the frame fill, up to its one-line width. Heads and figures have theirs by now.
+  if (view.scroll && Number.isFinite(available) && chosen.wrappedOneLines.length > 0) {
+    const want = chosen.wrappedOneLines.reduce((sum, entry) => sum + Math.max(0, entry.width - widths[entry.index]!), 0);
+    const share = Math.max(0, Math.min(want, available - sumOf(widths)));
+    if (share > 0) for (const { index, width: oneLine } of chosen.wrappedOneLines) {
+      const natural = widths[index]!;
+      widths[index] = Math.floor(natural + share * Math.max(0, oneLine - natural) / want);
+    }
   }
 
   // The last track takes the room the others left. A board of

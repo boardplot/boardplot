@@ -243,6 +243,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Table: the `table-overflow` warning of a React table names the smallest width that ends the sideways scroll. Before, it asked for the width of the full spacing, for example 837 px where 495 px is enough.
 - Table: a heat column scales to the rows it tints. Before, an untinted total row set the scale and left the other rows in nearly one tint. `cap: { abs: <the total> }` on the heat column (`pct` on a percent column) brings nearly the old tints back.
 - Table: a total row draws no in-cell bar, and the bars scale to the largest other row. Before, the bar of the total set the scale. No setting brings the bar of the total back.
+- In React, a table column with `wrap: true` takes the free width of its card first, up to the width that sets its text on one line. Before, the row names took that width and a comment ran over many short lines. No setting brings the old widths back. An authored `width` on the text column fixes its width.
 
 ### Bar table
 
