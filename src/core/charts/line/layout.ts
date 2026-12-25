@@ -56,7 +56,7 @@ import type { LiveSampling } from '../../live/types';
 import { resolveLineDomain, resolveLineEnv } from './domain';
 import { backForecastAreaLabels, emitForecastDividers, forecastDividerAt } from './forecast';
 import { bandHatch, fillShadingKinds, fillShadings, forecastBoundaryX, regroundOnShadings, withoutEvents } from './shared';
-import { planLineLabels, type LineLabelPlan } from './labelPlan';
+import { lineEnds, placeEndNames, planLineLabels, type LineLabelPlan } from './labelPlan';
 import { BUMP_FOLDED } from './bump';
 import { X_PARTIAL_ROW } from './xTicks';
 import { GRID_LINE_KEY_TRIAL, INLINE_FALLBACK_MAX_WIDTH, type GridLineKeyTrial } from '../../grid/lineKeyTrial';
@@ -280,15 +280,7 @@ export interface LineDerived {
 }
 
 /** After the solver: hidden target labels, the leader paths, the ratio tier. */
-function settleLineLabels(
-  env: LineEnv,
-  area: LineArea,
-  scene: LineMarkGeometry,
-  plan: LineLabelPlan,
-  solved: SolveResult,
-  occupied: OccupiedIndex,
-  warnings: LintWarning[],
-): FinalizedRatioTier | undefined {
+function settleLineLabels({ env, area, scene, plan, solved, occupied, warnings }: Omit<LineAssembly, 'annResult' | 'ratioTierResult' | 'lane'>): FinalizedRatioTier | undefined {
   for (const label of solved.placed) {
     if (!scene.targetLabelIds.has(label.id) || label.hidden !== 'collision') continue;
     warnings.push({
@@ -344,17 +336,7 @@ function lineCategoryBandResolver(domain: LineDomain, area: LineArea): (category
 }
 
 /** Phase 4: the annotation pass, anchored on the drawn points. */
-function annotateLine(
-  env: LineEnv,
-  domain: LineDomain,
-  area: LineArea,
-  reserves: LineReserves,
-  scene: LineMarkGeometry,
-  occupied: OccupiedIndex,
-  solveCtx: SolveCtx,
-  labelRequests?: LabelRequest[],
-  printedLabels?: readonly PlacedLabel[],
-): AnnotatePassResult {
+function annotateLine({ env, domain, area, reserves, solveCtx }: LinePassHead, scene: LineMarkGeometry, occupied: OccupiedIndex, labelRequests?: LabelRequest[], printedLabels?: readonly PlacedLabel[]): AnnotatePassResult {
   const annotations = withoutEvents(reserves.annList);
   if (!annotations.length && !labelRequests?.length && isCachedTextMeasurer(env.measure)) return emptyAnnotatePass();
   const { options, cats, dataSeries, drawnSeries, refSeries, pv, rowOf, isStacked, cumTop, rebased, absOf, compositionInvalidAt } = domain;
@@ -550,7 +532,6 @@ function lineAnomalyMarks(theme: Theme, domain: LineDomain, anomaly: LineAnomaly
   });
 }
 
-
 /** The derived receipts: live window, endpoints, bump, fan, phases, insets, ratio tier, tick band. */
 function lineDerived(
   domain: LineDomain,
@@ -616,20 +597,11 @@ function lineDerived(
   };
 }
 
-interface LineAssembly {
-  env: LineEnv;
-  paints: LinePaints;
-  domain: LineDomain;
-  area: LineArea;
-  text: LineText;
-  reserves: LineReserves;
-  scene: LineMarkGeometry;
-  plan: LineLabelPlan;
+interface LineAssembly extends Pick<LinePassHead, 'env' | 'paints' | 'domain' | 'area' | 'text' | 'reserves' | 'scene' | 'plan' | 'warnings'> {
   solved: SolveResult;
   annResult: AnnotatePassResult;
   ratioTierResult: FinalizedRatioTier | undefined;
   occupied: OccupiedIndex;
-  warnings: LintWarning[];
   lane: EmittedLane | undefined;
 }
 
@@ -1017,17 +989,15 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   };
   // The continuous-axis domain resolves numeric x anchors before the annotation pass reads category ids.
   let options = withLocaleStrings(authoredOptions as LineOptions);
+  const { times: before } = marginAir;
   draw.scaled = false;
   let geometry = layoutWith(options, gridKey);
   if (draw.scaled) options = withValueAxis(options);
   const env = resolveLineEnv(options, []);
-  const redraw = (change: object) => { geometry = layoutWith(options = { ...options, ...change } as LineOptions); };
-  // A computed mean names its series only where that costs no annotation its seat; otherwise it prints as short as it can.
-  const shortenMeans = () => {
-    const plain = !(PLAIN_MEAN in options) && plainMean(draw.data, options);
-    if (plain && geometry.labels.some(label => label.hidden === 'collision' && label.owner.annotationId !== undefined)) redraw(plain);
-  };
-  shortenMeans();
+  const plain = shorterMeans(draw.data, options, geometry);
+  if (plain) geometry = layoutWith(options = { ...options, ...plain });
+  /** The line with its own air to the edge everywhere (OWN_EDGE_AIR), where it is one of the drawings below. */
+  let own: { options: LineOptions; geometry: LineGeometry } | undefined;
   // Labels right of the plot end at the frame margin and narrow it. Where a point value or a callout has no seat beside its point then,
   // the end names, the anomaly values and the last value keep their own air to the canvas edge.
   if (!keepsRightMargin(options)) {
@@ -1037,8 +1007,9 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
       : sum + (label.hidden === 'collision' ? 100 * (options.valueLabels === 'all' && label.priority >= PRIORITY.endpoint ? of.labels.length : 1)
         : label.hidden === undefined && label.leader ? 1 : 0), 0);
     const relaid = (change: object, keep: (next: typeof geometry) => boolean) => {
-      const nextOptions = { ...options, ...change } as LineOptions;
+      const nextOptions = { ...options, ...change } as LineOptions, { times } = marginAir;
       const next = layoutWith(nextOptions);
+      if (OWN_END_AIR in change && marginAir.times === times) own = { options: nextOptions, geometry: next };
       if (keep(next)) [options, geometry] = [nextOptions, next];
     };
     const besidePlot = options.anomaly !== undefined || (lineLabelModes(options, options.variant ?? 'line', geometry.marks.series.length).series === 'end'
@@ -1051,12 +1022,34 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
     let past = -Infinity;
     for (const label of geometry.labels) if (label.kind === 'point' && !label.hidden) past = Math.max(past, label.rect.x + label.rect.w - size.width + right);
     const { times } = marginAir;
+    if (times === before) own = { options, geometry };
     if (past > 1) relaid({ [END_VALUE_ROOM]: Math.ceil(past) }, (next) => {
       const keep = lost(next) <= lost(geometry);
       marginAir.times = keep ? times + 1 : times;
       return keep;
     });
   }
+  const drawn = withRooms(draw, env, options, geometry, layoutWith);
+  // Where the line with its own air prints no label that this one misses, the frame margin costs nothing.
+  // A search for the height asks for that line only at its end, so here it draws no pass.
+  if (own && marginAir.times !== before && options.variant !== 'area' && !draw.turned && !(KEY_FIRST in own.geometry) && !(KEY_FIRST in drawn)
+    && !own.geometry.labels.some(({ hidden, kind }) => hidden && kind !== 'point' && kind !== 'category')) {
+    const { times } = marginAir;
+    try {
+      const bare = withRooms(draw, env, own.options, own.geometry, heightIsFixed(options) ? layoutWith : () => { throw own; });
+      marginAir.times = marginAir.times === times && !missesLabel(bare.labels, drawn.labels, ({ hidden, kind }) => !hidden && kind !== 'category') ? before : times;
+    } catch (error) {
+      if (error !== own) throw error;
+    }
+  }
+  return drawn;
+}
+
+const heightIsFixed = (options: LineOptions): boolean => (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
+
+/** The passes that a drawing asks for: room for its brackets, reference lines and bands, a scale for hidden values, and room for more labels. */
+function withRooms(draw: LineDraw, env: LineEnv, options: LineOptions, geometry: LineGeometry, layoutWith: (options: LineOptions) => LineGeometry): LineGeometry {
+  const redraw = (change: object) => { geometry = layoutWith(options = { ...options, ...change } as LineOptions); };
   // A gap bracket stands right of the labels at the line ends: a pass that
   // found its column short of them is laid out once more with that much margin.
   const widenForBracket = () => {
@@ -1073,7 +1066,8 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
   }
   // a right valueLine label with no seat gets the margin it needs.
   // Measured in the bold label font the valueLine text is drawn in.
-  shortenMeans();
+  const plain = shorterMeans(draw.data, options, geometry);
+  if (plain) redraw(plain);
   const labelFont = { family: env.theme.type.family, ...env.theme.type.label, weight: emphasisWeight(env.theme) };
   const valueLineReserve = !geometry.labels.some((label) => label.kind === 'valueLine') ? 0 : hiddenValueLineReserve(geometry.labels, (text) => env.measure(text, labelFont).width, env.size.width, labelEdgeAir(env.theme, options, env.size.width, 4));
   if (valueLineReserve > 0) redraw({ [VALUE_LINE_RESERVE]: valueLineReserve });
@@ -1101,10 +1095,9 @@ function drawLine(draw: LineDraw, authoredOptions: import('../../types/options')
     // At automatic height a fold only makes the chart taller. At a fixed height it may not turn
     // a drawing into a refusal: a name the value wraps gives that value back to the note line,
     // and if the floor still passes the height, no value folds.
-    const fixedHeight = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height ?? !heightOmitted(options.size);
     const floor = (g: LineGeometry) => Math.max(g.frame.minHeight ?? 0, plotFloorOf(g.frame));
     const height = geometry.size.height;
-    if (!fixedHeight || floor(refolded) <= height || floor(geometry) > height) return refolded;
+    if (!heightIsFixed(options) || floor(refolded) <= height || floor(geometry) > height) return refolded;
     const lines = new Map(geometry.labels.map((label) => [label.id, label.lines.length]));
     const before = folded.size;
     for (const label of refolded.labels) {
@@ -1214,6 +1207,9 @@ const VALUES_LAST = Symbol('valuesLast');
 const lastValues = { [VALUES_LAST]: true };
 const plainMean = (data: LineChartData, options: import('../../types/options').LineOptions) => data.series.length > 1 && options.annotations?.some(a =>
   a.kind === 'valueLine' && a.label === undefined && typeof a.value !== 'number') && { [PLAIN_MEAN]: true };
+/** A computed mean names its series only where that costs no annotation its seat; otherwise it prints as short as it can. */
+const shorterMeans = (data: LineChartData, options: LineOptions, geometry: LineGeometry) => !(PLAIN_MEAN in options)
+  && geometry.labels.some(label => label.hidden === 'collision' && label.owner.annotationId !== undefined) && plainMean(data, options);
 
 /** Internal: solve the diff labels before the chart labels. */
 const DIFF_FIRST = Symbol('diffFirst');
@@ -1368,6 +1364,10 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
     && planLineLabels(env, domain, area, paints, text, reserves, undefined, []).endpointFallback) {
     return layoutLinePass(draw, namedInKey(options));
   }
+  // The names beside plain line ends read only the ends of the marks, so a pass that starts again for them draws no marks.
+  const names = !env.isBump && !domain.isArea && !domain.fan && reserves.endpoint.endLabels.length ? placeEndNames(env, domain, area, paints, text, reserves, lineEnds(domain, area)) : undefined;
+  if (names?.bounded?.widen) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
+  if (names?.bounded?.fallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   const scene = layoutLineMarks(env, domain, area, paints, text, reserves, warnings);
   // Every inline name must fit entirely inside the plot. When even one line of type is
   // taller, the fallback cannot name a drawn series and the key will carry the names.
@@ -1378,10 +1378,8 @@ function drawLinePass(draw: LineDraw, options: LineOptions, gridKey?: GridKeyTri
   }
   const anomalyMarks = domain.anomaly ? lineAnomalyMarks(theme, domain, domain.anomaly, area, text, scene, measure) : undefined;
   commitClaims(occupied, scene.claims, true);
-  const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings);
+  const plan = planLineLabels(env, domain, area, paints, text, reserves, scene, warnings, names);
   if (CROSSED_IN_TURN in options) plan.labelRequests = seatsInTurn(plan.labelRequests) ?? plan.labelRequests;
-  if (plan.endpointWiden) return layoutLinePass(draw, { ...options, [END_LABEL_WIDE]: true } as LineOptions);
-  if (plan.endpointFallback && !usesEndLabelKey(options)) return endNameFallback(draw, options, domain, env, gridKey, reserves.endpoint.endpointLabelEconomy?.strategy);
   if (anomalyMarks) seatFlaggedValues(plan.labelRequests, domain.anomaly!.seriesId, anomalyMarks);
   if (pointLabelsFollowShape(env, domain) && reserves.annList.some(ann => ann.kind === 'band' && ann.style === 'corridor')) {
     const input = { plot: area.forecastPlot, yScale: area.y, theme, resolveCategoryBand: lineCategoryBandResolver(domain, area) };
@@ -1468,7 +1466,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   let annResult: AnnotatePassResult | undefined;
   const solve = (requests: LabelRequest[], onHidden?: (label: PlacedLabel) => void): SolveResult => {
     if (!joint) return solveLabels(requests, occupied, solveCtx, onHidden);
-    annResult = annotateLine(env, domain, area, reserves, scene, occupied, solveCtx, requests);
+    annResult = annotateLine(head, scene, occupied, requests);
     const ids = new Set(requests.map((request) => request.id));
     const placed = annResult.labels.filter((label) => ids.has(label.id));
     annResult.labels = annResult.labels.filter((label) => !ids.has(label.id));
@@ -1550,8 +1548,9 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
   applyValueAxisTitleInk(solved.placed);
   for (const label of solved.placed) if (hosts.has(label.id)) label.printedIn = hosts.get(label.id)!;
   pushAll(warnings, solved.warnings);
-  const ratioTierResult = settleLineLabels(env, area, scene, plan, solved, occupied, warnings);
-  annResult ??= annotateLine(env, domain, area, reserves, scene, occupied, solveCtx, undefined, solved.placed);
+  const drawn = { ...head, scene, plan, solved, occupied, warnings };
+  const ratioTierResult = settleLineLabels(drawn);
+  annResult ??= annotateLine(head, scene, occupied, undefined, solved.placed);
   const diffHidden = annResult.placed.some((ann) => ann.kind === 'diff' && annResult!.labels.some((label) => label.id === ann.labelId && label.hidden === 'collision'));
   if (!joint && diffHidden) {
     const diffFirst = { ...options, [DIFF_FIRST]: true } as LineOptions;
@@ -1595,9 +1594,7 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     const sides = textSides(theme, options, size.width);
     centreEndNames({ placed: solved.placed, plan: area.catPlan, cats: domain.cats, xOf: area.xOf, sides: { left: sides.left, right: size.width - sides.right }, occupied, pad: solveCtx.labelPad! - 1e-6 });
   }
-  const geometry = assembleLineGeometry({
-    env, domain, area, text, reserves, scene, plan, solved, annResult, ratioTierResult, occupied, warnings, lane, paints,
-  });
+  const geometry = assembleLineGeometry({ ...drawn, annResult, ratioTierResult, lane });
   // Read by layoutLine only; a symbol key stays out of the published geometry.
   if (domain.variant === 'area') Object.assign(geometry, { [FIRST_VALUES]: firstValues(domain, geometry) });
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });
