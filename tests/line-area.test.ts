@@ -444,6 +444,21 @@ it('keeps the casing of the other lines over the lead fill of an area', () => {
   expect(parts.indexOf('lineCasing')).toBeGreaterThan(parts.lastIndexOf('area'));
 });
 
+// A line that ran close beside a later line vanished: that line's page-colour edge covered its stroke.
+it('covers a line only where another line crosses it, not where the two run side by side', () => {
+  const covers = (a: number[], b: number[]) => {
+    const { scene } = requireGeometry(layoutResolvedRequest(resolveChartRequest({
+      type: 'line',
+      data: { categories: ['1', '2', '3', '4'], series: [{ id: 'a', label: 'Urban', values: a }, { id: 'b', label: 'Rural', values: b }] },
+      options: { title: 'Share', size: { width: 720 } },
+    } as never))) as Geometry;
+    const first = scene.findIndex((node) => node.part === 'line' && node.owner.seriesId === 'a');
+    return scene.slice(first).filter((node) => node.part === 'lineCasing').map((node) => node.id);
+  };
+  expect(covers([0, 10, 20, 40], [0.2, 9.8, 20.2, 40.2])).toEqual([]);
+  expect(covers([0, 10, 30, 40], [40, 30, 10, 0])).toEqual(['casing:cross:b']);
+});
+
 // An area's own value inside its fill printed in page ink: dark text on a dark fill.
 it('prints an area value on its own fill in ink chosen against that fill', () => {
   const request = resolveChartRequest({

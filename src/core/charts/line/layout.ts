@@ -35,7 +35,7 @@ import { zoneYearSpan } from '../../timeAxis';
 import { corridorEdgeRects, emitEventLane, emptyAnnotatePass, percentLevels, runAnnotatePass, settleEventLane, hiddenValueLineReserve, spliceAnnotationNodes } from '../../annotatePass';
 import { categoryBandFromCenters, categoryTargetFields, type CategoryBand } from '../../annotateFields';
 import { rectContains, rectsOverlap, type Rect } from '../../geometry';
-import { requestMemo } from '../../layoutPlan';
+import { deferLayout, PLAN_ONLY, requestMemo } from '../../layoutPlan';
 import { DIGIT_SEAT, heightOmitted, ONE_FORM, plotFloorOf, plotForFloor, PLOT_FLOOR_RECT, type DigitSeated } from '../../sizing';
 import { DeferredShownMarks } from '../../shownMarks';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
@@ -72,6 +72,7 @@ import type { NearZeroTail } from './nearZero';
 import { lineText, linePaints } from './paints';
 import { linePlotArea, lineReserves, POINT_ROOM, type PointRoom, pointRoomOf, sigRound, solveLineFrame } from './plot';
 import { GOAL_SEATS } from './difference';
+import { edgesAtCrossings } from './crossings';
 import { layoutLineMarks } from './scene';
 import type { LineOptions } from './types';
 import { PLOT_W_FLOOR_DEMOTED } from '../../lint/space';
@@ -1626,6 +1627,14 @@ function seatLinePass(draw: LineDraw, options: LineOptions, head: LinePassHead, 
     centreEndNames({ placed: solved.placed, plan: area.catPlan, cats: domain.cats, xOf: area.xOf, sides: { left: sides.left, right: size.width - sides.right }, occupied, pad: solveCtx.labelPad! - 1e-6 });
   }
   const geometry = assembleLineGeometry({ ...drawn, annResult, ratioTierResult, lane });
+  // The gaps change only the paint. Fit the labels and the frame before drawing the gaps.
+  const strokes = scene.rendered.strokes;
+  if (strokes && !domain.isStacked) {
+    const casing = strokeToken(theme, 'casing'), over = domain.drawnSeries.some(paints.areaFilled);
+    const cross = () => edgesAtCrossings(geometry.scene, strokes, casing, over);
+    if (PLAN_ONLY in options) deferLayout(geometry, () => ({ ...geometry, scene: cross(), warnings: [] }), 0);
+    else geometry.scene = cross();
+  }
   // Read by layoutLine only; a symbol key stays out of the published geometry.
   if (domain.variant === 'area') Object.assign(geometry, { [FIRST_VALUES]: firstValues(domain, geometry) });
   if (annResult.gapBracketNeed > 0) Object.assign(geometry, { [GAP_BRACKET_RESERVE]: annResult.gapBracketNeed });

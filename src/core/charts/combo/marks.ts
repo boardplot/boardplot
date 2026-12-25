@@ -22,7 +22,8 @@ import { markOutlineOff, segmentSeparationStroke } from '../../markVisibility';
 import { defaultAnnotationId } from '../../types/annotations';
 import type { Id } from '../../types/cell';
 import type { AxisGeometry, Paint } from '../../types/scene';
-import { markerPath, pathFor as linePathFor } from '../line/shared';
+import { edgesAtCrossings, lineCasing, lineLayers } from '../line/crossings';
+import { edgePolyline, markerPath, pathFor as linePathFor } from '../line/shared';
 import { REFERENCE_MARKER_R, referenceCasing, referenceMarkerPaint, referenceTickGeometry } from '../band/ticks';
 import { SECONDARY_FULL_DOMAIN } from './domain';
 import type { ComboMarks } from './layout';
@@ -427,7 +428,7 @@ function lineMark(ctx: MarkCtx, plan: LinePlan, areaNodeId: Id | undefined, ring
   const casingWidth = strokeToken(env.theme, 'casing');
   const emitLine = (path: string, id: Id, forecast: boolean): void => {
     if (!path) return;
-    g.nodes.push({ t: 'path', id: forecast ? `casing:line:${s.id}:fc` : `casing:line:${s.id}`, d: path, stroke: { token: 'background' }, width: casingWidth, owner: { seriesId: s.id }, part: 'lineCasing', ...(domain.columns.length > 0 ? { overFills: true as const } : {}) });
+    g.nodes.push(lineCasing(forecast ? `casing:line:${s.id}:fc` : `casing:line:${s.id}`, path, casingWidth, s.id, domain.columns.length > 0));
     const dash = forecast ? dashToken(env.theme, 'reference') : paints.dash(s);
     g.nodes.push({ t: 'path', id, d: path, stroke: paint, width: lineWidth, dash, lineCap: dash?.join(',') === dashToken(env.theme, 'dotted').join(',') ? 'round' : 'butt', owner: { seriesId: s.id }, part: 'line' });
     if (paints.lineHollow(s)) g.nodes.push({
@@ -519,7 +520,11 @@ export function layoutComboMarks(env: ComboEnv, domain: ComboDomain, area: Combo
   // would hide their values. The lines draw over both.
   g.nodes.splice(columnStart, 0, ...g.nodes.splice(areaStart));
   const ringed = domain.options.latestPoint === 'ring' ? ringedSeries(g.plans) : undefined;
+  const lineStart = g.nodes.length;
   for (const plan of g.plans) lineMark(ctx, plan, areaIds.get(plan), ringed);
+  pushAll(g.nodes, edgesAtCrossings(lineLayers(g.nodes.splice(lineStart)), new Map(g.plans.map(({ s, li, runs, curveRuns, interpolation }) => [s.id, {
+    width: paints.lineWidth(s, li), edged: true, runs: runs.map((points, i) => edgePolyline({ points, mode: interpolation, curve: curveRuns[i] })),
+  }])), strokeToken(env.theme, 'casing'), domain.columns.length > 0));
   // valueLine pre-claims (same trick as column): labels never sit under the line
   (domain.options.annotations ?? []).forEach((ann, n) => {
     if (ann.kind !== 'valueLine') return;

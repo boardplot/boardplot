@@ -38,17 +38,8 @@ export interface AreaOutline {
 }
 
 export function pathFor(points: readonly Point[], mode: LineInterpolation): string {
-  if (mode === 'linear') return linePath(points.map((point) => ({ x: point.x, y: point.y })));
   if (mode === 'monotone') return monotonePath(points);
-  if (points.length === 0) return '';
-  let path = `M${fmtN(points[0]!.x)} ${fmtN(points[0]!.y)}`;
-  for (let index = 1; index < points.length; index++) {
-    const previous = points[index - 1]!;
-    const point = points[index]!;
-    const elbow = mode === 'step-after' ? { x: point.x, y: previous.y } : { x: previous.x, y: point.y };
-    path += `L${fmtN(elbow.x)} ${fmtN(elbow.y)}L${fmtN(point.x)} ${fmtN(point.y)}`;
-  }
-  return path;
+  return linePath(mode === 'linear' ? points : drawnStroke(points, mode));
 }
 
 export function forecastStart(series: NormSer, cats: Category[]): number {
