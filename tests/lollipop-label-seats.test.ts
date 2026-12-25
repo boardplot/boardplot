@@ -42,3 +42,15 @@ it('keeps a lollipop value beside its dot when the step past a reference line wo
   });
   expect(far).toEqual([]);
 });
+
+// The accent marked one series of a pair and the bold numbers stood on the other one.
+it.each([[{ colorRole: 'highlight' }, {}], [{}, { highlight: 'first' }]])('sets the values of the highlighted dumbbell series bold (%j, %j)', (role, options) => {
+  const geometry = layoutResolvedRequest(resolveChartRequest({
+    type: 'dot',
+    data: { categories: [{ id: 'a', label: 'A' }], series: [{ id: 'first', label: 'First', values: [17.3], ...role }, { id: 'second', label: 'Second', values: [21.6] }] },
+    options: { variant: 'dumbbell', size: { width: 720, height: 270 }, ...options },
+  } as never));
+  if (geometry.refused) throw new Error('refused');
+  const weight = (text: string) => geometry.scene.flatMap((node) => (node.t === 'text' && node.lines.join('') === text ? [node.font.weight] : []))[0]!;
+  expect(weight('17.3')).toBeGreaterThan(weight('21.6'));
+});
