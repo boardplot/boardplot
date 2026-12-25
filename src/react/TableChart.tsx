@@ -694,15 +694,16 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   const metricMeasure = request?.fontMetrics ?? defaultMeasurer;
   // The first hydration render uses the same widths as the server.
   const width = useWidthMeasure(metricMeasure, measureWidths === 'browser', container.client);
-  const statement = resolved?.table.rows.some(row => row.sign === -1 || row.operator !== undefined || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver') ?? false;
+  const { rows: resolvedRows, columns: resolvedColumns } = resolved?.table ?? { rows: [], columns: [] };
+  const statement = resolvedRows.some(row => row.sign === -1 || row.operator !== undefined || row.kind === 'subtotal' || row.kind === 'result' || row.kind === 'driver');
   const cohort = tableOptions?.density?.startsWith('cohort') ?? false;
   const manyLabelLines = (tableOptions?.rowLabelLines ?? 2) > 2;
   // The options that bring rules of their own: a table without them keeps the stylesheet and the markup it had.
   const authoredPad = tableOptions?.cellPadX;
   const padEndOn = (typeof authoredPad === 'object' && authoredPad.end !== authoredPad.start) || tableOptions?.labelPadEnd !== undefined
-    || (resolved?.table.columns.some(column => column.padEnd !== undefined || column.partialMark !== undefined) ?? false);
-  const pinEndOn = resolved?.table.columns.some(column => column.pin === 'end') ?? false;
-  const bandFillOn = resolved?.table.columns.some(column => column.band === 'fill') ?? false;
+    || resolvedColumns.some(column => column.padEnd !== undefined || column.partialMark !== undefined);
+  const pinEndOn = resolvedColumns.some(column => column.pin === 'end');
+  const bandFillOn = resolvedColumns.some(column => column.band === 'fill');
   const dividerOn = typeof stickyLabels === 'object' && stickyLabels !== null && stickyLabels.divider === 'always';
   const snapOn = tableOptions?.scrollSnap === 'columns';
   const gridExtras = useMemo((): TableGridExtras | undefined => padEndOn || pinEndOn || bandFillOn || dividerOn || snapOn
@@ -1115,14 +1116,18 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
   // The core's head text: a short last word stays on the line before it ("WEEK 1"), and a track
   // narrower than a glued word takes the head broken at its spaces, as the SVG table draws it.
   // A sort button shares the cell with its chevron, as the width solver reserves it.
-  const headTexts = useMemo(() => measured === undefined ? undefined : new Map(allColumns.map((column) => {
-    const glued = measured.columnHeaderText(column);
+  // Where even the longest word leaves no room for the chevron, the word stays whole and the chevron gives way; a word wider than its whole column breaks.
+  const heads = useMemo(() => measured === undefined ? undefined : new Map(allColumns.map((column) => {
+    const glued = measured.columnHeaderText(column), sorts = sortableIds.has(column.id);
     const track = measured.widths.get(column.id);
-    if (track === undefined || !glued.includes('\u00a0')) return [column.id, glued] as const;
-    const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - (column.kind === 'rowLabel' ? measured.rowIndent(0) : 0)
-      - (sortableIds.has(column.id) ? SORT_CHEVRON_RESERVE : 0);
-    const fits = glued.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
-    return [column.id, fits ? glued : glued.replace(/\u00a0/gu, ' ')] as const;
+    if (track === undefined || (!sorts && !glued.includes('\u00a0'))) return [column.id, { text: glued }] as const;
+    const indent = column.kind === 'rowLabel' ? measured.rowIndent(0) : 0;
+    const room = Math.round(track) - padX - (tableOptions === undefined ? padX : cellPadEnd(tableOptions, padX, column)) - indent - (sorts ? SORT_CHEVRON_RESERVE : 0);
+    const fits = (text: string, room: number) => text.split(' ').every((word) => width.measure(word.replace(/\u00a0/gu, ' '), columnHeadFont(column, theme!, measured.fonts)).width <= room);
+    const text = fits(glued, room) ? glued : glued.replace(/\u00a0/gu, ' ');
+    // A whole word runs into the air beside it, a left-aligned one only into the air after it.
+    return [column.id, { text, arrowless: sorts && !fits(text, room),
+      style: sorts && !fits(text, Math.round(track) - ((column.headAlign ?? column.align) === 'left' ? padX + indent : 0)) ? { overflowWrap: 'break-word' as const } : undefined }] as const;
   })), [measured, allColumns, padX, width.measure, sortableIds, tableOptions]);
   const headFonts = measured?.fonts;
   const frameRoom = !rowToFrame || tableOptions?.frameFill === 'none' ? undefined
@@ -1877,7 +1882,7 @@ function drawTable({ table: props, checkKeys, linked }: DrawnTableProps): ReactE
       trackColumn={headTrackColumn}
       roomBefore={roomBefore}
       theme={theme}
-      headTexts={headTexts}
+      heads={heads}
       windowIds={windowIds}
       wideGroups={wideGroups}
       hidden={!headsShown}
@@ -2243,8 +2248,8 @@ interface TableHeadProps {
   roomBefore: Id | undefined;
   /** The head's case comes from `table.head.case`. */
   theme: Pick<Theme, 'table'> | undefined;
-  /** The head text of each column as the core draws it, once the tracks are measured. */
-  headTexts: ReadonlyMap<Id, string> | undefined;
+  /** The head text of each column as the core draws it, once the tracks are measured, whether its track has no room for the chevron, and the style that breaks a word wider than it. */
+  heads: ReadonlyMap<Id, { text: string; arrowless?: boolean; style?: CSSProperties }> | undefined;
   /** The columns a windowed table builds; undefined builds every column. */
   windowIds: ReadonlySet<Id> | undefined;
   /** Groups wider than the scroll box beside the pinned columns. */
@@ -2275,7 +2280,7 @@ const TableHead = memo(function TableHead({
   trackColumn,
   roomBefore,
   theme,
-  headTexts,
+  heads,
   windowIds,
   wideGroups,
   hidden,
@@ -2406,12 +2411,14 @@ const TableHead = memo(function TableHead({
       {headed ? <div className="bp-groups" role="row" aria-rowindex={1}>{groupCells}</div> : null}
       <div className="bp-columns" role="row" aria-rowindex={headed ? 2 : 1}>
         {columns.map((column) => {
-          const text = headTexts?.get(column.id) ?? columnHeadText(column, theme ?? {});
+          const head = heads?.get(column.id);
+          const text = head?.text ?? columnHeadText(column, theme ?? {});
           if (windowIds !== undefined && !windowIds.has(column.id)) {
             return hiddenColumns.has(column.id) ? null : (
               <div key={column.id} role="columnheader" aria-colindex={columnIndices.get(column.id)} data-bp-lite="" style={{ gridColumn: trackColumn?.get(column.id), overflow: 'hidden', whiteSpace: 'nowrap' }}>{text}</div>
             );
           }
+          const label = <span className="bp-head-label" style={head?.style}>{text}</span>;
           const sortable = sortableIds.has(column.id);
           const active = sortable && sort?.column === column.id ? sort.direction : undefined;
           const pin = pinned.get(column.id);
@@ -2445,12 +2452,10 @@ const TableHead = memo(function TableHead({
                   data-bp-sort-direction={active}
                   onClick={() => onToggleSort(column)}
                 >
-                  <span className="bp-head-label">{text}</span>
-                  <OutlineGlyph d={(active ?? firstSortDirection(column)) === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'} hidden="true" join="round" />
+                  {label}
+                  {head?.arrowless ? null : <OutlineGlyph d={(active ?? firstSortDirection(column)) === 'asc' ? 'M1 5l3-3 3 3' : 'M1 3l3 3 3-3'} hidden="true" join="round" />}
                 </button>
-              ) : (
-                <span className="bp-head-label">{text}</span>
-              )}
+              ) : label}
               {!hasSubLabels || labelHead === 'last' ? null : column.subLabel === undefined
                 ? <span className="bp-head-sub bp-head-sub-spacer" aria-hidden="true" />
                 : <span className="bp-head-sub">{column.subLabel}</span>}
@@ -3089,8 +3094,7 @@ function inlineLines({ row, column, visibility, noteLine }: {
 
 /** Hover text of a cell: its inline lines, then the label of its value band (`TableCellObject.bands`). */
 function cellTitle(lineTitle: string | undefined, cell: ResolvedCell): string | undefined {
-  const parts = [lineTitle, cell.band?.label].filter((part): part is string => part !== undefined && part !== '');
-  return parts.length === 0 ? undefined : parts.join(' · ');
+  return [lineTitle, cell.band?.label].filter(Boolean).join(' · ') || undefined;
 }
 
 /** The whole text of a cell that a narrow column can cut. A value column never cuts its figure. */
@@ -3423,30 +3427,27 @@ function SparklineCell({ column, row, spark }: {
 
 /** What a sparkline cell says when it is read rather than looked at. */
 function sparklineSummary(row: ResolvedRow, sourceColumns: readonly Id[], missing: string): string {
-  const drawn = sourceColumns
-    .map((id) => row.cells[id])
-    .filter((candidate): candidate is ResolvedCell => candidate?.state === 'value');
-  if (drawn.length === 0) return missing;
-  if (drawn.length === 1) return drawn[0]!.displayed;
-  return `${drawn[0]!.displayed} → ${drawn[drawn.length - 1]!.displayed}`;
+  const drawn = sourceColumns.flatMap((id) => row.cells[id]?.state === 'value' ? [row.cells[id].displayed] : []);
+  return drawn.length > 1 ? `${drawn[0]} → ${drawn.at(-1)}` : drawn[0] ?? missing;
 }
 
 /** The four node kinds a sparkline emits, painted the way the SVG paints them. */
 function sparkNode(node: SceneNode, theme: Theme): ReactElement | null {
   const common = sceneAttributes(node);
+  const paint = (at: Parameters<typeof resolvePaint>[0] | undefined) => at === undefined ? undefined : resolvePaint(at, theme);
   switch (node.t) {
     case 'path':
       return <path key={node.id} {...common} d={node.d}
-        fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)}
-        stroke={node.stroke === undefined ? undefined : resolvePaint(node.stroke, theme)}
+        fill={paint(node.fill) ?? 'none'}
+        stroke={paint(node.stroke)}
         strokeWidth={node.width} strokeDasharray={node.dash?.join(' ')} strokeLinecap="round" strokeLinejoin="round" />;
     case 'rect':
       return <rect key={node.id} {...common} x={node.rect.x} y={node.rect.y} width={node.rect.w} height={node.rect.h}
-        fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)} />;
+        fill={paint(node.fill) ?? 'none'} />;
     case 'circle':
       return <circle key={node.id} {...common} cx={node.cx} cy={node.cy} r={node.r}
-        fill={node.fill === undefined ? 'none' : resolvePaint(node.fill, theme)}
-        stroke={node.stroke === undefined ? undefined : resolvePaint(node.stroke, theme)} strokeWidth={node.strokeWidth} />;
+        fill={paint(node.fill) ?? 'none'}
+        stroke={paint(node.stroke)} strokeWidth={node.strokeWidth} />;
     case 'text':
       return <text key={node.id} {...common} x={node.x} y={node.y + node.font.size * TEXT_ASCENT}
         textAnchor={node.align === 'end' ? 'end' : node.align === 'middle' ? 'middle' : 'start'}
@@ -3488,7 +3489,7 @@ function CellContent({
     cell.state === 'value' &&
     typeof cell.raw === 'number'
   ) {
-    const scale = barMaximum > 0 ? Math.min(100, (100 * Math.abs(cell.raw)) / barMaximum) : 0;
+    const scale = barMaximum > 0 && !(row && isTotalRow(row)) ? Math.min(100, (100 * Math.abs(cell.raw)) / barMaximum) : 0;
     // `data-bar-sign` names the side the bar is painted on, as the SVG
     // decides it: 'negative' takes the bad fill, so under lowerIsBetter a
     // rise is the negative side.

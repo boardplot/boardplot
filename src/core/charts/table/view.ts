@@ -490,12 +490,12 @@ export function inCellBarMaxima(
 ): Map<Id, number> {
   const maxima = new Map<Id, number>();
   for (const column of columns) {
-    // A bar scales to it; an arrow picks its angle from its share of it.
+    // A bar scales to it; an arrow picks its angle from its share of it. A total row draws no bar, so it sets no bar's scale.
     if (column.cellEncoding?.type !== 'inCellBar' && column.cellEncoding?.type !== 'arrow') continue;
     let maximum = 0;
     for (const row of rows) {
       const cell = row.cells[column.id];
-      if (cell?.state === 'value' && typeof cell.raw === 'number') {
+      if (cell?.state === 'value' && typeof cell.raw === 'number' && !(column.cellEncoding.type === 'inCellBar' && isTotalRow(row))) {
         maximum = Math.max(maximum, Math.abs(cell.raw));
       }
     }

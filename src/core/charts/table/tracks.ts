@@ -706,11 +706,11 @@ export function headerContentWidth(column: ResolvedColumn, ctx: WidthContext): n
     + (column.kind === 'rowLabel' ? ctx.rowIndent(0) : 0);
 }
 
-/** The widest word of a column's head and sub-label: the least room in which both print whole. */
+/** The widest word of a column's head and sub-label: the least room in which both print whole. A sort arrow gives way to the word. */
 function headWordWidth(column: ResolvedColumn, ctx: WidthContext): number {
   const widest = (text: string, font: FontSpec) => Math.max(0, ...text.split(/\s+/).map((word) => ctx.measure(word, font).width));
   const text = ctx.headerText(column);
-  return Math.max(widest(text, ctx.fonts.header) + headerTrailing(text, ctx) + ctx.headerReserve(column), widest(column.subLabel ?? '', ctx.fonts.sub));
+  return Math.max(widest(text, ctx.fonts.header) + headerTrailing(text, ctx), widest(column.subLabel ?? '', ctx.fonts.sub));
 }
 
 /** The tracking step CSS draws after a header's last letter, where the surface asks for it. */

@@ -1514,6 +1514,25 @@ describe('TableChart reads the footer rule notes model', () => {
     expect(getComputedStyle(container.querySelector('.bp-sort')!).alignContent).toBe('end');
   });
 
+  // A sortable head in a narrow column split its word ("DELIVE" over "RED"); the plain head keeps it whole.
+  it('leaves the sort arrow out where the longest head word and the arrow do not both fit', () => {
+    const warned: string[] = [];
+    const draw = (width?: number) => act(() => root.render(<TableChart sortable frameFill="none" onWarnings={(warnings) => warned.push(...warnings.map((warning) => warning.code))}
+      data={{ ...data, columns: [data.columns[0]!, { id: 'v', kind: 'value', label: 'Delivered', ...(width === undefined ? {} : { width }) }] }} />));
+    const button = () => container.querySelector<HTMLElement>('[data-bp-sort="v"]')!;
+    draw();
+    expect(button().querySelector('svg')).not.toBeNull();
+    draw(94);
+    expect(button().querySelector('svg')).toBeNull();
+    expect(getComputedStyle(button().querySelector('.bp-head-label')!).overflowWrap).not.toBe('break-word');
+    expect(warned).not.toContain('table-column-clipped');
+    // A word wider than the whole column lost its last letters at the column edge ("DELIVERE").
+    draw(50);
+    expect(getComputedStyle(button().querySelector('.bp-head-label')!).overflowWrap).toBe('break-word');
+    act(() => button().click());
+    expect(button().closest('[role="columnheader"]')!.getAttribute('aria-sort')).toBe('descending');
+  });
+
   // The React source line doubled a bold source word ("Source: **Source:** …") and printed a bare colon under an empty source word.
   it('words the source line as the SVG frame does', () => {
     act(() => root.render(<TableChart data={data} target="report" source="**Source:** Example" />));
@@ -2782,6 +2801,21 @@ it('starts the in-cell bars of a column at one place, beside the widest number',
   expect(rooms).toHaveLength(2);
   expect(rooms[0]).toBe(rooms[1]);
   expect(rooms[0]).toBeGreaterThan(defaultMeasurer('212', { family: 'Arial', size: 12, weight: 400 }).width);
+});
+
+// The bar of the total set the scale, so the bar of the largest row reached 42% of its column.
+it('draws no in-cell bar on a total row and scales the bars to the largest other row, in the grid and in the SVG', () => {
+  const data: TableData = {
+    columns: [{ id: 'label', kind: 'rowLabel' }, { id: 'v', kind: 'value' }],
+    rows: [{ id: 'a', cells: { v: 900 } }, { id: 'b', cells: { v: -450 } }, { id: 't', role: 'total', cells: { v: 450 } }],
+  };
+  act(() => root.render(<TableChart data={data} encodings={{ v: 'inCellBar' }} />));
+  expect(Array.from(container.querySelectorAll<HTMLElement>('.bp-in-cell-fill'), (bar) => bar.style.width)).toEqual(['100%', '50%', '0%']);
+  expect(container.querySelectorAll('.bp-in-cell-value')[2]!.textContent).toBe('450');
+  const { scene } = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'table', data, options: { encodings: { v: 'inCellBar' } } })));
+  const bars = scene.flatMap((node) => node.t === 'rect' && node.part === 'tableBar' ? [node.rect.w] : []);
+  expect(bars).toHaveLength(2);
+  expect(bars[1]! / bars[0]!).toBeCloseTo(0.5);
 });
 
 // Two names that differ only at their end were both cut there by CSS, so the two rows read the same.

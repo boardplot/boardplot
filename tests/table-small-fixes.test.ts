@@ -6,6 +6,7 @@ import { requireGeometry } from '../src/core/sizing';
 import { repaintGeometry } from '../src/core/repaintGeometry';
 import { resolveTable } from '../src/core/charts/table/resolve';
 import type { TableMarks } from '../src/core/charts/table/layout';
+import { heatRanges } from '../src/core/charts/table/encodings/heat';
 import { sortRows } from '../src/core/charts/table/view';
 import { preparedTableRecords } from '../src/core/a11y/structuralRecords';
 import { displayedValueText, interactionValueText } from '../src/core/a11y/valueText';
@@ -1511,6 +1512,18 @@ it('warns about a cell key that names no column and offers the nearest column id
   expect(found).toHaveLength(1);
   expect(found[0]!.owner).toEqual({ rowId: 'a' });
   expect(found[0]!.suggest).toContain("'amount'");
+});
+
+// The total of the column set the heat scale, so 900 and 120 got nearly the same light grey beside a total of 2,120.
+it('scales the heat to the rows it tints, and to the totals only where it tints them', () => {
+  const max = (encoding: unknown) => heatRanges(...(() => {
+    const { table } = resolveTable({
+      columns: [{ id: 'l', kind: 'rowLabel' }, { id: 'v', kind: 'value' }],
+      rows: [{ id: 'a', cells: { v: 900 } }, { id: 'b', cells: { v: 120 } }, { id: 't', role: 'total', cells: { v: 1020 } }],
+    }, { encodings: { v: encoding } } as never);
+    return [table.columns, table.rows] as const;
+  })()).get('v')!.max;
+  expect([max('heat'), max({ type: 'heat', excludeTotals: false })]).toEqual([900, 1020]);
 });
 
 // A sparkline over ids that name no column drew a dash in every row and said nothing.

@@ -371,9 +371,9 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
       z.literal('polarityBadge')
         .describe('Tinted polarity badge behind a signed value.'),
       z.literal('heat')
-        .describe('Cell tint that keeps the formatted value visible; the bare name means cap at the largest magnitude in the column, alpha 0.18, totals untinted.'),
+        .describe('Cell tint that keeps the formatted value visible; the bare name means cap at the largest magnitude of the rows it tints, alpha 0.18, totals untinted.'),
       z.literal('inCellBar')
-        .describe('Horizontal magnitude bar behind a right-aligned value, with reserved text space.'),
+        .describe('Horizontal magnitude bar behind a right-aligned value, with reserved text space. A total row prints its figure without a bar, and the bars scale to the largest other row.'),
       z.literal('arrow')
         .describe("Direction glyph before each figure of a value or computed column. It takes the tone of the figure where the column has a polarity, else the ink. On a percent column the change itself is cut: a rise over 10 is a strong arrow, over 2 a weak one. Elsewhere the cut is the change's share of the column's largest change. The key says which rule applies."),
       z.strictObject({
@@ -385,9 +385,9 @@ export const tableOptionsObject = baseOptionsSchema.safeExtend(refusedBaseOption
         cap: z.strictObject({
           pct: z.number().positive().optional().describe('Percent-column tint cap in points. Example: 20 for a ±20% YoY lane.'),
           abs: z.number().positive().optional().describe('Other numeric tint cap in source units.'),
-        }).optional().describe('Where the lane saturates; without it the largest magnitude in the column does, on both sides of zero. Lanes with different caps add the note that shading compares values within each column.'),
+        }).optional().describe('Where the lane saturates; without it the largest magnitude of the rows the lane tints does, on both sides of zero. Lanes with different caps add the note that shading compares values within each column.'),
         alpha: z.number().min(0).max(1).optional().describe("Tint weight at the cap; default 0.18, and 0.26 on scale 'status', where every painted cell takes it. Text stays readable up to 0.18 on every shipped theme and up to 0.35 on a status ground; above that the figures take the contrast ink."),
-        excludeTotals: z.boolean().optional().describe('Leave total rows untinted; default true. Heat reads a variance, and a total has none worth colouring.'),
+        excludeTotals: z.boolean().optional().describe('Leave total rows untinted and out of the tint scale; default true. false tints them, and they count for the scale.'),
         steps: z.number().int().min(2).max(9).optional().describe('Band count. 5 gives the cohort ladder: 6 / 14 / 26 / 42 % of the ink over the background, then the full ink with inverse text, from the theme token surface.heatSteps. A stepped lane measures the data rows only, so a closing row does not set the scale.'),
         scale: z.enum(['column', 'absolute', 'diverging', 'status']).optional().describe("Where a band comes from. 'column' (default) normalises over this column's own min and max; with two or more such columns the table adds the note that shading compares values within each column. 'absolute' cuts at bins, so every column of a grid reads on one scale. 'diverging' measures the distance from the column average and paints good above and bad below; under polarity 'lowerIsBetter' the sides swap. 'status' is a traffic light against the same centre: a value within tolerance of it paints warn, farther above good and farther below bad, the other way round on a column with polarity lowerIsBetter; it reads no steps, bins, span or cap."),
         bins: z.array(z.number()).min(1).optional().describe("Ascending band edges. On scale 'absolute' a value takes the band of the last edge it reaches (e.g. [30, 40, 50, 60] gives five bands); on 'diverging' they are the |distance| edges, default [1, 4]. Given without steps, they set the band count themselves."),
