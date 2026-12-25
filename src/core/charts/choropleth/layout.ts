@@ -2200,18 +2200,11 @@ function visibleOccupiedSnapshot(
   claims: OccupiedRect[],
   labels: ReturnType<typeof solveLabels>['placed'],
 ): OccupiedRect[] {
-  const backings = labels.flatMap((label) =>
-    !label.hidden && label.backing
-      ? [{ rect: label.backing, ownerId: label.owner.categoryId }]
-      : []
-  );
+  const backings = labels.flatMap(label => !label.hidden && label.backing
+    ? [{ rect: label.backing, ownerId: label.owner.categoryId }] : []);
+  if (!backings.length) return claims;
   return claims.flatMap((claim) => {
-    if (
-      claim.kind !== 'mark' ||
-      (claim.part !== 'region' && claim.part !== 'noDataHatch')
-    ) {
-      return [claim];
-    }
+    if (claim.kind !== 'mark' || (claim.part !== 'region' && claim.part !== 'noDataHatch')) return [claim];
     let visible = [claim.rect];
     for (const backing of backings) {
       if (backing.ownerId === claim.owner.categoryId) continue;
