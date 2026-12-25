@@ -4,7 +4,7 @@
 
 # Built-in words
 
-Every word a chart prints itself can be replaced in `options.strings`, or for all charts in `BoardplotTheme`. This page lists all 707 keys with their English default. A retired key still draws with an `option-deprecated` warning. An unknown key is refused with the nearest key as the hint. Authored text, such as titles and series names, is never changed.
+Every word a chart prints itself can be replaced in `options.strings`, or for all charts in `BoardplotTheme`. This page lists all 708 keys with their English default. A retired key still draws with an `option-deprecated` warning. An unknown key is refused with the nearest key as the hint. Authored text, such as titles and series names, is never changed.
 
 A word with a field in braces, such as `{count}`, keeps the field in the replacement. A word written for a plural, such as `{v1|slice|slices}`, keeps that form.
 
@@ -549,6 +549,7 @@ A word with a field in braces, such as `{count}`, keeps the field in the replace
 | `slopeNetKey` | ` = {v1} − {v2} in {v3} (change vs {v4})` | slope |
 | `slopeNetName` | `Net` | slope |
 | `slopeResponseRest` | `{v1} and {v2} do not add to 100: the rest ({v3} per group and period) chose neither answer.` | slope |
+| `slopeSeriesNotShown` | `{v1} not shown: no value in {v2}` | slope |
 | `smallerCauses` | `{v1} smaller causes` | pareto |
 | `sortedCauses` | `{v1} causes sorted descending` | pareto |
 | `source` | `Source` | shared |
