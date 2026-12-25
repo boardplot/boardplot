@@ -952,7 +952,7 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
   const { [CARD_HEIGHT_MEMO]: memo, [FIXED_SIZE_PROBE]: probe } = (options ?? {}) as { [CARD_HEIGHT_MEMO]?: CardHeightMemo; [FIXED_SIZE_PROBE]?: boolean };
   const compactNow = forcedCompact(options);
   // Where only the rings of the two lanes differ, the 'held' chart is the plain one under a higher strip: its height is known.
-  const plain = laneForm() === 'held' && memo?.plainLanes?.find(({ options: own, compact }) => compact === compactNow && sameContent(own, withoutCallState(options)));
+  const plain = laneForm() === 'held' && memo?.plainLanes?.find(({ options: own }) => sameContent(own, withoutCallState(options)));
   if (plain) {
     const drawn = atSize({ ...options, size: { width: plain.size.width, height: plain.size.height + plain.room } } as O, compactNow);
     if (!drawn.refused && drawn.sizing && laneRoomOf(drawn.frame) === plain.room) {
@@ -966,7 +966,7 @@ function fitOrRepair<D, O extends ChartOptions, M extends object, DV extends obj
     const noted = grownForNotes(definition, data, options, first, compactNow, atSize);
     const grown = grownForFurniture(definition, data, options, noted, compactNow, atSize);
     if (memo && laneGap.now && laneGap.now < Infinity && !grown.refused && widthOnly(options?.size)) {
-      (memo.plainLanes ??= []).push({ options: withoutCallState(options)!, compact: compactNow, size: grown.size, room: Math.ceil(laneGap.now - 1e-6) });
+      (memo.plainLanes ??= []).push({ options: withoutCallState(options)!, size: grown.size, room: Math.ceil(laneGap.now - 1e-6) });
     }
     return grown;
   }
@@ -1480,7 +1480,7 @@ export interface CardHeightMemo {
   /** The canvas that the last fit of this call found before it grew. */
   fitted?: { width: number; height: number };
   /** The canvases that the fits of the plain event lane came to, and the height that the 'held' lane adds to each. */
-  plainLanes?: { options: ChartOptions; compact: boolean; size: Size; room: number }[];
+  plainLanes?: { options: ChartOptions; size: Size; room: number }[];
   /** `tightAsked` when this call began. */
   tight?: number;
   /** `marginAir` when the request began. */
@@ -1830,7 +1830,7 @@ function findFit<D, O extends ChartOptions, M extends object, DV extends object>
         // A dropped height only lends what it needs, and the rows a fuller event lane adds are no part of that.
         const gap = laneGap.now;
         const found = searchFrom(plotPx, startHeight);
-        laneGap.now = Math.max(gap, laneGaps.get(found) ?? laneGap.now);
+        laneGap.now = Math.max(gap, laneGaps.get(found) ?? 0);
         return found;
       };
       const searchFrom = (plotPx: number, startHeight: number): LayoutResult<M, DV> => {
@@ -2413,7 +2413,7 @@ function fitCanvas<D, O extends ChartOptions, M extends object, DV extends objec
   // The check below writes to the drawing. A refused one waits as it is now for the check at the hard minimum.
   const raw = hard || hardRead ? undefined
     : { ...memoCopy(geometry), ...(geometry.refused ? {} : { a11y: { ...geometry.a11y } }) } as LayoutResult<object, object>;
-  if (raw) laneGaps.set(raw, laneGap.now);
+  if (raw && laneGap.now) laneGaps.set(raw, laneGap.now);
   if (geometry.refused) {
     if (raw) refusedDrawings.set(geometry, raw);
     return geometry;

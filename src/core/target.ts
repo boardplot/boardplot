@@ -66,14 +66,14 @@ export const laneForm = (): LaneForm | null | undefined => laneFormNow;
 /** What the 'held' lane draws differently from the plain one just drawn: 0 nothing, the px of its higher strip where only the rings move, else Infinity. */
 export const laneGap = { now: 0 };
 export const raiseLaneGap = (gap = 0): void => { laneGap.now = Math.max(laneGap.now, gap); };
-/** The gap of each drawing, for whoever reads it again (`withLaneGap`). */
+/** Only a drawing that needs more room or another form leaves a record. */
 export const laneGaps = new WeakMap<object, number>();
 export function withLaneGap<T extends object>(draw: () => T): T {
   const outer = laneGap.now;
   laneGap.now = 0;
   try {
     const result = draw();
-    laneGaps.set(result, laneGap.now);
+    if (laneGap.now) laneGaps.set(result, laneGap.now);
     return result;
   } finally { raiseLaneGap(outer); }
 }
