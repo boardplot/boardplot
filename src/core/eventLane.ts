@@ -818,6 +818,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   const first = s.solve(undefined, firstWarnings);
   const keyHeights = s.keyHeights?.();
   let axis = s.axis(s.area(first, []));
+  const movedAxis = (next: LaneAxis) => [0, s.count - 1].some((ci) => Math.abs(next.x(ci) - axis.x(ci)) > 0.5);
   const boundsOf = (band: Rect): [number, number] => [Math.max(band.x, axis.plot.x - 20), Math.min(band.x + band.w, axis.plot.x + axis.plot.w + 20)];
   let bounds = boundsOf(first.frame.plot);
   let moved = false;
@@ -912,7 +913,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
       const shifted = underLane(plan);
       dateAreaWarnings = [];
       const checked = s.area(shifted, dateAreaWarnings);
-      const plotH = s.axis(checked).plot.h;
+      const settled = s.axis(checked), plotH = settled.plot.h;
       const short = plotH < COMPACT_PLOT_FLOOR;
       if (short && canDropRoom) {
         leaderRoom = false;
@@ -931,15 +932,15 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
         continue;
       }
       // A key beside the plot narrows it: the rings stand over the periods where they end up.
-      const settled = s.axis(checked);
-      if (form && !moved && [0, s.count - 1].some((ci) => Math.abs(settled.x(ci) - axis.x(ci)) > 0.5)) {
+      if (form && !moved && movedAxis(settled)) {
         moved = true;
         axis = settled;
         bounds = boundsOf(framed.frame.plot);
         plan = undefined;
         continue;
       }
-      if (s.reuseDateArea) dateArea = checked;
+      // Line charts use this same plot unless rebasing can replace the frame.
+      if (s.reuseDateArea || s.inline && hasCompleteTextWidths(s.measure) && !('rebase100' in input.options)) dateArea = checked;
     }
     break;
   }
@@ -982,8 +983,7 @@ export function settleEventLane<F extends { frame: FrameResult; claims: Occupied
   const settled = s.axis(area), { heldH, h } = plan.strip;
   if (!form) {
     if (heldH) raiseLaneGap(settled.plot.h - heldH + h < COMPACT_PLOT_FLOOR ? Infinity : Math.max(heldH - h, 1e-6));
-    if ([0, s.count - 1].some((ci) => Math.abs(settled.x(ci) - axis.x(ci)) > 0.5)
-      || plan.keyed.some((ev) => lean || (ev.group && !group) || ev.title.includes('\n'))) raiseLaneGap(Infinity);
+    if (movedAxis(settled) || plan.keyed.some((ev) => lean || (ev.group && !group) || ev.title.includes('\n'))) raiseLaneGap(Infinity);
     // All the places the other form reserves end above the plot, even when the rings move up.
     if (plan.height) shifted.claims.eventBottom = top + plan.height;
   } else if (form !== 'spare') holdLaneSeats(shifted.claims, plan, top, settled, s.measure);
