@@ -2103,10 +2103,37 @@ function resolveRegionLabelLayout(
     const mapFit = fitMap(mapFrame);
     const { fitted, outsideFits } = mapFit;
     const lanes = buildLeaderLanes(mapFit, leaderIds, lanePlot, theme, measure, valueTexts);
-    const probeOccupied = createOccupiedIndex(solveCtx.canvas ?? plot);
-    for (const claim of frameClaims) {
-      probeOccupied.claim(claim.rect, claim.kind, claim.owner, claim.part);
+    const regionsById = new Map(fitted.regions.map(region => [region.id, region]));
+    const eligible = (id: string) => leaderEligibleIds.has(id) && (pack.id !== 'world' || regionsById.get(id)?.microState);
+    const safe = (id: string, rect: Rect) => {
+      const { anchor } = regionsById.get(id)!;
+      const from: GeoPoint = [anchor.x, anchor.y];
+      return outsideFits(id, rect, from, leaderTarget(from, rect));
+    };
+    // When the marker column overflows, each row starts immediately below the last.
+    // Check the backward limit at every row. Adding entries only lowers that limit.
+    const first = lanes.values().next().value?.rect;
+    if (measure === defaultMeasurer && pack.id === 'world' && first && first.h * lanes.size > lanePlot.h) {
+      let limit = lanePlot.y + lanePlot.h - first.h;
+      if ([...lanes.values()].reverse().every(({ rect }) => {
+        const fixed = rect.y > limit;
+        limit -= first.h;
+        return fixed;
+      })) {
+        const ids = [...labelIds].filter(eligible);
+        const all = buildLeaderLanes(mapFit, new Set([...leaderIds, ...ids]), lanePlot, theme, measure, valueTexts);
+        // Same x at either extreme. Each earlier optional region can shift a name by one row.
+        const rows = [...all.values()];
+        let required = 0;
+        if (rows[0]!.rect.x === first.x && ![...all].some(([id, { index, rect }]) => {
+          if (leaderIds.has(id)) { required++; return false; }
+          for (let i = required; i <= index; i++) if (safe(id, { ...rect, y: rows[i]!.rect.y })) return true;
+          return false;
+        })) return finish();
+      }
     }
+    const probeOccupied = createOccupiedIndex(solveCtx.canvas ?? plot);
+    for (const claim of frameClaims) probeOccupied.claim(claim.rect, claim.kind, claim.owner, claim.part);
     // Listed regions on a hatch or state pattern, whose labels take a halo as in the drawn map.
     const hatchedIds = new Set<string>();
     for (const region of fitted.regions) {
@@ -2124,47 +2151,19 @@ function resolveRegionLabelLayout(
     // Other gutter probes retain only the decisions they need.
     const drawHere = fills && cache && !leaderIds.size && labelIds.size === leaderEligibleIds.size
       && [...labelIds].every(id => leaderEligibleIds.has(id)) && !frameClaims.some(claim => 'polygon' in claim);
-    const plans = fitted.regions
-      .filter((region) => labelIds.has(region.id))
-      .map((region) =>
-        labelPlanForRegion(
-          region,
-          lanes.get(region.id),
-          theme,
-          measure,
-          drawHere ? fills.get(region.id)! : { token: 'background' },
-          inlineMarkerIds.has(region.id),
-          valueTexts,
-          ranks.get(region.id) ?? ranks.size,
-          outsideFits,
-          undefined,
-          withTable?.emphasis.has(region.id) ?? false,
-          withTable !== undefined,
-          hatchedIds.has(region.id),
-        )
-      );
+    const plans = fitted.regions.filter(region => labelIds.has(region.id)).map(region =>
+      labelPlanForRegion(region, lanes.get(region.id), theme, measure,
+        drawHere ? fills.get(region.id)! : { token: 'background' }, inlineMarkerIds.has(region.id),
+        valueTexts, ranks.get(region.id) ?? ranks.size, outsideFits, undefined,
+        withTable?.emphasis.has(region.id) ?? false, withTable !== undefined, hatchedIds.has(region.id)));
     // Only a region not yet on a leader can add one.
     const solved = solveRegionLabels(plans, probeOccupied, solveCtx, outsideFits, drawHere ? undefined : (id) => leaderEligibleIds.has(id) && !leaderIds.has(id));
-    const regionsById = new Map(fitted.regions.map((region) => [region.id, region]));
-    const hiddenIds = solved.placed.flatMap((label) => {
+    const hiddenIds = solved.placed.flatMap(label => {
       const id = label.owner.categoryId;
-      const region = id ? regionsById.get(id) : undefined;
-      return label.hidden === 'collision' &&
-          id &&
-          region &&
-          leaderEligibleIds.has(id) &&
-          (pack.id !== 'world' || region.microState)
-        ? [id]
-        : [];
+      return label.hidden === 'collision' && id && eligible(id) ? [id] : [];
     });
     const candidateLanes = buildLeaderLanes(mapFit, new Set([...leaderIds, ...hiddenIds]), lanePlot, theme, measure, valueTexts);
-    // Reserve a gutter only for regions that can use it without a misleading leader.
-    const safeIds = hiddenIds.filter(id => {
-      const region = regionsById.get(id)!;
-      const rect = candidateLanes.get(id)!.rect;
-      const from: GeoPoint = [region.anchor.x, region.anchor.y];
-      return outsideFits(id, rect, from, leaderTarget(from, rect));
-    });
+    const safeIds = hiddenIds.filter(id => safe(id, candidateLanes.get(id)!.rect));
     const nextLeaderIds = new Set([...leaderIds, ...safeIds]);
     if (nextLeaderIds.size === leaderIds.size) {
       if (drawHere) mapFit.drawnLabels = { solved, occupied: probeOccupied };
