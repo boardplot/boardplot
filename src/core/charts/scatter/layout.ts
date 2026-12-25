@@ -35,9 +35,10 @@ import { deferLayout, requestMemo } from '../../layoutPlan';
 import { TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { atHardMinimum, sameContent } from '../../sizing';
 import { layoutStepKey, spaceTokens, emphasisWeight, strokeToken, dashToken } from '../../theme';
+import { LATE_SEAT, type LateSeated } from '../../label/lateSeat';
 import { labelsToNodes } from '../../label/emit';
 import { createOccupiedIndex, type OccupiedClaim, type OccupiedIndex } from '../../label/occupied';
-import { leaderPieces, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
+import { PRIORITY, leaderPieces, solveLabels, type LabelRequest, type SlotCandidate, type SolveCtx, type SolveResult } from '../../label/solver';
 import { resolveSize } from '../../normalize/shared';
 import { defaultMeasurer, isCachedTextMeasurer } from '../../text';
 import { defaultAnnotationId, type AnchorRef, type Annotation } from '../../types/annotations';
@@ -534,7 +535,7 @@ function clearOtherMarks(result: SolveResult, index: OccupiedIndex, requests: La
     const short = !wrong && (!label.leader || bubbles);
     const allowed = ({ rect, slot, leaderFrom }: SlotCandidate) => !!leaderFrom || !seatsOf(label)!.astray({ ...label, rect, slot, leader: undefined }, bare);
     const seats = !wrong && !anyFree(label, false, allowed, short) ? []
-      : (short ? withHits(label, seatsOf(label)!.clear(true)) : clearSeats(label)).filter(({ seat }) => allowed(seat));
+      : (short ? withHits(label, seatsOf(label)!.clear('short')) : clearSeats(label)).filter(({ seat }) => allowed(seat));
     if (seats.some(({ hits }) => !hits().length) && reseat(new Map([[label, seats]]))) continue;
     if (away && !wrong) continue;
     // Where one line fits nowhere, a bubble's name may take two. Close over or under another name they read as one text.
@@ -986,7 +987,7 @@ function layoutScatterRun(
     env.valueTier = best.tier;
     env.valueInsideOnly = best.insideOnly;
   }
-  const requests = planScatterLabels(env, domain, area!, geometry, paints, warnings);
+  let requests = planScatterLabels(env, domain, area!, geometry, paints, warnings);
   const named = new Set(requests.flatMap((request) => (request.id.startsWith('point:') && request.owner.pointId !== undefined ? [request.owner.pointId] : [])));
   const before = occupied;
   const first = probes.get(probeKey(env.valueTier ?? 0, env.valueInsideOnly)) ?? probeSolveOn(requests, before, solveCtx, env.size);
@@ -1027,6 +1028,30 @@ function layoutScatterRun(
       const next = keepNamesApart(requests, before, solveCtx, env.size, retry);
       solved = next.result;
       occupied = next.index;
+    }
+  }
+  // The name of a clipped point is the only place that prints its true value: where it found no seat, the clipped points
+  // go before the other names, on a longer leader if needed. LATE_SEAT stops the height search from picking a lower chart for it.
+  const isClipped = ({ id, owner }: { id: Id; owner: PlacedLabel['owner'] }) => id.startsWith('point:') && domain.clamp?.clipped.has(owner.pointId!) === true;
+  const lostNames = ({ placed }: SolveResult) => placed.filter((label) => label.hidden && isClipped(label));
+  const lostClipped = lostNames(solved);
+  if (lostClipped.length) {
+    const retried = requests.map((request) => (isClipped(request)
+      ? { ...request, priority: Math.max(request.priority, PRIORITY.extreme - 1), candidates: [...request.candidates, ...geometry.nameSeats!.get(request.owner.pointId!)!.clear('long')] }
+      : { ...request }));
+    const kept = keepNamesApart(retried, before, solveCtx, env.size, probeSolveOn(retried, before, solveCtx, env.size));
+    // The probes this retry spends stay free for the names of a later run.
+    const { left } = seatProbe;
+    const retry = seatLostNames(retried, before, solveCtx, env.size, kept, !domain.bubbleMode) ?? kept;
+    seatProbe.left = left;
+    if (lostNames(retry.result).length < lostClipped.length) {
+      for (const label of retry.result.placed) {
+        const was = !label.hidden && lostClipped.find(({ id }) => id === label.id);
+        if (was) (label as LateSeated)[LATE_SEAT] = was.hidden;
+      }
+      requests = retried;
+      solved = retry.result;
+      occupied = retry.index;
     }
   }
   // A plot key that crowds a point name (closer than

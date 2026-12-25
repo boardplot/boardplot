@@ -175,3 +175,14 @@ it.each([false, true])('draws the quadrant lines under the dots and over the bub
   expect([lines.length, dots.length]).toEqual([2, 4]);
   expect(bubbles ? Math.min(...lines) > Math.max(...dots) : Math.max(...lines) < Math.min(...dots)).toBe(true);
 });
+
+// A clipped point stands at the edge of the range, so its label is the only place with the true value: at 480 px that label was lost.
+it('prints the name and value of every clipped point on a small scatter', () => {
+  const fixture = getFixtures('scatter').find((entry) => entry.id === 'scatter-clamped-floor')! as { data: unknown; options: object };
+  for (const width of [480, 720]) {
+    const geometry = layoutResolvedRequest(resolveChartRequest({ type: 'scatter', data: fixture.data, options: { ...fixture.options, size: { width, unit: 'px' } } } as never)) as never as { labels: { id: string; text: string; hidden?: string }[] };
+    const names = geometry.labels.filter((entry) => entry.id.startsWith('point:'));
+    expect(names.map((entry) => entry.text)).toEqual(expect.arrayContaining(['Outlet 4.6k', 'Airport 33.8k', 'North Station 41.2k']));
+    expect(names.filter((entry) => entry.hidden).map((entry) => entry.text)).toEqual([]);
+  }
+});
