@@ -81,6 +81,8 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Combo: with `dualAxis.anatomy`, a chart with one series on each axis has one key, such as "Revenue, $m" and "Margin, %". Before, the names and the units stood in two keys. No setting brings the two keys back. `legend: 'none'` keeps the units alone.
 - Combo: a line that carries the net of a stack with negative parts prints each net once, at its points and in bold. The chart leaves out its own net tick and "Net" label there, and keeps them where the line has a gap. `valueLabels: 'last'` keeps the net ticks and the "Net" labels as before.
 - With `dualAxis.anatomy`, a column value prints under a reference mark that crosses its column top, or over the column. Where every number then prints, the two value axes go. Before, the value was hidden and both value axes stayed. No setting brings the old look back. `valueAxis.show: true` keeps the value axis.
+- A line value on a stacked column prints beside its point, and the segment value there moves up or down in its segment. Before, the line value was missing. It is still missing where the segment value has no other place. No setting brings the old look back.
+- On a chart with two value axes, a `valueAxis.min` or `max` that the data passes is ignored, so the axis keeps round ticks. The warning names the bound. Before, the axis ended at the data, with ticks such as 226.00 and 100.67. Where the new scale would cost a label, the axis still ends at the data. No setting brings the old look back.
 
 ### Line and area
 

@@ -181,8 +181,8 @@ These options are shared across chart types. Each type page names its exceptions
 | legend.order | array |  |  | Legend item ids in the requested order; unspecified items follow. |
 | valueAxis | object |  |  | Value-axis display and domain settings; each chart schema narrows the supported fields. |
 | valueAxis.show | boolean |  |  | Draw the value axis with its ticks. Default: shown unless every value is labelled; true keeps it beside the labels, false hides it. |
-| valueAxis.min | number |  |  | Requested lower domain bound; chart data can widen it to avoid clipping values. |
-| valueAxis.max | number |  |  | Requested upper domain bound; chart data can widen it to avoid clipping values. |
+| valueAxis.min | number |  |  | Requested lower domain bound; chart data can widen it to avoid clipping values. A combo or pareto with two value axes ignores a bound that its data passes. |
+| valueAxis.max | number |  |  | Requested upper domain bound; chart data can widen it to avoid clipping values. A combo or pareto with two value axes ignores a bound that its data passes. |
 | valueAxis.tickStep | number |  |  | Positive linear value-axis tick step. Ticks stand at multiples of the step and the domain extends to the next multiples without cutting data. Dot keeps its domain ends when at least two multiples fit inside. Steps giving fewer than 1 or more than 20 intervals use nice ticks and warn tick-step-ignored. Scatter applies it to Y only and warns on a log Y axis. Box ignores it with a warning; pareto and types without independent value-axis ticks refuse it. |
 | valueAxis.includeZero | boolean |  |  | Include zero in the value domain; zero-based marks can require it even when false. |
 | valueAxis.percent | boolean |  |  | Request the chart percent-axis or percentage presentation where supported; meanings and support follow the chart-specific schema. |
