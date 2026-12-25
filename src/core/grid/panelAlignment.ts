@@ -79,16 +79,16 @@ function printedTexts(geometry: Geometry): Map<string, number> {
  * How far each name sits from what it names: a category name's centre from its category centre, and a
  * series end name's box from the category of its last point. Keyed by kind, series and category.
  */
-function nameOffsets(geometry: Geometry): Map<string, number> {
-  const ticks = xTicks(geometry);
+function nameOffsets(geometry: Geometry, ticks: Map<string, number>): Map<string, number> {
   const offsets = new Map<string, number>();
   for (const label of geometry.labels) {
     if ((label.kind !== 'category' && label.kind !== 'series') || !label.rect) continue;
-    const tick = ticks.find((candidate) => candidate.at === label.owner?.categoryId);
-    if (!tick) continue;
+    const at = label.owner?.categoryId;
+    const pos = at === undefined ? undefined : ticks.get(at);
+    if (pos === undefined) continue;
     const { x, w } = label.rect;
-    const offset = label.kind === 'category' ? Math.abs(x + w / 2 - tick.pos) : Math.max(x - tick.pos, tick.pos - (x + w), 0);
-    offsets.set(`${label.kind}|${label.owner?.seriesId ?? ''}|${String(tick.at)}`, offset);
+    const offset = label.kind === 'category' ? Math.abs(x + w / 2 - pos) : Math.max(x - pos, pos - (x + w), 0);
+    offsets.set(`${label.kind}|${label.owner?.seriesId ?? ''}|${at}`, offset);
   }
   return offsets;
 }
@@ -101,19 +101,9 @@ const keepsTexts = (before: Map<string, number>, after: Map<string, number>) =>
   [...before].every(([role, count]) => (after.get(role) ?? 0) >= count);
 
 /**
- * Equal plot edges are not equal category centres: a type can inset its bands
- * inside the plot (combo over line sat 3.3 px apart). Each panel of an anchored
- * group places its first and last shared category on the innermost pair; the
- * tick share of the category range is read anew on each pass.
- *
- * The older drawing is the default: every panel moves its plot, and with `insetOnly` (the grid did not ask
- * for category anchors) nothing moves. A group keeps one plot rectangle only when it qualifies: every chart
- * panel is a column (grouped or stacked), a plain line, a combo or a variance panel, all hold the same
- * categories in the same order (two or more), every category centre sits at one x after the inset, the
- * edges settle, and no panel prints fewer texts of a role and wording than in its start drawing, carries a
- * warning its start drawing does not (smaller or rotated names or values), or moves a category name or a
- * series end name more than 0.5 px further from what it names. A panel
- * wider than the group's shared plot (rotated names) sets the group's edges.
+ * Keep one plot when all panels take the inset and keep their category centres, edges, warnings and labels.
+ * A panel can reserve extra room for rotated names. Align its neighbours to those edges before comparing
+ * the labels. If that fails, move the plots instead, unless the grid only asked for the inset.
  */
 export function alignCategoryPanels(
   children: GridPanelLayout[],
@@ -159,22 +149,24 @@ function shareCategoryGaps(children: GridPanelLayout[]): void {
   }
 }
 
-const bandStep = (geometry: Geometry) => minOf(xTicks(geometry).slice(1).map((tick, index) => Math.abs(tick.pos - xTicks(geometry)[index]!.pos)));
+const bandStep = (ticks: ReturnType<typeof xTicks>) => minOf(ticks.slice(1).map((tick, index) => Math.abs(tick.pos - ticks[index]!.pos)));
 const barsOf = (geometry: Geometry) => (geometry.marks as { bars?: { categoryId: string; rect: Rect; cap?: object }[] }).bars ?? [];
 
 /** The width of the first column of a panel (a group of columns counts as one) and its share of the band. */
-function columnFill(column: Geometry): { width: number; share: number } | undefined {
+function columnFill(column: Geometry) {
   const bars = barsOf(column);
   const group = bars.filter((bar) => bar.categoryId === bars[0]!.categoryId).map((bar) => bar.rect);
-  if (xTicks(column).length < 2 || group.length === 0) return undefined;
+  const ticks = xTicks(column);
+  if (ticks.length < 2 || group.length === 0) return undefined;
   const width = maxOf(group.map((rect) => rect.x + rect.w)) - minOf(group.map((rect) => rect.x));
-  return { width, share: width / bandStep(column) };
+  const step = bandStep(ticks);
+  return { width, step, share: width / step };
 }
 
 /** The share fitVarianceBars will settle for a variance panel over `column`, so its first drawing can take it. */
 export function expectedColumnShare(column: Geometry): number | undefined {
   const fill = columnFill(column);
-  return fill && VARIANCE_BAND_SHARE * bandStep(column) > fill.width + 0.5 ? fill.share : undefined;
+  return fill && VARIANCE_BAND_SHARE * fill.step > fill.width + 0.5 ? fill.share : undefined;
 }
 
 /**
@@ -190,7 +182,7 @@ export function fitVarianceBars(children: GridPanelLayout[]): void {
     const fill = base && columnFill(base.geometry);
     if (child.anchored.columnShare !== undefined) {
       // Drawn with the expected share already.
-      if (fill?.share === child.anchored.columnShare && VARIANCE_BAND_SHARE * bandStep(child.geometry) > fill.width + 0.5) continue;
+      if (fill?.share === child.anchored.columnShare && VARIANCE_BAND_SHARE * bandStep(xTicks(child.geometry)) > fill.width + 0.5) continue;
       child.anchored.columnShare = undefined;
       child.geometry = child.relayout(child.margin);
     }
@@ -258,27 +250,29 @@ export function shareCategoryNames(children: GridPanelLayout[]): void {
  * every panel back at its zero inset and its starting margin, when it cannot.
  */
 function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof resolveTheme>): boolean {
-  // Category ticks carry the category id. Numeric ticks (a dot or scatter value axis) are no categories.
-  const ticksOf = (child: GridPanelLayout) => xTicks(child.geometry).filter((tick) => typeof tick.at === 'string');
+  // Keep the order and the first tick of each category. Numeric ticks are values.
+  const rowOf = (child: GridPanelLayout) => {
+    const ids: string[] = [], ticks = new Map<string, number>();
+    for (const { at, pos } of xTicks(child.geometry)) if (typeof at === 'string') {
+      ids.push(at);
+      if (!ticks.has(at)) ticks.set(at, pos);
+    }
+    return { child, ids, ticks, x: (at: string) => child.slot.x + (ticks.get(at) ?? Number.NaN) };
+  };
   // The group qualifies only when every chart panel may take the inset and all hold the same categories, in order.
   const candidates = children.filter((child) => child.relayout !== undefined);
   if (candidates.length < 2 || !candidates.every((child) => child.anchored?.categoryInset !== undefined)) return false;
-  const ids = ticksOf(candidates[0]!).map((tick) => tick.at);
-  if (ids.length < 2) return false;
-  if (!candidates.every((child) => {
-    const own = ticksOf(child);
-    return own.length === ids.length && own.every((tick, index) => tick.at === ids[index]);
-  })) return false;
-  const [firstId, lastId] = [ids[0], ids.at(-1)];
+  const rows = candidates.map(rowOf), ids = rows[0]!.ids;
+  if (ids.length < 2 || rows.some(row => row.ids.length !== ids.length || row.ids.some((id, i) => id !== ids[i]))) return false;
+  const firstId = ids[0]!, lastId = ids.at(-1)!;
   const rightOf = (child: GridPanelLayout) => leftOf(child) + child.geometry.plot.w;
 
   // Every category sits at the same share of the span on each panel: a cheap test before any relayout.
-  const span = minOf(candidates.map((child) => posOf(child, lastId) - posOf(child, firstId)));
+  const ranges = rows.map(({ x }) => ({ x, first: x(firstId), width: x(lastId) - x(firstId) }));
+  const span = minOf(ranges.map(range => range.width));
   if (!(span > 0)) return false;
-  const shareOf = (child: GridPanelLayout, at: unknown) =>
-    (posOf(child, at) - posOf(child, firstId)) / (posOf(child, lastId) - posOf(child, firstId));
   for (const at of ids) {
-    const shares = candidates.map((child) => shareOf(child, at));
+    const shares = ranges.map(({ x, first, width }) => (x(at) - first) / width);
     if ((maxOf(shares) - minOf(shares)) * span > 1) return false;
   }
 
@@ -299,15 +293,15 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
     return candidates.every((child) => Math.abs(leftOf(child) - left) <= 0.01 && Math.abs(rightOf(child) - right) <= 0.01);
   };
 
-  const start = candidates.map((child) => ({
+  const start = rows.map(({ child, ticks }) => ({
     child, margin: child.margin, texts: printedTexts(child.geometry),
-    warnings: new Set(child.geometry.warnings.map((warning) => warning.code)), names: nameOffsets(child.geometry),
+    warnings: new Set(child.geometry.warnings.map((warning) => warning.code)), names: nameOffsets(child.geometry, ticks),
   }));
   // The inset drawing prints every text of the start drawing, at the same size and turn, and each name stays on its category.
-  const keepsLabels = () => start.every(({ child, texts, warnings, names }) =>
+  const keepsLabels = (settled: typeof rows) => start.every(({ child, texts, warnings, names }, i) =>
     keepsTexts(texts, printedTexts(child.geometry))
     && child.geometry.warnings.every((warning) => warnings.has(warning.code))
-    && [...nameOffsets(child.geometry)].every(([at, offset]) => offset <= (names.get(at) ?? 0) + 0.5));
+    && [...nameOffsets(child.geometry, settled[i]!.ticks)].every(([at, offset]) => offset <= (names.get(at) ?? 0) + 0.5));
   alignCentres();
   // A panel that keeps more room than its margin gives it (rotated names) sets the group's plot:
   // the others follow its edges, and their categories move again inside the new plot.
@@ -321,11 +315,13 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
     alignCentres();
   }
   // After the inset, every category centre sits at one x on all panels.
-  const sharedCentres = () => ids.every((at) => {
-    const xs = candidates.map((child) => (ticksOf(child).some((tick) => tick.at === at) ? posOf(child, at) : Number.NaN));
-    return xs.every(Number.isFinite) && maxOf(xs) - minOf(xs) <= 1;
-  });
-  if (centred() && sameEdges() && sharedCentres() && keepsLabels()) return true;
+  if (centred() && sameEdges()) {
+    const settled = candidates.map(rowOf);
+    if (ids.every(at => {
+      const xs = settled.map(row => row.x(at));
+      return xs.every(Number.isFinite) && maxOf(xs) - minOf(xs) <= 1;
+    }) && keepsLabels(settled)) return true;
+  }
   for (const { child, margin } of start) {
     child.margin = margin;
     child.anchored!.categoryInset = { left: 0, right: 0 };
@@ -341,20 +337,20 @@ function keepsOnePlot(children: GridPanelLayout[], theme: ReturnType<typeof reso
 function moveToCentres(candidates: GridPanelLayout[], firstId: unknown, lastId: unknown, insetOf: (child: GridPanelLayout) => CategoryInset,
   place: (child: GridPanelLayout, left: number, right: number) => void): void {
   for (let pass = 0; pass < 3; pass++) {
-    const first = maxOf(candidates.map((child) => posOf(child, firstId)));
-    const last = minOf(candidates.map((child) => posOf(child, lastId)));
+    const ends = candidates.map(child => ({ child, left: posOf(child, firstId), right: posOf(child, lastId) }));
+    const first = maxOf(ends.map(end => end.left)), last = minOf(ends.map(end => end.right));
     if (!(last > first)) break;
-    const off = candidates.filter((child) => Math.abs(posOf(child, firstId) - first) > 0.01 || Math.abs(posOf(child, lastId) - last) > 0.01);
+    const off = ends.filter(({ left, right }) => Math.abs(left - first) > 0.01 || Math.abs(right - last) > 0.01);
     if (off.length === 0) break;
-    for (const child of off) {
+    for (const { child, left, right } of off) {
       const x = leftOf(child);
       const { w } = child.geometry.plot;
       const inset = insetOf(child);
       const x0 = x + inset.left;
       const w0 = w - inset.left - inset.right;
       if (!(w0 > 0)) continue;
-      const f = (posOf(child, firstId) - x0) / w0;
-      const l = (posOf(child, lastId) - x0) / w0;
+      const f = (left - x0) / w0;
+      const l = (right - x0) / w0;
       if (!(l > f)) continue;
       const w2 = (last - first) / (l - f);
       const x2 = first - f * w2;

@@ -559,6 +559,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Line charts with a value at every point and slope charts draw faster. A label search whose result is already known is left out.
 - Stacked columns that try several layouts draw their bars only for the chosen one.
 - Maps that name every region repeat fewer label searches, and dense scatterplots compare only the names that stand close together.
+- A metric stack on a card draws faster. It prepares its values once for every period that the reader can point at. A table no longer works out a width that cannot fit.
 
 ### Python
 

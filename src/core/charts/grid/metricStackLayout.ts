@@ -26,11 +26,13 @@ import type { Geometry, LintWarning, Paint, SceneNode, TypographyRole } from '..
 import type { OwnerRef } from '../../types/cell';
 import type { GridLayoutOptions } from './normalize';
 import type { GridMarks, GridDerived } from './layout';
-import { computeMetricStack, metricStackGrain, normalizeMetricStack, stackError, stackRange, withCompareWindow, type ComputedStackPanel, type MetricStackData, type StackRange, type StackReadout, type StackState } from './metricStack';
+import { computeMetricStack, metricStackGrain, normalizeMetricStack, stackError, stackRange, metricStackWindows, type ComputedStackPanel, type MetricStackData, type StackRange, type StackReadout, type StackState } from './metricStack';
 import { maxOf, pushAll } from '../../arrays';
 import { withUnprintedClaims } from '../../claims/ids';
 import { displayFont } from '../cardRoles';
 import { unitOnNumber, withUnit } from '../../unitJoin';
+import { currentSmallValues, formatScopeKey } from '../../formatPrecision';
+import { requestMemo } from '../../layoutPlan';
 import { STACK_FOCUS } from '../../stackFocus';
 import { canTryRowPeak, planCrowdedRow } from '../band/crowdedRow';
 import { withBlankCategoryLabelsOmitted } from '../../blankLabels';
@@ -69,18 +71,6 @@ const GUTTER_PROBE = Symbol('boardplot.metricStackGutterProbe');
 const COMPACT_READOUT = Symbol('boardplot.metricStackCompactReadout');
 /** The widest authored gutter that still places every label, once a wider one lost a label. */
 const GUTTER_LIMIT = Symbol('boardplot.metricStackGutterLimit');
-
-/** Every focus a stack can draw: its compare window, then each category alone. The layout sizes for the widest. */
-const focusStacks = new WeakMap<object, Map<string, ReturnType<typeof computeMetricStack>[]>>();
-function everyFocus(data: MetricStackData, raw: object, locale: string | undefined, na: string): ReturnType<typeof computeMetricStack>[] {
-  const byLocale = focusStacks.get(raw) ?? new Map<string, ReturnType<typeof computeMetricStack>[]>();
-  focusStacks.set(raw, byLocale);
-  const key = `${locale ?? ''}\0${na}`;
-  let stacks = byLocale.get(key);
-  if (!stacks) byLocale.set(key, stacks = [data.windows!.compare, ...data.categories.map(c => ({ from: c.id, to: c.id, label: c.label || c.id }))]
-    .map(window => computeMetricStack(withCompareWindow(data, window), locale, na, true)));
-  return stacks;
-}
 
 /** A readout as far as it prints: a hidden seat leaves no claim, and an operand goes with the last figure that used it. */
 function printedReadout(readout: StackReadout, showHeadline: boolean, showSpan: boolean, look: boolean,
@@ -148,8 +138,10 @@ function segmentShareWarnings(data: MetricStackData, look: boolean): LintWarning
   });
 }
 
+export const preparedMetricStack = (raw: MetricStackData) => requestMemo(raw, 'metric-stack', () => normalizeMetricStack(raw));
+
 export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptions): Geometry<GridMarks, GridDerived> {
-  const data = normalizeMetricStack(raw);
+  const data = preparedMetricStack(raw);
   if (!options.stack) stackError('options.stack', 'Shared measures require options.stack: {}');
   if (options.sharedAxis === 'none' || options.sharedScale === true || options.columns !== undefined || options.gutters !== undefined
     || options.anchors !== undefined || options.alignmentRules !== undefined || options.panelOrder !== undefined) {
@@ -178,7 +170,13 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
   const toDate = options.strings?.toDate ?? localeStrings(options.locale?.language).toDate;
   const runningWording = running.size ? toDate.trim() : '';
   const focusWording = focusCategory && running.has(focusCategory.id) ? runningWording : '';
-  const computed = computeMetricStack(focusCategory ? withCompareWindow(data, focusWindow!) : data, options.locale?.language, na, look);
+  // The gutter measures the compare window first, then each category by itself. That includes the displayed window.
+  const locale = options.locale?.language;
+  const focuses = look ? requestMemo(data, JSON.stringify([locale, na, currentSmallValues(), formatScopeKey()]), () => {
+    const at = metricStackWindows(data, locale, na, true);
+    return [at(), ...data.categories.map((_, i) => at([i]))];
+  }) : undefined;
+  const computed = focuses ? focuses[focusIndex + 1]! : computeMetricStack(data, locale, na);
   const font = (role: 'label' | 'axis' | 'title' | 'footnote', weight?: number): FontSpec => ({ family: theme.type.family, ...theme.type[role], ...(weight ? { weight } : {}) });
   const valueFont = font('label', 700), nameFont = font('label', 700), unitFont = font('axis'), heroFont = font('title', 700), axisFont = font('axis'), noteFont = font('footnote');
   // The panel unit, the key and the method line take the secondary type step.
@@ -219,9 +217,10 @@ export function layoutMetricStack(raw: MetricStackData, options: GridLayoutOptio
     return { value: line ? sign(p, after.displayed) : na, change: line && showHeadline ? p.readout.headlineText : '',
       from: line && showSpan ? `${fromWords[0]}${base}${fromWords[1]}` : '', base: line && showSpan ? base : '', toDate: '', shares: p.shares ?? [] };
   };
-  const texts = look ? computed.panels.map(p => focusText(p, focusPartial)) : [];
   // The layout holds still while the focus moves: the gutter and every panel take the widest text of any focus.
-  const variants = look ? everyFocus(data, raw, options.locale?.language, na).map(c => c.panels.map(p => focusText(p))) : [];
+  const variants = focuses ? requestMemo(focuses, JSON.stringify([showHeadline, showSpan, fromTemplate]),
+    () => focuses.map(c => c.panels.map(p => focusText(p)))) : [];
+  const texts = focusPartial ? computed.panels.map(p => focusText(p, true)) : variants[focusIndex + 1] ?? [];
   const lineWidth = (t: (typeof texts)[number]) => t.toDate ? measure(t.toDate, fromFont).width
     : (t.change ? measure(t.change, changeFont).width : 0) + (t.change && t.from ? measure(' ', fromFont).width : 0) + (t.from ? measure(t.from, fromFont).width : 0);
   // Reserve the running period's wording and unavailable value even at rest.

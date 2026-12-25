@@ -559,6 +559,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
   const drawChildren = (): GridChild[] => {
     if (share === 'category' && n > 1) {
       // Variance bars take the width of the columns drawn before them, so fitVarianceBars has nothing to draw again.
+      const hasVariance = data.panels.some(panel => panel.type === 'variance');
       const inPanelOrder = (draw: (p: GridPanel, i: number, anchored?: PanelAnchoring) => GridChild) => {
         let share: number | undefined;
         return data.panels.map((p, i) => {
@@ -566,7 +567,7 @@ export function layoutGrid(data: GridData, options: GridOptions = {}): LayoutRes
           const anchored = share !== undefined && p.type === 'variance' && variant === 'absolute' && bandFraction === undefined
             ? { ...panelAnchoring(p.type, p.options), columnShare: share } : undefined;
           const child = draw(p, i, anchored);
-          if (p.type === 'column') share ??= expectedColumnShare(child.geo);
+          if (hasVariance && p.type === 'column') share ??= expectedColumnShare(child.geo);
           return anchored && !child.anchored ? { ...child, anchored } : child;
         });
       };

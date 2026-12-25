@@ -253,6 +253,7 @@ function prepared(def: { prepare?: (data: any, options?: any) => any }, data: un
 
 /** The same registered layout used by components, measurement and artifacts. */
 export function layoutResolvedRequest(request: ResolvedChartRequest): LayoutResult {
+  if (request.type === 'grid' && 'stack' in request.options) return withPlanInputs(() => layoutRequest(request));
   if ((request.type !== 'table' && request.type !== 'dimswitch') || request.data === null || typeof request.data !== 'object') return layoutRequest(request);
   const { type, theme, target, size, fixed, inputWarnings } = request;
   return repeatedResult(request.data, request.options, { type, theme, target, size, fixed, inputWarnings }, () => {
@@ -1558,6 +1559,10 @@ function measureWithLayout(request: ResolvedChartRequest, result: LayoutResult,
 
 export function measureResolvedRequest(request: ResolvedChartRequest): ChartMeasurement {
   findDrawnHeight = drawnHeight;
+  return request.type === 'grid' && 'stack' in request.options ? withPlanInputs(() => measureRequest(request)) : measureRequest(request);
+}
+
+function measureRequest(request: ResolvedChartRequest): ChartMeasurement {
   const first = measureMarginStep(request);
   const flip = first.refused ? classFlipRequest(request, first.refused as LayoutResult) : undefined;
   const flipped = flip && drawsAtSize(flip) ? measureMarginStep(flip) : undefined;
