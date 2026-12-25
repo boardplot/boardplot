@@ -865,7 +865,7 @@ export function prepareTableWidthFit(table: ResolvedTable, theme: Theme, measure
   const count = normal.measured.cols.length;
   const densePad = count >= 25 ? 3 : count >= DENSE_COLUMNS ? 5 : normal.measured.cellPadX;
   let compact: TableWidthRung | undefined;
-  return (available: number, frame: WidthOptions, probe?: TableWidthProbe) => {
+  const solve = (available: number, frame: WidthOptions, probe?: TableWidthProbe) => {
     const regular = solveTableWidthRung(normal, available, frame, probe);
     if (regular.widthMiss === true || options.cellPadX !== undefined || densePad >= regular.cellPadX
       || Math.max(regular.minimumW, regular.totalW) <= available) return regular;
@@ -877,6 +877,7 @@ export function prepareTableWidthFit(table: ResolvedTable, theme: Theme, measure
     if (overflow) dense.warnings = dense.warnings.map(warning => warning.code === 'table-overflow' ? overflow : warning);
     return dense;
   };
+  return Object.assign(solve, { measured: normal.measured });
 }
 
 /**

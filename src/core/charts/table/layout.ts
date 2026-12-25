@@ -2,7 +2,7 @@ import { a11yDescription } from '../../a11yDescription';
 import { staticFrame } from '../../footer';
 import { COMPACT_RETRY, SIZING_ONLY, HEAD_LINES, TIGHT_SPACING, HEAD_AIR_MIN, HEAD_LOOSE, TIGHT_PAD, SUB_LINES, REGULAR_SPACING, type LayoutOptions } from './fitPolicy';
 export { REGULAR_SPACING } from './fitPolicy';
-import { prepareTableWidthFit, type TableWidthRungPlan, type TableWidthProbe, type TableWidthMiss } from './widths';
+import { prepareTableWidthFit, type TableWidthRungPlan } from './widths';
 import { PLAN_ONLY, copyPlannedValue, deferLayout, isPlanned, materializeLayout, plannedCutCount, layoutKey, optionKey, requestMemo, tableTextMeasure, withPlanInputs } from '../../layoutPlan';
 import { liftOrFallback } from '../tableFit';
 import { tableNeed, tableRung, type TableNeed, type TableRungChoice } from './need';
@@ -497,11 +497,7 @@ function prepareTableCandidate(
   const table = resolved.table;
   const { dataRows, rows, expandedIds, fullRows, widthRows, cols, spans, bandedColumnRuns, heatLanes, arrowShapes, notes: tableNotes, textColumns, statusColumns } = sharedTableView(data, options, table);
 
-  /**
-   * The empty track a column group stands off by: 16 px between
-   * the metric blocks of a cohort grid. It carries no cell, so nothing is
-   * drawn in it and the hover of the block beside it stops at its edge.
-   */
+  // Spacers between column groups carry no cell or hover target.
   const spacerBefore = new Map<Id, number>();
   for (const group of table.columnGroups) {
     if (group.spacer === undefined || group.spacer <= 0) continue;
@@ -509,12 +505,7 @@ function prepareTableCandidate(
     if (first === undefined || first.id === cols[0]?.id) continue;
     spacerBefore.set(first.id, tight ? Math.min(group.spacer, TIGHT_PAD * 2) : group.spacer);
   }
-  /**
-   * The room the spacers take beside the tracks. Every test of the
-   * table's width against its plot counts them, and so do the widths it
-   * reports: `cohort-heat-blocks` drew 1,080 px into a 1,056 px plot with no
-   * warning, because only its columns were counted.
-   */
+  // Include every gap in the reported width and in each fit test.
   const spacerTotal = [...spacerBefore.values()].reduce((a, b) => a + b, 0);
   /**
    * Heat-only mode: the grounds carry the reading and the figures
@@ -568,6 +559,9 @@ function prepareTableCandidate(
     if (ladder.rowHeight !== undefined) ladder.rowHeight = ladder.lineBox(ladder.label) + 2;
   }
   const { lineBox, pad: levelPad } = ladder;
+  // A fixed pitch already bounds the body before any text wraps. Status notes can change the frame.
+  const matrixH = ladder.rowHeight && figures && !statusColumns.length && options[COMPACT_RETRY] === undefined
+    ? ladder.rowHeight * rows.reduce((count, row) => count + (row.role === 'section' || isTotalRow(row) ? 0 : 1), 0) : 0;
   const strong = strongRows(theme, table.rows, options[STRONG_PARENTS]);
   const widthViewBase = {
     columns: cols, rows, widthRows, fullRows, spacerTotal,
@@ -576,17 +570,16 @@ function prepareTableCandidate(
   const preparedWidth = prepareTableWidthFit(table, theme, measure, options, widthViewBase);
   // Height settlement and width verification revisit the same horizontal tracks. Only a
   // fixed height can appear in the width warning's suggested repair.
-  const recentWidths: { available: number; canvasWidth: number; warningHeight?: number; probe: boolean; plan: TableWidthRungPlan | TableWidthMiss }[] = [];
-  function widthsAt(available: number, frame: LayoutOptions, size: Size, probe?: TableWidthProbe) {
+  const recentWidths: { available: number; canvasWidth: number; warningHeight?: number; plan: TableWidthRungPlan }[] = [];
+  function widthsAt(available: number, frame: LayoutOptions, size: Size) {
     const heightOpen = (frame as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false || heightOmitted(frame.size);
     const warningHeight = heightOpen ? undefined : size.height;
-    const partial = probe !== undefined;
     const previous = recentWidths.find(entry => entry.available === available && entry.canvasWidth === size.width
-      && entry.warningHeight === warningHeight && entry.probe === partial);
+      && entry.warningHeight === warningHeight);
     if (previous) return previous.plan;
-    const plan = preparedWidth(available, frame, probe);
+    const plan = preparedWidth(available, frame) as TableWidthRungPlan;
     if (recentWidths.length === 2) recentWidths.shift();
-    recentWidths.push({ available, canvasWidth: size.width, warningHeight, probe: partial, plan });
+    recentWidths.push({ available, canvasWidth: size.width, warningHeight, plan });
     return plan;
   }
   function prepareRows(options: LayoutOptions, widthPlan: TableWidthRungPlan, gridX: number) {
@@ -1035,21 +1028,21 @@ function prepareTableCandidate(
   let plot = frame.plot;
   // Text drawn on an authored ground, by paint: whether it reads there is decided in the theme it is painted in.
   const groundTexts = new Map<string, Paint>();
-  const widthProbe = widthOnlyOnMiss === 'regular-rung' && (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.width !== false
-    ? { canvasWidth: size.width, footerInset: cellPadX } : undefined;
-  let widthPlan = widthsAt(plot.w, options, size, widthProbe);
-  if ('widthMiss' in widthPlan) {
-    const sizing = tableSizing(size, plot, plot.y, widthPlan.totalW, widthPlan.minimumW);
-    if (size.width < sizing.minWidth) {
+  // The ladder only reads whether a regular step fits. Explicit padding fixes the measured floor.
+  const fixed = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed;
+  if (widthOnlyOnMiss === 'regular-rung' && fixed?.width !== false && options.cellPadX !== undefined && preparedWidth.measured.cellPadX === cellPadX) {
+    const { minimumW } = preparedWidth.measured;
+    const short = fixed?.height && !heightOmitted(options.size) && matrixH > plot.h;
+    if (short || size.width < size.width - plot.w + minimumW) {
       const x = Math.round(plot.x), y = Math.round(plot.y);
-      return sizingProbe(sizing, {
-        table: { x, y, w: widthPlan.totalW, h: 0 }, columns: [], rows: [],
-        headerBand: { x, y, w: widthPlan.totalW, h: 0 },
-      }, widthPlan.cellPadX);
+      const sizing = tableSizing(size, plot, short ? y + matrixH : plot.y, minimumW, minimumW);
+      if (size.width < sizing.minWidth || (short && size.height < sizing.minHeight)) {
+        const box = { x, y, w: minimumW, h: 0 };
+        return sizingProbe(sizing, { table: box, columns: [], rows: [], headerBand: { ...box } });
+      }
     }
-    // Sizing can round a floor a few ULPs down. A rung the ladder can select needs its complete plan.
-    widthPlan = widthsAt(plot.w, options, size) as TableWidthRungPlan;
   }
+  const widthPlan = widthsAt(plot.w, options, size);
   cellPadX = widthPlan.cellPadX;
   if (initialCellPadX !== cellPadX) {
     framePlan = frameAt(size, margin, cellPadX, engineNotes);
@@ -1063,13 +1056,13 @@ function prepareTableCandidate(
   const gridY = Math.round(plot.y);
   const { sizingMinimums, totalW, minimumW, fonts, columnHeaderText, cellFont, rowIndent, operatorSlot, childCount } = widthPlan;
   pushAll(warnings, widthPlan.warnings);
-  function sizingProbe(sizing: ReturnType<typeof tableSizing>, marks: TableMarks, pad = cellPadX): Geometry<TableMarks, TableDerived> {
+  function sizingProbe(sizing: ReturnType<typeof tableSizing>, marks: TableMarks): Geometry<TableMarks, TableDerived> {
     const probe: Geometry<TableMarks, TableDerived> = {
       type: 'table', size, sizing, plot, scene: [], labels: [], axes: [], annotations: [], frame: frame.frame, marks,
       derived: { table, computedCells: resolved.computedCells }, a11y: a11yDescription(options, chartString(options, 'tableTitle'), false, { counts: [] }), warnings,
       debug: { occupied: [], decisions: [] },
     };
-    cellPads.set(probe, pad);
+    cellPads.set(probe, cellPadX);
     return probe;
   }
   const tableMiss = !(options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height && (options as { [WIDTH_PROBE]?: string })[WIDTH_PROBE] === TABLE_WIDTH_TEST
