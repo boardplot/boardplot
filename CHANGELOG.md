@@ -366,6 +366,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ### Dot
 
 - Dot: a dumbbell chart of 480 px or less keeps its row names where a zero line or a target line crosses them. Before, all names could disappear.
+- On a dumbbell chart with one highlighted series, the values of that series print bold and the other values print grey. Before, the values of the second series were always bold, also when the first one was highlighted. A `scenario` still goes first: actuals print bold. No setting brings the old look back.
 
 ### Histogram
 
