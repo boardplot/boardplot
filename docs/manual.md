@@ -924,7 +924,7 @@ Other checks also return `advice`: `height-off-ladder` (an authored height betwe
 
 ## Position of bar value labels
 
-Set `options.labelPosition` once to move the values on a chart's bars. The four positions match the choices in Excel. Omit the option, or use `'auto'`, to keep the chart's normal placement.
+Set `options.labelPosition` once to move the values on a chart's bars. The four positions match the choices in Excel. Omit the option, or use `'auto'`, to keep the chart's normal placement. On a grouped bar chart, a reference line or tick that takes the seat of one value inside its bar moves every value past its bar, where each value finds a seat there. A pinned value keeps every value at its normal place.
 
 | Value | Position |
 |---|---|

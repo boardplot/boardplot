@@ -52,6 +52,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Bar: a growth bracket, difference, callout or note that finds no place beside the bars makes the bars narrower. The names and bars keep at least 68% of the chart width. The bars keep their width where this does not help or costs another label.
 - Bar: a callout on a negative bar stands past the zero line in its own row. Before, it was squeezed beside the bar or dropped.
 - Bar: a bar prints the parts that `labels.point` and `labels.segment` list, on one line, such as "110 48%", and gives the same warnings as a column. Before, it printed its default number for every list and gave no warning. To bring that back, set `labels.point: true` or `labels.segment: true`.
+- On a grouped bar chart, a reference line or tick that takes the seat of one value inside its bar now moves every value past its bar. The same holds for a column chart whose long names turn it on its side. Before, some values of one series stood inside and some outside. Where the move would hide a label, each value keeps its own side. A value that then lies on a reference line stands in a gap of that line. One value pinned in `labelPlacements`, such as `{ "point:margin:brand-a": "insideEnd" }`, brings the old sides back for all values.
 
 ### Combo and Pareto
 
