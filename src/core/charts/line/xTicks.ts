@@ -136,6 +136,7 @@ export function planXTicks(input: {
     // As the row places them: the first year centred under its tick, the others from their tick on.
     return years.length < kept.length || fits(years.map((year, i) => input.xOf(year.at) + (i ? widths[i]! / 2 : 0)), widths, keep.filter(Boolean), input.left, input.right);
   };
+  const keptOf = (row: Row) => thinned(row.values.map(input.xOf), row.labels.map(width), input.left, input.right, (keep) => yearsFit(row, keep));
   let row: Row | undefined;
   let authored = false;
   const pixels = input.right - input.left;
@@ -161,13 +162,18 @@ export function planXTicks(input: {
     // Readings on the last day of their period tick where they stand, under that period's name: 31 Mar is Q1, not the start of Q2.
     closed = periodEndStep(model.xs, clock);
     const finest = (steps: readonly TimeStep[], ticksOf: (step: TimeStep) => number[] | undefined): Row | undefined => {
-      let row: Row | undefined;
+      let row: Row | undefined, tight: Row | undefined;
       for (const step of steps) {
         const values = ticksOf(step);
         if (!values || values.length > maxTicks || values.length === 0) continue;
         row = build(values, step);
         const keep = values.map(() => true);
-        if (fits(values.map(input.xOf), row.labels.map(width), keep, input.left, input.right) && yearsFit(row, keep)) break;
+        if (fits(values.map(input.xOf), row.labels.map(width), keep, input.left, input.right) && yearsFit(row, keep)) {
+          // One name dates no axis: over period ends the months or quarters before it print every k-th name instead.
+          if (tight && values.length === 1 && keptOf(tight).keep.filter(Boolean).length > 1) row = tight;
+          break;
+        }
+        if (closed && step.unit === 'month') tight = row;
       }
       return row;
     };
@@ -199,9 +205,8 @@ export function planXTicks(input: {
       suggest: 'give a tickStep that fits the range, or remove it for automatic ticks',
     });
   }
-  const xs = row.values.map(input.xOf);
   const widths = row.labels.map(width);
-  const { keep, stride } = thinned(xs, widths, input.left, input.right, (keep) => yearsFit(row!, keep));
+  const { keep, stride } = keptOf(row);
   if (stride > 1 && authored) {
     input.warnings.push({
       code: 'x-ticks-thinned', severity: 'info', field: ['options', 'xAxis', axis.ticks ? 'ticks' : 'tickStep'],

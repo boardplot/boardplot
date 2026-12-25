@@ -426,6 +426,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - A thinned category row keeps its first and last name at their own bars and points, and it often shows more names. Before, on a narrow weekly or monthly chart, both end names could stand under the neighbouring bar.
 - Cut category names that start alike keep the word that tells them apart, such as "Paid social…North" and "Paid social…South".
 - Line and area: on a time axis, values at the end of a month, quarter or year stand at the name of that period. The value of 31 March 2024 reads Q1 2024. Before, it stood at Q2 2024. For the old ticks, set `xAxis.tickStep`, for example `{ unit: 'quarter' }`.
+- Line and area: a time axis with dates at the end of a month or quarter prints every second, third or later month or quarter where it printed one single name before. The names stand as close together as they fit. An axis where fewer than two names fit keeps its one name. To print one name only, list its date in `xAxis.ticks`.
 
 ### Callouts and comments
 
