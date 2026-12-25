@@ -44,6 +44,19 @@ vi.mock('../src/core/charts/bar/rows', async original => {
   } };
 });
 
+// The larger axis text on a narrow card needs one more pixel. Only measurement needs to lay out that card.
+it('draws a bar once and verifies its narrow width on measurement', () => {
+  const data = { categories: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], series: [{ id: 's', values: [3, 7] }] };
+  const options = { size: { width: 960, height: 400 }, margin: { left: 220, right: 24 }, theme: { overrides: { type: { scale: { S: { axis: 24 } } } } } };
+  const request = resolveChartRequest({ type: 'bar', data, options });
+  barLayoutCalls.count = 0;
+  const drawn = layoutResolvedRequest(request);
+  expect(barLayoutCalls.count).toBe(1);
+  expect(drawn.sizing!.minWidth).toBe(280);
+  expect(measureResolvedRequest(request).geometry!.sizing!.minWidth).toBe(281);
+  expect(measureLayout(request, drawn).minWidth).toBe(281);
+});
+
 // Plot-height advice must not repeat the layout on every dashboard render or resize.
 it('renders a short scatter without extra layouts for plot-height advice', () => {
   const fixture = getFixtures('scatter').find(f => f.id === 'option-info-grid')!;

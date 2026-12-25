@@ -565,6 +565,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Stacked columns that try several layouts draw their bars only for the chosen one.
 - Maps that name every region repeat fewer label searches, and dense scatterplots compare only the names that stand close together.
 - A metric stack on a card draws faster. It prepares its values once for every period that the reader can point at. A table no longer works out a width that cannot fit.
+- A chart needs about a third fewer trial layouts before it draws. The timed samples draw in 14.5% less time, diagrams and heatmaps in about a quarter of the time and bar charts in about half. In 26 of 17,472 sample drawings, the drawing's own `sizing.minWidth` is now lower than before, and in 14 of them the chart does not draw at that width. `measure` still returns the exact width.
 
 ### Python
 
