@@ -404,6 +404,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - Slope: a `cagr` annotation reads the years from the period labels, such as 2020 and 2025, and draws. A growth bracket that cannot draw keeps no empty row over the chart.
 - Slope: the two ends of a single growth bracket are 18 px long, so the arrow head stands at the end of a visible line. Before, they were 8 to 12 px long and the head stuck to the corner. The chart keeps its size and every other mark. A slope with two or more growth brackets, or without free room above its lines, keeps the short ends. There is no option to bring back the old bracket.
 - Slope: on a narrow chart, a long name takes two lines before the lines between the periods get short, and the first period starts at the text edge. Before, the names pushed the periods close together. No setting brings the old look back.
+- A series without a value in one of the two periods is named above the plot, for example "New market not shown: no value in 2023". Before, the chart left it out without a word. No setting removes the entry. Where a set height has no room for the entry, the end labels keep their places and only the warning `slope-missing-endpoint` names the series.
 
 ### Sparkline
 

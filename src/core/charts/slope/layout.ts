@@ -4,7 +4,7 @@ import { chartString } from '../../strings/slope';
 import { breakUnsupported, chartTheme } from '../chartEnv';
 import { chartWording } from '../../strings';
 import { structureCount } from '../../structureCounts';
-import { distinguishSeries } from '../../seriesIdentity';
+import { distinguishSeries, omittedKey } from '../../seriesIdentity';
 /**
  * Slope chart — exactly two time points, many entities.
  * Two vertical rails at the plot edges, one straight line per series, end
@@ -32,6 +32,7 @@ import { formatterFromExample, formatWithSpec, percentChangeSpec, seriesRasterFo
 import { clamp, cleanDiff, cleanFloat, type Rect } from '../../geometry';
 import { createOccupiedIndex } from '../../label/occupied';
 import { labelsToNodes } from '../../label/emit';
+import { missesLabel } from '../../label/lost';
 import {
   labelCtx,
   PRIORITY,
@@ -43,6 +44,7 @@ import { NormalizeError, normalizeCategory, normalizeScenario, normalizeSeriesVa
 import { applyAxisBounds, linearScale, niceDomain } from '../../scale';
 import { authoredNotes, frameTextOptions, normalizeLegendOption, noteLine, solveFrame, type FrameInput, type LegendItemInput, plotHeightAfter, authoredFootnoteCount } from '../../frame';
 import { disclosureNote } from '../../notes';
+import { MIN_COMPACT_PLOT } from '../../sizing';
 import { DEFAULT_TARGET, TARGET_SIZE, type TargetSizeOptions } from '../../target';
 import { defaultMeasurer, isCachedTextMeasurer, type FontSpec, type TextMeasurer } from '../../text';
 import {
@@ -157,6 +159,8 @@ const CAGR_ENDS = 18;
 
 /** Internal: a comparison does not name the line it reads, where the longer label finds no seat. */
 const PLAIN_COMPARISON = Symbol('plainComparison');
+/** The pass without the key entries of the series that lack an endpoint. */
+const NO_MISSING_KEY = Symbol('noMissingKey');
 
 /** Annotation keys whose value is an AnchorRef, which may be a bare id. */
 const BARE_ANCHOR_KEYS = new Set(['at', 'from', 'to', 'vs']);
@@ -274,9 +278,11 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   }
 
   // ---- plotted set (both endpoints present) + derived changes ----
+  const missingSeries: NormSer[] = [];
   let plottedSeries = seriesNorm.filter((s) => {
     const ok = s.a.v !== null && s.b.v !== null;
     if (!ok) {
+      missingSeries.push(s);
       warnings.push({
         code: 'slope-missing-endpoint',
         severity: 'warn',
@@ -458,9 +464,15 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   const occupied = createOccupiedIndex({ x: 0, y: 0, w: size.width, h: size.height });
   const margin = { ...canvasMargin(theme, size.width), ...options.margin };
   let legendInput: FrameInput['legend'];
-  if (options.legend && options.legend !== 'none' && options.legend !== 'auto') {
-    const legendOpts: LegendOptions = normalizeLegendOption(options.legend);
-    let items: LegendItemInput[] = seriesNorm
+  // A series without one endpoint draws nothing: the key names it and the period that has no value.
+  const periodName = (c: Category): string => c.label ?? c.id;
+  const missingKeys: LegendItemInput[] = (options as { [NO_MISSING_KEY]?: true })[NO_MISSING_KEY] ? [] : missingSeries.map((s) =>
+    omittedKey(s.id, chartString(options, 'slopeSeriesNotShown', { v1: s.label, v2: [...(s.a.v === null ? [periodName(c0)] : []), ...(s.b.v === null ? [periodName(c1)] : [])].join(', ') })));
+  const legendAsked = options.legend === 'auto' ? undefined : options.legend;
+  if (legendAsked !== 'none' && (legendAsked || missingKeys.length > 0)) {
+    const legendOpts: LegendOptions = normalizeLegendOption(legendAsked || 'top');
+    let items: LegendItemInput[] = !legendAsked ? [] : seriesNorm
+      .filter(s => !missingSeries.includes(s))
       .filter(s => !anyHighlight || highlights.has(s.id) || s.fill || s.colorRole || s.id === fold?.record.otherId)
       .map((s) => ({
       id: s.id,
@@ -470,6 +482,7 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
       key: 'line', width: lineWidth(s), marker: { shape: 'circle' },
       ...(s.scenario === 'FC' ? { dash: dashToken(theme, 'reference') } : {}),
     }));
+    items.push(...missingKeys);
     items = inLegendOrder(items, legendOpts.order);
     legendInput = { options: legendOpts, items };
   }
@@ -636,7 +649,8 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
   // An unpinned wide slope stands its rails about 350 px tall at 960 and
   // 280 px at 720, so the rails can stand MAX_GAP_RATIO times that apart. The canvas grows to it as to a
   // plot floor; a pinned height and a card keep the plot their canvas gives.
-  const wantPlotH = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false && panelTypeClass(options) === undefined
+  const heightFree = (options as TargetSizeOptions)[TARGET_SIZE]?.fixed.height === false;
+  const wantPlotH = heightFree && panelTypeClass(options) === undefined
     && size.width >= WIDE_RAIL_MIN_WIDTH ? Math.round(WIDE_RAIL_BASE + WIDE_RAIL_SHARE * size.width) : 0;
   if (wantPlotH > plotH) {
     frameResult.frame.plotMinHeight = Math.max(frameResult.frame.plotMinHeight ?? 0, Math.ceil(size.height + (frameResult.deficit ?? 0) + wantPlotH - plotH));
@@ -1037,6 +1051,11 @@ function layoutSlopeLines(data: ChartData, options: SlopeOptions, heightOnly = f
 
   // ---- emit ----
   const allLabels: PlacedLabel[] = [...solved.placed, ...annResult.labels];
+  // At a set height, the entry of a series without a line gives way where it would hide a label or press the plot under its smallest height.
+  if (missingKeys.length > 0 && !heightFree && (plotH < MIN_COMPACT_PLOT || allLabels.some((label) => label.hidden))) {
+    const plain = layoutSlopeLines(data, { ...options, [NO_MISSING_KEY]: true } as SlopeOptions);
+    if (plotH < MIN_COMPACT_PLOT && plain.plot.h > plotH || missesLabel(plain.labels, allLabels)) return plain;
+  }
 
   const legendNames = legendInput !== undefined && frameResult.legend !== undefined
     ? legendInput.items.map((item) => item.id) : [];
