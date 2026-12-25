@@ -88,7 +88,9 @@ let nextThemeVersion = 0;
 function themeVersion(theme: object): number {
   let version = inputs?.themes.get(theme);
   if (version !== undefined) return version;
-  const json = inputJson(theme);
+  // A wrapper around a resolved theme is new in every layout; the theme it holds is not.
+  const { overrides, ...wrapper } = theme as { overrides?: unknown };
+  const json = overrides !== null && typeof overrides === 'object' ? inputJson(wrapper) + themeVersion(overrides) : inputJson(theme);
   version = themeVersions.get(json);
   if (version === undefined) {
     if (themeVersions.size >= 256) themeVersions.delete(themeVersions.keys().next().value!);

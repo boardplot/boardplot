@@ -45,7 +45,7 @@ import {
 } from '../../formatSpec';
 import { NormalizeError, resolveHighlight, resolveSubtitle } from '../../normalize/shared';
 import { namesWord } from '../../seriesIdentity';
-import { resolveTheme } from '../../theme';
+import { layoutStepKey, resolveTheme } from '../../theme';
 import { localeStrings } from '../../strings';
 import { chartString } from '../../strings/table';
 import type { Theme } from '../../types/theme';
@@ -448,23 +448,22 @@ export function prepareTableData(data: TableData, options: TableOptions = {}, ma
   return withChartFormats(options, () => {
     const theme = resolveTheme(options.theme);
     // These are the inputs read by accounting, formatting and row ordering. Geometry and paint do not enter the model.
-    const semantic = {
-      locale: options.locale, strings: options.strings, variant: options.variant, density: isCohortDensity(options.density ?? 'regular'),
-      nulls: options.nulls, levelOffset: options.levelOffset, columnHeads: options.columnHeads,
-      disclosures: disclosuresShown(options), highlight: options.highlight, sort: options.sort, topN: options.topN, rankBy: options.rankBy,
-      format: options.format, unit: options.unit, magnitude: options.magnitude, target: options.target,
-      subtitle: options.subtitle, unitShown: options.unitShown, encodings: options.encodings,
-      signs: options.signs, driverTones: options.driverTones, judgements: options.judgements,
-      totalPosition: options.totalPosition, colorblindSafe: options.colorblindSafe,
-      theme: { glyphs: theme.table?.glyphs, noPrevious: theme.table?.noPrevious, dataGap: theme.table?.dataGap },
+    const semantic = [
+      options.locale, options.strings, options.variant, isCohortDensity(options.density ?? 'regular'), options.nulls, options.levelOffset, options.columnHeads,
+      disclosuresShown(options), options.highlight, options.sort, options.topN, options.rankBy, options.format, options.unit, options.magnitude, options.target,
+      options.subtitle, options.unitShown, options.encodings, options.signs, options.driverTones, options.judgements, options.totalPosition, options.colorblindSafe,
+      theme.table?.glyphs, theme.table?.noPrevious, theme.table?.dataGap, currentSmallValues(), formatScopeKey(),
       // Top-N ranks the complete formatted table before folding it. Its inner resolution must retain the current precision.
-      ...(options.topN ? { columnVisibility: options.columnVisibility, [ZERO_LIFT]: (options as ZeroLiftOptions)[ZERO_LIFT] } : {}),
-    };
+      ...(options.topN ? [options.columnVisibility, (options as ZeroLiftOptions)[ZERO_LIFT]] : []),
+    ];
     // These inputs become separate owned snapshots. Keep each graph exact, and read data once per public request.
     const privateForm = magnitudeSource === data && largeCompiledTables.has(data);
     const dataContent = privateForm ? undefined : memoExactInputKey(data, modelContentKey);
     const magnitudeContent = magnitudeSource === data ? 'same;' : memoExactInputKey(magnitudeSource, modelContentKey);
-    const semanticContent = modelContentKey([semantic, currentSmallValues(), formatScopeKey()]);
+    // The layouts of one request in one type class bring the same settings, so the key of the last one holds.
+    const last = requestMemo(data, 'table-settings:' + layoutStepKey(), () => ({ settings: [] as unknown[], key: undefined as string | undefined }));
+    if (semantic.length !== last.settings.length || semantic.some((value, i) => !Object.is(value, last.settings[i]))) Object.assign(last, { settings: semantic, key: modelContentKey(semantic) });
+    const semanticContent = last.key;
     const content = dataContent === undefined || magnitudeContent === undefined || semanticContent === undefined ? undefined
       : requestMemo(data, 'table-model:' + magnitudeContent.length + ':' + magnitudeContent + semanticContent,
         () => dataContent.length + ':' + dataContent + magnitudeContent.length + ':' + magnitudeContent + semanticContent);

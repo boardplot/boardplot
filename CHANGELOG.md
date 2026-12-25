@@ -548,6 +548,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 - `measure` takes about 11% less time over all sample charts, and a chart that is refused at a small set size about 24% less. Diagrams draw in half the time. A circle of 12 steps draws in about 60 ms instead of 1.2 s and measures in about 60 ms instead of 9 s. Some dense charts take longer, because they now print more: a line with thousands of daily values prints its last values, and a combo or a Pareto prints a difference over many columns.
 - Column charts with hidden value labels, and stacked columns with very thin segments, draw faster. A second drawing that would look the same is left out.
 - Line charts with many points and value labels draw faster. The names at the line ends are placed before the lines are drawn, so a name that does not fit no longer costs a second drawing.
+- Tables with a set height, and tables that are too narrow for their columns, draw faster. Each text size is prepared once for all the widths that are tried.
 
 ### Python
 

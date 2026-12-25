@@ -138,12 +138,13 @@ export function layoutTable(authoredData: TableData, options: TableOptions = {})
   return prepareTableExecutor(authoredData, options, resolvedForSize(authoredData, options)).run(options);
 }
 
-type PreparedCandidate = ReturnType<typeof prepareTableCandidate>;
-
 /** Resolved themes are frozen and carry ownership outside their fields. */
 function snapshotTableOptions(options: TableOptions): TableOptions {
   const theme = { preset: typeof options.theme === 'string' ? options.theme : options.theme?.preset, overrides: resolveTheme(options.theme) };
-  return { ...copyPlannedValue({ ...options, theme: undefined }), theme };
+  // Each setting is copied once per request, so every layout of the request keys the same copy.
+  const settings = Object.values({ ...options, theme: undefined }).filter(value => value !== null && typeof value === 'object');
+  const copies = new Map<object, unknown>(settings.map(value => [value, requestMemo(value, 'snapshot', () => copyPlannedValue(value))]));
+  return { ...copyPlannedValue({ ...options, theme: undefined }, copies), theme };
 }
 
 /**
@@ -152,7 +153,6 @@ function snapshotTableOptions(options: TableOptions): TableOptions {
  * remain execution inputs, so settling a frame never resolves the table again.
  */
 export function prepareTableExecutor(authoredData: TableData, initialOptions: TableOptions = {}, initialResolved?: ReturnType<typeof resolveTable>) {
-  const candidates = new WeakMap<ReturnType<typeof resolveTable>, Map<string, PreparedCandidate>>();
   const run = (options: TableOptions = initialOptions, preserveCompactFloor = false, suppliedResolved?: ReturnType<typeof resolveTable>, preparedInput?: PreparedTableData,
     answer?: (choice: TableRungChoice) => void): Geometry<TableMarks, TableDerived> => withPlanInputs(() => {
     const input = preparedInput ?? prepareTableData(authoredData, options);
@@ -179,16 +179,8 @@ export function prepareTableExecutor(authoredData: TableData, initialOptions: Ta
           const { size: _candidateSize, [COMPACT_RETRY]: _candidateHeight, ...spacing } = candidate;
           const typeClass = panelTypeClass(current) ?? typeWidthClass(resolveSize(current.size).width);
           const key = variantKey + ':' + optionKey(spacing) + ':' + typeClass + (givesSectionAir(current) ? ':air' : '');
-          let byKey = candidates.get(model);
-          if (!byKey) candidates.set(model, byKey = new Map());
-          let prepared = byKey.get(key);
-          if (!prepared) {
-            // Independent width probes open new executors inside the same synchronous request.
-            prepared = requestMemo(model, key, () => prepareTableCandidate(source, current, model));
-            if (byKey.size >= 256) byKey.delete(byKey.keys().next().value!);
-            byKey.set(key, prepared);
-          }
-          return prepared(current, sizingOnly, selected, widthOnlyOnMiss);
+          // Independent width probes open new executors inside the same synchronous request.
+          return requestMemo(model, key, () => prepareTableCandidate(source, current, model))(current, sizingOnly, selected, widthOnlyOnMiss);
         } } });
     }, (lifted, plain) => costsWidth(lifted.undrawn, plain.undrawn, options), resolved.lifted);
     answer?.(choice);
@@ -554,7 +546,8 @@ function prepareTableCandidate(
   // for the same scale would otherwise show two.
   const keyless = options.legend === 'none';
   // One lane per heat column, derived where both surfaces can ask for it.
-  const heatEntries = heatKey(cols, heatLanes, theme, options.strings, options.locale?.language);
+  const { strings, locale } = options;
+  const heatEntries = requestMemo(heatLanes, optionKey({ strings, locale, theme }), () => heatKey(cols, heatLanes, theme, strings, locale?.language));
   // The arrow shapes a table draws, keyed in the same row.
   if (keyless) legendOff(warnings, 'table', [...heatEntries, ...arrowShapes].map((entry) => entry.label));
   const keyEntries = keyless ? [] : heatEntries;
