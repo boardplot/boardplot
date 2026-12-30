@@ -68,10 +68,10 @@ import type { Geometry, LintWarning, PaintWarningRule, PlacedLabel, SceneNode, S
 import { applyComboAxisTitlePaint, comboAxisTitleSwatches } from './axisTitles';
 import { BOUNDS_AS_GIVEN, resolveComboDomain, resolveComboEnv, OWN_NETS, TOTALS_AXIS, FLOAT_BAND_CLEARANCE, LINE_BAND_CLEARANCE, REFERENCE_SEATS, REFERENCE_YIELDS, type ReferenceSeats } from './domain';
 import { comboValueLabels, drawsShares, flagDroppedEndpointLabels, INSIDE_ENDPOINT_IDS, insideEndpointGutters, unusedEndpointGutters, type EndpointGutters } from './endpoints';
-import { applyGrowthInk, lowerLiftedValues, raiseStackTotals, referenceLabels, seatLineValuesOverSegments, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
+import { applyGrowthInk, growthOverflows, lowerLiftedValues, raiseStackTotals, referenceLabels, seatLineValuesOverSegments, seatColumnValuesUnderReferences, paretoCurveFitsWithoutGutters, planComboLabels, stackNeedsTotalsAxis } from './labels';
 import { layoutComboMarks } from './marks';
 import { MARKER_R, type ComboArea, type ComboDomain, type ComboEnv, type ComboMarkGeometry, type ComboPaints, type GrowthItem } from './model';
-import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, growthItems, lineOfNets, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
+import { comboPaints, contentOf, comboPlotArea, drawComboFrame, eventFrameHeights, GROWTH_IN_NOTE, growthItems, lineOfNets, prepareComboFrame, refitComboFrame, solveComboFrame, toDateOnTotals } from './plot';
 import { PARTIAL_KEY, toDateFits, toDateRoom } from '../../partialPeriod';
 import type { ComboOptions } from '../../types/options';
 import { DEFER_DENSITY_NOTES, authoredNotes, POINTED_NOTES, withAuthoredFootnotes, type FrameWidthMeasurements, type InternalFootnoteOptions } from '../../frame';
@@ -424,6 +424,13 @@ export function layoutCombo(
     const given = drawn();
     if (losesLabel(given.labels, geometry.labels)) geometry = given;
   }
+  // Beside the plot, the statements of percent columns can take the width that column and line values need. The note then takes the statements.
+  const unprinted = ({ labels }: ComboGeometry) => labels.filter(({ kind, hidden }) => (kind === 'segment' || kind === 'point') && hidden !== undefined).length;
+  if (unprinted(geometry) > 0 && geometry.derived.growth?.some(({ level }) => level !== undefined) && geometry.labels.some(({ id }) => id.startsWith('growth:'))) {
+    base = { ...base, [GROWTH_IN_NOTE]: true } as ComboOptions;
+    const noted = drawn();
+    if (unprinted(noted) < unprinted(geometry)) geometry = noted;
+  }
   // On a narrow canvas a note states the growth, and no label does.
   return withUnprintedClaims(Object.assign(geometry, { [DEFER_DENSITY_NOTES]: true }), (geometry.derived.growth ?? []).map(({ seriesId }) => `growth:${seriesId}`)
     .filter((id) => !geometry.labels.some((label) => label.id === id)));
@@ -637,6 +644,7 @@ function layoutComboFramePass(
       }
     }
   }
+  if (!(GROWTH_IN_NOTE in options) && growthOverflows(env, area)) return redo({ [GROWTH_IN_NOTE]: true });
   const categoryNotes = area.showCatTickRow ? area.catPlan.cutNotes : [];
   if (categoryNotes.length > 0 && !(CATEGORY_NOTED in options)) {
     const current = authoredNotes(options);

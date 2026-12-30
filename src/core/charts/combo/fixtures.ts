@@ -519,6 +519,28 @@ export const fixtures: Fixture<ChartData, ComboOptions>[] = [
       source: 'Invented example',
     },
   },
+  // Percents of different wholes do not add: each margin states its own growth, level with its part of the column.
+  {
+    id: 'dual-axis-growth-percent-columns',
+    title: 'Two margin columns, each with its own growth beside the revenue line',
+    kind: 'example',
+    tags: ['feature:options'],
+    data: {
+      categories: ['2022', '2023', '2024'].map((id) => ({ id, label: id })),
+      series: [
+        { id: 'gross', label: 'Gross margin', unit: '%', values: [10, 12, 15] },
+        { id: 'operating', label: 'Operating margin', unit: '%', values: [5, 6, 9] },
+        { id: 'revenue', label: 'Revenue', kind: 'line', axis: 'secondary', unit: 'EUR m', values: [80, 90, 100] },
+      ],
+    },
+    options: {
+      dualAxis: { anatomy: true, growth: true },
+      title: 'Both margins rise with revenue',
+      subtitle: { company: 'Northwind Outdoor', measure: 'Margins and revenue', period: '2022–2024' },
+      axisTitles: { primary: 'Margin, %', secondary: 'Revenue, EUR m' },
+      source: 'Invented example',
+    },
+  },
 ];
 
 fixtures.push(

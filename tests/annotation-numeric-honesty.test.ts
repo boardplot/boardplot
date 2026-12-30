@@ -229,6 +229,85 @@ it.each([720, 480])('states the growth of a percent line in percent or in the tw
   expect(growth('both', [0, 15])).toEqual([['+15pp', 15, 'reproduced'], revenue]);
 });
 
+// Gross margin 10% to 15% and operating margin 5% to 9% printed one "+9pp", the change of a sum that means nothing.
+it.each([720, 480])('states the growth of each percent column on its own, at %i px', (width) => {
+  const growth = (unit: string, mode: boolean | string, gross: (number | null)[] = [10, 12, 15], second = unit) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+      categories: [{ id: '2022' }, { id: '2023' }, { id: '2024' }],
+      series: [{ id: 'g', label: 'Gross', unit, values: gross }, { id: 'o', label: 'Operating', ...(second ? { unit: second } : {}), values: [5, 6, 9] },
+        { id: 'r', label: 'Orders', kind: 'line', axis: 'secondary', values: [80, 90, 100] }],
+    }, options: { size: { width }, dualAxis: { anatomy: true, growth: mode } } } as never)));
+    return claimsForChart('combo', geometry).filter((claim) => claim.id.startsWith('growth:') && claim.id !== 'growth:r')
+      .map((claim) => [claim.id, claim.output.displayed.match(/^\S+( \([^)]*\))?/)![0], claim.inputs.map((input) => input.ref).join(' '), recomputeClaim(claim).status]);
+  };
+  const g = '2024:g 2022:g', o = '2024:o 2022:o';
+  expect(growth('%', true)).toEqual([['growth:g', '+5pp', g, 'reproduced'], ['growth:o', '+4pp', o, 'reproduced']]);
+  expect(growth('%', 'relative')).toEqual([['growth:g', '+50%', g, 'reproduced'], ['growth:o', '+80%', o, 'reproduced']]);
+  expect(growth('%', 'both')).toEqual([['growth:g', '+5pp (+50%)', g, 'reproduced'], ['growth:o', '+4pp (+80%)', o, 'reproduced']]);
+  // A missing last value ends that column's growth at its last known one.
+  expect(growth('%', true, [10, 12, null])[0]).toEqual(['growth:g', '+2pp', '2023:g 2022:g', 'reproduced']);
+  // A column without a unit takes the percent of its axis.
+  expect(growth('%', true, [10, 12, 15], '')[1]).toEqual(['growth:o', '+4pp', o, 'reproduced']);
+  // Amounts add: one growth of the total.
+  expect(growth('$m', true)).toEqual([['growth:g', '+60%', 'stack:total:2024 stack:total:2022', 'reproduced']]);
+});
+
+// On a flat chart or beside long names the statements of percent columns lost their figure or squeezed the plot to 10 px.
+it.each([
+  ['a flat chart', { width: 720, height: 270 }, 'Gross margin'],
+  ['a long name', { width: 600 }, 'Gross margin after customer discounts and sales returns'],
+])('keeps every growth statement of percent columns on %s', (_, size, label) => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+    categories: [{ id: '2022' }, { id: '2023' }, { id: '2024' }],
+    series: [{ id: 'g', label, unit: 'percent', values: [10, 12, 15] }, { id: 'o', label: 'Operating margin', unit: 'percent', values: [5, 6, 9] },
+      { id: 'r', label: 'Revenue', kind: 'line', axis: 'secondary', values: [80, 90, 100] }],
+  }, options: { size, title: 'Margins', subtitle: 'Three years', dualAxis: { anatomy: true, growth: true } } } as never)));
+  expect(JSON.stringify(geometry.frame)).toContain(`Revenue +25%, ${label} +5pp, Operating margin +4pp, 2022–2024.`);
+  expect(geometry.plot.w).toBeGreaterThan(size.width / 2);
+});
+
+// "Gross margin (%)" without a unit, a percent cell and a percent format beside an empty unit stated +50%, or nothing from zero.
+it.each([
+  ['the name', { label: 'Gross margin (%)' }, [10, 12, 15], '+5pp'],
+  ['a percent cell', {}, [0, { pct: 12 }, { pct: 15 }], '+15pp'],
+  ['the format beside an empty unit', { unit: '', format: '0.0%' }, [10, 12, 15], '+5.0pp'],
+  ['no percent at all', { label: 'Click rate' }, [10, 12, 15], '+50%'],
+  ['a money unit under a percent name', { label: 'Discount, % of sales', unit: '$m' }, [10, 12, 15], '+50%'],
+  ['a discount in the name', { label: '10% off' }, [10, 12, 15], '+50%'],
+  ['a discount in words', { label: '10 percent off' }, [10, 12, 15], '+50%'],
+  ['a quarter before the sign', { label: 'Gross margin Q1 %' }, [10, 12, 15], '+5pp'],
+  ['a count beside a percent name', { label: 'Discount %' }, [10, 12, 15], '+50%', { unit: 'orders' }],
+])('reads whether columns are percents from %s', (_, column, values, stated, first: { unit?: string } = {}) => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+    categories: [{ id: '2022' }, { id: '2023' }, { id: '2024' }],
+    series: [{ id: 'g', label: 'Gross', ...column, ...first, values }, { id: 'o', label: 'Other', ...column, values }, { id: 'r', label: 'Orders', kind: 'line', axis: 'secondary', values: [80, 90, 100] }],
+  }, options: { size: { width: 960 }, dualAxis: { anatomy: true, growth: true } } } as never)));
+  expect(claimsForChart('combo', geometry).filter((claim) => ['growth:g', 'growth:o'].includes(claim.id)).map((claim) => claim.output.displayed.split(' ')[0])).toEqual([stated, stated]);
+});
+
+// Beside six months at 600 px the statements of percent columns took so much width that all twelve column values disappeared.
+it('moves the growth of percent columns to the note where it would cost column values', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+    categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'].map((id) => ({ id })),
+    series: [{ id: 'g', label: 'Gross margin after returns', unit: '%', format: '0.0%', values: [22, 23, 24, 22, 21, 24] },
+      { id: 'o', label: 'Operating margin after tax', unit: '%', format: '0.0%', values: [15, 14, 13, 14, 15, 16] },
+      { id: 'r', label: 'Revenue', unit: 'EUR m', kind: 'line', axis: 'secondary', values: [80, 82, 85, 89, 85, 90] }],
+  }, options: { size: { width: 600 }, dualAxis: { anatomy: true, growth: true } } } as never)));
+  expect(geometry.labels.filter((label) => label.kind === 'segment' && !label.hidden)).toHaveLength(12);
+  expect(JSON.stringify(geometry.frame)).toContain('Gross margin after returns +2.0pp, Operating margin after tax +1.0pp, Jan–Jun.');
+});
+
+// The same statements hid one of seven line values.
+it('moves the growth of percent columns to the note where it would cost a line value', () => {
+  const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+    categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'].map((id) => ({ id })),
+    series: [{ id: 'g', label: 'Gross margin after returns', unit: '%', values: [22, 23, 24, 22, 21, 24, 22] },
+      { id: 'o', label: 'Operating margin after tax', unit: '%', values: [15, 14, 13, 14, 15, 16, 15] },
+      { id: 'r', label: 'Revenue', unit: 'EUR', format: '1,234.00', kind: 'line', axis: 'secondary', values: [9600, 9840, 10200, 10680, 10300, 10800, 10900] }],
+  }, options: { size: { width: 600 }, dualAxis: { anatomy: true, growth: true } } } as never)));
+  expect(geometry.labels.filter((label) => ['segment', 'point'].includes(label.kind) && !label.hidden)).toHaveLength(21);
+});
+
 // Orders of 10 and 15 beside percent columns printed "+5.0pp": the format of the columns decided what the line holds.
 it('states the growth of a secondary line by the unit and format of that line', () => {
   const growth = (line: object) => {

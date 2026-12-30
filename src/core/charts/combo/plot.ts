@@ -79,6 +79,7 @@ import { maxOf, minOf, pushAll } from '../../arrays';
 import { categoryGapsOf, categoryInsetOf, insetRange, sharedNamesOf } from '../../grid/categoryInset';
 import { fixedHeightCanvas } from '../../rowCanvas';
 import { triesSeat } from '../band/seatTrial';
+import { saysPercent } from '../../stackAdds';
 import { inLegendOrder } from '../../legendOrder';
 
 /** Clear air between the plot's right edge and the right-hand tick column. */
@@ -89,9 +90,14 @@ const GROWTH_GAP = 12;
 const GROWTH_NOTE_BELOW = 600;
 /** The widest share of the canvas a one-line growth statement ("+128% Units sold") may take; a longer one breaks the name under the figure. */
 const GROWTH_ONE_LINE_SHARE = 0.2;
+/** The widest share of the canvas the statements of percent columns may take beside the plot; wider ones go to the note line. */
+const GROWTH_PARTS_SHARE = 1 / 3;
+/** Internal, on a second run: the statements of percent columns are taller than the plot, so the note line takes them. */
+export const GROWTH_IN_NOTE = Symbol('boardplot.growthInNote');
 
 /**
- * Each series' growth from its first to its last value, the line's first, the columns' as their stack total. Percent levels change in
+ * Each series' growth from its first to its last value, the line's first, the columns' as their stack total, or each column's own where
+ * the parts do not add (percents of different wholes). Percent levels change in
  * percentage points, unless `dualAxis.growth` asks for the percent change or both. A first value that is not positive states no rate. The growth runs between complete categories and names its span
  * where that does not reach both axis ends.
  */
@@ -100,7 +106,7 @@ export function growthItems(domain: ComboDomain): GrowthItem[] {
   if (!domain.anatomy || !options.dualAxis?.growth) return [];
   const items: GrowthItem[] = [];
   const label = (ci: number): string => cats[ci]!.label ?? cats[ci]!.id;
-  const add = (values: (number | null)[], name: string, seriesId: Id, axis: GrowthItem['axis'], percent: boolean, format?: string): void => {
+  const add = (values: (number | null)[], name: string, seriesId: Id, axis: GrowthItem['axis'], percent: boolean, format?: string, part?: number): void => {
     const points = percent && options.dualAxis?.growth !== 'relative';
     const at = values.flatMap((v, ci) => (v !== null && cats[ci]!.partial !== true ? [ci] : []));
     if (at.length < 2) return;
@@ -114,16 +120,24 @@ export function growthItems(domain: ComboDomain): GrowthItem[] {
     // An authored percent format states its precision for the points too, as on a KPI card.
     const example = points && format && specUnitKind(parseFormatExample(format)) === 'percent'
       ? { ...exampleSpec(differenceExample(format), options.locale?.language), signed: true } : undefined;
-    const ref = (ci: number): string => axis === 'primary' && columns.length > 1 ? `stack:total:${cats[ci]!.id}` : `${cats[ci]!.id}:${seriesId}`;
+    const ref = (ci: number): string => axis === 'primary' && columns.length > 1 && part === undefined ? `stack:total:${cats[ci]!.id}` : `${cats[ci]!.id}:${seriesId}`;
     const span = a === 0 && b === cats.length - 1 ? '' : `${label(a)}–${label(b)}`;
     const head = name.split(',')[0]!.trim();
     items.push({ seriesId, text: example ? formatWithSpec(change, example) : '', name: [name, span].filter(Boolean).join(', '), short: [head, span].filter(Boolean).join(', '),
-      first, last, from: ref(a), to: ref(b), change, points, ...(points && first > 0 && options.dualAxis?.growth === 'both' ? { rate } : {}), axis, ink: axis === 'secondary' ? 'ink' : 'inkMuted' });
+      first, last, from: ref(a), to: ref(b), change, points, ...(points && first > 0 && options.dualAxis?.growth === 'both' ? { rate } : {}),
+      // A part's statement is level with the middle of that part.
+      ...(part === undefined ? {} : { level: columns.slice(0, part).reduce((sum, s) => sum + (s.vals[b]!.v ?? 0), last / 2) }), axis, ink: axis === 'secondary' ? 'ink' : 'inkMuted' });
   };
   const line = lines.find((s) => s.axis === 'secondary' && s.kind === 'line');
   // options.unit and options.format are those of the primary axis.
   if (line) add(line.vals.map((val) => val.v), line.label, line.id, 'secondary', percentLevels([line]), line.format);
-  if (columns.length > 0) add(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '',
+  // Columns that print percents by their format alone do not add either. A column without a unit takes the percent of the others on its axis.
+  // A name says percent only where no column has a unit: "Discount, % of sales" in $m is an amount, and "10% off" beside orders counts orders.
+  const unitKnown = Boolean(options.unit) || columns.some((s) => s.unit);
+  const percentColumns = columns.length > 1 && columns.some((s) => s.vals.some((val) => val.isPct) || saysPercent(s.unit || options.unit || '', unitKnown ? '' : s.label)
+    || percentLevels([{ ...s, unit: s.unit || undefined }], options.format, options.unit || undefined));
+  if (!domain.columnsAdd || percentColumns) columns.forEach((s, part) => add(s.vals.map((val) => val.v), s.label, s.id, 'primary', percentColumns, s.format ?? options.format, part));
+  else if (columns.length > 0) add(cats.map((c, ci) => (anyByCat[ci] && !incompleteCats.has(c.id) ? stackTotals[c.id]! : null)), columns.length === 1 ? columns[0]!.label : '',
     columns[0]!.id, 'primary', percentLevels(columns, options.format, options.unit), (columns.length === 1 ? columns[0]!.format : undefined) ?? options.format);
   // The growth rates are changes in percent: one signed set. The changes in points are another.
   const rateSpec = percentChangeSpec(items.flatMap((item) => (item.points ? item.rate ?? [] : item.change)), options.locale?.language, '%');
@@ -146,7 +160,8 @@ function growthStatements(env: ComboEnv, domain: ComboDomain): {
   const oneLine = items.length > 0 && oneLineW <= size.width * GROWTH_ONE_LINE_SHARE;
   const reserve = items.length === 0 ? 0 : oneLine ? oneLineW
     : GROWTH_GAP + maxOf(items.flatMap((item) => [item.text, item.short].map((text) => (text ? measure(text, font).width : 0))));
-  const inNote = items.length > 0 && size.width < GROWTH_NOTE_BELOW;
+  const inNote = items.length > 0 && (size.width < GROWTH_NOTE_BELOW || GROWTH_IN_NOTE in domain.options
+    || (items.some((item) => item.level !== undefined) && reserve > size.width * GROWTH_PARTS_SHARE));
   if (!inNote) return { items, font, reserve, inNote, oneLine };
   const { cats } = domain;
   const spans = items.every((item) => !item.name.includes('–'));
@@ -958,10 +973,11 @@ export function comboPlotArea(
     ...(growthList.length > 0 ? {
       growth: {
         x: plot.x + plot.w + rightAxisReserve + GROWTH_GAP - 2, font: growthPlan.font, oneLine: growthPlan.oneLine,
-        // Each statement takes its series' text twin: the line's ink, or the single column's.
+        // Each statement takes its series' text twin: the line's ink, or that of the one column it states.
         items: growthList.map((item) => {
           const line = lines.find((s) => s.id === item.seriesId);
-          const paint = line ? paints.line(line, lines.indexOf(line)) : columns.length === 1 ? paints.column(columns[0]!, 0) : undefined;
+          const column = columns.length === 1 || item.level !== undefined ? columns.findIndex((s) => s.id === item.seriesId) : -1;
+          const paint = line ? paints.line(line, lines.indexOf(line)) : column >= 0 ? paints.column(columns[column]!, column) : undefined;
           return paint ? { ...item, textPaint: seriesTextPaint(paint) } : item;
         }),
       },

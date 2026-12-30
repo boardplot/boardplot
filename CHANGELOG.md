@@ -5,6 +5,7 @@ Boardplot is in 0.x: options and output can change between minor versions. Each 
 ## Unreleased
 
 - Combo: `dualAxis.growth` takes `'relative'` and `'both'` beside `true`. They set how a percent series states its growth. A margin from 10% to 15% prints `+50%` under `'relative'` and `+5pp (+50%)` under `'both'`. `true` still prints `+5pp`. Other series state a percent change under each value. A series that starts at zero has no percent change: `'relative'` leaves its statement out, and `'both'` prints the points alone.
+- Combo: with two or more percent columns, `dualAxis.growth` states the growth of each column. Before, it stated the change of their sum. Margins from 10% to 15% and from 5% to 9% print `+5pp` and `+4pp`, each with its name, where they printed one `+9pp`. Where these statements do not fit beside the plot, a note states them. Columns that add, such as amounts, still state the growth of their total.
 
 ## 0.71.0
 
