@@ -224,6 +224,8 @@ export interface GrowthItem {
   /** The first value, on the series' own scale, and the last, where the statement is centred. */
   first: number;
   last: number;
+  /** Where on the axis the statement is centred, for one part of a stack; otherwise at `last`. */
+  level?: number;
   /** Where the first and the last value stand: a series in a category, or a stack total. */
   from: string;
   to: string;

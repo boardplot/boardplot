@@ -556,6 +556,7 @@ The CLI prints every match in one response through `boardplot fixtures --type <t
 | daily-columns-rate-reference | combo.dual-axis | torture | Daily columns, rate endpoints and a named reference on a flat dashboard |
 | dual-axis-line-floated | combo.dual-axis | example | A margin line floats over the revenue columns on its own scale |
 | dual-axis-growth-both | combo.dual-axis | example | The growth of a margin line in points and in percent |
+| dual-axis-growth-percent-columns | combo.dual-axis | example | Two margin columns, each with its own growth beside the revenue line |
 | option-step-after | combo.overlay | example | Output and available capacity |
 | option-step-before | combo.overlay | example | Output and available capacity |
 | combo-end-label-collision | combo.dual-axis | torture | Line end value and last column total placed as a pair |

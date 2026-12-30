@@ -7,6 +7,12 @@
 const NON_ADDITIVE = /%|\b(?:share|margin|rate)\b|\bper\s+/i;
 const PERCENT = /%|\bpercent\b|^\s*pp\s*$/i;
 
+/** A percent that names a group, not a unit: "10% off", "10 percent off" or "10%" alone, but not "Margin Q1 %". */
+const PERCENT_GROUP = /\b\d+(?:[.,]\d+)?\s*(?:%|percent\b)(?=\s*[a-z])|^\s*\d+(?:[.,]\d+)?\s*(?:%|percent)\s*$/gi;
+
+/** Whether a unit says percent, or a name does where no unit is known. */
+export const saysPercent = (unit: string, name = ''): boolean => PERCENT.test(unit || name.replace(PERCENT_GROUP, ''));
+
 /**
  * A series stated in percent (its name, its own or the chart's
  * unit, or `{ pct }` cells) is a share of its own whole, so it does not add

@@ -842,25 +842,41 @@ export function seatColumnValuesUnderReferences(solved: SolveResult, requests: L
   }
 }
 
+const growthBlockHeight = (oneLine: boolean, lineH: number): number => oneLine ? lineH : lineH + 2 + lineH;
+
+/** Whether the statements of percent columns need more height than the plot has. */
+export function growthOverflows(env: ComboEnv, area: ComboArea): boolean {
+  const growth = area.growth;
+  if (!growth?.items.some((item) => item.level !== undefined)) return false;
+  const n = growth.items.length;
+  return n * growthBlockHeight(growth.oneLine, env.measure('0', growth.font).height) + (n - 1) * 4 > area.plot.h;
+}
+
 /**
  * The growth of both series beyond the right ticks, each statement level
  * with its series' last value. Figure and name stand on one line ("+128% Units sold") where it fits; otherwise the name
  * goes under the figure. Blocks that would touch
- * are pushed apart downward in value order, keeping 4px.
+ * are pushed apart downward in value order, keeping 4px. Those of percent columns move up again where the last would end under the plot.
  */
 function growthLabels(env: ComboEnv, area: ComboArea, requests: LabelRequest[]): void {
   const growth = area.growth;
   if (!growth) return;
   const lineH = env.measure('0', growth.font).height;
   // The solver keeps 2px between labels, so the name sits 2px under its figure.
-  const blockH = growth.oneLine ? lineH : lineH + 2 + lineH;
+  const blockH = growthBlockHeight(growth.oneLine, lineH);
   const placed = growth.items
-    .map((item) => ({ item, y: (item.axis === 'secondary' ? area.y2 : area.y)(item.last) - lineH / 2 }))
+    .map((item) => ({ item, y: (item.axis === 'secondary' ? area.y2 : area.y)(item.level ?? item.last) - lineH / 2 }))
     .sort((a, b) => a.y - b.y);
   let floor = -Infinity;
   for (const entry of placed) {
     entry.y = Math.max(entry.y, floor);
     floor = entry.y + blockH + 4;
+  }
+  // Only the statements of percent columns move up: they fit the plot (growthOverflows), and a pair keeps its places.
+  let ceiling = area.plot.y + area.plot.h;
+  for (const entry of growth.items.some((item) => item.level !== undefined) ? [...placed].reverse() : []) {
+    entry.y = Math.min(entry.y, ceiling - blockH);
+    ceiling = entry.y - 4;
   }
   for (const { item, y } of placed) {
     const text = growth.oneLine ? growthLine(item) : item.text;
