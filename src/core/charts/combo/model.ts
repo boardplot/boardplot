@@ -230,6 +230,8 @@ export interface GrowthItem {
   /** The growth in percent, or in percentage points for a series of percent levels (`points`). */
   change: number;
   points: boolean;
+  /** The percent change printed beside the points under `growth: 'both'`. */
+  rate?: number;
   axis: 'primary' | 'secondary';
   /** The line's growth takes the ink, the columns' the muted ink. */
   ink: 'ink' | 'inkMuted';

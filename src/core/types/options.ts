@@ -1180,7 +1180,11 @@ export interface ComboOptions extends Omit<BaseOptionsFor<'combo'>, 'secondaryAx
   /** Combo's line/area series share the line family's interpolation contract. */
   interpolate?: LineInterpolation;
   /** The dual-axis anatomy on an unpinned second value scale. */
-  dualAxis?: { anatomy?: boolean; growth?: boolean };
+  dualAxis?: {
+    anatomy?: boolean;
+    /** Growth of each series at the right end. A percent series changes in points under true, in percent under 'relative', in the two under 'both'. */
+    growth?: boolean | 'relative' | 'both';
+  };
   /** Which line points print their value, as on the line chart; default 'last' ('ends' under the dual-axis anatomy). The key row names the series. */
   valueLabels?: ValueLabelMode;
   /**

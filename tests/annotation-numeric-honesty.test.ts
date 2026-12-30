@@ -211,6 +211,24 @@ it.each([720, 480])('states the growth of a percent line beside a dual axis in p
   expect(growth([0, 15], '1.0%')[0]).toEqual(['+15.0pp', 15, 'reproduced']);
 });
 
+// A host that reports a margin as a percent change could not get it back once `growth: true` stated points.
+it.each([720, 480])('states the growth of a percent line in percent or in the two, as dualAxis.growth asks, at %i px', (width) => {
+  const growth = (mode: string, values: number[]) => {
+    const geometry = requireGeometry(layoutResolvedRequest(resolveChartRequest({ type: 'combo', data: {
+      categories: [{ id: '2023' }, { id: '2024' }],
+      series: [{ id: 'x', label: 'Revenue', values: [80, 120] }, { id: 'm', label: 'Margin', unit: '%', kind: 'line', axis: 'secondary', values }],
+    }, options: { unit: '$m', size: { width }, dualAxis: { anatomy: true, growth: mode } } } as never)));
+    return claimsForChart('combo', geometry).filter((claim) => claim.id.startsWith('growth:'))
+      .map((claim) => [claim.output.displayed.replace(/ (Margin|Revenue)$/, ''), claim.output.raw, recomputeClaim(claim).status]);
+  };
+  const revenue = ['+50%', 50, 'reproduced'];
+  expect(growth('relative', [10, 15])).toEqual([['+50%', 50, 'reproduced'], revenue]);
+  expect(growth('both', [10, 15])).toEqual([['+5pp (+50%)', 5, 'reproduced'], revenue]);
+  // From zero there is no percent change.
+  expect(growth('relative', [0, 15])).toEqual([revenue]);
+  expect(growth('both', [0, 15])).toEqual([['+15pp', 15, 'reproduced'], revenue]);
+});
+
 // Orders of 10 and 15 beside percent columns printed "+5.0pp": the format of the columns decided what the line holds.
 it('states the growth of a secondary line by the unit and format of that line', () => {
   const growth = (line: object) => {

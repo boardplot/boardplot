@@ -2,6 +2,10 @@
 
 Boardplot is in 0.x: options and output can change between minor versions. Each release lists its changes here.
 
+## Unreleased
+
+- Combo: `dualAxis.growth` takes `'relative'` and `'both'` beside `true`. They set how a percent series states its growth. A margin from 10% to 15% prints `+50%` under `'relative'` and `+5pp (+50%)` under `'both'`. `true` still prints `+5pp`. Other series state a percent change under each value. A series that starts at zero has no percent change: `'relative'` leaves its statement out, and `'both'` prints the points alone.
+
 ## 0.71.0
 
 This release corrects numbers, dates and labels on almost every chart type. No option is removed or renamed, and existing specs keep working. Many pictures change, so look at the charts that you publish or compare. Where an entry below names no setting, no setting brings the old look back.

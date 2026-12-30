@@ -498,6 +498,27 @@ export const fixtures: Fixture<ChartData, ComboOptions>[] = [
       source: 'Invented example',
     },
   },
+  {
+    id: 'dual-axis-growth-both',
+    title: 'The growth of a margin line in points and in percent',
+    kind: 'example',
+    tags: ['feature:options'],
+    data: {
+      categories: ['2022', '2023', '2024'].map((id) => ({ id, label: id })),
+      series: [
+        { id: 'revenue', label: 'Revenue', values: [100, 120, 150] },
+        { id: 'margin', label: 'Margin', kind: 'line', axis: 'secondary', unit: '%', values: [10, 12, 15] },
+      ],
+    },
+    options: {
+      dualAxis: { anatomy: true, growth: 'both' },
+      title: 'Margin rises with revenue',
+      subtitle: { company: 'Northwind Outdoor', measure: 'Revenue and margin', period: '2022–2024' },
+      unit: 'EUR m',
+      axisTitles: { primary: 'Revenue, EUR m', secondary: 'Margin, %' },
+      source: 'Invented example',
+    },
+  },
 ];
 
 fixtures.push(
